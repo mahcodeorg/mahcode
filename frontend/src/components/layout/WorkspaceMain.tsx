@@ -7,7 +7,9 @@ import type { AuthView } from '../../session/useAuthState';
 import type { ServerConfig } from '../../store/servers';
 import type { useAutomations } from '../automations/useAutomations';
 import { AuthNotice } from '../servers/AuthNotice';
+import { DraftSessionPane } from '../session/DraftSessionPane';
 import { SessionPane } from '../session/SessionPane';
+import type { SessionDraft } from '../../session/draftSession';
 import type { WorkspaceCommandActions } from '../session/useSlashCommands';
 import { Spinner } from '../ui/primitives';
 import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
@@ -37,6 +39,12 @@ export interface WorkspaceMainProps {
   onOpenMenu: () => void;
   onEditServer: () => void;
   onNewSession: () => void;
+  /** Unsent new-session draft; takes over the main pane. */
+  draft?: SessionDraft | null;
+  draftLabel?: string | null;
+  /** The `+` tab button: start a draft in the current workspace. */
+  onNewDraft: () => void;
+  onDraftCreated: (session: SessionRecord) => void;
   onSessionChanged: (session: SessionRecord) => void;
   onSessionDeleted: (id: string) => void;
   /** Synced tab/split layout of the active workspace; absent -> a single pane. */
@@ -68,6 +76,24 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
           onOpenMenu={p.onOpenMenu}
         />
       </Suspense>
+    );
+  }
+  if (p.draft) {
+    const project = p.projects.find((x) => x.id === p.draft!.projectId);
+    return (
+      <DraftSessionPane
+        key={`${p.draft.workspaceId}:${p.draft.projectId}`}
+        api={p.api}
+        socket={p.socket}
+        server={p.server}
+        draft={p.draft}
+        label={p.draftLabel ?? null}
+        projectPath={project?.path ?? null}
+        models={p.models}
+        connection={p.connection}
+        onOpenMenu={p.onOpenMenu}
+        onCreated={p.onDraftCreated}
+      />
     );
   }
   const tabbed = p.layout && tabCount(p.layout.layout) > 0;

@@ -4,7 +4,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, SessionRecord } from '../../api/types';
-import { createSessionIn } from '../../session/newSession';
 import type { WorkspaceCommandActions } from '../session/useSlashCommands';
 
 /** Open the sidebar search pill (it launches the command palette) once the sidebar has rendered. */
@@ -21,6 +20,7 @@ export function useWorkspaceCommands({
   active,
   upsertSession,
   select,
+  openDraft,
   revealSidebar,
   exit,
 }: {
@@ -29,19 +29,18 @@ export function useWorkspaceCommands({
   active: SessionRecord | null;
   upsertSession: (session: SessionRecord) => void;
   select: (id: string | null) => void;
+  /** `/new`: open an unsent draft beside the current session. */
+  openDraft: (session: SessionRecord) => void;
   /** Open the mobile drawer / expand the collapsed desktop sidebar. */
   revealSidebar: () => void;
   exit: () => void;
 }): { commands: WorkspaceCommandActions; models: ModelInfo[] } {
   const [refreshed, setRefreshed] = useState<ModelInfo[] | null>(null);
-  const projectId = active?.project_id ?? null;
 
   const newSession = useCallback(async () => {
-    if (!projectId) throw new Error('current session has no project');
-    const session = await createSessionIn(api, projectId);
-    upsertSession(session);
-    select(session.id);
-  }, [api, projectId, upsertSession, select]);
+    if (!active?.project_id && !active?.workspace_id) throw new Error('current session has no project');
+    openDraft(active);
+  }, [active, openDraft]);
 
   const handoff = useCallback(
     async (

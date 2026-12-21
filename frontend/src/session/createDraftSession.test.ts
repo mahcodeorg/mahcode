@@ -1,0 +1,44 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { SessionRecord } from '../api/types';
+import { createDraftSession } from './createDraftSession';
+
+const record = (over: Partial<SessionRecord> = {}) => ({ id: 's1', selected_model: null, ...over }) as unknown as SessionRecord;
+
+function fakeApi(over: Record<string, unknown> = {}) {
+  const request = vi.fn().mockResolvedValue({ session_id: 's1' });
+  return {
+    request,
+    api: {
+      workspaceClient: () => ({ request }),
+      getSession: vi.fn().mockResolvedValue(record()),
+      createSession: vi.fn().mockResolvedValue(record({ id: 's2' })),
+      updateSession: vi.fn().mockImplementation(async (_id: string, body: object) => record(body as Partial<SessionRecord>)),
+      ...over,
+    } as never,
+  };
+}
+
+describe('createDraftSession', () => {
+  it('creates in the workspace with the chosen model and permission mode', async () => {
+    const { api, request } = fakeApi();
+    const out = await createDraftSession(api, { workspaceId: 'w1', projectId: 'p1' }, { model: 'm1', permissionMode: 'ask' });
+    expect(request).toHaveBeenCalledWith('POST', '/api/workspaces/w1/sessions', { model: 'm1' });
+    expect((api as { updateSession: ReturnType<typeof vi.fn> }).updateSession).toHaveBeenCalledWith('s1', { permission_mode: 'ask' });
+    expect(out.id).toBe('s1');
+  });
+  it('does not touch permissions when inheriting the default', async () => {
+    const { api } = fakeApi({ getSession: vi.fn().mockResolvedValue(record({ selected_model: 'm1' })) });
+    await createDraftSession(api, { workspaceId: 'w1', projectId: 'p1' }, { model: 'm1', permissionMode: null });
+    expect((api as { updateSession: ReturnType<typeof vi.fn> }).updateSession).not.toHaveBeenCalled();
+  });
+  it('falls back to the project when there is no workspace', async () => {
+    const { api, request } = fakeApi();
+    const out = await createDraftSession(api, { workspaceId: null, projectId: 'p1' }, { model: null, permissionMode: null });
+    expect(request).not.toHaveBeenCalled();
+    expect(out.id).toBe('s2');
+  });
+  it('rejects an empty draft', async () => {
+    const { api } = fakeApi();
+    await expect(createDraftSession(api, { workspaceId: null, projectId: null }, { model: null, permissionMode: null })).rejects.toThrow();
+  });
+});

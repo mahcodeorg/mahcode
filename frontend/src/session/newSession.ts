@@ -5,6 +5,6 @@ import type { SessionRecord } from '../api/types';
 export const PLACEHOLDER_TITLE = 'Interactive Session';
 export const DEFAULT_AGENT = 'Code';
 
-export function createSessionIn(api: ApiClient, projectId: string): Promise<SessionRecord> {
+export function createSessionIn(api: Pick<ApiClient, 'createSession'>, projectId: string): Promise<SessionRecord> {
   return api.createSession({ project_id: projectId, agent: DEFAULT_AGENT, title: PLACEHOLDER_TITLE });
 }

@@ -1,6 +1,6 @@
 import { Suspense, lazy } from 'react';
 import type { ApiClient } from '../../api/http';
-import type { ModelInfo, ProjectRecord, SessionRecord } from '../../api/types';
+import type { ModelInfo, ProjectRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import type { AuthView } from '../../session/useAuthState';
 import type { ServerConfig, ServerDraft } from '../../store/servers';
@@ -33,7 +33,7 @@ export interface WorkspaceDialogsProps {
   onCloseNewWorkspace: () => void;
   creating: null | 'session' | 'project';
   onCloseCreating: () => void;
-  onSessionCreated: (session: SessionRecord) => void;
+  onSessionPicked: (projectId: string) => void;
   onProjectCreated: () => void;
   addingServer: boolean;
   onCloseAddServer: () => void;
@@ -69,7 +69,7 @@ export function WorkspaceDialogs(p: WorkspaceDialogsProps) {
             defaultProjectId={p.activeProjectId}
             registerProject={p.creating === 'project'}
             onClose={p.onCloseCreating}
-            onCreated={p.onSessionCreated}
+            onPicked={p.onSessionPicked}
             onProjectCreated={p.onProjectCreated}
           />
         )}

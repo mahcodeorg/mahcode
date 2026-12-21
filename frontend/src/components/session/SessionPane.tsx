@@ -18,7 +18,8 @@ import type { AuthView } from '../../session/useAuthState';
 import { AuthNotice } from '../servers/AuthNotice';
 import { Popover } from '../ui/Popover';
 import { DeleteSheet, HandoffSheet, HelpSheet, RenameSheet } from './CommandDialogs';
-import { browserStore, loadLastModel, saveLastModel, type ServerConfig } from '../../store/servers';
+import { pickDefaultModel } from '../../session/draftSession';
+import { browserStore, saveLastModel, type ServerConfig } from '../../store/servers';
 import type { Attachment } from '../../lib/attachments';
 import { loadMentionCatalog } from '../../lib/mentions';
 import { composeWithAttachments } from '../../session/sendAttachments';
@@ -49,24 +50,6 @@ import { useTelemetryPanel } from './useTelemetryPanel';
 import { useQuota } from '../../session/useQuota';
 
 type Dialog = 'help' | 'rename' | 'delete' | 'handoff' | null;
-
-function pickDefaultModel(record: SessionRecord | null, models: ModelInfo[], serverId: string): string | null {
-  const isAvailable = (id: string | null | undefined): boolean => {
-    if (!id) return false;
-    if (models.length === 0) return true;
-    if (models.some((m) => m.id === id)) return true;
-    const { baseId } = parseModelEffort(id);
-    return Boolean(baseId && models.some((m) => m.id === baseId || parseModelEffort(m.id).baseId === baseId));
-  };
-  const available = (id: string | null | undefined) => (isAvailable(id) ? id! : null);
-  return (
-    available(record?.selected_model) ??
-    available(loadLastModel(browserStore(), serverId)) ??
-    models.find((m) => m.isActive)?.id ??
-    models[0]?.id ??
-    null
-  );
-}
 
 export interface SessionPaneProps {
   api: ApiClient;

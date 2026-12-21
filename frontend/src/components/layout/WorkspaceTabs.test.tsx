@@ -67,6 +67,8 @@ function render(layout: WorkspaceLayoutApi['layout'], desktop: boolean) {
     onOpenMenu: noop,
     onEditServer: noop,
     onNewSession: noop,
+    onNewDraft: noop,
+    onDraftCreated: noop,
     onSessionChanged: noop,
     onSessionDeleted: noop,
     layout: shellFor(layout),

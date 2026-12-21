@@ -2,8 +2,7 @@ import { clsx } from 'clsx';
 import { FolderGit2, FolderPlus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../api/http';
-import type { ProjectRecord, SessionRecord } from '../../api/types';
-import { createSessionIn } from '../../session/newSession';
+import type { ProjectRecord } from '../../api/types';
 import { Button, Field, inputClass, Spinner } from '../ui/primitives';
 import { Sheet } from '../ui/Sheet';
 
@@ -15,7 +14,7 @@ export function NewSessionDialog({
   defaultProjectId,
   registerProject = false,
   onClose,
-  onCreated,
+  onPicked,
   onProjectCreated,
 }: {
   api: ApiClient;
@@ -24,7 +23,8 @@ export function NewSessionDialog({
   /** Start in the "register a project by path" mode. */
   registerProject?: boolean;
   onClose: () => void;
-  onCreated: (session: SessionRecord) => void;
+  /** The project to start the (unsent) session in; the session is created on its first message. */
+  onPicked: (projectId: string) => void;
   onProjectCreated: () => void;
 }) {
   const [projectId, setProjectId] = useState<string>(registerProject ? NEW_PROJECT : defaultProjectId ?? projects[projects.length - 1]?.id ?? NEW_PROJECT);
@@ -46,8 +46,7 @@ export function NewSessionDialog({
         onProjectCreated();
         target = project.id;
       }
-      const session = await createSessionIn(api, target);
-      onCreated(session);
+      onPicked(target);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -64,7 +63,7 @@ export function NewSessionDialog({
             Cancel
           </Button>
           <Button variant="primary" onClick={() => void create()} disabled={busy}>
-            {busy && <Spinner />} Create
+            {busy && <Spinner />} {registerProject ? 'Create' : 'Continue'}
           </Button>
         </div>
       }

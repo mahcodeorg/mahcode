@@ -7,7 +7,7 @@ import { ApiError } from '../api/errors';
 import type { SessionRecord } from '../api/types';
 import type { CreateWorkspaceRequest, WorkspaceRecord } from '../api/workspaces';
 import { workspaceRoutes } from '../api/workspaces';
-import { createWorkspace, createWorkspaceSession, markSessionRead } from '../api/workspacesHttp';
+import { createWorkspace, markSessionRead } from '../api/workspacesHttp';
 import type { MahcodeSocket } from '../api/ws';
 import { toast } from '../components/ui/Toast';
 import { newId } from '../lib/id';
@@ -30,6 +30,8 @@ interface Deps {
   upsertWorkspace: (workspace: WorkspaceRecord) => void;
   select: (id: string | null) => void;
   setActiveWorkspace: (id: string | null) => void;
+  /** Open an unsent new-session draft in a workspace (nothing is created until the first message). */
+  openDraftInWorkspace: (workspaceId: string) => void;
 }
 
 const CLOSED: NewWorkspaceDialogState = { open: false, pending: false, error: null };
@@ -40,7 +42,7 @@ function describe(error: unknown): string {
 }
 
 export function useShellActions(deps: Deps) {
-  const { api, socket, sessions, active, upsertSession, patchSession, upsertWorkspace, select, setActiveWorkspace } = deps;
+  const { api, socket, sessions, active, upsertSession, patchSession, upsertWorkspace, select, setActiveWorkspace, openDraftInWorkspace } = deps;
   const [dialog, setDialog] = useState<NewWorkspaceDialogState>(CLOSED);
 
   const openSession = useCallback(
@@ -51,55 +53,36 @@ export function useShellActions(deps: Deps) {
     [select, setActiveWorkspace],
   );
 
-  /** Start a fresh session in a workspace and open it. */
-  const newSessionIn = useCallback(
-    async (workspaceId: string) => {
-      try {
-        const { session_id } = await createWorkspaceSession(api.workspaceClient(), workspaceId);
-        upsertSession(await api.getSession(session_id));
-        setActiveWorkspace(workspaceId);
-        select(session_id);
-      } catch (error) {
-        toast(`Could not create session: ${describe(error)}`, 'error');
-      }
-    },
-    [api, upsertSession, select, setActiveWorkspace],
-  );
-
-  /** Open the workspace's most recent session, or start one when it has none. */
+  /** Open the workspace's most recent session, or a new-session draft when it has none. */
   const openWorkspace = useCallback(
-    async (workspaceId: string) => {
+    (workspaceId: string) => {
       setActiveWorkspace(workspaceId);
       const recent = mostRecentSession(sessions, workspaceId);
-      if (recent) return select(recent.id);
-      try {
-        const { session_id } = await createWorkspaceSession(api.workspaceClient(), workspaceId);
-        upsertSession(await api.getSession(session_id));
-        select(session_id);
-      } catch (error) {
-        toast(`Could not open workspace: ${describe(error)}`, 'error');
-      }
+      if (recent) select(recent.id);
+      else openDraftInWorkspace(workspaceId);
     },
-    [api, sessions, select, setActiveWorkspace, upsertSession],
+    [sessions, select, setActiveWorkspace, openDraftInWorkspace],
   );
 
   const submitNewWorkspace = useCallback(
     async (request: CreateWorkspaceRequest, projectId: string) => {
       setDialog((d) => ({ ...d, pending: true, error: null }));
       try {
-        const created = await createWorkspace(api.workspaceClient(), projectId, { start_session: {}, ...request });
+        const created = await createWorkspace(api.workspaceClient(), projectId, request);
         upsertWorkspace(created.workspace);
         setActiveWorkspace(created.workspace.id);
         setDialog(CLOSED);
         if (created.session_id) {
           upsertSession(await api.getSession(created.session_id));
           select(created.session_id);
+        } else {
+          openDraftInWorkspace(created.workspace.id);
         }
       } catch (error) {
         setDialog((d) => ({ ...d, pending: false, error: describe(error) }));
       }
     },
-    [api, upsertWorkspace, upsertSession, select, setActiveWorkspace],
+    [api, upsertWorkspace, upsertSession, select, setActiveWorkspace, openDraftInWorkspace],
   );
 
   const moveSession = useCallback(
@@ -143,8 +126,8 @@ export function useShellActions(deps: Deps) {
     closeNewWorkspace: useCallback(() => setDialog(CLOSED), []),
     submitNewWorkspace,
     openSession,
-    openWorkspace: useCallback((id: string) => void openWorkspace(id), [openWorkspace]),
-    newSessionIn: useCallback((id: string) => void newSessionIn(id), [newSessionIn]),
+    openWorkspace,
+    newSessionIn: openDraftInWorkspace,
     moveSession,
     sendToAgent,
   };

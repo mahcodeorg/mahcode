@@ -16,6 +16,8 @@ import { useShellOverlays } from '../../workspace/useShellOverlays';
 import { useShellPanels } from '../../workspace/useShellPanels';
 import { useUiStateSync } from '../../workspace/useUiStateSync';
 import { useWorkspaceTree } from '../../workspace/useWorkspaceTree';
+import { useSessionDraft } from '../../workspace/useSessionDraft';
+import { draftLabel } from '../../session/draftSession';
 import { useLayoutShell } from '../../workspace/useLayoutShell';
 import { resolveLayoutWorkspaceId } from '../../workspace/layoutAnchor';
 import { sessionRefs } from '../../workspace/layoutOps';
@@ -94,7 +96,7 @@ export function WorkspaceInner({
     () => (data.loading || data.error ? null : data.sessions.map((s) => s.id)),
     [data.loading, data.error, data.sessions],
   );
-  const { activeId, autoRoute, select, openAutomations } = useSessionRoute(server.id, socket, loadedIds, closeDrawer);
+  const { activeId, autoRoute, select: routeSelect, openAutomations } = useSessionRoute(server.id, socket, loadedIds, closeDrawer);
   const active = data.sessions.find((s) => s.id === activeId) ?? null;
   const activeWorkspaceId = active?.workspace_id ?? ui.activeWorkspaceId;
   const activeWorkspace = tree.workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
@@ -117,7 +119,7 @@ export function WorkspaceInner({
     activeId,
     sessions: data.sessions,
     sessionsLoaded: loadedIds !== null,
-    select,
+    select: routeSelect,
     suspended: autoRoute !== null,
   });
 
@@ -127,6 +129,27 @@ export function WorkspaceInner({
   };
 
   const setActiveWorkspace = useActiveWorkspaceSync(ui, layoutWorkspaceId);
+
+  // "New session" opens an unsent draft; the session is created on its first message.
+  const draftNav = useMemo(
+    () => ({
+      activeId,
+      focused: layoutShell?.focusedSessionId ?? null,
+      layoutWorkspaceId,
+      autoRoute: autoRoute !== null,
+    }),
+    [activeId, layoutShell?.focusedSessionId, layoutWorkspaceId, autoRoute],
+  );
+  const draft = useSessionDraft({ workspaces: tree.workspaces, setActiveWorkspace, nav: draftNav });
+  const { discard: discardDraft } = draft;
+  // Explicit navigation leaves the draft even when it re-selects the current session.
+  const select = useCallback(
+    (id: string | null) => {
+      discardDraft();
+      routeSelect(id);
+    },
+    [discardDraft, routeSelect],
+  );
 
   const actions = useShellActions({
     api,
@@ -138,6 +161,7 @@ export function WorkspaceInner({
     upsertWorkspace: tree.upsert,
     select,
     setActiveWorkspace,
+    openDraftInWorkspace: draft.openInWorkspace,
   });
 
   const sidebarActions = useSidebarActions({
@@ -158,6 +182,7 @@ export function WorkspaceInner({
     active,
     upsertSession: data.upsertSession,
     select,
+    openDraft: draft.openBeside,
     revealSidebar: () => (desktop ? ui.update({ prefs: { panels: { sidebar_open: true } } }) : setDrawerOpen(true)),
     exit: onSwitchServer,
   });
@@ -260,12 +285,16 @@ export function WorkspaceInner({
     />
   );
 
-  const onSessionCreated = (session: SessionRecord) => {
-    data.upsertSession(session);
+  const onSessionPicked = (projectId: string) => {
     setCreating(null);
+    draft.openInProject(projectId);
+  };
+  const onDraftCreated = (session: SessionRecord) => {
+    data.upsertSession(session);
+    if (session.workspace_id) setActiveWorkspace(session.workspace_id);
     select(session.id);
   };
-  const title = autoRoute ? 'Automations' : active ? active.title?.trim() || 'Untitled session' : server.name;
+  const title = autoRoute ? 'Automations' : draft.draft ? 'New session' : active ? active.title?.trim() || 'Untitled session' : server.name;
   const branch = activeWorkspace?.git?.branch;
   const subtitle = activeWorkspace && !autoRoute ? [activeWorkspace.display_name || activeWorkspace.name, branch].filter(Boolean).join(' · ') : undefined;
 
@@ -322,6 +351,10 @@ export function WorkspaceInner({
             onOpenMenu={() => (desktop ? toggleSidebar() : setDrawerOpen(true))}
             onEditServer={editServer}
             onNewSession={() => setCreating('session')}
+            draft={autoRoute ? null : draft.draft}
+            draftLabel={draft.draft ? draftLabel(draft.draft, tree.workspaces, data.projects) : null}
+            onNewDraft={() => (layoutWorkspaceId ? draft.openInWorkspace(layoutWorkspaceId) : setCreating('session'))}
+            onDraftCreated={onDraftCreated}
             onSessionChanged={data.upsertSession}
             layout={layoutShell}
             desktop={desktop}
@@ -366,7 +399,7 @@ export function WorkspaceInner({
         onCloseNewWorkspace={actions.closeNewWorkspace}
         creating={creating}
         onCloseCreating={() => setCreating(null)}
-        onSessionCreated={onSessionCreated}
+        onSessionPicked={onSessionPicked}
         onProjectCreated={data.refresh}
         addingServer={addingServer}
         onCloseAddServer={() => setAddingServer(false)}

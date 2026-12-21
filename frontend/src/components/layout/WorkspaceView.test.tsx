@@ -71,6 +71,8 @@ function main(activeId: string | null, autoRoute: AutomationRoute | null = null)
       onOpenMenu={() => undefined}
       onEditServer={() => undefined}
       onNewSession={() => undefined}
+      onNewDraft={() => undefined}
+      onDraftCreated={() => undefined}
       onSessionChanged={() => undefined}
       onSessionDeleted={() => undefined}
     />

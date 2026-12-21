@@ -1,13 +1,9 @@
 import { useEffect, useMemo } from 'react';
-import type { ApiClient } from '../../api/http';
 import type { LayoutTab } from '../../api/uiState';
-import { createWorkspaceSession } from '../../api/workspacesHttp';
-import type { SessionRecord } from '../../api/types';
 import { sessionUiState } from '../../workspace/status';
 import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
 import { SplitView } from '../tabs/SplitView';
 import { TabGroupView } from '../tabs/TabGroupView';
-import { toast } from '../ui/Toast';
 import { SessionPane } from '../session/SessionPane';
 import type { WorkspaceMainProps } from './WorkspaceMain';
 
@@ -57,16 +53,6 @@ function WatchedSessionPane({ main: p, sessionId }: { main: WorkspaceMainProps; 
   );
 }
 
-async function openNewSession(api: ApiClient, shell: WorkspaceLayoutApi, groupId: string, upsert: (s: SessionRecord) => void) {
-  try {
-    const { session_id } = await createWorkspaceSession(api.workspaceClient(), shell.workspaceId);
-    upsert(await api.getSession(session_id));
-    shell.openSession(session_id, { groupId });
-  } catch (error) {
-    toast(`Could not create a session: ${(error as Error).message}`, 'error');
-  }
-}
-
 /** Tab groups in a binary split tree; one group's active tab on mobile (no splits). */
 export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
   const { layout } = shell;
@@ -98,7 +84,7 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
         onFocus={shell.focusGroup}
         onActivateTab={shell.activateTab}
         onCloseTab={shell.closeTab}
-        onNewTab={(id) => void openNewSession(p.api, shell, id, p.onSessionChanged)}
+        onNewTab={() => p.onNewDraft()}
         onReorderTab={desktop ? shell.reorderTab : undefined}
         onSplitTab={desktop ? shell.splitTab : undefined}
         renderTab={renderTab}
