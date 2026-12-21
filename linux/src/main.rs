@@ -30,7 +30,21 @@ use crate::policy::{NavigationDecision, classify_navigation, offline_html};
 
 const APP_ID: &str = "dev.mahcode.app";
 
+/// WebKit's DMA-BUF renderer drops about half the frames on some Wayland/Mesa
+/// setups (measured on an AMD iGPU under Hyprland: ~37 fps scrolling vs 59
+/// without it, the same as Chrome). Turned off unless the user sets the
+/// variable themselves.
+fn tune_webkit_env() {
+    const DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+    if std::env::var_os(DMABUF).is_none() {
+        // SAFETY: called first thing in `main`, before GTK/WebKit or any other
+        // thread starts, so nothing reads the environment concurrently.
+        unsafe { std::env::set_var(DMABUF, "1") };
+    }
+}
+
 fn main() {
+    tune_webkit_env();
     let cfg = match load_config() {
         Ok(cfg) => cfg,
         Err(err) => {
