@@ -43,6 +43,8 @@
   --git-deleted: 173 7 7;
   --chat-canvas: rgb(var(--canvas));
   --canvas-raise: color-mix(in srgb, rgb(var(--fg)) 4%, rgb(var(--canvas)));
+  --panel-header: color-mix(in srgb, rgb(var(--fg)) 5%, rgb(var(--panel)));
+  --panel-header-hover: color-mix(in srgb, rgb(var(--fg)) 8%, rgb(var(--panel)));
   --chat-user-surface: var(--canvas-raise);
   --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 8%, rgb(var(--canvas)));
   --chat-composer-surface: rgb(var(--panel));
@@ -98,6 +100,8 @@
     --git-deleted: 199 78 57;
     --chat-canvas: rgb(var(--canvas));
     --canvas-raise: color-mix(in srgb, rgb(var(--fg)) 6%, rgb(var(--canvas)));
+    --panel-header: color-mix(in srgb, rgb(var(--fg)) 6%, rgb(var(--panel)));
+    --panel-header-hover: color-mix(in srgb, rgb(var(--fg)) 10%, rgb(var(--panel)));
     --chat-user-surface: var(--canvas-raise);
     --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 10%, rgb(var(--canvas)));
     --chat-composer-surface: rgb(var(--panel));
@@ -146,6 +150,8 @@
   --git-deleted: 199 78 57;
   --chat-canvas: rgb(var(--canvas));
   --canvas-raise: color-mix(in srgb, rgb(var(--fg)) 6%, rgb(var(--canvas)));
+  --panel-header: color-mix(in srgb, rgb(var(--fg)) 6%, rgb(var(--panel)));
+  --panel-header-hover: color-mix(in srgb, rgb(var(--fg)) 10%, rgb(var(--panel)));
   --chat-user-surface: var(--canvas-raise);
   --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 10%, rgb(var(--canvas)));
   --chat-composer-surface: rgb(var(--panel));
@@ -624,20 +630,6 @@ body {
 .sidebar-scroll:hover::-webkit-scrollbar-thumb,
 .sidebar-scroll:focus-within::-webkit-scrollbar-thumb { background-color: rgb(var(--faint) / 0.4); }
 
-/* Project avatar: mid-tone hues that hold up on both light and dark shells. */
-.project-avatar {
-  background-color: rgb(var(--av));
-  color: #fff;
-}
-.project-avatar[data-hue='0'] { --av: 99 102 241; }
-.project-avatar[data-hue='1'] { --av: 13 148 136; }
-.project-avatar[data-hue='2'] { --av: 217 119 6; }
-.project-avatar[data-hue='3'] { --av: 225 29 72; }
-.project-avatar[data-hue='4'] { --av: 2 132 199; }
-.project-avatar[data-hue='5'] { --av: 147 51 234; }
-.project-avatar[data-hue='6'] { --av: 22 163 74; }
-.project-avatar[data-hue='7'] { --av: 192 38 211; }
-
 /* Selected row in popover lists: 2px accent bar on the left, like the selected session card. */
 .selected-bar::before {
   content: '';
@@ -649,3 +641,7 @@ body {
   border-radius: 2px;
   background: rgb(var(--accent));
 }
+
+/* Project accordion chevron: rotates 90deg when open. */
+.project-chevron { transition: transform 150ms ease; }
+@media (prefers-reduced-motion: reduce) { .project-chevron { transition: none; } }

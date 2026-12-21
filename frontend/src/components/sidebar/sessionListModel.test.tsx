@@ -61,7 +61,8 @@ describe('inlineWorkspace', () => {
 describe('project section layout', () => {
   it('renders one primary workspace inline with the branch in the project header', () => {
     const html = render(group([node(ws('w1', 'primary', 'main'), [session('s1')])]));
-    expect(html).toContain('data-testid="project-avatar"');
+    expect(html).toContain('data-testid="project-chevron"');
+    expect(html).not.toContain('project-avatar');
     expect(html).toContain('data-variant="inline"');
     expect(html).toContain('data-testid="workspace-git"');
     expect(html).toContain('aria-label="Actions for main"');
