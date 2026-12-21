@@ -1,7 +1,7 @@
 // Glue between the host registry and the sidebar: builds the per-host
 // sections (only for >= 2 hosts on desktop) and the click/menu handlers.
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ApiClient } from '../api/http';
 import type { SessionRecord } from '../api/types';
 import type { WorkspaceRecord } from '../api/workspaces';
@@ -13,7 +13,8 @@ import { getAuthState } from '../store/authState';
 import { browserStore, type ServerConfig } from '../store/servers';
 import type { ProjectRecord } from '../api/types';
 import type { ProbeResult } from '../components/layout/sidebar/serverTabModel';
-import { requestEditOnMount, openSessionOnHost, openWorkspaceOnHost } from './hostNavigation';
+import { consumeEditRequest, requestEditOnMount, openSessionOnHost, openWorkspaceOnHost } from './hostNavigation';
+import { buildHostSummary, type HostSummary } from './hostSummary';
 import { useHosts } from './useHosts';
 
 export interface HostShellInput {
@@ -39,6 +40,8 @@ export interface HostShell {
   actions: HostHeaderActions;
   onSelectHostSession: (hostId: string, workspaceId: string, sessionId: string) => void;
   onSelectHostWorkspace: (hostId: string, workspaceId: string) => void;
+  /** Labels, reachability and background data of every configured host (palette, status bar). */
+  summary: HostSummary;
 }
 
 export function useHostShell(input: HostShellInput): HostShell {
@@ -46,6 +49,11 @@ export function useHostShell(input: HostShellInput): HostShell {
   const hosts = useHosts(servers, server.id, input.api);
   const now = useAuthClock();
   const [collapsed, setCollapsed] = useState(() => loadCollapsedHosts(browserStore()));
+  // "Edit server" chosen on this host's header while another host was active.
+  const { editActive } = input;
+  useEffect(() => {
+    if (consumeEditRequest(server.id)) editActive();
+  }, [server.id, editActive]);
   const showHeaders = input.desktop && servers.length >= 2;
 
   const sections = useMemo(
@@ -115,5 +123,17 @@ export function useHostShell(input: HostShellInput): HostShell {
     [hosts, server.id, servers, selectServer, input],
   );
 
-  return { sections, actions, onSelectHostSession, onSelectHostWorkspace };
+  const summary = useMemo(
+    () =>
+      buildHostSummary({
+        servers,
+        activeId: server.id,
+        activeInfo: hosts.activeInfo,
+        activeConnection: input.connection,
+        snapshots: hosts.snapshots,
+      }),
+    [servers, server.id, hosts.activeInfo, hosts.snapshots, input.connection],
+  );
+
+  return { sections, actions, onSelectHostSession, onSelectHostWorkspace, summary };
 }

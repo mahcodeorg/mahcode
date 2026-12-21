@@ -1,0 +1,354 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ApiClient } from '../../api/http';
+import type { SessionRecord } from '../../api/types';
+import type { ConnectionState, MahcodeSocket } from '../../api/ws';
+import { useAuthState } from '../../session/useAuthState';
+import { useWorkspaceData } from '../../session/useWorkspaceData';
+import type { ServerConfig, ServerDraft } from '../../store/servers';
+import { DESKTOP_QUERY, useMediaQuery } from '../../workspace/useMediaQuery';
+import { useSessionRoute } from '../../workspace/useSessionRoute';
+import { useShellActions } from '../../workspace/useShellActions';
+import { useSidebarActions } from '../../workspace/useSidebarActions';
+import { useShellShortcuts } from '../../workspace/useShellShortcuts';
+import { useHostShell } from '../../workspace/useHostShell';
+import { useActiveWorkspaceSync } from '../../workspace/useActiveWorkspaceSync';
+import { useShellOverlays } from '../../workspace/useShellOverlays';
+import { useShellPanels } from '../../workspace/useShellPanels';
+import { useUiStateSync } from '../../workspace/useUiStateSync';
+import { useWorkspaceTree } from '../../workspace/useWorkspaceTree';
+import { useLayoutShell } from '../../workspace/useLayoutShell';
+import { useAutomations } from '../automations/useAutomations';
+import { Toaster } from '../ui/Toast';
+import { useSidebarWidth } from './SidebarResizer';
+import { useServerTabs } from './useServerTabs';
+import { useShellPalette } from './useShellPalette';
+import { useStatusBarData } from './useStatusBarData';
+import { useWorkspaceCommands } from './useWorkspaceCommands';
+import { WorkspaceDialogs } from './WorkspaceDialogs';
+import { WorkspaceMain } from './WorkspaceMain';
+import { WorkspaceRightPanel } from './WorkspaceRightPanel';
+import { WorkspaceSidebarPane } from './WorkspaceSidebarPane';
+import { WorkspaceView } from './WorkspaceView';
+
+export interface WorkspaceProps {
+  server: ServerConfig;
+  version: string;
+  onSwitchServer: () => void;
+  /** Save edits to this server (e.g. a replacement token); reconnects with them. */
+  onUpdateServer: (draft: ServerDraft) => void;
+  /** Open the relay pairing screen (a relay server whose access was revoked). */
+  onPair?: () => void;
+  /** All configured servers, in list order (desktop server tabs). */
+  servers?: ServerConfig[];
+  /** Switch to another configured server immediately. */
+  onSelectServer?: (id: string) => void;
+  /** Add a server from the tab strip's menu (and switch to it). */
+  onAddServer?: (draft: ServerDraft) => void;
+  /** Remove a configured server (host header menu). */
+  onRemoveServer?: (id: string) => void;
+}
+
+export function WorkspaceInner({
+  api,
+  socket,
+  server,
+  version,
+  onSwitchServer,
+  onUpdateServer,
+  onPair,
+  servers = [server],
+  onSelectServer,
+  onAddServer,
+  onRemoveServer,
+}: WorkspaceProps & { api: ApiClient; socket: MahcodeSocket }) {
+  const data = useWorkspaceData(api, socket, server.id);
+  const automations = useAutomations(api, socket);
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const sidebarWidth = useSidebarWidth();
+  const ui = useUiStateSync(api, socket);
+  const tree = useWorkspaceTree(api, socket, data.projects, data.patchSession);
+  const { drawerOpen, setDrawerOpen, closeDrawer, paletteOpen, setPaletteOpen, creating, setCreating } = useShellOverlays();
+  const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
+  const auth = useAuthState(server.id);
+  const [editingServer, setEditingServer] = useState(false);
+  const [addingServer, setAddingServer] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const relayed = server.kind === 'relay';
+  const revoked = relayed && auth.state.kind === 'token_rejected';
+  // Relay servers have no token form: a revoked device pairs again, otherwise
+  // "edit" shows the machine's paired devices.
+  const editServer = useCallback(() => {
+    setDrawerOpen(false);
+    if (revoked && onPair) onPair();
+    else setEditingServer(true);
+  }, [revoked, onPair]);
+
+  useEffect(() => socket.onState((state) => setConnection(state)), [socket]);
+  const selectServer = useCallback((id: string) => onSelectServer?.(id), [onSelectServer]);
+  const serverTabs = useServerTabs({ servers, activeId: server.id, connection, onSelect: selectServer });
+
+  const loadedIds = useMemo(
+    () => (data.loading || data.error ? null : data.sessions.map((s) => s.id)),
+    [data.loading, data.error, data.sessions],
+  );
+  const { activeId, autoRoute, select, openAutomations } = useSessionRoute(server.id, socket, loadedIds, closeDrawer);
+  const active = data.sessions.find((s) => s.id === activeId) ?? null;
+  const activeWorkspaceId = active?.workspace_id ?? ui.activeWorkspaceId;
+  const activeWorkspace = tree.workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
+
+  const layoutShell = useLayoutShell({
+    api,
+    socket,
+    desktop,
+    workspaceId: activeWorkspaceId,
+    activeId,
+    sessions: data.sessions,
+    sessionsLoaded: loadedIds !== null,
+    select,
+  });
+
+  const setActiveWorkspace = useActiveWorkspaceSync(ui, active?.workspace_id);
+
+  const actions = useShellActions({
+    api,
+    socket,
+    sessions: data.sessions,
+    active,
+    upsertSession: data.upsertSession,
+    patchSession: data.patchSession,
+    upsertWorkspace: tree.upsert,
+    select,
+    setActiveWorkspace,
+  });
+
+  const sidebarActions = useSidebarActions({
+    api,
+    baseUrl: server.baseUrl,
+    data,
+    tree,
+    activeId,
+    select,
+    openWorkspace: actions.openWorkspace,
+    newSessionIn: actions.newSessionIn,
+    moveSession: actions.moveSession,
+  });
+
+  const slash = useWorkspaceCommands({
+    api,
+    baseModels: data.models,
+    active,
+    upsertSession: data.upsertSession,
+    select,
+    revealSidebar: () => (desktop ? ui.update({ prefs: { panels: { sidebar_open: true } } }) : setDrawerOpen(true)),
+    exit: onSwitchServer,
+  });
+
+  const { panels, toggleSidebar, toggleRightPanel } = useShellPanels(ui, desktop, setDrawerOpen);
+  useShellShortcuts({
+    palette: () => setPaletteOpen((o) => !o),
+    'new-workspace': () => actions.openNewWorkspace(active?.project_id),
+    'toggle-sidebar': toggleSidebar,
+    'toggle-right-panel': desktop ? toggleRightPanel : undefined,
+  });
+
+  const openSettings = () => {
+    setDrawerOpen(false);
+    setSettingsOpen(true);
+  };
+  const showSettings = useCallback(() => setSettingsOpen(true), []);
+
+  const treeSessions = useMemo(
+    () => data.sessions.filter((s) => !s.parent_session_id && !s.owner_session_id),
+    [data.sessions],
+  );
+  const hostShell = useHostShell({
+    servers,
+    server,
+    api,
+    desktop,
+    connection,
+    probes: serverTabs.probes,
+    projects: data.projects,
+    workspaces: tree.workspaces,
+    sessions: data.sessions,
+    selectServer,
+    selectActive: (workspaceId, sessionId) => actions.openSession(sessionId, workspaceId),
+    openActiveWorkspace: actions.openWorkspace,
+    editActive: editServer,
+    reconnectActive: () => {
+      socket.reconnectNow();
+      data.refresh();
+      tree.refresh();
+    },
+    removeServer: onRemoveServer,
+  });
+  const paletteItems = useShellPalette({
+    projects: data.projects,
+    workspaces: tree.workspaces,
+    sessions: data.sessions,
+    hostShell,
+    desktop,
+    activeWorkspaceId,
+    layoutShell,
+    actions,
+    switchHost: selectServer,
+    toggleSidebar,
+    toggleRightPanel,
+    openSettings: showSettings,
+  });
+  const statusExtras = useStatusBarData({
+    api,
+    socket,
+    sessions: data.sessions,
+    reachable: hostShell.summary.reachable,
+    total: hostShell.summary.total,
+    ui,
+  });
+  const sidebar = (
+    <WorkspaceSidebarPane
+      hostShell={hostShell}
+      serverTabs={serverTabs}
+      switchable={onSelectServer !== undefined}
+      ui={ui}
+      projects={data.projects}
+      workspaces={tree.workspaces}
+      sessions={treeSessions}
+      activeWorkspaceId={activeWorkspaceId}
+      activeSessionId={activeId}
+      automationsActive={autoRoute !== null}
+      error={data.error ?? tree.error}
+      sidebarActions={sidebarActions}
+      actions={actions}
+      selectServer={selectServer}
+      onAddServer={() => setAddingServer(true)}
+      onPair={onPair ?? onSwitchServer}
+      onManage={onSwitchServer}
+      onOpenPalette={() => {
+        setDrawerOpen(false);
+        setPaletteOpen(true);
+      }}
+      onRefresh={() => {
+        data.refresh();
+        tree.refresh();
+      }}
+      onAutomations={() => openAutomations({ kind: 'list' })}
+      onAddProject={() => {
+        setDrawerOpen(false);
+        setCreating('project');
+      }}
+      onOpenSettings={openSettings}
+    />
+  );
+
+  const onSessionCreated = (session: SessionRecord) => {
+    data.upsertSession(session);
+    setCreating(null);
+    select(session.id);
+  };
+  const title = autoRoute ? 'Automations' : active ? active.title?.trim() || 'Untitled session' : server.name;
+  const branch = activeWorkspace?.git?.branch;
+  const subtitle = activeWorkspace && !autoRoute ? [activeWorkspace.display_name || activeWorkspace.name, branch].filter(Boolean).join(' · ') : undefined;
+
+  return (
+    <>
+      <WorkspaceView
+        desktop={desktop}
+        sidebarOpen={panels.sidebar_open}
+        sidebarWidth={sidebarWidth.width}
+        onResizeSidebar={sidebarWidth.setWidth}
+        drawerOpen={drawerOpen}
+        onCloseDrawer={closeDrawer}
+        rightPanelOpen={panels.right_panel_open}
+        rightPanelWidth={panels.right_panel_width}
+        statusBarVisible={panels.status_bar_visible}
+        title={title}
+        subtitle={subtitle}
+        connection={connection}
+        serverName={hostShell.summary.activeLabel || server.name}
+        statusExtras={statusExtras}
+        version={version}
+        sessions={data.sessions}
+        activeWorkspace={activeWorkspace}
+        sidebar={sidebar}
+        onToggleSidebar={toggleSidebar}
+        onToggleRightPanel={toggleRightPanel}
+        onOpenPalette={() => setPaletteOpen(true)}
+        main={
+          <WorkspaceMain
+            api={api}
+            socket={socket}
+            server={server}
+            connection={connection}
+            auth={auth}
+            relayed={relayed}
+            activeId={activeId}
+            active={active}
+            autoRoute={autoRoute}
+            automations={automations}
+            projects={data.projects}
+            sessions={data.sessions}
+            models={slash.models}
+            commands={slash.commands}
+            select={select}
+            openAutomations={openAutomations}
+            onOpenMenu={() => (desktop ? toggleSidebar() : setDrawerOpen(true))}
+            onEditServer={editServer}
+            onNewSession={() => setCreating('session')}
+            onSessionChanged={data.upsertSession}
+            layout={layoutShell}
+            desktop={desktop}
+            onSessionDeleted={(id) => {
+              layoutShell?.closeSession(id);
+              data.removeSession(id);
+              select(null);
+            }}
+          />
+        }
+        rightPanel={
+          activeWorkspaceId ? (
+            <WorkspaceRightPanel
+              workspaceId={activeWorkspaceId}
+              api={api}
+              baseBranch={activeWorkspace?.base_ref ?? undefined}
+              initialTab={panels.right_panel_tab}
+              onClose={toggleRightPanel}
+              onSendToAgent={active ? actions.sendToAgent : undefined}
+            />
+          ) : null
+        }
+      />
+      <WorkspaceDialogs
+        api={api}
+        socket={socket}
+        server={server}
+        version={version}
+        connection={connection}
+        auth={auth}
+        relayed={relayed}
+        projects={data.projects}
+        models={data.models}
+        activeProjectId={active?.project_id}
+        paletteOpen={paletteOpen}
+        paletteItems={paletteItems}
+        onClosePalette={() => setPaletteOpen(false)}
+        newWorkspace={actions.dialog}
+        onSubmitNewWorkspace={actions.submitNewWorkspace}
+        onCloseNewWorkspace={actions.closeNewWorkspace}
+        creating={creating}
+        onCloseCreating={() => setCreating(null)}
+        onSessionCreated={onSessionCreated}
+        onProjectCreated={data.refresh}
+        addingServer={addingServer}
+        onCloseAddServer={() => setAddingServer(false)}
+        onAddServer={onAddServer}
+        editingServer={editingServer}
+        onCloseEditServer={() => setEditingServer(false)}
+        onUpdateServer={onUpdateServer}
+        settingsOpen={settingsOpen}
+        onCloseSettings={() => setSettingsOpen(false)}
+        onManageServers={onSwitchServer}
+      />
+      <Toaster />
+    </>
+  );
+}

@@ -60,6 +60,13 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 /** How `listSessionMcp` may trigger live MCP discovery. */
 export type McpReadMode = 'cached' | 'auto' | 'refresh';
 
+export interface RelayStatus {
+  state: 'disabled' | 'connecting' | 'online' | 'offline' | 'credential_rejected';
+  relay_url?: string | null;
+  machine_name?: string | null;
+  last_error?: string | null;
+}
+
 export class ApiClient {
   private readonly authKey: string;
   private readonly transport: Transport;
@@ -389,6 +396,11 @@ export class ApiClient {
   /** Devices paired through the relay (§6.4); works locally and over the relay. */
   listRelayDevices(): Promise<RelayDevice[]> {
     return this.request('GET', '/api/v1/relay/devices');
+  }
+
+  /** This daemon's own relay link (`state` is `disabled` when no relay is configured). */
+  getRelayStatus(): Promise<RelayStatus> {
+    return this.request('GET', '/api/v1/relay/status');
   }
 
   revokeRelayDevice(id: string): Promise<void> {

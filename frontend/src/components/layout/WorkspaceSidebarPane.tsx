@@ -1,0 +1,96 @@
+import type { ReactNode } from 'react';
+import type { ProjectRecord, SessionRecord } from '../../api/types';
+import type { WorkspaceRecord } from '../../api/workspaces';
+import type { UiPrefs } from '../../api/uiState';
+import { toggleCollapsed } from '../../store/sidebarPrefs';
+import type { SidebarActions } from '../sidebar/sidebarActions';
+import type { HostShell } from '../../workspace/useHostShell';
+import type { UiStateSync } from '../../workspace/useUiStateSync';
+import { HostAddRow } from '../sidebar/HostAddRow';
+import { ShellSidebar } from './ShellSidebar';
+import { ServerTabs } from './sidebar/ServerTabs';
+import type { useServerTabs } from './useServerTabs';
+
+export interface WorkspaceSidebarPaneProps {
+  hostShell: HostShell;
+  serverTabs: ReturnType<typeof useServerTabs>;
+  /** Whether a server switcher exists at all (`onSelectServer` was provided). */
+  switchable: boolean;
+  ui: UiStateSync;
+  projects: ProjectRecord[];
+  workspaces: WorkspaceRecord[];
+  sessions: SessionRecord[];
+  activeWorkspaceId: string | null;
+  activeSessionId: string | null;
+  automationsActive: boolean;
+  error: string | null;
+  sidebarActions: SidebarActions;
+  actions: {
+    openWorkspace: (id: string) => void;
+    openSession: (sessionId: string, workspaceId: string | null) => void;
+    moveSession: (sessionId: string, workspaceId: string) => void;
+    openNewWorkspace: (projectId?: string) => void;
+  };
+  selectServer: (id: string) => void;
+  onAddServer: () => void;
+  onPair: () => void;
+  onManage: () => void;
+  onOpenPalette: () => void;
+  onRefresh: () => void;
+  onAutomations: () => void;
+  onAddProject: () => void;
+  onOpenSettings: () => void;
+}
+
+/** Sidebar content of the live workspace: host switcher or host headers, tree, footer. */
+export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
+  const hostHeaders = p.hostShell.sections !== undefined;
+  const prefs: UiPrefs = p.ui.prefs;
+  return (
+    <ShellSidebar
+      hostRow={hostHeaders ? <HostAddRow onAdd={p.onAddServer} onPair={p.onPair} onManage={p.onManage} /> : undefined}
+      serverTabs={
+        p.switchable &&
+        !hostHeaders && (
+          <ServerTabs
+            tabs={p.serverTabs.tabs}
+            mac={p.serverTabs.mac}
+            onSelect={p.selectServer}
+            onAddServer={p.onAddServer}
+            onPair={p.onPair}
+            onManage={p.onManage}
+          />
+        )
+      }
+      tree={{
+        hostSections: p.hostShell.sections,
+        hostActions: p.hostShell.actions,
+        onSelectHostSession: p.hostShell.onSelectHostSession,
+        onSelectHostWorkspace: p.hostShell.onSelectHostWorkspace,
+        projects: p.projects,
+        workspaces: p.workspaces,
+        sessions: p.sessions,
+        prefs: prefs.sidebar,
+        activeWorkspaceId: p.activeWorkspaceId,
+        activeSessionId: p.activeSessionId,
+        onSelectWorkspace: p.actions.openWorkspace,
+        onSelectSession: (workspaceId, sessionId) => p.actions.openSession(sessionId, workspaceId),
+        actions: p.sidebarActions,
+        onDropSession: p.actions.moveSession,
+        onToggleCollapsed: (key) => p.ui.update({ prefs: { sidebar: { collapsed: toggleCollapsed(prefs, key).sidebar.collapsed } } }),
+        onOpenPalette: p.onOpenPalette,
+        onNewWorkspace: p.actions.openNewWorkspace,
+      }}
+      footer={{
+        prefs: prefs.sidebar,
+        error: p.error,
+        automationsActive: p.automationsActive,
+        onChangePrefs: (patch) => p.ui.update({ prefs: { sidebar: patch } }),
+        onRefresh: p.onRefresh,
+        onAutomations: p.onAutomations,
+        onAddProject: p.onAddProject,
+        onOpenSettings: p.onOpenSettings,
+      }}
+    />
+  );
+}

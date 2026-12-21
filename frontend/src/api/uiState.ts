@@ -39,6 +39,8 @@ export interface PanelPrefs {
   right_panel_tab: RightPanelTab;
   right_panel_width: number;
   status_bar_visible: boolean;
+  /** Status-bar items the user hid (ids from `STATUS_BAR_ITEMS`); absent = all shown. */
+  status_bar_hidden?: string[];
 }
 
 export interface UiPrefs {

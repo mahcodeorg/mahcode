@@ -6,7 +6,7 @@ import type { ConnectionState } from '../../api/ws';
 import { AppShell } from '../shell/AppShell';
 import { HeaderBar } from '../shell/HeaderBar';
 import { SidebarResizer } from './SidebarResizer';
-import { ShellStatusBar } from './ShellStatusBar';
+import { ShellStatusBar, type StatusBarExtras } from './ShellStatusBar';
 
 export interface WorkspaceViewProps {
   desktop: boolean;
@@ -22,6 +22,7 @@ export interface WorkspaceViewProps {
   subtitle?: string;
   connection: ConnectionState;
   serverName: string;
+  statusExtras?: StatusBarExtras;
   version: string;
   sessions: readonly SessionRecord[];
   activeWorkspace: WorkspaceRecord | null;
@@ -96,6 +97,7 @@ export function WorkspaceView(p: WorkspaceViewProps) {
             version={p.version}
             sessions={p.sessions}
             workspace={p.activeWorkspace}
+            extras={p.statusExtras}
           />
         ) : undefined
       }

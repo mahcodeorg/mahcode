@@ -2,7 +2,23 @@ import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { PaletteItem } from './CommandPalette';
 
+/** A configured host other than the active one, with whatever data it has loaded. */
+export interface PaletteHostData {
+  id: string;
+  label: string;
+  projects: readonly ProjectRecord[];
+  workspaces: readonly WorkspaceRecord[];
+  sessions: readonly SessionRecord[];
+}
+
 export interface BuildPaletteItemsInput {
+  /** Active host label; with `otherHosts` it labels the active host's items too. */
+  activeHostLabel?: string;
+  /** Other configured hosts: their items are listed and "Switch to <host>" actions added. */
+  otherHosts?: readonly PaletteHostData[];
+  onSelectHostWorkspace?: (hostId: string, workspaceId: string) => void;
+  onSelectHostSession?: (hostId: string, workspaceId: string, sessionId: string) => void;
+  onSwitchHost?: (hostId: string) => void;
   projects: readonly ProjectRecord[];
   workspaces: readonly WorkspaceRecord[];
   sessions: readonly SessionRecord[];
@@ -47,6 +63,11 @@ export function buildPaletteItems(input: BuildPaletteItemsInput): PaletteItem[] 
     onToggleRightPanel,
     onOpenSettings,
   } = input;
+  const otherHosts = input.otherHosts ?? [];
+  const multiHost = otherHosts.length > 0;
+  /** Detail line, prefixed with the host name when several hosts exist. */
+  const withHost = (host: string | undefined, detail: string | undefined) =>
+    multiHost && host ? (detail ? `${host} · ${detail}` : host) : detail;
 
   const projectNames = new Map<string, string>();
   for (const project of projects) {
@@ -67,12 +88,13 @@ export function buildPaletteItems(input: BuildPaletteItemsInput): PaletteItem[] 
     const projectName = projectNames.get(workspace.project_id);
     const branch = workspace.git?.branch?.trim() || undefined;
     const detail = branch ?? projectName;
-    const keywords = joinKeywords([workspace.name, branch, projectName]);
+    const keywords = joinKeywords([workspace.name, branch, projectName, multiHost ? input.activeHostLabel : undefined]);
+    const shownDetail = withHost(input.activeHostLabel, detail);
     items.push({
       id: `workspace:${workspace.id}`,
       section: 'workspaces',
       label: workspaceLabel(workspace),
-      ...(detail ? { detail } : {}),
+      ...(shownDetail ? { detail: shownDetail } : {}),
       ...(keywords ? { keywords } : {}),
       onSelect: (openInSplit) => onSelectWorkspace(workspace.id, openInSplit),
     });
@@ -88,12 +110,13 @@ export function buildPaletteItems(input: BuildPaletteItemsInput): PaletteItem[] 
     const projectName = projectNames.get(session.project_id);
     const detail = parentWorkspace ?? projectName;
     const title = session.title?.trim();
-    const keywords = joinKeywords([session.agent, parentWorkspace, projectName]);
+    const keywords = joinKeywords([session.agent, parentWorkspace, projectName, multiHost ? input.activeHostLabel : undefined]);
+    const shownDetail = withHost(input.activeHostLabel, detail);
     items.push({
       id: `session:${session.id}`,
       section: 'sessions',
       label: title ? title : 'Untitled session',
-      ...(detail ? { detail } : {}),
+      ...(shownDetail ? { detail: shownDetail } : {}),
       ...(keywords ? { keywords } : {}),
       onSelect: (openInSplit) =>
         onSelectSession(session.id, session.workspace_id ?? null, openInSplit),
@@ -107,8 +130,23 @@ export function buildPaletteItems(input: BuildPaletteItemsInput): PaletteItem[] 
         id: `project:${project.id}`,
         section: 'projects',
         label: project.name,
-        detail: project.path,
+        detail: withHost(input.activeHostLabel, project.path),
         onSelect: () => onSelectProject(project.id),
+      });
+    }
+  }
+
+  for (const host of otherHosts) pushHostItems(items, host, input);
+
+  if (input.onSwitchHost) {
+    const switchHost = input.onSwitchHost;
+    for (const host of otherHosts) {
+      items.push({
+        id: `action:switch-host:${host.id}`,
+        section: 'actions',
+        label: `Switch to ${host.label}`,
+        keywords: 'host server daemon machine',
+        onSelect: () => switchHost(host.id),
       });
     }
   }
@@ -154,4 +192,65 @@ export function buildPaletteItems(input: BuildPaletteItemsInput): PaletteItem[] 
   }
 
   return items;
+}
+
+/** Workspaces, sessions and projects of a non-active host; opening one switches host first. */
+function pushHostItems(items: PaletteItem[], host: PaletteHostData, input: BuildPaletteItemsInput): void {
+  const { onSelectHostWorkspace, onSelectHostSession } = input;
+  const projectNames = new Map(host.projects.map((p) => [p.id, p.name]));
+  const workspaceLabels = new Map(host.workspaces.map((w) => [w.id, workspaceLabel(w)]));
+  const prefix = `host:${host.id}:`;
+  if (onSelectHostWorkspace) {
+    const sorted = [...host.workspaces].sort((a, b) => timestampMs(b.last_activity_at) - timestampMs(a.last_activity_at));
+    for (const workspace of sorted) {
+      if (workspace.archived_at) continue;
+      const projectName = projectNames.get(workspace.project_id);
+      const detail = workspace.git?.branch?.trim() || projectName;
+      const keywords = joinKeywords([workspace.name, workspace.git?.branch, projectName, host.label]);
+      items.push({
+        id: `${prefix}workspace:${workspace.id}`,
+        section: 'workspaces',
+        label: workspaceLabel(workspace),
+        detail: detail ? `${host.label} · ${detail}` : host.label,
+        ...(keywords ? { keywords } : {}),
+        onSelect: () => onSelectHostWorkspace(host.id, workspace.id),
+      });
+    }
+  }
+  if (onSelectHostSession) {
+    const sorted = host.sessions
+      .filter((s) => !s.parent_session_id && s.workspace_id)
+      .sort((a, b) => timestampMs(b.updated_at) - timestampMs(a.updated_at));
+    for (const session of sorted) {
+      const workspaceId = session.workspace_id as string;
+      const parent = workspaceLabels.get(workspaceId);
+      const detail = parent ?? projectNames.get(session.project_id);
+      const title = session.title?.trim();
+      const keywords = joinKeywords([session.agent, parent, projectNames.get(session.project_id), host.label]);
+      items.push({
+        id: `${prefix}session:${session.id}`,
+        section: 'sessions',
+        label: title ? title : 'Untitled session',
+        detail: detail ? `${host.label} · ${detail}` : host.label,
+        ...(keywords ? { keywords } : {}),
+        onSelect: () => onSelectHostSession(host.id, workspaceId, session.id),
+      });
+    }
+  }
+  if (onSelectHostWorkspace) {
+    for (const project of host.projects) {
+      if (project.hidden_at != null) continue;
+      const own = host.workspaces.filter((w) => w.project_id === project.id && !w.archived_at);
+      const target = own.find((w) => w.kind === 'primary') ?? own[0];
+      items.push({
+        id: `${prefix}project:${project.id}`,
+        section: 'projects',
+        label: project.name,
+        detail: `${host.label} · ${project.path}`,
+        keywords: host.label,
+        onSelect: () =>
+          target ? onSelectHostWorkspace(host.id, target.id) : input.onSwitchHost?.(host.id),
+      });
+    }
+  }
 }

@@ -6,6 +6,14 @@
 
 ---
 
+### E8 P8-U2/U3: palette across hosts, status bar items, Workspace split (2026-12-21)
+
+- Palette (`buildPaletteItems.ts`, `workspace/hostSummary.ts`): workspaces/sessions/projects from every connected host, host-labeled when ≥2 hosts, cross-host items switch host then open, "Switch to <host>" actions; ⌘Enter split on the active host only.
+- Status bar (`StatusBar.tsx`, `StatusBarParts.tsx`, `ShellStatusBar.tsx`, `quotaMeter.ts`, `statusBarItems.ts`, `useStatusBarData.ts`): host dot + label + reachable/total, per-provider quota meters (warn ≥80%, danger ≥95%, 5-min + focus polling, hidden when unavailable), running background process count, relay chip; right-click checklist stored as `panels.status_bar_hidden` in ui-state. `ApiClient.getRelayStatus()`.
+- `Workspace.tsx` split into `WorkspaceInner.tsx` (354), `WorkspaceSidebarPane`, `WorkspaceRightPanel`, `useShellPalette`, `useStatusBarData`, `workspace/{useWorkspaceSocket,useShellPanels,useShellOverlays,useActiveWorkspaceSync}`.
+- Gaps: status bar is active-host only; process count misses processes of sessions not seen running.
+- Executor: Claude Sonnet 5.5. Gates: `tsc -b --noEmit` clean · `vitest` 159 files / 1072 tests passed · `npm run build` ok · `check-naming.sh` clean.
+
 ### E8 P8-U1: several daemons in one sidebar (2026-12-21)
 
 - Host registry (`store/hosts.ts`, `workspace/{hostConnection,useHosts,useHostShell,hostNavigation}.ts`): every non-active direct server gets a light background connection (projects, sessions, workspaces, `GET /api/host`, global events; reconnect backoff capped at 60 s); relay servers connect on demand ("Connect"). Sidebar (`components/sidebar/{HostHeader,HostSectionView,SidebarGroups,HostAddRow}.tsx`, `sidebar/hostSections.ts`): with ≥2 servers on desktop, host headers (label per `formatHostLabel`, hostname detail, count, health, collapse, menu Connect/Reconnect/Edit/Remove) with each host's tree nested; non-active hosts read-only; clicking another host's session switches host and opens it. `ServerTabs` hidden on desktop when headers render, kept on mobile. Collapsed host headers per device (localStorage).
