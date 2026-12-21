@@ -17,7 +17,7 @@ pub struct SessionMessageStats {
     pub last_message_at: Option<DateTime<Utc>>,
     /// Number of persisted messages.
     pub message_count: u64,
-    /// Input tokens of the latest assistant model call (the context size the
+    /// Prompt size of the latest assistant model call (the context size the
     /// session pane's meter shows); `None` when unknown or reported as zero.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_tokens: Option<u64>,
@@ -29,9 +29,18 @@ pub struct SessionMessageStats {
 pub(super) const SESSION_STATS_SQL: &str = "SELECT s.id,
     (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id),
     (SELECT MAX(m.created_at) FROM messages m WHERE m.session_id = s.id),
-    (SELECT json_extract(m.token_usage, '$.input_tokens') FROM messages m
-      WHERE m.session_id = s.id AND m.role = 'assistant' AND m.token_usage IS NOT NULL
-      ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)
+    COALESCE(
+      (SELECT json_extract(m.token_usage, '$.context_tokens') FROM messages m
+        WHERE m.session_id = s.id AND m.role = 'assistant' AND m.token_usage IS NOT NULL
+          AND json_extract(m.token_usage, '$.context_tokens') IS NOT NULL
+        ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1),
+      -- Rows predating `context_tokens`: a native step is one call whose
+      -- `input_tokens` already is the full prompt; an external engine's row
+      -- sums a whole turn, so its context stays unknown.
+      (SELECT json_extract(m.token_usage, '$.input_tokens') FROM messages m
+        WHERE m.session_id = s.id AND m.role = 'assistant' AND m.token_usage IS NOT NULL
+          AND (s.last_engine IS NULL OR s.last_engine = 'native') AND s.external_model IS NULL
+        ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1))
  FROM sessions s";
 
 impl Database {

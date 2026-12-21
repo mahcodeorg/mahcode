@@ -150,7 +150,13 @@ impl StreamAccumulator {
             message.thinking = Some(self.thinking_buffer);
         }
         message.tool_calls = tool_calls;
-        message.token_usage = self.token_usage;
+        // One accumulator is one model call, and providers report
+        // `input_tokens` as the full prompt (cached prefix included), so it
+        // is that call's context size.
+        message.token_usage = self.token_usage.map(|mut usage| {
+            usage.context_tokens = (usage.input_tokens > 0).then_some(usage.input_tokens);
+            usage
+        });
         message
     }
 
@@ -185,5 +191,6 @@ fn merge_usage(previous: TokenUsage, incoming: TokenUsage) -> TokenUsage {
         cache_write_tokens: previous.cache_write_tokens.max(incoming.cache_write_tokens),
         cost_nanos: previous.cost_nanos.max(incoming.cost_nanos),
         list_cost_nanos: previous.list_cost_nanos.max(incoming.list_cost_nanos),
+        ..Default::default()
     }
 }

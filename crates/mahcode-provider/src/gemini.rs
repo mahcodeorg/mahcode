@@ -418,6 +418,7 @@ pub fn parse_gemini_sse(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
             cache_write_tokens: 0,
             cost_nanos: 0,
             list_cost_nanos: 0,
+            ..Default::default()
         }));
     }
 

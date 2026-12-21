@@ -247,6 +247,7 @@ fn antigravity_result_converts_cumulative_usage_to_turn_deltas() {
             cache_write_tokens: 0,
             cost_nanos: 0,
             list_cost_nanos: 0,
+            ..Default::default()
         }),
     });
 
@@ -263,6 +264,7 @@ fn antigravity_result_converts_cumulative_usage_to_turn_deltas() {
             cache_write_tokens: 0,
             cost_nanos: 0,
             list_cost_nanos: 0,
+            ..Default::default()
         }),
     });
 

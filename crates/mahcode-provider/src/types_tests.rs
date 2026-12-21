@@ -234,6 +234,7 @@ fn stream_chunk_usage() {
         reasoning_tokens: 25,
         cache_read_tokens: 0,
         cache_write_tokens: 0,
+        ..Default::default()
     };
     let chunk = StreamChunk::Usage(usage);
     assert!(matches!(chunk, StreamChunk::Usage(u) if u.total() == 150));

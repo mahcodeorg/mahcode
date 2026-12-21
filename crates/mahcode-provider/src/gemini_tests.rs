@@ -256,6 +256,7 @@ fn sse_parses_usage_metadata() {
         reasoning_tokens: 0,
         cache_read_tokens: 0,
         cache_write_tokens: 0,
+        ..Default::default()
     })]);
 }
 
@@ -290,6 +291,7 @@ fn sse_parses_mixed_payload() {
                 reasoning_tokens: 0,
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
+                ..Default::default()
             }),
             StreamChunk::Done(Some("stop".to_string())),
         ]

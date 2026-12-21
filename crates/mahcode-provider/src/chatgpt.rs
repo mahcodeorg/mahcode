@@ -245,6 +245,7 @@ pub fn parse_response_event(data: &str) -> (Vec<Result<StreamChunk, ProviderErro
                     cache_write_tokens: 0,
                     cost_nanos: 0,
                     list_cost_nanos: 0,
+                    ..Default::default()
                 })
             });
             let mut chunks = usage.map(|chunk| vec![Ok(chunk)]).unwrap_or_default();

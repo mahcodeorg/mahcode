@@ -631,6 +631,7 @@ pub(crate) fn parse_chat_completion_chunk(data: &str) -> Vec<Result<StreamChunk,
             cache_write_tokens: 0,
             cost_nanos: allowance.map(nanos).unwrap_or_default(),
             list_cost_nanos: list_cost.map(nanos).unwrap_or_default(),
+            ..Default::default()
         })));
     }
 

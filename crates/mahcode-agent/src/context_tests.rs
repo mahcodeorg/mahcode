@@ -46,6 +46,7 @@ fn assistant_with_thinking(session_id: SessionId) -> Message {
             reasoning_tokens: 6,
             cache_read_tokens: 0,
             cache_write_tokens: 0,
+            ..Default::default()
         })
 }
 
@@ -201,6 +202,7 @@ fn test_translates_session_messages_in_order_preserving_thinking_and_usage() {
             reasoning_tokens: 6,
             cache_read_tokens: 0,
             cache_write_tokens: 0,
+            ..Default::default()
         })
     );
 

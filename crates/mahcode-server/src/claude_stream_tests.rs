@@ -145,3 +145,26 @@ fn recorded_background_task_list_changes_are_parsed() {
 fn background_task_list_without_tasks_is_ignored() {
     assert!(parse_claude_line(r#"{"type":"system","subtype":"background_tasks_changed"}"#).is_empty());
 }
+
+#[test]
+fn latest_unscoped_call_sets_context_and_scoped_calls_are_ignored() {
+    let call = |scope: &str, input: u64, read: u64, write: u64| {
+        format!(
+            r#"{{"type":"assistant","parent_tool_use_id":{scope},"message":{{"content":[],"usage":{{"input_tokens":{input},"cache_read_input_tokens":{read},"cache_creation_input_tokens":{write}}}}}}}"#
+        )
+    };
+    let contexts = |line: String| {
+        parse_claude_line(&line)
+            .into_iter()
+            .filter_map(|e| match e {
+                ExternalEngineEvent::ContextTokens { tokens } => Some(tokens),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut seen = Vec::new();
+    seen.extend(contexts(call("null", 2, 9_000, 1_000)));
+    seen.extend(contexts(call("\"toolu_x\"", 5, 500_000, 0)));
+    seen.extend(contexts(call("null", 8, 750_000, 3_952)));
+    assert_eq!(seen, vec![10_002, 753_960]);
+}

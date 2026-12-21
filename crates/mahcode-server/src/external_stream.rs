@@ -60,6 +60,11 @@ pub enum ExternalEngineEvent {
     RateLimit {
         windows: Vec<RateLimitWindow>,
     },
+    /// Prompt size of the session's own latest model call (never a
+    /// subagent's); the turn's `result.usage` sums every call instead.
+    ContextTokens {
+        tokens: u64,
+    },
     Init {
         conversation_id: Option<String>,
     },
@@ -328,6 +333,7 @@ pub fn parse_external_stream_line(line: &str) -> Option<ExternalEngineEvent> {
                 cache_write_tokens: u.cache_write_tokens.unwrap_or(0),
                 cost_nanos: 0,
                 list_cost_nanos: 0,
+                ..Default::default()
             });
             Some(ExternalEngineEvent::Result {
                 response: res.response.unwrap_or_default(),

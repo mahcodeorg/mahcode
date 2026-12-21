@@ -177,6 +177,7 @@ fn token_usage_total_is_input_plus_output() {
         cache_write_tokens: 10,
         cost_nanos: 0,
         list_cost_nanos: 0,
+        ..Default::default()
     };
     assert_eq!(usage.total(), 350);
 }
@@ -191,6 +192,7 @@ fn token_usage_serde_roundtrip() {
         cache_write_tokens: 3,
         cost_nanos: 0,
         list_cost_nanos: 0,
+        ..Default::default()
     };
     let json = serde_json::to_string(&usage).unwrap();
     let back: TokenUsage = serde_json::from_str(&json).unwrap();
@@ -366,4 +368,24 @@ fn session_serde_roundtrip() {
     assert_eq!(session, back);
     assert_eq!(back.status, SessionStatus::Idle);
     assert_eq!(back.parent_session_id, Some(parent));
+}
+
+#[test]
+fn accumulate_sums_counters_but_later_context_wins() {
+    let mut total = TokenUsage { input_tokens: 10, context_tokens: Some(100), ..Default::default() };
+    total.accumulate(&TokenUsage { input_tokens: 5, context_tokens: Some(60), ..Default::default() });
+    assert_eq!(total.input_tokens, 15);
+    assert_eq!(total.context_tokens, Some(60));
+    total.accumulate(&TokenUsage { input_tokens: 1, context_tokens: None, ..Default::default() });
+    assert_eq!(total.context_tokens, Some(60));
+}
+
+#[test]
+fn context_tokens_is_optional_in_json() {
+    let old: TokenUsage = serde_json::from_str(r#"{"input_tokens":8,"output_tokens":2,"reasoning_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0}"#).unwrap();
+    assert_eq!(old.context_tokens, None);
+    assert!(!serde_json::to_string(&old).unwrap().contains("context_tokens"));
+    let call = TokenUsage { input_tokens: 8, cache_read_tokens: 700, cache_write_tokens: 4, ..Default::default() };
+    assert_eq!(call.prompt_tokens(), 712);
+    assert_eq!(call.with_single_call_context().context_tokens, Some(712));
 }

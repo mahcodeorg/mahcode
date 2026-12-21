@@ -77,3 +77,47 @@ fn stats_query_uses_message_indexes() {
     assert!(!joined.contains("SCAN m"), "full scan of messages:\n{joined}");
     assert!(joined.contains("idx_messages_session"), "{joined}");
 }
+
+fn add_usage(db: &Database, sid: SessionId, usage: TokenUsage) {
+    db.insert_message(&Message {
+        id: MessageId::new(),
+        session_id: sid,
+        role: Role::Assistant,
+        content: "x".into(),
+        thinking: None,
+        tool_calls: Vec::new(),
+        tool_results: Vec::new(),
+        token_usage: Some(usage),
+        created_at: Utc::now(),
+    })
+    .expect("insert message");
+}
+
+#[test]
+fn stored_context_tokens_wins_and_external_rows_without_it_are_unknown() {
+    let db = Database::open_in_memory().expect("db");
+    db.insert_project(&ProjectRecord {
+        id: "stats".into(),
+        path: "/tmp/stats".into(),
+        name: "stats".into(),
+        created_at: Utc::now(),
+    })
+    .expect("project");
+    let summed = TokenUsage {
+        input_tokens: 8,
+        cache_read_tokens: 753_149,
+        cache_write_tokens: 3_952,
+        ..TokenUsage::default()
+    };
+    // External engine: legacy row has no context size, a new row does.
+    let external = seed_session(&db);
+    db.set_last_engine(&external, "claude_code").expect("engine");
+    add_usage(&db, external, summed);
+    assert_eq!(db.session_message_stats().expect("stats")[&external].context_tokens, None);
+    add_usage(&db, external, TokenUsage { context_tokens: Some(150_000), ..summed });
+    assert_eq!(db.session_message_stats().expect("stats")[&external].context_tokens, Some(150_000));
+    // Native session: a legacy single-call row falls back to its input.
+    let native = seed_session(&db);
+    add_usage(&db, native, TokenUsage { input_tokens: 42_000, ..TokenUsage::default() });
+    assert_eq!(db.session_message_stats().expect("stats")[&native].context_tokens, Some(42_000));
+}

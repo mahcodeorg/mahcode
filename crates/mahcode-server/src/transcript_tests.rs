@@ -156,6 +156,7 @@ fn test_optional_fields_survive_jsonl_round_trip() {
             reasoning_tokens: 80,
             cache_read_tokens: 0,
             cache_write_tokens: 0,
+            ..Default::default()
         }),
         duration_ms: Some(1_234),
     };

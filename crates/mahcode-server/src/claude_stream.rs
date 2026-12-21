@@ -58,6 +58,7 @@ fn usage_from(value: &Value) -> TokenUsage {
         cache_write_tokens: n("cache_creation_input_tokens"),
         cost_nanos: 0,
         list_cost_nanos: 0,
+        ..Default::default()
     }
 }
 
@@ -189,6 +190,14 @@ fn blocks(value: &Value) -> &[Value] {
 
 fn parse_assistant(value: &Value, scope: Option<String>) -> Vec<ExternalEngineEvent> {
     let mut events = Vec::new();
+    if scope.is_none()
+        && let Some(usage) = value.pointer("/message/usage")
+    {
+        let call = usage_from(usage);
+        if call.prompt_tokens() > 0 {
+            events.push(ExternalEngineEvent::ContextTokens { tokens: call.prompt_tokens() });
+        }
+    }
     for block in blocks(value) {
         match str_field(block, "type") {
             Some("tool_use") => {

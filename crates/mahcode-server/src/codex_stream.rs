@@ -34,6 +34,7 @@ fn usage_from(value: &Value) -> TokenUsage {
         cache_write_tokens: n("cache_write_input_tokens"),
         cost_nanos: 0,
         list_cost_nanos: 0,
+        ..Default::default()
     }
 }
 

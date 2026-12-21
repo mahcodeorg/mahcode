@@ -2,6 +2,7 @@
 // session list. Pure so it can be unit tested without a socket.
 
 import type { SessionRecord, SystemEvent } from '../api/types';
+import { contextTokensOf } from './contextTokens';
 
 export interface SessionListUpdate {
   sessions: SessionRecord[];
@@ -78,8 +79,8 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
     }
     case 'step_progress': {
       if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
-      const input = event.token_usage.input_tokens;
-      return patch(event.session_id, input > 0 ? { context_tokens: input, last_message_at: nowIso } : { last_message_at: nowIso });
+      const context = contextTokensOf(event.token_usage);
+      return patch(event.session_id, context > 0 ? { context_tokens: context, last_message_at: nowIso } : { last_message_at: nowIso });
     }
     case 'session_deleted': {
       if (!sessions.some((s) => s.id === event.session_id)) return unchanged;

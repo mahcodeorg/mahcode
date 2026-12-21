@@ -3,6 +3,7 @@
 
 import type { MessageRecord, ServerMessage, SessionRecord, SessionStatus, SystemEvent } from '../api/types';
 import { nextPhase } from './activity';
+import { contextTokensOf } from './contextTokens';
 import { hydrateSession, prependHistory, trimHistory } from './hydrate';
 import {
   addUsage,
@@ -327,7 +328,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       }));
     }
     case 'step_progress':
-      return { ...state, usage: addUsage(state.usage, event.token_usage), lastInputTokens: event.token_usage.input_tokens };
+      return { ...state, usage: addUsage(state.usage, event.token_usage), lastInputTokens: contextTokensOf(event.token_usage) };
     case 'compaction_started':
       return pushNotice({ ...state, compacting: true }, { tone: 'info', text: 'Compacting context…' });
     case 'compaction_completed': {

@@ -589,6 +589,7 @@ fn mock_stream_processing_full_conversation() {
                 cache_write_tokens: 0,
                 cost_nanos: 0,
                 list_cost_nanos: 0,
+                ..Default::default()
             }),
             StreamChunk::Done(None),
         ]

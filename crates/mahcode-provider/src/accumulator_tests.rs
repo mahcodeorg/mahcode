@@ -22,6 +22,7 @@ fn test_usage() -> TokenUsage {
         cache_write_tokens: 0,
         cost_nanos: 0,
         list_cost_nanos: 0,
+        ..Default::default()
     }
 }
 
@@ -180,7 +181,10 @@ fn usage_stats_accumulate() {
     assert_eq!(acc.token_usage, Some(test_usage()));
 
     let message = acc.into_message();
-    assert_eq!(message.token_usage, Some(test_usage()));
+    assert_eq!(
+        message.token_usage,
+        Some(TokenUsage { context_tokens: Some(123), ..test_usage() })
+    );
     assert_eq!(message.content, "");
     assert_eq!(message.thinking, None);
     assert!(message.tool_calls.is_empty());
@@ -216,6 +220,7 @@ fn partial_usage_chunks_merge_without_double_counting_snapshots() {
         cache_write_tokens: 2,
         cost_nanos: 0,
         list_cost_nanos: 0,
+        ..Default::default()
     };
     acc.process_chunk(StreamChunk::Usage(cumulative)).unwrap();
 
@@ -229,6 +234,7 @@ fn partial_usage_chunks_merge_without_double_counting_snapshots() {
             reasoning_tokens: 5,
             cache_read_tokens: 8,
             cache_write_tokens: 2,
+            ..Default::default()
         })
     );
 }
@@ -286,7 +292,10 @@ async fn consume_stream_builds_complete_message_and_broadcasts_events() {
     assert_eq!(message.session_id, session_id);
     assert_eq!(message.content, "hello ");
     assert_eq!(message.thinking.as_deref(), Some("let me think"));
-    assert_eq!(message.token_usage, Some(test_usage()));
+    assert_eq!(
+        message.token_usage,
+        Some(TokenUsage { context_tokens: Some(123), ..test_usage() })
+    );
     assert_eq!(message.tool_calls.len(), 1);
     assert_eq!(message.tool_calls[0].id, "call-1");
     assert_eq!(message.tool_calls[0].name, "echo");

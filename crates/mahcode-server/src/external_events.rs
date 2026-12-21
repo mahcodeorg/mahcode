@@ -57,6 +57,8 @@ pub struct TurnState {
     pub wakes_expected: usize,
     pub results: usize,
     pub turn_succeeded: bool,
+    /// Prompt size of the session's latest own model call this turn (Claude).
+    pub context_tokens: Option<u64>,
     pub started: Instant,
     pub last_activity: Instant,
     /// Tool arguments by call id, captured at `ToolStarted` so `ToolCompleted`
@@ -120,6 +122,7 @@ impl TurnState {
             wakes_expected: 0,
             results: 0,
             turn_succeeded: false,
+            context_tokens: None,
             started: Instant::now(),
             last_activity: Instant::now(),
             tool_args: HashMap::new(),
@@ -284,6 +287,10 @@ impl TurnState {
             return false;
         }
         self.last_activity = Instant::now();
+        if let ExternalEngineEvent::ContextTokens { tokens } = event {
+            self.context_tokens = Some(tokens);
+            return false;
+        }
         let interrupted = matches!(&event, ExternalEngineEvent::Result { status, .. } if self.interrupt_pending && status != "SUCCESS");
         if matches!(event, ExternalEngineEvent::Result { .. }) {
             self.interrupt_pending = false;
@@ -490,11 +497,11 @@ impl TurnState {
                 }
                 let _ = state.event_bus.publish(SystemEvent::TokenDelta { session_id, message_id: self.accum.message_id, delta });
             }
-            ExternalEngineEvent::RateLimit { .. } => {}
+            ExternalEngineEvent::RateLimit { .. } | ExternalEngineEvent::ContextTokens { .. } => {}
             ExternalEngineEvent::Result { usage, .. } if interrupted => {
                 // The stopped turn: it is answered (counted) but is neither an
                 // error nor the end of the user's turn.
-                if usage.is_some() { self.accum.usage = usage; }
+                if usage.is_some() { self.accum.usage = usage.map(|u| self.with_context(u)); }
                 self.accum.flush(state, session_id);
                 self.results += 1;
                 return self.done();
@@ -505,6 +512,7 @@ impl TurnState {
                     self.accum.content = response.clone();
                 }
                 if let Some(usage) = usage {
+                    let usage = self.with_context(usage);
                     self.accum.usage = Some(if self.engine == ExternalEngineKind::Antigravity {
                         self.normalize_agy_usage(usage)
                     } else if self.engine == ExternalEngineKind::Codex {
@@ -526,6 +534,14 @@ impl TurnState {
         }
         false
     }
+    /// Stamp the turn's summed usage with the latest own call's prompt size.
+    fn with_context(&mut self, mut usage: TokenUsage) -> TokenUsage {
+        if let Some(tokens) = self.context_tokens.take() {
+            usage.context_tokens = Some(tokens);
+        }
+        usage
+    }
+
     /// Namespace a Codex item id for this turn; a repeated start of a call
     /// already shown only refreshes its arguments (`None` = consumed).
     fn codex_call(&mut self, state: &AppState, event: ExternalEngineEvent) -> Option<ExternalEngineEvent> {
@@ -563,6 +579,7 @@ impl TurnState {
                 cache_write_tokens: cumulative.cache_write_tokens.saturating_sub(prev.cache_write_tokens),
                 cost_nanos: cumulative.cost_nanos.saturating_sub(prev.cost_nanos),
                 list_cost_nanos: cumulative.list_cost_nanos.saturating_sub(prev.list_cost_nanos),
+                ..Default::default()
             },
             None => cumulative,
         };
@@ -573,6 +590,7 @@ impl TurnState {
             .and_then(crate::antigravity_history::latest_context_tokens)
         {
             delta.input_tokens = ctx;
+            delta.context_tokens = (ctx > 0).then_some(ctx);
         }
         delta
     }
@@ -585,6 +603,7 @@ impl TurnState {
 pub(crate) fn codex_turn_usage(mut usage: TokenUsage, context: Option<crate::codex_rollout::RolloutContext>) -> TokenUsage {
     usage.input_tokens = context.map_or(0, |c| c.context_tokens);
     usage.cache_read_tokens = usage.cache_read_tokens.min(usage.input_tokens);
+    usage.context_tokens = (usage.input_tokens > 0).then_some(usage.input_tokens);
     usage
 }
 

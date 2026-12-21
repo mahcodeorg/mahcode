@@ -19,6 +19,7 @@ fn assistant_message(cost_nanos: u64, list_cost_nanos: u64) -> Message {
         cache_write_tokens: 0,
         cost_nanos,
         list_cost_nanos,
+        ..Default::default()
     });
     message
 }
@@ -98,6 +99,7 @@ fn observer_skips_non_assistant_messages() {
         cache_write_tokens: 0,
         cost_nanos: 11_950,
         list_cost_nanos: 11_950,
+        ..Default::default()
     });
     observer(&tool_message);
     let sum = db

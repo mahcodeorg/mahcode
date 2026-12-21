@@ -19,6 +19,8 @@ describe('session list stats events', () => {
     expect(applySessionListEvent([base], usage(5000), NOW).sessions[0]?.context_tokens).toBe(5000);
     const kept = applySessionListEvent([{ ...base, context_tokens: 9 }], usage(0), NOW).sessions[0];
     expect(kept?.context_tokens).toBe(9);
+    const stamped = { type: 'step_progress', session_id: 's1', step_index: 0, duration_ms: 1, token_usage: { input_tokens: 8, context_tokens: 757_000 } } as SystemEvent;
+    expect(applySessionListEvent([base], stamped, NOW).sessions[0]?.context_tokens).toBe(757_000);
   });
 
   it('never asks for a refetch for an unknown session', () => {

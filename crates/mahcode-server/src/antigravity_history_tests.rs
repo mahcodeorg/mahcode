@@ -684,6 +684,7 @@ fn sync_repairs_inflated_cumulative_token_usage() {
         cache_write_tokens: 0,
         cost_nanos: 0,
         list_cost_nanos: 0,
+        ..Default::default()
     });
     db.insert_message(&reply).unwrap();
 

@@ -456,6 +456,7 @@ async fn dispatch_compact_locked(
             cache_write_tokens: 0,
             cost_nanos: 0,
             list_cost_nanos: 0,
+            ..Default::default()
         });
         let continuation = watchdog_validation.as_ref().map(|_| {
             Message::system(

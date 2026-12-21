@@ -306,6 +306,7 @@ async fn test_text_only_response_completes_in_one_step() {
             reasoning_tokens: 6,
             cache_read_tokens: 0,
             cache_write_tokens: 0,
+            ..Default::default()
         }),
         ..Default::default()
     });

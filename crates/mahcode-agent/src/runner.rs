@@ -438,6 +438,7 @@ impl SessionRunner {
                 total_usage.cache_write_tokens = total_usage
                     .cache_write_tokens
                     .saturating_add(usage.cache_write_tokens);
+                total_usage.context_tokens = usage.context_tokens.or(total_usage.context_tokens);
             }
 
             self.record_message(message.clone());

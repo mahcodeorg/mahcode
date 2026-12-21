@@ -153,6 +153,7 @@ fn test_parse_result_with_cache_usage() {
                 reasoning_tokens: 106,
                 cache_read_tokens: 12143,
                 cache_write_tokens: 0,
+                ..Default::default()
             }),
         }
     );

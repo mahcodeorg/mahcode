@@ -229,6 +229,11 @@ pub struct TokenUsage {
     /// unreported.
     #[serde(default)]
     pub list_cost_nanos: u64,
+    /// Prompt size (`input + cache_read + cache_write`) of the latest model
+    /// API call this record represents. Distinct from the summed counters,
+    /// which cover every call of a turn. `None` when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<u64>,
 }
 
 impl TokenUsage {
@@ -238,6 +243,32 @@ impl TokenUsage {
     /// accounted for inside the provider's input/output figures.
     pub fn total(&self) -> u64 {
         self.input_tokens + self.output_tokens
+    }
+
+    /// Prompt size of a single API call: input plus cache read and write.
+    pub fn prompt_tokens(&self) -> u64 {
+        self.input_tokens + self.cache_read_tokens + self.cache_write_tokens
+    }
+
+    /// This usage with `context_tokens` set from its own counters; only
+    /// valid when the usage describes exactly one API call.
+    pub fn with_single_call_context(mut self) -> Self {
+        let prompt = self.prompt_tokens();
+        self.context_tokens = (prompt > 0).then_some(prompt);
+        self
+    }
+
+    /// Adds `other`'s counters; the later record's `context_tokens` wins
+    /// (falling back to ours when `other` has none).
+    pub fn accumulate(&mut self, other: &TokenUsage) {
+        self.input_tokens += other.input_tokens;
+        self.output_tokens += other.output_tokens;
+        self.reasoning_tokens += other.reasoning_tokens;
+        self.cache_read_tokens += other.cache_read_tokens;
+        self.cache_write_tokens += other.cache_write_tokens;
+        self.cost_nanos += other.cost_nanos;
+        self.list_cost_nanos += other.list_cost_nanos;
+        self.context_tokens = other.context_tokens.or(self.context_tokens);
     }
 }
 

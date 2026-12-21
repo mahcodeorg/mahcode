@@ -43,6 +43,7 @@ impl LlmProvider for MockProvider {
                 reasoning_tokens: 3,
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
+                ..Default::default()
             })),
             Ok(StreamChunk::Done(None)),
         ];
@@ -108,6 +109,7 @@ async fn mock_stream_emits_expected_chunk_sequence() {
                 reasoning_tokens: 3,
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
+                ..Default::default()
             }),
             StreamChunk::Done(None),
         ]

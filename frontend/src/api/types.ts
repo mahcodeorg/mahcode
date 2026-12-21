@@ -28,6 +28,8 @@ export interface TokenUsage {
   reasoning_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  /** Prompt size of the latest model call this record represents; absent on older rows. */
+  context_tokens?: number | null;
 }
 
 export interface HealthResponse {
@@ -83,7 +85,7 @@ export interface SessionRecord
   last_message_at?: Timestamp | null;
   /** Number of persisted messages; absent on older daemons or sessions without any. */
   message_count?: number;
-  /** Input tokens of the latest model call (the context size); absent when unknown. */
+  /** Prompt size of the latest model call (the context size); absent when unknown. */
   context_tokens?: number | null;
   /** Idle time-to-live in seconds before the session is removed; absent when unlimited. */
   ttl_seconds?: number | null;

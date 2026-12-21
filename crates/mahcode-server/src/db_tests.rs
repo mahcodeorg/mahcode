@@ -606,6 +606,7 @@ fn test_message_persistence() {
         reasoning_tokens: 89,
         cache_read_tokens: 12,
         cache_write_tokens: 3,
+        ..Default::default()
     };
     let message = Message::assistant(session.id, "I will read the file first.")
         .with_thinking("I need to inspect src/lib.rs before editing it.")

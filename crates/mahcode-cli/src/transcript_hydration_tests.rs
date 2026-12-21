@@ -311,6 +311,7 @@ fn child_hydration_restores_user_thinking_tool_output_and_context_usage() {
                     reasoning_tokens: 120,
                     cache_read_tokens: 600,
                     cache_write_tokens: 40,
+                    ..Default::default()
                 },
                 "tool_calls": [{
                     "id": "tool-1",

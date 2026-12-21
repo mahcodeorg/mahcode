@@ -2,6 +2,7 @@
 // crates/mahcode-cli/src/transcript_hydration.rs.
 
 import type { MessageRecord, SessionRecord } from '../api/types';
+import { contextTokensOf } from './contextTokens';
 import { parseArgs } from '../components/session/tools/fileChanges';
 import {
   addUsage,
@@ -99,7 +100,7 @@ export function hydrateSession(
   for (const message of messages) {
     if (message.token_usage) {
       state.usage = addUsage(state.usage, message.token_usage);
-      if (message.role === 'assistant') state.lastInputTokens = message.token_usage.input_tokens;
+      if (message.role === 'assistant') state.lastInputTokens = contextTokensOf(message.token_usage);
     }
     if (message.role === 'system') {
       const content = message.content;

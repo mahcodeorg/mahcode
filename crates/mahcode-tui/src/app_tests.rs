@@ -261,6 +261,7 @@ fn step_progress_accumulates_token_usage() {
         cache_write_tokens: 250,
         cost_nanos: 0,
         list_cost_nanos: 0,
+        ..Default::default()
     };
     app.handle_server_message(
         WsServerMessage::Event(SystemEvent::StepProgress {

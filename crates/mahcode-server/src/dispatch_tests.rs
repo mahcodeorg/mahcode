@@ -686,6 +686,7 @@ async fn step_progress_is_published_to_event_bus() {
                             list_cost_nanos: 0,
                             input_tokens: 12,
                             output_tokens: 6,
+                            context_tokens: Some(12),
                             ..Default::default()
                         }
             )),

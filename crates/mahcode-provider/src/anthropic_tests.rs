@@ -514,6 +514,7 @@ fn mock_sse_stream_full_conversation() {
                 reasoning_tokens: 0,
                 cache_read_tokens: 10,
                 cache_write_tokens: 3,
+                ..Default::default()
             }),
             StreamChunk::ToolCall(ToolCallDelta {
                 index: 0,
@@ -537,6 +538,7 @@ fn mock_sse_stream_full_conversation() {
                 reasoning_tokens: 0,
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
+                ..Default::default()
             }),
             StreamChunk::Done(None),
         ]
@@ -559,6 +561,7 @@ fn mock_sse_stream_full_conversation() {
             reasoning_tokens: 0,
             cache_read_tokens: 10,
             cache_write_tokens: 3,
+            context_tokens: Some(63),
         })
     );
 }
