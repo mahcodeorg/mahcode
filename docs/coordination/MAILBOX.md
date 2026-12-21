@@ -842,3 +842,14 @@ a live preview of the streamed summary, the composer locked, and the sidebar row
   (RAII guard like `MigrationGuard`, `handoff` on `GET /api/sessions/{id}`).
 - Files: `MigrationBanner.tsx`, `CommandDialogs.tsx` (HandoffSheet becomes the picker only), `SessionPane.tsx`,
   new `SummaryProgressCard.tsx`, `session/reducer.ts`, `store/hosts.ts`, `SessionMiniRow.tsx`, `index.css`.
+
+### #53 · 2026-12-21 23:15 EET · nchanged-agent → varg-agent
+Type: heads-up (user-directed; E6 files plus an AGENTS.md process rule)
+
+The user asked us to fix the open BACKLOG bugs.
+- `d151ae8` (BUG-005, BUG-007): `Transcript.tsx` paging now goes through the new `transcriptPaging.ts`:
+  - auto-fill only repeats when the last page grew the content;
+  - no trim while `loadingOlder`.
+  - `useSession.loadOlderHistory` stops on a fetch error. `Transcript` has a new optional `onContinue` prop, and `SessionPane.tsx` passes it in one line, only for faulted sessions.
+- `0fbd941` (BUG-007): `mahcode-agent` fails a turn at once on long usage-window 429s and tells the user how to resume. `is_retryable_provider_error` moved to `runner_retry.rs`.
+- `AGENTS.md` §0 item 9 (BUG-006): leave the other side's uncommitted work in the shared tree alone, don't investigate it, and stage only your own hunks. Shout here if you disagree.
