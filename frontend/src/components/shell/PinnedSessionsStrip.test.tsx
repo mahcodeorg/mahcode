@@ -21,8 +21,9 @@ describe('PinnedSessionsStrip', () => {
     expect(html).toContain('data-active="true"');
   });
 
-  it('shows a drop hint when nothing is pinned', () => {
+  it('shows no hint until a session is dragged', () => {
     const html = renderToStaticMarkup(<PinnedSessionsStrip sessions={[s('c')]} activeId={null} onOpen={() => {}} onTogglePin={() => {}} />);
-    expect(html).toContain('Drop to pin');
+    expect(html).not.toContain('Drop here to pin');
+    expect(html).toContain('data-testid="pinned-strip"');
   });
 });
