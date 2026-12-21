@@ -309,8 +309,8 @@ export function WorkspaceInner({
       onTogglePin={sidebarActions.session.togglePin}
     />
   );
-  // Same condition WorkspaceMain uses to render the tab layout.
-  const headerInTabs = desktop && !autoRoute && !draft.draft && tabCount(layoutShell?.layout ?? null) > 0;
+  // Same condition WorkspaceMain uses to keep the tab layout (a draft shows as a tab in it).
+  const headerInTabs = desktop && !autoRoute && tabCount(layoutShell?.layout ?? null) > 0;
 
   return (
     <>
@@ -361,7 +361,8 @@ export function WorkspaceInner({
             onNewSession={() => setCreating('session')}
             draft={autoRoute ? null : draft.draft}
             draftLabel={draft.draft ? draftLabel(draft.draft, tree.workspaces, data.projects) : null}
-            onNewDraft={() => (layoutWorkspaceId ? draft.openInWorkspace(layoutWorkspaceId) : setCreating('session'))}
+            onNewDraft={(model) => (layoutWorkspaceId ? draft.openInWorkspace(layoutWorkspaceId, model) : setCreating('session'))}
+            onDiscardDraft={draft.discard}
             onDraftCreated={onDraftCreated}
             onSessionChanged={data.upsertSession}
             layout={layoutShell}

@@ -10,6 +10,8 @@ import { browserStore, loadLastModel } from '../store/servers';
 export interface SessionDraft {
   workspaceId: string | null;
   projectId: string | null;
+  /** Model picked from the tab strip's "+" menu (e.g. an engine); null/absent = the usual default. */
+  model?: string | null;
 }
 
 /** Primary workspace of a project, else its first workspace. */

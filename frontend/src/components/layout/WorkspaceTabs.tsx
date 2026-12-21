@@ -5,8 +5,10 @@ import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
 import { topCornerGroups } from '../../layout/model';
 import { SplitView } from '../tabs/SplitView';
 import { TabGroupView } from '../tabs/TabGroupView';
+import { newTabOptions, type NewTabOption } from '../tabs/newTabOptions';
+import { requestProjectTerminal } from '../session/terminalRequest';
 import { SessionPane } from '../session/SessionPane';
-import type { WorkspaceMainProps } from './WorkspaceMain';
+import { renderDraftPane, type WorkspaceMainProps } from './WorkspaceMain';
 
 export interface WorkspaceTabsProps {
   main: WorkspaceMainProps;
@@ -15,7 +17,7 @@ export interface WorkspaceTabsProps {
 }
 
 /** Keeps the session streaming while its pane is mounted (all visible panes stay live). */
-function WatchedSessionPane({ main: p, sessionId }: { main: WorkspaceMainProps; sessionId: string }) {
+function WatchedSessionPane({ main: p, sessionId, desktopTabs }: { main: WorkspaceMainProps; sessionId: string; desktopTabs: boolean }) {
   const { socket } = p;
   useEffect(() => socket.watch(sessionId), [socket, sessionId]);
   const record = p.sessions.find((s) => s.id === sessionId) ?? null;
@@ -50,6 +52,7 @@ function WatchedSessionPane({ main: p, sessionId }: { main: WorkspaceMainProps; 
         owner ? { title: owner.title?.trim() || owner.agent || 'owner session', onOpen: () => p.select(owner.id) } : null
       }
       onDeleted={p.onSessionDeleted}
+      desktopTabs={desktopTabs}
     />
   );
 }
@@ -68,14 +71,30 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
   const multiple = Object.keys(layout.groups).length > 1;
   const renderTab = (tab: LayoutTab) =>
     tab.kind === 'session' ? (
-      <WatchedSessionPane key={tab.ref} main={p} sessionId={tab.ref} />
+      <WatchedSessionPane key={tab.ref} main={p} sessionId={tab.ref} desktopTabs={desktop} />
     ) : (
       <div className="flex flex-1 items-center justify-center text-sm text-muted">Unsupported tab</div>
     );
   const corners = desktop ? topCornerGroups(layout.root) : null;
+  const draftGroupId = desktop && p.draft ? layout.active_group_id : null;
+  const activeSessionOf = (groupId: string) => {
+    const group = layout.groups[groupId];
+    const tab = group?.active_tab_id ? layout.tabs[group.active_tab_id] : undefined;
+    return tab?.kind === 'session' ? (p.sessions.find((s) => s.id === tab.ref) ?? null) : null;
+  };
+  const pickNewTab = (groupId: string, option: NewTabOption) => {
+    const session = activeSessionOf(groupId);
+    if (option.kind === 'terminal') {
+      if (session) requestProjectTerminal(session.id);
+      return;
+    }
+    shell.focusGroup(groupId);
+    p.onNewDraft(option.model);
+  };
   const renderGroup = (groupId: string) => {
     const group = layout.groups[groupId];
     if (!group) return null;
+    const hasDraft = draftGroupId === groupId;
     return (
       <TabGroupView
         group={group}
@@ -84,7 +103,10 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
         tabTitles={tabTitles}
         active={multiple && layout.active_group_id === groupId}
         onFocus={shell.focusGroup}
-        onActivateTab={shell.activateTab}
+        onActivateTab={(gid, tid) => {
+          if (p.draft) p.onDiscardDraft?.();
+          shell.activateTab(gid, tid);
+        }}
         onCloseTab={shell.closeTab}
         onNewTab={() => p.onNewDraft()}
         onReorderTab={desktop ? shell.reorderTab : undefined}
@@ -92,6 +114,11 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
         renderTab={renderTab}
         leading={corners?.left === groupId ? p.tabChrome?.leading : undefined}
         trailing={corners?.right === groupId ? p.tabChrome?.trailing : undefined}
+        newTabOptions={desktop ? newTabOptions(p.models, Boolean(activeSessionOf(groupId)?.project_id)) : undefined}
+        onNewTabOption={desktop ? pickNewTab : undefined}
+        draftTab={hasDraft ? { label: p.draftLabel ? `New · ${p.draftLabel}` : 'New session', onClose: () => p.onDiscardDraft?.() } : null}
+        draftBody={hasDraft ? renderDraftPane(p, true) : undefined}
+        compact={!desktop}
       />
     );
   };

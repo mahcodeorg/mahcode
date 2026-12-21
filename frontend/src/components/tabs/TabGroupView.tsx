@@ -17,6 +17,8 @@ export interface TabGroupViewProps extends TabStripProps {
   renderTab: (tab: LayoutTab) => ReactNode;
   /** Optional callback fired when this group is interacted with. */
   onFocus?: (groupId: string) => void;
+  /** Body of the transient draft tab; replaces the active tab while set. */
+  draftBody?: ReactNode;
 }
 
 /** Single split-pane group: a `TabStrip` above the active tab or empty placeholder (§5.3). */
@@ -32,6 +34,11 @@ export function TabGroupView({
   onSplitTab,
   leading,
   trailing,
+  newTabOptions,
+  onNewTabOption,
+  draftTab,
+  draftBody,
+  compact,
   active = false,
   renderTab,
   onFocus,
@@ -63,9 +70,15 @@ export function TabGroupView({
         onSplitTab={onSplitTab}
         leading={leading}
         trailing={trailing}
+        newTabOptions={newTabOptions}
+        onNewTabOption={onNewTabOption}
+        draftTab={draftTab}
+        compact={compact}
       />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {activeTab ? (
+        {draftBody ? (
+          draftBody
+        ) : activeTab ? (
           renderTab(activeTab)
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-muted">

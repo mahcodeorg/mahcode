@@ -292,7 +292,7 @@ const Row = memo(function Row({
         {hasBubble && (
           <div
             className={clsx(
-              'min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface text-[13px] leading-[1.5]',
+              'min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface text-[14.5px] leading-[1.6]',
               images.length > 0 && !text ? 'p-2' : 'px-3.5 py-2.5',
               item.delivery && 'opacity-70',
             )}
@@ -346,7 +346,7 @@ const AssistantRow = memo(function AssistantRow({ item }: { item: AssistantItem 
       {item.thinking && (
         <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} durationMs={item.durationMs} />
       )}
-      {item.content && <Markdown text={item.content} className="text-[13px] leading-[1.5]" />}
+      {item.content && <Markdown text={item.content} className="text-[14.5px] leading-[1.6]" />}
       {toolSegments.length > 0 && (
         <div className={clsx('flex flex-col', item.content && 'mt-2')}>
           {toolSegments.map((seg) =>

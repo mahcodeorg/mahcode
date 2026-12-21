@@ -47,6 +47,7 @@ import { Transcript } from './Transcript';
 import { modelNeedsPersist, parseModelEffort } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
+import { onProjectTerminalRequest } from './terminalRequest';
 import { useQuota } from '../../session/useQuota';
 
 type Dialog = 'help' | 'rename' | 'delete' | 'handoff' | null;
@@ -78,6 +79,12 @@ export interface SessionPaneProps {
   ownerSession?: OwnerSessionLink | null;
   /** Session list (or attached subset) for the Overview card's Sessions section. */
   attachedSessions?: readonly SessionRecord[];
+  /**
+   * Desktop tab layout: the tab strip replaces the session header, and the
+   * context meter, terminal toggle and project/host move into the Overview.
+   * Phones keep the header.
+   */
+  desktopTabs?: boolean;
 }
 
 export function SessionPane({
@@ -100,6 +107,7 @@ export function SessionPane({
   automation,
   ownerSession,
   attachedSessions,
+  desktopTabs = false,
 }: SessionPaneProps) {
   // Registered before useSession subscribes so the post-subscribe status events are seen.
   const live = useSessionTelemetry(socket, sessionId);
@@ -258,7 +266,23 @@ export function SessionPane({
     processes,
     onOpenProcess: setOpenProcessId,
     quota: quotaData,
+    info: desktopTabs
+      ? {
+          view,
+          onOpenContext: panel.toggle,
+          terminal: projectId
+            ? { count: terminals.terminals.length, open: terminals.overlayOpen, onToggle: terminals.toggleOverlay }
+            : null,
+          projectPath,
+          serverName: server.name,
+          connection,
+          automation,
+          ownerSession,
+        }
+      : null,
   });
+  const { setOverlayOpen: setTerminalOpen } = terminals;
+  useEffect(() => onProjectTerminalRequest(sessionId, () => setTerminalOpen(true)), [sessionId, setTerminalOpen]);
 
   const rename = useCallback(
     (next: string) => api.updateSession(sessionId, { title: next }).then(onSessionChanged),
@@ -414,7 +438,7 @@ export function SessionPane({
     <AttachmentFetcherContext.Provider value={fetchAttachment}>
     <SessionImageFetcherContext.Provider value={fetchSessionImage}>
     <div className="flex min-h-0 flex-1 flex-col">
-      <SessionHeader
+      {!desktopTabs && <SessionHeader
         title={title}
         agent={record?.agent}
         running={state.running}
@@ -443,7 +467,7 @@ export function SessionPane({
         terminalOpen={terminals.overlayOpen}
         terminalCount={terminals.terminals.length}
         onToggleTerminal={projectId ? terminals.toggleOverlay : undefined}
-      />
+      />}
       {auth && auth.state.kind !== 'ok' ? (
         <AuthNotice state={auth.state} now={auth.now} relay={server.kind === 'relay'} onEditServer={onEditServer} />
       ) : connection !== 'open' && (
@@ -506,6 +530,13 @@ export function SessionPane({
         </OpenChildContext.Provider>
         </AttachedSessionsContext.Provider>
         {overview.floating}
+        {desktopTabs && (
+          <>
+            {/* Anchor for the telemetry popover now that the chip lives in the Overview. */}
+            <span ref={chipRef} aria-hidden className="pointer-events-none absolute right-6 top-3 h-0 w-0" />
+            {overview.headerButton && <div className="absolute right-2 top-2 z-[5]">{overview.headerButton}</div>}
+          </>
+        )}
       </div>
       <div style={overview.inset + scrollbarWidth > 0 ? { paddingRight: overview.inset + scrollbarWidth } : undefined}>
       {isChild ? (

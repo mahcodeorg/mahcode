@@ -23,7 +23,7 @@ interface Options {
 
 export interface SessionDraftApi {
   draft: SessionDraft | null;
-  openInWorkspace: (workspaceId: string) => void;
+  openInWorkspace: (workspaceId: string, model?: string | null) => void;
   openInProject: (projectId: string) => void;
   openBeside: (session: Pick<SessionRecord, 'workspace_id' | 'project_id'>) => void;
   discard: () => void;
@@ -55,7 +55,10 @@ export function useSessionDraft({ workspaces, setActiveWorkspace, nav }: Options
 
   return {
     draft,
-    openInWorkspace: useCallback((id: string) => open(draftInWorkspace(workspaces, id)), [open, workspaces]),
+    openInWorkspace: useCallback(
+      (id: string, model?: string | null) => open({ ...draftInWorkspace(workspaces, id), model: model ?? null }),
+      [open, workspaces],
+    ),
     openInProject: useCallback((id: string) => open(draftInProject(workspaces, id)), [open, workspaces]),
     openBeside: useCallback(
       (session) => {

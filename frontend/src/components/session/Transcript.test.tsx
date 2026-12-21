@@ -117,7 +117,7 @@ describe('Transcript tool grouping', () => {
 });
 
 describe('Transcript §6.3 styling', () => {
-  it('centers prose at max-w-[46rem] with 13px/1.5 text and Thought for <duration>', () => {
+  it('centers prose at max-w-[46rem] with 14.5px/1.6 text and Thought for <duration>', () => {
     const html = renderToStaticMarkup(
       <Transcript
         items={[
@@ -140,7 +140,7 @@ describe('Transcript §6.3 styling', () => {
       />,
     );
     expect(html).toContain('max-w-[46rem]');
-    expect(html).toContain('text-[13px] leading-[1.5]');
+    expect(html).toContain('text-[14.5px] leading-[1.6]');
     expect(html).toContain('Thought for 6s');
 
     const fallbackThought = renderToStaticMarkup(<ThinkingBlock text="Hmm" active={false} />);

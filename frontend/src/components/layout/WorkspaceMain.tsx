@@ -42,8 +42,10 @@ export interface WorkspaceMainProps {
   /** Unsent new-session draft; takes over the main pane. */
   draft?: SessionDraft | null;
   draftLabel?: string | null;
-  /** The `+` tab button: start a draft in the current workspace. */
-  onNewDraft: () => void;
+  /** The `+` tab button: start a draft in the current workspace (optionally with a model). */
+  onNewDraft: (model?: string | null) => void;
+  /** Leave the unsent draft (its tab's ×). */
+  onDiscardDraft?: () => void;
   onDraftCreated: (session: SessionRecord) => void;
   onSessionChanged: (session: SessionRecord) => void;
   onSessionDeleted: (id: string) => void;
@@ -80,26 +82,11 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
       </Suspense>
     );
   }
-  if (p.draft) {
-    const project = p.projects.find((x) => x.id === p.draft!.projectId);
-    return (
-      <DraftSessionPane
-        key={`${p.draft.workspaceId}:${p.draft.projectId}`}
-        api={p.api}
-        socket={p.socket}
-        server={p.server}
-        draft={p.draft}
-        label={p.draftLabel ?? null}
-        projectPath={project?.path ?? null}
-        models={p.models}
-        connection={p.connection}
-        onOpenMenu={p.onOpenMenu}
-        onCreated={p.onDraftCreated}
-      />
-    );
-  }
   const tabbed = p.layout && tabCount(p.layout.layout) > 0;
-  if (tabbed && p.layout) return <WorkspaceTabs main={p} shell={p.layout} desktop={p.desktop ?? true} />;
+  // Desktop keeps the tab strip and shows the draft as a transient tab inside it.
+  if (tabbed && p.layout && (p.desktop ?? true)) return <WorkspaceTabs main={p} shell={p.layout} desktop />;
+  if (p.draft) return renderDraftPane(p, false);
+  if (tabbed && p.layout) return <WorkspaceTabs main={p} shell={p.layout} desktop={false} />;
   if (!activeId) {
     return (
       <EmptyState
@@ -140,6 +127,28 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
         owner ? { title: owner.title?.trim() || owner.agent || 'owner session', onOpen: () => p.select(owner.id) } : null
       }
       onDeleted={p.onSessionDeleted}
+    />
+  );
+}
+
+/** The unsent new-session pane; `hideHeader` inside the desktop tab layout. */
+export function renderDraftPane(p: WorkspaceMainProps, hideHeader: boolean) {
+  const draft = p.draft!;
+  const project = p.projects.find((x) => x.id === draft.projectId);
+  return (
+    <DraftSessionPane
+      key={`${draft.workspaceId}:${draft.projectId}:${draft.model ?? ''}`}
+      api={p.api}
+      socket={p.socket}
+      server={p.server}
+      draft={draft}
+      label={p.draftLabel ?? null}
+      projectPath={project?.path ?? null}
+      models={p.models}
+      connection={p.connection}
+      onOpenMenu={p.onOpenMenu}
+      onCreated={p.onDraftCreated}
+      hideHeader={hideHeader}
     />
   );
 }

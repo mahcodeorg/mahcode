@@ -36,6 +36,7 @@ export function DraftSessionPane({
   onOpenMenu,
   onExpandSidebar,
   onCreated,
+  hideHeader = false,
 }: {
   api: ApiClient;
   socket: MahcodeSocket;
@@ -50,8 +51,10 @@ export function DraftSessionPane({
   onExpandSidebar?: () => void;
   /** The session now exists and carries the first message; open it. */
   onCreated: (session: SessionRecord) => void;
+  /** Desktop tab layout: the draft tab in the strip replaces the header. */
+  hideHeader?: boolean;
 }) {
-  const [model, setModel] = useState<string | null>(() => pickDefaultModel(null, models, server.id));
+  const [model, setModel] = useState<string | null>(() => draft.model ?? pickDefaultModel(null, models, server.id));
   const [userPicked, setUserPicked] = useState(false);
   const [permissionMode, setPermissionMode] = useState<PermissionMode | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -102,7 +105,7 @@ export function DraftSessionPane({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <SessionHeader
+      {!hideHeader && <SessionHeader
         title="New session"
         running={false}
         turnStartedAt={null}
@@ -114,7 +117,7 @@ export function DraftSessionPane({
         onStop={() => undefined}
         onOpenMenu={onOpenMenu}
         onExpandSidebar={onExpandSidebar}
-      />
+      />}
       {offline && (
         <div className="flex items-center justify-center gap-2 border-b border-warn/30 bg-warn/10 px-3 py-1.5 text-xs text-fg">
           <WifiOff className="h-3.5 w-3.5 text-warn" />

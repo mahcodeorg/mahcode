@@ -72,6 +72,7 @@ export function useSessionOverview({
   processes,
   onOpenProcess,
   quota,
+  info,
 }: {
   api: ApiClient;
   serverId: string;
@@ -86,6 +87,7 @@ export function useSessionOverview({
   processes?: { list: BackgroundProcess[]; tails: Record<string, string> };
   onOpenProcess?: (processId: string) => void;
   quota?: OverviewData['quota'];
+  info?: OverviewData['info'];
 }) {
   const width = useWidth(columnRef);
   const mode = width > 0 ? overviewMode(width) : 'popover';
@@ -124,6 +126,7 @@ export function useSessionOverview({
     attachedSessions: attached,
     mcp,
     quota,
+    info,
     processes: processes && onOpenProcess ? { list: processes.list, tails: processes.tails, onOpen: openProcess } : undefined,
   };
   const running =
