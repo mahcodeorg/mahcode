@@ -185,7 +185,7 @@ export function WorkspaceSidebar({
       ) : null}
 
       {/* Scrollable tree */}
-      <nav aria-label="Workspaces" className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <nav aria-label="Workspaces" className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-2 pt-1">
         {visibleHosts.length > 0 ? (
           <div
             aria-label="Connected hosts"

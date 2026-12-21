@@ -81,7 +81,7 @@ export function SidebarGroups(props: SidebarGroupsProps) {
     : undefined;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {groups.map((group) => (
         <ProjectGroupSection key={group.key} group={group} depth={0} sidebar={props} dnd={dnd} />
       ))}

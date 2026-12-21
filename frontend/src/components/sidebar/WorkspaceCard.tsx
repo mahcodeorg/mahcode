@@ -1,4 +1,4 @@
-import { ArrowUpRight, MoreHorizontal, Pin, StickyNote } from 'lucide-react';
+import { ArrowUpRight, GitBranch, MoreHorizontal, Pin, StickyNote } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { SessionRecord } from '../../api/types';
 import type { SessionUiState, WorkspaceRecord } from '../../api/workspaces';
@@ -7,15 +7,20 @@ import { mostRecentSession } from '../../workspace/sessionPicking';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
 import { SessionMiniRow, type ClickModifiers } from './SessionMiniRow';
 import { pinnedFirst } from './sessionOrder';
+import { SHOW_LESS_LABEL, showMoreLabel, splitVisible } from './sessionListModel';
 import type { MenuPoint } from './sidebarActions';
 
-const DEFAULT_VISIBLE_SESSIONS = 3;
 
 export interface WorkspaceCardProps {
   workspace: WorkspaceRecord;
   sessions: readonly SessionRecord[];
   state: SessionUiState;
   childWorkspaces?: readonly WorkspaceNode[];
+  /** `inline`: no workspace header (the project header shows the branch). */
+  variant?: 'inline' | 'section';
+  /** Session list expanded past the default cap (controlled; local state when omitted). */
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
   selected?: boolean;
   activeWorkspaceId?: string | null;
   activeSessionId?: string | null;
@@ -31,19 +36,51 @@ export interface WorkspaceCardProps {
   nowMs?: number;
 }
 
+function gitSummaryTitle(git: NonNullable<WorkspaceRecord['git']>): string {
+  const parts = [git.branch ?? 'detached'];
+  if (git.insertions > 0 || git.deletions > 0) parts.push(`+${git.insertions}/−${git.deletions}`);
+  return parts.join('  ');
+}
+
+/** Branch glyph + name + ahead/behind and diff stats; shared by the inline project header and sub-headers. */
+export function WorkspaceGitSummary({ git, className = '' }: { git: NonNullable<WorkspaceRecord['git']>; className?: string }) {
+  return (
+    <span className={`flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-muted ${className}`} data-testid="workspace-git" title={gitSummaryTitle(git)}>
+      <span className="flex min-w-0 items-center gap-1" title={git.branch ?? 'detached'}>
+        <GitBranch size={11} aria-hidden className="shrink-0 text-faint" />
+        <span className="min-w-0 truncate">{git.branch ?? 'detached'}</span>
+      </span>
+      {git.ahead > 0 ? <span className="shrink-0">↑{git.ahead}</span> : null}
+      {git.behind > 0 ? <span className="shrink-0">↓{git.behind}</span> : null}
+      {git.insertions > 0 || git.deletions > 0 ? (
+        <span className="shrink-0">
+          <span className="text-success">+{git.insertions}</span>
+          {'/'}
+          <span className="text-danger">−{git.deletions}</span>
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /**
- * Sidebar card representing a project workspace and up to 3 session rows (§5.2).
- * Accepts dropped session rows to move them into this workspace (§4.5).
+ * A workspace's sessions (and worker children) in the project tree (§5.2).
+ * `inline` renders no header of its own (the project header carries the branch);
+ * `section` adds a compact sub-header. Accepts dropped session rows to move
+ * them into this workspace (§4.5).
  */
 export function WorkspaceCard({
   workspace,
   sessions,
   state,
   childWorkspaces,
+  variant = 'section',
   selected = false,
   activeWorkspaceId = null,
   activeSessionId = null,
   showModels = true,
+  expanded: expandedProp,
+  onToggleExpanded,
   onSelectWorkspace,
   onSelectSession,
   multiSelectedIds,
@@ -53,20 +90,23 @@ export function WorkspaceCard({
   onOpenInSplit,
   nowMs,
 }: WorkspaceCardProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [localExpanded, setLocalExpanded] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const expanded = expandedProp ?? localExpanded;
+  const toggleExpanded = onToggleExpanded ?? (() => setLocalExpanded((v) => !v));
 
   const label = workspace.display_name || workspace.name;
   // Pinned sessions first; the rest keep their recency order.
   const ordered = useMemo(() => pinnedFirst(sessions), [sessions]);
-  const visible = expanded ? ordered : ordered.slice(0, DEFAULT_VISIBLE_SESSIONS);
-  const hiddenCount = Math.max(0, ordered.length - visible.length);
+  const { visible, hiddenCount, canCollapse } = splitVisible(ordered, expanded);
   const git = workspace.git;
+  const inline = variant === 'inline';
 
   return (
     <div
       role="group"
       aria-label={label}
+      data-variant={variant}
       onDragOver={(e) => {
         if (!onDropSession) return;
         e.preventDefault();
@@ -91,66 +131,46 @@ export function WorkspaceCard({
         e.preventDefault();
         onOpenWorkspaceMenu(workspace, { x: e.clientX, y: e.clientY });
       }}
-      className={[
-        'cursor-pointer rounded-[10px] px-2.5 py-2 transition-colors',
-        selected
-          ? 'bg-shell-accent'
-          : 'hover:bg-shell-accent/60',
-        dragOver ? 'ring-1 ring-faint' : '',
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      className={['rounded-lg transition-colors', dragOver ? 'ring-1 ring-faint' : ''].filter(Boolean).join(' ')}
     >
-      <div className="group/card flex items-center gap-2">
-        <AgentStatusMark state={state} size={14} />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">
-          {label}
-        </span>
-        {workspace.pinned_at ? <Pin size={11} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
-        {workspace.note.trim() ? (
-          <span title={workspace.note} className="shrink-0 text-faint">
-            <StickyNote size={12} />
+      {inline ? null : (
+        <div
+          className={[
+            'group/card relative flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors',
+            selected ? 'bg-fg/[0.07]' : 'hover:bg-fg/[0.05]',
+          ].join(' ')}
+        >
+          <AgentStatusMark state={state} size={12} />
+          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-fg" title={label}>
+            {label}
           </span>
-        ) : null}
-        {workspace.kind === 'primary' ? (
-          <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-muted bg-fg/10">
-            primary
-          </span>
-        ) : null}
-        {onOpenWorkspaceMenu ? (
-          <button
-            type="button"
-            aria-label={`Actions for ${label}`}
-            title="Workspace actions"
-            onClick={(e) => {
-              e.stopPropagation();
-              const rect = e.currentTarget.getBoundingClientRect();
-              onOpenWorkspaceMenu(workspace, { x: rect.left, y: rect.bottom + 2 });
-            }}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:bg-fg/10 hover:text-fg group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100"
-          >
-            <MoreHorizontal size={13} />
-          </button>
-        ) : null}
-      </div>
-
-      {git ? (
-        <div className="mt-0.5 flex items-center gap-2 pl-[22px] font-mono text-[11px] text-muted">
-          <span className="min-w-0 truncate">{git.branch ?? 'detached'}</span>
-          {git.ahead > 0 ? <span className="shrink-0">↑{git.ahead}</span> : null}
-          {git.behind > 0 ? <span className="shrink-0">↓{git.behind}</span> : null}
-          {git.insertions > 0 || git.deletions > 0 ? (
-            <span className="shrink-0">
-              <span className="text-success">+{git.insertions}</span>
-              {'/'}
-              <span className="text-danger">−{git.deletions}</span>
+          {git ? <WorkspaceGitSummary git={git} className="max-w-[55%] shrink" /> : null}
+          {workspace.pinned_at ? <Pin size={11} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
+          {workspace.note.trim() ? (
+            <span title={workspace.note} className="shrink-0 text-faint">
+              <StickyNote size={12} />
             </span>
           ) : null}
+          {onOpenWorkspaceMenu ? (
+            <button
+              type="button"
+              aria-label={`Actions for ${label}`}
+              title="Workspace actions"
+              onClick={(e) => {
+                e.stopPropagation();
+                const rect = e.currentTarget.getBoundingClientRect();
+                onOpenWorkspaceMenu(workspace, { x: rect.left, y: rect.bottom + 2 });
+              }}
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:bg-fg/10 hover:text-fg group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100"
+            >
+              <MoreHorizontal size={13} />
+            </button>
+          ) : null}
         </div>
-      ) : null}
+      )}
 
       {visible.length > 0 ? (
-        <div className="mt-1.5 flex flex-col gap-0.5 pl-[18px]">
+        <div className={['flex flex-col gap-px', inline ? '' : 'ml-[7px] mt-px border-l border-border/40 pl-0'].join(' ')}>
           {visible.map((session) => (
             <SessionMiniRow
               key={session.id}
@@ -164,23 +184,25 @@ export function WorkspaceCard({
               nowMs={nowMs}
             />
           ))}
-          {hiddenCount > 0 ? (
+          {hiddenCount > 0 || canCollapse ? (
             <button
               type="button"
+              data-testid={canCollapse ? 'sessions-show-less' : 'sessions-show-more'}
+              aria-expanded={canCollapse}
               onClick={(e) => {
                 e.stopPropagation();
-                setExpanded(true);
+                toggleExpanded();
               }}
-              className="px-1.5 py-0.5 text-left text-[11px] text-muted hover:text-fg"
+              className="rounded py-1 pl-[29px] pr-2 text-left text-[11px] text-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
             >
-              +{hiddenCount} more
+              {canCollapse ? SHOW_LESS_LABEL : showMoreLabel(hiddenCount)}
             </button>
           ) : null}
         </div>
       ) : null}
 
       {childWorkspaces && childWorkspaces.length > 0 ? (
-        <div className="mt-1.5 flex flex-col gap-1 pl-[18px]">
+        <div className="mt-1 flex flex-col gap-0.5 pl-3">
           {childWorkspaces.map((child) => (
             <ChildWorkspaceCard
               key={child.workspace.id}

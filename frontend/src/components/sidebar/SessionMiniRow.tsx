@@ -1,4 +1,4 @@
-import { CalendarPlus, MoreHorizontal, Pin } from 'lucide-react';
+import { MoreHorizontal, Pin } from 'lucide-react';
 import { useRef, type MouseEvent } from 'react';
 import type { SessionRecord } from '../../api/types';
 import { sessionUiState } from '../../workspace/status';
@@ -9,7 +9,7 @@ import { findModelInfo } from '../../lib/models';
 import { SessionCardGauge } from './SessionCardGauge';
 import { SessionDetailPopover } from './SessionDetailPopover';
 import { useSessionModels } from './SessionModelsContext';
-import { buildSessionDetail, contextGauge, createdAgeWords, formatCreatedAge, shortModelName } from './sessionCardStats';
+import { buildSessionDetail, contextGauge, shortModelName } from './sessionCardStats';
 import { modelFamily } from './sessionCardStyle';
 import { useHoverDetail } from './useHoverDetail';
 
@@ -74,8 +74,6 @@ export function SessionMiniRow({
   const running = session.status === 'running';
   const contextWindow = findModelInfo(models, session.selected_model)?.contextWindowTokens ?? null;
   const gauge = contextGauge(session.context_tokens, contextWindow);
-  const created = formatCreatedAge(session.created_at, nowMs);
-  const createdWords = createdAgeWords(session.created_at, nowMs);
   const activityLabel = activity === 'handoff' ? 'Handing off' : activity === 'summarizing' ? 'Summarizing' : 'Migrating';
 
   return (
@@ -83,7 +81,7 @@ export function SessionMiniRow({
       ref={rowRef}
       {...hover.handlers}
       className={[
-        'group/row relative flex w-full items-center rounded-lg transition-colors',
+        'group/row relative -ml-px flex w-full items-center overflow-hidden rounded-lg transition-colors',
         indented ? 'pl-3.5' : '',
         activity ? 'session-card-activity bg-progress/10 text-fg' : running ? 'session-card-running' : '',
         multiSelected
@@ -114,7 +112,7 @@ export function SessionMiniRow({
           e.stopPropagation();
           onSelect?.(session.id, e);
         }}
-        className="flex min-w-0 flex-1 flex-col gap-0.5 px-2 py-1.5 text-left text-[13px] outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-accent/60"
+        className="flex min-w-0 flex-1 flex-col gap-0.5 px-2 py-1.5 text-left text-[13px] outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60"
       >
         <span className="flex min-w-0 items-center gap-2">
           {activity ? (
@@ -143,23 +141,13 @@ export function SessionMiniRow({
             </span>
           ) : null}
         </span>
-        {/* Items that do not fit wrap onto a clipped second row, so the last
-            ones vanish whole: tokens, then model, then created. */}
+        {/* Gauge and model chip only; created time and token counts live in the hover panel.
+            A chip that does not fit wraps onto a clipped second row and vanishes whole. */}
         <span
           data-testid="session-card-meta"
-          className="flex h-[14px] min-w-0 flex-wrap items-center gap-x-2.5 overflow-hidden pl-[22px] text-[11px] leading-[14px] text-muted"
+          className="flex h-[14px] min-w-0 flex-wrap items-center gap-x-2 overflow-hidden pl-[21px] text-[11px] leading-[14px] text-muted"
         >
           <SessionCardGauge gauge={gauge} live={running || activity !== null} />
-          {created ? (
-            <span
-              className="flex shrink-0 items-center gap-0.5 whitespace-nowrap text-faint"
-              title={`Created ${createdWords}`}
-              aria-label={`Created ${createdWords}`}
-            >
-              <CalendarPlus size={10} aria-hidden />
-              {created}
-            </span>
-          ) : null}
           {model ? (
             <span
               className="model-chip shrink-0 whitespace-nowrap rounded-full px-1.5 text-[10px] font-medium"
@@ -167,11 +155,6 @@ export function SessionMiniRow({
               data-family={modelFamily(session.selected_model)}
             >
               {model}
-            </span>
-          ) : null}
-          {gauge.tokensLabel ? (
-            <span className="shrink-0 whitespace-nowrap tabular-nums text-faint" data-testid="session-card-tokens">
-              {gauge.tokensLabel}
             </span>
           ) : null}
         </span>

@@ -56,7 +56,7 @@ describe('SessionMiniRow activity marker', () => {
 });
 
 describe('SessionMiniRow second line', () => {
-  it('shows model, a context gauge and the created age on one meta line', () => {
+  it('shows only the gauge and model chip on the second line', () => {
     const html = row({
       selected_model: 'deepseek/deepseek-v4',
       context_tokens: 84_000,
@@ -65,12 +65,11 @@ describe('SessionMiniRow second line', () => {
     expect(html).toContain('data-testid="session-card-meta"');
     expect(html).toContain('>deepseek v4<');
     expect(html).toContain('data-testid="context-gauge"');
-    // No catalog in a static render: the window is unknown, so the gauge shows plain tokens.
-    expect(html).toContain('>84k<');
-    expect(html).toContain('aria-label="Created 3 days ago"');
     expect(html).toContain('title="Last activity');
-    // gauge first, then created, model and tokens (drop order is reversed)
-    const order = ['context-gauge"', 'Created 3 days ago', 'session-card-model'].map((k) => html.indexOf(k));
+    // Created marker and token count moved to the hover detail panel.
+    expect(html).not.toContain('Created 3 days ago');
+    expect(html).not.toContain('session-card-tokens');
+    const order = ['context-gauge"', 'session-card-model'].map((k) => html.indexOf(k));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 

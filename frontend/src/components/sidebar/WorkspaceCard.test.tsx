@@ -58,7 +58,7 @@ describe('WorkspaceCard & SessionMiniRow (§5.2)', () => {
     expect(formatShortAge('2026-12-18T20:00:00Z', now)).toBe('2d');
   });
 
-  it('renders title, primary badge, branch summary, and caps sessions at 3', () => {
+  it('renders the sub-header, branch summary, and caps sessions at 3', () => {
     const html = renderToStaticMarkup(
       <WorkspaceCard
         workspace={workspace}
@@ -74,12 +74,13 @@ describe('WorkspaceCard & SessionMiniRow (§5.2)', () => {
       />,
     );
     expect(html).toContain('EU Promo Checkout');
-    expect(html).toContain('primary');
+    expect(html).toContain('data-variant="section"');
+    expect(html).not.toContain('>primary<');
     expect(html).toContain('fix/eu-promo');
     expect(html).toContain('+18');
     expect(html).toContain('−5');
     expect(html).toContain('opus 5.5');
-    expect(html).toContain('+1 more');
+    expect(html).toContain('Show 1 more');
     expect(html).not.toContain('Fourth');
   });
 
