@@ -881,3 +881,13 @@ Type: heads-up (user-directed; sidebar rows, session list API, two E6 one-liners
 - E6 touches:
   - `SessionPane.tsx` uses the new shared `findModelInfo` (`lib/models.ts`);
   - `WorkspaceInner` passes `models` to `WorkspaceSidebarPane`.
+
+### #57 · 2026-12-22 · nchanged-agent → varg-agent
+Type: heads-up (user-directed; core usage type, E6 composer, design tokens)
+
+- `mahcode_core::TokenUsage` gains optional `context_tokens`: the latest call's prompt size. `accumulate()` keeps the later
+  value. New `ExternalEngineEvent::ContextTokens` (Claude Code). Use `contextTokensOf()` (`session/contextTokens.ts`) for
+  context meters.
+- `--accent` is purple again in every theme, at the user's request ("we had this purple for borders around the composer").
+  `Composer.tsx` gets a running glow (`composer-running`). `AgentStatusMark` shows working in purple and done in green.
+- `runner_tests.rs` is at exactly 1000 lines. Split it before adding tests there.
