@@ -447,10 +447,14 @@ async fn handle_tools_call(
         "debug_cancel_subagent" => handle_tool_cancel_subagent(state, &arguments).await,
         "search_sessions" => crate::mcp_tools::handle_search_sessions(state, &arguments),
         "get_session_logs" => crate::mcp_tools::handle_get_session_logs(state, &arguments),
-        "create_session" => crate::mcp_tools::handle_create_session(state, &arguments).await,
+        "create_session" => {
+            crate::mcp_send_message::create_session_with_prompt(state, &arguments, session_id)
+                .await
+        }
         "set_session_ttl" => crate::session_ttl::handle_set_session_ttl(state, &arguments),
         "send_message" => {
-            crate::mcp_send_message::handle_send_message(state, &arguments, stream_sink).await
+            crate::mcp_send_message::handle_send_message(state, &arguments, stream_sink, session_id)
+                .await
         }
         "wait_for_session" | "wait_idle" => {
             crate::mcp_tools::handle_wait_for_session(state, &arguments).await
@@ -621,13 +625,7 @@ fn handle_tool_inject_message(
     };
     state.db.insert_message(&message).map_err(sqlite_error)?;
     if role == Role::User {
-        let _ = state
-            .event_bus
-            .publish(mahcode_core::SystemEvent::UserMessageAdded {
-                session_id,
-                message_id: message.id,
-                content: message.content.clone(),
-            });
+        crate::message_origin::publish_user_message_added(state, &message);
     }
 
     let existing = state

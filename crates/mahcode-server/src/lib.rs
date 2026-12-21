@@ -79,6 +79,10 @@ pub mod db_message_origin;
 #[cfg(test)]
 #[path = "db_message_origin_tests.rs"]
 mod db_message_origin_tests;
+pub mod message_origin;
+#[cfg(test)]
+#[path = "message_origin_tests.rs"]
+mod message_origin_tests;
 pub mod routes_ui_state;
 pub mod routes_modules;
 pub mod workspace_create;

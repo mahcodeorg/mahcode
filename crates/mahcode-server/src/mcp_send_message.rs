@@ -15,6 +15,7 @@ use mahcode_core::{MessageId, SessionId};
 use serde_json::Value;
 
 use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
+use crate::message_origin::register_pending_origin;
 use crate::mcp_stream::{StreamSink, spawn_stream_listener};
 use crate::routes::AppState;
 use crate::session_launch::spawn_user_turn_with_ticket;
@@ -71,6 +72,7 @@ pub(crate) async fn handle_send_message(
     state: &AppState,
     arguments: &serde_json::Map<String, Value>,
     stream_sink: Option<StreamSink>,
+    caller: Option<SessionId>,
 ) -> Result<Value, MethodError> {
     let session_id_str = require_str(arguments, "session_id")?;
     let session_id = SessionId::from_str(session_id_str).map_err(|_| {
@@ -136,6 +138,9 @@ pub(crate) async fn handle_send_message(
     });
 
     let message_id = MessageId::new();
+    if let Some(origin) = caller.filter(|origin| *origin != session_id) {
+        register_pending_origin(message_id, origin);
+    }
     let started = Instant::now();
     let wait_budget = wait.then(|| Duration::from_millis(timeout_ms));
     let delivery = deliver(
@@ -194,6 +199,57 @@ pub(crate) async fn handle_send_message(
         "status": "accepted",
         "delivery": delivery,
     }))
+}
+
+/// MCP `create_session` with an optional `prompt`: the prompt becomes the new
+/// session's first user message, stamped with the calling session (header or
+/// `parent_session_id`) as its origin so the UI can label it a task.
+pub(crate) async fn create_session_with_prompt(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+    caller: Option<SessionId>,
+) -> Result<Value, MethodError> {
+    let mut created = crate::mcp_tools::handle_create_session(state, arguments).await?;
+    let prompt = arguments
+        .get("prompt")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|p| !p.is_empty());
+    let (Some(prompt), Some(new_id)) = (
+        prompt,
+        created
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|raw| SessionId::from_str(raw).ok()),
+    ) else {
+        return Ok(created);
+    };
+    let origin = caller.or_else(|| {
+        arguments
+            .get("parent_session_id")
+            .and_then(Value::as_str)
+            .and_then(|raw| SessionId::from_str(raw.trim()).ok())
+    });
+    let message_id = MessageId::new();
+    if let Some(origin) = origin {
+        register_pending_origin(message_id, origin);
+    }
+    let model = arguments.get("model").and_then(Value::as_str).map(str::to_string);
+    let delivery = deliver(
+        state,
+        new_id,
+        message_id,
+        prompt.to_string(),
+        model,
+        Mode::Queue,
+        None,
+    )
+    .await?;
+    if let Some(object) = created.as_object_mut() {
+        object.insert("message_id".into(), serde_json::json!(message_id));
+        object.insert("delivery".into(), Value::from(delivery));
+    }
+    Ok(created)
 }
 
 /// Deliver the message per `mode`; returns `steered`, `started` or `queued`.

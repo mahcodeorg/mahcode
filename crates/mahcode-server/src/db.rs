@@ -722,6 +722,7 @@ impl Database {
                 message.created_at.timestamp_micros(),
             ],
         )?;
+        crate::message_origin::stamp_pending(&conn, message.id);
         Ok(message.id)
     }
 
@@ -743,6 +744,7 @@ impl Database {
                 message.thinking, token_usage, message.created_at.timestamp_micros()],
         )?;
         if changed == 1 {
+            crate::message_origin::stamp_pending(&conn, message.id);
             return Ok(MessageInsertResult::Inserted);
         }
         let existing: (Vec<u8>, String, String) = conn.query_row(

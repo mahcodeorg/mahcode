@@ -52,3 +52,7 @@ This UI endpoint (also used by the web/Mac Overview card and the TUI) returns `[
 - Imported servers whose URL is this daemon's own endpoint (loopback host, the daemon's port, path `/api/mcp`, e.g. a Claude Code `local-mahcode` entry) are never connected; they report `skipped: points at this mahcode daemon`. Remote mahcode endpoints are kept.
 
 After an upgrade, existing root-session model selections are timestamped from their last `updated_at` value as a one-time best-effort migration. Future selections record their own selection time; status changes do not make a model look newly selected.
+
+## Message origin (cross-session messages)
+
+A user message delivered by another session (MCP `send_message`, the `prompt` argument of MCP `create_session`, or a background subagent's task) is stamped with the sending session. `GET /api/sessions/{id}/messages` adds two fields to every message object: `origin_session_id` (string or `null`) and `origin_title` (the origin session's current title, or `null`). The `UserMessageAdded` WebSocket event carries the same two fields only when set. Clients label such messages "Task from <title>" or "Message from <title>".

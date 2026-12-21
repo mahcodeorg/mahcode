@@ -421,6 +421,13 @@ pub enum SystemEvent {
         message_id: MessageId,
         /// Full user message text.
         content: String,
+        /// Session that originated the message (task or message delivered by
+        /// another session); absent for ordinary user input.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin_session_id: Option<SessionId>,
+        /// Current title of the originating session, when known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin_title: Option<String>,
     },
     /// The Antigravity transcript of a session grew since the last poll: the
     /// followup watcher synced new assistant messages (a self-woken AG reply)

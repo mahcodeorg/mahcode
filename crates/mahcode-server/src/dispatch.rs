@@ -345,11 +345,7 @@ pub(crate) async fn dispatch_turn_locked(
             true
         };
         if inserted {
-            let _ = state.event_bus.publish(SystemEvent::UserMessageAdded {
-                session_id,
-                message_id: user_message.id,
-                content: user_message.content.clone(),
-            });
+            crate::message_origin::publish_user_message_added(&state, &user_message);
             accepted_inputs.push(content);
         }
         if let Some(message_id) = message_id {

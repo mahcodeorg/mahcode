@@ -6,6 +6,12 @@
 
 ---
 
+### E1 P7-U2: message origin stamping (server half) (2026-12-21)
+
+- `message_origin.rs`: senders register `origin_session_id` under the message id before delivery; a one-line hook in `Database::insert_message(_once)` stamps the row on insert (covers started/steered/queued delivery; unused registrations expire after 10 min). Stamped: MCP `send_message` between sessions (caller ≠ target), new optional `prompt` on MCP `create_session` (first message, caller = `X-Mahcode-Session-Id` or `parent_session_id`), background subagent initial task (`db_subagent_results.rs`).
+- Exposed: every message from `GET /api/sessions/{id}/messages` has `origin_session_id` + `origin_title` (batched title lookup); `UserMessageAdded` WS event gains optional `origin_session_id`/`origin_title` (skipped when absent). `docs/session-api.md` "Message origin". "Task from"/"Message from" cards are E6/E7 rendering (varg).
+- Executor: Claude Sonnet 5.5. Gates: `cargo clippy --workspace -D warnings` clean · `cargo test -p mahcode-server -p mahcode-core` 1014 + 108 passed · `check-naming.sh` clean · largest `.rs` 999.
+
 ### E8 P8-U2/U3: palette across hosts, status bar items, Workspace split (2026-12-21)
 
 - Palette (`buildPaletteItems.ts`, `workspace/hostSummary.ts`): workspaces/sessions/projects from every connected host, host-labeled when ≥2 hosts, cross-host items switch host then open, "Switch to <host>" actions; ⌘Enter split on the active host only.

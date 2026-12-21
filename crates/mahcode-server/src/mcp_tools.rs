@@ -65,6 +65,7 @@ pub fn tools_catalog() -> Vec<Value> {
                     "title": { "type": "string", "description": "Optional title for the session." },
                     "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main)." },
                     "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." },
+                    "prompt": { "type": "string", "description": "Optional initial task. Delivered as the session's first user message; when you call this from a session, it is labelled as a task from your session in the UI." },
                     "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (the 'mahcode session id' from your instructions). Attaches the new session to that session: it is hidden from the main session list and shown in that session's overview, where the user can open it. The new session stays a normal session you can message, wait for and give a TTL." },
                     "workspace": {
                         "description": "Where the session runs: \"current\" (default; the project directory as given), \"new\" (a fresh managed git worktree workspace in your project, named after the title, recorded as a child of your own workspace when parent_session_id is given) or {\"id\": \"<workspace id>\"} (an existing workspace of the same project).",

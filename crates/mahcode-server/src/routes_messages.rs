@@ -92,6 +92,7 @@ pub(super) async fn list_messages(
     let children = state.db.list_child_spawns(&session_id)?;
     let mut body = messages_with_child_links(&messages, &children)?;
     annotate_child_status(&state.db, &mut body);
+    crate::message_origin::annotate_message_origins(&state.db, session_id, &mut body)?;
 
     let mut headers = HeaderMap::new();
     headers.insert(

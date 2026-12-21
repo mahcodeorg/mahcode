@@ -553,3 +553,128 @@ async fn stream_timeout_emits_turn_done_and_stops_listener() {
     // Clean up hanging turn.
     let _ = call(state, "debug_cancel_subagent", serde_json::json!({ "session_id": id.to_string() })).await;
 }
+
+// --- message origin (§4.8) ---------------------------------------------------
+
+/// `tools/call` made by session `caller` (as with the session header).
+async fn call_as(state: &AppState, caller: SessionId, name: &str, arguments: Value) -> Value {
+    let response = crate::mcp::handle_mcp_request_scoped(
+        state,
+        JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(Value::from(1)),
+            method: "tools/call".into(),
+            params: Some(serde_json::json!({ "name": name, "arguments": arguments })),
+        },
+        Some(caller),
+        None,
+    )
+    .await;
+    let result = response.result.expect("tools/call returns a result");
+    assert_eq!(result["isError"], Value::Bool(false), "call failed: {result}");
+    result["structuredContent"].clone()
+}
+
+fn origin_of(state: &AppState, session: SessionId, content: &str) -> Option<SessionId> {
+    let message = state
+        .db
+        .list_messages(&session)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.role == Role::User && m.content == content)
+        .expect("user message persisted");
+    state.db.get_message_origin(message.id).unwrap()
+}
+
+#[tokio::test]
+async fn create_session_prompt_from_a_caller_is_stamped() {
+    let fixture = fixture(false, false);
+    let (state, caller) = (&fixture.state, fixture.id);
+    state
+        .db
+        .update_session_title(&caller, Some("Coordinator".into()))
+        .unwrap();
+    let dir = fixture._dir.path().to_string_lossy().into_owned();
+    let created = call_as(
+        state,
+        caller,
+        "create_session",
+        serde_json::json!({ "directory": dir, "prompt": "do the task" }),
+    )
+    .await;
+    let child: SessionId = created["id"].as_str().unwrap().parse().unwrap();
+    wait_until("the task message", || {
+        !user_messages(state, child).is_empty()
+    })
+    .await;
+    assert_eq!(origin_of(state, child, "do the task"), Some(caller));
+    let mut body = serde_json::to_value(state.db.list_messages(&child).unwrap()).unwrap();
+    crate::message_origin::annotate_message_origins(&state.db, child, &mut body).unwrap();
+    let user = &body[0];
+    assert_eq!(user["origin_session_id"], caller.to_string());
+    assert_eq!(user["origin_title"], "Coordinator");
+}
+
+#[tokio::test]
+async fn send_message_between_sessions_is_stamped_and_plain_is_not() {
+    let fixture = fixture(false, false);
+    let state = &fixture.state;
+    let target = fixture.id;
+    let sender = state
+        .db
+        .insert_session(&Session::new("test-agent", "send-project", None))
+        .unwrap();
+    send(state, target, "plain", serde_json::json!({ "wait": true })).await;
+    call_as(
+        state,
+        sender,
+        "send_message",
+        serde_json::json!({ "session_id": target.to_string(), "content": "from sender", "wait": true }),
+    )
+    .await;
+    assert_eq!(origin_of(state, target, "plain"), None);
+    assert_eq!(origin_of(state, target, "from sender"), Some(sender));
+    let mut body = serde_json::to_value(state.db.list_messages(&target).unwrap()).unwrap();
+    crate::message_origin::annotate_message_origins(&state.db, target, &mut body).unwrap();
+    let plain = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["content"] == "plain")
+        .unwrap();
+    assert!(plain["origin_session_id"].is_null() && plain["origin_title"].is_null());
+}
+
+#[tokio::test]
+async fn user_message_event_carries_the_origin() {
+    let fixture = fixture(false, false);
+    let state = &fixture.state;
+    let sender = state
+        .db
+        .insert_session(&Session::new("test-agent", "send-project", None))
+        .unwrap();
+    state
+        .db
+        .update_session_title(&sender, Some("Boss".into()))
+        .unwrap();
+    let mut events = state.event_bus.subscribe();
+    call_as(
+        state,
+        sender,
+        "send_message",
+        serde_json::json!({ "session_id": fixture.id.to_string(), "content": "ping", "wait": true }),
+    )
+    .await;
+    let mut found = None;
+    while let Ok(event) = events.try_recv() {
+        if let mahcode_core::SystemEvent::UserMessageAdded {
+            origin_session_id,
+            origin_title,
+            ..
+        } = event
+        {
+            found = Some((origin_session_id, origin_title));
+        }
+    }
+    assert_eq!(found, Some((Some(sender), Some("Boss".to_string()))));
+}

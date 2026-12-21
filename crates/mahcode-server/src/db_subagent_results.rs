@@ -73,6 +73,8 @@ impl Database {
                 initial_message.created_at.timestamp_micros(),
             ],
         )?;
+        // The task came from the parent session; no-op if the row was skipped.
+        crate::message_origin::stamp_origin(&conn, initial_message.id, session.parent_session_id);
         Ok(())
     }
 

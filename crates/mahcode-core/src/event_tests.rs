@@ -163,6 +163,8 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             session_id,
             message_id,
             content: "hello from another client".to_string(),
+            origin_session_id: None,
+            origin_title: None,
         },
         SystemEvent::SessionHistoryChanged { session_id },
     ]
