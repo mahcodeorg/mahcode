@@ -424,6 +424,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         SystemEvent::AutomationUpdated { .. }
         | SystemEvent::AutomationRun { .. }
         | SystemEvent::ReflectionStarted { .. }
+        | SystemEvent::WorkspaceCreated { .. }
         | SystemEvent::ReflectionFinished { .. } => None,
     }
 }

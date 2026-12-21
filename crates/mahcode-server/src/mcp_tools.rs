@@ -57,7 +57,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "create_session",
-            "description": "Create a new mahcode session for an agent turn in a specified project directory.",
+            "description": "Create a new mahcode session for an agent turn in a specified project directory. Optionally run it in a new or existing workspace (git worktree) via `workspace`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -66,6 +66,13 @@ pub fn tools_catalog() -> Vec<Value> {
                     "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main)." },
                     "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." },
                     "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (the 'mahcode session id' from your instructions). Attaches the new session to that session: it is hidden from the main session list and shown in that session's overview, where the user can open it. The new session stays a normal session you can message, wait for and give a TTL." },
+                    "workspace": {
+                        "description": "Where the session runs: \"current\" (default; the project directory as given), \"new\" (a fresh managed git worktree workspace in your project, named after the title, recorded as a child of your own workspace when parent_session_id is given) or {\"id\": \"<workspace id>\"} (an existing workspace of the same project).",
+                        "oneOf": [
+                            { "type": "string", "enum": ["current", "new"] },
+                            { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+                        ]
+                    },
                     "ttl_seconds": crate::session_ttl::create_session_ttl_schema(),
                     "browser": crate::browser_pin::create_session_browser_schema()
                 },
@@ -395,8 +402,20 @@ pub async fn handle_create_session(
     state: &AppState,
     arguments: &serde_json::Map<String, Value>,
 ) -> Result<Value, MethodError> {
+    handle_create_session_in(state, arguments, &crate::daemon::default_data_dir()).await
+}
+
+/// [`handle_create_session`] with an explicit data directory for managed worktrees.
+pub(crate) async fn handle_create_session_in(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+    data_dir: &std::path::Path,
+) -> Result<Value, MethodError> {
+    let workspace_target = mahcode_agent::subagent_workspace::parse_target(arguments.get("workspace"))
+        .map_err(|e| (ERR_INVALID_PARAMS, e.to_string(), None))?;
     let ttl_seconds = crate::session_ttl::parse_ttl(arguments.get("ttl_seconds"))
         .map_err(|e| (ERR_INVALID_PARAMS, e, None))?;
+    let mut owner_project_path = None;
     let owner_session_id = match arguments.get("parent_session_id") {
         None | Some(Value::Null) => None,
         Some(value) => {
@@ -416,7 +435,15 @@ pub async fn handle_create_session(
             })?;
             let owner_id = SessionId(uuid);
             match state.db.get_session(&owner_id) {
-                Ok(Some(_)) => Some(owner_id),
+                Ok(Some(owner)) => {
+                    owner_project_path = state
+                        .db
+                        .get_project_by_id(&owner.project_id)
+                        .ok()
+                        .flatten()
+                        .map(|p| p.path);
+                    Some(owner_id)
+                }
                 Ok(None) => {
                     return Err((
                         ERR_INVALID_PARAMS,
@@ -446,6 +473,10 @@ pub async fn handle_create_session(
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_else(|_| d.to_string())
         }
+        // A workspace request without a directory targets the caller's project.
+        _ if workspace_target.is_some() && owner_project_path.is_some() => {
+            owner_project_path.clone().unwrap_or_default()
+        }
         _ => std::env::current_dir()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| "/tmp".to_string()),
@@ -470,16 +501,33 @@ pub async fn handle_create_session(
         Err(e) => return Err((ERR_INTERNAL_ERROR, format!("database error: {e}"), None)),
     };
 
+    let title = arguments.get("title").and_then(Value::as_str).map(str::to_string);
+    let workspace = match workspace_target {
+        None => None,
+        Some(target) => Some(
+            crate::workspace_launch::resolve_requested_workspace(
+                state,
+                data_dir,
+                target,
+                &project,
+                owner_session_id.as_ref(),
+                title.as_deref(),
+            )
+            .await
+            .map_err(|e| (ERR_INVALID_PARAMS, e, None))?,
+        ),
+    };
+
     let agent = arguments
         .get("agent")
         .and_then(Value::as_str)
         .unwrap_or("Code");
-    let record = crate::session_launch::create_session_in_project(
+    let mut record = crate::session_launch::create_session_in_project(
         state,
         crate::session_launch::NewSession {
             project: &project,
             agent,
-            title: arguments.get("title").and_then(Value::as_str).map(str::to_string),
+            title,
             model: arguments.get("model").and_then(Value::as_str).map(str::to_string),
             ttl_seconds,
             automation_id: None,
@@ -488,7 +536,21 @@ pub async fn handle_create_session(
     )
     .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to create session: {e}"), None))?;
 
+    if let Some(ws) = &workspace {
+        crate::workspace_launch::place_session(state, &record.id, ws)
+            .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to place session: {e}"), None))?;
+        if let Ok(Some(updated)) = state.db.get_session(&record.id) {
+            record = updated;
+        }
+    }
+
     let mut out = serde_json::to_value(&record).unwrap_or_default();
+    if let Some(ws) = &workspace
+        && let Some(obj) = out.as_object_mut()
+    {
+        obj.insert("workspace_id".into(), Value::String(ws.id.clone()));
+        obj.insert("workspace".into(), serde_json::to_value(ws).unwrap_or_default());
+    }
     if let Some(validated) = validated_browser {
         crate::browser_pin::apply_pin(record.id, &validated);
         if let Some(obj) = out.as_object_mut() {

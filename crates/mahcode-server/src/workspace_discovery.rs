@@ -158,7 +158,7 @@ fn slug_from_path(path: &str, fallback: &str) -> String {
     }
 }
 
-fn unique_slug(taken: &HashSet<String>, base: &str) -> String {
+pub(crate) fn unique_slug(taken: &HashSet<String>, base: &str) -> String {
     if !taken.contains(base) {
         return base.to_string();
     }

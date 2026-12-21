@@ -174,6 +174,13 @@ pub enum SystemEvent {
         /// The newly created session.
         session_id: SessionId,
     },
+    /// A workspace was created (for example by a session that asked for a
+    /// new workspace). `workspace` is the full workspace record as served by
+    /// `GET /api/workspaces/{id}`.
+    WorkspaceCreated {
+        /// Workspace record JSON.
+        workspace: serde_json::Value,
+    },
     /// A session transitioned between lifecycle statuses.
     SessionStatusChanged {
         /// Session whose status changed.

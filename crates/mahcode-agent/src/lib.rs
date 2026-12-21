@@ -21,7 +21,10 @@ pub mod handoff_config;
 pub mod runner;
 pub mod skill_tool;
 pub mod subagent;
+mod subagent_args;
 mod subagent_companions;
+pub mod subagent_workspace;
+
 pub mod subagent_tool_policy;
 pub mod system_prompts;
 pub mod watchdog;
@@ -43,6 +46,7 @@ pub use runner::{
     SteerInput, TurnResult,
 };
 pub use skill_tool::SkillTool;
+pub use subagent_workspace::{ChildWorkspace, ChildWorkspaceProvisioner, ChildWorkspaceRequest, ChildWorkspaceTarget};
 pub use subagent::{ExternalChildFuture, ExternalChildTurn, SubagentTool};
 pub use watchdog::{WatchdogEvaluation, WatchdogEvaluationRequest, WatchdogEvaluator};
 pub use watchdog_config::{WatchdogMode, WatchdogSettings, WatchdogSettingsError};

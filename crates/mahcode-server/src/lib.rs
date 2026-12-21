@@ -78,6 +78,9 @@ mod db_message_origin_tests;
 pub mod routes_ui_state;
 pub mod routes_modules;
 pub mod workspace_create;
+mod workspace_launch;
+#[cfg(test)]
+mod workspace_launch_tests;
 pub mod workspace_discovery;
 #[cfg(test)]
 #[path = "workspace_discovery_tests.rs"]

@@ -19,7 +19,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 - [x] **P1-U6** `ws.rs`: `watch{session_ids}` multi-subscription (+tests).
 - [x] **P1-U7** `routes_ui_state.rs`, `db_layouts.rs` (+tests): §4.7 ui-state + layout documents, revisions, events.
 - [x] **P1-U8** session move between workspaces (§4.5) (+tests).
-- [ ] **P7-U1** `create_session` / `subagent` `workspace` option, lineage fields (+tests).
+- [x] **P7-U1** `create_session` / `subagent` `workspace` option, lineage fields (+tests).
 - [ ] **P7-U2** `messages.origin_session_id`; "Task from" / "Message from" rendering.
 
 ## Done when

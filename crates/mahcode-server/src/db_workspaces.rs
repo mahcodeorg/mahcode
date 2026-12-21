@@ -126,6 +126,18 @@ pub struct WorkspaceRecord {
     pub git: Option<WorkspaceGitSummary>,
 }
 
+/// `created_by_session_id` references `sessions(id)`, which stores UUIDs as
+/// blobs; read it back (blob or legacy text) as the canonical string form.
+fn session_ref_from_row(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<Option<String>> {
+    use rusqlite::types::ValueRef;
+    Ok(match row.get_ref(idx)? {
+        ValueRef::Null => None,
+        ValueRef::Blob(bytes) => Uuid::from_slice(bytes).ok().map(|u| u.to_string()),
+        ValueRef::Text(text) => Some(String::from_utf8_lossy(text).into_owned()),
+        _ => None,
+    })
+}
+
 pub struct NewWorkspace<'a> {
     pub project_id: &'a str,
     pub path: &'a str,
@@ -370,7 +382,7 @@ fn workspace_from_row(row: &Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
         display_name: row.get(5)?,
         base_ref: row.get(6)?,
         parent_workspace_id: row.get(7)?,
-        created_by_session_id: row.get(8)?,
+        created_by_session_id: session_ref_from_row(row, 8)?,
         note: row.get(9)?,
         setup_state,
         pinned_at: row.get(11)?,
@@ -458,7 +470,7 @@ impl Database {
                 new.display_name,
                 new.base_ref,
                 new.parent_workspace_id,
-                new.created_by_session_id,
+                new.created_by_session_id.and_then(|id| Uuid::parse_str(id).ok()),
                 new.note,
                 new.setup_state.as_str(),
                 new.sort_order,

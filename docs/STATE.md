@@ -6,6 +6,12 @@
 
 ---
 
+### E1 P7-U1: worker sessions in their own workspace (2026-12-21)
+
+- MCP `create_session` and background `subagent`/`spawn_agent` accept `workspace: "current" | "new" | {"id"}`. `"new"` creates a managed worktree (`workspace_launch.rs`, reusing `workspace_create.rs`) with `parent_workspace_id` = caller's workspace and `created_by_session_id` = caller; `{"id"}` must be in the same project. Agent crate gets a `ChildWorkspaceProvisioner` trait (`subagent_workspace.rs`), implemented server-side and wired in `dispatch.rs`; the child runner's root is the new worktree. Permission mode still `parent.restrict(own)`. `SubagentArgs` moved to `subagent_args.rs`.
+- Fixed `created_by_session_id` FK binding (BLOB session ids) in `db_workspaces.rs`. New `SystemEvent::WorkspaceCreated` (core) published for child workspaces; HTTP workspace routes do not emit workspace events yet (follow-up).
+- Executor: Claude Sonnet 5.5. Gates: `cargo check` + `clippy -D warnings` clean · `cargo test --workspace` all passed except the pre-existing `mahcode-tui` `file_thumbnail_renders_real_temp_png_in_pure_rust` · new tests 5 server + 3 agent · `check-naming.sh` clean · largest `.rs` `dispatch.rs` 1,000 lines.
+
 ### E4/E5-W1: live workspace shell wiring (2026-12-21)
 
 - `Workspace.tsx` rewritten on `AppShell` (474 → 372 lines) with new `components/layout/{WorkspaceView,WorkspaceMain,WorkspaceDialogs,ShellSidebar,SidebarFooter,ShellStatusBar}.tsx` and `workspace/{useWorkspaceTree,useUiStateSync,useSessionRoute,useShellActions,useShellShortcuts,useMediaQuery,workspaceEvents,uiStatePatch,sessionPicking}.ts`: live `WorkspaceSidebar` (workspace events, attention/read patches, ui-state sync with revisions), single `SessionPane` main, ⌘K palette, ⌘N `NewWorkspaceDialog`, `RightPanel` (E7) mounted with send-to-agent (steer while running), status bar (connection, working/needs-you counts, branch summary). `ApiClient.workspaceClient()` adapter in `api/http.ts`.

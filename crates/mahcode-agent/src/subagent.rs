@@ -8,7 +8,6 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::Deserialize;
 use tracing::warn;
 
 use crate::ChildControlRegistry;
@@ -33,6 +32,7 @@ use mahcode_core::tool::{
 use mahcode_core::{EventBus, Session, SystemEvent, ToolResult};
 use mahcode_provider::LlmProvider;
 use result_sink::child_terminal_status;
+use crate::subagent_workspace::{self as child_workspace, ChildWorkspace, ChildWorkspaceProvisioner};
 pub use result_sink::{BackgroundSubagentResult, BackgroundSubagentResultSink};
 use serde_json::json;
 
@@ -74,48 +74,7 @@ fn provider_model_name(model: Option<&str>) -> Option<String> {
 // SubagentTool / SpawnAgentTool
 // ---------------------------------------------------------------------------
 
-/// Tool invocation arguments for [`SubagentTool`] (`spawn_agent` / `subagent`).
-///
-/// Supports two flexible invocation patterns:
-/// 1. File-based: `{ "path": ".mc/agents/coder.md", "prompt": "..." }`
-/// 2. Named profile: `{ "name": "coder", "prompt": "..." }`; named ad-hoc
-///    profiles require a nonempty `system_prompt`.
-///    (also accepts legacy aliases `agent` for `name` and `task` for `prompt`).
-#[derive(Debug, Default, Deserialize)]
-struct SubagentArgs {
-    /// Optional path to a markdown file defining the agent's prompt/settings.
-    #[serde(default)]
-    path: Option<String>,
-    /// Canonical name of a discovered profile, or an explicit ad-hoc name with system_prompt.
-    #[serde(default)]
-    name: Option<String>,
-    /// Alias for `name`.
-    #[serde(default)]
-    agent: Option<String>,
-    /// Task-specific display label chosen by the parent, without changing the
-    /// canonical profile name or the child's persona.
-    #[serde(default)]
-    display_name: Option<String>,
-    /// Task instructions / prompt for the spawned agent to execute.
-    #[serde(default)]
-    prompt: Option<String>,
-    /// Alias for `prompt`.
-    #[serde(default)]
-    task: Option<String>,
-    /// Nonempty system prompt explicitly opts a missing named profile into ad-hoc execution.
-    #[serde(default)]
-    system_prompt: Option<String>,
-    /// Optional model identifier override for the spawned agent.
-    #[serde(default)]
-    model: Option<String>,
-    /// Optional list of allowed tool names for the spawned agent.
-    #[serde(default)]
-    tools: Option<Vec<String>>,
-    /// Explicit execution mode override. If omitted, the profile mode is used,
-    /// falling back to foreground when the profile does not specify one.
-    #[serde(default)]
-    mode: Option<String>,
-}
+use crate::subagent_args::SubagentArgs;
 
 /// Spawns a hierarchical child agent session (`spawn_agent` / `subagent`).
 ///
@@ -162,6 +121,8 @@ pub struct SubagentTool {
     child_controls: Option<ChildControlRegistry>,
     /// Host runner for child models served by external CLI engines.
     external_children: Option<Arc<external::ExternalChildEngine>>,
+    /// Host hook that provisions workspaces for background children.
+    workspace_provisioner: Option<Arc<dyn ChildWorkspaceProvisioner>>,
 }
 
 type ProviderResolver = dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync;
@@ -196,6 +157,7 @@ impl SubagentTool {
             process_host: None,
             child_controls: None,
             external_children: None,
+            workspace_provisioner: None,
         }
     }
 
@@ -275,6 +237,12 @@ impl SubagentTool {
         self
     }
 
+    /// Let background children run in a new or existing workspace.
+    pub fn with_workspace_provisioner(mut self, p: Arc<dyn ChildWorkspaceProvisioner>) -> Self {
+        self.workspace_provisioner = Some(p);
+        self
+    }
+
     /// Attach the host background-process registry inherited by children.
     pub fn with_process_host(mut self, host: Arc<dyn mahcode_core::ProcessHost>) -> Self {
         self.process_host = Some(host);
@@ -286,6 +254,14 @@ impl SubagentTool {
     pub fn with_child_control_registry(mut self, registry: ChildControlRegistry) -> Self {
         self.child_controls = Some(registry);
         self
+    }
+
+    fn place_child(&self, child_id: mahcode_core::SessionId, ws: Option<&ChildWorkspace>) {
+        if let (Some(p), Some(ws)) = (&self.workspace_provisioner, ws)
+            && let Err(error) = p.place_child(child_id, ws)
+        {
+            warn!(%child_id, %error, "failed to record child workspace placement");
+        }
     }
 
     fn provider_for_profile(
@@ -441,6 +417,19 @@ impl SubagentTool {
         provider: Arc<dyn LlmProvider>,
         permission_mode: mahcode_core::PermissionMode,
     ) -> SessionRunner {
+        self.build_child_runner_at(profile, child_session, child_tools, provider, permission_mode, &self.workspace_root)
+    }
+
+    /// [`Self::build_child_runner`] rooted at `root` (a child workspace).
+    fn build_child_runner_at(
+        &self,
+        profile: &AgentProfile,
+        child_session: Session,
+        child_tools: ToolRegistry,
+        provider: Arc<dyn LlmProvider>,
+        permission_mode: mahcode_core::PermissionMode,
+        root: &Path,
+    ) -> SessionRunner {
         let child_session_id = child_session.id;
         let selected_model = profile.model.as_deref().or(self.default_model.as_deref());
         let context_window = selected_model.and_then(|model| {
@@ -451,12 +440,12 @@ impl SubagentTool {
         let context_config = ContextConfig {
             system_prompt: Some(subagent_session_prompt(
                 &profile.system_prompt,
-                &self.workspace_root,
+                root,
                 profile.model.as_deref().or(self.default_model.as_deref()),
                 Some(&child_session_id),
             )),
-            instruction_files: instruction_files(&self.workspace_root, true),
-            workspace_root: self.workspace_root.clone(),
+            instruction_files: instruction_files(root, true),
+            workspace_root: root.to_path_buf(),
             max_context_tokens: context_window.unwrap_or(UNLIMITED_CONTEXT_TOKENS),
             model: provider_model_name(profile.model.as_deref()),
             thinking: None,
@@ -610,6 +599,7 @@ impl SubagentTool {
     }
 
     /// Spawn the child agent in the background and return an immediate status.
+    #[allow(clippy::too_many_arguments)]
     fn run_background(
         &self,
         profile: &AgentProfile,
@@ -618,7 +608,9 @@ impl SubagentTool {
         child_tools: ToolRegistry,
         call_id: &str,
         permission_mode: mahcode_core::PermissionMode,
+        root: Option<&Path>,
     ) -> Result<ToolResult, ToolError> {
+        let root = root.unwrap_or(&self.workspace_root);
         let child_session_id = child_session.id;
         let parent_session_id = child_session
             .parent_session_id
@@ -638,7 +630,7 @@ impl SubagentTool {
 
         if let Some(registry) = &self.child_controls {
             let runner =
-                self.build_child_runner(profile, child_session.clone(), child_tools, provider, permission_mode);
+                self.build_child_runner_at(profile, child_session.clone(), child_tools, provider, permission_mode, root);
             return control_runtime::spawn_background_registered(
                 registry,
                 child_session,
@@ -683,7 +675,7 @@ impl SubagentTool {
         });
 
         let mut runner =
-            self.build_child_runner(profile, child_session.clone(), child_tools, provider, permission_mode);
+            self.build_child_runner_at(profile, child_session.clone(), child_tools, provider, permission_mode, root);
         tokio::spawn(async move {
             let result = runner.run_turn(Some(&task), CancellationToken::new()).await;
 
@@ -854,6 +846,13 @@ impl AsyncTool for SubagentTool {
                     "description": "Optional execution mode override: \"foreground\" (waits and returns output) or \"background\" (async). If omitted, use the agent profile's mode; profiles without a mode run foreground.",
                     "enum": ["foreground", "background"],
                 },
+                "workspace": {
+                    "description": "Background mode only. Where the child runs: \"current\" (default, your directory), \"new\" (a fresh managed git worktree workspace) or {\"id\": \"<workspace id>\"} (an existing workspace of the same project). The child never gets more permissions than you have.",
+                    "oneOf": [
+                        { "type": "string", "enum": ["current", "new"] },
+                        { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] },
+                    ],
+                },
             },
         })
     }
@@ -899,7 +898,17 @@ impl AsyncTool for SubagentTool {
             )?;
 
             let effective_mode = self.permission_mode.restrict(ctx.permission_mode);
-            match (mode, self.external_child_model(&profile)) {
+            let external = self.external_child_model(&profile);
+            let placed = child_workspace::provision(
+                self.workspace_provisioner.as_ref(),
+                args.workspace.as_ref(),
+                mode == "background" && external.is_none(),
+                ctx.session_id,
+                &display_name,
+            )
+            .await?;
+            let child_id = child_session.id;
+            match (mode, external) {
                 ("foreground", Some(model)) => {
                     self.run_external_foreground(&profile, model, &task, child_session, call_id, effective_mode).await
                 }
@@ -920,7 +929,10 @@ impl AsyncTool for SubagentTool {
                     .await
                 }
                 ("background", None) => {
-                    self.run_background(&profile, task, child_session, child_tools, call_id, effective_mode)
+                    let root = placed.as_ref().map(|w| w.path.as_path());
+                    let out = self.run_background(&profile, task, child_session, child_tools, call_id, effective_mode, root)?;
+                    self.place_child(child_id, placed.as_ref());
+                    Ok(out)
                 }
                 (other, _) => Err(ToolError::InvalidArguments(format!(
                     "unknown subagent mode: {other}",

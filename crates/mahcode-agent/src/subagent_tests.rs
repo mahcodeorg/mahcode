@@ -948,3 +948,5 @@ async fn test_child_image_support_uses_resolver_then_family_heuristic() {
 
 #[path = "subagent_permission_tests.rs"]
 mod permission_tests;
+#[path = "subagent_workspace_tests.rs"]
+mod workspace_tests;
