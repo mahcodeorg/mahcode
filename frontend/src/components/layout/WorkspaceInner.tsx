@@ -30,6 +30,7 @@ import { WorkspaceDialogs } from './WorkspaceDialogs';
 import { WorkspaceMain } from './WorkspaceMain';
 import { WorkspaceRightPanel } from './WorkspaceRightPanel';
 import { WorkspaceSidebarPane } from './WorkspaceSidebarPane';
+import { PinnedSessionsStrip } from '../shell/PinnedSessionsStrip';
 import { WorkspaceView } from './WorkspaceView';
 
 export interface WorkspaceProps {
@@ -292,6 +293,14 @@ export function WorkspaceInner({
         onToggleSidebar={toggleSidebar}
         onToggleRightPanel={toggleRightPanel}
         onOpenPalette={() => setPaletteOpen(true)}
+        pinned={
+          <PinnedSessionsStrip
+            sessions={data.sessions}
+            activeId={activeId}
+            onOpen={(s) => actions.openSession(s.id, s.workspace_id ?? null)}
+            onTogglePin={sidebarActions.session.togglePin}
+          />
+        }
         main={
           <WorkspaceMain
             api={api}

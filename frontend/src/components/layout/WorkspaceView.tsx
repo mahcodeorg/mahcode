@@ -32,6 +32,8 @@ export interface WorkspaceViewProps {
   onToggleSidebar: () => void;
   onToggleRightPanel: () => void;
   onOpenPalette: () => void;
+  /** Pinned-session chip strip shown in the desktop header. */
+  pinned?: ReactNode;
 }
 
 /**
@@ -75,6 +77,7 @@ export function WorkspaceView(p: WorkspaceViewProps) {
           onToggleSidebar={p.onToggleSidebar}
           onToggleRightPanel={p.rightPanel ? p.onToggleRightPanel : undefined}
           onOpenPalette={p.onOpenPalette}
+          pinned={p.pinned}
         />
       }
       sidebar={

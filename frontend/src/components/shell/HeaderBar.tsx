@@ -10,6 +10,8 @@ export interface HeaderBarProps {
   onToggleRightPanel?: () => void;
   onOpenPalette?: () => void;
   actions?: ReactNode;
+  /** Pinned-session chip strip (desktop). */
+  pinned?: ReactNode;
 }
 
 /** Compact top header bar for the workspace shell (§5.1). */
@@ -22,6 +24,7 @@ export function HeaderBar({
   onToggleRightPanel,
   onOpenPalette,
   actions,
+  pinned,
 }: HeaderBarProps) {
   return (
     <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-shell px-2.5">
@@ -49,6 +52,8 @@ export function HeaderBar({
           </span>
         ) : null}
       </div>
+
+      {pinned}
 
       {onOpenPalette ? (
         <button
