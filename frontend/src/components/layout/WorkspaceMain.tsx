@@ -1,0 +1,109 @@
+import { Suspense, lazy } from 'react';
+import type { ApiClient } from '../../api/http';
+import type { ModelInfo, ProjectRecord, SessionRecord } from '../../api/types';
+import type { ConnectionState, MahcodeSocket } from '../../api/ws';
+import type { AutomationRoute } from '../../lib/automations/route';
+import type { AuthView } from '../../session/useAuthState';
+import type { ServerConfig } from '../../store/servers';
+import type { useAutomations } from '../automations/useAutomations';
+import { AuthNotice } from '../servers/AuthNotice';
+import { SessionPane } from '../session/SessionPane';
+import type { WorkspaceCommandActions } from '../session/useSlashCommands';
+import { Spinner } from '../ui/primitives';
+import { EmptyState } from './EmptyState';
+
+const AutomationsView = lazy(() => import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })));
+
+export interface WorkspaceMainProps {
+  api: ApiClient;
+  socket: MahcodeSocket;
+  server: ServerConfig;
+  connection: ConnectionState;
+  auth: AuthView;
+  relayed: boolean;
+  activeId: string | null;
+  active: SessionRecord | null;
+  autoRoute: AutomationRoute | null;
+  automations: ReturnType<typeof useAutomations>;
+  projects: ProjectRecord[];
+  sessions: SessionRecord[];
+  models: ModelInfo[];
+  commands: WorkspaceCommandActions;
+  select: (id: string | null) => void;
+  openAutomations: (route: AutomationRoute) => void;
+  onOpenMenu: () => void;
+  onEditServer: () => void;
+  onNewSession: () => void;
+  onSessionChanged: (session: SessionRecord) => void;
+  onSessionDeleted: (id: string) => void;
+}
+
+/** The main pane: automations, the selected session (one `SessionPane`), or the empty state. */
+export function WorkspaceMain(p: WorkspaceMainProps) {
+  const { active, activeId } = p;
+  if (p.autoRoute) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex flex-1 items-center justify-center text-muted">
+            <Spinner className="h-5 w-5" />
+          </div>
+        }
+      >
+        <AutomationsView
+          api={p.api}
+          socket={p.socket}
+          route={p.autoRoute}
+          model={p.automations}
+          projects={p.projects}
+          models={p.models}
+          navigate={p.openAutomations}
+          onOpenSession={p.select}
+          onOpenMenu={p.onOpenMenu}
+        />
+      </Suspense>
+    );
+  }
+  if (!activeId) {
+    return (
+      <EmptyState
+        notice={<AuthNotice state={p.auth.state} now={p.auth.now} relay={p.relayed} onEditServer={p.onEditServer} />}
+        onMenu={p.onOpenMenu}
+        onNew={p.onNewSession}
+      />
+    );
+  }
+  const owner = active?.owner_session_id ? p.sessions.find((s) => s.id === active.owner_session_id) : null;
+  return (
+    <SessionPane
+      key={activeId}
+      api={p.api}
+      socket={p.socket}
+      server={p.server}
+      sessionId={activeId}
+      record={active}
+      models={p.models}
+      connection={p.connection}
+      auth={p.auth}
+      onEditServer={p.onEditServer}
+      onOpenMenu={p.onOpenMenu}
+      onSessionChanged={p.onSessionChanged}
+      onSelectSession={p.select}
+      projectPath={p.projects.find((x) => x.id === active?.project_id)?.path ?? null}
+      commands={p.commands}
+      automation={
+        active?.automation_id
+          ? {
+              name: p.automations.names.get(active.automation_id) ?? 'an automation',
+              onOpen: () => p.openAutomations({ kind: 'detail', id: active.automation_id! }),
+            }
+          : null
+      }
+      attachedSessions={p.sessions}
+      ownerSession={
+        owner ? { title: owner.title?.trim() || owner.agent || 'owner session', onOpen: () => p.select(owner.id) } : null
+      }
+      onDeleted={p.onSessionDeleted}
+    />
+  );
+}

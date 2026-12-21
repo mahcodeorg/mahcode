@@ -11,6 +11,7 @@ import {
 } from '../store/authState';
 import { ApiError, authBlockedError } from './errors';
 import { DirectTransport, type Transport } from './transport';
+import type { HttpMethod, WorkspaceHttpClient } from './workspacesHttp';
 import type {
   Automation,
   AutomationInput,
@@ -125,6 +126,11 @@ export class ApiClient {
       throw new ApiError(`${response.status} ${detail}`.trim(), response.status, code, message);
     }
     return response;
+  }
+
+  /** Adapter for the typed workspace / git-review helpers (`workspacesHttp`, `gitReviewHttp`). */
+  workspaceClient(): WorkspaceHttpClient {
+    return { request: <T,>(method: HttpMethod, path: string, body?: unknown) => this.request<T>(method, path, body) };
   }
 
   private async request<T>(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {

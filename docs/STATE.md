@@ -6,6 +6,12 @@
 
 ---
 
+### E4/E5-W1: live workspace shell wiring (2026-12-21)
+
+- `Workspace.tsx` rewritten on `AppShell` (474 → 372 lines) with new `components/layout/{WorkspaceView,WorkspaceMain,WorkspaceDialogs,ShellSidebar,SidebarFooter,ShellStatusBar}.tsx` and `workspace/{useWorkspaceTree,useUiStateSync,useSessionRoute,useShellActions,useShellShortcuts,useMediaQuery,workspaceEvents,uiStatePatch,sessionPicking}.ts`: live `WorkspaceSidebar` (workspace events, attention/read patches, ui-state sync with revisions), single `SessionPane` main, ⌘K palette, ⌘N `NewWorkspaceDialog`, `RightPanel` (E7) mounted with send-to-agent (steer while running), status bar (connection, working/needs-you counts, branch summary). `ApiClient.workspaceClient()` adapter in `api/http.ts`.
+- Known gaps for W1b: per-session menu (rename/pin/archive/delete/copy id, bulk select) and remove-project are not in the new sidebar yet; `/sessions` focus helper targets the old search input; old `layout/Sidebar.tsx` + `layout/sidebar/*` unused.
+- Executor: Claude Sonnet 5.5. Gates: `tsc -b --noEmit` clean · `vitest` 144 files / 952 tests passed · `npm run build` ok · `check-naming.sh` clean.
+
 ### Spec: workspace UI (Host → Project → Workspace → Sessions) (2026-12-20)
 
 - New `docs/plans/workspace-ui.md`: spec for reorganizing the web/desktop UI around a first-class `workspaces` entity (primary / managed / external git worktrees), a sidebar grouped host → project → workspace card → session rows with rolled-up status (needs-you / working / failed / done-unread / done / idle), tabs + split panes per workspace with multi-session WebSocket `watch`, folded chat turns ("Worked for 4s"), verb-phase tool lines, worker/coordinator cards, a composer with permission modes (ask / accept-edits / full-access), `@` file mentions and queued-message cards, a git review loop (status/diff/stage/commit/push, PR + checks via `gh`, review notes sent to an agent), worktree-isolated orchestration workers, a ⌘K palette, a status bar, and a neutral greyscale token set with Geist. Includes the inventory of what already exists, the server/API changes, and delivery phases P1–P9 sliced into executor-sized units, plus a source map of the reference app.

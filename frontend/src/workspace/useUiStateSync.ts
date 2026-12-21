@@ -1,0 +1,84 @@
+// Daemon-synced UI state (sidebar prefs, panels, active workspace) for the
+// thin-client GUI (§4.7). Edits apply locally at once, are coalesced, and are
+// written with `PUT /api/ui-state`; remote changes arrive as `ui_state_changed`.
+// A daemon without the endpoint leaves the defaults in place (local only).
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ApiClient } from '../api/http';
+import { UI_SYNC_DEBOUNCE_MS, type UiPrefs, type UiStateDocument } from '../api/uiState';
+import { getUiState, putUiState } from '../api/workspacesHttp';
+import type { MahcodeSocket } from '../api/ws';
+import { applyUiStateRemote, buildUiStatePatch, defaultUiStateDocument } from '../store/sidebarPrefs';
+import { applyUiStatePatch, mergeUiStatePatches, type UiStatePatch } from './uiStatePatch';
+
+export interface UiStateSync {
+  prefs: UiPrefs;
+  activeWorkspaceId: string | null;
+  /** The first load settled (successfully or not). */
+  ready: boolean;
+  update: (patch: UiStatePatch) => void;
+}
+
+export function useUiStateSync(api: ApiClient, socket: MahcodeSocket): UiStateSync {
+  const [doc, setDoc] = useState<UiStateDocument>(defaultUiStateDocument);
+  const [ready, setReady] = useState(false);
+  const docRef = useRef(doc);
+  const pending = useRef<UiStatePatch | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const supported = useRef(true);
+
+  const commit = useCallback((next: UiStateDocument) => {
+    docRef.current = next;
+    setDoc(next);
+  }, []);
+
+  const load = useCallback(() => {
+    getUiState(api.workspaceClient())
+      .then((remote) => commit(applyUiStateRemote(docRef.current, remote)))
+      .catch(() => {
+        supported.current = false;
+      })
+      .finally(() => setReady(true));
+  }, [api, commit]);
+
+  useEffect(() => {
+    load();
+    const offMessage = socket.onMessage((message) => {
+      if (message.kind !== 'event' || message.type !== 'ui_state_changed') return;
+      if (message.revision <= docRef.current.revision) return;
+      if (message.state) commit(applyUiStateRemote(docRef.current, message.state));
+      else load();
+    });
+    return () => {
+      offMessage();
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [socket, load, commit]);
+
+  const flush = useCallback(() => {
+    timer.current = null;
+    const patch = pending.current;
+    pending.current = null;
+    if (!patch || !supported.current) return;
+    putUiState(api.workspaceClient(), buildUiStatePatch(docRef.current.revision, patch))
+      .then((saved) => {
+        // Keep optimistic edits made while the write was in flight.
+        const base = pending.current ? applyUiStatePatch(saved, pending.current) : saved;
+        if (saved.revision >= docRef.current.revision) commit(base);
+      })
+      .catch(() => load());
+  }, [api, commit, load]);
+
+  const update = useCallback(
+    (patch: UiStatePatch) => {
+      commit(applyUiStatePatch(docRef.current, patch));
+      if (!supported.current) return;
+      pending.current = mergeUiStatePatches(pending.current, patch);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(flush, UI_SYNC_DEBOUNCE_MS);
+    },
+    [commit, flush],
+  );
+
+  return { prefs: doc.prefs, activeWorkspaceId: doc.active_workspace_id, ready, update };
+}

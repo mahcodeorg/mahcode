@@ -29,7 +29,7 @@ export function AppShell({
   rightPanelWidth = 420,
 }: AppShellProps) {
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-white text-neutral-950 dark:bg-[#0a0a0a] dark:text-[#f0f0f0]">
+    <div className="app-shell flex w-full flex-col overflow-hidden bg-white text-neutral-950 dark:bg-[#0a0a0a] dark:text-[#f0f0f0]">
       {header}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {sidebar && sidebarOpen ? (
