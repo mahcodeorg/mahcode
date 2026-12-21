@@ -180,6 +180,12 @@ pub mod routes;
 pub(crate) mod routes_migration;
 pub(crate) mod routes_permissions;
 pub mod routes_git;
+pub mod files_index;
+#[cfg(test)]
+mod files_index_tests;
+pub mod routes_files;
+#[cfg(test)]
+mod routes_files_tests;
 pub mod routes_git_review;
 #[cfg(test)]
 mod routes_git_review_tests;

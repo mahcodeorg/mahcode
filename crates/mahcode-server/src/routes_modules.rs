@@ -9,6 +9,7 @@ use crate::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .merge(crate::routes_git::router())
+        .merge(crate::routes_files::router())
         .merge(crate::routes_git_review::router())
         .merge(crate::routes_git_commit::router())
         .merge(crate::routes_git_pr::router())

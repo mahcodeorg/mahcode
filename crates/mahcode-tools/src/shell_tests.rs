@@ -391,11 +391,12 @@ async fn shell_asks_in_accept_edits_and_not_in_full_access() {
         .await
         .expect("accept-edits succeeds when allowed");
     assert_eq!(res.output, "hi\n");
-    let reqs = allow_svc.requests.lock().unwrap();
-    assert_eq!(reqs.len(), 1);
-    assert_eq!(reqs[0].capability, mahcode_core::PermissionCapability::Shell);
-    assert_eq!(reqs[0].detail.as_deref(), Some("echo hi"));
-    drop(reqs);
+    {
+        let reqs = allow_svc.requests.lock().unwrap();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].capability, mahcode_core::PermissionCapability::Shell);
+        assert_eq!(reqs[0].detail.as_deref(), Some("echo hi"));
+    }
 
     // Deny blocks execution.
     let deny_svc = std::sync::Arc::new(RecordingShellPermission {

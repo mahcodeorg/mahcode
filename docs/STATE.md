@@ -1198,3 +1198,8 @@ non-empty content. Not yet fixed.
 ### Workspace UI — E7 P6-U6 (2026-12-21)
 - `ChecksTab.tsx` (PR summary + checks, "Fix with agent"), `NotesTab.tsx` ("Send N notes to agent"), `InlineNoteWidget.tsx` (gutter note popover + inline markers), `ChangesDiffPanel.tsx`/`ChangesHeader.tsx` split out of `ChangesTab.tsx`; `DiffView` gains optional `onGutterAdd`/`renderAfterLine`; notes/checks helpers in `gitReviewHttp.ts`. `RightPanel` takes `onSendToAgent?` (not wired to sessions yet; `/notes/send` route unused so far).
 - Gates: vitest 940/940, `npm run build` ok, check-naming clean.
+
+### Workspace UI — E3 P5-U4a (2026-12-21)
+- `GET /api/workspaces/{id}/files?q&limit` (§4.6): `files_index.rs` (ignore-aware walk of files + dirs, `.gitignore` honoured without git, hidden/`.git` skipped, cap 200k, per-workspace 30 s cache with injectable clock, fuzzy subsequence scorer: basename > dir-only, contiguous/word-boundary bonuses, shorter path then lexicographic; empty q → depth then path; limit default 50, clamp 1..=200), `routes_files.rs` (walk + search on `spawn_blocking`; 404 `workspace_not_found` / `workspace_path_missing`). Registered by one line in `routes_modules.rs`.
+- Fixed `clippy::await_holding_lock` in `mahcode-tools/src/shell_tests.rs` (from P5-U2b, newer clippy).
+- Gates: `cargo clippy --workspace --all-targets -D warnings` clean; `cargo test --workspace` 2528 passed / 0 failed / 1 ignored; `check-naming` clean; max new file 400 lines.
