@@ -3,9 +3,9 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
-export const SIDEBAR_MIN = 240;
+export const SIDEBAR_MIN = 220;
 export const SIDEBAR_MAX = 560;
-export const SIDEBAR_DEFAULT = 320;
+export const SIDEBAR_DEFAULT = 250;
 export const SIDEBAR_WIDTH_KEY = 'mahcode.sidebar.width';
 const KEY_STEP = 16;
 

@@ -276,7 +276,7 @@ export function Composer({
   };
 
   return (
-    <div className="pb-safe shrink-0 bg-[var(--chat-canvas)] px-4 pt-2 sm:px-8">
+    <div className="pb-safe shrink-0 bg-transparent px-4 pt-2 sm:px-8">
       <QueuedMessages
         items={queuedMessages}
         onSteer={onSteerQueued}
