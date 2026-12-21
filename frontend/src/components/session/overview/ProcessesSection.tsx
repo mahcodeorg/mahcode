@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { BackgroundProcess } from '../../../api/types';
 import { commandLabel, lastLogLine, processListView, processMeta, processStatusText, processTone } from '../../../session/processModel';
 import { ProcessEngineIcon, ProcessGlyph, engineLabel } from '../processes/parts';
+import { readProcessesOpen, writeProcessesOpen } from '../../../session/overviewModel';
 import { useNow } from '../tools/SubagentRow';
 import { OverviewRow } from './parts';
 
@@ -27,7 +28,7 @@ function ProcessRow({ process, tail, now, onOpen }: { process: BackgroundProcess
         onClick={onOpen}
         title={process.command}
         aria-label={`${command}, ${processStatusText(process)}${engine ? `, ${engineLabel(process)}` : ''}, open log`}
-        className="flex w-full items-start gap-2.5 rounded-md py-1 pl-2.5 pr-2 text-left hover:bg-raised/70 focus-visible:bg-raised focus-visible:outline-none touch:py-1.5"
+        className="flex w-full items-start gap-2.5 rounded-md py-1 pl-2.5 pr-2 text-left hover:bg-fg/[0.05] focus-visible:bg-fg/[0.07] focus-visible:outline-none touch:py-1.5"
       >
         <span className="flex h-5 w-4 shrink-0 items-center justify-center">
           <ProcessGlyph process={process} />
@@ -45,44 +46,72 @@ function ProcessRow({ process, tail, now, onOpen }: { process: BackgroundProcess
   );
 }
 
+function browserStorage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Background processes the session's agent started: running ones first (live
- * elapsed), then the newest finished ones; a row opens the log viewer.
- * Hidden while the session has none.
+ * Background processes the session's agent started, as a disclosure that
+ * starts collapsed. Open: running ones first (live elapsed), then the newest
+ * finished ones; a row opens the log viewer. Hidden while the session has none.
  */
-export function ProcessesSection({ data }: { data: ProcessesOverview }) {
+export function ProcessesSection({ data, defaultOpen }: { data: ProcessesOverview; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(() => defaultOpen ?? readProcessesOpen(browserStorage()));
   const [expanded, setExpanded] = useState(false);
   const view = processListView(data.list, expanded);
-  const now = useNow(view.running > 0);
+  const now = useNow(open && view.running > 0);
   if (view.total === 0) return null;
+  const failed = data.list.filter((p) => processTone(p) === 'failed').length;
 
-  const meta =
-    view.running > 0 ? (
-      <span className="text-accent tabular-nums">{view.running} running</span>
-    ) : (
-      <span className="rounded-full bg-raised px-1.5 text-[11px] font-medium leading-[18px] text-muted tabular-nums">{view.total}</span>
-    );
+  const toggle = () => {
+    writeProcessesOpen(browserStorage(), !open);
+    setOpen(!open);
+  };
+
+  const meta = (
+    <>
+      <span className="rounded-full bg-fg/10 px-1.5 text-[11px] font-medium leading-[18px] text-muted tabular-nums">{view.total}</span>
+      {view.running > 0 && (
+        <span className="flex items-center gap-1 text-accent tabular-nums" title={`${view.running} running`}>
+          <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
+          {open ? `${view.running} running` : view.running}
+        </span>
+      )}
+      {failed > 0 && (
+        <span className="flex items-center gap-1 text-danger tabular-nums" title={`${failed} failed`}>
+          <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-hidden />
+          {failed}
+        </span>
+      )}
+    </>
+  );
 
   return (
     <div>
-      <OverviewRow icon={<Terminal className="h-4 w-4" />} label="Background processes" meta={meta} />
-      <ul className="scroll-thin max-h-72 overflow-y-auto pb-0.5" aria-label="Background processes">
-        {view.rows.map((process) => (
-          <ProcessRow key={process.id} process={process} tail={data.tails[process.id]} now={now} onOpen={() => data.onOpen(process.id)} />
-        ))}
-        {view.hasMore && (
-          <li>
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              aria-expanded={expanded}
-              className="flex h-7 touch:h-9 w-full items-center rounded-md pl-9 pr-2 text-left text-xs text-muted hover:bg-raised/70 hover:text-fg"
-            >
-              {expanded ? 'Show less' : `See all (${view.total})`}
-            </button>
-          </li>
-        )}
-      </ul>
+      <OverviewRow icon={<Terminal className="h-4 w-4" />} label="Background processes" meta={meta} onClick={toggle} expanded={open} />
+      {open && (
+        <ul className="scroll-thin max-h-72 overflow-y-auto pb-0.5" aria-label="Background processes">
+          {view.rows.map((process) => (
+            <ProcessRow key={process.id} process={process} tail={data.tails[process.id]} now={now} onOpen={() => data.onOpen(process.id)} />
+          ))}
+          {view.hasMore && (
+            <li>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
+                className="flex h-7 touch:h-9 w-full items-center rounded-md pl-9 pr-2 text-left text-xs text-muted hover:bg-fg/[0.05] hover:text-fg"
+              >
+                {expanded ? 'Show less' : `See all (${view.total})`}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
     </div>
   );
 }

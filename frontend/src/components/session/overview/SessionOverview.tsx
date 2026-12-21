@@ -168,7 +168,7 @@ export function useSessionOverview({
             type="button"
             onClick={() => setCollapsedPersist(false)}
             aria-label="Show session overview"
-            className="pointer-events-auto flex h-8 items-center gap-2 rounded-xl border border-border bg-surface pl-3.5 pr-2.5 text-[13px] font-medium text-faint shadow-sm transition-colors hover:text-fg"
+            className="pointer-events-auto flex h-8 items-center gap-2 rounded-xl border border-border/60 bg-shell pl-3.5 pr-2.5 text-[13px] font-medium text-faint shadow-lg shadow-black/10 transition-colors hover:text-fg dark:shadow-black/40"
           >
             Overview
             {indicator}
@@ -205,7 +205,7 @@ export function useSessionOverview({
           )}
         </button>
         {popoverOpen && (
-          <Popover anchorRef={buttonRef} onClose={() => setPopoverOpen(false)} side="down" align="end" width={CARD_WIDTH + 16} maxHeight={560} label="Session overview">
+          <Popover anchorRef={buttonRef} onClose={() => setPopoverOpen(false)} side="down" align="end" width={CARD_WIDTH + 16} maxHeight={560} label="Session overview" tone="shell">
             <OverviewCard data={data} mode="popover" onJumpToChange={jump} onOpenChild={openChild} onOpenAttachedSession={openAttached} />
           </Popover>
         )}

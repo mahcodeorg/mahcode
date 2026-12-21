@@ -627,3 +627,15 @@ body {
 .project-avatar[data-hue='5'] { --av: 147 51 234; }
 .project-avatar[data-hue='6'] { --av: 22 163 74; }
 .project-avatar[data-hue='7'] { --av: 192 38 211; }
+
+/* Selected row in popover lists: 2px accent bar on the left, like the selected session card. */
+.selected-bar::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 2px;
+  border-radius: 2px;
+  background: rgb(var(--accent));
+}

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackgroundProcess } from '../../../api/types';
+import { readProcessesOpen, writeProcessesOpen } from '../../../session/overviewModel';
 import { OverviewCard, type OverviewData } from './OverviewCard';
 import { ProcessesSection } from './ProcessesSection';
 
@@ -27,8 +28,8 @@ function proc(over: Partial<BackgroundProcess> = {}): BackgroundProcess {
   };
 }
 
-const render = (list: BackgroundProcess[], tails: Record<string, string> = {}) =>
-  renderToStaticMarkup(<ProcessesSection data={{ list, tails, onOpen: () => undefined }} />);
+const render = (list: BackgroundProcess[], tails: Record<string, string> = {}, defaultOpen: boolean | undefined = true) =>
+  renderToStaticMarkup(<ProcessesSection data={{ list, tails, onOpen: () => undefined }} defaultOpen={defaultOpen} />);
 
 describe('ProcessesSection', () => {
   beforeEach(() => {
@@ -72,6 +73,31 @@ describe('ProcessesSection', () => {
     expect(html).toContain('aria-label="lost"');
     expect(html).toContain('alt="Antigravity"');
     expect(html).toContain('Claude Code');
+  });
+
+  it('is collapsed by default: header with count and running/failed markers only', () => {
+    const html = render([proc(), proc({ id: 'f', status: 'exited', exit_code: 2, ended_at: ago(1000), command: 'cargo test' })], {}, false);
+    expect(html).toContain('Background processes');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('>2<');
+    expect(html).not.toContain('npm run dev');
+    expect(html).not.toContain('<ul');
+  });
+
+  it('renders the list and aria-expanded=true when open', () => {
+    const html = render([proc()]);
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('<ul');
+  });
+
+  it('persists the open state through the storage helpers', () => {
+    const store = new Map<string, string>();
+    const kv = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    expect(readProcessesOpen(kv)).toBe(false);
+    writeProcessesOpen(kv, true);
+    expect(readProcessesOpen(kv)).toBe(true);
+    writeProcessesOpen(kv, false);
+    expect(readProcessesOpen(kv)).toBe(false);
   });
 
   it('caps at five rows with a See all control', () => {

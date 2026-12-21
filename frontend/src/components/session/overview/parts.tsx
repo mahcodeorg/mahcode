@@ -43,7 +43,7 @@ export function OverviewRow({
       disabled={disabled}
       aria-expanded={expanded}
       title={title}
-      className={clsx(base, 'transition-colors hover:bg-raised/70 focus-visible:bg-raised focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent')}
+      className={clsx(base, 'transition-colors hover:bg-fg/[0.05] focus-visible:bg-fg/[0.07] focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent')}
     >
       {body}
     </button>

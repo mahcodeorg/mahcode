@@ -214,7 +214,7 @@ export function ModelPicker({
   const currentEffort = parsedEffort && efforts.includes(parsedEffort) ? parsedEffort : (efforts[0] ?? null);
   const effortFooter =
     currentEffort && efforts.length > 1 ? (
-      <div className="flex shrink-0 items-center gap-3 border-t border-border px-3.5 py-2.5">
+      <div className="flex shrink-0 items-center gap-3 border-t border-border/60 px-3.5 py-2.5">
         <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-faint">Effort</span>
         <EffortSlider
           efforts={efforts}
@@ -258,6 +258,7 @@ export function ModelPicker({
           width={PICKER_WIDTH}
           maxHeight={PICKER_HEIGHT}
           label="Choose model"
+          tone="shell"
         >
           <ModelPickerView
             listboxId={listboxId}

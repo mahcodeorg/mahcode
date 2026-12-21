@@ -20,11 +20,17 @@ const TONE_BG: Record<QuotaRow['tone'], string> = {
   low: 'bg-danger',
 };
 
+const TONE_TEXT: Record<QuotaRow['tone'], string> = {
+  good: 'text-muted',
+  warn: 'text-working-ink',
+  low: 'text-danger',
+};
+
 /** Slim horizontal progress bar colored by used fraction. */
 function LineBar({ fraction, tone, label }: { fraction: number; tone: QuotaRow['tone']; label: string }) {
   const pct = Math.round(Math.min(1, Math.max(0, fraction)) * 100);
   return (
-    <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-border/50">
+    <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-fg/10">
       <div
         role="progressbar"
         aria-valuenow={pct}
@@ -42,10 +48,10 @@ function BucketRow({ row }: { row: QuotaRow }) {
   return (
     <div className="py-0.5" title={row.description ?? row.displayName}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="min-w-0 truncate text-[11px] font-medium text-fg">{row.label}</span>
+        <span className="min-w-0 truncate text-[11px] font-medium text-muted">{row.label}</span>
         <span className="flex shrink-0 items-baseline gap-1.5">
           {row.resetIn && <span className="text-[10px] tabular-nums text-muted">{row.resetIn}</span>}
-          <span className="text-[11px] font-mono tabular-nums text-fg">{row.percent}</span>
+          <span className={clsx('text-[11px] tabular-nums', TONE_TEXT[row.tone])}>{row.percent}</span>
         </span>
       </div>
       <LineBar fraction={row.fraction} tone={row.tone} label={row.displayName} />
@@ -79,7 +85,7 @@ export function QuotaSection({ provider = 'antigravity', snapshot, stale }: Quot
           if (rows.length === 0) return null;
           return (
             <li key={group.displayName} className="px-2.5 py-0.5">
-              <span className="block text-[10px] font-semibold uppercase tracking-wider text-faint">
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-faint">
                 {group.displayName}
               </span>
               {rows.map((row) => (

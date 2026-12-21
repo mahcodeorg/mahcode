@@ -34,6 +34,7 @@ export function Popover({
   label,
   sheetOnMobile = true,
   matchAnchorWidth = false,
+  tone = 'default',
   children,
 }: {
   anchorRef: RefObject<HTMLElement>;
@@ -47,6 +48,8 @@ export function Popover({
   sheetOnMobile?: boolean;
   /** Size the card to the anchor's width instead of `width`. */
   matchAnchorWidth?: boolean;
+  /** `shell` puts the card on the darker sidebar surface with the sidebar's hairline border. */
+  tone?: 'default' | 'shell';
   children: ReactNode;
 }) {
   const desktop = useIsDesktop() || !sheetOnMobile;
@@ -135,7 +138,10 @@ export function Popover({
 
   useSwipeDismiss(panelRef, onClose, { enabled: !desktop, backdropRef });
 
-  const surface = 'flex flex-col border border-border bg-surface text-fg shadow-2xl shadow-black/40';
+  const surface =
+    tone === 'shell'
+      ? 'flex flex-col border border-border/60 bg-shell text-fg shadow-xl shadow-black/10 dark:shadow-black/50'
+      : 'flex flex-col border border-border bg-surface text-fg shadow-2xl shadow-black/40';
 
   if (!desktop) {
     return createPortal(

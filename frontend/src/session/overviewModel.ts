@@ -285,3 +285,22 @@ export function writeCollapsed(store: KeyValue | null, collapsed: boolean): void
     /* storage blocked */
   }
 }
+
+export const PROCESSES_OPEN_KEY = 'mahcode.overview.processes.open';
+
+/** Background processes stay collapsed unless the user opened them before. */
+export function readProcessesOpen(store: KeyValue | null): boolean {
+  try {
+    return store?.getItem(PROCESSES_OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeProcessesOpen(store: KeyValue | null, open: boolean): void {
+  try {
+    store?.setItem(PROCESSES_OPEN_KEY, open ? '1' : '0');
+  } catch {
+    /* storage blocked */
+  }
+}

@@ -34,7 +34,7 @@ export interface OverviewData {
 }
 
 const headerButton =
-  'inline-flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg focus-visible:bg-raised focus-visible:outline-none';
+  'inline-flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg focus-visible:bg-fg/[0.07] focus-visible:outline-none';
 
 function fileBasename(path: string): string {
   const parts = path.split('/').filter(Boolean);
@@ -55,13 +55,13 @@ function FileChangesList({
       {files.map((file) => {
         const name = fileBasename(file.path);
         return (
-          <li key={file.path} className="group/file flex items-center gap-1 rounded-md pr-1 hover:bg-raised/70">
+          <li key={file.path} className="group/file flex items-center gap-1 rounded-md pr-1 hover:bg-fg/[0.05]">
             <button
               type="button"
               onClick={() => onSelect(file)}
               title={file.path}
               aria-label={`Inspect diff for ${file.path}`}
-              className="flex h-7 touch:h-9 min-w-0 flex-1 items-center gap-2 pl-2.5 pr-1 text-left focus-visible:bg-raised focus-visible:outline-none"
+              className="flex h-7 touch:h-9 min-w-0 flex-1 items-center gap-2 pl-2.5 pr-1 text-left focus-visible:bg-fg/[0.07] focus-visible:outline-none"
             >
               <FileCode2 className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
               <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg/90">{name}</span>
@@ -74,7 +74,7 @@ function FileChangesList({
               onClick={() => onJumpToChange(file.lastCallId)}
               title="Jump to latest in chat"
               aria-label={`Jump to ${name} in chat`}
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-opacity hover:bg-raised hover:text-fg can-hover:opacity-0 can-hover:group-hover/file:opacity-100 can-hover:group-focus-within/file:opacity-100 can-hover:focus-visible:opacity-100"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-opacity hover:bg-fg/[0.07] hover:text-fg can-hover:opacity-0 can-hover:group-hover/file:opacity-100 can-hover:group-focus-within/file:opacity-100 can-hover:focus-visible:opacity-100"
             >
               <ArrowUpRight className="h-3 w-3" aria-hidden />
             </button>
@@ -118,7 +118,7 @@ function FileDiffModal({
       }
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-raised/50 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-fg/[0.04] px-3 py-2">
           <span className="min-w-0 break-all font-mono text-xs text-muted">{file.path}</span>
           <DiffStatsBadge added={file.added} removed={file.removed} />
         </div>
@@ -153,7 +153,7 @@ function SubagentList({ entries, onOpen }: { entries: SubagentEntry[]; onOpen: (
             onClick={() => entry.ref && onOpen(entry.ref)}
             title={entry.task || entry.agent}
             aria-label={`${entry.agent} subagent, ${STATUS_TEXT[entry.state]}${entry.ref ? ', open transcript' : ''}`}
-            className="flex h-7 touch:h-9 w-full items-center gap-2.5 rounded-md pl-2.5 pr-2 text-left hover:bg-raised/70 focus-visible:bg-raised focus-visible:outline-none disabled:cursor-default"
+            className="flex h-7 touch:h-9 w-full items-center gap-2.5 rounded-md pl-2.5 pr-2 text-left hover:bg-fg/[0.05] focus-visible:bg-fg/[0.07] focus-visible:outline-none disabled:cursor-default"
           >
             <span className="flex w-4 shrink-0 justify-center">
               <SubagentGlyph state={entry.state} />
@@ -196,7 +196,7 @@ function AttachedSessionsSection({ entries, onOpen }: { entries: AttachedSession
         label="Sessions"
         meta={
           <>
-            <span className="rounded-full bg-raised px-1.5 text-[11px] font-medium leading-[18px] text-muted tabular-nums">{entries.length}</span>
+            <span className="rounded-full bg-fg/10 px-1.5 text-[11px] font-medium leading-[18px] text-muted tabular-nums">{entries.length}</span>
             {running > 0 && <span className="text-accent">{running} running</span>}
           </>
         }
@@ -213,7 +213,7 @@ function AttachedSessionsSection({ entries, onOpen }: { entries: AttachedSession
                 onClick={() => onOpen?.(entry.id)}
                 title={entry.model ? `${entry.title} (${entry.model})` : entry.title}
                 aria-label={`${entry.title}, ${ATTACHED_STATUS_TEXT[entry.state]}, open session`}
-                className="flex h-7 touch:h-9 w-full items-center gap-2.5 rounded-md pl-2.5 pr-2 text-left hover:bg-raised/70 focus-visible:bg-raised focus-visible:outline-none disabled:cursor-default"
+                className="flex h-7 touch:h-9 w-full items-center gap-2.5 rounded-md pl-2.5 pr-2 text-left hover:bg-fg/[0.05] focus-visible:bg-fg/[0.07] focus-visible:outline-none disabled:cursor-default"
               >
                 <span className="flex w-4 shrink-0 justify-center">
                   <AttachedSessionDot state={entry.state} />
@@ -267,11 +267,11 @@ export function OverviewCard({
       aria-label="Session overview"
       className={clsx(
         'flex min-h-0 flex-col text-[13px] leading-5',
-        floating && 'max-h-full rounded-xl border border-border bg-surface shadow-lg shadow-black/[0.06] dark:shadow-black/30',
+        floating && 'max-h-full rounded-xl border border-border/60 bg-shell shadow-xl shadow-black/10 dark:shadow-black/50',
       )}
     >
       <header className="flex h-9 shrink-0 items-center gap-1 pl-3.5 pr-2 pt-0.5">
-        <h2 className="flex-1 text-[13px] font-medium text-faint">Overview</h2>
+        <h2 className="flex-1 text-[11px] font-semibold uppercase tracking-wider text-faint">Overview</h2>
         {mcp.loading && mcp.data && <Spinner className="h-3.5 w-3.5 text-faint" />}
         {floating ? (
           <>
@@ -332,7 +332,7 @@ export function OverviewCard({
               <span className="text-faint">None</span>
             ) : (
               <>
-                <span className="rounded-full bg-raised px-1.5 text-[11px] font-medium leading-[18px] text-muted tabular-nums">{subagents.length}</span>
+                <span className="rounded-full bg-fg/10 px-1.5 text-[11px] font-medium leading-[18px] text-muted tabular-nums">{subagents.length}</span>
                 {running > 0 && <span className="text-accent">{running} running</span>}
               </>
             )
@@ -345,7 +345,7 @@ export function OverviewCard({
           <AttachedSessionsSection entries={attachedSessions} onOpen={onOpenAttachedSession} />
         )}
         {data.processes && <ProcessesSection data={data.processes} />}
-        <div className="mx-2.5 my-1 h-px bg-border/70" />
+        <div className="mx-2.5 my-1 h-px bg-border/60" />
         <McpSection data={mcp.data} loading={mcp.loading} checking={mcp.checking} error={mcp.error} onRetry={mcp.reload} onCheck={mcp.refresh} />
         {data.quota && (
           <QuotaSection provider={data.quota.provider ?? 'antigravity'} snapshot={data.quota.snapshot} stale={data.quota.stale} />

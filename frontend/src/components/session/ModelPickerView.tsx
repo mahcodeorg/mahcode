@@ -44,7 +44,7 @@ export function ModelPickerView(props: ModelPickerViewProps) {
 
   return (
     <div className="flex h-[85dvh] min-h-0 shrink flex-col sm:h-[580px]" onKeyDown={props.onKeyDown}>
-      <div className="relative shrink-0 p-2 sm:border-b sm:border-border">
+      <div className="relative shrink-0 p-2 sm:border-b sm:border-border/60">
         <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
         <input
           ref={props.inputRef}
@@ -59,21 +59,21 @@ export function ModelPickerView(props: ModelPickerViewProps) {
           aria-autocomplete="list"
           aria-controls={listboxId}
           aria-activedescendant={props.activeDescendant}
-          className="min-h-[40px] w-full rounded-lg bg-bg pl-9 pr-9 text-[16px] placeholder:text-faint focus:outline-none sm:text-sm"
+          className="min-h-[40px] w-full rounded-lg border border-border/60 bg-fg/[0.04] pl-9 pr-9 text-[16px] placeholder:text-faint focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/25 sm:text-[13px]"
         />
         {searching && (
           <button
             type="button"
             aria-label="Clear search"
             {...pressProps(() => props.onQueryChange(''))}
-            className="absolute right-4 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-faint hover:bg-raised hover:text-fg"
+            className="absolute right-4 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-faint hover:bg-fg/[0.07] hover:text-fg"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
       <ProviderChips entries={entries} panel={panel} dimmed={searching} onSelect={props.onSelectPanel} />
-      <div className="flex min-h-0 flex-1 border-t border-border sm:border-t-0">
+      <div className="flex min-h-0 flex-1 border-t border-border/60 sm:border-t-0">
         <ProviderList
           entries={entries}
           panel={panel}
@@ -170,12 +170,12 @@ function EmptyState({ searching, query, favorites }: { searching: boolean; query
 function KeyHints({ searching }: { searching: boolean }) {
   const hint = (keys: string, label: string) => (
     <span className="flex items-center gap-1">
-      <kbd className="rounded border border-border px-1 font-sans text-[10px] leading-4 text-muted">{keys}</kbd>
+      <kbd className="rounded border border-border/60 px-1 font-sans text-[10px] leading-4 text-muted">{keys}</kbd>
       {label}
     </span>
   );
   return (
-    <div className="hidden shrink-0 items-center gap-3 border-t border-border px-3.5 py-1.5 text-[11px] text-faint sm:flex">
+    <div className="hidden shrink-0 items-center gap-3 border-t border-border/60 px-3.5 py-1.5 text-[11px] text-faint sm:flex">
       {hint('↑↓', 'navigate')}
       {!searching && hint('←→', 'providers')}
       {hint('↵', 'select')}

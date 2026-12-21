@@ -12,7 +12,7 @@ export function ProviderIcon({ provider, className = 'h-4 w-4' }: { provider: st
   return (
     <span
       aria-hidden
-      className={clsx(className, 'flex shrink-0 items-center justify-center rounded-[5px] border border-border text-[9px] font-semibold uppercase leading-none text-muted')}
+      className={clsx(className, 'flex shrink-0 items-center justify-center rounded-[5px] border border-border/60 bg-fg/[0.04] text-[9px] font-semibold uppercase leading-none text-muted')}
     >
       {providerLabel(provider).charAt(0)}
     </span>
@@ -74,7 +74,7 @@ export function ProviderList({
       role="listbox"
       aria-label="Providers"
       className={clsx(
-        'scroll-thin hidden w-48 shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain border-r border-border bg-bg/40 p-1.5 transition-opacity sm:flex md:w-52',
+        'scroll-thin hidden w-48 shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain border-r border-border/60 bg-shell p-1.5 transition-opacity sm:flex md:w-52',
         dimmed && 'opacity-50',
       )}
     >
@@ -89,8 +89,8 @@ export function ProviderList({
             aria-selected={selected}
             {...pressProps(() => onSelect(entry.key))}
             className={clsx(
-              'flex min-h-[34px] w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm focus:outline-none',
-              selected ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised/60 hover:text-fg',
+              'relative flex min-h-[34px] w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] focus:outline-none',
+              selected ? 'selected-bar bg-accent/[0.12] font-medium text-fg' : 'text-muted hover:bg-fg/[0.05] hover:text-fg',
               selected && focused && 'ring-1 ring-inset ring-accent/50',
               entry.key === FAVORITES_PANEL && 'mb-1',
             )}
@@ -198,21 +198,24 @@ export function ModelRow({
       }}
       onClick={() => onChoose(model.id)}
       className={clsx(
-        'group flex min-h-[46px] w-full cursor-pointer select-none items-center gap-2.5 rounded-lg py-1.5 pr-1.5',
+        'group relative flex min-h-[46px] w-full cursor-pointer select-none items-center gap-2.5 rounded-lg py-1.5 pr-1.5',
         nested ? 'pl-8' : 'pl-2.5',
-        active ? 'bg-accent/10' : 'hover:bg-raised',
+        selected && 'selected-bar bg-accent/[0.12]',
+        active && !selected && 'bg-fg/[0.07]',
+        active && selected && 'bg-accent/[0.18]',
+        !active && !selected && 'hover:bg-fg/[0.05]',
       )}
     >
       {(showProvider || externalEngine(model.provider, model.id)) && <ProviderIcon provider={provider} className="h-4 w-4" />}
       <span className="min-w-0 flex-1">
-        <span className={clsx('block truncate text-sm', selected ? 'font-medium text-fg' : 'text-fg')}>{model.name}</span>
+        <span className={clsx('block truncate text-[13px]', selected ? 'font-medium text-fg' : 'text-fg')}>{model.name}</span>
         <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
           {showProvider && <span className="shrink-0 text-muted">{providerLabel(provider)}</span>}
           <span className="truncate font-mono">{shortId}</span>
           {model.contextWindowTokens ? <span className="shrink-0 tabular-nums">· {formatContextWindow(model.contextWindowTokens)}</span> : null}
           {model.isActive && <span className="shrink-0">· default</span>}
           {reasoning && (
-            <span className="ml-0.5 inline-flex shrink-0 items-center gap-0.5 rounded bg-accent/10 px-1 py-px text-[10px] font-medium text-accent">
+            <span className="ml-0.5 inline-flex shrink-0 items-center gap-0.5 rounded bg-accent/[0.14] px-1 py-px text-[10px] font-medium text-accent">
               <Brain className="h-2.5 w-2.5" aria-hidden />
               Reasoning
             </span>
@@ -227,7 +230,7 @@ export function ModelRow({
           tabIndex={-1}
           {...pressProps(() => onToggleFavorite?.(model.id))}
           className={clsx(
-            'flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-raised focus:outline-none',
+            'flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-fg/[0.07] focus:outline-none',
             favorite ? 'text-warn' : 'text-faint hover:text-muted',
             !favorite && !active && 'can-hover:opacity-0 can-hover:group-hover:opacity-100',
           )}

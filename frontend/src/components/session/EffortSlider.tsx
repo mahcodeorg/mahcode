@@ -76,7 +76,7 @@ export function EffortSlider({
         onPointerUp={() => (dragging.current = false)}
         onPointerCancel={() => (dragging.current = false)}
         onKeyDown={onKeyDown}
-        className="relative h-6 min-w-[140px] flex-1 cursor-pointer touch-none rounded-full bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="relative h-6 min-w-[140px] flex-1 cursor-pointer touch-none rounded-full bg-fg/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         {/* Stops sit on an inner rail inset by the thumb radius, so the ends line up with the pill's caps. */}
         <div className="pointer-events-none absolute inset-y-0 left-[10px] right-[10px]">
@@ -87,14 +87,14 @@ export function EffortSlider({
               aria-hidden
               className={clsx(
                 'absolute top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full',
-                i <= index ? 'bg-accent/70' : 'bg-faint/60',
+                i <= index ? 'bg-accent' : 'bg-faint/60',
               )}
               style={{ left: `${last > 0 ? (i / last) * 100 : 0}%` }}
             />
           ))}
           <span
             aria-hidden
-            className="absolute top-1/2 h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-sm transition-[left] duration-150"
+            className="absolute top-1/2 h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-md shadow-black/30 ring-2 ring-shell transition-[left] duration-150"
             style={{ left: `${ratio * 100}%` }}
           />
         </div>

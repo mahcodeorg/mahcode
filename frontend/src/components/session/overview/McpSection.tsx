@@ -36,7 +36,7 @@ function ServerRow({ row, open, onToggle }: { row: McpRow; open: boolean; onTogg
         onClick={onToggle}
         aria-expanded={open}
         title={`${row.name}: ${row.detail}`}
-        className="flex h-7 touch:h-9 w-full items-center gap-2.5 rounded-md pl-2.5 pr-2 text-left hover:bg-raised/70 focus-visible:bg-raised focus-visible:outline-none"
+        className="flex h-7 touch:h-9 w-full items-center gap-2.5 rounded-md pl-2.5 pr-2 text-left hover:bg-fg/[0.05] focus-visible:bg-fg/[0.07] focus-visible:outline-none"
       >
         <span className="flex w-4 shrink-0 justify-center">
           <McpDot kind={row.kind} />
@@ -52,7 +52,7 @@ function ServerRow({ row, open, onToggle }: { row: McpRow; open: boolean; onTogg
         </span>
       </button>
       {open && (
-        <div className="mb-1 ml-9 mr-2 space-y-0.5 rounded-md bg-raised/60 px-2 py-1.5 text-xs">
+        <div className="mb-1 ml-9 mr-2 space-y-0.5 rounded-md bg-fg/[0.05] px-2 py-1.5 text-xs">
           <p className={clsx('break-words', row.kind === 'failed' ? 'text-danger' : 'text-muted')}>{row.detail || KIND_LABEL[row.kind]}</p>
           <p className="text-faint">
             Source: <span className="text-muted">{row.source}</span>
@@ -104,7 +104,7 @@ export function McpSection({
           onClick={onCheck}
           disabled={loading}
           title="Connect to the configured servers to check their status"
-          className="rounded px-1 text-xs text-muted hover:bg-raised hover:text-fg disabled:opacity-50"
+          className="rounded px-1 text-xs text-muted hover:bg-fg/[0.07] hover:text-fg disabled:opacity-50"
         >
           Check now
         </button>
@@ -135,7 +135,7 @@ export function McpSection({
             <span className="min-w-0 flex-1 truncate text-danger/90" title={error}>
               Couldn’t load status
             </span>
-            <button type="button" onClick={onRetry} className="shrink-0 rounded px-1 text-xs text-muted hover:bg-raised hover:text-fg">
+            <button type="button" onClick={onRetry} className="shrink-0 rounded px-1 text-xs text-muted hover:bg-fg/[0.07] hover:text-fg">
               Retry
             </button>
           </li>
@@ -158,7 +158,7 @@ export function McpSection({
               type="button"
               onClick={() => setExpanded((v) => !v)}
               aria-expanded={expanded}
-              className="flex h-7 touch:h-9 w-full items-center rounded-md pl-9 pr-2 text-left text-xs text-muted hover:bg-raised/70 hover:text-fg"
+              className="flex h-7 touch:h-9 w-full items-center rounded-md pl-9 pr-2 text-left text-xs text-muted hover:bg-fg/[0.05] hover:text-fg"
             >
               {expanded ? 'Show less' : `See all (${view.total})`}
             </button>

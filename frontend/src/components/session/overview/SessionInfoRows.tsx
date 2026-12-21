@@ -1,10 +1,12 @@
 import { clsx } from 'clsx';
-import { ArrowLeft, CalendarClock, Folder, Terminal } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Folder, Gauge, Terminal } from 'lucide-react';
 import type { ConnectionState } from '../../../api/ws';
 import { formatTokens } from '../../../lib/format';
 import type { ContextView } from '../../../session/telemetry';
 import type { AutomationLink, OwnerSessionLink } from '../SessionHeader';
-import { ContextRing } from '../TelemetryChip';
+import { GaugeBar } from '../../sidebar/SessionCardGauge';
+import { contextGauge } from '../../sidebar/sessionCardStats';
+import { GAUGE_TEXT } from '../../sidebar/sessionCardStyle';
 import { OverviewRow } from './parts';
 
 export interface SessionInfo {
@@ -33,14 +35,16 @@ function basename(path: string): string {
 export function SessionInfoRows({ info }: { info: SessionInfo }) {
   const { view } = info;
   const pct = view.percentLabel ?? (view.used === null ? 'not reported yet' : null);
+  const gauge = contextGauge(view.percentKnown ? view.used : null, view.window);
   return (
     <>
       <OverviewRow
-        icon={<ContextRing view={view} size={16} />}
+        icon={<Gauge className="h-4 w-4" />}
         label="Context"
         meta={
           <>
-            {pct && <span className="tabular-nums text-muted">{pct}</span>}
+            {view.percentKnown && <GaugeBar gauge={gauge} className="h-1 w-10" />}
+            {pct && <span className={clsx('tabular-nums', view.percentKnown ? GAUGE_TEXT[gauge.level] : 'text-faint')}>{pct}</span>}
             {view.used !== null && <span className="tabular-nums text-faint">{formatTokens(view.used)} tokens</span>}
           </>
         }
@@ -85,7 +89,7 @@ export function SessionInfoRows({ info }: { info: SessionInfo }) {
       {info.ownerSession && (
         <OverviewRow icon={<ArrowLeft className="h-4 w-4" />} label="Back to" meta={<span className="truncate text-muted">{info.ownerSession.title}</span>} onClick={info.ownerSession.onOpen} />
       )}
-      <div className="mx-2.5 my-1 h-px bg-border/70" />
+      <div className="mx-2.5 my-1 h-px bg-border/60" />
     </>
   );
 }
