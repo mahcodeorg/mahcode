@@ -1,15 +1,19 @@
-import { AlertTriangle, ExternalLink, GitBranch, Loader2, RefreshCw, Upload, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { GitDiffResponse, GitStatus, PrInfo } from '../../api/gitReview';
+import type { GitDiffResponse, GitStatus, PrInfo, ReviewNote } from '../../api/gitReview';
 import {
-  commitGit, createGitReviewFetchClient, createPr, discardGitPaths,
-  draftCommitMessage, getGitDiff, getGitStatus, getPrInfo, pushGit,
-  stageGitPaths, toGitReviewError, unstageGitPaths,
+  commitGit, createGitReviewFetchClient, createPr, createReviewNote,
+  deleteReviewNote, discardGitPaths, draftCommitMessage, getGitDiff,
+  getGitStatus, getPrInfo, listReviewNotes, pushGit, stageGitPaths,
+  toGitReviewError, unstageGitPaths,
 } from '../../api/gitReviewHttp';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
-import { DiffView } from '../session/tools/DiffView';
+import type { DiffLineTarget } from '../session/tools/DiffView';
+import { ChangesDiffPanel } from './ChangesDiffPanel';
 import { ChangesFileList, type SelectedChange } from './ChangesFileList';
+import { ChangesHeader } from './ChangesHeader';
 import { CommitBox } from './CommitBox';
+import type { NoteDraft } from './InlineNoteWidget';
 import { partitionStatusFiles, toFileDiffModels, type ChangeEntry } from './changesModel';
 
 export interface ChangesTabSnapshot {
@@ -24,6 +28,8 @@ export interface ChangesTabSnapshot {
   commitMessage?: string;
   commitError?: string | null;
   actionError?: string | null;
+  notes?: ReviewNote[];
+  noteDraft?: NoteDraft | null;
 }
 
 export interface ChangesTabProps {
@@ -63,17 +69,23 @@ export function ChangesTab({
   const [drafting, setDrafting] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [creatingPr, setCreatingPr] = useState(false);
+  const [notes, setNotes] = useState<ReviewNote[]>(initialSnapshot?.notes ?? []);
+  const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(initialSnapshot?.noteDraft ?? null);
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [nextStatus, nextPr] = await Promise.all([
+      const [nextStatus, nextPr, nextNotes] = await Promise.all([
         getGitStatus(client, workspaceId),
         getPrInfo(client, workspaceId).catch(() => null),
+        listReviewNotes(client, workspaceId).catch(() => []),
       ]);
       setStatus(nextStatus);
       setPr(nextPr);
+      setNotes(nextNotes);
     } catch (err) {
       setLoadError(toGitReviewError(err).message);
     } finally {
@@ -190,6 +202,50 @@ export function ChangesTab({
     }
   };
 
+  const handleGutterAdd = (target: DiffLineTarget, shiftKey: boolean) => {
+    setNoteError(null);
+    if (shiftKey && noteDraft) {
+      const anchor = noteDraft.startLine ?? noteDraft.line;
+      setNoteDraft({
+        startLine: Math.min(anchor, target.line),
+        line: Math.max(anchor, target.line),
+        body: noteDraft.body,
+      });
+      return;
+    }
+    setNoteDraft({ startLine: null, line: target.line, body: '' });
+  };
+
+  const handleSaveNote = async () => {
+    if (!selected || !noteDraft || noteDraft.body.trim().length === 0) return;
+    setNoteSaving(true);
+    setNoteError(null);
+    try {
+      const created = await createReviewNote(client, workspaceId, {
+        path: selected.path,
+        start_line: noteDraft.startLine,
+        line: noteDraft.line,
+        scope: selected.scope,
+        body: noteDraft.body,
+      });
+      setNotes((prev) => [...prev, created]);
+      setNoteDraft(null);
+    } catch (err) {
+      setNoteError(toGitReviewError(err).message);
+    } finally {
+      setNoteSaving(false);
+    }
+  };
+
+  const handleDeleteNote = async (noteId: string) => {
+    try {
+      await deleteReviewNote(client, noteId);
+      setNotes((prev) => prev.filter((n) => n.id !== noteId));
+    } catch (err) {
+      setActionError(toGitReviewError(err).message);
+    }
+  };
+
   const { staged, unstaged } = useMemo(
     () => partitionStatusFiles(status?.files ?? []),
     [status?.files],
@@ -198,75 +254,24 @@ export function ChangesTab({
     () => (diff ? toFileDiffModels(diff.diff, selected?.path ?? '') : []),
     [diff, selected?.path],
   );
+  const fileNotes = useMemo(
+    () => (selected ? notes.filter((n) => n.path === selected.path && n.scope === selected.scope) : []),
+    [notes, selected],
+  );
 
   return (
     <div data-testid="changes-tab" className="flex min-h-0 flex-1 flex-col">
-      {/* Branch header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2 dark:border-white/[0.07]">
-        <div className="flex min-w-0 items-center gap-1.5 text-[12px]">
-          <GitBranch size={13} className="shrink-0 text-neutral-500 dark:text-neutral-400" />
-          <span className="truncate font-mono font-medium text-neutral-900 dark:text-neutral-100">
-            {status?.branch ?? (loading ? '…' : 'Detached HEAD')}
-          </span>
-          {baseBranch ? (
-            <span className="truncate font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
-              → {baseBranch}
-            </span>
-          ) : null}
-          {status && status.ahead > 0 ? (
-            <span className="rounded bg-neutral-100 px-1 font-mono text-[10px] text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
-              ↑{status.ahead}
-            </span>
-          ) : null}
-          {status && status.behind > 0 ? (
-            <span className="rounded bg-neutral-100 px-1 font-mono text-[10px] text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
-              ↓{status.behind}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void refresh()}
-            title="Refresh git status"
-            aria-label="Refresh git status"
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
-          >
-            <RefreshCw size={12} className={loading ? 'animate-spin' : undefined} />
-          </button>
-          <button
-            type="button"
-            disabled={pushing || loading}
-            onClick={() => void handlePush()}
-            className="inline-flex h-6 items-center gap-1 rounded border border-neutral-200 bg-white px-2 text-[11px] font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:border-white/15 dark:bg-[#262626] dark:text-neutral-200 dark:hover:bg-white/10"
-          >
-            <Upload size={11} />
-            <span>{pushing ? 'Pushing…' : 'Push'}</span>
-          </button>
-          {pr ? (
-            <a
-              href={pr.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-6 items-center gap-1 rounded border border-neutral-200 bg-white px-2 text-[11px] font-medium text-neutral-700 hover:bg-neutral-100 dark:border-white/15 dark:bg-[#262626] dark:text-neutral-200 dark:hover:bg-white/10"
-            >
-              <span>PR #{pr.number}</span>
-              <ExternalLink size={10} />
-            </a>
-          ) : (
-            <button
-              type="button"
-              disabled={creatingPr || loading}
-              onClick={() => void handleCreatePr()}
-              className="inline-flex h-6 items-center rounded border border-neutral-200 bg-white px-2 text-[11px] font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:border-white/15 dark:bg-[#262626] dark:text-neutral-200 dark:hover:bg-white/10"
-            >
-              {creatingPr ? 'Creating…' : 'Create PR'}
-            </button>
-          )}
-        </div>
-      </div>
+      <ChangesHeader
+        status={status}
+        pr={pr}
+        baseBranch={baseBranch}
+        loading={loading}
+        pushing={pushing}
+        creatingPr={creatingPr}
+        onRefresh={() => void refresh()}
+        onPush={() => void handlePush()}
+        onCreatePr={() => void handleCreatePr()}
+      />
 
       {actionError ? (
         <div
@@ -316,64 +321,31 @@ export function ChangesTab({
         )}
 
         {selected ? (
-          <div data-testid="inline-diff-panel" className="border-t border-neutral-200 dark:border-white/[0.07]">
-            <div className="flex items-center justify-between gap-2 bg-neutral-100/80 px-3 py-1.5 text-[11px] dark:bg-white/[0.04]">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate font-mono font-medium text-neutral-800 dark:text-neutral-200">
-                  {selected.path}
-                </span>
-                <span className="rounded bg-neutral-200/80 px-1.5 py-0.5 text-[10px] uppercase text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
-                  {selected.scope}
-                </span>
-              </div>
-              <button
-                type="button"
-                aria-label="Close diff"
-                onClick={() => {
-                  setSelected(null);
-                  setDiff(null);
-                  setDiffError(null);
-                }}
-                className="rounded p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
-              >
-                <X size={12} />
-              </button>
-            </div>
-
-            {diffLoading ? (
-              <div className="flex items-center gap-2 px-3 py-4 text-[12px] text-neutral-500 dark:text-neutral-400">
-                <Loader2 size={13} className="animate-spin" />
-                <span>Loading diff…</span>
-              </div>
-            ) : diffError ? (
-              <div role="alert" className="px-3 py-3 text-[12px] text-red-600 dark:text-red-400">
-                {diffError}
-              </div>
-            ) : diff ? (
-              <div className="p-2">
-                {diff.truncated ? (
-                  <div
-                    data-testid="diff-truncated-notice"
-                    className="mb-2 flex items-center gap-1.5 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200"
-                  >
-                    <AlertTriangle size={12} className="shrink-0" />
-                    <span>Diff truncated at 512 KiB.</span>
-                  </div>
-                ) : null}
-                {diffModels.length > 0 ? (
-                  <div className="space-y-2">
-                    {diffModels.map((model, idx) => (
-                      <DiffView key={`${model.path}-${idx}`} file={model} />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="px-2 py-3 text-[12px] text-neutral-500 dark:text-neutral-400">
-                    No line changes
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </div>
+          <ChangesDiffPanel
+            selected={selected}
+            diff={diff}
+            diffModels={diffModels}
+            diffLoading={diffLoading}
+            diffError={diffError}
+            fileNotes={fileNotes}
+            noteDraft={noteDraft}
+            noteSaving={noteSaving}
+            noteError={noteError}
+            onClose={() => {
+              setSelected(null);
+              setDiff(null);
+              setDiffError(null);
+              setNoteDraft(null);
+            }}
+            onGutterAdd={handleGutterAdd}
+            onNoteDraftChange={(body) => setNoteDraft((d) => (d ? { ...d, body } : d))}
+            onSaveNote={() => void handleSaveNote()}
+            onCancelNote={() => {
+              setNoteDraft(null);
+              setNoteError(null);
+            }}
+            onDeleteNote={(id) => void handleDeleteNote(id)}
+          />
         ) : null}
       </div>
 

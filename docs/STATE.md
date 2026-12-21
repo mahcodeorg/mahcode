@@ -1163,3 +1163,7 @@ non-empty content. Not yet fixed.
 - `components/review/RightPanel.tsx` (Changes / Checks / Notes tabs; Checks+Notes placeholders), `ChangesTab.tsx`, `ChangesFileList.tsx`, `CommitBox.tsx`, `changesModel.ts`; `api/gitReviewHttp.ts` typed helpers + error mapping for `/api/workspaces/{id}/git/*`.
 - Not yet mounted into the AppShell `rightPanel` slot (needs one line in the shell wiring, owned by E4).
 - Gates: vitest 933/933, `npm run build` ok, check-naming clean.
+
+### Workspace UI — E7 P6-U6 (2026-12-21)
+- `ChecksTab.tsx` (PR summary + checks, "Fix with agent"), `NotesTab.tsx` ("Send N notes to agent"), `InlineNoteWidget.tsx` (gutter note popover + inline markers), `ChangesDiffPanel.tsx`/`ChangesHeader.tsx` split out of `ChangesTab.tsx`; `DiffView` gains optional `onGutterAdd`/`renderAfterLine`; notes/checks helpers in `gitReviewHttp.ts`. `RightPanel` takes `onSendToAgent?` (not wired to sessions yet; `/notes/send` route unused so far).
+- Gates: vitest 940/940, `npm run build` ok, check-naming clean.

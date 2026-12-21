@@ -3,16 +3,21 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { ChangesTab, type ChangesTabSnapshot } from './ChangesTab';
+import { ChecksTab, type ChecksTabSnapshot } from './ChecksTab';
+import { NotesTab, type NotesTabSnapshot } from './NotesTab';
 
 export type ReviewTabId = 'changes' | 'checks' | 'notes';
 
 export interface RightPanelProps {
   workspaceId: string;
   onClose?: () => void;
+  onSendToAgent?: (text: string) => void;
   client?: WorkspaceHttpClient;
   baseBranch?: string;
   initialTab?: ReviewTabId;
   initialChangesSnapshot?: ChangesTabSnapshot;
+  initialChecksSnapshot?: ChecksTabSnapshot;
+  initialNotesSnapshot?: NotesTabSnapshot;
 }
 
 const TABS: ReadonlyArray<{ id: ReviewTabId; label: string }> = [
@@ -25,10 +30,13 @@ const TABS: ReadonlyArray<{ id: ReviewTabId; label: string }> = [
 export function RightPanel({
   workspaceId,
   onClose,
+  onSendToAgent,
   client,
   baseBranch,
   initialTab = 'changes',
   initialChangesSnapshot,
+  initialChecksSnapshot,
+  initialNotesSnapshot,
 }: RightPanelProps) {
   const [activeTab, setActiveTab] = useState<ReviewTabId>(initialTab);
 
@@ -79,13 +87,19 @@ export function RightPanel({
             initialSnapshot={initialChangesSnapshot}
           />
         ) : activeTab === 'checks' ? (
-          <div className="flex flex-1 items-center justify-center p-6 text-[13px] text-neutral-500 dark:text-neutral-400">
-            Checks coming soon
-          </div>
+          <ChecksTab
+            workspaceId={workspaceId}
+            client={client}
+            onSendToAgent={onSendToAgent}
+            initialSnapshot={initialChecksSnapshot}
+          />
         ) : (
-          <div className="flex flex-1 items-center justify-center p-6 text-[13px] text-neutral-500 dark:text-neutral-400">
-            Notes coming soon
-          </div>
+          <NotesTab
+            workspaceId={workspaceId}
+            client={client}
+            onSendToAgent={onSendToAgent}
+            initialSnapshot={initialNotesSnapshot}
+          />
         )}
       </div>
     </div>

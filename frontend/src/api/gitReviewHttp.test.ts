@@ -2,20 +2,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import statusFixture from '../test/fixtures/gitReview/status.json';
 import diffFixture from '../test/fixtures/gitReview/diff.json';
 import prFixture from '../test/fixtures/gitReview/pr.json';
+import checksFixture from '../test/fixtures/gitReview/checks.json';
+import notesFixture from '../test/fixtures/gitReview/notes.json';
 import {
   GitReviewError,
   commitGit,
   createGitReviewFetchClient,
   createPr,
+  createReviewNote,
+  deleteReviewNote,
   discardGitPaths,
   draftCommitMessage,
   formatGitReviewError,
   getGitDiff,
   getGitStatus,
+  getPrChecks,
   getPrInfo,
+  listReviewNotes,
   pushGit,
   stageGitPaths,
   unstageGitPaths,
+  updateReviewNote,
 } from './gitReviewHttp';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -120,6 +127,50 @@ describe('gitReviewHttp', () => {
         body: JSON.stringify({ draft: true }),
       }),
     );
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, checksFixture));
+    const checks = await getPrChecks(client, 'ws-1');
+    expect(checks).toHaveLength(3);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://127.0.0.1:4040/api/workspaces/ws-1/git/checks',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, notesFixture));
+    const notes = await listReviewNotes(client, 'ws-1');
+    expect(notes).toHaveLength(2);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://127.0.0.1:4040/api/workspaces/ws-1/notes',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, notesFixture[0]));
+    const createdNote = await createReviewNote(client, 'ws-1', {
+      path: 'src/checkout/tax.ts',
+      start_line: 40,
+      line: 44,
+      scope: 'unstaged',
+      body: 'VAT must be applied after the promo discount.',
+    });
+    expect(createdNote.id).toBe('note-1');
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, notesFixture[0]));
+    await updateReviewNote(client, 'note-1', { body: 'Updated' });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://127.0.0.1:4040/api/notes/note-1',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ body: 'Updated' }),
+      }),
+    );
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { deleted: true }));
+    const deleted = await deleteReviewNote(client, 'note-1');
+    expect(deleted.deleted).toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://127.0.0.1:4040/api/notes/note-1',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
   });
 
   it('maps §4.2 error codes (404/409/412/422/500) to readable GitReviewError messages', async () => {
@@ -145,6 +196,7 @@ describe('gitReviewHttp', () => {
         expected: 'Invalid branch: detached HEAD',
       },
       { status: 422, code: 'invalid_message', expected: 'Commit message cannot be empty.' },
+      { status: 422, code: 'invalid_note', detail: 'line must be >= 1', expected: 'Invalid note: line must be >= 1' },
       {
         status: 500,
         code: 'git_failed',

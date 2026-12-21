@@ -6,6 +6,7 @@ import { ApiError } from './errors';
 import { gitReviewRoutes } from './gitReview';
 import type {
   CreatePrRequest,
+  CreateReviewNoteRequest,
   GitCommitMessageResponse,
   GitCommitRequest,
   GitCommitResponse,
@@ -15,8 +16,11 @@ import type {
   GitPushRequest,
   GitReviewErrorBody,
   GitStatus,
+  PrCheck,
   PrInfo,
   PrInfoResponse,
+  ReviewNote,
+  UpdateReviewNoteRequest,
 } from './gitReview';
 import type { HttpMethod, WorkspaceHttpClient } from './workspacesHttp';
 
@@ -55,6 +59,8 @@ export function formatGitReviewError(
       return detail ? `Invalid branch: ${detail}` : 'Invalid branch.';
     case 'invalid_message':
       return detail ? `Invalid commit message: ${detail}` : 'Commit message cannot be empty.';
+    case 'invalid_note':
+      return detail ? `Invalid note: ${detail}` : 'Invalid review note.';
     case 'git_failed':
       return detail ? `Git failed: ${detail}` : 'Git command failed.';
     default:
@@ -223,4 +229,43 @@ export function createPr(
   body: CreatePrRequest = {},
 ): Promise<PrInfo> {
   return call<PrInfo>(client, 'POST', gitReviewRoutes.pr(workspaceId), body);
+}
+
+/** `GET /api/workspaces/{id}/git/checks` */
+export function getPrChecks(client: WorkspaceHttpClient, workspaceId: string): Promise<PrCheck[]> {
+  return call<PrCheck[]>(client, 'GET', gitReviewRoutes.checks(workspaceId));
+}
+
+/** `GET /api/workspaces/{id}/notes` */
+export function listReviewNotes(
+  client: WorkspaceHttpClient,
+  workspaceId: string,
+): Promise<ReviewNote[]> {
+  return call<ReviewNote[]>(client, 'GET', gitReviewRoutes.notes(workspaceId));
+}
+
+/** `POST /api/workspaces/{id}/notes` */
+export function createReviewNote(
+  client: WorkspaceHttpClient,
+  workspaceId: string,
+  body: CreateReviewNoteRequest,
+): Promise<ReviewNote> {
+  return call<ReviewNote>(client, 'POST', gitReviewRoutes.notes(workspaceId), body);
+}
+
+/** `PATCH /api/notes/{id}` */
+export function updateReviewNote(
+  client: WorkspaceHttpClient,
+  noteId: string,
+  body: UpdateReviewNoteRequest,
+): Promise<ReviewNote> {
+  return call<ReviewNote>(client, 'PATCH', gitReviewRoutes.note(noteId), body);
+}
+
+/** `DELETE /api/notes/{id}` */
+export function deleteReviewNote(
+  client: WorkspaceHttpClient,
+  noteId: string,
+): Promise<{ deleted: boolean }> {
+  return call<{ deleted: boolean }>(client, 'DELETE', gitReviewRoutes.note(noteId));
 }

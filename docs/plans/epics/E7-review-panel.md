@@ -13,7 +13,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 ## Units
 
 - [x] **P6-U5** `RightPanel` Changes tab (file list, inline diff, commit box).
-- [ ] **P6-U6** Checks tab + Notes tab + diff gutter note popover.
+- [x] **P6-U6** Checks tab + Notes tab + diff gutter note popover.
 - [ ] **P7-U3** nested worker workspaces in the sidebar; "open worker in split" from the card.
 
 ## Done when

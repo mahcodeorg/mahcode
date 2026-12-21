@@ -21,21 +21,13 @@ read new mailbox entries before any work.
 | E2 | Complete. `git_runner`, git routes for review/commit/PR, review notes. |
 | E3 | P5-U1 spike and P5-U2 done (permission modes enforced; subagents restricted to the parent's mode). |
 | E6 | Complete. Turns, tool labels, timeline, permission picker, queued messages, SessionView wiring. |
-| E7 | P6-U5 done (`cd1718c`): `components/review/RightPanel.tsx`, `ChangesTab.tsx`, `ChangesFileList.tsx`, `CommitBox.tsx`, `changesModel.ts`, `api/gitReviewHttp.ts`. |
+| E7 | P6-U5 + P6-U6 done (`cd1718c` + next commit): `components/review/RightPanel.tsx`, `ChangesTab.tsx`, `ChangesFileList.tsx`, `CommitBox.tsx`, `changesModel.ts`, `api/gitReviewHttp.ts`. |
 
 ## In flight
 
-**E7 P6-U6** (Checks tab, Notes tab, diff gutter note popover):
-- Running in mahcode executor session `d8cbeb9f-a2b0-4831-a373-f9623c3bd52e`, model
-  `antigravity/gemini-4-hydrogen-medium`, TTL 1 h.
-- Worktree is `/Users/varg/Workspace/bash/mahcode-wt-e7`, branch `epic/e7-review-panel`. It is rebased on main; I push with `git push origin HEAD:main`.
-- `frontend/node_modules` is a symlink to the main checkout. Never commit it.
-
-Next steps:
-1. `wait_for_session` on the executor, then review the diff yourself.
-2. Run the frontend gates: `npx vitest run`, `npm run build` and `./scripts/check-naming.sh`.
-3. Tick P6-U6 in `epics/E7-review-panel.md` and append to `docs/STATE.md`.
-4. Commit and push.
+Nothing. E7 P6-U6 (Checks/Notes tabs, gutter note popover) landed. Worktree
+`/Users/varg/Workspace/bash/mahcode-wt-e7` (branch `epic/e7-review-panel`, push with `git push origin HEAD:main`;
+`frontend/node_modules` is a symlink, never commit). Executor session `d8cbeb9f-…` idle, expires by TTL.
 
 ## Remaining (varg lane)
 

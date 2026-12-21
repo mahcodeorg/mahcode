@@ -165,3 +165,18 @@
 .diff-dimmed .diff-scroll {
   opacity: 0.55;
 }
+
+.diff-gutter-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  opacity: 0;
+  color: rgb(var(--accent));
+  font-weight: 600;
+  transition: opacity 120ms ease;
+}
+.diff-row:hover .diff-gutter-add,
+.diff-gutter-add:focus-visible {
+  opacity: 1;
+}

@@ -68,16 +68,24 @@ describe('RightPanel & ChangesTab', () => {
     expect(html).toContain('role="tab" aria-selected="true"');
   });
 
-  it('renders coming soon placeholders for Checks and Notes tabs', () => {
+  it('renders Checks and Notes tabs when selected', () => {
     const checksHtml = renderToStaticMarkup(
-      <RightPanel workspaceId="ws-1" initialTab="checks" />,
+      <RightPanel
+        workspaceId="ws-1"
+        initialTab="checks"
+        initialChecksSnapshot={{ pr: null, checks: [] }}
+      />,
     );
-    expect(checksHtml).toContain('Checks coming soon');
+    expect(checksHtml).toContain('data-testid="checks-empty"');
 
     const notesHtml = renderToStaticMarkup(
-      <RightPanel workspaceId="ws-1" initialTab="notes" />,
+      <RightPanel
+        workspaceId="ws-1"
+        initialTab="notes"
+        initialNotesSnapshot={{ notes: [] }}
+      />,
     );
-    expect(notesHtml).toContain('Notes coming soon');
+    expect(notesHtml).toContain('data-testid="notes-empty"');
   });
 
   it('renders branch header, grouped Staged/Unstaged files, and PR link', () => {
