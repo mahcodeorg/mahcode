@@ -9,7 +9,13 @@ export default defineConfig(({ mode }) => {
   const target = env.VITE_DEV_PROXY_TARGET;
   return {
     base: './',
-    plugins: [react()],
+    plugins: [
+      react({
+        babel: {
+          plugins: [['babel-plugin-react-compiler', {}]],
+        },
+      }),
+    ],
     server: {
       host: true,
       port: 5173,

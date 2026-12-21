@@ -10,7 +10,7 @@ export interface TerminalTabsProps {
   mobile: boolean;
   editingId: string | null;
   draftTitle: string;
-  renameInputRef: RefObject<HTMLInputElement>;
+  renameInputRef: RefObject<HTMLInputElement | null>;
   onDraftTitle: (title: string) => void;
   onStartRename: (tab: TerminalRecord) => void;
   onCommitRename: () => void;

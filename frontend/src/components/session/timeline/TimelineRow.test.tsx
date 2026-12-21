@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Bot } from 'lucide-react';
+import { callComponent } from '../../../testutil/callComponent';
 import { OriginMessageRow, TimelineRow } from './TimelineRow';
 
 describe('TimelineRow', () => {
@@ -86,7 +87,7 @@ describe('OriginMessageRow', () => {
     expect(html).toContain('another session');
     expect(html).toContain('aria-label="Open another session"');
 
-    const element = OriginMessageRow({
+    const element = callComponent(OriginMessageRow, {
       kind: 'task',
       originTitle: null,
       originSessionId: 'coord-1',

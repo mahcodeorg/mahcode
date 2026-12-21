@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { ModelInfo } from '../../api/types';
+import { callComponent } from '../../testutil/callComponent';
 import { ModelRow, OlderVersionsRow, pressProps } from './ModelPickerPanels';
 
 const MODEL: ModelInfo = { id: 'codex/gpt-5-high', name: 'GPT-5', provider: 'codex', status: 'discovered', isActive: false, contextWindowTokens: 400_000 };
@@ -26,7 +27,7 @@ const fakeEvent = () => ({ stopPropagation: vi.fn(), preventDefault: vi.fn(), po
 
 function row(overrides: Partial<Parameters<typeof ModelRow>[0]> = {}) {
   const props = { model: MODEL, active: false, selected: false, favorite: false, reasoning: false, onChoose: vi.fn(), onToggleFavorite: vi.fn(), ...overrides };
-  return { props, tree: ModelRow(props) };
+  return { props, tree: callComponent(ModelRow, props) };
 }
 
 describe('ModelRow', () => {

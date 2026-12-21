@@ -96,6 +96,16 @@ vi.mock('react', async () => {
   };
 });
 
+vi.mock('react/compiler-runtime', () => ({
+  c(size: number) {
+    const idx = hookState.cursor++;
+    if (!(idx in hookState.slots)) {
+      hookState.slots[idx] = new Array(size).fill(Symbol.for('react.memo_cache_sentinel'));
+    }
+    return hookState.slots[idx] as unknown[];
+  },
+}));
+
 vi.mock('../ui/Popover', () => ({
   Popover: ({ children }: { children: ReactNode }) => <div data-testid="popover">{children}</div>,
 }));

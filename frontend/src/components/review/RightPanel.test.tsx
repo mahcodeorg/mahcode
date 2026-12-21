@@ -6,6 +6,7 @@ import prFixture from '../../test/fixtures/gitReview/pr.json';
 import type { GitDiffResponse, GitStatus, PrInfo, ReviewNote } from '../../api/gitReview';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { createLatestRequestGuard } from './asyncGuard';
+import { callComponent } from '../../testutil/callComponent';
 import { ChangesFileList, unstagePathsForEntry } from './ChangesFileList';
 import { ChangesTab, loadChangesWithGuard, loadDiffWithGuard } from './ChangesTab';
 import { CommitBox } from './CommitBox';
@@ -225,7 +226,7 @@ describe('RightPanel & ChangesTab', () => {
     ]);
 
     const onUnstage = vi.fn();
-    const tree = ChangesFileList({
+    const tree = callComponent(ChangesFileList, {
       staged,
       unstaged,
       selected: null,

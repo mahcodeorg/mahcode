@@ -22,8 +22,8 @@ export interface ProcessLogPanelProps {
   log: LogView;
   kill: { phase: KillPhase; error: string | null };
   copied: boolean;
-  panelRef?: RefObject<HTMLDivElement>;
-  logRef?: RefObject<HTMLPreElement>;
+  panelRef?: RefObject<HTMLDivElement | null>;
+  logRef?: RefObject<HTMLPreElement | null>;
   onScroll?: () => void;
   onClose: () => void;
   onCopy: () => void;

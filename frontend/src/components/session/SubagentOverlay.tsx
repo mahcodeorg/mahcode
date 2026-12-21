@@ -122,7 +122,7 @@ export function SubagentOverlayPanel({
   onCloseAll,
   onOpenNested,
 }: {
-  panelRef?: RefObject<HTMLDivElement>;
+  panelRef?: RefObject<HTMLDivElement | null>;
   childId: string;
   agent: string;
   status: ChildStatus;

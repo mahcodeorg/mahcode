@@ -16,7 +16,7 @@ export function Menu({
   align = 'end',
   children,
 }: {
-  anchorRef: RefObject<HTMLElement>;
+  anchorRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   label: string;
   width?: number;

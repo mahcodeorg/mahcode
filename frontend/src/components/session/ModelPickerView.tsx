@@ -9,8 +9,8 @@ import { ModelRow, OlderVersionsRow, ProviderChips, ProviderIcon, ProviderList, 
 
 export interface ModelPickerViewProps {
   listboxId: string;
-  inputRef?: RefObject<HTMLInputElement>;
-  listRef?: RefObject<HTMLDivElement>;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  listRef?: RefObject<HTMLDivElement | null>;
   query: string;
   onQueryChange: (query: string) => void;
   onInputKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;

@@ -37,7 +37,7 @@ export function Popover({
   radius = 'card',
   children,
 }: {
-  anchorRef: RefObject<HTMLElement>;
+  anchorRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   side: 'up' | 'down';
   align: 'start' | 'end';

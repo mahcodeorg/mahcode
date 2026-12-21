@@ -5,6 +5,7 @@ import type { SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { WorkspaceNode } from '../../sidebar/workspaceTreeModel';
 import { formatShortAge } from './SessionMiniRow';
+import { callComponent } from '../../testutil/callComponent';
 import { ChildWorkspaceCard, WorkspaceCard } from './WorkspaceCard';
 
 const workspace: WorkspaceRecord = {
@@ -174,7 +175,7 @@ describe('WorkspaceCard & SessionMiniRow (§5.2)', () => {
     );
     expect(html).toContain('Open worker in split');
 
-    const tree = ChildWorkspaceCard({ child, onOpenInSplit, onSelectWorkspace });
+    const tree = callComponent(ChildWorkspaceCard, { child, onOpenInSplit, onSelectWorkspace });
     const splitButton = findElement(
       tree,
       (el) => el.type === 'button' && el.props['aria-label'] === 'Open worker in split',

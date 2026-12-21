@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { TranscriptItem } from '../../session/state';
+import { callComponent } from '../../testutil/callComponent';
 import { ContinueRow, Transcript } from './Transcript';
 
 const err: TranscriptItem = { kind: 'notice', key: 'n1', tone: 'error', text: 'provider error' } as TranscriptItem;
@@ -27,7 +28,7 @@ describe('Transcript Continue button', () => {
   });
   it('calls onContinue when clicked', () => {
     const onContinue = vi.fn();
-    const row = ContinueRow({ onContinue }) as ReactElement<{ children: unknown }>;
+    const row = callComponent(ContinueRow, { onContinue }) as ReactElement<{ children: unknown }>;
     const button = row.props.children;
     expect(isValidElement(button)).toBe(true);
     (button as ReactElement<{ onClick: () => void }>).props.onClick();

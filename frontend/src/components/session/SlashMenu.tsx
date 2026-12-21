@@ -12,7 +12,7 @@ export function SlashMenu({
   onPick,
   onClose,
 }: {
-  anchorRef: RefObject<HTMLElement>;
+  anchorRef: RefObject<HTMLElement | null>;
   matches: CommandSuggestion[];
   selected: number;
   onHover: (index: number) => void;

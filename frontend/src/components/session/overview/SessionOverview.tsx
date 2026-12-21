@@ -31,7 +31,7 @@ function storage(): Storage | null {
 }
 
 /** Width of the session column, tracked with a ResizeObserver. */
-function useWidth(ref: RefObject<HTMLElement>): number {
+function useWidth(ref: RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = ref.current;
@@ -78,7 +78,7 @@ export function useSessionOverview({
   serverId: string;
   sessionId: string;
   items: TranscriptItem[];
-  columnRef: RefObject<HTMLElement>;
+  columnRef: RefObject<HTMLElement | null>;
   onOpenChild: (ref: ChildRef) => void;
   /** Full session list (or attached subset) to derive attached sessions owned by `sessionId`. */
   attachedSessions?: readonly SessionRecord[];

@@ -43,7 +43,7 @@ export function placeDetailPanel(
  * Floating detail card beside a sidebar row, overlaying the main area. It is
  * non-interactive (pointer-events none) so it never steals hover or focus.
  */
-export function SessionDetailPopover({ anchorRef, detail }: { anchorRef: RefObject<HTMLElement>; detail: SessionDetail }) {
+export function SessionDetailPopover({ anchorRef, detail }: { anchorRef: RefObject<HTMLElement | null>; detail: SessionDetail }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<PanelPosition | null>(null);
 

@@ -125,7 +125,7 @@ export function AutomationMenu({
   onClose,
 }: {
   automation: Automation;
-  anchorRef: RefObject<HTMLElement>;
+  anchorRef: RefObject<HTMLElement | null>;
   actions: AutomationActions;
   onClose: () => void;
 }) {

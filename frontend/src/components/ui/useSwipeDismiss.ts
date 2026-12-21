@@ -24,9 +24,9 @@ function scrollerFor(target: EventTarget | null, root: HTMLElement): HTMLElement
  * `backdropRef` (optional) fades with the drag.
  */
 export function useSwipeDismiss(
-  panelRef: RefObject<HTMLElement>,
+  panelRef: RefObject<HTMLElement | null>,
   onClose: () => void,
-  { enabled = true, backdropRef }: { enabled?: boolean; backdropRef?: RefObject<HTMLElement> } = {},
+  { enabled = true, backdropRef }: { enabled?: boolean; backdropRef?: RefObject<HTMLElement | null> } = {},
 ) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;

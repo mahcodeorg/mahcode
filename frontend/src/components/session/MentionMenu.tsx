@@ -51,7 +51,7 @@ export function MentionMenu({
   onPick,
   onClose,
 }: {
-  anchorRef: RefObject<HTMLElement>;
+  anchorRef: RefObject<HTMLElement | null>;
   catalog: MentionCatalogState;
   matches: MentionItem[];
   selected: number;
