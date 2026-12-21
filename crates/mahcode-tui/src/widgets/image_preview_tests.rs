@@ -191,7 +191,7 @@ fn supports_data_url_prefix_and_embedded_whitespace() {
 #[test]
 fn file_thumbnail_renders_real_temp_png_in_pure_rust() {
     let path = std::env::temp_dir().join(format!(
-        "mahcode_pure_rust_thumb_{}.png",
+        "mc_thumb_{}.png",
         std::process::id()
     ));
     let mut img = RgbImage::new(10, 4);
