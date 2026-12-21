@@ -342,3 +342,147 @@ exit 1
     assert!(prompt.contains("log-line-51"));
     assert!(prompt.contains("log-line-200"));
 }
+
+#[tokio::test]
+async fn create_pr_rejects_invalid_base_ref_and_accepts_remote_ref() {
+    let fx = fixture();
+    let bin_dir = TempDir::new().expect("bin dir");
+    let opts = write_fake_gh(
+        bin_dir.path(),
+        r#"
+if [ "$1" = "pr" ] && [ "$2" = "create" ]; then
+  echo "https://github.com/org/repo/pull/100"
+  exit 0
+fi
+if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
+  echo '{"number":100,"url":"https://github.com/org/repo/pull/100","state":"OPEN","statusCheckRollup":[]}'
+  exit 0
+fi
+exit 1
+"#,
+    );
+
+    for bad_base in ["--output=/tmp/x", "-x", "a..b"] {
+        let err = create_workspace_git_pr_with(
+            &fx.state,
+            &fx.workspace_id,
+            CreatePrRequest {
+                title: Some("t".to_string()),
+                body: Some("b".to_string()),
+                base: Some(bad_base.to_string()),
+                draft: None,
+            },
+            &opts,
+            |_state, _model, _req| Box::pin(async { Ok(String::new()) }),
+        )
+        .await
+        .unwrap_err()
+        .into_response();
+        assert_eq!(err.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body = axum::body::to_bytes(err.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["error"], "invalid_branch");
+    }
+
+    for good_base in ["origin/main", "feature/x"] {
+        let pr = create_workspace_git_pr_with(
+            &fx.state,
+            &fx.workspace_id,
+            CreatePrRequest {
+                title: Some("t".to_string()),
+                body: Some("b".to_string()),
+                base: Some(good_base.to_string()),
+                draft: None,
+            },
+            &opts,
+            |_state, _model, _req| Box::pin(async { Ok(String::new()) }),
+        )
+        .await
+        .expect("valid base ref accepted");
+        assert_eq!(pr.number, 100);
+    }
+}
+
+#[test]
+fn truncate_utf8_to_byte_limit_handles_multibyte_char_boundary() {
+    // '€' is 3 bytes (E2 82 AC). With 4 bytes prefix + '€' = 7 bytes, limit 5 straddles '€'.
+    let mut s = "abcd€ef".to_string();
+    crate::routes_git_pr::truncate_utf8_to_byte_limit(&mut s, 5);
+    assert_eq!(s, "abcd");
+    assert!(s.len() <= 5);
+}
+
+#[test]
+fn parse_drafted_pr_strips_markdown_fences() {
+    let fenced_json = "```json\n{\"title\":\"feat: fence\",\"body\":\"Body text\"}\n```";
+    assert_eq!(
+        crate::routes_git_pr::parse_drafted_pr(fenced_json),
+        ("feat: fence".to_string(), "Body text".to_string())
+    );
+
+    let fenced_plain = "```\n{\"title\":\"fix: plain\",\"body\":\"Details\"}\n```";
+    assert_eq!(
+        crate::routes_git_pr::parse_drafted_pr(fenced_plain),
+        ("fix: plain".to_string(), "Details".to_string())
+    );
+}
+
+#[tokio::test]
+async fn fix_checks_binds_new_session_to_non_primary_workspace() {
+    let fx = fixture();
+    let wt_dir = TempDir::new().expect("wt dir");
+    let non_primary = fx
+        .state
+        .db
+        .insert_workspace(&NewWorkspace {
+            project_id: "proj-git-pr",
+            path: wt_dir.path().to_str().unwrap(),
+            kind: WorkspaceKind::Managed,
+            name: "wt-fix",
+            display_name: None,
+            base_ref: Some("main"),
+            parent_workspace_id: None,
+            created_by_session_id: None,
+            note: "",
+            setup_state: WorkspaceSetupState::None,
+            sort_order: None,
+        })
+        .expect("non-primary workspace");
+
+    let bin_dir = TempDir::new().expect("bin dir");
+    let opts = write_fake_gh(
+        bin_dir.path(),
+        r#"
+if [ "$1" = "pr" ] && [ "$2" = "checks" ]; then
+  echo '[{"name":"ci","state":"COMPLETED","conclusion":"FAILURE","link":""}]'
+  exit 0
+fi
+exit 1
+"#,
+    );
+
+    let (resp, _) = fix_workspace_git_checks_with(
+        &fx.state,
+        &non_primary.id,
+        FixChecksRequest { session_id: None },
+        &opts,
+        false,
+    )
+    .await
+    .expect("fix checks ok");
+
+    let sid: mahcode_core::SessionId = resp.session_id.parse().expect("valid session id");
+    let sess = fx
+        .state
+        .db
+        .get_session(&sid)
+        .expect("db ok")
+        .expect("session exists");
+    assert_eq!(sess.workspace_id.as_deref(), Some(non_primary.id.as_str()));
+    assert_eq!(
+        sess.working_dir.as_deref(),
+        Some(non_primary.path.as_str())
+    );
+}

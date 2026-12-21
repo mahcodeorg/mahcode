@@ -33,8 +33,27 @@ fn validates_names_and_branches_and_generates_unique_slugs() {
     assert!(validate_workspace_name("-dash").is_err());
 
     assert!(validate_branch_name("mahcode/calm-river").is_ok());
+    assert!(validate_branch_name("origin/main").is_ok());
+    assert!(validate_branch_name("feature/x").is_ok());
     assert!(validate_branch_name("bad..branch").is_err());
     assert!(validate_branch_name("-opt").is_err());
+    assert!(validate_branch_name("--output=/tmp/x").is_err());
+    assert!(validate_branch_name("-x").is_err());
+    assert!(validate_branch_name("a..b").is_err());
+    assert!(validate_branch_name("a@{1}").is_err());
+    assert!(validate_branch_name("a~1").is_err());
+    assert!(validate_branch_name("a^").is_err());
+    assert!(validate_branch_name("a:b").is_err());
+    assert!(validate_branch_name("a?").is_err());
+    assert!(validate_branch_name("a*").is_err());
+    assert!(validate_branch_name("a[0]").is_err());
+    assert!(validate_branch_name("a\\b").is_err());
+    assert!(validate_branch_name("a b").is_err());
+    assert!(validate_branch_name(".hidden").is_err());
+    assert!(validate_branch_name("a/.hidden").is_err());
+    assert!(validate_branch_name("a//b").is_err());
+    assert!(validate_branch_name("a.lock").is_err());
+    assert!(validate_branch_name("@").is_err());
 
     let taken = vec!["bright-anchor".to_string()];
     let generated = generate_workspace_name(&taken);

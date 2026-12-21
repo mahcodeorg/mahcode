@@ -20,7 +20,8 @@ use crate::gh_runner::{
 use crate::git_runner::{GitRunOptions, run_git_raw, run_git_with};
 use crate::routes_git_commit::{COMMIT_MESSAGE_DIFF_MAX_BYTES, SummarizeFuture};
 use crate::routes_git_review::{ApiError, load_workspace};
-use crate::session_launch::{NewSession, create_session_in_project, spawn_user_turn};
+use crate::session_launch::{create_session_in_workspace, spawn_user_turn};
+use crate::workspace_create::validate_branch_name;
 
 const MAX_FAILING_CHECKS: usize = 5;
 const MAX_CHECK_LOG_LINES: usize = 150;
@@ -292,14 +293,39 @@ pub(crate) async fn fetch_pr_checks(
         .collect())
 }
 
+pub(crate) fn truncate_utf8_to_byte_limit(s: &mut String, max_bytes: usize) {
+    if s.len() <= max_bytes {
+        return;
+    }
+    let mut end = max_bytes;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s.truncate(end);
+}
+
 async fn collect_pr_context(repo: &FsPath, base: Option<&str>) -> String {
     let git_opts = GitRunOptions {
         max_stdout_bytes: COMMIT_MESSAGE_DIFF_MAX_BYTES,
         ..Default::default()
     };
-    let range = base.map(|b| format!("{b}..HEAD"));
+    let verified_base = match base {
+        Some(b) if validate_branch_name(b).is_ok() => {
+            let commit_ref = format!("{b}^{{commit}}");
+            let verified = run_git_raw(
+                repo,
+                &["rev-parse", "--verify", "--end-of-options", &commit_ref],
+                &git_opts,
+            )
+            .await
+            .is_ok_and(|o| o.status == Some(0));
+            if verified { Some(b) } else { None }
+        }
+        _ => None,
+    };
+    let range = verified_base.map(|b| format!("{b}..HEAD"));
     let log_args: Vec<&str> = match range.as_deref() {
-        Some(r) => vec!["log", "--oneline", r],
+        Some(r) => vec!["log", "--oneline", "--end-of-options", r],
         None => vec!["log", "--oneline", "-n", "20"],
     };
     let log_out = run_git_raw(repo, &log_args, &git_opts).await;
@@ -310,7 +336,7 @@ async fn collect_pr_context(repo: &FsPath, base: Option<&str>) -> String {
         .unwrap_or_default();
 
     let stat_text = if let Some(r) = range.as_deref() {
-        run_git_with(repo, &["diff", "--stat", r], &git_opts)
+        run_git_with(repo, &["diff", "--stat", "--end-of-options", r], &git_opts)
             .await
             .map(|o| o.stdout_lossy().into_owned())
             .unwrap_or_default()
@@ -319,21 +345,35 @@ async fn collect_pr_context(repo: &FsPath, base: Option<&str>) -> String {
     };
 
     let mut combined = format!("Commits:\n{log_text}\n\nDiff stat:\n{stat_text}");
-    if combined.len() > COMMIT_MESSAGE_DIFF_MAX_BYTES {
-        combined.truncate(COMMIT_MESSAGE_DIFF_MAX_BYTES);
-    }
+    truncate_utf8_to_byte_limit(&mut combined, COMMIT_MESSAGE_DIFF_MAX_BYTES);
     combined
 }
 
-fn parse_drafted_pr(raw: &str) -> (String, String) {
+fn strip_markdown_fence(raw: &str) -> &str {
     let trimmed = raw.trim();
-    if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed)
+    let Some(after_open) = trimmed.strip_prefix("```") else {
+        return trimmed;
+    };
+    let Some(newline_idx) = after_open.find('\n') else {
+        return trimmed;
+    };
+    let body_and_close = &after_open[newline_idx + 1..];
+    if let Some(before_close) = body_and_close.trim_end().strip_suffix("```") {
+        before_close.trim()
+    } else {
+        trimmed
+    }
+}
+
+pub(crate) fn parse_drafted_pr(raw: &str) -> (String, String) {
+    let unfenced = strip_markdown_fence(raw);
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(unfenced)
         && let Some(t) = val.get("title").and_then(|v| v.as_str())
     {
         let b = val.get("body").and_then(|v| v.as_str()).unwrap_or("");
         return (t.trim().to_string(), b.trim().to_string());
     }
-    let mut lines = trimmed.lines();
+    let mut lines = unfenced.lines();
     let title = lines.next().unwrap_or("Update").trim().to_string();
     let body = lines.collect::<Vec<_>>().join("\n").trim().to_string();
     (title, body)
@@ -391,6 +431,15 @@ where
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .or_else(|| ws.base_ref.as_deref().map(str::trim).filter(|s| !s.is_empty()));
+    if let Some(b) = base {
+        validate_branch_name(b).map_err(|_| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_branch",
+                Some(format!("invalid branch name: {b}")),
+            )
+        })?;
+    }
 
     let mut title = req.title.unwrap_or_default().trim().to_string();
     let mut body = req.body.unwrap_or_default().trim().to_string();
@@ -559,17 +608,13 @@ pub(crate) async fn fix_workspace_git_checks_with(
                     None,
                 )
             })?;
-        let session = create_session_in_project(
+        let session = create_session_in_workspace(
             state,
-            NewSession {
-                project: &project,
-                agent: "coder",
-                title: Some("Fix failing CI checks".to_string()),
-                model: None,
-                ttl_seconds: None,
-                automation_id: None,
-                owner_session_id: None,
-            },
+            &project,
+            &ws,
+            "coder",
+            Some("Fix failing CI checks".to_string()),
+            None,
         )
         .map_err(|e| {
             ApiError::new(

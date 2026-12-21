@@ -12,8 +12,6 @@ use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::json;
 
-use mahcode_core::{Session, SessionId};
-
 use crate::AppState;
 use crate::db_workspaces::{
     NewWorkspace, WorkspaceKind, WorkspacePatch, WorkspaceRecord, WorkspaceSetupState,
@@ -384,38 +382,34 @@ pub async fn create_workspace_session(
             );
         }
     };
-    let session_id = SessionId::new();
-    let now = Utc::now();
-    let session = Session {
-        id: session_id,
-        project_id: ws.project_id.clone(),
-        parent_session_id: None,
-        agent: "coder".to_string(),
-        title: None,
-        status: mahcode_core::SessionStatus::Idle,
-        messages: Vec::new(),
-        created_at: now,
-        updated_at: now,
+    let project = match state.db.get_project_by_id(&ws.project_id) {
+        Ok(Some(project)) => project,
+        Ok(None) => return err_resp(StatusCode::NOT_FOUND, "project_not_found", None),
+        Err(err) => {
+            return err_resp(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                Some(err.to_string()),
+            );
+        }
     };
-    if let Err(err) = state.db.insert_session(&session) {
-        return err_resp(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal_error",
-            Some(err.to_string()),
-        );
-    }
-    let _ = state.db.update_session_working_dir(&session.id, Some(&ws.path));
-    if let Some(model) = req.model.as_deref() {
-        let _ = state.db.update_session_selected_model(&session.id, Some(model));
-    }
-    let _ = state.db.lock().execute(
-        "UPDATE workspaces SET last_activity_at = ?1 WHERE id = ?2",
-        rusqlite::params![
-            Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
-            workspace_id
-        ],
-    );
-    let _ = state.db.assign_session_to_workspace(&session.id, &workspace_id);
+    let session = match crate::session_launch::create_session_in_workspace(
+        &state,
+        &project,
+        &ws,
+        "coder",
+        None,
+        req.model,
+    ) {
+        Ok(session) => session,
+        Err(err) => {
+            return err_resp(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                Some(err.to_string()),
+            );
+        }
+    };
     (
         StatusCode::CREATED,
         Json(json!({ "session_id": session.id.to_string() })),

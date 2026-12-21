@@ -107,18 +107,30 @@ pub fn validate_workspace_name(name: &str) -> Result<&str, WorkspaceLifecycleErr
     Ok(name)
 }
 
-/// Basic validation for git branch names passed to `worktree add`.
+/// Validate a git branch or ref name per `git check-ref-format` rules, allowing
+/// remote-qualified refs like `origin/main` while rejecting option injection,
+/// ranges (`..`), reflog syntax (`@{`), and invalid characters.
 pub fn validate_branch_name(branch: &str) -> Result<&str, WorkspaceLifecycleError> {
+    let invalid_char = branch.chars().any(|c| {
+        c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+    });
     if branch.is_empty()
         || branch.len() > 200
+        || branch == "@"
         || branch.starts_with('-')
         || branch.starts_with('/')
         || branch.ends_with('/')
+        || branch.starts_with('.')
         || branch.ends_with('.')
+        || branch.contains("//")
+        || branch.contains("/.")
         || branch.contains("..")
-        || branch.contains(' ')
-        || branch.contains('\\')
-        || branch.contains('\0')
+        || branch.contains("@{")
+        || branch.ends_with(".lock")
+        || branch.contains(".lock/")
+        || invalid_char
     {
         return Err(WorkspaceLifecycleError::InvalidBranch(format!(
             "invalid branch name: {branch}"
@@ -178,9 +190,11 @@ pub async fn resolve_base_ref(
     project_base: Option<&str>,
 ) -> Result<String, WorkspaceLifecycleError> {
     if let Some(base) = request_base.map(str::trim).filter(|s| !s.is_empty()) {
+        validate_branch_name(base)?;
         return Ok(base.to_string());
     }
     if let Some(base) = project_base.map(str::trim).filter(|s| !s.is_empty()) {
+        validate_branch_name(base)?;
         return Ok(base.to_string());
     }
     if let Ok(out) = run_git(repo, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).await {
@@ -286,6 +300,7 @@ pub async fn create_managed_worktree(
         return Err(WorkspaceLifecycleError::NotGit);
     }
     validate_branch_name(branch)?;
+    validate_branch_name(base_ref)?;
 
     if !existing_branch && branch_exists(project_path, branch).await {
         return Err(WorkspaceLifecycleError::BranchExists(branch.to_string()));
@@ -300,6 +315,11 @@ pub async fn create_managed_worktree(
         run_git(project_path, &["worktree", "add", &wt_str, branch]).await
     } else {
         let base_commit = format!("{base_ref}^{{commit}}");
+        run_git(
+            project_path,
+            &["rev-parse", "--verify", "--end-of-options", &base_commit],
+        )
+        .await?;
         run_git(
             project_path,
             &["worktree", "add", "--no-track", "-b", branch, &wt_str, &base_commit],

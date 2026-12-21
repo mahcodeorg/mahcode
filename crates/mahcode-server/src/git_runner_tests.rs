@@ -371,3 +371,15 @@ async fn integration_workspace_git_summary_with_and_without_head() {
         }
     );
 }
+
+#[test]
+fn validate_repo_relative_path_rejects_dots_and_pathspec_magic() {
+    for bad in [".", "./", "./.", ".\\", ":(top)foo.txt", ":!foo.txt", ":"] {
+        assert!(
+            matches!(validate_repo_relative_path(bad), Err(GitError::InvalidPath { .. })),
+            "expected InvalidPath for {bad:?}"
+        );
+    }
+    assert!(validate_repo_relative_path("./a.txt").is_ok());
+    assert!(validate_repo_relative_path("src/main.rs").is_ok());
+}

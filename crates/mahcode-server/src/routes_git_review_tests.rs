@@ -484,3 +484,102 @@ async fn diff_truncates_at_512_kib_and_sets_truncated_flag() {
     assert!(diff.len() <= DEFAULT_MAX_STDOUT_BYTES + 1024);
     assert!(diff.len() >= DEFAULT_MAX_STDOUT_BYTES - 1024);
 }
+
+#[tokio::test]
+async fn diff_branch_scope_rejects_malicious_base_ref() {
+    for bad_ref in ["--output=/tmp/x", "-x", "a..b"] {
+        let fx = fixture_with_base_ref(Some(bad_ref));
+        let (st, body) = send_json(
+            &fx.router,
+            Method::GET,
+            &format!("/api/workspaces/{}/git/diff?scope=branch", fx.workspace_id),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "for ref {bad_ref}");
+        assert_eq!(body["error"], "invalid_branch");
+    }
+}
+
+#[tokio::test]
+async fn discard_rejects_dot_and_pathspec_magic_without_wiping_workspace() {
+    let fx = fixture_with_base_ref(Some("main"));
+    std::fs::write(fx.repo_dir.path().join("README.md"), "dirty\n").expect("modify README");
+
+    for bad in [".", "./", ":(top)README.md"] {
+        let (st, body) = send_json(
+            &fx.router,
+            Method::POST,
+            &format!("/api/workspaces/{}/git/discard", fx.workspace_id),
+            Some(json!({ "paths": [bad] })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "for path {bad}");
+        assert_eq!(body["error"], "invalid_path");
+    }
+
+    assert_eq!(
+        std::fs::read_to_string(fx.repo_dir.path().join("README.md")).unwrap(),
+        "dirty\n"
+    );
+}
+
+#[tokio::test]
+async fn diff_returns_synthetic_new_file_diff_for_untracked_regular_file() {
+    let fx = fixture_with_base_ref(Some("main"));
+    std::fs::write(fx.repo_dir.path().join("brand_new.txt"), "hello\nworld\n")
+        .expect("write untracked file");
+
+    let (st, body) = send_json(
+        &fx.router,
+        Method::GET,
+        &format!(
+            "/api/workspaces/{}/git/diff?path=brand_new.txt",
+            fx.workspace_id
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let diff = body["diff"].as_str().unwrap();
+    assert!(diff.contains("--- /dev/null"), "diff: {diff}");
+    assert!(diff.contains("+++ b/brand_new.txt"), "diff: {diff}");
+    assert!(diff.contains("+hello"), "diff: {diff}");
+
+    // Symlink outside repo is not followed/diffed.
+    let outside = TempDir::new().expect("outside dir");
+    let secret = outside.path().join("secret.txt");
+    std::fs::write(&secret, "top-secret\n").expect("write secret");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&secret, fx.repo_dir.path().join("link.txt"))
+            .expect("create symlink");
+        let (st, body) = send_json(
+            &fx.router,
+            Method::GET,
+            &format!("/api/workspaces/{}/git/diff?path=link.txt", fx.workspace_id),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["diff"], "");
+    }
+}
+
+#[tokio::test]
+async fn discard_untracked_directory_without_trailing_slash_succeeds() {
+    let fx = fixture_with_base_ref(Some("main"));
+    let dir = fx.repo_dir.path().join("untracked_dir");
+    std::fs::create_dir_all(&dir).expect("mkdir untracked_dir");
+    std::fs::write(dir.join("nested.txt"), "temp\n").expect("write nested");
+
+    let (st, _) = send_json(
+        &fx.router,
+        Method::POST,
+        &format!("/api/workspaces/{}/git/discard", fx.workspace_id),
+        Some(json!({ "paths": ["untracked_dir"] })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!dir.exists());
+}

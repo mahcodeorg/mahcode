@@ -120,8 +120,9 @@ pub enum GitError {
 
 /// Validate that `path` is a safe, non-empty, repo-relative path.
 ///
-/// Rejects empty strings, NUL bytes, leading `/` or `\`, OS-absolute paths
-/// (including Windows drive prefixes), and any `..` path segment.
+/// Rejects empty strings, NUL bytes, leading `/` or `\` or `:` (pathspec magic),
+/// OS-absolute paths (including Windows drive prefixes), any `..` path segment,
+/// and all-dot paths (such as `.` or `./`) whose normalized components are empty.
 pub fn validate_repo_relative_path(path: &str) -> Result<&str, GitError> {
     if path.is_empty() {
         return Err(GitError::InvalidPath {
@@ -133,6 +134,12 @@ pub fn validate_repo_relative_path(path: &str) -> Result<&str, GitError> {
         return Err(GitError::InvalidPath {
             path: path.to_string(),
             reason: "path must not contain NUL bytes",
+        });
+    }
+    if path.starts_with(':') {
+        return Err(GitError::InvalidPath {
+            path: path.to_string(),
+            reason: "path must not start with ':'",
         });
     }
     let bytes = path.as_bytes();
@@ -151,6 +158,15 @@ pub fn validate_repo_relative_path(path: &str) -> Result<&str, GitError> {
         return Err(GitError::InvalidPath {
             path: path.to_string(),
             reason: "path must not contain '..' segments",
+        });
+    }
+    if !path
+        .split(['/', '\\'])
+        .any(|seg| !seg.is_empty() && seg != ".")
+    {
+        return Err(GitError::InvalidPath {
+            path: path.to_string(),
+            reason: "path must not refer to repository root",
         });
     }
     Ok(path)
@@ -198,6 +214,7 @@ pub async fn run_git_raw<S: AsRef<OsStr>>(
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_LITERAL_PATHSPECS", "1")
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

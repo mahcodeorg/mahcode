@@ -50,6 +50,47 @@ pub(crate) fn create_session_in_project(
     Ok(record)
 }
 
+/// Create an idle top-level session bound to `workspace` (sets `working_dir`,
+/// `workspace_id`, and `workspaces.last_activity_at`).
+pub(crate) fn create_session_in_workspace(
+    state: &AppState,
+    project: &ProjectRecord,
+    workspace: &crate::db_workspaces::WorkspaceRecord,
+    agent: &str,
+    title: Option<String>,
+    model: Option<String>,
+) -> Result<SessionRecord, ServerError> {
+    let record = create_session_in_project(
+        state,
+        NewSession {
+            project,
+            agent,
+            title,
+            model,
+            ttl_seconds: None,
+            automation_id: None,
+            owner_session_id: None,
+        },
+    )?;
+    state
+        .db
+        .update_session_working_dir(&record.id, Some(&workspace.path))?;
+    state
+        .db
+        .assign_session_to_workspace(&record.id, &workspace.id)?;
+    let _ = state.db.lock().execute(
+        "UPDATE workspaces SET last_activity_at = ?1 WHERE id = ?2",
+        rusqlite::params![
+            chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            workspace.id
+        ],
+    );
+    state
+        .db
+        .get_session(&record.id)?
+        .ok_or_else(|| ServerError::NotFoundSession(record.id.to_string()))
+}
+
 /// Start an agent turn for `content` in the background (fire-and-forget).
 /// Returns the stable id of the persisted user message.
 pub(crate) fn spawn_user_turn(

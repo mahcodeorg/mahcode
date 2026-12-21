@@ -16,6 +16,7 @@ use crate::db_workspaces::WorkspaceRecord;
 use crate::git_runner::{
     GitError, GitRunOptions, git_status, run_git, run_git_raw, validate_repo_relative_path,
 };
+use crate::workspace_create::validate_branch_name;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitStatusFileDto {
@@ -62,6 +63,7 @@ pub struct GitPathsRequest {
     pub paths: Vec<String>,
 }
 
+#[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
     code: &'static str,
@@ -203,6 +205,72 @@ pub async fn get_workspace_git_status(
     Ok(Json(fetch_status(&repo).await?))
 }
 
+async fn diff_untracked_file(
+    repo: &std::path::Path,
+    rel_path: &str,
+) -> Result<GitDiffResponse, ApiError> {
+    let full_path = repo.join(rel_path);
+    let Ok(meta) = std::fs::symlink_metadata(&full_path) else {
+        return Ok(GitDiffResponse {
+            diff: String::new(),
+            truncated: false,
+        });
+    };
+    if !meta.file_type().is_file() {
+        return Ok(GitDiffResponse {
+            diff: String::new(),
+            truncated: false,
+        });
+    }
+    let repo_canon = std::fs::canonicalize(repo).map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "git_failed",
+            Some(e.to_string()),
+        )
+    })?;
+    let file_canon = std::fs::canonicalize(&full_path).map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "git_failed",
+            Some(e.to_string()),
+        )
+    })?;
+    if !file_canon.starts_with(&repo_canon) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_path",
+            Some(format!("path escapes repository root: {rel_path}")),
+        ));
+    }
+
+    let opts = GitRunOptions::default();
+    let output = run_git_raw(
+        repo,
+        &["diff", "--no-index", "--", "/dev/null", rel_path],
+        &opts,
+    )
+    .await?;
+    if output.timed_out {
+        return Err(GitError::Timeout {
+            timeout: opts.timeout,
+            stderr_tail: output.stderr_tail(),
+        }
+        .into());
+    }
+    match output.status {
+        Some(0) | Some(1) => Ok(GitDiffResponse {
+            diff: output.stdout_lossy().into_owned(),
+            truncated: output.truncated,
+        }),
+        status => Err(GitError::NonZeroExit {
+            status,
+            stderr_tail: output.stderr_tail(),
+        }
+        .into()),
+    }
+}
+
 /// `GET /api/workspaces/{id}/git/diff`
 pub async fn get_workspace_git_diff(
     State(state): State<AppState>,
@@ -216,6 +284,20 @@ pub async fn get_workspace_git_diff(
         Some(p) => Some(validate_repo_relative_path(p)?),
         None => None,
     };
+
+    if query.scope == GitDiffScope::Unstaged
+        && let Some(p) = validated_path
+    {
+        let status = git_status(&repo).await?;
+        let is_untracked = status.files.iter().any(|f| {
+            f.x == "?"
+                && f.y == "?"
+                && (f.path == p || (f.path.ends_with('/') && p.starts_with(&f.path)))
+        });
+        if is_untracked {
+            return Ok(Json(diff_untracked_file(&repo, p).await?));
+        }
+    }
 
     let mut args: Vec<String> = vec!["diff".to_string()];
     match query.scope {
@@ -236,17 +318,40 @@ pub async fn get_workspace_git_diff(
                         Some("workspace has no base_ref configured".to_string()),
                     )
                 })?;
-            let merge_base_out = run_git(&repo, &["merge-base", base_ref, "HEAD"])
-                .await
-                .map_err(|err| match err {
-                    GitError::NonZeroExit { stderr_tail, .. } => ApiError::new(
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        "invalid_branch",
-                        Some(stderr_tail),
-                    ),
-                    other => other.into(),
-                })?;
+            validate_branch_name(base_ref).map_err(|_| {
+                ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "invalid_branch",
+                    Some(format!("invalid branch name: {base_ref}")),
+                )
+            })?;
+            let commit_ref = format!("{base_ref}^{{commit}}");
+            run_git(
+                &repo,
+                &["rev-parse", "--verify", "--end-of-options", &commit_ref],
+            )
+            .await
+            .map_err(|err| match err {
+                GitError::NonZeroExit { stderr_tail, .. } => ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "invalid_branch",
+                    Some(stderr_tail),
+                ),
+                other => other.into(),
+            })?;
+            let merge_base_out =
+                run_git(&repo, &["merge-base", "--end-of-options", base_ref, "HEAD"])
+                    .await
+                    .map_err(|err| match err {
+                        GitError::NonZeroExit { stderr_tail, .. } => ApiError::new(
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            "invalid_branch",
+                            Some(stderr_tail),
+                        ),
+                        other => other.into(),
+                    })?;
             let merge_base = merge_base_out.stdout_lossy().trim().to_string();
+            args.push("--end-of-options".to_string());
             args.push(merge_base);
         }
     }
@@ -320,10 +425,14 @@ pub async fn discard_workspace_git_paths(
     let mut tracked = Vec::new();
     let mut untracked = Vec::new();
     for path in validated {
+        let path_trimmed = path.trim_end_matches('/');
         let is_untracked = status.files.iter().any(|f| {
-            f.x == "?"
-                && f.y == "?"
-                && (f.path == path || (f.path.ends_with('/') && path.starts_with(&f.path)))
+            if f.x != "?" || f.y != "?" {
+                return false;
+            }
+            let f_trimmed = f.path.trim_end_matches('/');
+            f_trimmed == path_trimmed
+                || (f.path.ends_with('/') && path.starts_with(&f.path))
         });
         if is_untracked {
             untracked.push(path);
@@ -338,7 +447,8 @@ pub async fn discard_workspace_git_paths(
         run_git(&repo, &restore_args).await?;
     }
     for path in untracked {
-        let flag = if path.ends_with('/') { "-fd" } else { "-f" };
+        let is_dir = path.ends_with('/') || repo.join(path).is_dir();
+        let flag = if is_dir { "-fd" } else { "-f" };
         run_git(&repo, &["clean", flag, "--", path]).await?;
     }
 

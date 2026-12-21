@@ -7,9 +7,20 @@ use crate::git_runner::{GitRunOptions, run_git, run_git_raw};
 use crate::workspace_create::WorkspaceLifecycleError;
 
 async fn is_branch_merged_into(repo: &Path, branch: &str, base_ref: &str) -> bool {
+    if crate::workspace_create::validate_branch_name(branch).is_err()
+        || crate::workspace_create::validate_branch_name(base_ref).is_err()
+    {
+        return false;
+    }
     run_git_raw(
         repo,
-        &["merge-base", "--is-ancestor", branch, base_ref],
+        &[
+            "merge-base",
+            "--is-ancestor",
+            "--end-of-options",
+            branch,
+            base_ref,
+        ],
         &GitRunOptions::default(),
     )
     .await

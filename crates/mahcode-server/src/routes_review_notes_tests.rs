@@ -315,3 +315,100 @@ async fn send_notes_formats_message_stamps_sent_at_and_patch_clears_it() {
     assert_eq!(st, StatusCode::OK);
     assert!(patched["sent_at"].is_null());
 }
+
+#[tokio::test]
+async fn send_notes_binds_new_session_to_non_primary_workspace_and_checks_empty_first() {
+    let fx = fixture();
+    let wt_dir = TempDir::new().expect("wt dir");
+    let non_primary = fx
+        .state
+        .db
+        .insert_workspace(&NewWorkspace {
+            project_id: "proj-notes",
+            path: wt_dir.path().to_str().unwrap(),
+            kind: WorkspaceKind::Managed,
+            name: "wt-notes",
+            display_name: None,
+            base_ref: Some("main"),
+            parent_workspace_id: None,
+            created_by_session_id: None,
+            note: "",
+            setup_state: WorkspaceSetupState::None,
+            sort_order: None,
+        })
+        .expect("non-primary workspace");
+
+    // No notes yet -> 422 no_notes and no session created.
+    let before_count: i64 = fx
+        .state
+        .db
+        .lock()
+        .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
+        .unwrap();
+    let err = send_workspace_notes_with(
+        &fx.state,
+        &non_primary.id,
+        SendReviewNotesRequest {
+            session_id: None,
+            new_session: Some(NewSessionSpec { model: None }),
+            note_ids: None,
+        },
+        false,
+    )
+    .await
+    .unwrap_err()
+    .into_response();
+    assert_eq!(err.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body = axum::body::to_bytes(err.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["error"], "no_notes");
+    let after_count: i64 = fx
+        .state
+        .db
+        .lock()
+        .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(after_count, before_count);
+
+    // Add a note on the non-primary workspace and send with new_session.
+    let (_, _) = send_json(
+        &fx.router,
+        Method::POST,
+        &format!("/api/workspaces/{}/notes", non_primary.id),
+        Some(json!({
+            "path": "src/lib.rs",
+            "line": 10,
+            "scope": "unstaged",
+            "body": "Check this"
+        })),
+    )
+    .await;
+
+    let (resp, _) = send_workspace_notes_with(
+        &fx.state,
+        &non_primary.id,
+        SendReviewNotesRequest {
+            session_id: None,
+            new_session: Some(NewSessionSpec { model: None }),
+            note_ids: None,
+        },
+        false,
+    )
+    .await
+    .expect("send succeeds");
+
+    let sid: mahcode_core::SessionId = resp.session_id.parse().expect("valid session id");
+    let sess = fx
+        .state
+        .db
+        .get_session(&sid)
+        .expect("db ok")
+        .expect("session exists");
+    assert_eq!(sess.workspace_id.as_deref(), Some(non_primary.id.as_str()));
+    assert_eq!(
+        sess.working_dir.as_deref(),
+        Some(non_primary.path.as_str())
+    );
+}

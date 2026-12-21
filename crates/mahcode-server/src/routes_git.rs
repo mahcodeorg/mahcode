@@ -311,17 +311,9 @@ fn load_session_and_project(
 
 fn validate_branch_name(raw: &str) -> Result<String, ServerError> {
     let branch = raw.trim();
-    if branch.is_empty()
-        || branch.starts_with('-')
-        || branch.contains("..")
-        || branch.contains('\0')
-        || branch.chars().any(char::is_whitespace)
-    {
-        return Err(ServerError::BadRequest(format!(
-            "invalid git branch name: {branch}"
-        )));
-    }
-    Ok(branch.to_string())
+    crate::workspace_create::validate_branch_name(branch)
+        .map(|valid| valid.to_string())
+        .map_err(|_| ServerError::BadRequest(format!("invalid git branch name: {branch}")))
 }
 
 async fn is_git_repo(dir: &Path) -> bool {

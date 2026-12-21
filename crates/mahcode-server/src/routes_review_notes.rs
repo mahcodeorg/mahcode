@@ -17,7 +17,7 @@ use crate::db_review_notes::{
 };
 use crate::git_runner::validate_repo_relative_path;
 use crate::routes_git_review::{ApiError, load_workspace};
-use crate::session_launch::{NewSession, create_session_in_project, spawn_user_turn};
+use crate::session_launch::{create_session_in_workspace, spawn_user_turn};
 
 #[derive(Debug, Deserialize)]
 pub struct CreateReviewNoteRequest {
@@ -282,6 +282,14 @@ pub(crate) async fn send_workspace_notes_with(
             .collect(),
     };
 
+    if notes_to_send.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "no_notes",
+            Some("no unsent review notes to send".to_string()),
+        ));
+    }
+
     let (target_session_id, model) = if let Some(raw_id) = req.session_id.as_deref() {
         let sid = raw_id.parse::<SessionId>().map_err(|_| {
             ApiError::new(
@@ -317,17 +325,13 @@ pub(crate) async fn send_workspace_notes_with(
                 )
             })?
             .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "project_not_found", None))?;
-        let session = create_session_in_project(
+        let session = create_session_in_workspace(
             state,
-            NewSession {
-                project: &project,
-                agent: "coder",
-                title: Some("Review notes".to_string()),
-                model: spec.model.clone(),
-                ttl_seconds: None,
-                automation_id: None,
-                owner_session_id: None,
-            },
+            &project,
+            &ws,
+            "coder",
+            Some("Review notes".to_string()),
+            spec.model.clone(),
         )
         .map_err(|e| {
             ApiError::new(
@@ -344,16 +348,6 @@ pub(crate) async fn send_workspace_notes_with(
             Some("either session_id or new_session must be provided".to_string()),
         ));
     };
-
-    if notes_to_send.is_empty() {
-        return Ok((
-            SendReviewNotesResponse {
-                session_id: target_session_id.to_string(),
-                sent_count: 0,
-            },
-            String::new(),
-        ));
-    }
 
     let formatted = format_review_notes(&notes_to_send);
     let sent_ids: Vec<String> = notes_to_send.iter().map(|n| n.id.clone()).collect();
