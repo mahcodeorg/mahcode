@@ -4,7 +4,7 @@
 import type { ProjectRecord, SessionRecord, SystemEvent } from '../api/types';
 import type { HostInfo, WorkspaceRecord } from '../api/workspaces';
 import type { ConnectionState } from '../api/ws';
-import { applySessionListEvent } from '../session/sessionListEvents';
+import { applySessionListEvent, LIST_EVENTS } from '../session/sessionListEvents';
 import { sessionPatchForEvent } from '../workspace/workspaceEvents';
 
 export type HostStatus = 'idle' | 'connecting' | 'open' | 'error';
@@ -42,18 +42,6 @@ export type HostAction =
   | { type: 'socket'; state: ConnectionState }
   | { type: 'event'; event: SystemEvent; nowIso: string };
 
-const LIST_EVENTS = new Set<string>([
-  'session_created',
-  'session_renamed',
-  'session_status_changed',
-  'session_metadata_changed',
-  'session_model_changed',
-  'session_deleted',
-  'session_migration_started',
-  'session_migration_finished',
-  'session_handoff_started',
-  'session_handoff_finished',
-]);
 
 function applyEvent(state: HostSnapshot, event: SystemEvent, nowIso: string): HostSnapshot {
   let next = state;

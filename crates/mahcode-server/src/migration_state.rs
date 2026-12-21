@@ -50,10 +50,16 @@ pub(crate) struct SessionListEntry {
     pub session: crate::SessionRecord,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activity: Option<&'static str>,
+    #[serde(flatten)]
+    pub stats: crate::SessionMessageStats,
 }
 
 impl SessionListEntry {
-    pub(crate) fn for_session(state: &AppState, session: crate::SessionRecord) -> Self {
+    pub(crate) fn for_session(
+        state: &AppState,
+        session: crate::SessionRecord,
+        stats: crate::SessionMessageStats,
+    ) -> Self {
         let activity = if let Some(migration) = active_migration(state, &session.id) {
             Some(if migration.strategy == "summarize" {
                 "summarizing"
@@ -65,7 +71,11 @@ impl SessionListEntry {
         } else {
             None
         };
-        Self { session, activity }
+        Self {
+            session,
+            activity,
+            stats,
+        }
     }
 }
 

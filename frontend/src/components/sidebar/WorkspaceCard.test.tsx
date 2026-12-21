@@ -78,7 +78,7 @@ describe('WorkspaceCard & SessionMiniRow (§5.2)', () => {
     expect(html).toContain('fix/eu-promo');
     expect(html).toContain('+18');
     expect(html).toContain('−5');
-    expect(html).toContain('claude-opus-5.5');
+    expect(html).toContain('opus 5.5');
     expect(html).toContain('+1 more');
     expect(html).not.toContain('Fourth');
   });

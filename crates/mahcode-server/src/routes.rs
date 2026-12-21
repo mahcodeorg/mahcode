@@ -480,10 +480,14 @@ async fn list_sessions(
                 .is_some_and(|title| title.to_lowercase().contains(&term))
         });
     }
+    let mut stats = state.db.session_message_stats()?;
     Ok(Json(
         sessions
             .into_iter()
-            .map(|session| crate::migration_state::SessionListEntry::for_session(&state, session))
+            .map(|session| {
+                let stats = stats.remove(&session.id).unwrap_or_default();
+                crate::migration_state::SessionListEntry::for_session(&state, session, stats)
+            })
             .collect(),
     ))
 }

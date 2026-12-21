@@ -1,10 +1,16 @@
-import { MoreHorizontal, Pin } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { CalendarPlus, MoreHorizontal, Pin } from 'lucide-react';
+import { useRef, type MouseEvent } from 'react';
 import type { SessionRecord } from '../../api/types';
 import { sessionUiState } from '../../workspace/status';
 import type { MenuPoint } from './sidebarActions';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
+import { findModelInfo } from '../../lib/models';
+import { SessionCardGauge } from './SessionCardGauge';
+import { SessionDetailPopover } from './SessionDetailPopover';
+import { useSessionModels } from './SessionModelsContext';
+import { buildSessionDetail, contextGauge, createdAgeWords, formatCreatedAge, shortModelName } from './sessionCardStats';
+import { useHoverDetail } from './useHoverDetail';
 
 export type ClickModifiers = Pick<MouseEvent, 'shiftKey' | 'metaKey' | 'ctrlKey'>;
 
@@ -34,12 +40,6 @@ export function formatShortAge(iso: string, nowMs: number = Date.now()): string 
   return `${days}d`;
 }
 
-function shortModelLabel(model?: string | null): string | null {
-  if (!model) return null;
-  const slash = model.lastIndexOf('/');
-  return slash >= 0 ? model.slice(slash + 1) : model;
-}
-
 /** Compact session row nested under a `WorkspaceCard` (§5.2). */
 export function SessionMiniRow({
   session,
@@ -51,13 +51,16 @@ export function SessionMiniRow({
   onOpenMenu,
   nowMs,
 }: SessionMiniRowProps) {
+  const models = useSessionModels();
+  const rowRef = useRef<HTMLDivElement>(null);
+  const hover = useHoverDetail();
   const state = sessionUiState({
     status: session.status,
     attention: session.attention,
     unread: session.unread,
   });
   const title = session.title?.trim() || 'Untitled session';
-  const model = showModel ? shortModelLabel(session.selected_model) : null;
+  const model = showModel ? shortModelName(session.selected_model) : null;
   const age = formatShortAge(session.updated_at, nowMs);
   const highlighted = selected || multiSelected;
   // External engines (Antigravity, Claude Code, Codex) lead with their brand icon;
@@ -67,14 +70,21 @@ export function SessionMiniRow({
   // A session whose context is being summarized or handed off shows what the
   // daemon is doing instead of its usual status mark.
   const activity = session.activity ?? null;
+  const running = session.status === 'running';
+  const contextWindow = findModelInfo(models, session.selected_model)?.contextWindowTokens ?? null;
+  const gauge = contextGauge(session.context_tokens, contextWindow);
+  const created = formatCreatedAge(session.created_at, nowMs);
+  const createdWords = createdAgeWords(session.created_at, nowMs);
   const activityLabel = activity === 'handoff' ? 'Handing off' : activity === 'summarizing' ? 'Summarizing' : 'Migrating';
 
   return (
     <div
+      ref={rowRef}
+      {...hover.handlers}
       className={[
         'group/row relative flex w-full items-center rounded-md transition-colors',
         indented ? 'pl-3.5' : '',
-        activity ? 'bg-progress/10 text-fg' : '',
+        activity ? 'session-card-activity bg-progress/10 text-fg' : running ? 'session-card-running' : '',
         multiSelected
           ? 'bg-unread/20 text-fg'
           : selected
@@ -85,6 +95,7 @@ export function SessionMiniRow({
         .join(' ')}
       aria-selected={highlighted || undefined}
       onContextMenu={(e) => {
+        hover.handlers.onContextMenu();
         if (!onOpenMenu) return;
         e.preventDefault();
         e.stopPropagation();
@@ -102,38 +113,63 @@ export function SessionMiniRow({
           e.stopPropagation();
           onSelect?.(session.id, e);
         }}
-        className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left text-[12px]"
+        className="flex min-w-0 flex-1 flex-col gap-0.5 px-1.5 py-1.5 text-left text-[12px]"
       >
-        {activity ? (
-          <span
-            className="spinner-ring h-3 w-3 shrink-0 text-progress"
-            role="img"
-            aria-label={activityLabel}
-            title={activityLabel}
-          />
-        ) : engine ? (
-          <EngineIcon engine={engine} className="h-3.5 w-3.5 shrink-0" />
-        ) : (
-          <AgentStatusMark state={state} size={13} />
-        )}
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        {activity ? (
-          <span className="shimmer-progress shrink-0 text-[10px]" data-testid="session-activity">
-            {activityLabel}
-          </span>
-        ) : null}
-        {engine && !quietState && !activity ? <AgentStatusMark state={state} size={11} /> : null}
-        {session.pinned_at ? <Pin size={10} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
-        {model ? (
-          <span className="shrink-0 truncate rounded bg-fg/10 px-1 font-mono text-[10px] text-muted max-w-[84px]">
-            {model}
-          </span>
-        ) : null}
-        {age && !activity ? (
-          <span className="shrink-0 text-[10px] text-faint group-hover/row:hidden group-focus-within/row:hidden">
-            {age}
-          </span>
-        ) : null}
+        <span className="flex min-w-0 items-center gap-2">
+          {activity ? (
+            <span
+              className="spinner-ring h-3 w-3 shrink-0 text-progress"
+              role="img"
+              aria-label={activityLabel}
+              title={activityLabel}
+            />
+          ) : engine ? (
+            <EngineIcon engine={engine} className="h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <AgentStatusMark state={state} size={13} />
+          )}
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+          {activity ? (
+            <span className="shimmer-progress shrink-0 text-[10px]" data-testid="session-activity">
+              {activityLabel}
+            </span>
+          ) : null}
+          {engine && !quietState && !activity ? <AgentStatusMark state={state} size={11} /> : null}
+          {session.pinned_at ? <Pin size={10} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
+          {age && !activity ? (
+            <span title={age === 'now' ? 'Last activity just now' : `Last activity ${age} ago`} className="min-w-0 shrink overflow-hidden whitespace-nowrap text-[10px] text-faint group-hover/row:hidden group-focus-within/row:hidden">
+              {age}
+            </span>
+          ) : null}
+        </span>
+        {/* Items that do not fit wrap onto a clipped second row, so the last
+            ones vanish whole: tokens, then model, then created. */}
+        <span
+          data-testid="session-card-meta"
+          className="flex h-[14px] min-w-0 flex-wrap items-center gap-x-2 overflow-hidden pl-[21px] text-[10px] leading-[14px] text-muted"
+        >
+          <SessionCardGauge gauge={gauge} live={running || activity !== null} />
+          {created ? (
+            <span
+              className="flex shrink-0 items-center gap-0.5 whitespace-nowrap text-faint"
+              title={`Created ${createdWords}`}
+              aria-label={`Created ${createdWords}`}
+            >
+              <CalendarPlus size={10} aria-hidden />
+              {created}
+            </span>
+          ) : null}
+          {model ? (
+            <span className="shrink-0 whitespace-nowrap rounded bg-fg/10 px-1 font-mono" data-testid="session-card-model">
+              {model}
+            </span>
+          ) : null}
+          {gauge.tokensLabel ? (
+            <span className="shrink-0 whitespace-nowrap font-mono text-faint" data-testid="session-card-tokens">
+              {gauge.tokensLabel}
+            </span>
+          ) : null}
+        </span>
       </button>
       {onOpenMenu ? (
         <button
@@ -149,6 +185,12 @@ export function SessionMiniRow({
         >
           <MoreHorizontal size={13} />
         </button>
+      ) : null}
+      {hover.open ? (
+        <SessionDetailPopover
+          anchorRef={rowRef}
+          detail={buildSessionDetail(session, { contextWindow, nowMs })}
+        />
       ) : null}
     </div>
   );

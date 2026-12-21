@@ -37,6 +37,13 @@ export function cleanModelName(name: string): string {
  * Deduplicates models in the selector list by grouping reasoning effort variants
  * under their clean base model.
  */
+/** Catalog entry for a (possibly effort-suffixed) model id, matched by base id. */
+export function findModelInfo(models: readonly ModelInfo[], model: string | null | undefined): ModelInfo | undefined {
+  if (!model) return undefined;
+  const base = parseModelEffort(model).baseId;
+  return models.find((m) => m.id === model || m.id === base || parseModelEffort(m.id).baseId === base);
+}
+
 export function deduplicateModels(models: ModelInfo[]): ModelInfo[] {
   const seenBase = new Map<string, ModelInfo>();
 

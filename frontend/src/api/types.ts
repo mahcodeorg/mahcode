@@ -79,6 +79,14 @@ export interface SessionRecord
   archived_at?: Timestamp | null;
   /** Automation whose run created this session; absent on older daemons. */
   automation_id?: string | null;
+  /** Timestamp of the newest message; absent when the session has none or on older daemons. */
+  last_message_at?: Timestamp | null;
+  /** Number of persisted messages; absent on older daemons or sessions without any. */
+  message_count?: number;
+  /** Input tokens of the latest model call (the context size); absent when unknown. */
+  context_tokens?: number | null;
+  /** Idle time-to-live in seconds before the session is removed; absent when unlimited. */
+  ttl_seconds?: number | null;
   /** Optional per-session working directory override (e.g. an isolated git worktree). */
   working_dir?: string | null;
   /** Active cross-engine migration on the daemon, if one is currently in flight. */

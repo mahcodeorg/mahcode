@@ -414,6 +414,64 @@ body {
   .subagent-working::after { animation: none; display: none; }
 }
 
+/* ------------------------------------------------- Sidebar session cards */
+.session-card-running,
+.session-card-activity {
+  position: relative;
+  overflow: hidden;
+}
+.session-card-running::after,
+.session-card-activity::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(-100%);
+  animation: row-sweep 3s ease-in-out infinite;
+}
+.session-card-running::after {
+  background: linear-gradient(90deg, transparent, rgb(var(--working) / 0.1), transparent);
+}
+.session-card-activity::after {
+  background: linear-gradient(90deg, transparent, rgb(var(--progress) / 0.18), transparent);
+  animation-duration: 1.8s;
+}
+.session-card-running::before,
+.session-card-activity::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 20%;
+  bottom: 20%;
+  width: 2px;
+  border-radius: 2px;
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+.session-card-running::before { background: rgb(var(--working)); }
+.session-card-activity::before { background: rgb(var(--progress)); }
+
+.gauge-fill { transition: width 0.4s ease, background-color 0.3s ease; }
+.gauge-live {
+  background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: gauge-sweep 1.8s linear infinite;
+}
+@keyframes gauge-sweep {
+  from { background-position: -60% 0; }
+  to { background-position: 160% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-card-running::after,
+  .session-card-activity::after,
+  .session-card-running::before,
+  .session-card-activity::before,
+  .gauge-live { animation: none; }
+  .session-card-running::after,
+  .session-card-activity::after { display: none; }
+  .gauge-fill { transition: none; }
+}
+
 /* Horizontal strips (server tabs) that scroll without a visible scrollbar. */
 .no-scrollbar {
   scrollbar-width: none;

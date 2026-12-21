@@ -254,7 +254,7 @@ pub mod ws;
 
 pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
 pub use db::{
-    Database, MessageRecord, ProjectRecord, SessionRecord, ToolCallRecord,
+    Database, MessageRecord, ProjectRecord, SessionMessageStats, SessionRecord, ToolCallRecord,
 };
 pub(crate) use db_recovery::recover_interrupted_sessions;
 pub use dispatch::dispatch_turn;

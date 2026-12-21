@@ -25,6 +25,24 @@ export function sessionTreeIds(sessions: readonly SessionRecord[], rootId: strin
   return ids;
 }
 
+/** Events the session list reacts to (shared by the single-host and multi-host stores). */
+export const LIST_EVENTS = new Set<string>([
+  'session_created',
+  'session_renamed',
+  'session_status_changed',
+  'session_metadata_changed',
+  'session_model_changed',
+  'session_deleted',
+  'session_migration_started',
+  'session_migration_finished',
+  'session_handoff_started',
+  'session_handoff_finished',
+  // Keep the card's last-message time and context gauge roughly current.
+  'user_message_added',
+  'turn_completed',
+  'step_progress',
+]);
+
 export function applySessionListEvent(sessions: SessionRecord[], event: SystemEvent, nowIso: string): SessionListUpdate {
   const unchanged = { sessions, refresh: false };
   const patch = (id: string, fields: Partial<SessionRecord>): SessionListUpdate => {
@@ -52,6 +70,17 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
       return patch(event.session_id, { activity: 'handoff' });
     case 'session_handoff_finished':
       return patch(event.session_id, { activity: null });
+    case 'user_message_added':
+    case 'turn_completed': {
+      // Cosmetic stats: never trigger a refetch for an unknown session.
+      if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
+      return patch(event.session_id, { last_message_at: nowIso });
+    }
+    case 'step_progress': {
+      if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
+      const input = event.token_usage.input_tokens;
+      return patch(event.session_id, input > 0 ? { context_tokens: input, last_message_at: nowIso } : { last_message_at: nowIso });
+    }
     case 'session_deleted': {
       if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
       const doomed = sessionTreeIds(sessions, event.session_id);

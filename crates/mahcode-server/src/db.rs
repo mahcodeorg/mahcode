@@ -50,6 +50,12 @@ mod charges;
 mod preferences;
 #[path = "db_messages_page.rs"]
 mod messages_page;
+#[path = "db_session_stats.rs"]
+pub(crate) mod session_stats;
+#[cfg(test)]
+#[path = "db_session_stats_tests.rs"]
+mod session_stats_tests;
+pub use session_stats::SessionMessageStats;
 #[cfg(test)]
 #[path = "db_charges_tests.rs"]
 mod charges_tests;

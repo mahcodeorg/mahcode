@@ -270,6 +270,7 @@ export function WorkspaceInner({
       projects={data.projects}
       workspaces={tree.workspaces}
       sessions={treeSessions}
+      models={data.models}
       activeWorkspaceId={activeWorkspaceId}
       activeSessionId={activeId}
       automationsActive={autoRoute !== null}

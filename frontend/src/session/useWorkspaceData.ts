@@ -5,20 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http';
 import type { ModelInfo, ProjectRecord, SessionRecord, SystemEvent } from '../api/types';
 import type { MahcodeSocket } from '../api/ws';
-import { applySessionListEvent } from './sessionListEvents';
+import { applySessionListEvent, LIST_EVENTS } from './sessionListEvents';
 
-const LIST_EVENTS = new Set<string>([
-  'session_created',
-  'session_renamed',
-  'session_status_changed',
-  'session_metadata_changed',
-  'session_model_changed',
-  'session_deleted',
-  'session_migration_started',
-  'session_migration_finished',
-  'session_handoff_started',
-  'session_handoff_finished',
-]);
 
 export interface WorkspaceData {
   projects: ProjectRecord[];

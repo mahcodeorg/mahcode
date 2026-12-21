@@ -44,7 +44,7 @@ import { OpenChildContext, type ChildRef } from './tools/subagent';
 const TerminalOverlay = lazy(() => import('../terminal/TerminalOverlay').then((m) => ({ default: m.TerminalOverlay })));
 const ProcessLogViewer = lazy(() => import('./processes/ProcessLogViewer').then((m) => ({ default: m.ProcessLogViewer })));
 import { Transcript } from './Transcript';
-import { modelNeedsPersist, parseModelEffort } from '../../lib/models';
+import { findModelInfo, modelNeedsPersist } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
 import { useQuota } from '../../session/useQuota';
@@ -266,13 +266,7 @@ export function SessionPane({
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
   const panel = useTelemetryPanel();
   const chipRef = useRef<HTMLButtonElement>(null);
-  const modelInfo = models.find(
-    (m) =>
-      m.id === model ||
-      (model &&
-        (m.id === parseModelEffort(model).baseId ||
-          parseModelEffort(m.id).baseId === parseModelEffort(model).baseId)),
-  );
+  const modelInfo = findModelInfo(models, model);
   const modelWindow = modelInfo?.contextWindowTokens ?? null;
   const view = useMemo(() => contextView(state.lastInputTokens, modelWindow, live.compaction), [state.lastInputTokens, modelWindow, live.compaction]);
 
