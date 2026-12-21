@@ -62,6 +62,14 @@ export function openSessionOp(sessionId: string, ids: NewIds, opts: { split?: bo
   };
 }
 
+/** Open a terminal as its own tab in the focused group (or `groupId`) and focus it. */
+export function openTerminalOp(terminalId: string, ids: NewIds, opts: { title?: string; groupId?: string } = {}): LayoutOp {
+  return (layout) => {
+    if (findTabByRef(layout, 'terminal', terminalId)) return openTab(layout, { id: ids.tabId, kind: 'terminal', ref: terminalId });
+    return openTab(layout, { id: ids.tabId, kind: 'terminal', ref: terminalId, title: opts.title }, opts.groupId);
+  };
+}
+
 /** Split the focused group into a new empty, focused group. */
 export function splitFocusedOp(dir: SplitDir, groupId: string): LayoutOp {
   return (layout) => splitGroup(layout, layout.active_group_id, groupId, dir);

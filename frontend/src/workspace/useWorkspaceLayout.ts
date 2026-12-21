@@ -26,6 +26,7 @@ import {
   cycleTabOp,
   focusedSessionId,
   openSessionOp,
+  openTerminalOp,
   splitFocusedOp,
   splitTabOp,
   type ClosedTab,
@@ -40,6 +41,8 @@ export interface WorkspaceLayoutApi {
   layout: WorkspaceLayout;
   focusedSessionId: string | null;
   openSession: (sessionId: string, opts?: { split?: boolean; groupId?: string }) => void;
+  /** Show a project terminal as a top-level tab. */
+  openTerminal: (terminalId: string, opts?: { title?: string; groupId?: string }) => void;
   activateTab: (groupId: string, tabId: string) => void;
   focusGroup: (groupId: string) => void;
   closeTab: (tabId: string) => void;
@@ -157,6 +160,7 @@ export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId 
       layout,
       focusedSessionId: focusedSessionId(layout),
       openSession: (sessionId, opts) => apply(openSessionOp(sessionId, ids(), opts)),
+      openTerminal: (terminalId, opts) => apply(openTerminalOp(terminalId, ids(), opts)),
       activateTab: (groupId, tabId) => apply((l) => activateTab(l, groupId, tabId)),
       focusGroup: (groupId) => apply((l) => focusGroup(l, groupId)),
       closeTab: (tabId) => {

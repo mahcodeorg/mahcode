@@ -1,4 +1,8 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
+import { createTerminal, deleteTerminal } from '../../api/terminals';
+import { transportFor } from '../../api/transportFor';
+import { TerminalTabView } from '../terminal/TerminalTabView';
+import { toast } from '../ui/Toast';
 import type { LayoutTab } from '../../api/uiState';
 import { sessionUiState } from '../../workspace/status';
 import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
@@ -6,7 +10,6 @@ import { topCornerGroups } from '../../layout/model';
 import { SplitView } from '../tabs/SplitView';
 import { TabGroupView } from '../tabs/TabGroupView';
 import { newTabOptions, type NewTabOption } from '../tabs/newTabOptions';
-import { requestProjectTerminal } from '../session/terminalRequest';
 import { SessionPane } from '../session/SessionPane';
 import { renderDraftPane, type WorkspaceMainProps } from './WorkspaceMain';
 
@@ -17,7 +20,17 @@ export interface WorkspaceTabsProps {
 }
 
 /** Keeps the session streaming while its pane is mounted (all visible panes stay live). */
-function WatchedSessionPane({ main: p, sessionId, desktopTabs }: { main: WorkspaceMainProps; sessionId: string; desktopTabs: boolean }) {
+function WatchedSessionPane({
+  main: p,
+  sessionId,
+  desktopTabs,
+  onOpenTerminalTab,
+}: {
+  main: WorkspaceMainProps;
+  sessionId: string;
+  desktopTabs: boolean;
+  onOpenTerminalTab?: () => void;
+}) {
   const { socket } = p;
   useEffect(() => socket.watch(sessionId), [socket, sessionId]);
   const record = p.sessions.find((s) => s.id === sessionId) ?? null;
@@ -53,6 +66,7 @@ function WatchedSessionPane({ main: p, sessionId, desktopTabs }: { main: Workspa
       }
       onDeleted={p.onSessionDeleted}
       desktopTabs={desktopTabs}
+      onOpenTerminalTab={onOpenTerminalTab}
     />
   );
 }
@@ -69,23 +83,42 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
     [p.sessions],
   );
   const multiple = Object.keys(layout.groups).length > 1;
+  const transport = useMemo(() => transportFor(p.server), [p.server]);
+  const workspace = p.layoutWorkspace ?? null;
+  // "+ → Terminal" and the Overview's Terminal row: a fresh shell in the workspace folder, as its own tab.
+  const openTerminalTab = useCallback(
+    (groupId?: string) => {
+      if (!workspace) return;
+      createTerminal(p.api, workspace.projectId, { cwd: workspace.path })
+        .then((record) => shell.openTerminal(record.id, { title: 'Terminal', groupId }))
+        .catch((err: Error) => toast(err.message || 'Could not open a terminal', 'error'));
+    },
+    [p.api, shell, workspace],
+  );
+  const closeTab = (tabId: string) => {
+    const tab = layout.tabs[tabId];
+    if (tab?.kind === 'terminal') void deleteTerminal(p.api, tab.ref).catch(() => undefined);
+    shell.closeTab(tabId);
+  };
   const renderTab = (tab: LayoutTab) =>
     tab.kind === 'session' ? (
-      <WatchedSessionPane key={tab.ref} main={p} sessionId={tab.ref} desktopTabs={desktop} />
+      <WatchedSessionPane
+        key={tab.ref}
+        main={p}
+        sessionId={tab.ref}
+        desktopTabs={desktop}
+        onOpenTerminalTab={desktop && workspace ? () => openTerminalTab() : undefined}
+      />
+    ) : tab.kind === 'terminal' ? (
+      <TerminalTabView key={tab.ref} terminalId={tab.ref} transport={transport} onClose={() => closeTab(tab.id)} />
     ) : (
       <div className="flex flex-1 items-center justify-center text-sm text-muted">Unsupported tab</div>
     );
   const corners = desktop ? topCornerGroups(layout.root) : null;
   const draftGroupId = desktop && p.draft ? layout.active_group_id : null;
-  const activeSessionOf = (groupId: string) => {
-    const group = layout.groups[groupId];
-    const tab = group?.active_tab_id ? layout.tabs[group.active_tab_id] : undefined;
-    return tab?.kind === 'session' ? (p.sessions.find((s) => s.id === tab.ref) ?? null) : null;
-  };
   const pickNewTab = (groupId: string, option: NewTabOption) => {
-    const session = activeSessionOf(groupId);
     if (option.kind === 'terminal') {
-      if (session) requestProjectTerminal(session.id);
+      openTerminalTab(groupId);
       return;
     }
     shell.focusGroup(groupId);
@@ -107,14 +140,14 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
           if (p.draft) p.onDiscardDraft?.();
           shell.activateTab(gid, tid);
         }}
-        onCloseTab={shell.closeTab}
+        onCloseTab={closeTab}
         onNewTab={() => p.onNewDraft()}
         onReorderTab={desktop ? shell.reorderTab : undefined}
         onSplitTab={desktop ? shell.splitTab : undefined}
         renderTab={renderTab}
         leading={corners?.left === groupId ? p.tabChrome?.leading : undefined}
         trailing={corners?.right === groupId ? p.tabChrome?.trailing : undefined}
-        newTabOptions={desktop ? newTabOptions(p.models, Boolean(activeSessionOf(groupId)?.project_id)) : undefined}
+        newTabOptions={desktop ? newTabOptions(p.models, Boolean(workspace)) : undefined}
         onNewTabOption={desktop ? pickNewTab : undefined}
         draftTab={hasDraft ? { label: p.draftLabel ? `New · ${p.draftLabel}` : 'New session', onClose: () => p.onDiscardDraft?.() } : null}
         draftBody={hasDraft ? renderDraftPane(p, true) : undefined}

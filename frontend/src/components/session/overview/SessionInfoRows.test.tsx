@@ -10,7 +10,7 @@ describe('SessionInfoRows', () => {
         info={{
           view: contextView(50_000, 200_000, null),
           onOpenContext: () => {},
-          terminal: { count: 2, open: false, onToggle: () => {} },
+          terminal: { onOpen: () => {} },
           projectPath: '/home/me/work/mahcode',
           serverName: 'Local',
           connection: 'open',
@@ -19,7 +19,7 @@ describe('SessionInfoRows', () => {
     );
     expect(html).toContain('Context');
     expect(html).toContain('25');
-    expect(html).toContain('2 running');
+    expect(html).toContain('New tab');
     expect(html).toContain('mahcode');
     expect(html).toContain('Local');
   });

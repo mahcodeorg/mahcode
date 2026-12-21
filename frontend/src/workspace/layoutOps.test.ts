@@ -8,6 +8,7 @@ import {
   cycleTabOp,
   focusedSessionId,
   openSessionOp,
+  openTerminalOp,
   splitFocusedOp,
   splitTabOp,
 } from './layoutOps';
@@ -70,5 +71,18 @@ describe('layout ops', () => {
     expect(cycleGroupOp(1)(split).active_group_id).toBe('g1');
     const two = openSessionOp('s2', { tabId: 't2', groupId: 'x' })(base());
     expect(focusedSessionId(cycleTabOp(1)(two))).toBe('s1');
+  });
+});
+
+describe('openTerminalOp', () => {
+  it('adds a focused terminal tab next to the sessions and reuses it when reopened', () => {
+    const next = openTerminalOp('term-1', ids(), { title: 'Terminal' })(base());
+    const found = findTabByRef(next, 'terminal', 'term-1');
+    expect(found && next.tabs[found.tabId]?.title).toBe('Terminal');
+    const group = next.groups[next.active_group_id]!;
+    expect(group.active_tab_id).toBe(found?.tabId);
+    expect(group.tab_ids).toHaveLength(2);
+    const again = openTerminalOp('term-1', ids())(next);
+    expect(Object.keys(again.tabs)).toHaveLength(2);
   });
 });

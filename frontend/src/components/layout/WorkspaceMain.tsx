@@ -54,6 +54,8 @@ export interface WorkspaceMainProps {
   desktop?: boolean;
   /** Window controls folded into the top tab strip on desktop (replaces the header row). */
   tabChrome?: { leading?: ReactNode; trailing?: ReactNode };
+  /** Project and checkout folder of the workspace whose tabs are shown (terminal tabs open there). */
+  layoutWorkspace?: { projectId: string; path: string } | null;
 }
 
 /** The main pane: automations, the workspace's tab/split layout, one `SessionPane` (fallback), or the empty state. */

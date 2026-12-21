@@ -47,7 +47,6 @@ import { Transcript } from './Transcript';
 import { modelNeedsPersist, parseModelEffort } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
-import { onProjectTerminalRequest } from './terminalRequest';
 import { useQuota } from '../../session/useQuota';
 
 type Dialog = 'help' | 'rename' | 'delete' | 'handoff' | null;
@@ -85,6 +84,8 @@ export interface SessionPaneProps {
    * Phones keep the header.
    */
   desktopTabs?: boolean;
+  /** Desktop tab layout: open a new project terminal as its own tab. */
+  onOpenTerminalTab?: () => void;
 }
 
 export function SessionPane({
@@ -108,6 +109,7 @@ export function SessionPane({
   ownerSession,
   attachedSessions,
   desktopTabs = false,
+  onOpenTerminalTab,
 }: SessionPaneProps) {
   // Registered before useSession subscribes so the post-subscribe status events are seen.
   const live = useSessionTelemetry(socket, sessionId);
@@ -270,9 +272,7 @@ export function SessionPane({
       ? {
           view,
           onOpenContext: panel.toggle,
-          terminal: projectId
-            ? { count: terminals.terminals.length, open: terminals.overlayOpen, onToggle: terminals.toggleOverlay }
-            : null,
+          terminal: onOpenTerminalTab ? { onOpen: onOpenTerminalTab } : null,
           projectPath,
           serverName: server.name,
           connection,
@@ -281,8 +281,7 @@ export function SessionPane({
         }
       : null,
   });
-  const { setOverlayOpen: setTerminalOpen } = terminals;
-  useEffect(() => onProjectTerminalRequest(sessionId, () => setTerminalOpen(true)), [sessionId, setTerminalOpen]);
+
 
   const rename = useCallback(
     (next: string) => api.updateSession(sessionId, { title: next }).then(onSessionChanged),

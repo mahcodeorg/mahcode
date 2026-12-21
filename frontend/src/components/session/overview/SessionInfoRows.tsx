@@ -11,7 +11,8 @@ export interface SessionInfo {
   view: ContextView;
   /** Opens the telemetry panel (context, tokens, watchdog, compaction). */
   onOpenContext: () => void;
-  terminal?: { count: number; open: boolean; onToggle: () => void } | null;
+  /** Opens a new project terminal tab. */
+  terminal?: { onOpen: () => void } | null;
   projectPath?: string | null;
   serverName?: string | null;
   connection?: ConnectionState;
@@ -50,13 +51,9 @@ export function SessionInfoRows({ info }: { info: SessionInfo }) {
         <OverviewRow
           icon={<Terminal className="h-4 w-4" />}
           label="Terminal"
-          meta={
-            <span className={clsx(info.terminal.open ? 'text-accent' : 'text-faint')}>
-              {info.terminal.open ? 'Open' : info.terminal.count > 0 ? `${info.terminal.count} running` : 'Open a shell'}
-            </span>
-          }
-          onClick={info.terminal.onToggle}
-          title="Toggle project terminal (Ctrl+`)"
+          meta={<span className="text-faint">New tab</span>}
+          onClick={info.terminal.onOpen}
+          title="Open a terminal in this workspace as a new tab"
         />
       )}
       {(info.projectPath || info.serverName) && (

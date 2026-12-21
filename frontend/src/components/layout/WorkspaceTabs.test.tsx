@@ -31,6 +31,7 @@ function shellFor(layout: WorkspaceLayoutApi['layout']): WorkspaceLayoutApi {
     layout,
     focusedSessionId: b.id,
     openSession: noop,
+    openTerminal: noop,
     activateTab: noop,
     focusGroup: noop,
     closeTab: noop,

@@ -132,6 +132,7 @@ export function WorkspaceInner({
   };
 
   const setActiveWorkspace = useActiveWorkspaceSync(ui, layoutWorkspaceId);
+  const layoutWorkspace = tree.workspaces.find((w) => w.id === layoutWorkspaceId) ?? null;
 
   // "New session" opens an unsent draft; the session is created on its first message.
   const draftNav = useMemo(
@@ -367,6 +368,7 @@ export function WorkspaceInner({
             onSessionChanged={data.upsertSession}
             layout={layoutShell}
             desktop={desktop}
+            layoutWorkspace={layoutWorkspace ? { projectId: layoutWorkspace.project_id, path: layoutWorkspace.path } : null}
             tabChrome={{
               leading: <SidebarToggleButton open={panels.sidebar_open} onToggle={toggleSidebar} />,
               trailing: (
