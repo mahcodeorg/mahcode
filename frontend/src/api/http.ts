@@ -44,6 +44,7 @@ import type {
   ModelInfo,
   ProcessLogResponse,
   ProjectRecord,
+  PatchProjectRequest,
   RelayDevice,
   SessionGitStatus,
   SessionRecord,
@@ -157,6 +158,11 @@ export class ApiClient {
 
   createProject(body: CreateProjectRequest): Promise<ProjectRecord> {
     return this.request('POST', '/api/projects', body);
+  }
+
+  /** Manual order and/or sidebar parent of a project (422 `invalid_parent_project`). */
+  patchProject(id: string, body: PatchProjectRequest): Promise<ProjectRecord> {
+    return this.request('PATCH', `/api/projects/${encodeURIComponent(id)}`, body);
   }
 
   /** Delete a project registration and all of its sessions (409 while one is busy). */

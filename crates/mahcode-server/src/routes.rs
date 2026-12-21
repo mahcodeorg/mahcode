@@ -231,10 +231,13 @@ pub fn build_router(state: AppState) -> Router {
 pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router {
     let router = Router::new()
         .route("/api/health", get(health))
-        .route("/api/projects", get(list_projects).post(create_project))
+        .route(
+            "/api/projects",
+            get(crate::routes_project_patch::list_projects).post(create_project),
+        )
         .route(
             "/api/projects/{id}",
-            get(get_project).delete(crate::routes_projects::delete_project),
+            get(crate::routes_project_patch::get_project).delete(crate::routes_projects::delete_project),
         )
         .route("/api/sessions", get(list_sessions).post(create_session))
         .route(
@@ -427,14 +430,6 @@ async fn get_opencode_quota(
 // Projects
 // ---------------------------------------------------------------------------
 
-/// `GET /api/projects` — list every registered project, oldest first.
-async fn list_projects(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<ProjectRecord>>, ServerError> {
-    let projects = state.db.list_projects()?;
-    Ok(Json(projects))
-}
-
 /// `POST /api/projects` — register a new project.
 async fn create_project(
     State(state): State<AppState>,
@@ -448,17 +443,6 @@ async fn create_project(
     };
     state.db.insert_project(&project)?;
     Ok(Json(project))
-}
-
-/// `GET /api/projects/:id` — get a single project by id.
-async fn get_project(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<ProjectRecord>, ServerError> {
-    match state.db.get_project_by_id(&id)? {
-        Some(project) => Ok(Json(project)),
-        None => Err(ServerError::NotFoundProject(id)),
-    }
 }
 
 #[derive(Deserialize, Serialize)]

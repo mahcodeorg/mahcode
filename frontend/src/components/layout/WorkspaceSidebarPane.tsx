@@ -83,6 +83,7 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
         onToggleCollapsed: (key) => p.ui.update({ prefs: { sidebar: { collapsed: toggleCollapsed(prefs, key).sidebar.collapsed } } }),
         onOpenPalette: p.onOpenPalette,
         onNewWorkspace: p.actions.openNewWorkspace,
+        onChangePrefs: (patch) => p.ui.update({ prefs: { sidebar: patch } }),
       }}
       footer={{
         prefs: prefs.sidebar,

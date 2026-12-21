@@ -45,6 +45,14 @@ export interface ProjectRecord extends ProjectWorkspaceFields {
   path: string;
   name: string;
   created_at: Timestamp;
+  /** Parent project when nested in the sidebar (one level); `null`/absent → top level. */
+  parent_project_id?: string | null;
+}
+
+/** `PATCH /api/projects/{id}`: manual order and sidebar nesting. */
+export interface PatchProjectRequest {
+  sort_order?: number | null;
+  parent_project_id?: string | null;
 }
 
 /** Workspace-era fields (`SessionWorkspaceFields`) are optional: absent on older daemons. */

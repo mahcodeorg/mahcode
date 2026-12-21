@@ -201,6 +201,7 @@ pub(crate) fn migrate_workspaces(conn: &Connection) -> Result<(), ServerError> {
         ("base_ref", "TEXT"),
         ("setup_script", "TEXT"),
         ("hidden_at", "TEXT"),
+        ("parent_project_id", "TEXT"),
     ] {
         add_column_if_missing(conn, "projects", col, def)?;
     }

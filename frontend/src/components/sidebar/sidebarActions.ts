@@ -2,9 +2,14 @@
 // supplies them (`workspace/useSidebarActions`); when absent the sidebar renders
 // without context menus, which keeps the presentational components testable.
 
-import type { ProjectRecord, SessionRecord } from '../../api/types';
+import type { PatchProjectRequest, ProjectRecord, SessionRecord } from '../../api/types';
 import type { UpdateWorkspaceRequest, WorkspaceRecord } from '../../api/workspaces';
 import type { ProjectSessionStats } from '../../session/projectActions';
+
+export interface ProjectOrderChange {
+  id: string;
+  fields: PatchProjectRequest;
+}
 
 export interface SidebarActions {
   session: {
@@ -30,6 +35,8 @@ export interface SidebarActions {
     newSessionInPrimary: (projectId: string) => void;
     remove: (project: ProjectRecord) => Promise<boolean>;
     stats: (projectId: string) => ProjectSessionStats;
+    /** Optimistically apply and persist manual order / nesting changes. */
+    reorder: (changes: readonly ProjectOrderChange[]) => void;
   };
 }
 

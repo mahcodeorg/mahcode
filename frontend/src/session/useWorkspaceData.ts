@@ -27,6 +27,8 @@ export interface WorkspaceData {
   removeSession: (id: string) => void;
   /** Merge fields into a cached session without reordering the list. */
   patchSession: (id: string, fields: Partial<SessionRecord>) => void;
+  /** Merge fields into cached projects (optimistic sidebar reorder/nesting). */
+  patchProjects: (changes: readonly { id: string; fields: Partial<ProjectRecord> }[]) => void;
 }
 
 interface CachedLists {
@@ -139,5 +141,14 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket, cacheKey
     setSessions((list) => list.map((s) => (s.id === id ? { ...s, ...fields } : s)));
   }, []);
 
-  return { projects, sessions, models, loading, error, refresh, upsertSession, removeSession, patchSession };
+  const patchProjects = useCallback((changes: readonly { id: string; fields: Partial<ProjectRecord> }[]) => {
+    setProjects((list) =>
+      list.map((p) => {
+        const change = changes.find((c) => c.id === p.id);
+        return change ? { ...p, ...change.fields } : p;
+      }),
+    );
+  }, []);
+
+  return { projects, sessions, models, loading, error, refresh, upsertSession, removeSession, patchSession, patchProjects };
 }

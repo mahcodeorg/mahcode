@@ -19,7 +19,7 @@ import type { WorkspaceTree } from './useWorkspaceTree';
 interface Deps {
   api: ApiClient;
   baseUrl: string;
-  data: Pick<WorkspaceData, 'sessions' | 'patchSession' | 'removeSession' | 'upsertSession' | 'refresh'>;
+  data: Pick<WorkspaceData, 'projects' | 'sessions' | 'patchSession' | 'patchProjects' | 'removeSession' | 'upsertSession' | 'refresh'>;
   tree: Pick<WorkspaceTree, 'workspaces' | 'upsert' | 'refresh'>;
   activeId: string | null;
   select: (id: string | null) => void;
@@ -44,8 +44,10 @@ export function useSidebarActions(deps: Deps): SidebarActions {
       if (id === activeId) select(null);
     },
   });
-  const { patchSession, removeSession, refresh: refreshData, sessions } = data;
+  const { patchSession, patchProjects, removeSession, refresh: refreshData, sessions } = data;
   const { workspaces, upsert, refresh: refreshTree } = tree;
+  const { projects } = data;
+  const projectsById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
 
   return useMemo<SidebarActions>(() => {
     const client = api.workspaceClient();
@@ -112,7 +114,24 @@ export function useSidebarActions(deps: Deps): SidebarActions {
           return ok;
         },
         stats: (projectId) => projectSessionStats(sessions, projectId),
+        reorder: (changes) => {
+          const previous = changes.map((c) => ({
+            id: c.id,
+            fields: {
+              sort_order: projectsById.get(c.id)?.sort_order ?? null,
+              parent_project_id: projectsById.get(c.id)?.parent_project_id ?? null,
+            },
+          }));
+          patchProjects(changes);
+          Promise.all(changes.map((c) => api.patchProject(c.id, c.fields)))
+            .then(refreshData)
+            .catch((error: unknown) => {
+              patchProjects(previous);
+              refreshData();
+              toast(`Could not reorder projects: ${describe(error)}`, 'error');
+            });
+        },
       },
     };
-  }, [api, baseUrl, sessionActions, patchSession, removeSession, refreshData, refreshTree, upsert, workspaces, sessions, activeId, select, openWorkspace, newSessionIn, moveSession]);
+  }, [api, baseUrl, sessionActions, patchSession, removeSession, patchProjects, projectsById, refreshData, refreshTree, upsert, workspaces, sessions, activeId, select, openWorkspace, newSessionIn, moveSession]);
 }

@@ -9,7 +9,7 @@ import type { ClickModifiers } from './SessionMiniRow';
 import { applyRowClickSelection, EMPTY_SELECTION, type SelectionState } from './selection';
 import { pinnedFirst } from './sessionOrder';
 import { SidebarOverlays } from './SidebarOverlays';
-import type { SidebarActions, SidebarOverlay } from './sidebarActions';
+import type { ProjectOrderChange, SidebarActions, SidebarOverlay } from './sidebarActions';
 import { HostSectionView } from './HostSectionView';
 import type { HostHeaderActions } from './HostHeader';
 import { SidebarGroups } from './SidebarGroups';
@@ -43,6 +43,8 @@ export interface WorkspaceSidebarProps {
   onOpenPalette?: () => void;
   onNewWorkspace?: (projectId?: string) => void;
   onOpenInSplit?: (sessionId: string) => void;
+  /** Sidebar pref patch; a project drag switches `sort` to manual. */
+  onChangePrefs?: (patch: Partial<SidebarPrefs>) => void;
 }
 
 /**
@@ -69,6 +71,7 @@ export function WorkspaceSidebar({
   onOpenPalette,
   onNewWorkspace,
   onOpenInSplit,
+  onChangePrefs,
 }: WorkspaceSidebarProps) {
   const showHostHeaders = hosts != null && shouldShowHostHeaders(hosts.map((h) => h.info));
   const hostNamesById = new Map<string, string | undefined>();
@@ -98,6 +101,13 @@ export function WorkspaceSidebar({
     collapsedSet.has(g.key) ? [] : g.workspaces.flatMap((n) => pinnedFirst(n.sessions).map((s) => s.id)),
   );
   const selectedSessions = sessions.filter((s) => selection.selected.has(s.id));
+
+  const reorderProjects = actions
+    ? (changes: readonly ProjectOrderChange[]) => {
+        if (prefs.sort !== 'manual') onChangePrefs?.({ sort: 'manual' });
+        actions.project.reorder(changes);
+      }
+    : undefined;
 
   const onSessionClick = (workspaceId: string, sessionId: string, event?: ClickModifiers) => {
     const next = event
@@ -233,6 +243,7 @@ export function WorkspaceSidebar({
                         onDropSession,
                         onNewWorkspace,
                         onOpenInSplit,
+                        onReorderProjects: reorderProjects,
                       }
                     : undefined
                 }
@@ -260,6 +271,7 @@ export function WorkspaceSidebar({
             onDropSession={onDropSession}
             onNewWorkspace={onNewWorkspace}
             onOpenInSplit={onOpenInSplit}
+            onReorderProjects={reorderProjects}
           />
         )}
       </nav>

@@ -22,6 +22,8 @@ export interface SidebarGroup {
   project?: ProjectRecord;
   status?: SessionUiState;
   workspaces: WorkspaceNode[];
+  /** Nested sub-project groups (project grouping only, one level). */
+  children?: SidebarGroup[];
 }
 
 const SMART_STATE_ORDER: Record<SessionUiState, number> = {
@@ -216,19 +218,47 @@ export function buildSidebarTree(
     if (list) list.push(node);
     else byProject.set(node.workspace.project_id, [node]);
   }
-  return projects
-    .filter((p) => !p.hidden_at && byProject.has(p.id))
-    .slice()
-    .sort((a, b) => {
-      const ao = a.sort_order ?? Number.MAX_SAFE_INTEGER;
-      const bo = b.sort_order ?? Number.MAX_SAFE_INTEGER;
-      if (ao !== bo) return ao - bo;
-      return a.name.localeCompare(b.name);
-    })
-    .map((project) => ({
-      key: `project:${project.id}`,
-      label: project.name,
-      project,
-      workspaces: (byProject.get(project.id) ?? []).sort((a, b) => compareNodes(a, b, prefs.sort)),
-    }));
+  const groupFor = (project: ProjectRecord): SidebarGroup => ({
+    key: `project:${project.id}`,
+    label: project.name,
+    project,
+    workspaces: (byProject.get(project.id) ?? []).sort((a, b) => compareNodes(a, b, prefs.sort)),
+  });
+  const compareProjects = (a: ProjectRecord, b: ProjectRecord) => {
+    const ao = a.sort_order ?? Number.MAX_SAFE_INTEGER;
+    const bo = b.sort_order ?? Number.MAX_SAFE_INTEGER;
+    if (ao !== bo) return ao - bo;
+    return a.name.localeCompare(b.name);
+  };
+  // A project nests only under an existing, visible, top-level project (one level).
+  const parentOf = (project: ProjectRecord): ProjectRecord | null => {
+    const parentId = project.parent_project_id;
+    if (!parentId || parentId === project.id) return null;
+    const parent = projectById.get(parentId);
+    return parent && !parent.parent_project_id ? parent : null;
+  };
+  const childrenByParent = new Map<string, ProjectRecord[]>();
+  const topLevel: ProjectRecord[] = [];
+  for (const project of projectById.values()) {
+    const parent = parentOf(project);
+    if (!parent) {
+      topLevel.push(project);
+      continue;
+    }
+    const list = childrenByParent.get(parent.id);
+    if (list) list.push(project);
+    else childrenByParent.set(parent.id, [project]);
+  }
+  const groups: SidebarGroup[] = [];
+  for (const project of topLevel.sort(compareProjects)) {
+    const kids = (childrenByParent.get(project.id) ?? [])
+      .filter((c) => byProject.has(c.id))
+      .sort(compareProjects)
+      .map(groupFor);
+    if (!byProject.has(project.id) && kids.length === 0) continue;
+    const group = groupFor(project);
+    if (kids.length > 0) group.children = kids;
+    groups.push(group);
+  }
+  return groups;
 }

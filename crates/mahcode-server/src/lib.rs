@@ -221,6 +221,9 @@ pub(crate) mod routes_terminals;
 mod routes_terminals_tests;
 mod routes_catalog;
 mod routes_projects;
+mod routes_project_patch;
+#[cfg(test)]
+mod routes_project_patch_tests;
 mod routes_automations;
 mod routes_memory;
 pub(crate) mod routes_quota_warmup;
