@@ -6,13 +6,13 @@
 | Branch | `epic/e7-review-panel` |
 | Side | frontend |
 | Depends on | E2 routes, E4 right-panel slot, E1 lineage (P7-U1) |
-| Status | assigned |
+| Status | in progress |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 
 ## Units
 
-- [ ] **P6-U5** `RightPanel` Changes tab (file list, inline diff, commit box).
+- [x] **P6-U5** `RightPanel` Changes tab (file list, inline diff, commit box).
 - [ ] **P6-U6** Checks tab + Notes tab + diff gutter note popover.
 - [ ] **P7-U3** nested worker workspaces in the sidebar; "open worker in split" from the card.
 

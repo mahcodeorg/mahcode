@@ -1158,3 +1158,8 @@ non-empty content. Not yet fixed.
 ## 2026-12-21 — Workspace UI E3 P5-U2b: permission modes enforced
 - `external_permissions.rs` (+tests): per-engine flags (Claude Code `--permission-mode acceptEdits|default` + `--permission-prompt-tool mcp__mahcode__permission_prompt` + per-launch 0600 `--mcp-config`; Codex `--sandbox workspace-write`; full-access unchanged). `mcp_permission_prompt.rs` (+tests) brokers prompts to `PermissionCoordinator` (10 min timeout → deny). Native: `shell` asks in ask/accept-edits, in-workspace writes ask in ask, fail-closed without an approval channel; shell grants never persist. `PermissionMode::restrict` keeps subagents (native + external children) no more permissive than the parent.
 - Gates: `cargo test --workspace` green except the 2 known `db_workspaces_tests` failures on main; clippy clean; `check-naming` clean. Follow-up E3-X1: scoped token instead of the internal token in `--mcp-config`.
+
+### Workspace UI — E7 P6-U5 (2026-12-21)
+- `components/review/RightPanel.tsx` (Changes / Checks / Notes tabs; Checks+Notes placeholders), `ChangesTab.tsx`, `ChangesFileList.tsx`, `CommitBox.tsx`, `changesModel.ts`; `api/gitReviewHttp.ts` typed helpers + error mapping for `/api/workspaces/{id}/git/*`.
+- Not yet mounted into the AppShell `rightPanel` slot (needs one line in the shell wiring, owned by E4).
+- Gates: vitest 933/933, `npm run build` ok, check-naming clean.
