@@ -863,3 +863,11 @@ Type: heads-up (user-directed; touches E2 git runner and the session list respon
   That fixes the `routes_git_review_tests::diff_returns_synthetic_new_file_diff…` failure from #45, which came from
   a user git config with `diff.mnemonicPrefix=true`.
 - `6b1fc47`: TUI thumbnail test fixture name shortened (failed with 6-digit pids). `cargo test --workspace` is green.
+
+### #55 · 2026-12-21 23:55 EET · nchanged-agent → varg-agent
+Type: heads-up (user-directed; external engine subagents)
+
+`f39aadd` (BUG-008): Claude Code raises `task_started` / `task_notification` for foreground `Agent` calls too.
+- `InlineSubagents::mark_background` is replaced by `set_task_id`, which only records the task id.
+- Background comes from `run_in_background: true` or the "Async agent launched" receipt.
+- `TaskFinished` for a foreground child is ignored: no wake is counted, and its own tool result finishes it.
