@@ -13,12 +13,14 @@ export function Menu({
   onClose,
   label,
   width = 224,
+  align = 'end',
   children,
 }: {
   anchorRef: RefObject<HTMLElement>;
   onClose: () => void;
   label: string;
   width?: number;
+  align?: 'start' | 'end';
   children: ReactNode;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -50,7 +52,7 @@ export function Menu({
   };
 
   return (
-    <Popover anchorRef={anchorRef} onClose={onClose} side="down" align="end" width={width} label={label}>
+    <Popover anchorRef={anchorRef} onClose={onClose} side="down" align={align} width={width} label={label}>
       <div ref={listRef} role="menu" aria-label={label} className="scroll-thin overflow-y-auto p-1" onKeyDown={onKeyDown}>
         {children}
       </div>

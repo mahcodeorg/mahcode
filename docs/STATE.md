@@ -6,6 +6,13 @@
 
 ---
 
+### E4-W1b + E5-W2: sidebar menus restored, tabs & split panes with server layout sync (2026-12-21)
+
+- W1b: session row menu (rename, pin, read/unread, move to workspace, copy id/resume command, archive, delete), workspace card menu (open, new session, rename, note, pin, copy path/branch, archive, delete managed), project "⋯" (new session in primary, remove project), ⌘/shift multi-select + bulk delete, pinned-first, archived hidden unless shown, `/sessions` opens the palette. New `components/sidebar/{SidebarMenus,SidebarDialogs,SidebarOverlays,PointMenu,SessionDialogs,sessionOrder,sidebarActions}`, `workspace/useSidebarActions.ts`; old `layout/Sidebar.tsx` + `layout/sidebar/*` deleted (except `ServerTabs`).
+- W2: `workspace/{useWorkspaceLayout,layoutOps,useLayoutShell}.ts`, `components/layout/WorkspaceTabs.tsx`, `components/tabs/TabContextMenu.tsx`: per-workspace tab groups + binary splits loaded from / saved to `/api/workspaces/{id}/layout` (debounced, 409 rebase, remote apply), each pane `socket.watch`es its session, focused tab drives `#/s/<id>`, mobile renders the focused tab only. Shortcuts ⌘\ / ⌘⇧\ / ⌘] / ⌘[ / ⌘W / ⌘⇧T / ctrl+Tab; right panel toggle moved to ⌘L. `layout/sync.ts` fix: in-flight PUT no longer drops newer local edits.
+- Gaps: drag-to-edge split, non-session tab kinds, inactive tabs remount on switch.
+- Executor: Claude Sonnet 5.5. Gates: `tsc -b --noEmit` clean · `vitest` 146 files / 960 tests passed · `npm run build` ok · `check-naming.sh` clean.
+
 ### E1 P7-U1: worker sessions in their own workspace (2026-12-21)
 
 - MCP `create_session` and background `subagent`/`spawn_agent` accept `workspace: "current" | "new" | {"id"}`. `"new"` creates a managed worktree (`workspace_launch.rs`, reusing `workspace_create.rs`) with `parent_workspace_id` = caller's workspace and `created_by_session_id` = caller; `{"id"}` must be in the same project. Agent crate gets a `ChildWorkspaceProvisioner` trait (`subagent_workspace.rs`), implemented server-side and wired in `dispatch.rs`; the child runner's root is the new worktree. Permission mode still `parent.restrict(own)`. `SubagentArgs` moved to `subagent_args.rs`.

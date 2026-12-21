@@ -51,6 +51,21 @@ export function useShellActions(deps: Deps) {
     [select, setActiveWorkspace],
   );
 
+  /** Start a fresh session in a workspace and open it. */
+  const newSessionIn = useCallback(
+    async (workspaceId: string) => {
+      try {
+        const { session_id } = await createWorkspaceSession(api.workspaceClient(), workspaceId);
+        upsertSession(await api.getSession(session_id));
+        setActiveWorkspace(workspaceId);
+        select(session_id);
+      } catch (error) {
+        toast(`Could not create session: ${describe(error)}`, 'error');
+      }
+    },
+    [api, upsertSession, select, setActiveWorkspace],
+  );
+
   /** Open the workspace's most recent session, or start one when it has none. */
   const openWorkspace = useCallback(
     async (workspaceId: string) => {
@@ -129,6 +144,7 @@ export function useShellActions(deps: Deps) {
     submitNewWorkspace,
     openSession,
     openWorkspace: useCallback((id: string) => void openWorkspace(id), [openWorkspace]),
+    newSessionIn: useCallback((id: string) => void newSessionIn(id), [newSessionIn]),
     moveSession,
     sendToAgent,
   };

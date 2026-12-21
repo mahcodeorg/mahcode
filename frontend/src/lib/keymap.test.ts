@@ -12,7 +12,12 @@ describe('matchWorkspaceShortcut (§8)', () => {
     expect(matchWorkspaceShortcut({ key: ']', metaKey: true })).toBe('next-group');
     expect(matchWorkspaceShortcut({ key: '[', metaKey: true })).toBe('prev-group');
     expect(matchWorkspaceShortcut({ key: 'b', ctrlKey: true })).toBe('toggle-sidebar');
-    expect(matchWorkspaceShortcut({ key: 'j', ctrlKey: true })).toBe('toggle-right-panel');
+    expect(matchWorkspaceShortcut({ key: 'l', ctrlKey: true })).toBe('toggle-right-panel');
+    expect(matchWorkspaceShortcut({ key: 'j', ctrlKey: true })).toBeNull();
+    expect(matchWorkspaceShortcut({ key: 't', metaKey: true, shiftKey: true })).toBe('reopen-tab');
+    expect(matchWorkspaceShortcut({ key: '|', metaKey: true, shiftKey: true })).toBe('split-down');
+    expect(matchWorkspaceShortcut({ key: 'Tab', ctrlKey: true })).toBe('next-tab');
+    expect(matchWorkspaceShortcut({ key: 'Tab', ctrlKey: true, shiftKey: true })).toBe('prev-tab');
   });
 
   it('ignores unmodified keys and Alt combos', () => {

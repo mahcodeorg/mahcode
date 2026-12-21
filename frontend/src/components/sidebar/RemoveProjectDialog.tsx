@@ -1,9 +1,9 @@
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import type { ProjectRecord } from '../../../api/types';
-import { removeProjectMessage, type ProjectSessionStats } from '../../../session/projectActions';
-import { Button, Spinner } from '../../ui/primitives';
-import { Sheet } from '../../ui/Sheet';
+import type { ProjectRecord } from '../../api/types';
+import { removeProjectMessage, type ProjectSessionStats } from '../../session/projectActions';
+import { Button, Spinner } from '../ui/primitives';
+import { Sheet } from '../ui/Sheet';
 
 export function RemoveProjectDialog({
   project,

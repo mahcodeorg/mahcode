@@ -1,7 +1,9 @@
 import { FileDiff, FileText, MessageSquare, Plus, Terminal, X } from 'lucide-react';
+import { useState } from 'react';
 import type { LayoutTab, TabGroup } from '../../api/uiState';
 import type { SessionUiState } from '../../api/workspaces';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
+import { TabContextMenu } from './TabContextMenu';
 
 export interface TabStripProps {
   group: TabGroup;
@@ -12,6 +14,8 @@ export interface TabStripProps {
   onCloseTab: (tabId: string) => void;
   onNewTab?: (groupId: string) => void;
   onReorderTab?: (tabId: string, targetGroupId: string, index: number) => void;
+  /** Split a tab out into a new pane (context menu "Split right/down"). */
+  onSplitTab?: (tabId: string, dir: 'row' | 'column') => void;
 }
 
 function tabIcon(tab: LayoutTab, sessionState?: SessionUiState) {
@@ -40,10 +44,17 @@ export function TabStrip({
   onCloseTab,
   onNewTab,
   onReorderTab,
+  onSplitTab,
 }: TabStripProps) {
+  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
   return (
     <div
       role="tablist"
+      onDragOver={(e) => onReorderTab && e.preventDefault()}
+      onDrop={(e) => {
+        const draggedId = e.dataTransfer.getData('application/x-mahcode-tab-id');
+        if (onReorderTab && draggedId) onReorderTab(draggedId, group.id, group.tab_ids.length);
+      }}
       className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-neutral-200 bg-neutral-100/80 px-1.5 dark:border-white/[0.07] dark:bg-[#2a2a2a]"
     >
       {group.tab_ids.map((tabId, index) => {
@@ -83,6 +94,11 @@ export function TabStrip({
               }
             }}
             onClick={() => onActivateTab(group.id, tabId)}
+            onContextMenu={(e) => {
+              if (!onSplitTab) return;
+              e.preventDefault();
+              setMenu({ tabId, x: e.clientX, y: e.clientY });
+            }}
             className={[
               'group flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors',
               active
@@ -115,6 +131,16 @@ export function TabStrip({
         >
           <Plus size={14} />
         </button>
+      ) : null}
+      {menu && onSplitTab ? (
+        <TabContextMenu
+          x={menu.x}
+          y={menu.y}
+          canSplit={group.tab_ids.length > 1}
+          onSplit={(dir) => onSplitTab(menu.tabId, dir)}
+          onClose={() => onCloseTab(menu.tabId)}
+          onDismiss={() => setMenu(null)}
+        />
       ) : null}
     </div>
   );

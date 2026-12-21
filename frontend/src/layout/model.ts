@@ -213,6 +213,18 @@ export function closeTab(layout: WorkspaceLayout, tabId: string): WorkspaceLayou
   };
 }
 
+/** Remove a group that holds no tabs (no-op for the sole group or a non-empty one). */
+export function removeEmptyGroup(layout: WorkspaceLayout, groupId: string): WorkspaceLayout {
+  const group = layout.groups[groupId];
+  if (!group || group.tab_ids.length > 0 || Object.keys(layout.groups).length <= 1) return layout;
+  const root = removeGroupFromTree(layout.root, groupId);
+  if (!root) return layout;
+  const groups = { ...layout.groups };
+  delete groups[groupId];
+  const active = layout.active_group_id === groupId ? firstLeafGroupId(root) : layout.active_group_id;
+  return { ...layout, groups, root, active_group_id: active };
+}
+
 /** Move or reorder a tab into `targetGroupId` at optional `index`. */
 export function moveTab(
   layout: WorkspaceLayout,

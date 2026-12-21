@@ -7,12 +7,11 @@ import type { ModelInfo, SessionRecord } from '../../api/types';
 import { createSessionIn } from '../../session/newSession';
 import type { WorkspaceCommandActions } from '../session/useSlashCommands';
 
-/** Focus the session list's search field once the sidebar/drawer has rendered. */
+/** Open the sidebar search pill (it launches the command palette) once the sidebar has rendered. */
 function focusSessionSearch() {
   requestAnimationFrame(() => {
-    const visible = [...document.querySelectorAll<HTMLInputElement>('aside input')].filter((el) => el.offsetParent !== null);
-    const search = visible.find((el) => el.type === 'search' || /search/i.test(`${el.placeholder} ${el.getAttribute('aria-label') ?? ''}`));
-    search?.focus();
+    const pills = [...document.querySelectorAll<HTMLElement>('[data-sidebar-search]')];
+    pills.find((el) => el.offsetParent !== null)?.click();
   });
 }
 

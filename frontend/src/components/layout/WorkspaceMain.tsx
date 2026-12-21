@@ -10,7 +10,10 @@ import { AuthNotice } from '../servers/AuthNotice';
 import { SessionPane } from '../session/SessionPane';
 import type { WorkspaceCommandActions } from '../session/useSlashCommands';
 import { Spinner } from '../ui/primitives';
+import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
+import { tabCount } from '../../workspace/layoutOps';
 import { EmptyState } from './EmptyState';
+import { WorkspaceTabs } from './WorkspaceTabs';
 
 const AutomationsView = lazy(() => import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })));
 
@@ -36,9 +39,12 @@ export interface WorkspaceMainProps {
   onNewSession: () => void;
   onSessionChanged: (session: SessionRecord) => void;
   onSessionDeleted: (id: string) => void;
+  /** Synced tab/split layout of the active workspace; absent -> a single pane. */
+  layout?: WorkspaceLayoutApi | null;
+  desktop?: boolean;
 }
 
-/** The main pane: automations, the selected session (one `SessionPane`), or the empty state. */
+/** The main pane: automations, the workspace's tab/split layout, one `SessionPane` (fallback), or the empty state. */
 export function WorkspaceMain(p: WorkspaceMainProps) {
   const { active, activeId } = p;
   if (p.autoRoute) {
@@ -64,6 +70,8 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
       </Suspense>
     );
   }
+  const tabbed = p.layout && tabCount(p.layout.layout) > 0;
+  if (tabbed && p.layout) return <WorkspaceTabs main={p} shell={p.layout} desktop={p.desktop ?? true} />;
   if (!activeId) {
     return (
       <EmptyState

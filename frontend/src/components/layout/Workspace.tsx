@@ -11,9 +11,11 @@ import { toggleCollapsed } from '../../store/sidebarPrefs';
 import { DESKTOP_QUERY, useMediaQuery } from '../../workspace/useMediaQuery';
 import { useSessionRoute } from '../../workspace/useSessionRoute';
 import { useShellActions } from '../../workspace/useShellActions';
+import { useSidebarActions } from '../../workspace/useSidebarActions';
 import { useShellShortcuts } from '../../workspace/useShellShortcuts';
 import { useUiStateSync } from '../../workspace/useUiStateSync';
 import { useWorkspaceTree } from '../../workspace/useWorkspaceTree';
+import { useLayoutShell } from '../../workspace/useLayoutShell';
 import { useAutomations } from '../automations/useAutomations';
 import { buildPaletteItems } from '../palette/buildPaletteItems';
 import { Spinner } from '../ui/primitives';
@@ -131,6 +133,17 @@ function WorkspaceInner({
   const activeWorkspaceId = active?.workspace_id ?? ui.activeWorkspaceId;
   const activeWorkspace = tree.workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
 
+  const layoutShell = useLayoutShell({
+    api,
+    socket,
+    desktop,
+    workspaceId: activeWorkspaceId,
+    activeId,
+    sessions: data.sessions,
+    sessionsLoaded: loadedIds !== null,
+    select,
+  });
+
   const setActiveWorkspace = useCallback(
     (id: string | null) => ui.update({ active_workspace_id: id }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -152,6 +165,18 @@ function WorkspaceInner({
     upsertWorkspace: tree.upsert,
     select,
     setActiveWorkspace,
+  });
+
+  const sidebarActions = useSidebarActions({
+    api,
+    baseUrl: server.baseUrl,
+    data,
+    tree,
+    activeId,
+    select,
+    openWorkspace: actions.openWorkspace,
+    newSessionIn: actions.newSessionIn,
+    moveSession: actions.moveSession,
   });
 
   const slash = useWorkspaceCommands({
@@ -191,7 +216,10 @@ function WorkspaceInner({
         workspaces: tree.workspaces,
         sessions: data.sessions.filter((s) => !s.parent_session_id),
         onSelectWorkspace: (id) => actions.openWorkspace(id),
-        onSelectSession: (id, workspaceId) => actions.openSession(id, workspaceId),
+        onSelectSession: (id, workspaceId, openInSplit) => {
+          if (openInSplit && desktop && workspaceId === activeWorkspaceId) layoutShell?.openSession(id, { split: true });
+          actions.openSession(id, workspaceId);
+        },
         onSelectProject: (projectId) => {
           const own = tree.workspaces.filter((w) => w.project_id === projectId);
           const target = own.find((w) => w.kind === 'primary') ?? own[0];
@@ -202,7 +230,7 @@ function WorkspaceInner({
         onToggleRightPanel: desktop ? toggleRightPanel : undefined,
         onOpenSettings: () => setSettingsOpen(true),
       }),
-    [data.projects, data.sessions, tree.workspaces, actions, toggleSidebar, toggleRightPanel, desktop],
+    [data.projects, data.sessions, tree.workspaces, actions, toggleSidebar, toggleRightPanel, desktop, layoutShell, activeWorkspaceId],
   );
 
   const treeSessions = useMemo(
@@ -232,6 +260,7 @@ function WorkspaceInner({
         activeSessionId: activeId,
         onSelectWorkspace: actions.openWorkspace,
         onSelectSession: (workspaceId, sessionId) => actions.openSession(sessionId, workspaceId),
+        actions: sidebarActions,
         onDropSession: actions.moveSession,
         onToggleCollapsed: (key) => ui.update({ prefs: { sidebar: { collapsed: toggleCollapsed(ui.prefs, key).sidebar.collapsed } } }),
         onOpenPalette: () => {
@@ -313,7 +342,10 @@ function WorkspaceInner({
             onEditServer={editServer}
             onNewSession={() => setCreating('session')}
             onSessionChanged={data.upsertSession}
+            layout={layoutShell}
+            desktop={desktop}
             onSessionDeleted={(id) => {
+              layoutShell?.closeSession(id);
               data.removeSession(id);
               select(null);
             }}

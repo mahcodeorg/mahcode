@@ -1,9 +1,15 @@
-import { ChevronDown, ChevronRight, Plus, Search, Server } from 'lucide-react';
+import { ChevronDown, ChevronRight, MoreHorizontal, Plus, Search, Server, Trash2, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { SidebarPrefs } from '../../api/uiState';
 import type { HostInfo, WorkspaceRecord } from '../../api/workspaces';
 import { filterHosts, formatHostLabel, shouldShowHostHeaders } from '../../sidebar/multiHost';
 import { buildSidebarTree } from '../../sidebar/workspaceTreeModel';
+import type { ClickModifiers } from './SessionMiniRow';
+import { applyRowClickSelection, EMPTY_SELECTION, type SelectionState } from './selection';
+import { pinnedFirst } from './sessionOrder';
+import { SidebarOverlays } from './SidebarOverlays';
+import type { SidebarActions, SidebarOverlay } from './sidebarActions';
 import { WorkspaceCard } from './WorkspaceCard';
 
 export interface SidebarHostEntry {
@@ -21,6 +27,8 @@ export interface WorkspaceSidebarProps {
   activeSessionId?: string | null;
   onSelectWorkspace?: (workspaceId: string) => void;
   onSelectSession?: (workspaceId: string, sessionId: string) => void;
+  /** Context-menu actions; without them rows, cards and headers have no menus. */
+  actions?: SidebarActions;
   onDropSession?: (sessionId: string, targetWorkspaceId: string) => void;
   onToggleCollapsed?: (key: string) => void;
   onOpenPalette?: () => void;
@@ -41,6 +49,7 @@ export function WorkspaceSidebar({
   activeSessionId = null,
   onSelectWorkspace,
   onSelectSession,
+  actions,
   onDropSession,
   onToggleCollapsed,
   onOpenPalette,
@@ -60,8 +69,37 @@ export function WorkspaceSidebar({
       )
     : [];
 
+  const [overlay, setOverlay] = useState<SidebarOverlay | null>(null);
+  const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION);
+
   const collapsedSet = new Set(prefs.collapsed);
-  const groups = buildSidebarTree(projects, workspaces, sessions, prefs);
+  const visibleSessions = useMemo(
+    () => (prefs.show_archived ? sessions : sessions.filter((s) => !s.archived_at)),
+    [sessions, prefs.show_archived],
+  );
+  const groups = buildSidebarTree(projects, workspaces, visibleSessions, prefs);
+  // Rows in display order, for shift-click ranges.
+  const orderedIds = groups.flatMap((g) =>
+    collapsedSet.has(g.key) ? [] : g.workspaces.flatMap((n) => pinnedFirst(n.sessions).map((s) => s.id)),
+  );
+  const selectedSessions = sessions.filter((s) => selection.selected.has(s.id));
+
+  const onSessionClick = (workspaceId: string, sessionId: string, event?: ClickModifiers) => {
+    const next = event
+      ? applyRowClickSelection(selection, sessionId, orderedIds, event, activeSessionId)
+      : null;
+    if (next) {
+      setSelection(next);
+      return;
+    }
+    if (selection.selected.size > 0) setSelection(EMPTY_SELECTION);
+    onSelectSession?.(workspaceId, sessionId);
+  };
+  const openSessionMenu = (session: SessionRecord, at: { x: number; y: number }) => {
+    // Right-clicking outside the selection acts on that row alone.
+    if (!selection.selected.has(session.id) && selection.selected.size > 0) setSelection(EMPTY_SELECTION);
+    setOverlay({ kind: 'session-menu', session, at });
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col select-none">
@@ -71,6 +109,7 @@ export function WorkspaceSidebar({
           type="button"
           onClick={() => onOpenPalette?.()}
           aria-label="Search workspaces and commands"
+          data-sidebar-search
           className="flex w-full items-center gap-2 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-left text-[12px] text-neutral-500 transition-colors hover:border-neutral-300 hover:text-neutral-700 dark:border-white/10 dark:bg-[#1f1f1f] dark:text-neutral-400 dark:hover:border-white/20 dark:hover:text-neutral-200"
         >
           <Search size={13} className="shrink-0" />
@@ -95,6 +134,32 @@ export function WorkspaceSidebar({
           </button>
         </div>
       </div>
+
+      {selection.selected.size > 0 && actions ? (
+        <div
+          role="toolbar"
+          aria-label="Selected sessions"
+          className="flex shrink-0 items-center gap-1.5 border-b border-neutral-200/80 bg-sky-50 px-2.5 py-1.5 text-[12px] text-neutral-700 dark:border-white/[0.07] dark:bg-sky-400/10 dark:text-neutral-200"
+        >
+          <span className="min-w-0 flex-1 truncate">{selection.selected.size} selected</span>
+          <button
+            type="button"
+            onClick={() => setOverlay({ kind: 'bulk-delete' })}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+          >
+            <Trash2 size={12} /> Delete
+          </button>
+          <button
+            type="button"
+            aria-label="Clear selection"
+            title="Clear selection"
+            onClick={() => setSelection(EMPTY_SELECTION)}
+            className="flex h-5 w-5 items-center justify-center rounded hover:bg-neutral-200/70 dark:hover:bg-white/10"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      ) : null}
 
       {/* Scrollable tree */}
       <nav aria-label="Workspaces" className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
@@ -151,6 +216,20 @@ export function WorkspaceSidebar({
                         {group.workspaces.length}
                       </span>
                     </button>
+                    {group.project && actions ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setOverlay({ kind: 'project-menu', project: group.project!, at: { x: rect.left, y: rect.bottom + 2 } });
+                        }}
+                        aria-label={`${group.label} actions`}
+                        title={`${group.label} actions`}
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity group-hover/header:opacity-100 hover:bg-neutral-200/70 hover:text-neutral-800 focus:opacity-100 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+                      >
+                        <MoreHorizontal size={12} />
+                      </button>
+                    ) : null}
                     {projectId != null ? (
                       <button
                         type="button"
@@ -176,7 +255,12 @@ export function WorkspaceSidebar({
                           activeSessionId={activeSessionId}
                           showModels={prefs.show_models}
                           onSelectWorkspace={onSelectWorkspace}
-                          onSelectSession={onSelectSession}
+                          onSelectSession={onSessionClick}
+                          multiSelectedIds={selection.selected}
+                          onOpenSessionMenu={actions ? openSessionMenu : undefined}
+                          onOpenWorkspaceMenu={
+                            actions ? (workspace, at) => setOverlay({ kind: 'workspace-menu', workspace, at }) : undefined
+                          }
                           onDropSession={onDropSession}
                         />
                       ))}
@@ -188,6 +272,19 @@ export function WorkspaceSidebar({
           </div>
         )}
       </nav>
+      {actions ? (
+        <SidebarOverlays
+          overlay={overlay}
+          actions={actions}
+          workspaces={workspaces}
+          selectedSessions={selectedSessions}
+          onOpen={setOverlay}
+          onClose={() => {
+            if (overlay?.kind === 'bulk-delete') setSelection(EMPTY_SELECTION);
+            setOverlay(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

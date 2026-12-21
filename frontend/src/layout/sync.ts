@@ -112,7 +112,8 @@ export class LayoutSyncClient {
       });
       if (saved.revision >= this.currentRevision) {
         this.currentRevision = saved.revision;
-        this.currentLayout = saved.layout;
+        // Keep edits made while the write was in flight; the next flush sends them.
+        if (!this.dirty) this.currentLayout = saved.layout;
       }
       return saved;
     } catch (err) {
@@ -154,7 +155,9 @@ export class LayoutSyncClient {
     this.clearTimer();
     this.timer = setTimeout(() => {
       this.timer = null;
-      void this.flushNow();
+      this.flushNow().catch(() => {
+        this.dirty = true;
+      });
     }, this.debounceMs);
   }
 

@@ -1,9 +1,11 @@
-import { StickyNote } from 'lucide-react';
-import { useState } from 'react';
+import { MoreHorizontal, Pin, StickyNote } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type { SessionRecord } from '../../api/types';
 import type { SessionUiState, WorkspaceRecord } from '../../api/workspaces';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
-import { SessionMiniRow } from './SessionMiniRow';
+import { SessionMiniRow, type ClickModifiers } from './SessionMiniRow';
+import { pinnedFirst } from './sessionOrder';
+import type { MenuPoint } from './sidebarActions';
 
 const DEFAULT_VISIBLE_SESSIONS = 3;
 
@@ -15,7 +17,11 @@ export interface WorkspaceCardProps {
   activeSessionId?: string | null;
   showModels?: boolean;
   onSelectWorkspace?: (workspaceId: string) => void;
-  onSelectSession?: (workspaceId: string, sessionId: string) => void;
+  onSelectSession?: (workspaceId: string, sessionId: string, event?: ClickModifiers) => void;
+  /** Sessions in the ⌘/Ctrl/shift multi-selection. */
+  multiSelectedIds?: ReadonlySet<string>;
+  onOpenSessionMenu?: (session: SessionRecord, at: MenuPoint) => void;
+  onOpenWorkspaceMenu?: (workspace: WorkspaceRecord, at: MenuPoint) => void;
   onDropSession?: (sessionId: string, targetWorkspaceId: string) => void;
   nowMs?: number;
 }
@@ -33,6 +39,9 @@ export function WorkspaceCard({
   showModels = true,
   onSelectWorkspace,
   onSelectSession,
+  multiSelectedIds,
+  onOpenSessionMenu,
+  onOpenWorkspaceMenu,
   onDropSession,
   nowMs,
 }: WorkspaceCardProps) {
@@ -40,8 +49,10 @@ export function WorkspaceCard({
   const [dragOver, setDragOver] = useState(false);
 
   const label = workspace.display_name || workspace.name;
-  const visible = expanded ? sessions : sessions.slice(0, DEFAULT_VISIBLE_SESSIONS);
-  const hiddenCount = Math.max(0, sessions.length - visible.length);
+  // Pinned sessions first; the rest keep their recency order.
+  const ordered = useMemo(() => pinnedFirst(sessions), [sessions]);
+  const visible = expanded ? ordered : ordered.slice(0, DEFAULT_VISIBLE_SESSIONS);
+  const hiddenCount = Math.max(0, ordered.length - visible.length);
   const git = workspace.git;
 
   return (
@@ -67,6 +78,11 @@ export function WorkspaceCard({
         }
       }}
       onClick={() => onSelectWorkspace?.(workspace.id)}
+      onContextMenu={(e) => {
+        if (!onOpenWorkspaceMenu) return;
+        e.preventDefault();
+        onOpenWorkspaceMenu(workspace, { x: e.clientX, y: e.clientY });
+      }}
       className={[
         'cursor-pointer rounded-[10px] px-2.5 py-2 transition-colors',
         selected
@@ -77,11 +93,12 @@ export function WorkspaceCard({
         .filter(Boolean)
         .join(' ')}
     >
-      <div className="flex items-center gap-2">
+      <div className="group/card flex items-center gap-2">
         <AgentStatusMark state={state} size={14} />
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-neutral-900 dark:text-neutral-100">
           {label}
         </span>
+        {workspace.pinned_at ? <Pin size={11} aria-label="Pinned" className="shrink-0 text-neutral-400 dark:text-neutral-500" /> : null}
         {workspace.note.trim() ? (
           <span title={workspace.note} className="shrink-0 text-neutral-400 dark:text-neutral-500">
             <StickyNote size={12} />
@@ -91,6 +108,21 @@ export function WorkspaceCard({
           <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 bg-neutral-200/80 dark:bg-white/10 dark:text-neutral-400">
             primary
           </span>
+        ) : null}
+        {onOpenWorkspaceMenu ? (
+          <button
+            type="button"
+            aria-label={`Actions for ${label}`}
+            title="Workspace actions"
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              onOpenWorkspaceMenu(workspace, { x: rect.left, y: rect.bottom + 2 });
+            }}
+            className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-300/60 hover:text-neutral-900 group-hover/card:flex focus:flex dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+          >
+            <MoreHorizontal size={13} />
+          </button>
         ) : null}
       </div>
 
@@ -118,7 +150,9 @@ export function WorkspaceCard({
               selected={session.id === activeSessionId}
               showModel={showModels}
               indented={session.owner_session_id != null}
-              onSelect={(sid) => onSelectSession?.(workspace.id, sid)}
+              multiSelected={multiSelectedIds?.has(session.id) ?? false}
+              onOpenMenu={onOpenSessionMenu}
+              onSelect={(sid, event) => onSelectSession?.(workspace.id, sid, event)}
               nowMs={nowMs}
             />
           ))}

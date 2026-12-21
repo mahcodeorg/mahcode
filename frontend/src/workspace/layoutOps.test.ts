@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { createDefaultSessionLayout, findTabByRef, listLeafGroups } from '../layout/model';
+import {
+  closeFocusedOp,
+  closeSessionOp,
+  closedTabOf,
+  cycleGroupOp,
+  cycleTabOp,
+  focusedSessionId,
+  openSessionOp,
+  splitFocusedOp,
+  splitTabOp,
+} from './layoutOps';
+
+const base = () => createDefaultSessionLayout('s1', 't1', 'g1');
+let n = 0;
+const ids = () => ({ tabId: `t-new${++n}`, groupId: `g-new${n}` });
+
+describe('layout ops', () => {
+  it('focuses an existing tab instead of duplicating it', () => {
+    const two = openSessionOp('s2', ids())(base());
+    const again = openSessionOp('s1', ids())(two);
+    expect(Object.keys(again.tabs)).toHaveLength(2);
+    expect(focusedSessionId(again)).toBe('s1');
+  });
+
+  it('opens a new session as a tab in the focused group', () => {
+    const next = openSessionOp('s2', ids())(base());
+    expect(next.groups.g1?.tab_ids).toHaveLength(2);
+    expect(focusedSessionId(next)).toBe('s2');
+  });
+
+  it('opens in a new split to the right', () => {
+    const next = openSessionOp('s2', ids(), { split: true })(base());
+    expect(listLeafGroups(next.root)).toHaveLength(2);
+    expect(next.root).toMatchObject({ type: 'split', dir: 'row' });
+    expect(focusedSessionId(next)).toBe('s2');
+    expect(findTabByRef(next, 'session', 's1')?.groupId).toBe('g1');
+  });
+
+  it('splits the focused group into an empty focused group, and drops it again', () => {
+    const split = splitFocusedOp('column', 'g2')(base());
+    expect(split.active_group_id).toBe('g2');
+    expect(focusedSessionId(split)).toBeNull();
+    const closed = closeFocusedOp()(split);
+    expect(listLeafGroups(closed.root)).toEqual(['g1']);
+    expect(closeFocusedOp()(closed).groups.g1?.tab_ids).toEqual([]);
+  });
+
+  it('splits a tab out only when its group keeps another tab', () => {
+    expect(splitTabOp('t1', 'row', 'g2')(base())).toEqual(base());
+    const two = openSessionOp('s2', { tabId: 't2', groupId: 'x' })(base());
+    const out = splitTabOp('t2', 'row', 'g2')(two);
+    expect(out.groups.g2?.tab_ids).toEqual(['t2']);
+    expect(out.groups.g1?.tab_ids).toEqual(['t1']);
+  });
+
+  it('closes tabs without touching other sessions and by session id', () => {
+    const two = openSessionOp('s2', { tabId: 't2', groupId: 'x' })(base());
+    expect(focusedSessionId(closeFocusedOp()(two))).toBe('s1');
+    const gone = closeSessionOp('s1')(two);
+    expect(Object.values(gone.tabs).map((t) => t.ref)).toEqual(['s2']);
+    expect(closedTabOf(two, 't2')).toEqual({ kind: 'session', ref: 's2' });
+  });
+
+  it('cycles groups and tabs', () => {
+    const split = openSessionOp('s2', { tabId: 't2', groupId: 'g2' }, { split: true })(base());
+    expect(cycleGroupOp(-1)(split).active_group_id).toBe('g1');
+    expect(cycleGroupOp(1)(split).active_group_id).toBe('g1');
+    const two = openSessionOp('s2', { tabId: 't2', groupId: 'x' })(base());
+    expect(focusedSessionId(cycleTabOp(1)(two))).toBe('s1');
+  });
+});
