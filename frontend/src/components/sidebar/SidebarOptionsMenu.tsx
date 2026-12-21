@@ -72,7 +72,7 @@ export function SidebarOptionsMenu({
           onClose();
         }
       }}
-      className="w-60 overflow-hidden rounded-xl border border-border bg-surface py-2 shadow-floating select-none"
+      className="w-60 overflow-hidden rounded-md border border-border/60 bg-panel py-2 shadow-floating select-none"
     >
       <div className="flex items-center justify-between border-b border-border px-3 pb-1.5">
         <span className="text-[12px] font-semibold text-fg">

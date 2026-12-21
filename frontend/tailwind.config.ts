@@ -29,6 +29,8 @@ export default {
         danger: token('danger'),
         success: token('success'),
         warn: token('warn'),
+        panel: token('panel'),
+        canvas: token('canvas'),
         shell: token('shell'),
         'shell-accent': token('shell-accent'),
         'input-border': token('input-border'),
@@ -55,10 +57,10 @@ export default {
         sm: '6px',
         md: '8px',
         lg: '10px',
-        xl: '14px',
+        xl: '12px',
       },
       boxShadow: {
-        floating: '0 10px 24px rgb(0 0 0 / 0.18)',
+        floating: 'var(--shadow-floating)',
       },
       fontSize: {
         '2xs': ['11px', { lineHeight: '1.4' }],

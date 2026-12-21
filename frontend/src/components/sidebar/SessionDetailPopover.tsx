@@ -77,7 +77,7 @@ export function SessionDetailPopover({ anchorRef, detail }: { anchorRef: RefObje
         top: pos?.top ?? 0,
         visibility: pos ? 'visible' : 'hidden',
       }}
-      className="pointer-events-none z-50 overflow-y-auto rounded-xl border border-border bg-raised p-3.5 text-[12px] text-fg shadow-[0_12px_32px_-8px_rgb(0_0_0/0.35)]"
+      className="pointer-events-none z-50 overflow-y-auto rounded-xl border border-border/60 bg-panel p-3.5 text-[12px] text-fg shadow-floating"
     >
       <div className="truncate text-[13px] font-medium">{detail.title}</div>
       <div className="mt-1.5 flex min-w-0 items-center gap-1.5">

@@ -52,7 +52,7 @@ export function Menu({
   };
 
   return (
-    <Popover anchorRef={anchorRef} onClose={onClose} side="down" align={align} width={width} label={label}>
+    <Popover anchorRef={anchorRef} onClose={onClose} side="down" align={align} width={width} label={label} radius="menu">
       <div ref={listRef} role="menu" aria-label={label} className="scroll-thin overflow-y-auto p-1" onKeyDown={onKeyDown}>
         {children}
       </div>

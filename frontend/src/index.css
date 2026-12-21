@@ -8,15 +8,20 @@
    precomputed against the pane surface so Tailwind alpha modifiers keep working. */
 :root {
   --bg: 255 255 255;
-  --shell: 245 245 245;
+  /* Surface scale: --panel frames the app (sidebar, header, status bar, composer, every floating card);
+     --canvas is the chat area, one step lighter than the panel in dark. --raised is the hover/selected fill. */
+  --panel: 245 245 245;
+  --canvas: 255 255 255;
   --shell-accent: 234 234 234;
-  --surface: 255 255 255;
+  --shell: var(--panel);
+  --surface: var(--canvas);
+  --shadow-floating: 0 12px 32px -8px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.06);
   --raised: 245 245 245;
   --border: 216 216 216;
   --input-border: 229 229 229;
   --fg: 10 10 10;
   --muted: 88 88 88;
-  --faint: 128 128 128;
+  --faint: 110 110 110;
   --accent: 99 87 240;
   --accent-fg: 255 255 255;
   --progress: 99 87 240;
@@ -36,14 +41,15 @@
   --git-added: 88 124 12;
   --git-modified: 137 85 3;
   --git-deleted: 173 7 7;
-  --chat-canvas: rgb(var(--surface));
-  --chat-fg: color-mix(in srgb, rgb(var(--fg)) 88%, rgb(var(--surface)));
-  --chat-fg-strong: color-mix(in srgb, rgb(var(--fg)) 98%, rgb(var(--surface)));
-  --chat-user-surface: color-mix(in srgb, rgb(var(--fg)) 4%, rgb(var(--surface)));
-  --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 7%, rgb(var(--surface)));
-  --chat-composer-surface: rgb(var(--surface));
-  --chat-composer-border: color-mix(in srgb, rgb(var(--fg)) 11%, rgb(var(--surface)));
-  --chat-code-surface: color-mix(in srgb, rgb(var(--fg)) 2%, rgb(var(--surface)));
+  --chat-canvas: rgb(var(--canvas));
+  --canvas-raise: color-mix(in srgb, rgb(var(--fg)) 4%, rgb(var(--canvas)));
+  --chat-user-surface: var(--canvas-raise);
+  --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 8%, rgb(var(--canvas)));
+  --chat-composer-surface: rgb(var(--panel));
+  --chat-composer-border: color-mix(in srgb, rgb(var(--border)) 60%, rgb(var(--panel)));
+  --chat-code-surface: var(--canvas-raise);
+  --chat-fg: color-mix(in srgb, rgb(var(--fg)) 88%, rgb(var(--canvas)));
+  --chat-fg-strong: color-mix(in srgb, rgb(var(--fg)) 98%, rgb(var(--canvas)));
   --hljs-keyword: #a626a4;
   --hljs-string: #3f8a2e;
   --hljs-number: #b45f06;
@@ -61,9 +67,10 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --bg: 7 7 9;
-    --shell: 9 9 11;
+    --panel: 9 9 11;
+    --canvas: 18 19 22;
     --shell-accent: 22 23 27;
-    --surface: 18 19 22;
+    --shadow-floating: 0 14px 36px -8px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.35);
     --raised: 30 32 37;
     --border: 46 48 55;
     --input-border: 50 52 58;
@@ -89,12 +96,13 @@
     --git-added: 129 184 139;
     --git-modified: 226 192 141;
     --git-deleted: 199 78 57;
-    --chat-canvas: rgb(var(--surface));
-    --chat-user-surface: color-mix(in srgb, rgb(var(--fg)) 7%, rgb(var(--surface)));
-    --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 10%, rgb(var(--surface)));
-    --chat-composer-surface: color-mix(in srgb, rgb(var(--fg)) 4%, rgb(var(--surface)));
-    --chat-composer-border: color-mix(in srgb, rgb(var(--fg)) 14%, rgb(var(--surface)));
-    --chat-code-surface: color-mix(in srgb, rgb(var(--fg)) 3.5%, rgb(var(--surface)));
+    --chat-canvas: rgb(var(--canvas));
+    --canvas-raise: color-mix(in srgb, rgb(var(--fg)) 6%, rgb(var(--canvas)));
+    --chat-user-surface: var(--canvas-raise);
+    --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 10%, rgb(var(--canvas)));
+    --chat-composer-surface: rgb(var(--panel));
+    --chat-composer-border: color-mix(in srgb, rgb(var(--border)) 60%, rgb(var(--panel)));
+    --chat-code-surface: var(--canvas-raise);
     --hljs-keyword: #d19bf7;
     --hljs-string: #9fd38a;
     --hljs-number: #f2b072;
@@ -107,9 +115,10 @@
 
 :root[data-theme='dark'] {
   --bg: 7 7 9;
-  --shell: 9 9 11;
+  --panel: 9 9 11;
+  --canvas: 18 19 22;
   --shell-accent: 22 23 27;
-  --surface: 18 19 22;
+  --shadow-floating: 0 14px 36px -8px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.35);
   --raised: 30 32 37;
   --border: 46 48 55;
   --input-border: 50 52 58;
@@ -135,12 +144,13 @@
   --git-added: 129 184 139;
   --git-modified: 226 192 141;
   --git-deleted: 199 78 57;
-  --chat-canvas: rgb(var(--surface));
-  --chat-user-surface: color-mix(in srgb, rgb(var(--fg)) 7%, rgb(var(--surface)));
-  --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 10%, rgb(var(--surface)));
-  --chat-composer-surface: color-mix(in srgb, rgb(var(--fg)) 4%, rgb(var(--surface)));
-  --chat-composer-border: color-mix(in srgb, rgb(var(--fg)) 14%, rgb(var(--surface)));
-  --chat-code-surface: color-mix(in srgb, rgb(var(--fg)) 3.5%, rgb(var(--surface)));
+  --chat-canvas: rgb(var(--canvas));
+  --canvas-raise: color-mix(in srgb, rgb(var(--fg)) 6%, rgb(var(--canvas)));
+  --chat-user-surface: var(--canvas-raise);
+  --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 10%, rgb(var(--canvas)));
+  --chat-composer-surface: rgb(var(--panel));
+  --chat-composer-border: color-mix(in srgb, rgb(var(--border)) 60%, rgb(var(--panel)));
+  --chat-code-surface: var(--canvas-raise);
   --hljs-keyword: #d19bf7;
   --hljs-string: #9fd38a;
   --hljs-number: #f2b072;
@@ -198,7 +208,7 @@ body {
   outline: none;
 }
 .composer-box button:focus-visible:not(.bg-accent) {
-  background-color: rgb(var(--raised));
+  background-color: rgb(var(--fg) / 0.07);
 }
 .composer-box:focus-within {
   box-shadow: 0 0 0 3px rgb(var(--accent) / 0.14);

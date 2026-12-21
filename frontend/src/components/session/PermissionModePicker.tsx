@@ -108,7 +108,7 @@ export function PermissionModePicker({
         aria-label={`Permission mode: ${triggerLabel}`}
         title={triggerLabel}
         className={clsx(
-          'flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40',
+          'flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs transition-colors hover:bg-fg/[0.07] disabled:cursor-not-allowed disabled:opacity-40',
           currentMode === 'full-access' ? 'text-warn' : 'text-muted hover:text-fg',
           className,
         )}

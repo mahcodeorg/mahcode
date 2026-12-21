@@ -49,8 +49,8 @@ export function Toaster() {
         <div
           key={t.id}
           className={clsx(
-            'pointer-events-auto max-w-sm rounded-lg border px-3 py-2 text-sm shadow-lg shadow-black/30',
-            t.tone === 'error' ? 'border-danger/40 bg-surface text-danger' : 'border-border bg-surface text-fg',
+            'pointer-events-auto max-w-sm rounded-md border px-3 py-2 text-sm shadow-floating',
+            t.tone === 'error' ? 'border-danger/40 bg-panel text-danger' : 'border-border/60 bg-panel text-fg',
           )}
         >
           {t.text}

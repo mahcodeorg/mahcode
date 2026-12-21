@@ -44,7 +44,7 @@ describe('theme tokens', () => {
     expect([...system].sort()).toEqual([...dark].sort());
   });
   it('dark overrides every base color triplet', () => {
-    for (const name of ['bg', 'shell', 'surface', 'raised', 'border', 'fg', 'accent', 'accent-fg', 'working', 'danger', 'success']) {
+    for (const name of ['bg', 'panel', 'canvas', 'raised', 'border', 'fg', 'accent', 'accent-fg', 'working', 'danger', 'success']) {
       expect(dark.has(name), name).toBe(true);
     }
   });

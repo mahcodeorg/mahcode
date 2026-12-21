@@ -112,7 +112,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const body = (
     <div className="fixed inset-0 z-modal sm:p-6 lg:p-10" role="dialog" aria-modal="true" aria-label="Settings">
       <button type="button" aria-label="Close dialog" className="absolute inset-0 hidden cursor-default bg-black/60 backdrop-blur-[2px] sm:block" onClick={onClose} />
-      <div className="relative flex h-full w-full flex-col overflow-hidden border-border bg-surface shadow-2xl sm:rounded-2xl sm:border md:flex-row">
+      <div className="relative flex h-full w-full flex-col overflow-hidden border-border/60 bg-panel shadow-floating sm:rounded-xl sm:border md:flex-row">
         <aside className="flex shrink-0 flex-col border-b border-border bg-bg/50 md:w-60 md:border-r md:border-b-0" onKeyDown={onNavKey}>
           <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2">
             <span className="text-sm font-semibold text-fg">Settings</span>

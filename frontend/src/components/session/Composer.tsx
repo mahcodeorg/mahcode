@@ -331,9 +331,9 @@ export function Composer({
         ref={boxRef}
         className={clsx(
           dictation.listening && 'hidden',
-          'composer-box mx-auto mb-3 w-full max-w-[46rem] rounded-xl border bg-chat-composer-surface p-1.5 shadow-xs transition-colors',
+          'composer-box mx-auto mb-3 w-full max-w-[46rem] rounded-xl border bg-chat-composer-surface p-1.5 transition-colors',
           disabled
-            ? 'cursor-not-allowed border-border bg-raised/40 opacity-60'
+            ? 'cursor-not-allowed border-border/60 opacity-60'
             : images.dragging
               ? 'border-dashed border-accent bg-accent/5'
               : running
@@ -447,7 +447,7 @@ export function Composer({
             aria-label="Attach images"
             aria-haspopup={isTouchPrimary() ? 'menu' : undefined}
             title="Attach images"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:opacity-40"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -510,7 +510,7 @@ export function Composer({
                 aria-label="More options"
                 aria-expanded={overflowOpen}
                 title="More options"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-fg"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg"
               >
                 <MoreHorizontal className="h-4 w-4" aria-hidden />
               </button>
@@ -538,7 +538,7 @@ export function Composer({
               onClick={startDictation}
               aria-label="Dictate"
               title="Dictate"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:opacity-40"
             >
               <Mic className="h-4 w-4" />
             </button>

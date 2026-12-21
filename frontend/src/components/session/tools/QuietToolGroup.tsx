@@ -63,8 +63,8 @@ export function QuietToolGroup({
   return (
     <div
       className={clsx(
-        'quiet-tool-group my-1.5 overflow-hidden rounded-xl border bg-surface dark:bg-[#18181b]',
-        failed > 0 ? 'border-danger/40' : 'border-border/80',
+        'quiet-tool-group my-1.5 overflow-hidden rounded-xl border bg-chat-user-surface',
+        failed > 0 ? 'border-danger/40' : 'border-chat-user-border',
       )}
     >
       <button

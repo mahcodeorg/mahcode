@@ -32,7 +32,7 @@ export function QueuedMessages({
         <div
           key={item.key}
           data-queued-key={item.key}
-          className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs shadow-xs"
+          className="flex items-center gap-2 rounded-xl border border-border/60 bg-panel px-3 py-2 text-xs"
         >
           <ListEnd className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
           <span className="min-w-0 flex-1 truncate text-fg">{item.text}</span>

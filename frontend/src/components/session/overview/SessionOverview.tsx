@@ -205,7 +205,7 @@ export function useSessionOverview({
           )}
         </button>
         {popoverOpen && (
-          <Popover anchorRef={buttonRef} onClose={() => setPopoverOpen(false)} side="down" align="end" width={CARD_WIDTH + 16} maxHeight={560} label="Session overview" tone="shell">
+          <Popover anchorRef={buttonRef} onClose={() => setPopoverOpen(false)} side="down" align="end" width={CARD_WIDTH + 16} maxHeight={560} label="Session overview">
             <OverviewCard data={data} mode="popover" onJumpToChange={jump} onOpenChild={openChild} onOpenAttachedSession={openAttached} />
           </Popover>
         )}

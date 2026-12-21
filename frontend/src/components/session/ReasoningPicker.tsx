@@ -112,7 +112,7 @@ export function ReasoningPicker({
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex min-h-[36px] max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border/40 bg-surface/60 px-2 py-1 text-xs font-medium text-muted hover:border-border hover:bg-raised hover:text-fg"
+        className="flex min-h-[36px] max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-transparent px-2 py-1 text-xs font-medium text-muted hover:bg-fg/[0.07] hover:text-fg"
         title={`Reasoning effort: ${effortLabel(effectiveEffort, value, models)}`}
         aria-label={`Reasoning effort: ${effortLabel(effectiveEffort, value, models)}`}
       >

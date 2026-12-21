@@ -79,7 +79,7 @@ export function SummaryProgressCard({
         <div
           role="alert"
           data-testid={`${testId}-error`}
-          className="mx-auto w-full max-w-3xl rounded-xl border border-danger/40 bg-surface px-5 py-4"
+          className="mx-auto w-full max-w-3xl rounded-xl border border-danger/40 bg-panel px-5 py-4"
         >
           <div className="flex items-start gap-2.5">
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
@@ -112,7 +112,7 @@ export function SummaryProgressCard({
         data-testid={testId}
         className="mx-auto w-full max-w-3xl rounded-xl border border-border snake-border snake-border-glow shadow-sm"
       >
-        <div className="relative overflow-hidden rounded-[10.5px] bg-surface px-5 py-4 subagent-working">
+        <div className="relative overflow-hidden rounded-[10.5px] bg-panel px-5 py-4 subagent-working">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 flex-1 items-start gap-3">
               <Spinner className="mt-1 h-4 w-4 shrink-0 text-progress" />

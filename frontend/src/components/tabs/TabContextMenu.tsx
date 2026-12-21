@@ -29,7 +29,7 @@ export function TabContextMenu({ x, y, canSplit, onSplit, onClose, onDismiss }: 
       role="menu"
       style={{ left: x, top: y }}
       onMouseDown={(e) => e.stopPropagation()}
-      className="fixed z-popover w-40 rounded-lg border border-border bg-surface p-1 text-fg shadow-floating"
+      className="fixed z-popover w-40 rounded-md border border-border/60 bg-panel p-1 text-fg shadow-floating"
     >
       <button type="button" role="menuitem" disabled={!canSplit} className={item} onClick={() => { onSplit('row'); onDismiss(); }}>
         Split right

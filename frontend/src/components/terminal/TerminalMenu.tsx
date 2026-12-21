@@ -71,7 +71,7 @@ export function TerminalMenu({ fontSize, onFontSize, onCopy, onPaste, onRename, 
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-popover mt-1.5 w-60 rounded-xl border border-white/10 bg-[#17181d] p-1.5 shadow-2xl"
+          className="absolute right-0 top-full z-popover mt-1.5 w-60 rounded-md border border-border/60 bg-panel p-1.5 text-fg shadow-floating"
         >
           <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
             <button

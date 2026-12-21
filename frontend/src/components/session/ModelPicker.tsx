@@ -237,7 +237,7 @@ export function ModelPicker({
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex min-h-[36px] max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex min-h-[36px] max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-fg/[0.07] hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
         title={value ?? 'Default model'}
       >
         {externalEngine(value) ? (
@@ -258,7 +258,7 @@ export function ModelPicker({
           width={PICKER_WIDTH}
           maxHeight={PICKER_HEIGHT}
           label="Choose model"
-          tone="shell"
+         
         >
           <ModelPickerView
             listboxId={listboxId}

@@ -50,7 +50,7 @@ export function AppShell({
           <aside
             aria-label="Review panel"
             style={{ width: rightPanelWidth }}
-            className="flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-border bg-surface"
+            className="flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-border/60 bg-panel"
           >
             {rightPanel}
           </aside>

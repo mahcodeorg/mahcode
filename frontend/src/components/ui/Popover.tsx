@@ -34,7 +34,7 @@ export function Popover({
   label,
   sheetOnMobile = true,
   matchAnchorWidth = false,
-  tone = 'default',
+  radius = 'card',
   children,
 }: {
   anchorRef: RefObject<HTMLElement>;
@@ -48,8 +48,8 @@ export function Popover({
   sheetOnMobile?: boolean;
   /** Size the card to the anchor's width instead of `width`. */
   matchAnchorWidth?: boolean;
-  /** `shell` puts the card on the darker sidebar surface with the sidebar's hairline border. */
-  tone?: 'default' | 'shell';
+  /** `menu` uses the 8px menu radius; cards and popovers use 12px. */
+  radius?: 'card' | 'menu';
   children: ReactNode;
 }) {
   const desktop = useIsDesktop() || !sheetOnMobile;
@@ -138,10 +138,8 @@ export function Popover({
 
   useSwipeDismiss(panelRef, onClose, { enabled: !desktop, backdropRef });
 
-  const surface =
-    tone === 'shell'
-      ? 'flex flex-col border border-border/60 bg-shell text-fg shadow-xl shadow-black/10 dark:shadow-black/50'
-      : 'flex flex-col border border-border bg-surface text-fg shadow-2xl shadow-black/40';
+  // Every floating card shares the panel surface, hairline border and soft shadow.
+  const surface = 'flex flex-col border border-border/60 bg-panel text-fg shadow-floating';
 
   if (!desktop) {
     return createPortal(
@@ -171,7 +169,7 @@ export function Popover({
       ref={panelRef}
       role="dialog"
       aria-label={label}
-      className={`${surface} fixed z-popover rounded-xl`}
+      className={`${surface} fixed z-popover ${radius === 'menu' ? 'rounded-md' : 'rounded-xl'}`}
       style={
         placement
           ? { left: placement.left, top: placement.top, bottom: placement.bottom, width: placement.width, maxHeight: placement.maxHeight }

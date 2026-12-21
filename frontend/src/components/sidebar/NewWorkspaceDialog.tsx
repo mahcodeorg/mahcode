@@ -89,7 +89,7 @@ export function NewWorkspaceDialog({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-surface shadow-floating"
+        className="w-full max-w-md overflow-hidden rounded-xl border border-border/60 bg-panel shadow-floating"
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h2 className="text-[14px] font-semibold text-fg">

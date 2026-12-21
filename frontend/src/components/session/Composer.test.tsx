@@ -94,7 +94,7 @@ describe('Composer token estimate badge', () => {
     const html = renderToStaticMarkup(
       <Composer running={false} onSend={() => true} onStop={() => undefined} draftKey="draft.style" />,
     );
-    expect(html).toContain('max-w-[46rem] rounded-xl border bg-chat-composer-surface p-1.5 shadow-xs');
+    expect(html).toContain('max-w-[46rem] rounded-xl border bg-chat-composer-surface p-1.5');
     expect(html).toContain('min-h-[48px]');
     expect(html).toContain('placeholder="Ask anything, @ to mention files, / for commands"');
     expect(html).toContain('h-8 w-8');

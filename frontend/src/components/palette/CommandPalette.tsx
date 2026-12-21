@@ -112,10 +112,10 @@ export function CommandPalette({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-[0_10px_24px_rgb(0_0_0_/_0.18)] dark:border-white/10 dark:bg-[#171717]"
+        className="w-full max-w-xl overflow-hidden rounded-xl border border-border/60 bg-panel text-fg shadow-floating"
       >
-        <div className="flex items-center gap-2 border-b border-neutral-200 px-3 py-2.5 dark:border-white/[0.07]">
-          <Search size={15} className="shrink-0 text-neutral-400" />
+        <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2.5">
+          <Search size={15} className="shrink-0 text-faint" />
           <input
             type="text"
             autoFocus
@@ -146,13 +146,13 @@ export function CommandPalette({
               }
             }}
             placeholder="Jump to workspace, session, or type > for actions…"
-            className="w-full bg-transparent text-[13px] text-neutral-900 placeholder:text-neutral-400 focus:outline-none dark:text-neutral-100 dark:placeholder:text-neutral-500"
+            className="w-full bg-transparent text-[13px] text-fg placeholder:text-faint focus:outline-none"
           />
         </div>
 
         <div className="max-h-[50vh] overflow-y-auto p-1.5">
           {filtered.length === 0 ? (
-            <div className="px-3 py-6 text-center text-[12px] text-neutral-500">
+            <div className="px-3 py-6 text-center text-[12px] text-muted">
               No matches found.
             </div>
           ) : (
@@ -163,7 +163,7 @@ export function CommandPalette({
               if (sectionItems.length === 0) return null;
               return (
                 <div key={section} className="mb-1 last:mb-0">
-                  <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-neutral-400 dark:text-neutral-500">
+                  <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-faint">
                     {SECTION_LABELS[section]}
                   </div>
                   {sectionItems.map(({ item, idx }) => (
@@ -177,13 +177,13 @@ export function CommandPalette({
                       className={[
                         'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px]',
                         idx === safeIndex
-                          ? 'bg-neutral-200/80 text-neutral-950 dark:bg-[#353535] dark:text-neutral-100'
-                          : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-white/5',
+                          ? 'bg-accent/[0.12] text-fg'
+                          : 'text-muted hover:bg-fg/[0.05] hover:text-fg',
                       ].join(' ')}
                     >
                       <span className="truncate">{item.label}</span>
                       {item.detail ? (
-                        <span className="shrink-0 truncate font-mono text-[11px] text-neutral-400 dark:text-neutral-500">
+                        <span className="shrink-0 truncate font-mono text-[11px] text-faint">
                           {item.detail}
                         </span>
                       ) : null}

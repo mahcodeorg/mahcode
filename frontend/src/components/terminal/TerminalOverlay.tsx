@@ -217,7 +217,7 @@ export function TerminalOverlay({
               'pt-safe fixed z-drawer overscroll-none bg-[#0a0b0e]',
               !viewport && 'inset-0',
             )
-          : 'absolute inset-x-0 top-0 z-30 min-h-[200px] max-h-[85vh] border-b border-white/10 bg-black/80 shadow-2xl backdrop-blur-md',
+          : 'absolute inset-x-0 top-0 z-30 min-h-[200px] max-h-[85vh] border-b border-border/60 bg-black/80 shadow-floating backdrop-blur-md',
         open ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0',
       )}
     >

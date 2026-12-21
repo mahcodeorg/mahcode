@@ -41,7 +41,7 @@ export function MoveToWorkspaceMenu({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-surface shadow-floating"
+        className="w-full max-w-md overflow-hidden rounded-xl border border-border/60 bg-panel shadow-floating"
       >
         <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
           <div className="min-w-0">

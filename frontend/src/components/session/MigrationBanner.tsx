@@ -86,7 +86,7 @@ export function MigrationBanner({
         role="region"
         aria-label="Engine migration options"
         data-testid="migration-banner-preview"
-        className="mx-auto w-full max-w-3xl rounded-xl border border-border bg-surface px-4 py-3 shadow-sm"
+        className="mx-auto w-full max-w-3xl rounded-xl border border-border/60 bg-panel px-4 py-3"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-2.5">
