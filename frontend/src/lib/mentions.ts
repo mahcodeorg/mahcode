@@ -18,19 +18,20 @@ export interface Mention {
   query: string;
 }
 
-export type MentionKind = 'skill' | 'agent';
+export type MentionKind = 'skill' | 'agent' | 'file' | 'dir';
 
 export interface MentionItem {
   kind: MentionKind;
   name: string;
   description: string;
-  source: CatalogSource;
+  source?: CatalogSource;
 }
 
 const NAME_CHAR = /^[A-Za-z0-9_-]$/;
 const WORD_CHAR = /^[\p{L}\p{N}_]$/u;
 
 const isNameChar = (ch: string) => NAME_CHAR.test(ch);
+const isPathChar = (ch: string) => !/\s/.test(ch) && ch !== '@';
 
 /** Last code point before `index` (surrogate-pair aware). */
 function charBefore(text: string, index: number): string | undefined {
@@ -40,21 +41,33 @@ function charBefore(text: string, index: number): string | undefined {
   return text[index - 1];
 }
 
-/**
- * The `@` token containing `cursor`, excluding e-mail addresses and tokens
- * glued to a preceding word or `.` (same rules as `active_skill_mention`).
- */
-export function activeMention(text: string, cursor: number): Mention | null {
-  if (cursor < 0 || cursor > text.length) return null;
+function findActiveMention(text: string, cursor: number, isChar: (ch: string) => boolean): Mention | null {
+  if (cursor <= 0 || cursor > text.length) return null;
   const start = text.lastIndexOf('@', cursor - 1);
   if (start < 0) return null;
   const before = charBefore(text, start);
   if (before !== undefined && (WORD_CHAR.test(before) || before === '.')) return null;
   let end = cursor;
-  while (end < text.length && isNameChar(text[end]!)) end += 1;
+  while (end < text.length && isChar(text[end]!)) end += 1;
   const query = text.slice(start + 1, end);
-  for (const ch of query) if (!isNameChar(ch)) return null;
+  for (const ch of query) if (!isChar(ch)) return null;
   return { start, end, query };
+}
+
+/**
+ * The `@` token containing `cursor`, excluding e-mail addresses and tokens
+ * glued to a preceding word or `.` (same rules as `active_skill_mention`).
+ */
+export function activeMention(text: string, cursor: number): Mention | null {
+  return findActiveMention(text, cursor, isNameChar);
+}
+
+/**
+ * The `@` path token containing `cursor`, accepting any non-whitespace
+ * character except `@` (same e-mail/word-glue exclusion rules as `activeMention`).
+ */
+export function activePathMention(text: string, cursor: number): Mention | null {
+  return findActiveMention(text, cursor, isPathChar);
 }
 
 function isSubsequence(query: string, name: string): boolean {
@@ -88,11 +101,27 @@ export function mentionMatches(items: readonly MentionItem[], query: string): Me
   return [...skills, ...agents];
 }
 
-/** Replace the token with `@name` followed by exactly one space; returns the new caret. */
-export function applyMention(text: string, mention: Mention, name: string): { text: string; cursor: number } {
-  const replacement = `@${name}`;
-  const head = text.slice(0, mention.start) + replacement;
+/**
+ * Replace the token with `@name` (or `@"path with space"` / `@dir/` for files and dirs).
+ * Returns the updated buffer and caret position.
+ */
+export function applyMention(
+  text: string,
+  mention: Mention,
+  target: string | Pick<MentionItem, 'kind' | 'name'>,
+): { text: string; cursor: number } {
+  const kind: MentionKind = typeof target === 'string' ? 'skill' : target.kind;
+  const name = typeof target === 'string' ? target : target.name;
   const tail = text.slice(mention.end);
+
+  if (kind === 'dir') {
+    const dirPath = name.endsWith('/') ? name : `${name}/`;
+    const head = `${text.slice(0, mention.start)}@${dirPath}`;
+    return { text: head + tail, cursor: head.length };
+  }
+
+  const formatted = kind === 'file' && /\s/.test(name) ? `"${name}"` : name;
+  const head = `${text.slice(0, mention.start)}@${formatted}`;
   if (tail.startsWith(' ')) return { text: head + tail, cursor: head.length + 1 };
   return { text: `${head} ${tail}`, cursor: head.length + 1 };
 }

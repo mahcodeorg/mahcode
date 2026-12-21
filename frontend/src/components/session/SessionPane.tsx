@@ -1,6 +1,7 @@
 import { WifiOff } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
+import { searchWorkspaceFiles } from '../../api/filesHttp';
 import type { SessionPermissionInfo } from '../../api/permissions';
 import { updateSessionPermission } from '../../api/permissionsHttp';
 import { transportFor } from '../../api/transportFor';
@@ -377,6 +378,14 @@ export function SessionPane({
     [models.length],
   );
   const loadMentions = useCallback(() => loadMentionCatalog(api, sessionId), [api, sessionId]);
+  const workspaceId = record?.workspace_id ?? null;
+  const searchFiles = useMemo(
+    () =>
+      workspaceId
+        ? (q: string) => searchWorkspaceFiles(api.workspaceClient(), workspaceId, { q, limit: 20 })
+        : undefined,
+    [api, workspaceId],
+  );
   const runCommand = useSlashCommands({ session, model, watchdog: live.watchdog, workspace: commands ?? noop, ui });
 
   const telemetryData: TelemetryPanelData = {
@@ -558,6 +567,7 @@ export function SessionPane({
                 onStop={session.cancel}
                 onCommand={runCommand}
                 loadMentions={loadMentions}
+                searchFiles={searchFiles}
                 clearSeq={composerClearSeq}
                 permissionPicker={
                   <PermissionModePicker

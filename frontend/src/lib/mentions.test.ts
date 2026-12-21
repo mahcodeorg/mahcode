@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { activeMention, applyMention, filterMentions, loadMentionCatalog, mentionMatches, type MentionItem } from './mentions';
+import {
+  activeMention,
+  activePathMention,
+  applyMention,
+  filterMentions,
+  loadMentionCatalog,
+  mentionMatches,
+  type MentionItem,
+} from './mentions';
 
 describe('activeMention', () => {
   it('finds the token around the caret (TUI parity)', () => {
@@ -70,6 +78,59 @@ describe('applyMention', () => {
   it('replaces the whole token when the caret is mid-word', () => {
     const text = '@revxyz';
     expect(applyMention(text, activeMention(text, 4)!, 'review').text).toBe('@review ');
+  });
+
+  it('inserts @path with trailing space for files and quotes paths with spaces', () => {
+    const text = 'check @src/ma now';
+    const mention = activePathMention(text, 13)!;
+    expect(applyMention(text, mention, { kind: 'file', name: 'src/main.rs' })).toEqual({
+      text: 'check @src/main.rs now',
+      cursor: 19,
+    });
+
+    expect(applyMention('@my', { start: 0, end: 3, query: 'my' }, { kind: 'file', name: 'my folder/file name.ts' })).toEqual({
+      text: '@"my folder/file name.ts" ',
+      cursor: 26,
+    });
+  });
+
+  it('inserts @path/ with no trailing space for directories', () => {
+    expect(applyMention('@sr', { start: 0, end: 3, query: 'sr' }, { kind: 'dir', name: 'src' })).toEqual({
+      text: '@src/',
+      cursor: 5,
+    });
+    expect(applyMention('in @sr/sub rest', { start: 3, end: 10, query: 'sr/sub' }, { kind: 'dir', name: 'src/sub/' })).toEqual({
+      text: 'in @src/sub/ rest',
+      cursor: 12,
+    });
+  });
+});
+
+describe('activePathMention', () => {
+  it('accepts path characters like /, ., +, and ~', () => {
+    const text = 'open @src/lib/a.test+1.ts here';
+    const mention = activePathMention(text, 25)!;
+    expect(mention).toEqual({ start: 5, end: 25, query: 'src/lib/a.test+1.ts' });
+  });
+
+  it('finds the full path token when cursor is mid-token', () => {
+    const text = 'edit @src/main.rs please';
+    const mention = activePathMention(text, 12)!;
+    expect(mention).toEqual({ start: 5, end: 17, query: 'src/main.rs' });
+  });
+
+  it('allows empty query right after @ and excludes email/word-glued tokens', () => {
+    expect(activePathMention('@', 1)).toEqual({ start: 0, end: 1, query: '' });
+    expect(activePathMention('use @ here', 5)).toEqual({ start: 4, end: 5, query: '' });
+    expect(activePathMention('mail a@b.com', 12)).toBeNull();
+    expect(activePathMention('v1.@src/a.rs', 12)).toBeNull();
+    expect(activePathMention('ä@src', 5)).toBeNull();
+  });
+
+  it('closes on whitespace or a second @ before cursor', () => {
+    expect(activePathMention('@src/main.rs ', 13)).toBeNull();
+    expect(activePathMention('@foo@bar', 8)).toBeNull();
+    expect(activePathMention('@src', 0)).toBeNull();
   });
 });
 

@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { ArrowUp, MoreHorizontal, Plus, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { acceptOnEnter, filterCommands, resolveSelection, suggestionQuery, type CommandSuggestion, type SlashSelection } from '../../lib/commands';
+import type { FileMatch } from '../../api/files';
 import type { Attachment } from '../../lib/attachments';
 import { formatTokens } from '../../lib/format';
 import type { MentionItem } from '../../lib/mentions';
@@ -69,6 +70,7 @@ export function Composer({
   draftKey,
   onCommand,
   loadMentions,
+  searchFiles,
   clearSeq = 0,
 }: {
   running: boolean;
@@ -97,6 +99,8 @@ export function Composer({
   onCommand?: (content: string) => boolean;
   /** Loads the `@` catalog (skills, agents) for this session's project. */
   loadMentions?: () => Promise<MentionItem[]>;
+  /** Searches workspace files for `@` path mentions. */
+  searchFiles?: (q: string) => Promise<FileMatch[]>;
   /** Incrementing this clears the composer draft and attachments externally. */
   clearSeq?: number;
 }) {
@@ -127,6 +131,7 @@ export function Composer({
     caret,
     enabled: !disabled && !menuOpen,
     load: loadMentions,
+    searchFiles,
     onApply: (value, cursor) => setBuffer(value, cursor),
   });
 

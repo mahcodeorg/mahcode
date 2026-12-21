@@ -1,15 +1,47 @@
 import { clsx } from 'clsx';
-import { Bot, Sparkles } from 'lucide-react';
+import { Bot, File, Folder, Sparkles } from 'lucide-react';
 import { useEffect, useRef, type RefObject } from 'react';
 import type { MentionItem } from '../../lib/mentions';
 import { Popover } from '../ui/Popover';
 import type { MentionCatalogState } from './useMentionMenu';
 
-const SECTION_TITLE: Record<MentionItem['kind'], string> = { skill: 'Skills', agent: 'Agents' };
+type MentionSection = 'skill' | 'agent' | 'files';
 
-export const mentionOptionId = (item: MentionItem) => `mention-${item.kind}-${item.name}`;
+const SECTION_TITLE: Record<MentionSection, string> = {
+  skill: 'Skills',
+  agent: 'Agents',
+  files: 'Files',
+};
 
-/** Floating `@` suggestions above the composer (TUI SkillSuggestionsWidget), grouped by kind. */
+const sectionOf = (kind: MentionItem['kind']): MentionSection =>
+  kind === 'file' || kind === 'dir' ? 'files' : kind;
+
+const iconForKind = (kind: MentionItem['kind']) => {
+  switch (kind) {
+    case 'skill':
+      return Sparkles;
+    case 'agent':
+      return Bot;
+    case 'dir':
+      return Folder;
+    case 'file':
+      return File;
+  }
+};
+
+function splitDisplayPath(path: string, isDir: boolean): { dirPart: string; baseName: string } {
+  const trimmed = isDir && path.endsWith('/') ? path.slice(0, -1) : path;
+  const slash = trimmed.lastIndexOf('/');
+  if (slash < 0) return { dirPart: '', baseName: path };
+  return { dirPart: path.slice(0, slash + 1), baseName: path.slice(slash + 1) };
+}
+
+export const mentionOptionId = (item: MentionItem) =>
+  item.kind === 'file' || item.kind === 'dir'
+    ? `mention-file-${item.kind}-${encodeURIComponent(item.name)}`
+    : `mention-${item.kind}-${item.name}`;
+
+/** Floating `@` suggestions above the composer (TUI SkillSuggestionsWidget), grouped by section. */
 export function MentionMenu({
   anchorRef,
   catalog,
@@ -36,22 +68,28 @@ export function MentionMenu({
   const empty =
     catalog.status === 'error'
       ? catalog.message
-      : catalog.status === 'ready'
-        ? 'No matching skill or agent'
-        : 'Loading skills…';
+      : catalog.status === 'loading'
+        ? 'Loading skills…'
+        : 'No matching skill, agent, or file';
 
   return (
     <Popover anchorRef={anchorRef} onClose={onClose} side="up" align="start" maxHeight={320} sheetOnMobile={false} matchAnchorWidth label="Mentions">
-      <ul ref={listRef} id="mention-menu" role="listbox" aria-label="Skills and agents" className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1">
+      <ul ref={listRef} id="mention-menu" role="listbox" aria-label="Skills, agents, and files" className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1">
         {matches.length === 0 && <li className="px-3 py-3 text-sm text-muted">{empty}</li>}
         {matches.map((item, index) => {
-          const header = index === 0 || matches[index - 1]!.kind !== item.kind;
-          const Icon = item.kind === 'skill' ? Sparkles : Bot;
+          const section = sectionOf(item.kind);
+          const header = index === 0 || sectionOf(matches[index - 1]!.kind) !== section;
+          const Icon = iconForKind(item.kind);
+          const isFile = section === 'files';
+          const { dirPart, baseName } = isFile
+            ? splitDisplayPath(item.name, item.kind === 'dir')
+            : { dirPart: '', baseName: item.name };
+
           return (
             <li key={`${item.kind}:${item.name}`} role="presentation">
               {header && (
                 <div role="presentation" className="px-3 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-faint">
-                  {SECTION_TITLE[item.kind]}
+                  {SECTION_TITLE[section]}
                 </div>
               )}
               <div
@@ -70,9 +108,30 @@ export function MentionMenu({
                 )}
               >
                 <Icon className={clsx('h-3.5 w-3.5 shrink-0', index === selected ? 'text-accent' : 'text-faint')} aria-hidden />
-                <span className={clsx('shrink-0 font-mono text-[13px]', index === selected ? 'text-accent' : 'text-fg')}>@{item.name}</span>
-                <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{item.description}</span>
-                <span className="hidden shrink-0 text-[11px] text-faint sm:inline">{item.source}</span>
+                {isFile ? (
+                  <span className="flex min-w-0 flex-1 items-baseline overflow-hidden font-mono text-[13px]">
+                    {dirPart && (
+                      <span className="min-w-0 truncate text-left text-muted" style={{ direction: 'rtl' }}>
+                        <bdi dir="ltr">{dirPart}</bdi>
+                      </span>
+                    )}
+                    <span
+                      className={clsx(
+                        'shrink-0 font-medium',
+                        !dirPart && 'min-w-0 truncate',
+                        index === selected ? 'text-accent' : 'text-fg',
+                      )}
+                    >
+                      {baseName}
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    <span className={clsx('shrink-0 font-mono text-[13px]', index === selected ? 'text-accent' : 'text-fg')}>@{item.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{item.description}</span>
+                    {item.source && <span className="hidden shrink-0 text-[11px] text-faint sm:inline">{item.source}</span>}
+                  </>
+                )}
               </div>
             </li>
           );

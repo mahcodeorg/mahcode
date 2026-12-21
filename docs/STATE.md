@@ -1203,3 +1203,7 @@ non-empty content. Not yet fixed.
 - `GET /api/workspaces/{id}/files?q&limit` (§4.6): `files_index.rs` (ignore-aware walk of files + dirs, `.gitignore` honoured without git, hidden/`.git` skipped, cap 200k, per-workspace 30 s cache with injectable clock, fuzzy subsequence scorer: basename > dir-only, contiguous/word-boundary bonuses, shorter path then lexicographic; empty q → depth then path; limit default 50, clamp 1..=200), `routes_files.rs` (walk + search on `spawn_blocking`; 404 `workspace_not_found` / `workspace_path_missing`). Registered by one line in `routes_modules.rs`.
 - Fixed `clippy::await_holding_lock` in `mahcode-tools/src/shell_tests.rs` (from P5-U2b, newer clippy).
 - Gates: `cargo clippy --workspace --all-targets -D warnings` clean; `cargo test --workspace` 2528 passed / 0 failed / 1 ignored; `check-naming` clean; max new file 400 lines.
+
+### Workspace UI — E3 P5-U4b (2026-12-21)
+- `@` file mentions in the Composer: `api/filesHttp.ts` (`searchWorkspaceFiles` via `workspaceClient()`), `lib/mentions.ts` (`activePathMention`, kinds `file`/`dir`, `@path ` / `@"path with space" ` / `@dir/` keeps the menu open), `useMentionMenu.ts` (120 ms debounce, stale responses dropped, 20 items, errors hide the section), `MentionMenu.tsx` (Files section, icons, left-truncated dir + bold basename). `SessionPane` enables it only when the session has `workspace_id`.
+- Gates: `tsc -b` clean; vitest 147 files / 965 tests passed; `vite build` ok (executor).
