@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ApiClient } from '../../../api/http';
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ApiClient } from "../../../api/http";
 import {
   DEFAULT_REFLECTION_SETTINGS,
   type CreateMemoryInput,
   type MemoryRecord,
   type ReflectionRunRecord,
   type ReflectionSettings,
-} from '../../../api/memoryTypes';
-import type { ModelInfo, ProjectRecord } from '../../../api/types';
-import type { MahcodeSocket } from '../../../api/ws';
-import { toast } from '../../ui/Toast';
-import { MemoriesSection } from './MemoriesSection';
+} from "../../../api/memoryTypes";
+import type { ModelInfo, ProjectRecord } from "../../../api/types";
+import type { MahcodeSocket } from "../../../api/ws";
+import { toast } from "../../ui/Toast";
+import { MemoriesSection } from "./MemoriesSection";
 import {
   addMemory,
   buildMemoriesQuery,
@@ -22,13 +22,21 @@ import {
   memoryErrorMessage,
   reflectionEventOf,
   rejectMemory,
+  RUNS_FETCH_LIMIT,
   removeMemory,
   saveReflectionSettings,
   togglePinMemory,
   triggerReflectionNow,
   type MemoriesFilterState,
-} from './memoryState';
-import { ReflectionSection } from './ReflectionSection';
+} from "./memoryState";
+import { ReflectionSection } from "./ReflectionSection";
+import { Segmented } from "../../ui/Segmented";
+
+type MemorySubTab = "reflection" | "memories";
+const SUB_TABS: { id: MemorySubTab; label: string }[] = [
+  { id: "reflection", label: "Self-reflection" },
+  { id: "memories", label: "Memories" },
+];
 
 export interface MemoryTabProps {
   api?: ApiClient;
@@ -37,16 +45,28 @@ export interface MemoryTabProps {
   projects?: ProjectRecord[];
 }
 
-export function MemoryTab({ api, socket, models = [], projects = [] }: MemoryTabProps) {
-  const [saved, setSaved] = useState<ReflectionSettings>(DEFAULT_REFLECTION_SETTINGS);
-  const [draft, setDraft] = useState<ReflectionSettings>(DEFAULT_REFLECTION_SETTINGS);
+export function MemoryTab({
+  api,
+  socket,
+  models = [],
+  projects = [],
+}: MemoryTabProps) {
+  const [sub, setSub] = useState<MemorySubTab>("reflection");
+  const [saved, setSaved] = useState<ReflectionSettings>(
+    DEFAULT_REFLECTION_SETTINGS,
+  );
+  const [draft, setDraft] = useState<ReflectionSettings>(
+    DEFAULT_REFLECTION_SETTINGS,
+  );
   const [runs, setRuns] = useState<ReflectionRunRecord[]>([]);
   const [reflectionLoading, setReflectionLoading] = useState(Boolean(api));
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [reflectionError, setReflectionError] = useState<string | null>(null);
 
-  const [filter, setFilter] = useState<MemoriesFilterState>(DEFAULT_MEMORIES_FILTER);
+  const [filter, setFilter] = useState<MemoriesFilterState>(
+    DEFAULT_MEMORIES_FILTER,
+  );
   const [memories, setMemories] = useState<MemoryRecord[]>([]);
   const [memoriesLoading, setMemoriesLoading] = useState(Boolean(api));
   const [memoriesError, setMemoriesError] = useState<string | null>(null);
@@ -71,7 +91,7 @@ export function MemoryTab({ api, socket, models = [], projects = [] }: MemoryTab
   const refreshRunsOnly = useCallback(async () => {
     if (!api) return;
     try {
-      const nextRuns = await api.listMemoryRuns(5);
+      const nextRuns = await api.listMemoryRuns(RUNS_FETCH_LIMIT);
       setRuns(nextRuns);
       setRunning(hasRunningReflection(nextRuns));
     } catch {
@@ -117,10 +137,10 @@ export function MemoryTab({ api, socket, models = [], projects = [] }: MemoryTab
     return socket.onMessage((message) => {
       const event = reflectionEventOf(message);
       if (!event) return;
-      if (event.type === 'reflection_started') {
+      if (event.type === "reflection_started") {
         setRunning(true);
         void refreshRunsOnly();
-      } else if (event.type === 'reflection_finished') {
+      } else if (event.type === "reflection_finished") {
         setRunning(false);
         void refreshRunsOnly();
         void fetchMemories(filter);
@@ -138,7 +158,7 @@ export function MemoryTab({ api, socket, models = [], projects = [] }: MemoryTab
       const updated = await saveReflectionSettings(api, draft);
       setSaved(updated);
       setDraft(updated);
-      toast('Memory settings saved');
+      toast("Memory settings saved");
     } catch (error) {
       setReflectionError(memoryErrorMessage(error));
     } finally {
@@ -152,10 +172,10 @@ export function MemoryTab({ api, socket, models = [], projects = [] }: MemoryTab
     try {
       const outcome = await triggerReflectionNow(api);
       setRunning(true);
-      if (outcome === 'already_running') {
-        toast('Reflection run already in progress');
+      if (outcome === "already_running") {
+        toast("Reflection run already in progress");
       } else {
-        toast('Started memory reflection');
+        toast("Started memory reflection");
       }
       void refreshRunsOnly();
     } catch (error) {
@@ -180,18 +200,25 @@ export function MemoryTab({ api, socket, models = [], projects = [] }: MemoryTab
     if (!api) return;
     try {
       const updated = await togglePinMemory(api, memory);
-      setMemories((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      setMemories((prev) =>
+        prev.map((m) => (m.id === updated.id ? updated : m)),
+      );
       setMemoriesError(null);
     } catch (error) {
       setMemoriesError(memoryErrorMessage(error));
     }
   };
 
-  const handleEditContent = async (id: string, content: string): Promise<boolean> => {
+  const handleEditContent = async (
+    id: string,
+    content: string,
+  ): Promise<boolean> => {
     if (!api) return false;
     try {
       const updated = await editMemoryContent(api, id, content);
-      setMemories((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      setMemories((prev) =>
+        prev.map((m) => (m.id === updated.id ? updated : m)),
+      );
       setMemoriesError(null);
       return true;
     } catch (error) {
@@ -205,7 +232,7 @@ export function MemoryTab({ api, socket, models = [], projects = [] }: MemoryTab
     try {
       const updated = await rejectMemory(api, id);
       setMemories((prev) =>
-        filter.status.includes('rejected') || filter.status === 'all'
+        filter.status.includes("rejected") || filter.status === "all"
           ? prev.map((m) => (m.id === updated.id ? updated : m))
           : prev.filter((m) => m.id !== id),
       );
@@ -227,42 +254,48 @@ export function MemoryTab({ api, socket, models = [], projects = [] }: MemoryTab
   };
 
   return (
-    <div className="space-y-6">
-      <header className="pr-10">
-        <h2 className="text-lg font-semibold tracking-tight text-fg">Memory</h2>
-        <p className="mt-0.5 text-xs text-muted">
-          Configure nightly self-reflection and manage long-term memories across sessions.
-        </p>
-      </header>
-
-      <ReflectionSection
-        draft={draft}
-        saved={saved}
-        models={models}
-        runs={runs}
-        loading={reflectionLoading}
-        saving={saving}
-        running={running}
-        dirty={dirty}
-        error={reflectionError}
-        onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
-        onSave={handleSave}
-        onRunNow={handleRunNow}
+    <div className="space-y-5">
+      <Segmented
+        label="Memory view"
+        options={SUB_TABS}
+        value={sub}
+        onChange={setSub}
       />
 
-      <MemoriesSection
-        memories={memories}
-        projects={projects}
-        filter={filter}
-        loading={memoriesLoading}
-        error={memoriesError}
-        onFilterChange={(patch) => setFilter((prev) => ({ ...prev, ...patch }))}
-        onAdd={handleAdd}
-        onTogglePin={handleTogglePin}
-        onEditContent={handleEditContent}
-        onReject={handleReject}
-        onDelete={handleDelete}
-      />
+      {sub === "reflection" && (
+        <ReflectionSection
+          draft={draft}
+          saved={saved}
+          models={models}
+          runs={runs}
+          loading={reflectionLoading}
+          saving={saving}
+          running={running}
+          dirty={dirty}
+          error={reflectionError}
+          onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
+          onSave={handleSave}
+          onRunNow={handleRunNow}
+        />
+      )}
+
+      {sub === "memories" && (
+        <MemoriesSection
+          memories={memories}
+          projects={projects}
+          filter={filter}
+          loading={memoriesLoading}
+          error={memoriesError}
+          onFilterChange={(patch) =>
+            setFilter((prev) => ({ ...prev, ...patch }))
+          }
+          onAdd={handleAdd}
+          onTogglePin={handleTogglePin}
+          onEditContent={handleEditContent}
+          onReject={handleReject}
+          onDelete={handleDelete}
+        />
+      )}
     </div>
   );
 }

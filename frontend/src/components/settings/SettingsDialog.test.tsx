@@ -1,34 +1,47 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { SettingsDialog } from './SettingsDialog';
+import { DEFAULT_UI_PREFS } from '../../api/uiState';
+import { SettingsDialog, type SettingsDialogProps } from './SettingsDialog';
+import { formatKeys } from './sections/KeyboardSection';
 
-const SERVER = {
-  id: 'srv-1',
-  name: 'Local',
-  baseUrl: 'http://127.0.0.1:4040',
-};
+const SERVER = { id: 'srv-1', name: 'Local', baseUrl: 'http://127.0.0.1:4040' };
+
+function render(extra: Partial<SettingsDialogProps> = {}) {
+  return renderToStaticMarkup(
+    <SettingsDialog server={SERVER} version="0.1.0" connection="open" onClose={vi.fn()} onManageServers={vi.fn()} {...extra} />,
+  );
+}
 
 describe('SettingsDialog', () => {
-  it('renders the two-pane Settings modal with General active by default', () => {
-    const html = renderToStaticMarkup(
-      <SettingsDialog
-        server={SERVER}
-        version="0.1.0"
-        connection="open"
-        onClose={vi.fn()}
-        onManageServers={vi.fn()}
-      />,
-    );
-
-    expect(html).toContain('Settings');
-    expect(html).toContain('General');
-    expect(html).toContain('Appearance');
-    expect(html).toContain('Daemon');
-    expect(html).toContain('Memory');
-    expect(html).toContain('Quota');
+  it('renders the grouped nav with General active by default', () => {
+    const html = render();
+    for (const heading of ['App', 'Agents', 'Daemon', 'About']) expect(html).toContain(heading);
+    for (const label of ['General', 'Appearance', 'Keyboard', 'Models &amp; providers', 'Permissions', 'Memory', 'Automations', 'MCP servers', 'Server', 'Devices &amp; relay', 'Quota']) {
+      expect(html).toContain(label);
+    }
     expect(html).toContain('Input Box');
     expect(html).toContain('Send message');
-    expect(html).toContain('Enter');
     expect(html).toContain('Cmd+Enter');
+    expect(html).toContain('max-w-[760px]');
+  });
+
+  it('opens a requested section and exposes synced sidebar prefs', () => {
+    const html = render({ initialSection: 'appearance', ui: { prefs: DEFAULT_UI_PREFS, update: vi.fn() } });
+    expect(html).toContain('Theme');
+    expect(html).toContain('Group by');
+    expect(html).toContain('Show archived');
+  });
+
+  it('renders the keyboard section from the shortcut map', () => {
+    const html = render({ initialSection: 'keyboard' });
+    expect(html).toContain('Command palette');
+    expect(formatKeys('Mod+K', true)).toBe('Cmd+K');
+    expect(formatKeys('Mod+K', false)).toBe('Ctrl+K');
+  });
+
+  it('renders the memory section with its sub-tabs', () => {
+    const html = render({ initialSection: 'memory' });
+    expect(html).toContain('Self-reflection');
+    expect(html).toContain('Memories');
   });
 });

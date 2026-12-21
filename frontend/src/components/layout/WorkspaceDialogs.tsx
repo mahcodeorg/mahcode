@@ -1,4 +1,5 @@
 import { Suspense, lazy } from 'react';
+import type { UiPrefsAccess } from '../settings/settingsTypes';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
@@ -42,6 +43,9 @@ export interface WorkspaceDialogsProps {
   onCloseEditServer: () => void;
   onUpdateServer: (draft: ServerDraft) => void;
   settingsOpen: boolean;
+  ui?: UiPrefsAccess;
+  activeSessionId?: string | null;
+  onOpenAutomations?: () => void;
   onCloseSettings: () => void;
   onManageServers: () => void;
 }
@@ -103,6 +107,9 @@ export function WorkspaceDialogs(p: WorkspaceDialogsProps) {
             socket={p.socket}
             models={p.models}
             projects={p.projects}
+            ui={p.ui}
+            activeSessionId={p.activeSessionId}
+            onOpenAutomations={p.onOpenAutomations}
             onClose={p.onCloseSettings}
             onManageServers={p.onManageServers}
           />

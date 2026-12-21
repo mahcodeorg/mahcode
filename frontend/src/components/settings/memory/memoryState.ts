@@ -11,6 +11,11 @@ import type {
 } from '../../../api/memoryTypes';
 import type { ProjectRecord } from '../../../api/types';
 
+/** Runs fetched for the history list (server clamps at 200). */
+export const RUNS_FETCH_LIMIT = 50;
+/** Runs visible before "Show more". */
+export const RUNS_PREVIEW_COUNT = 5;
+
 export const MEMORY_KINDS: { value: MemoryKind; label: string }[] = [
   { value: 'user_preference', label: 'User preference' },
   { value: 'coding_style', label: 'Coding style' },
@@ -58,7 +63,7 @@ export const DEFAULT_MEMORIES_FILTER: MemoriesFilterState = {
   q: '',
 };
 
-export function buildMemoriesQuery(filter: MemoriesFilterState, limit = 100): ListMemoriesQuery {
+export function buildMemoriesQuery(filter: MemoriesFilterState, limit = 500): ListMemoriesQuery {
   const query: ListMemoriesQuery = { limit };
   if (filter.scope !== 'all') query.scope = filter.scope;
   if (filter.scope === 'project' && filter.projectId) query.project_id = filter.projectId;
@@ -143,7 +148,7 @@ export function hasRunningReflection(runs: ReflectionRunRecord[]): boolean {
 export async function loadReflectionState(
   api: Pick<ApiClient, 'getMemorySettings' | 'listMemoryRuns'>,
 ): Promise<{ settings: ReflectionSettings; runs: ReflectionRunRecord[] }> {
-  const [settings, runs] = await Promise.all([api.getMemorySettings(), api.listMemoryRuns(5)]);
+  const [settings, runs] = await Promise.all([api.getMemorySettings(), api.listMemoryRuns(RUNS_FETCH_LIMIT)]);
   return { settings, runs };
 }
 

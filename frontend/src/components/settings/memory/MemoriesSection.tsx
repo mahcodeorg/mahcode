@@ -1,18 +1,23 @@
 import { clsx } from 'clsx';
-import { Ban, Check, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronRight, Folder, Globe, Plus, Search, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type { CreateMemoryInput, MemoryKind, MemoryRecord, MemoryScope } from '../../../api/memoryTypes';
 import type { ProjectRecord } from '../../../api/types';
-import { relativeTime } from '../../../lib/format';
-import { Button, IconButton, Spinner } from '../../ui/primitives';
+import { Button, Spinner } from '../../ui/primitives';
 import {
   MEMORY_KINDS,
-  MEMORY_KIND_LABELS,
   MEMORY_STATUS_FILTERS,
-  projectNameFor,
   type MemoriesFilterState,
   type MemoryStatusFilter,
 } from './memoryState';
+import { GROUP_PREVIEW_COUNT, groupMemories, visibleMemories } from './memoryGroups';
+import { MemoryRow } from './MemoryRow';
+
+function toggled(set: Set<string>, key: string): Set<string> {
+  const next = new Set(set);
+  if (!next.delete(key)) next.add(key);
+  return next;
+}
 
 const selectClass =
   'min-h-[34px] rounded-lg border border-border bg-surface px-2.5 text-xs text-fg focus:border-accent focus:outline-none';
@@ -51,10 +56,9 @@ export function MemoriesSection({
   const [newProjectId, setNewProjectId] = useState(projects[0]?.id ?? '');
   const [submitting, setSubmitting] = useState(false);
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState('');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const groups = useMemo(() => groupMemories(memories, projects), [memories, projects]);
 
   const handleCreate = async () => {
     const content = newContent.trim();
@@ -74,27 +78,6 @@ export function MemoriesSection({
       }
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleSaveEdit = async (id: string) => {
-    const trimmed = editDraft.trim();
-    if (!trimmed) return;
-    setBusyId(id);
-    try {
-      const ok = await onEditContent(id, trimmed);
-      if (ok) setEditingId(null);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const runRowAction = async (id: string, fn: () => Promise<void>) => {
-    setBusyId(id);
-    try {
-      await fn();
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -258,130 +241,47 @@ export function MemoriesSection({
           you work.
         </div>
       ) : (
-        <div className="divide-y divide-border rounded-xl border border-border bg-bg/40">
-          {memories.map((memory) => {
-            const isEditing = editingId === memory.id;
-            const isConfirmDelete = confirmDeleteId === memory.id;
-            const isBusy = busyId === memory.id;
-            const isPinned = memory.status === 'pinned';
-
+        <div className="space-y-4">
+          {groups.map((group) => {
+            const isCollapsed = collapsed.has(group.key);
+            const isExpanded = expanded.has(group.key);
+            const rows = visibleMemories(group, isExpanded);
             return (
-              <div key={memory.id} className="space-y-2 p-3.5">
-                {isEditing ? (
-                  <div className="space-y-2">
-                    <textarea
-                      aria-label="Edit memory content"
-                      rows={2}
-                      className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-fg focus:border-accent focus:outline-none"
-                      value={editDraft}
-                      onChange={(e) => setEditDraft(e.target.value)}
-                    />
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Button variant="ghost" className="min-h-[30px] px-2.5 text-xs" onClick={() => setEditingId(null)}>
-                        Cancel
-                      </Button>
-                      <Button
-                        variant="primary"
-                        className="min-h-[30px] px-2.5 text-xs"
-                        disabled={!editDraft.trim() || isBusy}
-                        onClick={() => handleSaveEdit(memory.id)}
+              <div key={group.key} className="overflow-hidden rounded-xl border border-border bg-bg/40" data-memory-group={group.key}>
+                <button
+                  type="button"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => setCollapsed((prev) => toggled(prev, group.key))}
+                  className="flex w-full items-center gap-2 bg-raised/40 px-3.5 py-2 text-left text-xs transition-colors hover:bg-raised/70"
+                >
+                  <ChevronRight className={clsx('h-3.5 w-3.5 text-muted transition-transform', !isCollapsed && 'rotate-90')} aria-hidden />
+                  {group.projectId ? <Folder className="h-3.5 w-3.5 text-muted" aria-hidden /> : <Globe className="h-3.5 w-3.5 text-muted" aria-hidden />}
+                  <span className="min-w-0 flex-1 truncate font-medium text-fg">{group.label}</span>
+                  <span className="rounded-full bg-raised px-1.5 py-0.5 text-[11px] text-muted">{group.memories.length}</span>
+                </button>
+                {!isCollapsed && (
+                  <div className="divide-y divide-border border-t border-border">
+                    {rows.map((memory) => (
+                      <MemoryRow
+                        key={memory.id}
+                        memory={memory}
+                        onTogglePin={onTogglePin}
+                        onEditContent={onEditContent}
+                        onReject={onReject}
+                        onDelete={onDelete}
+                      />
+                    ))}
+                    {group.memories.length > GROUP_PREVIEW_COUNT && (
+                      <button
+                        type="button"
+                        onClick={() => setExpanded((prev) => toggled(prev, group.key))}
+                        className="w-full px-3.5 py-2 text-left text-xs text-muted transition-colors hover:text-fg"
                       >
-                        <Check className="h-3.5 w-3.5" aria-hidden />
-                        <span>Save</span>
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="min-w-0 flex-1 break-words text-sm text-fg">{memory.content}</p>
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <IconButton
-                        label={isPinned ? 'Unpin memory' : 'Pin memory'}
-                        className={clsx('h-8 w-8', isPinned && 'text-accent')}
-                        disabled={isBusy}
-                        onClick={() => runRowAction(memory.id, () => onTogglePin(memory))}
-                      >
-                        <Pin className="h-3.5 w-3.5" aria-hidden />
-                      </IconButton>
-                      <IconButton
-                        label="Edit memory"
-                        className="h-8 w-8"
-                        disabled={isBusy}
-                        onClick={() => {
-                          setEditingId(memory.id);
-                          setEditDraft(memory.content);
-                        }}
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden />
-                      </IconButton>
-                      {memory.status !== 'rejected' && (
-                        <IconButton
-                          label="Reject memory (won't be relearned)"
-                          className="h-8 w-8"
-                          disabled={isBusy}
-                          onClick={() => runRowAction(memory.id, () => onReject(memory.id))}
-                        >
-                          <Ban className="h-3.5 w-3.5" aria-hidden />
-                        </IconButton>
-                      )}
-                      {isConfirmDelete ? (
-                        <div className="flex items-center gap-1 pl-1">
-                          <Button
-                            variant="danger"
-                            className="min-h-[28px] px-2 text-[11px]"
-                            disabled={isBusy}
-                            onClick={() =>
-                              runRowAction(memory.id, async () => {
-                                await onDelete(memory.id);
-                                setConfirmDeleteId(null);
-                              })
-                            }
-                          >
-                            Confirm
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            className="min-h-[28px] px-1.5 text-[11px]"
-                            onClick={() => setConfirmDeleteId(null)}
-                          >
-                            Cancel
-                          </Button>
-                        </div>
-                      ) : (
-                        <IconButton
-                          label="Delete memory"
-                          className="h-8 w-8 hover:text-danger"
-                          disabled={isBusy}
-                          onClick={() => setConfirmDeleteId(memory.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                        </IconButton>
-                      )}
-                    </div>
+                        {isExpanded ? 'Show fewer' : `Show all ${group.memories.length}`}
+                      </button>
+                    )}
                   </div>
                 )}
-
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-                  <span className="rounded-md bg-raised px-1.5 py-0.5 font-medium text-fg">
-                    {MEMORY_KIND_LABELS[memory.kind]}
-                  </span>
-                  <span className="rounded-md border border-border px-1.5 py-0.5">
-                    {memory.scope === 'global' ? 'Global' : projectNameFor(memory.project_id, projects)}
-                  </span>
-                  {isPinned && (
-                    <span className="rounded-md bg-accent/15 px-1.5 py-0.5 font-medium text-accent">Pinned</span>
-                  )}
-                  {memory.status === 'rejected' && (
-                    <span className="rounded-md bg-danger/15 px-1.5 py-0.5 font-medium text-danger">Rejected</span>
-                  )}
-                  {memory.status === 'superseded' && (
-                    <span className="rounded-md bg-raised px-1.5 py-0.5 text-muted">Superseded</span>
-                  )}
-                  <span>{Math.round(memory.confidence * 100)}%</span>
-                  <span>· {memory.confirm_count}×</span>
-                  <span className="capitalize">· {memory.source}</span>
-                  <span title={memory.last_confirmed_at}>· {relativeTime(memory.last_confirmed_at)}</span>
-                </div>
               </div>
             );
           })}

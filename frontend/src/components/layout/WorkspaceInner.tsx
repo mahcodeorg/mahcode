@@ -14,6 +14,7 @@ import { useHostShell } from '../../workspace/useHostShell';
 import { useActiveWorkspaceSync } from '../../workspace/useActiveWorkspaceSync';
 import { useShellOverlays } from '../../workspace/useShellOverlays';
 import { useShellPanels } from '../../workspace/useShellPanels';
+import { parseSettingsHash } from '../settings/settingsNav';
 import { useUiStateSync } from '../../workspace/useUiStateSync';
 import { useWorkspaceTree } from '../../workspace/useWorkspaceTree';
 import { useSessionDraft } from '../../workspace/useSessionDraft';
@@ -77,7 +78,7 @@ export function WorkspaceInner({
   const auth = useAuthState(server.id);
   const [editingServer, setEditingServer] = useState(false);
   const [addingServer, setAddingServer] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(() => parseSettingsHash(window.location.hash) !== null);
   const relayed = server.kind === 'relay';
   const revoked = relayed && auth.state.kind === 'token_rejected';
   // Relay servers have no token form: a revoked device pairs again, otherwise
@@ -408,6 +409,9 @@ export function WorkspaceInner({
         onCloseEditServer={() => setEditingServer(false)}
         onUpdateServer={onUpdateServer}
         settingsOpen={settingsOpen}
+        ui={ui}
+        activeSessionId={activeId}
+        onOpenAutomations={() => openAutomations({ kind: 'list' })}
         onCloseSettings={() => setSettingsOpen(false)}
         onManageServers={onSwitchServer}
       />

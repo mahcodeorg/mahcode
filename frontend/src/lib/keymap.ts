@@ -45,3 +45,19 @@ export function matchWorkspaceShortcut(event: KeyEventLike): WorkspaceShortcut |
   if (key === 'l' && !event.shiftKey) return 'toggle-right-panel';
   return null;
 }
+
+/** Human-readable shortcut list for the Settings > Keyboard section (read-only). */
+export const WORKSPACE_SHORTCUT_DOCS: readonly { id: WorkspaceShortcut; label: string; keys: string }[] = [
+  { id: 'palette', label: 'Command palette', keys: 'Mod+K' },
+  { id: 'new-workspace', label: 'New workspace', keys: 'Mod+N' },
+  { id: 'split-right', label: 'Split pane right', keys: 'Mod+\\' },
+  { id: 'split-down', label: 'Split pane down', keys: 'Mod+Shift+\\' },
+  { id: 'close-tab', label: 'Close tab', keys: 'Mod+W' },
+  { id: 'reopen-tab', label: 'Reopen closed tab', keys: 'Mod+Shift+T' },
+  { id: 'next-tab', label: 'Next tab', keys: 'Ctrl+Tab' },
+  { id: 'prev-tab', label: 'Previous tab', keys: 'Ctrl+Shift+Tab' },
+  { id: 'next-group', label: 'Next pane group', keys: 'Mod+]' },
+  { id: 'prev-group', label: 'Previous pane group', keys: 'Mod+[' },
+  { id: 'toggle-sidebar', label: 'Toggle sidebar', keys: 'Mod+B' },
+  { id: 'toggle-right-panel', label: 'Toggle right panel', keys: 'Mod+L' },
+];

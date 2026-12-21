@@ -1,12 +1,13 @@
 import { clsx } from 'clsx';
 import { AlertCircle, Play } from 'lucide-react';
+import { useState } from 'react';
 import type { ReflectionRunRecord, ReflectionRunStatus, ReflectionSettings } from '../../../api/memoryTypes';
 import type { ModelInfo } from '../../../api/types';
 import { relativeTime } from '../../../lib/format';
 import { ModelPicker } from '../../session/ModelPicker';
 import { Button, Spinner } from '../../ui/primitives';
 import { Switch } from '../../ui/Switch';
-import { runNowDisabledReason } from './memoryState';
+import { runNowDisabledReason, RUNS_PREVIEW_COUNT } from './memoryState';
 
 const RUN_STATUS_STYLE: Record<ReflectionRunStatus, string> = {
   running: 'bg-accent/15 text-accent',
@@ -47,6 +48,7 @@ export function ReflectionSection({
   onSave,
   onRunNow,
 }: ReflectionSectionProps) {
+  const [showAllRuns, setShowAllRuns] = useState(false);
   const runDisabledReason = runNowDisabledReason(draft, saved, running);
 
   return (
@@ -195,9 +197,9 @@ export function ReflectionSection({
 
       {runs.length > 0 && (
         <div className="space-y-1.5">
-          <div className="text-xs font-medium text-muted">Recent runs</div>
-          <div className="divide-y divide-border rounded-xl border border-border bg-bg/40">
-            {runs.slice(0, 5).map((run) => (
+          <div className="text-xs font-medium text-muted">Recent runs ({runs.length})</div>
+          <div className="scroll-thin max-h-80 divide-y divide-border overflow-y-auto rounded-xl border border-border bg-bg/40">
+            {(showAllRuns ? runs : runs.slice(0, RUNS_PREVIEW_COUNT)).map((run) => (
               <div
                 key={run.id}
                 className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3.5 py-2 text-xs"
@@ -232,6 +234,11 @@ export function ReflectionSection({
               </div>
             ))}
           </div>
+          {runs.length > RUNS_PREVIEW_COUNT && (
+            <button type="button" onClick={() => setShowAllRuns((v) => !v)} className="text-xs text-muted transition-colors hover:text-fg">
+              {showAllRuns ? 'Show fewer runs' : `Show all ${runs.length} runs`}
+            </button>
+          )}
         </div>
       )}
     </section>

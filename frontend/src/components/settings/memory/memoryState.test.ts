@@ -120,7 +120,7 @@ describe('memoryState settings & reflection', () => {
 describe('memoryState memory row actions & filters', () => {
   it('builds query params with default active+pinned status', () => {
     expect(buildMemoriesQuery(DEFAULT_MEMORIES_FILTER)).toEqual({
-      limit: 100,
+      limit: 500,
       status: 'active,pinned',
     });
     expect(
@@ -132,7 +132,7 @@ describe('memoryState memory row actions & filters', () => {
         q: '  cargo  ',
       }),
     ).toEqual({
-      limit: 100,
+      limit: 500,
       scope: 'project',
       project_id: 'proj-1',
       kind: 'workflow',
