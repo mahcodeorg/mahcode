@@ -291,7 +291,13 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
         if (generation !== generationRef.current) return;
         dispatch({ type: 'prepend_history', messages, hasMore, now: Date.now() });
       })
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (generation !== generationRef.current) return;
+        // Stop auto-loading: an empty final page clears hasMoreHistory so the fill loop cannot retry.
+        dispatch({ type: 'prepend_history', messages: [], hasMore: false, now: Date.now() });
+        const reason = error instanceof Error ? error.message : String(error);
+        dispatch({ type: 'local_notice', text: `Could not load earlier messages: ${reason}`, tone: 'error' });
+      })
       .finally(() => {
         if (generation === generationRef.current) {
           loadingOlderRef.current = false;

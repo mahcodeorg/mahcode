@@ -521,6 +521,7 @@ export function SessionPane({
             loadingOlder={session.loadingOlder}
             onLoadMore={session.loadOlderHistory}
             onTrimToLatest={session.trimHistory}
+            onContinue={record?.status === 'faulted' ? () => void sendMessage('continue', []) : undefined}
             onScrollbarWidth={setScrollbarWidth}
             onOpenSession={onSelectSession ? showAttachedSession : undefined}
           />

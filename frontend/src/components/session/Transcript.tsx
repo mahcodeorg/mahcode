@@ -18,6 +18,7 @@ import { TurnHeader } from './TurnHeader';
 import { OriginMessageRow } from './timeline/TimelineRow';
 import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
 import { MahcodeLogo } from '../ui/MahcodeLogo';
+import { shouldAutoFill, shouldTrim } from './transcriptPaging';
 
 export function Transcript({
   items,
@@ -32,6 +33,7 @@ export function Transcript({
   loadingOlder = false,
   onLoadMore,
   onTrimToLatest,
+  onContinue,
   onScrollbarWidth,
   onEditMessage,
   onOpenSession,
@@ -51,6 +53,8 @@ export function Transcript({
   loadingOlder?: boolean;
   onLoadMore?: () => void;
   onTrimToLatest?: () => void;
+  /** Resume after a failed turn; shows a Continue button on a trailing error notice. */
+  onContinue?: () => void;
   onScrollbarWidth?: (width: number) => void;
   /** Optional edit-and-resend callback for user messages. */
   onEditMessage?: (text: string) => void;
@@ -87,6 +91,10 @@ export function Transcript({
     return null;
   }, [items]);
 
+  const autoFillHeightRef = useRef(-1);
+  useEffect(() => {
+    autoFillHeightRef.current = -1;
+  }, [sessionId]);
   const onLoadMoreRef = useRef(onLoadMore);
   onLoadMoreRef.current = onLoadMore;
   const onScrollbarWidthRef = useRef(onScrollbarWidth);
@@ -101,7 +109,15 @@ export function Transcript({
     setShowJump(!nearBottom);
     if (el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
       onLoadMore?.();
-    } else if (nearBottom && items.length > 60) {
+    } else if (
+      shouldTrim({
+        nearBottom,
+        loadingOlder,
+        itemCount: items.length,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      })
+    ) {
       onTrimToLatest?.();
     }
   };
@@ -124,7 +140,17 @@ export function Transcript({
       scrollbarWidthRef.current = sbw;
       onScrollbarWidthRef.current?.(sbw);
     }
-    if (loaded && hasMoreHistory && !loadingOlder && el.scrollHeight <= el.clientHeight + 120) {
+    if (
+      shouldAutoFill({
+        loaded,
+        hasMoreHistory,
+        loadingOlder,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        lastRequestedHeight: autoFillHeightRef.current,
+      })
+    ) {
+      autoFillHeightRef.current = el.scrollHeight;
       onLoadMoreRef.current?.();
     }
   }, [items, running, retry, loaded, hasMoreHistory, loadingOlder]);
@@ -224,6 +250,7 @@ export function Transcript({
             })}
           </div>
           {retry && <RetryRow retry={retry} />}
+          {onContinue && !running && endsWithErrorNotice(items) && <ContinueRow onContinue={onContinue} />}
           {activity && <ActivityLine source={activity} running={running} />}
           {!activity && running && !streamingVisible && !retry && (
             <div className="mt-5 flex items-center gap-2 text-sm text-muted">
@@ -376,6 +403,25 @@ const AssistantRow = memo(function AssistantRow({ item }: { item: AssistantItem 
     </div>
   );
 });
+
+export function endsWithErrorNotice(items: TranscriptItem[]): boolean {
+  const last = items[items.length - 1];
+  return last?.kind === 'notice' && last.tone === 'error';
+}
+
+export function ContinueRow({ onContinue }: { onContinue: () => void }) {
+  return (
+    <div className="mt-1 flex justify-center">
+      <button
+        type="button"
+        onClick={onContinue}
+        className="rounded-md border border-border bg-surface px-2.5 py-1 text-xs text-muted transition-colors hover:border-fg/30 hover:text-fg"
+      >
+        Continue
+      </button>
+    </div>
+  );
+}
 
 function NoticeRow({ item }: { item: NoticeItem }) {
   if (item.tone === 'error') {
