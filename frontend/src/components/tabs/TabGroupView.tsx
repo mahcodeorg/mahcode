@@ -30,6 +30,8 @@ export function TabGroupView({
   onNewTab,
   onReorderTab,
   onSplitTab,
+  leading,
+  trailing,
   active = false,
   renderTab,
   onFocus,
@@ -59,6 +61,8 @@ export function TabGroupView({
         onNewTab={onNewTab}
         onReorderTab={onReorderTab}
         onSplitTab={onSplitTab}
+        leading={leading}
+        trailing={trailing}
       />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {activeTab ? (

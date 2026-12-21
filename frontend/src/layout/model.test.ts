@@ -8,6 +8,7 @@ import {
   openTab,
   setSplitRatio,
   splitGroup,
+  topCornerGroups,
 } from './model';
 
 describe('layout/model (§5.3)', () => {
@@ -57,5 +58,28 @@ describe('layout/model (§5.3)', () => {
     layout = openTab(layout, { id: 't3', kind: 'session', ref: 's3' });
     layout = moveTab(layout, 't3', 'g1', 0);
     expect(layout.groups.g1!.tab_ids).toEqual(['t3', 't1', 't2']);
+  });
+});
+
+describe('topCornerGroups', () => {
+  it('returns the single group for a leaf', () => {
+    expect(topCornerGroups({ type: 'leaf', group_id: 'g1' })).toEqual({ left: 'g1', right: 'g1' });
+  });
+
+  it('picks the top-left and top-right panes of nested splits', () => {
+    const root = {
+      type: 'split' as const,
+      dir: 'row' as const,
+      ratio: 0.5,
+      a: { type: 'leaf' as const, group_id: 'left' },
+      b: {
+        type: 'split' as const,
+        dir: 'column' as const,
+        ratio: 0.5,
+        a: { type: 'leaf' as const, group_id: 'top-right' },
+        b: { type: 'leaf' as const, group_id: 'bottom-right' },
+      },
+    };
+    expect(topCornerGroups(root)).toEqual({ left: 'left', right: 'top-right' });
   });
 });

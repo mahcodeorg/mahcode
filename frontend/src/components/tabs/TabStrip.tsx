@@ -1,5 +1,5 @@
 import { FileDiff, FileText, MessageSquare, Plus, Terminal, X } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { LayoutTab, TabGroup } from '../../api/uiState';
 import type { SessionUiState } from '../../api/workspaces';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
@@ -16,6 +16,10 @@ export interface TabStripProps {
   onReorderTab?: (tabId: string, targetGroupId: string, index: number) => void;
   /** Split a tab out into a new pane (context menu "Split right/down"). */
   onSplitTab?: (tabId: string, dir: 'row' | 'column') => void;
+  /** Window controls drawn before the tabs (top-left pane only). */
+  leading?: ReactNode;
+  /** Window controls drawn after the tabs (top-right pane only). */
+  trailing?: ReactNode;
 }
 
 function tabIcon(tab: LayoutTab, sessionState?: SessionUiState) {
@@ -45,9 +49,13 @@ export function TabStrip({
   onNewTab,
   onReorderTab,
   onSplitTab,
+  leading,
+  trailing,
 }: TabStripProps) {
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
   return (
+    <div className="flex h-9 shrink-0 items-center border-b border-border bg-shell">
+    {leading ? <div className="flex shrink-0 items-center gap-0.5 pl-1.5">{leading}</div> : null}
     <div
       role="tablist"
       onDragOver={(e) => onReorderTab && e.preventDefault()}
@@ -55,7 +63,7 @@ export function TabStrip({
         const draggedId = e.dataTransfer.getData('application/x-mahcode-tab-id');
         if (onReorderTab && draggedId) onReorderTab(draggedId, group.id, group.tab_ids.length);
       }}
-      className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-shell px-1.5"
+      className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1.5"
     >
       {group.tab_ids.map((tabId, index) => {
         const tab = tabs[tabId];
@@ -142,6 +150,8 @@ export function TabStrip({
           onDismiss={() => setMenu(null)}
         />
       ) : null}
+    </div>
+    {trailing ? <div className="flex shrink-0 items-center gap-1 pr-1.5 pl-1">{trailing}</div> : null}
     </div>
   );
 }

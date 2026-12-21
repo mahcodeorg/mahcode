@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import type { LayoutTab } from '../../api/uiState';
 import { sessionUiState } from '../../workspace/status';
 import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
+import { topCornerGroups } from '../../layout/model';
 import { SplitView } from '../tabs/SplitView';
 import { TabGroupView } from '../tabs/TabGroupView';
 import { SessionPane } from '../session/SessionPane';
@@ -71,6 +72,7 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
     ) : (
       <div className="flex flex-1 items-center justify-center text-sm text-muted">Unsupported tab</div>
     );
+  const corners = desktop ? topCornerGroups(layout.root) : null;
   const renderGroup = (groupId: string) => {
     const group = layout.groups[groupId];
     if (!group) return null;
@@ -88,6 +90,8 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
         onReorderTab={desktop ? shell.reorderTab : undefined}
         onSplitTab={desktop ? shell.splitTab : undefined}
         renderTab={renderTab}
+        leading={corners?.left === groupId ? p.tabChrome?.leading : undefined}
+        trailing={corners?.right === groupId ? p.tabChrome?.trailing : undefined}
       />
     );
   };

@@ -128,35 +128,33 @@ export function WorkspaceSidebar({
 
   return (
     <div className="flex h-full min-h-0 flex-col select-none">
-      {/* Fixed top block: search pill + section header */}
-      <div className="shrink-0 space-y-2 border-b border-border px-2.5 pt-2.5 pb-2">
-        <button
-          type="button"
-          onClick={() => onOpenPalette?.()}
-          aria-label="Search workspaces and commands"
-          data-sidebar-search
-          className="flex w-full items-center gap-2 rounded-lg border border-input-border bg-surface px-2.5 py-1.5 text-left text-[12px] text-muted transition-colors hover:border-faint hover:text-fg"
-        >
-          <Search size={13} className="shrink-0" />
-          <span className="min-w-0 flex-1 truncate">Search…</span>
-          <kbd className="shrink-0 rounded bg-raised px-1.5 py-0.5 font-mono text-[10px] text-muted">
-            ⌘K
-          </kbd>
-        </button>
-
+      {/* Fixed top block: section header with search + new workspace */}
+      <div className="shrink-0 border-b border-border px-2.5 py-2">
         <div className="flex items-center justify-between px-0.5">
           <span className="text-[11px] font-semibold tracking-wider text-muted uppercase">
             Projects
           </span>
-          <button
-            type="button"
-            onClick={() => onNewWorkspace?.()}
-            aria-label="New workspace"
-            title="New workspace"
-            className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
-          >
-            <Plus size={13} />
-          </button>
+          <span className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => onOpenPalette?.()}
+              aria-label="Search workspaces and commands"
+              title="Search (⌘K)"
+              data-sidebar-search
+              className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
+            >
+              <Search size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNewWorkspace?.()}
+              aria-label="New workspace"
+              title="New workspace"
+              className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
+            >
+              <Plus size={13} />
+            </button>
+          </span>
         </div>
       </div>
 

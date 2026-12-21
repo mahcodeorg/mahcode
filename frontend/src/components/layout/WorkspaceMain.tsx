@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, type ReactNode } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
@@ -50,6 +50,8 @@ export interface WorkspaceMainProps {
   /** Synced tab/split layout of the active workspace; absent -> a single pane. */
   layout?: WorkspaceLayoutApi | null;
   desktop?: boolean;
+  /** Window controls folded into the top tab strip on desktop (replaces the header row). */
+  tabChrome?: { leading?: ReactNode; trailing?: ReactNode };
 }
 
 /** The main pane: automations, the workspace's tab/split layout, one `SessionPane` (fallback), or the empty state. */

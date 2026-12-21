@@ -33,6 +33,8 @@ import { WorkspaceDialogs } from './WorkspaceDialogs';
 import { WorkspaceMain } from './WorkspaceMain';
 import { WorkspaceRightPanel } from './WorkspaceRightPanel';
 import { WorkspaceSidebarPane } from './WorkspaceSidebarPane';
+import { SidebarToggleButton, TrailingWindowControls } from '../shell/WindowControls';
+import { tabCount } from '../../workspace/layoutOps';
 import { PinnedSessionsStrip } from '../shell/PinnedSessionsStrip';
 import { WorkspaceView } from './WorkspaceView';
 
@@ -299,6 +301,17 @@ export function WorkspaceInner({
   const branch = activeWorkspace?.git?.branch;
   const subtitle = activeWorkspace && !autoRoute ? [activeWorkspace.display_name || activeWorkspace.name, branch].filter(Boolean).join(' · ') : undefined;
 
+  const pinned = (
+    <PinnedSessionsStrip
+      sessions={data.sessions}
+      activeId={activeId}
+      onOpen={(s) => actions.openSession(s.id, s.workspace_id ?? null)}
+      onTogglePin={sidebarActions.session.togglePin}
+    />
+  );
+  // Same condition WorkspaceMain uses to render the tab layout.
+  const headerInTabs = desktop && !autoRoute && !draft.draft && tabCount(layoutShell?.layout ?? null) > 0;
+
   return (
     <>
       <WorkspaceView
@@ -323,14 +336,8 @@ export function WorkspaceInner({
         onToggleSidebar={toggleSidebar}
         onToggleRightPanel={toggleRightPanel}
         onOpenPalette={() => setPaletteOpen(true)}
-        pinned={
-          <PinnedSessionsStrip
-            sessions={data.sessions}
-            activeId={activeId}
-            onOpen={(s) => actions.openSession(s.id, s.workspace_id ?? null)}
-            onTogglePin={sidebarActions.session.togglePin}
-          />
-        }
+        pinned={pinned}
+        headerInTabs={headerInTabs}
         main={
           <WorkspaceMain
             api={api}
@@ -359,6 +366,17 @@ export function WorkspaceInner({
             onSessionChanged={data.upsertSession}
             layout={layoutShell}
             desktop={desktop}
+            tabChrome={{
+              leading: <SidebarToggleButton open={panels.sidebar_open} onToggle={toggleSidebar} />,
+              trailing: (
+                <TrailingWindowControls
+                  pinned={pinned}
+                  onOpenPalette={() => setPaletteOpen(true)}
+                  rightPanelOpen={panels.right_panel_open}
+                  onToggleRightPanel={activeWorkspaceId ? toggleRightPanel : undefined}
+                />
+              ),
+            }}
             onSessionDeleted={(id) => {
               layoutShell?.closeSession(id);
               data.removeSession(id);

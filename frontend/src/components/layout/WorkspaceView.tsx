@@ -34,6 +34,8 @@ export interface WorkspaceViewProps {
   onOpenPalette: () => void;
   /** Pinned-session chip strip shown in the desktop header. */
   pinned?: ReactNode;
+  /** The tab strip carries the window controls, so the header row is dropped. */
+  headerInTabs?: boolean;
 }
 
 /**
@@ -69,7 +71,7 @@ export function WorkspaceView(p: WorkspaceViewProps) {
   return (
     <AppShell
       header={
-        <HeaderBar
+        p.headerInTabs ? undefined : <HeaderBar
           title={p.title}
           subtitle={p.subtitle}
           sidebarOpen={p.sidebarOpen}

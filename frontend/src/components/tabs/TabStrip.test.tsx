@@ -34,6 +34,22 @@ describe('TabStrip & SplitView (§5.3)', () => {
     expect(html).toContain('aria-label="New tab"');
   });
 
+  it('keeps window controls outside the scrolling tab list', () => {
+    const html = renderToStaticMarkup(
+      <TabStrip
+        group={group}
+        tabs={tabs}
+        onActivateTab={() => {}}
+        onCloseTab={() => {}}
+        leading={<button type="button">LEAD</button>}
+        trailing={<button type="button">TRAIL</button>}
+      />,
+    );
+    const list = html.indexOf('role="tablist"');
+    expect(html.indexOf('LEAD')).toBeLessThan(list);
+    expect(html.indexOf('TRAIL')).toBeGreaterThan(html.indexOf('Main chat'));
+  });
+
   it('renders binary split tree with separator handle', () => {
     const html = renderToStaticMarkup(
       <SplitView

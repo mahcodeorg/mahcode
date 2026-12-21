@@ -69,7 +69,7 @@ function makePrefs(overrides: Partial<SidebarPrefs> = {}): SidebarPrefs {
 }
 
 describe('WorkspaceSidebar (§5.2)', () => {
-  it('renders search pill, Projects header, and WorkspaceCard', () => {
+  it('renders search icon, Projects header, and WorkspaceCard', () => {
     const html = renderToStaticMarkup(
       <WorkspaceSidebar
         projects={[project]}
@@ -80,8 +80,8 @@ describe('WorkspaceSidebar (§5.2)', () => {
         activeSessionId="s1"
       />,
     );
-    expect(html).toContain('Search…');
-    expect(html).toContain('⌘K');
+    expect(html).toContain('aria-label="Search workspaces and commands"');
+    expect(html).toContain('Search (⌘K)');
     expect(html).toContain('Projects');
     expect(html).toContain('mahcode');
     expect(html).toContain('Sidebar Work');

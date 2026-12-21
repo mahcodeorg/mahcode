@@ -396,3 +396,12 @@ export function listLeafGroups(node: LayoutNode): string[] {
   if (node.type === 'leaf') return [node.group_id];
   return [...listLeafGroups(node.a), ...listLeafGroups(node.b)];
 }
+
+/** Groups touching the top-left and top-right corners of the split tree (where window controls go). */
+export function topCornerGroups(node: LayoutNode): { left: string; right: string } {
+  let left = node;
+  while (left.type === 'split') left = left.a;
+  let right = node;
+  while (right.type === 'split') right = right.dir === 'row' ? right.b : right.a;
+  return { left: left.group_id, right: right.group_id };
+}
