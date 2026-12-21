@@ -79,7 +79,7 @@ export function CommitBox({
           type="button"
           disabled={!canSubmit}
           onClick={onSubmit}
-          className="inline-flex h-7 items-center rounded-md bg-neutral-900 px-3 text-[12px] font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
+          className="inline-flex h-7 items-center rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {committing ? 'Committing…' : 'Commit'}
         </button>

@@ -62,16 +62,16 @@ export function statusToneClass(code: string): string {
   switch (code) {
     case 'A':
     case '?':
-      return 'text-[#587c0c] dark:text-[#81b88b]';
+      return 'text-git-added';
     case 'D':
-      return 'text-[#ad0707] dark:text-[#c74e39]';
+      return 'text-git-deleted';
     case 'M':
     case 'R':
     case 'C':
     case 'T':
     case 'U':
     default:
-      return 'text-[#895503] dark:text-[#e2c08d]';
+      return 'text-git-modified';
   }
 }
 

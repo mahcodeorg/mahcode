@@ -65,7 +65,7 @@ function Switch({ checked, disabled, onChange, label }: { checked: boolean; disa
         checked ? 'bg-accent' : 'bg-border',
       )}
     >
-      <span className={clsx('inline-block h-4 w-4 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-[18px]' : 'translate-x-0.5')} />
+      <span className={clsx('inline-block h-4 w-4 rounded-full shadow transition-transform', checked ? 'translate-x-[18px] bg-accent-fg' : 'translate-x-0.5 bg-white')} />
     </button>
   );
 }
@@ -203,7 +203,7 @@ export function TelemetryPanel({
           <Row label="Status">
             {wd?.running ? (
               <span className="flex items-center gap-1.5 text-accent">
-                <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-accent" /> evaluating
+                <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" /> evaluating
               </span>
             ) : wd?.enabled ? (
               'idle'

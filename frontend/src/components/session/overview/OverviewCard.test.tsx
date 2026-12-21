@@ -140,7 +140,7 @@ describe('OverviewCard', () => {
     expect(html).toContain('Write tests');
     expect(html).toContain('gemini-4-hydrogen');
     expect(html).toContain('claude-sonnet-4');
-    expect(html).toContain('bg-accent');
+    expect(html).toContain('bg-working');
     expect(html).toContain('bg-faint');
   });
 });

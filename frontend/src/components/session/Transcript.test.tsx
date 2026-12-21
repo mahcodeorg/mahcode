@@ -22,7 +22,7 @@ describe('Transcript user images', () => {
     expect(html).toContain('what is this?');
     expect(html).not.toContain(PATH);
     expect(html).toContain('aria-label="Loading image"');
-    const bubbleStart = html.indexOf('max-w-[80%] rounded-xl border border-border bg-raised');
+    const bubbleStart = html.indexOf('max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface');
     const imgIdx = html.indexOf('aria-label="Loading image"');
     const textIdx = html.indexOf('what is this?');
     expect(bubbleStart).toBeGreaterThan(-1);
@@ -33,7 +33,7 @@ describe('Transcript user images', () => {
   it('renders image-only messages inside the user bubble without a copy button', () => {
     const html = render(PATH);
     expect(html).toContain('aria-label="Loading image"');
-    expect(html).toContain('max-w-[80%] rounded-xl border border-border bg-raised');
+    expect(html).toContain('max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface');
     expect(html).not.toContain('aria-label="Copy message"');
   });
 

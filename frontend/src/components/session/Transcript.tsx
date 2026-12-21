@@ -209,7 +209,7 @@ export function Transcript({
           {activity && <ActivityLine source={activity} running={running} />}
           {!activity && running && !streamingVisible && !retry && (
             <div className="mt-5 flex items-center gap-2 text-sm text-muted">
-              <span className="pulse-dot h-2 w-2 rounded-full bg-accent" /> Working…
+              <span className="pulse-dot h-2 w-2 rounded-full bg-working" /> Working…
             </div>
           )}
           {footer && <div className="mt-5 space-y-3">{footer}</div>}
@@ -255,7 +255,7 @@ const Row = memo(function Row({
         {hasBubble && (
           <div
             className={clsx(
-              'min-w-0 max-w-[80%] rounded-xl border border-border bg-raised text-[13px] leading-[1.5]',
+              'min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface text-[13px] leading-[1.5]',
               images.length > 0 && !text ? 'p-2' : 'px-3.5 py-2.5',
               item.delivery && 'opacity-70',
             )}
@@ -322,7 +322,7 @@ const AssistantRow = memo(function AssistantRow({ item }: { item: AssistantItem 
         </div>
       )}
       {item.streaming && !item.content && !item.thinking && item.tools.length === 0 && (
-        <span className="pulse-dot inline-block h-2 w-2 rounded-full bg-accent" />
+        <span className="pulse-dot inline-block h-2 w-2 rounded-full bg-working" />
       )}
       {showFooter && (
         <div className="mt-1 flex items-center gap-2 text-xs text-faint">

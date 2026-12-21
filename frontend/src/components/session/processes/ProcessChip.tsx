@@ -26,7 +26,7 @@ export function ProcessChip({ callId }: { callId: string }) {
             : 'border-border text-faint hover:bg-raised hover:text-muted',
       )}
     >
-      {tone === 'running' && <span aria-hidden className="pulse-dot h-1.5 w-1.5 rounded-full bg-accent" />}
+      {tone === 'running' && <span aria-hidden className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" />}
       background process · {process.status === 'running' ? 'running' : process.status}
     </button>
   );

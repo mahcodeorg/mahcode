@@ -198,7 +198,7 @@ export function useSessionOverview({
         >
           <LayoutList className="h-[18px] w-[18px]" />
           {(running || mcpFailed) && (
-            <span className={clsx('absolute right-2 top-2 h-1.5 w-1.5 rounded-full', running ? 'pulse-dot bg-accent' : 'bg-danger')} aria-hidden />
+            <span className={clsx('absolute right-2 top-2 h-1.5 w-1.5 rounded-full', running ? 'pulse-dot bg-working' : 'bg-danger')} aria-hidden />
           )}
         </button>
         {popoverOpen && (

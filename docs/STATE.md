@@ -1207,3 +1207,8 @@ non-empty content. Not yet fixed.
 ### Workspace UI — E3 P5-U4b (2026-12-21)
 - `@` file mentions in the Composer: `api/filesHttp.ts` (`searchWorkspaceFiles` via `workspaceClient()`), `lib/mentions.ts` (`activePathMention`, kinds `file`/`dir`, `@path ` / `@"path with space" ` / `@dir/` keeps the menu open), `useMentionMenu.ts` (120 ms debounce, stale responses dropped, 20 items, errors hide the section), `MentionMenu.tsx` (Files section, icons, left-truncated dir + bold basename). `SessionPane` enables it only when the session has `workspace_id`.
 - Gates: `tsc -b` clean; vitest 147 files / 965 tests passed; `vite build` ok (executor).
+
+### Workspace UI — E6/E7-T1 dark-mode contrast (2026-12-21)
+- After the §9 tokens (`fd2984a`): accent-filled buttons in `review/*` (CommitBox, NotesTab, ChecksTab, InlineNoteWidget) → `bg-accent text-accent-fg hover:bg-accent/90`; switch thumb on accent → `bg-accent-fg`; git status colours → `text-git-added|modified|deleted`; running pulse dots → `bg-working`; composer → `bg-chat-composer-surface` / `border-chat-composer-border`; user bubble → `chat-user-*`; code blocks → `chat-code-surface`.
+- Left as is: white text on black media scrims, danger buttons (no `danger-fg` token), connection dot, CI check colours.
+- Gates: `tsc -b` clean; vitest 150 files / 1037 tests; `vite build` ok.

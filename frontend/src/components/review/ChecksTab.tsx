@@ -241,7 +241,7 @@ export function ChecksTab({
             type="button"
             disabled={!onSendToAgent}
             onClick={() => onSendToAgent?.(formatFixChecksPrompt(pr, failingChecks))}
-            className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-neutral-900 px-3 text-[12px] font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
+            className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Sparkles size={13} />
             <span>Fix with agent</span>

@@ -106,7 +106,7 @@ export function InlineNotePopover({
           type="button"
           disabled={saving || draft.body.trim().length === 0}
           onClick={onSave}
-          className="rounded bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-neutral-200 dark:text-neutral-900 dark:hover:bg-white"
+          className="rounded bg-accent px-2.5 py-1 text-[11px] font-medium text-accent-fg hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {saving ? 'Saving…' : 'Add note'}
         </button>

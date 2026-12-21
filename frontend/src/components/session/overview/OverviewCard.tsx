@@ -174,7 +174,7 @@ const ATTACHED_STATUS_TEXT: Record<AttachedSessionState, string> = {
 };
 
 function AttachedSessionDot({ state }: { state: AttachedSessionState }) {
-  if (state === 'running') return <span className="pulse-dot h-2 w-2 rounded-full bg-accent" aria-label="running" />;
+  if (state === 'running') return <span className="pulse-dot h-2 w-2 rounded-full bg-working" aria-label="running" />;
   if (state === 'failed') return <span className="h-2 w-2 rounded-full bg-danger" aria-label="failed" />;
   if (state === 'completed') return <span className="h-2 w-2 rounded-full bg-success/80" aria-label="completed" />;
   return <span className="h-2 w-2 rounded-full bg-faint" aria-label="idle" />;

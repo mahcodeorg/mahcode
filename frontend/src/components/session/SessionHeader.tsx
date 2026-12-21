@@ -96,7 +96,7 @@ export function SessionHeader({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
             {running || activeSubagents > 0 ? (
               <span className="flex items-center gap-1.5 text-accent">
-                <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-accent" />
+                <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" />
                 {running ? 'Running' : 'Working'} {turnStartedAt !== null && <Elapsed since={turnStartedAt} />}
                 {activeSubagents > 0 && <span>({activeSubagents} subagent{activeSubagents > 1 ? 's' : ''})</span>}
               </span>

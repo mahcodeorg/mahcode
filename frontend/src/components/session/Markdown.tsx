@@ -12,7 +12,11 @@ function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
   const preRef = useRef<HTMLPreElement>(null);
   return (
     <div className="code-block group/code relative">
-      <pre ref={preRef} {...props}>
+      <pre
+        ref={preRef}
+        {...props}
+        className={props.className ? `!bg-chat-code-surface ${props.className}` : '!bg-chat-code-surface'}
+      >
         {children}
       </pre>
       <CopyButton

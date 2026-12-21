@@ -287,12 +287,12 @@ export function Composer({
       <div
         ref={boxRef}
         className={clsx(
-          'composer-box mx-auto mb-3 w-full max-w-[46rem] rounded-xl border bg-surface p-1.5 shadow-xs transition-colors',
+          'composer-box mx-auto mb-3 w-full max-w-[46rem] rounded-xl border bg-chat-composer-surface p-1.5 shadow-xs transition-colors',
           disabled
             ? 'cursor-not-allowed border-border bg-raised/40 opacity-60'
             : images.dragging
               ? 'border-dashed border-accent bg-accent/5'
-              : 'border-border focus-within:border-accent/60',
+              : 'border-chat-composer-border focus-within:border-accent/60',
         )}
       >
         <AttachmentStrip

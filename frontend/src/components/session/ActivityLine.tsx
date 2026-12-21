@@ -17,7 +17,7 @@ export function ActivityLine({ source, running }: { source: ActivitySource; runn
   const text = `${activity.label}${activity.detail ? ` · ${activity.detail}` : ''}${background ? '' : '…'}`;
   return (
     <div data-testid="activity-line" data-kind={activity.kind} className="mt-5 flex min-w-0 items-center gap-2 text-[13px] leading-5 text-muted">
-      <span aria-hidden className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', quiet ? 'bg-faint' : 'pulse-dot bg-accent')} />
+      <span aria-hidden className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', quiet ? 'bg-faint' : 'pulse-dot bg-working')} />
       <span role="status" className={clsx('min-w-0 truncate', !quiet && !background && 'shimmer-text')}>
         {text}
       </span>

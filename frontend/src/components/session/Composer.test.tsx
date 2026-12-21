@@ -94,11 +94,22 @@ describe('Composer token estimate badge', () => {
     const html = renderToStaticMarkup(
       <Composer running={false} onSend={() => true} onStop={() => undefined} draftKey="draft.style" />,
     );
-    expect(html).toContain('max-w-[46rem] rounded-xl border bg-surface p-1.5 shadow-xs');
+    expect(html).toContain('max-w-[46rem] rounded-xl border bg-chat-composer-surface p-1.5 shadow-xs');
     expect(html).toContain('min-h-[48px]');
     expect(html).toContain('placeholder="Ask anything, @ to mention files, / for commands"');
     expect(html).toContain('h-8 w-8');
     expect(html).toContain('aria-label="Send"');
+  });
+
+  it('uses text-accent-fg (not text-white) on the accent-filled primary Send button', () => {
+    stubLocalStorage({ 'draft.send': 'Ready to send' });
+    const html = renderToStaticMarkup(
+      <Composer running={false} onSend={() => true} onStop={() => undefined} draftKey="draft.send" />,
+    );
+    const sendButton = html.match(/<button[^>]*aria-label="Send"[^>]*>/)?.[0] ?? '';
+    expect(sendButton).toContain('bg-accent');
+    expect(sendButton).toContain('text-accent-fg');
+    expect(sendButton).not.toContain('text-white');
   });
 
   it('moves low-priority toolbar controls into overflow menu when narrow', () => {
