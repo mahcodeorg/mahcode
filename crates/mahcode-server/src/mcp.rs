@@ -25,6 +25,7 @@ use serde_json::Value;
 use crate::TranscriptEntry;
 use crate::error::ServerError;
 use crate::routes::AppState;
+use crate::scoped_tokens::ScopedMcpCaller;
 use mahcode_core::{Message, MessageId, Role, SessionId};
 
 // ---------------------------------------------------------------------------
@@ -48,6 +49,7 @@ const ERR_METHOD_NOT_FOUND: i64 = -32601;
 
 pub const ERR_INTERNAL_ERROR: i64 = -32603;
 pub const ERR_INVALID_PARAMS: i64 = -32602;
+pub const ERR_FORBIDDEN: i64 = -32003;
 
 /// A JSON-RPC 2.0 request.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -133,7 +135,17 @@ pub async fn handle_mcp_request_streaming(
     request: JsonRpcRequest,
     sink_tx: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
 ) -> JsonRpcResponse {
-    handle_mcp_request_streaming_with_session(state, request, sink_tx, None).await
+    handle_mcp_request_streaming_with_session(state, request, sink_tx, None, None).await
+}
+
+#[cfg(test)]
+pub(crate) async fn handle_mcp_request_scoped(
+    state: &AppState,
+    request: JsonRpcRequest,
+    session_id: Option<SessionId>,
+    scoped: Option<&ScopedMcpCaller>,
+) -> JsonRpcResponse {
+    handle_mcp_request_streaming_with_session(state, request, None, session_id, scoped).await
 }
 
 async fn handle_mcp_request_streaming_with_session(
@@ -141,49 +153,135 @@ async fn handle_mcp_request_streaming_with_session(
     request: JsonRpcRequest,
     sink_tx: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
     session_id: Option<SessionId>,
+    scoped: Option<&ScopedMcpCaller>,
 ) -> JsonRpcResponse {
     let id = request.id;
+    let effective_session_id = match scoped {
+        Some(caller) => {
+            if let Some(header_sid) = session_id
+                && header_sid != caller.session_id
+            {
+                return error_response(
+                    id,
+                    ERR_FORBIDDEN,
+                    "session id header does not match scoped token",
+                    None,
+                );
+            }
+            Some(caller.session_id)
+        }
+        None => session_id,
+    };
     let stream_sink = sink_tx.map(|tx| {
         let req_id = id.clone().unwrap_or(Value::Null);
         crate::mcp_stream::StreamSink::new(tx, req_id)
     });
-    let result = match request.method.as_str() {
-        "initialize" => Ok(handle_initialize()),
-        "ping" => Ok(handle_ping()),
-        "resources/list" => Ok(handle_resources_list()),
-        "resources/read" => match request.params.as_ref() {
-            Some(params) => handle_resources_read(state, params),
-            None => {
-                return error_response(
-                    id,
-                    ERR_INVALID_PARAMS,
-                    "resources/read requires a `uri` string parameter",
-                    None,
-                );
-            }
-        },
-        "tools/list" => Ok(handle_tools_list(state)),
-        "tools/call" => match request.params.as_ref() {
-            Some(params) => handle_tools_call(state, params, stream_sink, session_id).await,
-            None => {
-                return error_response(
-                    id,
-                    ERR_INVALID_PARAMS,
-                    "tools/call requires `name` and `arguments` parameters",
-                    None,
-                );
-            }
-        },
-        method => Err((
-            ERR_METHOD_NOT_FOUND,
-            format!("method not found: {method}"),
-            None,
-        )),
+    let result = if let Some(caller) = scoped {
+        match request.method.as_str() {
+            "initialize" => Ok(handle_initialize()),
+            "ping" => Ok(handle_ping()),
+            method if method.starts_with("notifications/") => Ok(serde_json::json!({})),
+            "resources/list" => Ok(serde_json::json!({ "resources": [] })),
+            "resources/templates/list" => Ok(serde_json::json!({ "resourceTemplates": [] })),
+            "prompts/list" => Ok(serde_json::json!({ "prompts": [] })),
+            "tools/list" => Ok(filter_tools_list(
+                handle_tools_list(state),
+                caller.allowed_tools,
+            )),
+            "tools/call" => match request.params.as_ref() {
+                Some(params) => {
+                    let tool_name = params.get("name").and_then(Value::as_str);
+                    if let Some(name) = tool_name
+                        && !caller.allowed_tools.contains(&name)
+                    {
+                        Err((
+                            ERR_FORBIDDEN,
+                            format!("tool `{name}` is not permitted for this scoped token"),
+                            None,
+                        ))
+                    } else {
+                        handle_tools_call(state, params, stream_sink, effective_session_id).await
+                    }
+                }
+                None => {
+                    return error_response(
+                        id,
+                        ERR_INVALID_PARAMS,
+                        "tools/call requires `name` and `arguments` parameters",
+                        None,
+                    );
+                }
+            },
+            method if method.starts_with("resources/") || method.starts_with("prompts/") => Err((
+                ERR_FORBIDDEN,
+                format!("method `{method}` is not permitted for this scoped token"),
+                None,
+            )),
+            method => Err((
+                ERR_METHOD_NOT_FOUND,
+                format!("method not found: {method}"),
+                None,
+            )),
+        }
+    } else {
+        match request.method.as_str() {
+            "initialize" => Ok(handle_initialize()),
+            "ping" => Ok(handle_ping()),
+            "resources/list" => Ok(handle_resources_list()),
+            "resources/read" => match request.params.as_ref() {
+                Some(params) => handle_resources_read(state, params),
+                None => {
+                    return error_response(
+                        id,
+                        ERR_INVALID_PARAMS,
+                        "resources/read requires a `uri` string parameter",
+                        None,
+                    );
+                }
+            },
+            "tools/list" => Ok(handle_tools_list(state)),
+            "tools/call" => match request.params.as_ref() {
+                Some(params) => {
+                    handle_tools_call(state, params, stream_sink, effective_session_id).await
+                }
+                None => {
+                    return error_response(
+                        id,
+                        ERR_INVALID_PARAMS,
+                        "tools/call requires `name` and `arguments` parameters",
+                        None,
+                    );
+                }
+            },
+            method => Err((
+                ERR_METHOD_NOT_FOUND,
+                format!("method not found: {method}"),
+                None,
+            )),
+        }
     };
     match result {
         Ok(value) => ok_response(id, value),
         Err((code, message, data)) => error_response(id, code, message, data),
     }
+}
+
+fn filter_tools_list(list: Value, allowed_tools: &[&str]) -> Value {
+    let tools = list
+        .get("tools")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter(|tool| {
+                    tool.get("name")
+                        .and_then(Value::as_str)
+                        .is_some_and(|name| allowed_tools.contains(&name))
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    serde_json::json!({ "tools": tools })
 }
 
 // ---------------------------------------------------------------------------
@@ -674,15 +772,33 @@ fn should_stream_ndjson(headers: &HeaderMap, request: &JsonRpcRequest) -> bool {
 pub async fn mcp_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
+    scoped: Option<axum::Extension<ScopedMcpCaller>>,
     JsonExtractor(request): JsonExtractor<JsonRpcRequest>,
 ) -> Response {
-    let session_id = headers
-        .get(crate::external_permissions::MCP_SESSION_HEADER)
+    let scoped = scoped.map(|axum::Extension(caller)| caller);
+    let raw_header = headers.get(crate::external_permissions::MCP_SESSION_HEADER);
+    let session_id = raw_header
         .and_then(|v| v.to_str().ok())
         .and_then(|s| SessionId::from_str(s.trim()).ok());
+    if scoped.is_some() && raw_header.is_some() && session_id.is_none() {
+        return Json(error_response(
+            request.id,
+            ERR_FORBIDDEN,
+            "invalid session id header for scoped token",
+            None,
+        ))
+        .into_response();
+    }
     if !should_stream_ndjson(&headers, &request) {
         return Json(
-            handle_mcp_request_streaming_with_session(&state, request, None, session_id).await,
+            handle_mcp_request_streaming_with_session(
+                &state,
+                request,
+                None,
+                session_id,
+                scoped.as_ref(),
+            )
+            .await,
         )
         .into_response();
     }
@@ -690,9 +806,14 @@ pub async fn mcp_handler(
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
     let task_tx = tx.clone();
     let handle = tokio::spawn(async move {
-        let response =
-            handle_mcp_request_streaming_with_session(&state, request, Some(task_tx), session_id)
-                .await;
+        let response = handle_mcp_request_streaming_with_session(
+            &state,
+            request,
+            Some(task_tx),
+            session_id,
+            scoped.as_ref(),
+        )
+        .await;
         if let Ok(val) = serde_json::to_value(&response) {
             let _ = tx.send(val);
         }

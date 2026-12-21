@@ -19,4 +19,4 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 ## Done when
 
 Spike findings written into spec §4.3; `permission_mode` enforced per engine (default `full-access`); `/files` + `@` popover working.
-- [ ] **E3-X1** Replace the daemon internal token in the per-launch `--mcp-config` with a scoped token that only allows the `permission_prompt` MCP tool for that session.
+- [x] **E3-X1** Replace the daemon internal token in the per-launch `--mcp-config` with a scoped token that only allows the `permission_prompt` MCP tool for that session.

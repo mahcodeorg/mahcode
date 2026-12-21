@@ -21,6 +21,10 @@
 //!   upgrades `/api/ws`, and mounts `/api/mcp`.
 
 mod api_auth;
+pub(crate) mod scoped_tokens;
+#[cfg(test)]
+#[path = "scoped_tokens_tests.rs"]
+mod scoped_tokens_tests;
 pub mod relay;
 pub mod relay_client;
 pub mod relay_proto;
@@ -288,6 +292,8 @@ mod dispatch_provider_tests;
 mod lib_tests;
 #[cfg(test)]
 mod mcp_tests;
+#[cfg(test)]
+mod mcp_scoped_tests;
 #[cfg(test)]
 mod memory_settings_tests;
 #[cfg(test)]

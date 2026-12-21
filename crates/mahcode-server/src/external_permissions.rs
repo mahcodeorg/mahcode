@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::dispatch_external::ExternalEngineKind;
+use crate::scoped_tokens::{DEFAULT_SCOPED_TOKEN_TTL, ScopedToken};
 
 /// HTTP header carrying the calling session id on loopback MCP requests.
 pub const MCP_SESSION_HEADER: &str = "X-Mahcode-Session-Id";
@@ -61,11 +62,11 @@ fn claude_prompt_args(claude_mode: &str, mcp_config_path: Option<&Path>) -> Vec<
 }
 
 /// Construct the `--mcp-config` JSON payload pointing Claude Code at the
-/// daemon's loopback `/api/mcp` endpoint with internal bearer auth and session id.
+/// daemon's loopback `/api/mcp` endpoint with scoped bearer auth and session id.
 pub fn claude_mcp_config_json(
     session_id: SessionId,
     mcp_url: &str,
-    internal_token: &str,
+    bearer_token: &str,
 ) -> Value {
     json!({
         "mcpServers": {
@@ -73,7 +74,7 @@ pub fn claude_mcp_config_json(
                 "type": "http",
                 "url": mcp_url,
                 "headers": {
-                    "Authorization": format!("Bearer {internal_token}"),
+                    "Authorization": format!("Bearer {bearer_token}"),
                     MCP_SESSION_HEADER: session_id.to_string(),
                 }
             }
@@ -81,9 +82,12 @@ pub fn claude_mcp_config_json(
     })
 }
 
-/// RAII wrapper around a per-launch `0600` `--mcp-config` JSON file.
+/// RAII wrapper around a per-launch `0600` `--mcp-config` JSON file and its
+/// accompanying [`ScopedToken`] guard. Dropping it deletes the file and
+/// revokes the token together at the end of the turn.
 pub(crate) struct McpConfigFile {
     path: PathBuf,
+    _token: ScopedToken,
 }
 
 impl Drop for McpConfigFile {
@@ -100,7 +104,7 @@ impl McpConfigFile {
     pub(crate) fn write_for_session(
         session_id: SessionId,
         mcp_url: &str,
-        internal_token: &str,
+        token: ScopedToken,
     ) -> std::io::Result<Self> {
         let path = std::env::temp_dir().join(format!(
             "mahcode-mcp-{session_id}-{}.json",
@@ -114,24 +118,27 @@ impl McpConfigFile {
             opts.mode(0o600);
         }
         let mut file = opts.open(&path)?;
-        let payload = claude_mcp_config_json(session_id, mcp_url, internal_token);
+        let payload = claude_mcp_config_json(session_id, mcp_url, token.as_str());
         let encoded = serde_json::to_vec(&payload)
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         file.write_all(&encoded)?;
         file.flush()?;
-        Ok(Self { path })
+        Ok(Self {
+            path,
+            _token: token,
+        })
     }
 }
 
 /// Prepare a per-launch `--mcp-config` file when Claude Code runs in
 /// `ask` or `accept-edits` mode and the daemon's loopback port is known.
 ///
-/// Security note: this per-launch file carries the daemon's `internal_token`
-/// (written with `0600` permissions and deleted when the returned
-/// `McpConfigFile` guard drops at the end of the turn). A scoped-token
-/// follow-up will replace the shared internal token.
+/// Issues a short-lived [`ScopedToken`] restricted to `session_id` and the
+/// `permission_prompt` tool, written to a `0600` temp file. Dropping the
+/// returned [`McpConfigFile`] guard deletes the file and revokes the token
+/// at the end of the turn.
 pub(crate) fn prepare_claude_mcp_config(
-    state: &AppState,
+    _state: &AppState,
     session_id: SessionId,
     engine: ExternalEngineKind,
     mode: PermissionMode,
@@ -141,7 +148,11 @@ pub(crate) fn prepare_claude_mcp_config(
     }
     let port = crate::mcp_client::listen_port()?;
     let url = format!("http://127.0.0.1:{port}/api/mcp");
-    let token = state.relay.internal_token();
+    let token = crate::scoped_tokens::issue(
+        session_id,
+        &["permission_prompt"],
+        DEFAULT_SCOPED_TOKEN_TTL,
+    );
     match McpConfigFile::write_for_session(session_id, &url, token) {
         Ok(file) => Some(file),
         Err(err) => {

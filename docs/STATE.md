@@ -1218,3 +1218,8 @@ non-empty content. Not yet fixed.
 - After the §9 tokens (`fd2984a`): accent-filled buttons in `review/*` (CommitBox, NotesTab, ChecksTab, InlineNoteWidget) → `bg-accent text-accent-fg hover:bg-accent/90`; switch thumb on accent → `bg-accent-fg`; git status colours → `text-git-added|modified|deleted`; running pulse dots → `bg-working`; composer → `bg-chat-composer-surface` / `border-chat-composer-border`; user bubble → `chat-user-*`; code blocks → `chat-code-surface`.
 - Left as is: white text on black media scrims, danger buttons (no `danger-fg` token), connection dot, CI check colours.
 - Gates: `tsc -b` clean; vitest 150 files / 1037 tests; `vite build` ok.
+
+### Workspace UI — E3-X1 scoped MCP token (2026-12-21)
+- Per-launch Claude Code `--mcp-config` no longer carries the daemon `internal_token` (which `api_auth::relay_caller` accepted from loopback as full API access). `scoped_tokens.rs`: process-wide hash-only registry, `mcs_` + 32 random bytes, revoked when the turn's `McpConfigFile` drops (12 h TTL backstop). `api_auth.rs`: scoped token accepted only on loopback `POST /api/mcp` → `ScopedMcpCaller` extension. `mcp.rs`: with that extension, `tools/list` filtered and `tools/call` limited to `permission_prompt`, session pinned to the token's session (header mismatch → `-32003`), resources/prompts empty or forbidden.
+- Limitation: without `protect_all_api`, loopback `/api/mcp` stays open without any token (legacy local mode), so the scope is enforced only for requests that present the scoped token / when the API is protected.
+- Gates: clippy clean; `cargo test --workspace --no-fail-fast` 2544 passed / 3 failed (pre-existing `workspace_launch_tests`, E1, reported in #36) / 1 ignored; `check-naming` clean.

@@ -69,14 +69,34 @@ fn claude_mcp_config_json_shape_and_file_permissions() {
         sid.to_string()
     );
 
-    let file = McpConfigFile::write_for_session(sid, "http://127.0.0.1:4321/api/mcp", "secret-tok")
+    let scoped = crate::scoped_tokens::issue(
+        sid,
+        &["permission_prompt"],
+        crate::scoped_tokens::DEFAULT_SCOPED_TOKEN_TTL,
+    );
+    let expected_token = scoped.as_str().to_string();
+    let relay_internal = crate::relay_client::RelayHandle::default();
+    let file = McpConfigFile::write_for_session(sid, "http://127.0.0.1:4321/api/mcp", scoped)
         .expect("write mcp config");
+    let path = file.path().to_path_buf();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(file.path()).unwrap().permissions().mode() & 0o777;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
     }
-    let contents = std::fs::read_to_string(file.path()).unwrap();
-    assert!(contents.contains("Bearer secret-tok"));
+    let contents = std::fs::read_to_string(&path).unwrap();
+    assert!(contents.contains(&format!("Bearer {expected_token}")));
+    assert!(!contents.contains(relay_internal.internal_token()));
+    let scope = crate::scoped_tokens::lookup(&expected_token)
+        .expect("scoped token should be active while McpConfigFile lives");
+    assert_eq!(scope.session_id, sid);
+    assert_eq!(scope.allowed_tools, &["permission_prompt"]);
+
+    drop(file);
+    assert!(!path.exists(), "dropping McpConfigFile must remove file");
+    assert!(
+        crate::scoped_tokens::lookup(&expected_token).is_none(),
+        "dropping McpConfigFile must revoke its scoped token"
+    );
 }

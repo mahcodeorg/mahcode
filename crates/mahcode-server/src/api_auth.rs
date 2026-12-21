@@ -18,6 +18,7 @@ use crate::client_ip::{TrustedProxies, peer_ip, throttle_key};
 use crate::cors::{self, AllowedOrigins};
 use crate::relay_client::RelayCaller;
 use crate::relay_client::proxy_http::RELAY_DEVICE_HEADER;
+use crate::scoped_tokens::ScopedMcpCaller;
 
 #[derive(Clone)]
 pub(crate) struct ApiAuth {
@@ -85,6 +86,13 @@ pub(crate) async fn require_bearer(
     }
     if let Some(caller) = relay_caller(&auth, &request) {
         request.extensions_mut().insert(caller);
+        return next.run(request).await;
+    }
+    // Scoped MCP tokens (per-launch `--mcp-config`) are only valid from a
+    // loopback peer on exact `POST /api/mcp`. Any other path/method falls
+    // through to `authorize` and is rejected + throttled as a bad token.
+    if let Some(scoped) = scoped_mcp_caller(&request) {
+        request.extensions_mut().insert(scoped);
         return next.run(request).await;
     }
     request.headers_mut().remove(RELAY_DEVICE_HEADER);
@@ -235,6 +243,26 @@ fn relay_caller(auth: &ApiAuth, request: &Request<Body>) -> Option<RelayCaller> 
         .unwrap_or_default()
         .to_string();
     Some(RelayCaller { device_id })
+}
+
+/// Per-launch scoped MCP caller: valid scoped token + loopback peer + `POST /api/mcp`.
+fn scoped_mcp_caller(request: &Request<Body>) -> Option<ScopedMcpCaller> {
+    if request.method() != Method::POST || request.uri().path() != "/api/mcp" {
+        return None;
+    }
+    if !peer_ip(request).is_some_and(|ip| crate::client_ip::canonical(ip).is_loopback()) {
+        return None;
+    }
+    if non_loopback_host_header(request) {
+        return None;
+    }
+    let scope = cors::bearer_candidates(request)
+        .iter()
+        .find_map(|candidate| crate::scoped_tokens::lookup(candidate))?;
+    Some(ScopedMcpCaller {
+        session_id: scope.session_id,
+        allowed_tools: scope.allowed_tools,
+    })
 }
 
 fn too_many_failures(retry_after_secs: u64) -> Response {
