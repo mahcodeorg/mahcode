@@ -28,6 +28,7 @@ export function HostSectionView({
   onToggleCollapsed,
   onSelectHostWorkspace,
   onSelectHostSession,
+  onOpenInSplit,
   activeProps,
 }: {
   host: HostSection;
@@ -39,6 +40,7 @@ export function HostSectionView({
   onToggleCollapsed?: (key: string) => void;
   onSelectHostWorkspace?: (hostId: string, workspaceId: string) => void;
   onSelectHostSession?: (hostId: string, workspaceId: string, sessionId: string) => void;
+  onOpenInSplit?: (sessionId: string) => void;
   activeProps?: Partial<SidebarGroupsProps>;
 }) {
   const visibleSessions = useMemo(
@@ -68,6 +70,7 @@ export function HostSectionView({
             onToggleCollapsed={onToggleCollapsed}
             onSelectWorkspace={(workspaceId) => onSelectHostWorkspace?.(host.id, workspaceId)}
             onSelectSession={(workspaceId, sessionId) => onSelectHostSession?.(host.id, workspaceId, sessionId)}
+            onOpenInSplit={onOpenInSplit}
             {...activeProps}
           />
         </div>

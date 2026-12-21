@@ -13,6 +13,7 @@ export interface WorkspaceNode {
   sessions: SessionRecord[];
   state: SessionUiState;
   label: string;
+  children: WorkspaceNode[];
 }
 
 export interface SidebarGroup {
@@ -44,9 +45,38 @@ function matchesSessionFilter(
     );
   }
   if (filter === 'unread') {
-    return node.state === 'done-unread' || node.sessions.some((s) => Boolean(s.unread));
+    return (
+      node.state === 'done-unread' ||
+      node.sessions.some((s) => Boolean(s.unread)) ||
+      node.children.some((c) => c.state === 'done-unread' || c.sessions.some((s) => Boolean(s.unread)))
+    );
   }
   return true;
+}
+
+function findTopLevelParent(
+  node: WorkspaceNode,
+  nodeById: ReadonlyMap<string, WorkspaceNode>,
+): WorkspaceNode | null {
+  const visited = new Set<string>([node.workspace.id]);
+  let current: WorkspaceNode = node;
+  let topParent: WorkspaceNode | null = null;
+  while (current.workspace.parent_workspace_id) {
+    const parentId = current.workspace.parent_workspace_id;
+    if (visited.has(parentId)) break;
+    const parent = nodeById.get(parentId);
+    if (
+      !parent ||
+      parent.workspace.archived_at != null ||
+      parent.workspace.project_id !== current.workspace.project_id
+    ) {
+      break;
+    }
+    visited.add(parentId);
+    topParent = parent;
+    current = parent;
+  }
+  return topParent;
 }
 
 function compareNodes(a: WorkspaceNode, b: WorkspaceNode, sort: SidebarPrefs['sort']): number {
@@ -99,7 +129,8 @@ export function buildSidebarTree(
     }
   }
 
-  const nodes: WorkspaceNode[] = [];
+  const visibleNodes: WorkspaceNode[] = [];
+  const nodeById = new Map<string, WorkspaceNode>();
   for (const workspace of workspaces) {
     const project = projectById.get(workspace.project_id) ?? null;
     if (!project) continue;
@@ -119,9 +150,35 @@ export function buildSidebarTree(
       sessions: wsSessions,
       state: rollupSessionsState(wsSessions),
       label: workspace.display_name || workspace.name,
+      children: [],
     };
-    if (!matchesSessionFilter(node, prefs.filter)) continue;
-    nodes.push(node);
+    visibleNodes.push(node);
+    nodeById.set(workspace.id, node);
+  }
+
+  // Nest child workspaces one level under their top-level same-project ancestor (§4.8).
+  const topLevelNodes: WorkspaceNode[] = [];
+  for (const node of visibleNodes) {
+    const parent = findTopLevelParent(node, nodeById);
+    if (parent) {
+      parent.children.push(node);
+    } else {
+      topLevelNodes.push(node);
+    }
+  }
+
+  const nodes: WorkspaceNode[] = [];
+  for (const node of topLevelNodes) {
+    if (node.children.length > 0) {
+      node.children.sort((a, b) => compareNodes(a, b, prefs.sort));
+      node.state = rollupSessionsState([
+        ...node.sessions,
+        ...node.children.flatMap((c) => c.sessions),
+      ]);
+    }
+    if (matchesSessionFilter(node, prefs.filter)) {
+      nodes.push(node);
+    }
   }
 
   if (prefs.group_by === 'none') {

@@ -42,6 +42,7 @@ export interface WorkspaceSidebarProps {
   onToggleCollapsed?: (key: string) => void;
   onOpenPalette?: () => void;
   onNewWorkspace?: (projectId?: string) => void;
+  onOpenInSplit?: (sessionId: string) => void;
 }
 
 /**
@@ -67,6 +68,7 @@ export function WorkspaceSidebar({
   onToggleCollapsed,
   onOpenPalette,
   onNewWorkspace,
+  onOpenInSplit,
 }: WorkspaceSidebarProps) {
   const showHostHeaders = hosts != null && shouldShowHostHeaders(hosts.map((h) => h.info));
   const hostNamesById = new Map<string, string | undefined>();
@@ -230,6 +232,7 @@ export function WorkspaceSidebar({
                           : undefined,
                         onDropSession,
                         onNewWorkspace,
+                        onOpenInSplit,
                       }
                     : undefined
                 }
@@ -256,6 +259,7 @@ export function WorkspaceSidebar({
             onOpenWorkspaceMenu={actions ? (workspace, at) => setOverlay({ kind: 'workspace-menu', workspace, at }) : undefined}
             onDropSession={onDropSession}
             onNewWorkspace={onNewWorkspace}
+            onOpenInSplit={onOpenInSplit}
           />
         )}
       </nav>

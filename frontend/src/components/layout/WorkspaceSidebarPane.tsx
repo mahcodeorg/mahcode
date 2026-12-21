@@ -40,6 +40,8 @@ export interface WorkspaceSidebarPaneProps {
   onAutomations: () => void;
   onAddProject: () => void;
   onOpenSettings: () => void;
+  /** Opens a worker workspace's session in a new split (E7 P7-U3). */
+  onOpenInSplit?: (sessionId: string) => void;
 }
 
 /** Sidebar content of the live workspace: host switcher or host headers, tree, footer. */
@@ -75,6 +77,7 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
         activeSessionId: p.activeSessionId,
         onSelectWorkspace: p.actions.openWorkspace,
         onSelectSession: (workspaceId, sessionId) => p.actions.openSession(sessionId, workspaceId),
+        onOpenInSplit: p.onOpenInSplit,
         actions: p.sidebarActions,
         onDropSession: p.actions.moveSession,
         onToggleCollapsed: (key) => p.ui.update({ prefs: { sidebar: { collapsed: toggleCollapsed(prefs, key).sidebar.collapsed } } }),

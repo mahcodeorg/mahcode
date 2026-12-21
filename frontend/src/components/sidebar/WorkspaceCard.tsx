@@ -1,7 +1,9 @@
-import { MoreHorizontal, Pin, StickyNote } from 'lucide-react';
+import { ArrowUpRight, MoreHorizontal, Pin, StickyNote } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { SessionRecord } from '../../api/types';
 import type { SessionUiState, WorkspaceRecord } from '../../api/workspaces';
+import type { WorkspaceNode } from '../../sidebar/workspaceTreeModel';
+import { mostRecentSession } from '../../workspace/sessionPicking';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
 import { SessionMiniRow, type ClickModifiers } from './SessionMiniRow';
 import { pinnedFirst } from './sessionOrder';
@@ -13,7 +15,9 @@ export interface WorkspaceCardProps {
   workspace: WorkspaceRecord;
   sessions: readonly SessionRecord[];
   state: SessionUiState;
+  childWorkspaces?: readonly WorkspaceNode[];
   selected?: boolean;
+  activeWorkspaceId?: string | null;
   activeSessionId?: string | null;
   showModels?: boolean;
   onSelectWorkspace?: (workspaceId: string) => void;
@@ -23,6 +27,7 @@ export interface WorkspaceCardProps {
   onOpenSessionMenu?: (session: SessionRecord, at: MenuPoint) => void;
   onOpenWorkspaceMenu?: (workspace: WorkspaceRecord, at: MenuPoint) => void;
   onDropSession?: (sessionId: string, targetWorkspaceId: string) => void;
+  onOpenInSplit?: (sessionId: string) => void;
   nowMs?: number;
 }
 
@@ -34,7 +39,9 @@ export function WorkspaceCard({
   workspace,
   sessions,
   state,
+  childWorkspaces,
   selected = false,
+  activeWorkspaceId = null,
   activeSessionId = null,
   showModels = true,
   onSelectWorkspace,
@@ -43,6 +50,7 @@ export function WorkspaceCard({
   onOpenSessionMenu,
   onOpenWorkspaceMenu,
   onDropSession,
+  onOpenInSplit,
   nowMs,
 }: WorkspaceCardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -168,6 +176,86 @@ export function WorkspaceCard({
               +{hiddenCount} more
             </button>
           ) : null}
+        </div>
+      ) : null}
+
+      {childWorkspaces && childWorkspaces.length > 0 ? (
+        <div className="mt-1.5 flex flex-col gap-1 pl-[18px]">
+          {childWorkspaces.map((child) => (
+            <ChildWorkspaceCard
+              key={child.workspace.id}
+              child={child}
+              selected={child.workspace.id === activeWorkspaceId}
+              onSelectWorkspace={onSelectWorkspace}
+              onOpenWorkspaceMenu={onOpenWorkspaceMenu}
+              onOpenInSplit={onOpenInSplit}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export interface ChildWorkspaceCardProps {
+  child: WorkspaceNode;
+  selected?: boolean;
+  onSelectWorkspace?: (workspaceId: string) => void;
+  onOpenWorkspaceMenu?: (workspace: WorkspaceRecord, at: MenuPoint) => void;
+  onOpenInSplit?: (sessionId: string) => void;
+}
+
+/** Compact nested worker workspace card rendered under its parent (§4.8, §5.2). */
+export function ChildWorkspaceCard({
+  child,
+  selected = false,
+  onSelectWorkspace,
+  onOpenWorkspaceMenu,
+  onOpenInSplit,
+}: ChildWorkspaceCardProps) {
+  const splitSession = onOpenInSplit ? mostRecentSession(child.sessions, child.workspace.id) : null;
+  return (
+    <div
+      role="group"
+      aria-label={child.label}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelectWorkspace?.(child.workspace.id);
+      }}
+      onContextMenu={(e) => {
+        if (!onOpenWorkspaceMenu) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onOpenWorkspaceMenu(child.workspace, { x: e.clientX, y: e.clientY });
+      }}
+      className={[
+        'group/child cursor-pointer rounded-md px-1.5 py-1 transition-colors',
+        selected ? 'bg-shell-accent' : 'hover:bg-fg/5',
+      ].join(' ')}
+    >
+      <div className="flex items-center gap-1.5">
+        <AgentStatusMark state={child.state} size={12} />
+        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-fg">
+          {child.label}
+        </span>
+        {splitSession && onOpenInSplit ? (
+          <button
+            type="button"
+            aria-label="Open worker in split"
+            title="Open worker in split"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenInSplit(splitSession.id);
+            }}
+            className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-muted hover:bg-fg/10 hover:text-fg group-hover/child:flex focus:flex"
+          >
+            <ArrowUpRight size={12} />
+          </button>
+        ) : null}
+      </div>
+      {child.workspace.git ? (
+        <div className="mt-0.5 truncate pl-[18px] font-mono text-[11px] text-muted">
+          {child.workspace.git.branch ?? 'detached'}
         </div>
       ) : null}
     </div>

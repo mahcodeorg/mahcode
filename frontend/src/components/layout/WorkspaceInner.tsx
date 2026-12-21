@@ -207,6 +207,7 @@ export function WorkspaceInner({
   const sidebar = (
     <WorkspaceSidebarPane
       hostShell={hostShell}
+      onOpenInSplit={(id) => (desktop ? layoutShell?.openSession(id, { split: true }) : select(id))}
       serverTabs={serverTabs}
       switchable={onSelectServer !== undefined}
       ui={ui}

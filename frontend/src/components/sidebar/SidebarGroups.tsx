@@ -21,6 +21,7 @@ export interface SidebarGroupsProps {
   onOpenWorkspaceMenu?: (workspace: WorkspaceRecord, at: MenuPoint) => void;
   onDropSession?: (sessionId: string, targetWorkspaceId: string) => void;
   onNewWorkspace?: (projectId?: string) => void;
+  onOpenInSplit?: (sessionId: string) => void;
   /** Another host's tree: no "new workspace" affordance. */
   readOnly?: boolean;
 }
@@ -84,7 +85,9 @@ export function SidebarGroups(props: SidebarGroupsProps) {
                     workspace={node.workspace}
                     sessions={node.sessions}
                     state={node.state}
+                    childWorkspaces={node.children}
                     selected={node.workspace.id === props.activeWorkspaceId}
+                    activeWorkspaceId={props.activeWorkspaceId}
                     activeSessionId={props.activeSessionId}
                     showModels={props.showModels}
                     onSelectWorkspace={props.onSelectWorkspace}
@@ -93,6 +96,7 @@ export function SidebarGroups(props: SidebarGroupsProps) {
                     onOpenSessionMenu={props.onOpenSessionMenu}
                     onOpenWorkspaceMenu={props.onOpenWorkspaceMenu}
                     onDropSession={props.onDropSession}
+                    onOpenInSplit={props.onOpenInSplit}
                   />
                 ))}
               </div>

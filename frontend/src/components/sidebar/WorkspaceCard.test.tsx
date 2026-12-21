@@ -1,9 +1,11 @@
+import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
+import type { WorkspaceNode } from '../../sidebar/workspaceTreeModel';
 import { formatShortAge } from './SessionMiniRow';
-import { WorkspaceCard } from './WorkspaceCard';
+import { ChildWorkspaceCard, WorkspaceCard } from './WorkspaceCard';
 
 const workspace: WorkspaceRecord = {
   id: 'w1',
@@ -79,5 +81,111 @@ describe('WorkspaceCard & SessionMiniRow (§5.2)', () => {
     expect(html).toContain('claude-opus-5.5');
     expect(html).toContain('+1 more');
     expect(html).not.toContain('Fourth');
+  });
+
+  function makeChildNode(childSessions: SessionRecord[]): WorkspaceNode {
+    const childWorkspace: WorkspaceRecord = {
+      ...workspace,
+      id: 'w-child',
+      kind: 'managed',
+      name: 'worker-1',
+      display_name: 'Worker One',
+      parent_workspace_id: 'w1',
+      git: {
+        branch: 'mahcode/worker-1',
+        ahead: 0,
+        behind: 0,
+        dirty_files: 0,
+        insertions: 0,
+        deletions: 0,
+      },
+    };
+    return {
+      workspace: childWorkspace,
+      project: null,
+      sessions: childSessions,
+      state: 'working',
+      label: 'Worker One',
+      children: [],
+    };
+  }
+
+  function findElement(
+    node: ReactNode,
+    predicate: (el: ReactElement<Record<string, unknown>>) => boolean,
+  ): ReactElement<Record<string, unknown>> | null {
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const found = findElement(item, predicate);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (node && typeof node === 'object' && 'type' in node && 'props' in node) {
+      const el = node as ReactElement<Record<string, unknown>>;
+      if (predicate(el)) return el;
+      return findElement(el.props.children as ReactNode, predicate);
+    }
+    return null;
+  }
+
+  it('renders child workspace indented with title, branch, and hides ↗ without onOpenInSplit', () => {
+    const childSession = { ...session('s-child', 'Worker task'), workspace_id: 'w-child' };
+    const html = renderToStaticMarkup(
+      <WorkspaceCard
+        workspace={workspace}
+        sessions={[session('s1', 'Coordinator')]}
+        state="working"
+        childWorkspaces={[makeChildNode([childSession])]}
+        nowMs={Date.parse('2026-12-20T20:00:00Z')}
+      />,
+    );
+    expect(html).toContain('pl-[18px]');
+    expect(html).toContain('Worker One');
+    expect(html).toContain('mahcode/worker-1');
+    expect(html).not.toContain('Open worker in split');
+  });
+
+  it('shows ↗ when onOpenInSplit is provided, calls it with most recent session id, and does not select card', () => {
+    const olderSession: SessionRecord = {
+      ...session('s-old', 'Older'),
+      workspace_id: 'w-child',
+      updated_at: '2026-12-20T19:00:00Z',
+    };
+    const newerSession: SessionRecord = {
+      ...session('s-new', 'Newer'),
+      workspace_id: 'w-child',
+      updated_at: '2026-12-20T19:59:00Z',
+    };
+    const child = makeChildNode([olderSession, newerSession]);
+    const onOpenInSplit = vi.fn();
+    const onSelectWorkspace = vi.fn();
+
+    const html = renderToStaticMarkup(
+      <WorkspaceCard
+        workspace={workspace}
+        sessions={[]}
+        state="working"
+        childWorkspaces={[child]}
+        onOpenInSplit={onOpenInSplit}
+        onSelectWorkspace={onSelectWorkspace}
+      />,
+    );
+    expect(html).toContain('Open worker in split');
+
+    const tree = ChildWorkspaceCard({ child, onOpenInSplit, onSelectWorkspace });
+    const splitButton = findElement(
+      tree,
+      (el) => el.type === 'button' && el.props['aria-label'] === 'Open worker in split',
+    );
+    expect(splitButton).not.toBeNull();
+
+    const stopPropagation = vi.fn();
+    const onClick = splitButton!.props.onClick as (e: { stopPropagation: () => void }) => void;
+    onClick({ stopPropagation });
+
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(onOpenInSplit).toHaveBeenCalledWith('s-new');
+    expect(onSelectWorkspace).not.toHaveBeenCalled();
   });
 });

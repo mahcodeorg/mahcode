@@ -103,11 +103,12 @@ const sessions: SessionRecord[] = [
 ];
 
 describe('buildSidebarTree (§5.2)', () => {
-  it('groups by project, hides archived/external by default, and sorts smart', () => {
+  it('groups by project, hides archived/external by default, nests child under parent, and sorts smart', () => {
     const groups = buildSidebarTree(projects, workspaces, sessions, DEFAULT_UI_PREFS.sidebar);
     expect(groups).toHaveLength(1);
     expect(groups[0]!.label).toBe('mahcode');
-    expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['w2', 'w1']);
+    expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['w1']);
+    expect(groups[0]!.workspaces[0]!.children.map((c) => c.workspace.id)).toEqual(['w2']);
   });
 
   it('includes external and archived workspaces when prefs enable them', () => {
@@ -120,10 +121,11 @@ describe('buildSidebarTree (§5.2)', () => {
     expect(groups[0]!.label).toBe('docs');
     expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['w4']);
     expect(groups[1]!.label).toBe('mahcode');
-    expect(groups[1]!.workspaces.map((w) => w.workspace.id)).toEqual(['w2', 'w3', 'w1']);
+    expect(groups[1]!.workspaces.map((w) => w.workspace.id)).toEqual(['w1', 'w3']);
+    expect(groups[1]!.workspaces[0]!.children.map((c) => c.workspace.id)).toEqual(['w2']);
   });
 
-  it('groups by status and filters active sessions', () => {
+  it('groups by status and filters active sessions (including child rollup)', () => {
     const groups = buildSidebarTree(projects, workspaces, sessions, {
       ...DEFAULT_UI_PREFS.sidebar,
       group_by: 'status',
@@ -131,7 +133,8 @@ describe('buildSidebarTree (§5.2)', () => {
     });
     expect(groups).toHaveLength(1);
     expect(groups[0]!.status).toBe('working');
-    expect(groups[0]!.workspaces[0]!.workspace.id).toBe('w2');
+    expect(groups[0]!.workspaces[0]!.workspace.id).toBe('w1');
+    expect(groups[0]!.workspaces[0]!.children.map((c) => c.workspace.id)).toEqual(['w2']);
   });
 
   it('hides empty primary workspace when show_empty_primary is false', () => {
@@ -140,5 +143,114 @@ describe('buildSidebarTree (§5.2)', () => {
       show_empty_primary: false,
     });
     expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['w2']);
+  });
+
+  it('flattens grandchild workspaces to one level under the top-level ancestor', () => {
+    const grandchild: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'w5',
+      name: 'grandchild',
+      display_name: 'Grandchild',
+      parent_workspace_id: 'w2',
+      last_activity_at: '2026-12-20T21:00:00Z',
+    };
+    const groups = buildSidebarTree(projects, [...workspaces, grandchild], sessions, DEFAULT_UI_PREFS.sidebar);
+    expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['w1']);
+    const children = groups[0]!.workspaces[0]!.children;
+    expect(children.map((c) => c.workspace.id)).toEqual(['w2', 'w5']);
+    expect(children.every((c) => c.children.length === 0)).toBe(true);
+  });
+
+  it('keeps orphan workspaces top-level when parent is missing', () => {
+    const orphan: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'w-orphan',
+      name: 'orphan',
+      display_name: 'Orphan',
+      parent_workspace_id: 'missing-id',
+    };
+    const groups = buildSidebarTree(projects, [...workspaces, orphan], sessions, DEFAULT_UI_PREFS.sidebar);
+    expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['w1', 'w-orphan']);
+  });
+
+  it('keeps child top-level when parent is archived (even if show_archived is true)', () => {
+    const archivedParent: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'w-arch',
+      name: 'arch',
+      display_name: 'Archived Parent',
+      parent_workspace_id: null,
+      archived_at: '2026-12-19T00:00:00Z',
+    };
+    const childOfArchived: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'w-child-arch',
+      name: 'child-arch',
+      display_name: 'Child of Archived',
+      parent_workspace_id: 'w-arch',
+    };
+    const groups = buildSidebarTree(
+      projects,
+      [...workspaces, archivedParent, childOfArchived],
+      sessions,
+      { ...DEFAULT_UI_PREFS.sidebar, show_archived: true },
+    );
+    const mahcode = groups.find((g) => g.label === 'mahcode')!;
+    expect(mahcode.workspaces.map((w) => w.workspace.id)).toContain('w-child-arch');
+    const archNode = mahcode.workspaces.find((w) => w.workspace.id === 'w-arch')!;
+    expect(archNode.children).toHaveLength(0);
+  });
+
+  it('ignores cross-project parent_workspace_id', () => {
+    const crossProjectChild: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'w-cross',
+      project_id: 'p2',
+      name: 'cross',
+      display_name: 'Cross Project',
+      parent_workspace_id: 'w1',
+    };
+    const groups = buildSidebarTree(projects, [...workspaces, crossProjectChild], sessions, DEFAULT_UI_PREFS.sidebar);
+    const docs = groups.find((g) => g.label === 'docs')!;
+    expect(docs.workspaces.map((w) => w.workspace.id)).toEqual(['w-cross']);
+    const mahcode = groups.find((g) => g.label === 'mahcode')!;
+    expect(mahcode.workspaces[0]!.children.map((c) => c.workspace.id)).toEqual(['w2']);
+  });
+
+  it('rolls up child session statuses into parent using §3.5 priority without double counting', () => {
+    const child2: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'w-child-needs',
+      name: 'needs',
+      display_name: 'Needs You Worker',
+      parent_workspace_id: 'w1',
+    };
+    const extraSessions: SessionRecord[] = [
+      ...sessions,
+      {
+        id: 's-needs',
+        project_id: 'p1',
+        workspace_id: 'w-child-needs',
+        parent_session_id: null,
+        agent: 'coder',
+        title: 'Blocked task',
+        status: 'idle',
+        attention: 'question',
+        created_at: '2026-12-20T19:10:00Z',
+        updated_at: '2026-12-20T19:15:00Z',
+      },
+    ];
+    const groups = buildSidebarTree(
+      projects,
+      [...workspaces, child2],
+      extraSessions,
+      DEFAULT_UI_PREFS.sidebar,
+    );
+    expect(groups[0]!.workspaces).toHaveLength(1);
+    expect(groups[0]!.workspaces[0]!.state).toBe('needs-you');
+    expect(groups[0]!.workspaces[0]!.children.map((c) => c.workspace.id)).toEqual([
+      'w-child-needs',
+      'w2',
+    ]);
   });
 });
