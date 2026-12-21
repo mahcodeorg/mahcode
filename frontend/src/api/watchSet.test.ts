@@ -44,7 +44,22 @@ describe('WatchSet (§4.4)', () => {
       set.add(`s-${i}`);
     }
     expect(set.snapshot()).toHaveLength(WATCH_MAX_SESSIONS);
-    expect(set.snapshot()[0]).toBe('s-0');
+    expect(set.snapshot()[0]).toBe('s-4'); // oldest dropped, latest kept
+    set.dispose();
+  });
+
+  it('keeps the most recently added ids (and the priority id) over the cap', () => {
+    const set = new WatchSet(() => {});
+    const total = WATCH_MAX_SESSIONS + 3;
+    for (let i = 0; i < total; i++) set.add(`s${i}`);
+    const snap = set.snapshot();
+    expect(snap).toHaveLength(WATCH_MAX_SESSIONS);
+    expect(snap).toContain(`s${total - 1}`);
+    expect(snap).not.toContain('s0');
+    const withPriority = set.snapshot('s0');
+    expect(withPriority).toHaveLength(WATCH_MAX_SESSIONS);
+    expect(withPriority).toContain('s0');
+    expect(withPriority).toContain(`s${total - 1}`);
     set.dispose();
   });
 });

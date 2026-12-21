@@ -10,6 +10,8 @@ import type { WorkspaceId } from '../api/workspaces';
 import { putWorkspaceLayout } from '../api/workspacesHttp';
 import type { WorkspaceHttpClient } from '../api/workspacesHttp';
 
+const MAX_FLUSH_RETRIES = 5;
+
 export type LayoutRebaseOp = (base: WorkspaceLayout | null) => WorkspaceLayout;
 
 export interface LayoutSyncClientOptions {
@@ -57,6 +59,7 @@ export class LayoutSyncClient {
   private pendingOp: LayoutRebaseOp | null = null;
   private dirty = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private failures = 0;
 
   constructor(options: LayoutSyncClientOptions) {
     this.workspaceId = options.workspaceId;
@@ -115,23 +118,36 @@ export class LayoutSyncClient {
         // Keep edits made while the write was in flight; the next flush sends them.
         if (!this.dirty) this.currentLayout = saved.layout;
       }
+      this.failures = 0;
       return saved;
     } catch (err) {
       const conflict = extractConflict(err);
       if (!conflict) {
+        this.restore(payloadOp);
         throw err;
       }
 
       const serverDoc = conflict.current;
       const rebased = payloadOp ? payloadOp(serverDoc.layout) : payloadLayout;
-      const saved = await putWorkspaceLayout(this.client, this.workspaceId, {
-        base_revision: serverDoc.revision,
-        layout: rebased,
-      });
-      this.currentRevision = saved.revision;
-      this.currentLayout = saved.layout;
-      this.onChange?.(this.currentLayout, this.currentRevision);
-      return saved;
+      try {
+        const saved = await putWorkspaceLayout(this.client, this.workspaceId, {
+          base_revision: serverDoc.revision,
+          layout: rebased,
+        });
+        this.currentRevision = saved.revision;
+        const newerOp = this.pendingOp as LayoutRebaseOp | null; // set by edits during the await
+        if (!this.dirty) {
+          this.currentLayout = saved.layout;
+        } else if (newerOp) {
+          this.currentLayout = newerOp(saved.layout);
+        }
+        this.failures = 0;
+        this.onChange?.(this.currentLayout, this.currentRevision);
+        return saved;
+      } catch (retryErr) {
+        this.restore(payloadOp);
+        throw retryErr;
+      }
     }
   }
 
@@ -141,8 +157,13 @@ export class LayoutSyncClient {
       return false;
     }
     this.currentRevision = revision;
-    this.currentLayout = layout;
-    this.onChange?.(layout, revision);
+    if (this.dirty) {
+      // Rebase unsent local edits onto the remote layout.
+      if (this.pendingOp) this.currentLayout = this.pendingOp(layout);
+    } else {
+      this.currentLayout = layout;
+    }
+    this.onChange?.(this.currentLayout, revision);
     return true;
   }
 
@@ -151,14 +172,31 @@ export class LayoutSyncClient {
     this.clearTimer();
   }
 
-  private scheduleFlush(): void {
+  /** Mark a failed in-flight write as unsent again, keeping its rebase op. */
+  private restore(payloadOp: LayoutRebaseOp | null): void {
+    if (!this.dirty) {
+      this.pendingOp = payloadOp;
+    } else if (this.pendingOp && payloadOp) {
+      const newer = this.pendingOp;
+      this.pendingOp = (base) => newer(payloadOp(base));
+    } else {
+      this.pendingOp = null;
+    }
+    this.dirty = true;
+  }
+
+  private scheduleFlush(delayMs: number = this.debounceMs): void {
     this.clearTimer();
     this.timer = setTimeout(() => {
       this.timer = null;
       this.flushNow().catch(() => {
-        this.dirty = true;
+        // flushNow restored the unsent change; retry with bounded backoff.
+        this.failures += 1;
+        if (this.failures <= MAX_FLUSH_RETRIES && this.dirty) {
+          this.scheduleFlush(this.debounceMs * 2 ** this.failures);
+        }
       });
-    }, this.debounceMs);
+    }, delayMs);
   }
 
   private clearTimer(): void {

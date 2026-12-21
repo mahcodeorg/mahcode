@@ -9,6 +9,7 @@ import { UI_SYNC_DEBOUNCE_MS, type UiPrefs, type UiStateDocument } from '../api/
 import { getUiState, putUiState } from '../api/workspacesHttp';
 import type { MahcodeSocket } from '../api/ws';
 import { applyUiStateRemote, buildUiStatePatch, defaultUiStateDocument } from '../store/sidebarPrefs';
+import { isUnsupportedError, writeUiStatePatch } from './uiStateWrite';
 import { applyUiStatePatch, mergeUiStatePatches, type UiStatePatch } from './uiStatePatch';
 
 export interface UiStateSync {
@@ -26,6 +27,7 @@ export function useUiStateSync(api: ApiClient, socket: MahcodeSocket): UiStateSy
   const pending = useRef<UiStatePatch | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const supported = useRef(true);
+  const inFlight = useRef(false);
 
   const commit = useCallback((next: UiStateDocument) => {
     docRef.current = next;
@@ -34,9 +36,13 @@ export function useUiStateSync(api: ApiClient, socket: MahcodeSocket): UiStateSy
 
   const load = useCallback(() => {
     getUiState(api.workspaceClient())
-      .then((remote) => commit(applyUiStateRemote(docRef.current, remote)))
-      .catch(() => {
-        supported.current = false;
+      .then((remote) => {
+        // Re-apply queued local edits so a resync doesn't visually revert them.
+        const next = applyUiStateRemote(docRef.current, remote);
+        commit(pending.current ? applyUiStatePatch(next, pending.current) : next);
+      })
+      .catch((err) => {
+        if (isUnsupportedError(err)) supported.current = false;
       })
       .finally(() => setReady(true));
   }, [api, commit]);
@@ -57,16 +63,37 @@ export function useUiStateSync(api: ApiClient, socket: MahcodeSocket): UiStateSy
 
   const flush = useCallback(() => {
     timer.current = null;
+    if (inFlight.current || !supported.current) return; // re-run when the write settles
     const patch = pending.current;
+    if (!patch) return;
     pending.current = null;
-    if (!patch || !supported.current) return;
-    putUiState(api.workspaceClient(), buildUiStatePatch(docRef.current.revision, patch))
+    inFlight.current = true;
+    const client = api.workspaceClient();
+    writeUiStatePatch(
+      {
+        put: (rev, p) => putUiState(client, buildUiStatePatch(rev, p)),
+        get: () => getUiState(client),
+      },
+      docRef.current.revision,
+      patch,
+    )
       .then((saved) => {
         // Keep optimistic edits made while the write was in flight.
         const base = pending.current ? applyUiStatePatch(saved, pending.current) : saved;
         if (saved.revision >= docRef.current.revision) commit(base);
+        inFlight.current = false;
+        if (pending.current) flush();
       })
-      .catch(() => load());
+      .catch((err) => {
+        inFlight.current = false;
+        if (isUnsupportedError(err)) {
+          supported.current = false;
+          return;
+        }
+        // Transient failure: keep the change queued for the next write and resync.
+        pending.current = mergeUiStatePatches(patch, pending.current ?? {});
+        load();
+      });
   }, [api, commit, load]);
 
   const update = useCallback(

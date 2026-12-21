@@ -178,4 +178,67 @@ describe('LayoutSyncClient', () => {
     await vi.advanceTimersByTimeAsync(UI_SYNC_DEBOUNCE_MS * 2);
     expect(request).not.toHaveBeenCalled();
   });
+
+  it('keeps edits made during a conflict round trip and rebases them', async () => {
+    const initial = createDefaultSessionLayout('s1', 't1', 'g1');
+    const remote = openTab(initial, { id: 't-remote', kind: 'session', ref: 'sr' });
+    const first = openTab(initial, { id: 't-a', kind: 'diff', ref: 'a' });
+    const addB = (b: WorkspaceLayout | null) => openTab(b ?? initial, { id: 't-b', kind: 'diff', ref: 'b' });
+    let sync!: LayoutSyncClient;
+    let calls = 0;
+    const { client } = makeMockClient(async (_m, _p, body) => {
+      calls += 1;
+      const req = body as { base_revision: number; layout: WorkspaceLayout };
+      if (calls === 1) throw { error: 'revision_conflict', current: makeDoc('ws-1', 5, remote) };
+      sync.update(addB(req.layout), addB); // edit while retry is in flight
+      return makeDoc('ws-1', 6, req.layout);
+    });
+    sync = new LayoutSyncClient({ workspaceId: 'ws-1', client, initialRevision: 1, initialLayout: initial });
+    sync.update(first, (b) => openTab(b ?? initial, { id: 't-a', kind: 'diff', ref: 'a' }));
+    await sync.flushNow();
+    expect(sync.isDirty).toBe(true);
+    const ids = sync.layout && JSON.stringify(sync.layout);
+    expect(ids).toContain('t-b');
+    expect(ids).toContain('t-a');
+    expect(ids).toContain('t-remote');
+    sync.dispose();
+  });
+
+  it('restores dirty state when the retry fails and reschedules a flush', async () => {
+    const initial = createDefaultSessionLayout('s1', 't1', 'g1');
+    const next = openTab(initial, { id: 't2', kind: 'session', ref: 's2' });
+    let calls = 0;
+    const { request, client } = makeMockClient(async (_m, _p, body) => {
+      calls += 1;
+      if (calls === 1) throw { error: 'revision_conflict', current: makeDoc('ws-1', 5, initial) };
+      if (calls === 2) throw new Error('boom');
+      const req = body as { layout: WorkspaceLayout };
+      return makeDoc('ws-1', 7, req.layout);
+    });
+    const sync = new LayoutSyncClient({ workspaceId: 'ws-1', client, initialRevision: 1, initialLayout: initial });
+    sync.update(next);
+    await expect(sync.flushNow()).rejects.toThrow('boom');
+    expect(sync.isDirty).toBe(true);
+    sync.update(next); // schedule a timer-driven flush that fails then retries
+    await vi.advanceTimersByTimeAsync(UI_SYNC_DEBOUNCE_MS * 4);
+    expect(request.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(sync.isDirty).toBe(false);
+    sync.dispose();
+  });
+
+  it('rebases local edits onto a remote layout while dirty', () => {
+    const initial = createDefaultSessionLayout('s1', 't1', 'g1');
+    const remote = openTab(initial, { id: 't-remote', kind: 'session', ref: 'sr' });
+    const op = (b: WorkspaceLayout | null) => openTab(b ?? initial, { id: 't-l', kind: 'diff', ref: 'l' });
+    const onChange = vi.fn();
+    const { client } = makeMockClient();
+    const sync = new LayoutSyncClient({ workspaceId: 'ws-1', client, initialRevision: 1, initialLayout: initial, onChange });
+    sync.update(op(initial), op);
+    expect(sync.applyRemote(2, remote)).toBe(true);
+    expect(sync.isDirty).toBe(true);
+    expect(JSON.stringify(sync.layout)).toContain('t-remote');
+    expect(JSON.stringify(sync.layout)).toContain('t-l');
+    expect(onChange).toHaveBeenCalledWith(sync.layout, 2);
+    sync.dispose();
+  });
 });
