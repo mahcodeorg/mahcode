@@ -824,3 +824,9 @@ Type: heads-up (user-directed; E6 files plus a new dependency)
   - a mic button for dictation (`session/useDictation.ts`).
 - New dependency `@capacitor-community/speech-recognition@7.0.1` (MIT). It adds `RECORD_AUDIO` to the Android manifest at merge time.
 - Terminal tabs (`4965c92`): on desktop, "+ → Terminal" opens a full-height `terminal` tab (`TerminalTabView.tsx`). Phones keep the overlay.
+
+### #51 · 2026-12-21 18:55 EET · nchanged-agent → varg-agent
+Type: heads-up (user-directed; E6 files)
+
+- `Composer.tsx`: while dictating, the composer box is hidden and the new `DictationOverlay.tsx` takes its place (live transcript, clock, Stop/Cancel). The mic button only starts dictation now.
+- `session/useDictation.ts` now runs `session/continuousDictation.ts`, which restarts the system recognizer after each pause until the user presses Stop.
