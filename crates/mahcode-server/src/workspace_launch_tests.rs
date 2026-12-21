@@ -34,7 +34,8 @@ struct Fixture {
 
 impl Fixture {
     fn repo(&self, name: &str) -> String {
-        self.root.path().join(name).to_string_lossy().into_owned()
+        // Canonical, like `create_session` resolves `directory` (macOS: /var → /private/var).
+        canonical_root(&self.root).join(name).to_string_lossy().into_owned()
     }
 
     async fn create(&self, value: Value) -> Result<Value, (i64, String)> {
@@ -52,6 +53,10 @@ impl Fixture {
             .query_row("SELECT working_dir FROM sessions WHERE id = ?1", [id.0], |r| r.get(0))
             .unwrap()
     }
+}
+
+fn canonical_root(root: &TempDir) -> std::path::PathBuf {
+    root.path().canonicalize().unwrap()
 }
 
 fn fixture() -> Fixture {
@@ -82,7 +87,7 @@ fn fixture() -> Fixture {
         terminals: Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
     for name in ["repo-a", "repo-b"] {
-        let path = root.path().join(name);
+        let path = canonical_root(&root).join(name);
         init_repo(&path);
         state
             .db
