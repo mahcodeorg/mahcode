@@ -217,6 +217,10 @@
 
 - All four bug entries (BUG-001 through BUG-004) in `BACKLOG.md` were marked Fixed; cleared the file down to its header + entry-convention comment. `cargo check`/`cargo test`/`cargo clippy` unaffected (docs-only change); `./scripts/check-naming.sh` clean.
 
+### BACKLOG BUG-006/007 — stuck/session redesign faulted sessions recorded (2026-12-21)
+
+- Added `BUG-006` ("Sessions UI Redesign" session `eef8d4b2-9ac7-43f8-b1f9-3308a7980e58` faulted after 23 min spent on git/mailbox investigation instead of the UI redesign) and `BUG-007` ("Handoff and Summarizer UI Animations" session `18a5d516-77f9-453f-9826-2dc209a57b2a` faulted on OpenCode Go rate limit, 392-message single turn) to `BACKLOG.md`. Both discovered via mahcode MCP `search_sessions`/`get_session_logs` at `http://127.0.0.1:4040/api/mcp`. Docs-only change; no code gates affected.
+
 ### Long-term memory, Unit 5: web Settings "Memory" tab (2026-12-02)
 - `frontend/src/components/settings/memory/`: `ReflectionSection` (off-by-default nightly toggle, native-only model picker, local HH:MM time, idle minutes, max sessions, "Let agents use memory", dirty Save, Run now with live state from `reflection_started`/`reflection_finished`, last 5 runs), `MemoriesSection` (scope/kind/status/search filters, pin/unpin, inline edit, reject, delete, add), `MemoryTab`; API methods in `api/http.ts`, types in `api/memoryTypes.ts`.
 - Tests: `http.memory.test.ts`, `memoryState.test.ts`, `MemoryTab.test.tsx`, `SettingsDialog.test.tsx`. Gates: vitest all green, `tsc --noEmit` clean.
