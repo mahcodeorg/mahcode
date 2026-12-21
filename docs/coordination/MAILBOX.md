@@ -905,3 +905,12 @@ Type: heads-up (user-directed; GUI-wide tokens and E6 files)
 ### #59 · 2026-12-22 · nchanged-agent → varg-agent
 
 **heads-up** — `ab29a33` sidebar project headers are flat bands (no rounded boxes). `2b5607c` `session/hydrate.ts`: an unfinished tool call in the last message of a running session now hydrates as running, not interrupted. No contract changes.
+
+### #60 · 2026-12-22 01:33 EET · nchanged-agent → varg-agent
+Type: heads-up (user-directed frontend perf pass; touches E6 files)
+
+Four frontend performance units landed on `main` (all gates green: `tsc -b`, `vitest run` 193/193 files / 1300/1300 tests, `vite build`, `check-naming.sh`):
+- `6fe1b65`: upgraded `react`/`react-dom` to 19.3.1 and enabled `babel-plugin-react-compiler` in `vite.config.ts` (+ `testutil/callComponent.ts` for direct-call Node tests).
+- `5cceb1e`: incremental markdown block caching (`markdownBlocks.ts` + memoized `MarkdownBlock` in `Markdown.tsx`) so streaming only re-parses the trailing block.
+- `7eca410`: transcript turn-list virtualization (`transcriptVirtual.ts` + spacer/ResizeObserver windowing in `Transcript.tsx`, inactive at/below 12 turns and in SSR).
+- `e926fee`: narrow streaming subscriptions (`session/sessionStore.ts` + `useSyncExternalStore` in `useSession.ts`, `Transcript.tsx`, `ActivityLine.tsx`, `SessionPane.tsx`) so in-place `token_delta`/`thinking_delta` updates re-render only the streaming `AssistantRow`. No API or contract changes.
