@@ -6,6 +6,22 @@
 
 ---
 
+### Surface system, Overview/picker restyle, real Claude context window (2026-12-22)
+
+- `dcf0ab5`: Overview and model picker are on the panel surface. Background processes is collapsed by default (persisted).
+- Surface system:
+  - `--panel`: sidebar, header, status bar, composer, all floating surfaces.
+  - `--canvas`: chat.
+  - `--canvas-raise`: bubbles, tool cards, code.
+  - one `shadow-floating`. Purple only marks selection, focus, running work and primary actions.
+- Context:
+  - `TokenUsage.context_window` comes from Claude Code `modelUsage`. Opus is 1M, while the catalog said 200k.
+  - Over-window values show `>100%`.
+  - `claude_context_backfill.rs` fills older Claude sessions from their transcripts at daemon start.
+- Executor: Claude Sonnet (two coders). Checked in headless Chrome (light/dark). Gates:
+  - `cargo test --workspace` 2606 passed / 0 failed; clippy clean; `check-naming` clean; largest `.rs` 1000 (`runner_tests.rs`).
+  - `tsc -b` clean; vitest 189 files / 1270 tests; `vite build` ok.
+
 ### Sidebar hierarchy redesign (2026-12-22)
 
 - Projects:
