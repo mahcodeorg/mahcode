@@ -7,6 +7,7 @@ import { relativeTime } from '../../../lib/format';
 import { ModelPicker } from '../../session/ModelPicker';
 import { Button, Spinner } from '../../ui/primitives';
 import { Switch } from '../../ui/Switch';
+import { MemoryMcpHelp } from './MemoryMcpHelp';
 import { runNowDisabledReason, RUNS_PREVIEW_COUNT } from './memoryState';
 
 const RUN_STATUS_STYLE: Record<ReflectionRunStatus, string> = {
@@ -194,6 +195,8 @@ export function ReflectionSection({
           />
         </div>
       </div>
+
+      <MemoryMcpHelp enabled={draft.expose_to_agents} />
 
       {runs.length > 0 && (
         <div className="space-y-1.5">

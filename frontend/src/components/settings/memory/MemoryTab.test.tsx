@@ -79,6 +79,7 @@ describe('ReflectionSection', () => {
     expect(html).toContain('Nightly self-reflection');
     expect(html).toContain('Run at (local time)');
     expect(html).toContain('Let agents use memory');
+    expect(html).toContain('memory_remember');
     expect(html).toContain('Claude Code');
     expect(html).toContain('Save changes');
     expect(html).toContain('title="Select a reflection model first"');
