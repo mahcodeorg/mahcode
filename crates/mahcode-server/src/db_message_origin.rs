@@ -28,6 +28,14 @@ fn parse_session_id(raw: &str) -> Option<SessionId> {
 /// Idempotent schema migration adding nullable `origin_session_id TEXT` to
 /// `messages` (§4.8).
 pub(crate) fn migrate_message_origin(conn: &Connection) -> Result<(), ServerError> {
+    let table_exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !table_exists {
+        return Ok(());
+    }
     if !column_exists(conn, "messages", "origin_session_id")? {
         conn.execute(
             "ALTER TABLE messages ADD COLUMN origin_session_id TEXT",
