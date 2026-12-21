@@ -6,6 +6,22 @@
 
 ---
 
+### Accurate context size + coloured redesign (2026-12-22)
+
+- Context:
+  - `TokenUsage.context_tokens` is the latest call's prompt size. Claude Code takes the latest top-level assistant call's input + cache read + cache write.
+  - Native providers use `input_tokens`, which already includes cache, e.g. `anthropic.rs` folds it in.
+  - Used by the session list stats and the meter. Old external rows show `ctx —`. The pane meter still shows their raw `input_tokens`.
+- Visuals:
+  - `--accent` purple restored: composer border and focus halo, a running glow, selected states.
+  - Session cards get provider-tinted model chips and coloured gauges.
+  - The hover panel stays inside the viewport.
+  - Checked in headless Chrome, light and dark.
+- `runner_tests.rs` is now at exactly 1,000 lines. The next addition must split it.
+- Executor: Claude Sonnet (two coders). Gates:
+  - `cargo test --workspace` 2600 passed / 0 failed; clippy clean; `check-naming` clean.
+  - `tsc -b` clean; vitest 187 files / 1245 tests; `vite build` ok.
+
 ### Sidebar: two-line session cards with context gauge and hover detail (2026-12-21)
 
 - Cards: line 1 is status, title and last activity. Line 2 has the context gauge (`ctx —` when unknown), created marker, `shortModelName` chip and tokens; whole items drop on narrow widths. Running and summarizing/handoff cards animate.
