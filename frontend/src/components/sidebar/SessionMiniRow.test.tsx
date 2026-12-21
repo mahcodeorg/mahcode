@@ -74,9 +74,9 @@ describe('SessionMiniRow second line', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it('falls back to ctx — when the context is unknown', () => {
+  it('falls back to a dash when the context is unknown', () => {
     const html = row({});
-    expect(html).toContain('ctx —');
+    expect(html).toContain('>—<');
     expect(html).toContain('text-faint');
   });
 

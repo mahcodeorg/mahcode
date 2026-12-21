@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 /* Theme tokens (RGB triplets, consumed by tailwind.config.ts). Calm neutral
-   greyscale; color only carries status (working / attention / done / failed).
+   greyscale surfaces with one purple brand accent (--accent == --progress); status colours carry state.
    Values follow docs/plans/workspace-ui.md section 9. Translucent hairlines are
    precomputed against the pane surface so Tailwind alpha modifiers keep working. */
 :root {
@@ -17,9 +17,15 @@
   --fg: 10 10 10;
   --muted: 88 88 88;
   --faint: 128 128 128;
-  --accent: 23 23 23;
-  --accent-fg: 250 250 250;
+  --accent: 99 87 240;
+  --accent-fg: 255 255 255;
   --progress: 99 87 240;
+  --fam-claude: 154 52 18;
+  --fam-gemini: 29 78 216;
+  --fam-openai: 22 101 52;
+  --fam-deepseek: 67 56 202;
+  --fam-other: 17 94 89;
+  --fam-neutral: 88 88 88;
   --working: 234 179 8;
   --working-ink: 180 83 9;
   --attention: 234 88 12;
@@ -64,9 +70,15 @@
     --fg: 244 245 248;
     --muted: 180 184 194;
     --faint: 128 132 142;
-    --accent: 229 229 229;
-    --accent-fg: 10 10 10;
+    --accent: 139 128 255;
+    --accent-fg: 14 12 36;
     --progress: 139 128 255;
+    --fam-claude: 253 186 116;
+    --fam-gemini: 147 197 253;
+    --fam-openai: 134 239 172;
+    --fam-deepseek: 165 180 252;
+    --fam-other: 94 234 212;
+    --fam-neutral: 180 184 194;
     --working: 234 179 8;
     --working-ink: 250 204 21;
     --attention: 249 115 22;
@@ -104,9 +116,15 @@
   --fg: 244 245 248;
   --muted: 180 184 194;
   --faint: 128 132 142;
-  --accent: 229 229 229;
-  --accent-fg: 10 10 10;
+  --accent: 139 128 255;
+  --accent-fg: 14 12 36;
   --progress: 139 128 255;
+  --fam-claude: 253 186 116;
+  --fam-gemini: 147 197 253;
+  --fam-openai: 134 239 172;
+  --fam-deepseek: 165 180 252;
+  --fam-other: 94 234 212;
+  --fam-neutral: 180 184 194;
   --working: 234 179 8;
   --working-ink: 250 204 21;
   --attention: 249 115 22;
@@ -181,6 +199,21 @@ body {
 }
 .composer-box button:focus-visible:not(.bg-accent) {
   background-color: rgb(var(--raised));
+}
+.composer-box:focus-within {
+  box-shadow: 0 0 0 3px rgb(var(--accent) / 0.14);
+}
+/* A running turn: breathing purple border + glow around the composer. */
+.composer-running {
+  border-color: rgb(var(--progress) / 0.55);
+  animation: composer-breathe 2.4s ease-in-out infinite;
+}
+@keyframes composer-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(var(--progress) / 0.0), 0 0 18px -8px rgb(var(--progress) / 0.35); }
+  50% { box-shadow: 0 0 0 3px rgb(var(--progress) / 0.12), 0 0 26px -6px rgb(var(--progress) / 0.55); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-running { animation: none; box-shadow: 0 0 0 3px rgb(var(--progress) / 0.14); }
 }
 
 .scroll-thin {
@@ -430,7 +463,7 @@ body {
   animation: row-sweep 3s ease-in-out infinite;
 }
 .session-card-running::after {
-  background: linear-gradient(90deg, transparent, rgb(var(--working) / 0.1), transparent);
+  background: linear-gradient(90deg, transparent, rgb(var(--progress) / 0.12), transparent);
 }
 .session-card-activity::after {
   background: linear-gradient(90deg, transparent, rgb(var(--progress) / 0.18), transparent);
@@ -447,7 +480,7 @@ body {
   border-radius: 2px;
   animation: pulse-dot 1.6s ease-in-out infinite;
 }
-.session-card-running::before { background: rgb(var(--working)); }
+.session-card-running::before { background: rgb(var(--progress)); }
 .session-card-activity::before { background: rgb(var(--progress)); }
 
 .gauge-fill { transition: width 0.4s ease, background-color 0.3s ease; }
@@ -529,3 +562,31 @@ body {
     animation: none;
   }
 }
+
+/* ------------------------------------------- Model chips & session cards */
+.model-chip {
+  --fam: var(--fam-neutral);
+  color: rgb(var(--fam));
+  background-color: rgb(var(--fam) / 0.13);
+}
+.model-chip[data-family='claude'] { --fam: var(--fam-claude); }
+.model-chip[data-family='gemini'] { --fam: var(--fam-gemini); }
+.model-chip[data-family='openai'] { --fam: var(--fam-openai); }
+.model-chip[data-family='deepseek'] { --fam: var(--fam-deepseek); }
+.model-chip[data-family='other'] { --fam: var(--fam-other); }
+
+/* Selected card: soft accent wash plus a left indicator bar (no outline). */
+.session-card-selected {
+  background-color: rgb(var(--accent) / 0.12);
+}
+.session-card-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 2px;
+  border-radius: 2px;
+  background: rgb(var(--accent));
+}
+.session-card-selected.session-card-running::before { top: 18%; bottom: 18%; animation: none; }

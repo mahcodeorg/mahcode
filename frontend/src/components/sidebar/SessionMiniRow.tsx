@@ -10,6 +10,7 @@ import { SessionCardGauge } from './SessionCardGauge';
 import { SessionDetailPopover } from './SessionDetailPopover';
 import { useSessionModels } from './SessionModelsContext';
 import { buildSessionDetail, contextGauge, createdAgeWords, formatCreatedAge, shortModelName } from './sessionCardStats';
+import { modelFamily } from './sessionCardStyle';
 import { useHoverDetail } from './useHoverDetail';
 
 export type ClickModifiers = Pick<MouseEvent, 'shiftKey' | 'metaKey' | 'ctrlKey'>;
@@ -82,14 +83,14 @@ export function SessionMiniRow({
       ref={rowRef}
       {...hover.handlers}
       className={[
-        'group/row relative flex w-full items-center rounded-md transition-colors',
+        'group/row relative flex w-full items-center rounded-lg transition-colors',
         indented ? 'pl-3.5' : '',
         activity ? 'session-card-activity bg-progress/10 text-fg' : running ? 'session-card-running' : '',
         multiSelected
           ? 'bg-unread/20 text-fg'
           : selected
-            ? 'bg-fg/10 text-fg'
-            : 'text-fg hover:bg-fg/5',
+            ? 'session-card-selected text-fg'
+            : 'text-fg hover:bg-fg/[0.06]',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -113,7 +114,7 @@ export function SessionMiniRow({
           e.stopPropagation();
           onSelect?.(session.id, e);
         }}
-        className="flex min-w-0 flex-1 flex-col gap-0.5 px-1.5 py-1.5 text-left text-[12px]"
+        className="flex min-w-0 flex-1 flex-col gap-0.5 px-2 py-1.5 text-left text-[13px] outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-accent/60"
       >
         <span className="flex min-w-0 items-center gap-2">
           {activity ? (
@@ -128,7 +129,7 @@ export function SessionMiniRow({
           ) : (
             <AgentStatusMark state={state} size={13} />
           )}
-          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
           {activity ? (
             <span className="shimmer-progress shrink-0 text-[10px]" data-testid="session-activity">
               {activityLabel}
@@ -137,7 +138,7 @@ export function SessionMiniRow({
           {engine && !quietState && !activity ? <AgentStatusMark state={state} size={11} /> : null}
           {session.pinned_at ? <Pin size={10} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
           {age && !activity ? (
-            <span title={age === 'now' ? 'Last activity just now' : `Last activity ${age} ago`} className="min-w-0 shrink overflow-hidden whitespace-nowrap text-[10px] text-faint group-hover/row:hidden group-focus-within/row:hidden">
+            <span title={age === 'now' ? 'Last activity just now' : `Last activity ${age} ago`} className="min-w-0 shrink overflow-hidden whitespace-nowrap text-[11px] text-faint group-hover/row:hidden group-focus-within/row:hidden">
               {age}
             </span>
           ) : null}
@@ -146,7 +147,7 @@ export function SessionMiniRow({
             ones vanish whole: tokens, then model, then created. */}
         <span
           data-testid="session-card-meta"
-          className="flex h-[14px] min-w-0 flex-wrap items-center gap-x-2 overflow-hidden pl-[21px] text-[10px] leading-[14px] text-muted"
+          className="flex h-[14px] min-w-0 flex-wrap items-center gap-x-2.5 overflow-hidden pl-[22px] text-[11px] leading-[14px] text-muted"
         >
           <SessionCardGauge gauge={gauge} live={running || activity !== null} />
           {created ? (
@@ -160,12 +161,16 @@ export function SessionMiniRow({
             </span>
           ) : null}
           {model ? (
-            <span className="shrink-0 whitespace-nowrap rounded bg-fg/10 px-1 font-mono" data-testid="session-card-model">
+            <span
+              className="model-chip shrink-0 whitespace-nowrap rounded-full px-1.5 text-[10px] font-medium"
+              data-testid="session-card-model"
+              data-family={modelFamily(session.selected_model)}
+            >
               {model}
             </span>
           ) : null}
           {gauge.tokensLabel ? (
-            <span className="shrink-0 whitespace-nowrap font-mono text-faint" data-testid="session-card-tokens">
+            <span className="shrink-0 whitespace-nowrap tabular-nums text-faint" data-testid="session-card-tokens">
               {gauge.tokensLabel}
             </span>
           ) : null}

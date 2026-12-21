@@ -18,11 +18,11 @@ export interface ContextGauge {
   /** Whole-number percent, e.g. `42`; null when unknown. */
   percent: number | null;
   level: GaugeLevel;
-  /** Always-visible part: `42%`, `84k` (window unknown) or `ctx —`. */
+  /** Always-visible part: `42%`, `84k` (window unknown) or `—`. */
   percentLabel: string;
   /** Optional extra: `84k/200k`; null when the percentage already is the whole story. */
   tokensLabel: string | null;
-  /** Compact text for the card, e.g. `42% · 84k/200k`, `84k` or `ctx —`. */
+  /** Compact text for the card, e.g. `42% · 84k/200k`, `84k` or `—`. */
   label: string;
   /** Longer text for the hover panel. */
   detail: string;
@@ -82,7 +82,7 @@ export function contextGauge(
     ratio: null,
     percent: null,
     level: 'ok',
-    percentLabel: 'ctx —',
+    percentLabel: '—',
     tokensLabel: null,
     label: 'ctx —',
     detail: window !== null ? `Unknown of ${window.toLocaleString('en-US')} tokens` : 'Unknown',
@@ -168,6 +168,7 @@ export interface DetailRow {
 
 export interface SessionDetail {
   title: string;
+  status: SessionRecord['status'];
   statusLabel: string;
   model: string | null;
   gauge: ContextGauge;
@@ -235,6 +236,7 @@ export function buildSessionDetail(session: SessionRecord, input: SessionDetailI
 
   return {
     title: session.title?.trim() || 'Untitled session',
+    status: session.status,
     statusLabel: STATUS_LABELS[session.status] ?? session.status,
     model: session.selected_model ?? null,
     gauge,

@@ -42,7 +42,7 @@ export function AgentStatusMark({
         <span className={baseClass} role="img" aria-label={label} title={label}>
           <span
             style={{ width: size, height: size }}
-            className="spinner-ring text-working"
+            className="spinner-ring text-progress"
           />
         </span>
       );
@@ -64,7 +64,7 @@ export function AgentStatusMark({
     case 'done':
       return (
         <span className={baseClass} role="img" aria-label={label} title={label}>
-          <Check size={size} className="text-muted" />
+          <Check size={size} className="text-success" />
         </span>
       );
     case 'idle':

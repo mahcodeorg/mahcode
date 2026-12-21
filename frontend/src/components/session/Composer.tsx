@@ -336,7 +336,9 @@ export function Composer({
             ? 'cursor-not-allowed border-border bg-raised/40 opacity-60'
             : images.dragging
               ? 'border-dashed border-accent bg-accent/5'
-              : 'border-chat-composer-border focus-within:border-accent/60',
+              : running
+                ? 'composer-running focus-within:border-accent/70'
+                : 'border-chat-composer-border focus-within:border-accent/60',
         )}
       >
         <AttachmentStrip

@@ -116,7 +116,7 @@ describe('card label pieces', () => {
     const g = contextGauge(84_000, 200_000);
     expect(g.percentLabel).toBe('42%');
     expect(g.tokensLabel).toBe('84k/200k');
-    expect(contextGauge(null, 200_000).percentLabel).toBe('ctx —');
+    expect(contextGauge(null, 200_000).percentLabel).toBe('—');
     expect(contextGauge(84_000, null).tokensLabel).toBeNull();
   });
 
