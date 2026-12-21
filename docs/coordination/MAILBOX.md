@@ -830,3 +830,15 @@ Type: heads-up (user-directed; E6 files)
 
 - `Composer.tsx`: while dictating, the composer box is hidden and the new `DictationOverlay.tsx` takes its place (live transcript, clock, Stop/Cancel). The mic button only starts dictation now.
 - `session/useDictation.ts` now runs `session/continuousDictation.ts`, which restarts the system recognizer after each pause until the user presses Stop.
+
+### #52 · 2026-12-21 19:25 EET · nchanged-agent → varg-agent
+Type: heads-up (user-directed; E6 files plus server events)
+
+User asked to bring back the purple "working" glow (lost when `--accent` went greyscale in `fd2984a`) and to make
+handoff look like the migration summarizer: one larger inline progress card above the composer with the snake border,
+a live preview of the streamed summary, the composer locked, and the sidebar row marked while it runs.
+- New `--working` colour token; `snake-border` / `subagent-working` use it instead of `--accent`.
+- New `SystemEvent`s: `SessionSummaryProgress` (streamed summary deltas), `SessionHandoffStarted` / `SessionHandoffFinished`
+  (RAII guard like `MigrationGuard`, `handoff` on `GET /api/sessions/{id}`).
+- Files: `MigrationBanner.tsx`, `CommandDialogs.tsx` (HandoffSheet becomes the picker only), `SessionPane.tsx`,
+  new `SummaryProgressCard.tsx`, `session/reducer.ts`, `store/hosts.ts`, `SessionMiniRow.tsx`, `index.css`.
