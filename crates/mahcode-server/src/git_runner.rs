@@ -209,8 +209,11 @@ pub async fn run_git_raw<S: AsRef<OsStr>>(
     options: &GitRunOptions,
 ) -> Result<GitOutput, GitError> {
     let mut cmd = Command::new("git");
+    // Pin diff prefixes to `a/` / `b/`: a user's `diff.mnemonicPrefix` or
+    // `diff.noprefix` would otherwise change the headers the UI parses.
     cmd.arg("-C")
         .arg(repo)
+        .args(["-c", "diff.mnemonicPrefix=false", "-c", "diff.noprefix=false"])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
