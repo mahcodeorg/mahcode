@@ -19,6 +19,32 @@ import { OriginMessageRow } from './timeline/TimelineRow';
 import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
 import { MahcodeLogo } from '../ui/MahcodeLogo';
 import { shouldAutoFill, shouldTrim } from './transcriptPaging';
+import {
+  computeVirtualWindow,
+  DEFAULT_TURN_HEIGHT,
+  pruneHeightCache,
+  VIRTUALIZE_THRESHOLD,
+  type VirtualWindow,
+} from './transcriptVirtual';
+
+const INITIAL_WINDOW: VirtualWindow = {
+  virtualized: false,
+  startIndex: 0,
+  endIndex: -1,
+  topSpacerPx: 0,
+  bottomSpacerPx: 0,
+  totalHeightPx: 0,
+};
+
+function sameWindow(a: VirtualWindow, b: VirtualWindow): boolean {
+  return (
+    a.virtualized === b.virtualized &&
+    a.startIndex === b.startIndex &&
+    a.endIndex === b.endIndex &&
+    a.topSpacerPx === b.topSpacerPx &&
+    a.bottomSpacerPx === b.bottomSpacerPx
+  );
+}
 
 export function Transcript({
   items,
@@ -64,25 +90,41 @@ export function Transcript({
   sessionId?: string | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const listWrapRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const prevFirstKeyRef = useRef<string | null>(null);
   const prevScrollRef = useRef<{ scrollHeight: number; scrollTop: number }>({ scrollHeight: 0, scrollTop: 0 });
+  const scrollTopRef = useRef(0);
+  const viewportHeightRef = useRef(0);
+  const listOffsetTopRef = useRef(0);
+  const heightsRef = useRef<Map<string, number>>(new Map());
+  const observedTurnsRef = useRef<Set<Element>>(new Set());
+  const turnObserverRef = useRef<ResizeObserver | null>(null);
   const scrollbarWidthRef = useRef(0);
   const [expandedTurns, setExpandedTurns] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    setExpandedTurns({});
-  }, [sessionId]);
-
-  const toggleTurn = (id: string) => {
-    setExpandedTurns((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
+  const [windowState, setWindowState] = useState<VirtualWindow>(INITIAL_WINDOW);
 
   const turns = useMemo(
     () => projectTurns(items, { running, turnStartedAt: activity?.turnStartedAt ?? null }),
     [items, running, activity?.turnStartedAt],
   );
+  const turnIds = useMemo(() => turns.map((turn) => turn.id), [turns]);
+  const turnIdsRef = useRef(turnIds);
+  turnIdsRef.current = turnIds;
+
+  const autoFillHeightRef = useRef(-1);
+  useEffect(() => {
+    setExpandedTurns({});
+    heightsRef.current.clear();
+    autoFillHeightRef.current = -1;
+    setWindowState(INITIAL_WINDOW);
+  }, [sessionId]);
+
+  const toggleTurn = (id: string) => {
+    setExpandedTurns((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const firstOriginKey = useMemo(() => {
     for (const item of items) {
@@ -91,22 +133,44 @@ export function Transcript({
     return null;
   }, [items]);
 
-  const autoFillHeightRef = useRef(-1);
-  useEffect(() => {
-    autoFillHeightRef.current = -1;
-  }, [sessionId]);
   const onLoadMoreRef = useRef(onLoadMore);
   onLoadMoreRef.current = onLoadMore;
   const onScrollbarWidthRef = useRef(onScrollbarWidth);
   onScrollbarWidthRef.current = onScrollbarWidth;
 
+  const syncWindow = () => {
+    const el = scrollRef.current;
+    if (el) {
+      viewportHeightRef.current = el.clientHeight;
+      scrollTopRef.current = el.scrollTop;
+      const wrap = listWrapRef.current;
+      if (wrap) {
+        const offset = wrap.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+        listOffsetTopRef.current = Math.max(0, offset);
+      }
+    }
+    const next = computeVirtualWindow({
+      turnIds: turnIdsRef.current,
+      heights: heightsRef.current,
+      scrollTop: scrollTopRef.current,
+      viewportHeight: viewportHeightRef.current,
+      listOffsetTop: listOffsetTopRef.current,
+      stickToBottom: stickRef.current,
+    });
+    setWindowState((prev) => (sameWindow(prev, next) ? prev : next));
+  };
+  const syncWindowRef = useRef(syncWindow);
+  syncWindowRef.current = syncWindow;
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    scrollTopRef.current = el.scrollTop;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
     stickRef.current = nearBottom;
     setShowJump(!nearBottom);
+    syncWindow();
     if (el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
       onLoadMore?.();
     } else if (
@@ -125,6 +189,7 @@ export function Transcript({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    pruneHeightCache(heightsRef.current, turnIds);
     const firstKey = items[0]?.key ?? null;
     if (stickRef.current) {
       el.scrollTop = el.scrollHeight;
@@ -133,6 +198,7 @@ export function Transcript({
       const delta = el.scrollHeight - prevScrollRef.current.scrollHeight;
       el.scrollTop = Math.max(0, prevScrollRef.current.scrollTop + delta);
     }
+    scrollTopRef.current = el.scrollTop;
     prevFirstKeyRef.current = firstKey;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
     const sbw = Math.max(0, el.offsetWidth - el.clientWidth);
@@ -140,6 +206,7 @@ export function Transcript({
       scrollbarWidthRef.current = sbw;
       onScrollbarWidthRef.current?.(sbw);
     }
+    syncWindow();
     if (
       shouldAutoFill({
         loaded,
@@ -153,28 +220,115 @@ export function Transcript({
       autoFillHeightRef.current = el.scrollHeight;
       onLoadMoreRef.current?.();
     }
-  }, [items, running, retry, loaded, hasMoreHistory, loadingOlder]);
+  }, [items, turnIds, running, retry, loaded, hasMoreHistory, loadingOlder]);
 
-  // Keep pinned to the bottom when the viewport shrinks (on-screen keyboard).
+  // Keep pinned to the bottom when the viewport shrinks (on-screen keyboard) and track viewport height.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
-      if (stickRef.current) el.scrollTop = el.scrollHeight;
+      viewportHeightRef.current = el.clientHeight;
+      if (stickRef.current) {
+        el.scrollTop = el.scrollHeight;
+        scrollTopRef.current = el.scrollTop;
+      }
       const sbw = Math.max(0, el.offsetWidth - el.clientWidth);
       if (sbw !== scrollbarWidthRef.current) {
         scrollbarWidthRef.current = sbw;
-        onScrollbarWidth?.(sbw);
+        onScrollbarWidthRef.current?.(sbw);
       }
+      syncWindowRef.current();
     });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
+  // Shared ResizeObserver measuring mounted turn heights for accurate virtualization & anchor stability.
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const scrollEl = scrollRef.current;
+      if (!scrollEl) return;
+      const scrollRect = scrollEl.getBoundingClientRect();
+      let anyChanged = false;
+      let scrollDelta = 0;
+
+      for (const entry of entries) {
+        const target = entry.target as HTMLElement;
+        const turnId = target.dataset.turnId;
+        if (!turnId) continue;
+        const measured = entry.borderBoxSize?.[0]?.blockSize ?? target.getBoundingClientRect().height;
+        const newHeight = Math.round(measured);
+        const oldHeight = heightsRef.current.get(turnId);
+        if (oldHeight === newHeight) continue;
+        heightsRef.current.set(turnId, newHeight);
+        anyChanged = true;
+
+        if (!stickRef.current) {
+          const elRect = target.getBoundingClientRect();
+          if (elRect.bottom < scrollRect.top) {
+            scrollDelta += newHeight - (oldHeight ?? DEFAULT_TURN_HEIGHT);
+          }
+        }
+      }
+
+      if (!anyChanged) return;
+      if (stickRef.current) {
+        scrollEl.scrollTop = scrollEl.scrollHeight;
+        scrollTopRef.current = scrollEl.scrollTop;
+      } else if (scrollDelta !== 0) {
+        scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + scrollDelta);
+        scrollTopRef.current = scrollEl.scrollTop;
+      }
+      prevScrollRef.current = { scrollHeight: scrollEl.scrollHeight, scrollTop: scrollEl.scrollTop };
+      syncWindowRef.current();
+    });
+    turnObserverRef.current = observer;
+    const observed = observedTurnsRef.current;
+    return () => {
+      observer.disconnect();
+      observed.clear();
+      turnObserverRef.current = null;
+    };
+  }, []);
+
+  const effectiveVirtual = windowState.virtualized && turns.length > VIRTUALIZE_THRESHOLD;
+  const startIndex = effectiveVirtual ? Math.min(windowState.startIndex, Math.max(0, turns.length - 1)) : 0;
+  const endIndex = effectiveVirtual
+    ? Math.max(startIndex, Math.min(windowState.endIndex, turns.length - 1))
+    : turns.length - 1;
+  const topSpacerPx = effectiveVirtual ? windowState.topSpacerPx : 0;
+  const bottomSpacerPx = effectiveVirtual ? windowState.bottomSpacerPx : 0;
+  const visibleTurns = effectiveVirtual ? turns.slice(startIndex, endIndex + 1) : turns;
+
+  // Keep the shared ResizeObserver attached to exactly the currently mounted turn elements.
+  useLayoutEffect(() => {
+    const observer = turnObserverRef.current;
+    const listEl = listRef.current;
+    if (!observer || !listEl) return;
+    const next = new Set<Element>();
+    for (let i = 0; i < listEl.children.length; i++) {
+      const child = listEl.children[i]!;
+      if (child instanceof HTMLElement && child.dataset.turnId) {
+        next.add(child);
+        if (!observedTurnsRef.current.has(child)) {
+          observer.observe(child);
+        }
+      }
+    }
+    for (const prev of observedTurnsRef.current) {
+      if (!next.has(prev)) {
+        observer.unobserve(prev);
+      }
+    }
+    observedTurnsRef.current = next;
+  }, [startIndex, endIndex, turnIds]);
+
   const jump = () => {
     const el = scrollRef.current;
     if (!el) return;
     stickRef.current = true;
+    syncWindow();
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   };
 
@@ -214,40 +368,44 @@ export function Transcript({
               </div>
             </div>
           )}
-          <div className="space-y-5">
-            {turns.map((turn) => {
-              const isRunning = turn.status === 'running';
-              const expanded = isRunning || Boolean(expandedTurns[turn.id]);
-              const showHeader =
-                isRunning ||
-                turn.status === 'failed' ||
-                turn.status === 'interrupted' ||
-                turn.items.length > 0;
-              return (
-                <div key={turn.id} data-turn-id={turn.id} data-turn-status={turn.status} className="space-y-5">
-                  {turn.userItem && (
-                    <Row
-                      item={turn.userItem}
-                      isFirstOrigin={turn.userItem.key === firstOriginKey}
-                      onEditMessage={onEditMessage}
-                      onOpenSession={onOpenSession}
-                    />
-                  )}
-                  {showHeader && (
-                    <TurnHeader
-                      status={turn.status}
-                      startedAt={turn.startedAt}
-                      durationMs={turn.durationMs}
-                      expanded={expanded}
-                      canToggle={!isRunning && turn.items.length > 0}
-                      onToggle={() => toggleTurn(turn.id)}
-                    />
-                  )}
-                  {expanded && turn.items.map((item) => <Row key={item.key} item={item} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />)}
-                  {turn.finalAssistantItem && <Row item={turn.finalAssistantItem} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />}
-                </div>
-              );
-            })}
+          <div ref={listWrapRef}>
+            {topSpacerPx > 0 && <div style={{ height: topSpacerPx }} aria-hidden="true" />}
+            <div ref={listRef} className="space-y-5">
+              {visibleTurns.map((turn) => {
+                const isRunning = turn.status === 'running';
+                const expanded = isRunning || Boolean(expandedTurns[turn.id]);
+                const showHeader =
+                  isRunning ||
+                  turn.status === 'failed' ||
+                  turn.status === 'interrupted' ||
+                  turn.items.length > 0;
+                return (
+                  <div key={turn.id} data-turn-id={turn.id} data-turn-status={turn.status} className="space-y-5">
+                    {turn.userItem && (
+                      <Row
+                        item={turn.userItem}
+                        isFirstOrigin={turn.userItem.key === firstOriginKey}
+                        onEditMessage={onEditMessage}
+                        onOpenSession={onOpenSession}
+                      />
+                    )}
+                    {showHeader && (
+                      <TurnHeader
+                        status={turn.status}
+                        startedAt={turn.startedAt}
+                        durationMs={turn.durationMs}
+                        expanded={expanded}
+                        canToggle={!isRunning && turn.items.length > 0}
+                        onToggle={() => toggleTurn(turn.id)}
+                      />
+                    )}
+                    {expanded && turn.items.map((item) => <Row key={item.key} item={item} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />)}
+                    {turn.finalAssistantItem && <Row item={turn.finalAssistantItem} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />}
+                  </div>
+                );
+              })}
+            </div>
+            {bottomSpacerPx > 0 && <div style={{ height: bottomSpacerPx }} aria-hidden="true" />}
           </div>
           {retry && <RetryRow retry={retry} />}
           {onContinue && !running && endsWithErrorNotice(items) && <ContinueRow onContinue={onContinue} />}
