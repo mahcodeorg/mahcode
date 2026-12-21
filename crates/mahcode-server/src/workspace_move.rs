@@ -42,7 +42,20 @@ pub fn apply_workspace_move(
     state
         .db
         .update_session_working_dir(&session.id, Some(&target.path))?;
-    session.workspace_id = Some(target.id);
+    let source_id = session.workspace_id.take();
+    session.workspace_id = Some(target.id.clone());
     session.working_dir = Some(target.path);
+    let _ = state
+        .event_bus
+        .publish(mahcode_core::SystemEvent::SessionMetadataChanged {
+            session_id: session.id,
+            pinned_at: session.pinned_at,
+            archived_at: session.archived_at,
+            workspace_id: Some(target.id.clone()),
+        });
+    crate::workspace_events::publish_workspace_updated_by_id(state, &target.id);
+    if let Some(source) = source_id.as_deref() {
+        crate::workspace_events::publish_workspace_updated_by_id(state, source);
+    }
     Ok(())
 }

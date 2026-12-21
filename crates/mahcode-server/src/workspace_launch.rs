@@ -13,7 +13,7 @@ use mahcode_agent::{
     ChildWorkspace, ChildWorkspaceProvisioner, ChildWorkspaceRequest, ChildWorkspaceTarget,
 };
 use mahcode_core::tool::BoxFuture;
-use mahcode_core::{SessionId, SystemEvent};
+use mahcode_core::SessionId;
 
 use crate::AppState;
 use crate::ProjectRecord;
@@ -107,9 +107,7 @@ pub(crate) async fn create_child_workspace(
             sort_order: None,
         })
         .map_err(|e| e.to_string())?;
-    let _ = state.event_bus.publish(SystemEvent::WorkspaceCreated {
-        workspace: serde_json::to_value(&record).unwrap_or_default(),
-    });
+    crate::workspace_events::publish_workspace_created(state, &record);
     Ok(record)
 }
 

@@ -181,6 +181,37 @@ pub enum SystemEvent {
         /// Workspace record JSON.
         workspace: serde_json::Value,
     },
+    /// A workspace changed (rename, pin, archive, note, session move, setup
+    /// state or newly discovered metadata). Carries the full record.
+    WorkspaceUpdated {
+        /// Workspace record JSON.
+        workspace: serde_json::Value,
+    },
+    /// A workspace was removed; clients drop it from their tree.
+    WorkspaceDeleted {
+        /// Removed workspace id.
+        workspace_id: String,
+        /// Project the workspace belonged to.
+        project_id: String,
+    },
+    /// The synced UI state document changed (`PUT /api/ui-state`).
+    UiStateChanged {
+        /// New document revision.
+        revision: u64,
+        /// Full document, when small enough to inline.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<serde_json::Value>,
+    },
+    /// A workspace layout changed (`PUT /api/workspaces/{id}/layout`).
+    WorkspaceLayoutChanged {
+        /// Workspace whose layout changed.
+        workspace_id: String,
+        /// New layout revision.
+        revision: u64,
+        /// Full layout, when available.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layout: Option<serde_json::Value>,
+    },
     /// A session transitioned between lifecycle statuses.
     SessionStatusChanged {
         /// Session whose status changed.
@@ -318,6 +349,9 @@ pub enum SystemEvent {
         pinned_at: Option<DateTime<Utc>>,
         /// When the session was archived, or `None` when not archived.
         archived_at: Option<DateTime<Utc>>,
+        /// Workspace the session now belongs to, when it moved.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace_id: Option<String>,
     },
     /// A session's selected model changed.
     SessionModelChanged {

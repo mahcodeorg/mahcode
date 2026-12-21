@@ -75,6 +75,7 @@ async fn patch_pin_and_archive_round_trip_preserves_timestamps_and_emits_events(
             session_id: sid,
             pinned_at,
             archived_at,
+            ..
         } => {
             assert_eq!(*sid, session_id);
             assert!(pinned_at.is_some() && archived_at.is_none());
@@ -170,6 +171,7 @@ fn metadata_and_deleted_events_use_stable_wire_tags() {
         session_id,
         pinned_at: None,
         archived_at: None,
+        workspace_id: None,
     })
     .unwrap();
     assert_eq!(

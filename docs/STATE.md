@@ -6,6 +6,12 @@
 
 ---
 
+### E1: live workspace / ui-state / layout events from the HTTP routes (2026-12-21)
+
+- New `workspace_events.rs` helpers; `SystemEvent::{WorkspaceUpdated, WorkspaceDeleted, UiStateChanged, WorkspaceLayoutChanged}` (+ optional `workspace_id` on `SessionMetadataChanged`), all globally broadcast in `ws.rs`. Emitted by workspace create/patch/delete, external discovery (newly found rows), session move (both workspaces + metadata), and successful `PUT /api/ui-state` / `PUT /layout` (none on revision conflict). One-line `workspace_id: None` in `routes_permissions.rs` (E3, varg).
+- Not wired yet: `setup_state` transitions and git-summary refreshes (no emit point exists).
+- Executor: Claude Sonnet 5.5. Gates: `cargo clippy --workspace -D warnings` clean · `cargo test -p mahcode-server` 990 passed · `check-naming.sh` clean · largest `.rs` 1,000.
+
 ### E4-W1b + E5-W2: sidebar menus restored, tabs & split panes with server layout sync (2026-12-21)
 
 - W1b: session row menu (rename, pin, read/unread, move to workspace, copy id/resume command, archive, delete), workspace card menu (open, new session, rename, note, pin, copy path/branch, archive, delete managed), project "⋯" (new session in primary, remove project), ⌘/shift multi-select + bulk delete, pinned-first, archived hidden unless shown, `/sessions` opens the palette. New `components/sidebar/{SidebarMenus,SidebarDialogs,SidebarOverlays,PointMenu,SessionDialogs,sessionOrder,sidebarActions}`, `workspace/useSidebarActions.ts`; old `layout/Sidebar.tsx` + `layout/sidebar/*` deleted (except `ServerTabs`).

@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::db::Database;
-use crate::db_workspaces::{NewWorkspace, WorkspaceKind, WorkspaceSetupState};
+use crate::db_workspaces::{NewWorkspace, WorkspaceRecord, WorkspaceKind, WorkspaceSetupState};
 use crate::error::ServerError;
 use crate::git_runner::git_worktree_list;
 
@@ -20,12 +20,14 @@ pub const DISCOVERY_CACHE_TTL: Duration = Duration::from_secs(10);
 static DISCOVERY_CACHE: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
 
 /// Summary of an external worktree reconciliation pass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoveryResult {
     /// Number of newly discovered worktrees inserted as `WorkspaceKind::External`.
     pub added_external: usize,
     /// Number of reported worktrees that already matched a persisted workspace row.
     pub existing: usize,
+    /// The newly inserted rows (for event publication).
+    pub added: Vec<WorkspaceRecord>,
 }
 
 /// Discover git worktrees attached to `project_path` that are not yet tracked in
@@ -44,6 +46,7 @@ pub async fn reconcile_external_worktrees(
             return Ok(DiscoveryResult {
                 added_external: 0,
                 existing: 0,
+                added: Vec::new(),
             });
         }
     };
@@ -56,6 +59,7 @@ pub async fn reconcile_external_worktrees(
 
     let mut added_external = 0usize;
     let mut existing = 0usize;
+    let mut added = Vec::new();
 
     for entry in entries {
         if entry.bare {
@@ -69,7 +73,7 @@ pub async fn reconcile_external_worktrees(
 
         let base_slug = slug_from_path(&norm, "external");
         let name = unique_slug(&taken_names, &base_slug);
-        db.insert_workspace(&NewWorkspace {
+        let record = db.insert_workspace(&NewWorkspace {
             project_id,
             path: &norm,
             kind: WorkspaceKind::External,
@@ -83,6 +87,7 @@ pub async fn reconcile_external_worktrees(
             sort_order: None,
         })?;
 
+        added.push(record);
         known_paths.insert(norm);
         taken_names.insert(name);
         added_external += 1;
@@ -91,6 +96,7 @@ pub async fn reconcile_external_worktrees(
     Ok(DiscoveryResult {
         added_external,
         existing,
+        added,
     })
 }
 
@@ -111,6 +117,7 @@ pub async fn reconcile_external_worktrees_cached(
             return Ok(DiscoveryResult {
                 added_external: 0,
                 existing: 0,
+                added: Vec::new(),
             });
         }
         guard.insert(project_id.to_string(), now);

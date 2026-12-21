@@ -41,6 +41,7 @@ pub(crate) fn apply_session_flags(
                 session_id: session.id,
                 pinned_at: flags.pinned_at,
                 archived_at: flags.archived_at,
+                workspace_id: None,
             });
     }
     Ok(())

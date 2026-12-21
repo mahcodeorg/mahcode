@@ -296,6 +296,11 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                     | SystemEvent::SessionMetadataChanged { .. }
                                     | SystemEvent::SessionModelChanged { .. }
                                     | SystemEvent::SessionDeleted { .. }
+                                    | SystemEvent::WorkspaceCreated { .. }
+                                    | SystemEvent::WorkspaceUpdated { .. }
+                                    | SystemEvent::WorkspaceDeleted { .. }
+                                    | SystemEvent::UiStateChanged { .. }
+                                    | SystemEvent::WorkspaceLayoutChanged { .. }
                                     | SystemEvent::AutomationUpdated { .. }
                                     | SystemEvent::AutomationRun { .. }
                                     | SystemEvent::ReflectionStarted { .. }
@@ -425,6 +430,10 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::AutomationRun { .. }
         | SystemEvent::ReflectionStarted { .. }
         | SystemEvent::WorkspaceCreated { .. }
+        | SystemEvent::WorkspaceUpdated { .. }
+        | SystemEvent::WorkspaceDeleted { .. }
+        | SystemEvent::UiStateChanged { .. }
+        | SystemEvent::WorkspaceLayoutChanged { .. }
         | SystemEvent::ReflectionFinished { .. } => None,
     }
 }

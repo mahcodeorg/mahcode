@@ -133,6 +133,7 @@ fn catalog_refresh_is_requested_for_session_create_and_rename() {
             session_id,
             pinned_at: None,
             archived_at: Some(chrono::Utc::now()),
+            workspace_id: None,
         }
     )));
     assert!(should_refresh(&WsServerMessage::Event(

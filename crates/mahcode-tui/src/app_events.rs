@@ -78,6 +78,10 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::AutomationRun { .. }
         | SystemEvent::ReflectionStarted { .. }
         | SystemEvent::WorkspaceCreated { .. }
+        | SystemEvent::WorkspaceUpdated { .. }
+        | SystemEvent::WorkspaceDeleted { .. }
+        | SystemEvent::UiStateChanged { .. }
+        | SystemEvent::WorkspaceLayoutChanged { .. }
         | SystemEvent::ReflectionFinished { .. } => None,
     }
 }

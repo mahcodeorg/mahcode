@@ -45,7 +45,10 @@ pub async fn put_ui_state(
     Json(req): Json<PutUiStateRequest>,
 ) -> Response {
     match state.db.put_ui_state(req.base_revision, &req.patch) {
-        Ok(Ok(updated)) => (StatusCode::OK, Json(updated)).into_response(),
+        Ok(Ok(updated)) => {
+            crate::workspace_events::publish_ui_state_changed(&state, &updated);
+            (StatusCode::OK, Json(updated)).into_response()
+        }
         Ok(Err(current)) => (
             StatusCode::CONFLICT,
             Json(json!({ "error": "revision_conflict", "current": current })),
@@ -113,7 +116,10 @@ pub async fn put_workspace_layout(
         .db
         .put_workspace_layout(&workspace_id, req.base_revision, &encoded, &req.layout)
     {
-        Ok(Ok(updated)) => (StatusCode::OK, Json(updated)).into_response(),
+        Ok(Ok(updated)) => {
+            crate::workspace_events::publish_layout_changed(&state, &updated);
+            (StatusCode::OK, Json(updated)).into_response()
+        }
         Ok(Err(current)) => (
             StatusCode::CONFLICT,
             Json(json!({ "error": "revision_conflict", "current": current })),

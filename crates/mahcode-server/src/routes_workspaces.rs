@@ -123,12 +123,17 @@ pub async fn list_workspaces(
     };
     let _ = state.db.ensure_primary_workspace(&project_id);
     if query.include_external {
-        let _ = crate::workspace_discovery::reconcile_external_worktrees_cached(
+        if let Ok(found) = crate::workspace_discovery::reconcile_external_worktrees_cached(
             &state.db,
             &project_id,
             std::path::Path::new(&project.path),
         )
-        .await;
+        .await
+        {
+            for record in &found.added {
+                crate::workspace_events::publish_workspace_created(&state, record);
+            }
+        }
     }
     let rows = match state
         .db
@@ -250,6 +255,7 @@ pub async fn create_workspace(
     };
 
     let workspace = attach_git_summary(created).await;
+    crate::workspace_events::publish_workspace_created(&state, &workspace);
     (StatusCode::ACCEPTED, Json(json!({ "workspace": workspace }))).into_response()
 }
 
@@ -277,7 +283,11 @@ pub async fn update_workspace(
     };
 
     match state.db.update_workspace(&workspace_id, &patch) {
-        Ok(Some(ws)) => (StatusCode::OK, Json(attach_git_summary(ws).await)).into_response(),
+        Ok(Some(ws)) => {
+            let ws = attach_git_summary(ws).await;
+            crate::workspace_events::publish_workspace_updated(&state, &ws);
+            (StatusCode::OK, Json(ws)).into_response()
+        }
         Ok(None) => err_resp(StatusCode::NOT_FOUND, "workspace_not_found", None),
         Err(err) => err_resp(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -343,7 +353,13 @@ pub async fn delete_workspace(
             .map(|p| p.id)
     };
     match state.db.delete_workspace_row(&workspace_id, detach_to.as_deref()) {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => {
+            crate::workspace_events::publish_workspace_deleted(&state, &ws);
+            if let Some(primary) = detach_to.as_deref() {
+                crate::workspace_events::publish_workspace_updated_by_id(&state, primary);
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(err) => err_resp(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal_error",

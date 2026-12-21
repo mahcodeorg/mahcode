@@ -72,6 +72,7 @@ pub(crate) fn apply_permission_patch(
                 session_id: session.id,
                 pinned_at: session.pinned_at,
                 archived_at: session.archived_at,
+                workspace_id: None,
             });
     }
     Ok(())

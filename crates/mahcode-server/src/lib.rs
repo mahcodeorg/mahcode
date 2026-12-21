@@ -91,6 +91,7 @@ pub mod workspace_remove;
 mod workspace_lifecycle_tests;
 pub mod routes_workspaces;
 pub mod workspace_move;
+pub(crate) mod workspace_events;
 #[cfg(test)]
 #[path = "workspace_move_tests.rs"]
 mod workspace_move_tests;

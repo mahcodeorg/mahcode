@@ -25,6 +25,8 @@ use super::routes::{CreateProjectRequest, CreateSessionRequest, HealthResponse, 
 mod model_metadata_tests;
 #[path = "routes_subagent_tests.rs"]
 mod subagent_tests;
+#[path = "workspace_events_tests.rs"]
+mod workspace_events_tests;
 #[path = "routes_session_meta_tests.rs"]
 mod session_meta_tests;
 #[path = "routes_projects_tests.rs"]
