@@ -38,7 +38,7 @@ describe('HandoffSheet', () => {
         currentModel="claude-code/sonnet"
         loadCachedModel={async () => null}
         onClose={() => undefined}
-        onConfirm={async () => undefined}
+        onConfirm={() => undefined}
       />,
     );
 
@@ -47,6 +47,8 @@ describe('HandoffSheet', () => {
     expect(html).toContain('GLM 5.3 Flash');
     expect(html).toContain('Override current session instead of creating a new one');
     expect(html).not.toContain('checked=""');
+    // The run itself is shown in the session's progress card, not in the dialog.
+    expect(html).not.toContain('Waiting for model response…');
   });
 
   it('falls back to first native model when current model is external CLI and cache is empty', () => {
@@ -61,7 +63,7 @@ describe('HandoffSheet', () => {
         currentModel="claude-code/sonnet"
         loadCachedModel={async () => null}
         onClose={() => undefined}
-        onConfirm={async () => undefined}
+        onConfirm={() => undefined}
       />,
     );
 

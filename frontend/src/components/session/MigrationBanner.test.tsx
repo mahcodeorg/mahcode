@@ -98,7 +98,37 @@ describe('MigrationBanner', () => {
     expect(html).toContain('Cancel');
     expect(html).toContain('animate-spin');
     expect(html).toContain('snake-border');
-    expect(html).toContain('shimmer-text');
+    expect(html).toContain('shimmer-progress');
     expect(html).toContain('Summarizing context with Gemini 4 Hydrogen (Medium)…');
+    // The card streams the summary while it is being written.
+    expect(html).toContain('data-testid="migration-banner-active-preview"');
+    expect(html).toContain('Waiting for model response…');
+    // The elapsed timer is present on the very first render.
+    expect(html).toMatch(/tabular-nums text-faint">0s</);
+  });
+
+  it('streams the summary text into the active banner preview', () => {
+    const active: ActiveMigration = {
+      from: 'Codex',
+      from_key: 'codex',
+      to: 'Claude Code',
+      to_key: 'claude_code',
+      model: 'Opus (claude-code/opus)',
+      strategy: 'summarize',
+      summary_model: 'Gemini 4 Hydrogen (Medium)',
+      headline: 'Summarizing with Gemini 4 Hydrogen (Medium) and migrating to Claude Code from Codex',
+    };
+    const html = renderToStaticMarkup(
+      <MigrationBanner
+        active={active}
+        preview={BASE_PREVIEW}
+        models={MODELS}
+        onCancel={vi.fn()}
+        summaryPreview={{ text: '## Handoff\n\n- did the thing', thinking: '' }}
+      />,
+    );
+    expect(html).toContain('## Handoff');
+    expect(html).toContain('did the thing');
+    expect(html).not.toContain('Waiting for model response…');
   });
 });

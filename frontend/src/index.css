@@ -19,6 +19,7 @@
   --faint: 128 128 128;
   --accent: 23 23 23;
   --accent-fg: 250 250 250;
+  --progress: 99 87 240;
   --working: 234 179 8;
   --working-ink: 180 83 9;
   --attention: 234 88 12;
@@ -65,6 +66,7 @@
     --faint: 128 132 142;
     --accent: 229 229 229;
     --accent-fg: 10 10 10;
+    --progress: 139 128 255;
     --working: 234 179 8;
     --working-ink: 250 204 21;
     --attention: 249 115 22;
@@ -104,6 +106,7 @@
   --faint: 128 132 142;
   --accent: 229 229 229;
   --accent-fg: 10 10 10;
+  --progress: 139 128 255;
   --working: 234 179 8;
   --working-ink: 250 204 21;
   --attention: 249 115 22;
@@ -330,12 +333,43 @@ body {
   background: conic-gradient(
     from 0deg,
     transparent 0deg 255deg,
-    rgb(var(--accent) / 0.25) 295deg,
-    rgb(var(--accent)) 348deg,
+    rgb(var(--progress) / 0.25) 295deg,
+    rgb(var(--progress)) 348deg,
     transparent 360deg
   );
   animation: snake-spin 2.2s linear infinite;
   pointer-events: none;
+}
+
+/* Purple glow around the spinning border, so the "working" state reads as a
+   live operation rather than a plain outline. */
+.snake-border-glow {
+  box-shadow: 0 0 28px -8px rgb(var(--progress) / 0.55);
+}
+
+/* Shimmer in the progress colour (headlines of the summary/handoff card). */
+.shimmer-progress {
+  color: rgb(var(--fg));
+  background-image: linear-gradient(
+    100deg,
+    rgb(var(--muted)) 0%,
+    rgb(var(--muted)) 40%,
+    rgb(var(--progress)) 50%,
+    rgb(var(--muted)) 60%,
+    rgb(var(--muted)) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer-sweep 2.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-progress {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
 }
 
 /* ------------------------------------------------- Subagent "working" row */
@@ -364,7 +398,7 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgb(var(--accent) / 0.07), transparent);
+  background: linear-gradient(90deg, transparent, rgb(var(--progress) / 0.09), transparent);
   transform: translateX(-100%);
   animation: row-sweep 2.6s ease-in-out infinite;
 }

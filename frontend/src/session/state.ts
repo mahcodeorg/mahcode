@@ -3,6 +3,7 @@
 
 import {
   EMPTY_USAGE,
+  type ActiveHandoff,
   type ActiveMigration,
   type PermissionRequestedMessage,
   type QuestionOption,
@@ -142,6 +143,18 @@ export interface SessionViewState {
   oldestMessageId: string | null;
   /** Active cross-engine migration on the daemon, if one is in flight. */
   migration: ActiveMigration | null;
+  /** Active session handoff on the daemon, if one is in flight. */
+  handoff: ActiveHandoff | null;
+  /** Live preview of the summary being written (handoff or migration). */
+  summaryPreview: SummaryPreview | null;
+}
+
+/** The summary text written so far, split into the answer and the reasoning. */
+export interface SummaryPreview {
+  /** The summary text itself. */
+  text: string;
+  /** The model's reasoning about the summary. */
+  thinking: string;
 }
 
 export function initialSessionState(sessionId: string | null = null): SessionViewState {
@@ -167,6 +180,8 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     hasMoreHistory: false,
     oldestMessageId: null,
     migration: null,
+    handoff: null,
+    summaryPreview: null,
   };
 }
 

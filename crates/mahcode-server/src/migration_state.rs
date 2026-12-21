@@ -35,18 +35,50 @@ pub(crate) struct SessionWithMigration {
     #[serde(flatten)]
     pub session: crate::SessionRecord,
     pub migration: Option<ActiveMigration>,
+    /// Live handoff, when this session is currently handing its context over.
+    pub handoff: Option<crate::handoff_state::ActiveHandoff>,
     pub effective_permission_mode: crate::db_migrations_permissions::PermissionMode,
     pub permission_modes: Vec<crate::db_migrations_permissions::PermissionMode>,
+}
+
+/// One entry of `GET /api/sessions`: the record plus the live background
+/// activity (`summarizing`, `migrating` or `handoff`) so a freshly loaded
+/// list can mark running sessions.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct SessionListEntry {
+    #[serde(flatten)]
+    pub session: crate::SessionRecord,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<&'static str>,
+}
+
+impl SessionListEntry {
+    pub(crate) fn for_session(state: &AppState, session: crate::SessionRecord) -> Self {
+        let activity = if let Some(migration) = active_migration(state, &session.id) {
+            Some(if migration.strategy == "summarize" {
+                "summarizing"
+            } else {
+                "migrating"
+            })
+        } else if crate::handoff_state::active_handoff(&session.id).is_some() {
+            Some("handoff")
+        } else {
+            None
+        };
+        Self { session, activity }
+    }
 }
 
 impl SessionWithMigration {
     pub(crate) fn for_session(state: &AppState, session: crate::SessionRecord) -> Self {
         let migration = active_migration(state, &session.id);
+        let handoff = crate::handoff_state::active_handoff(&session.id);
         let (effective_permission_mode, permission_modes) =
             crate::routes_permissions::session_permission_info(state, &session);
         Self {
             session,
             migration,
+            handoff,
             effective_permission_mode,
             permission_modes,
         }

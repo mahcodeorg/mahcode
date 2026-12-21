@@ -63,4 +63,63 @@ describe('sessionReducer migration events and hydration', () => {
     });
     expect(state.migration).toEqual(SAMPLE_MIGRATION);
   });
+
+  it('tracks handoff events and the streamed summary preview', () => {
+    let state = initialSessionState('s1');
+    state = sessionReducer(state, {
+      type: 'event',
+      now: 1000,
+      event: {
+        type: 'session_handoff_started',
+        session_id: 's1',
+        model: 'glm-5.3-flash',
+        override_current: false,
+      },
+    });
+    expect(state.handoff).toEqual({ model: 'glm-5.3-flash', override_current: false });
+    expect(state.summaryPreview).toEqual({ text: '', thinking: '' });
+
+    state = sessionReducer(state, {
+      type: 'event',
+      now: 1100,
+      event: { type: 'session_summary_progress', session_id: 's1', delta: 'thinking hard', thinking: true },
+    });
+    expect(state.summaryPreview).toEqual({ text: '', thinking: 'thinking hard' });
+
+    state = sessionReducer(state, {
+      type: 'event',
+      now: 1200,
+      event: { type: 'session_summary_progress', session_id: 's1', delta: 'the summary', thinking: false },
+    });
+    expect(state.summaryPreview).toEqual({ text: 'the summary', thinking: 'thinking hard' });
+
+    state = sessionReducer(state, {
+      type: 'event',
+      now: 1300,
+      event: { type: 'session_handoff_finished', session_id: 's1', new_session_id: 's2' },
+    });
+    expect(state.handoff).toBeNull();
+    expect(state.summaryPreview).toBeNull();
+  });
+
+  it('resets the preview when a migration starts', () => {
+    let state = initialSessionState('s1');
+    state = sessionReducer(state, {
+      type: 'event',
+      now: 1000,
+      event: { type: 'session_summary_progress', session_id: 's1', delta: 'stale', thinking: false },
+    });
+    expect(state.summaryPreview?.text).toBe('stale');
+
+    state = sessionReducer(state, {
+      type: 'event',
+      now: 1100,
+      event: {
+        type: 'session_migration_started',
+        session_id: 's1',
+        ...SAMPLE_MIGRATION,
+      },
+    });
+    expect(state.summaryPreview).toEqual({ text: '', thinking: '' });
+  });
 });

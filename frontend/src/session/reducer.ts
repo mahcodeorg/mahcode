@@ -356,9 +356,25 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
           summary_model: event.summary_model ?? null,
           headline: event.headline,
         },
+        summaryPreview: { text: '', thinking: '' },
       };
     case 'session_migration_finished':
-      return { ...state, migration: null };
+      return { ...state, migration: null, summaryPreview: null };
+    case 'session_handoff_started':
+      return {
+        ...state,
+        handoff: { model: event.model, override_current: event.override_current ?? false },
+        summaryPreview: { text: '', thinking: '' },
+      };
+    case 'session_handoff_finished':
+      return { ...state, handoff: null, summaryPreview: null };
+    case 'session_summary_progress': {
+      const current = state.summaryPreview ?? { text: '', thinking: '' };
+      if (event.thinking) {
+        return { ...state, summaryPreview: { ...current, thinking: current.thinking + event.delta } };
+      }
+      return { ...state, summaryPreview: { ...current, text: current.text + event.delta } };
+    }
     case 'user_message_added': {
       const existingIdx = state.items.findIndex((item) => item.kind === 'user' && item.key === event.message_id);
       if (existingIdx !== -1) {

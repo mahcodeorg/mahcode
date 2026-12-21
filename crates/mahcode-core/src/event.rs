@@ -476,6 +476,38 @@ pub enum SystemEvent {
         /// How the transcript was carried (`"direct"` or `"bridged"`).
         method: String,
     },
+    /// A chunk of the in-flight summary text (handoff or engine-migration
+    /// summarization) reached the daemon. Consumers stream it as a live preview.
+    SessionSummaryProgress {
+        /// Session whose summary is being written.
+        session_id: SessionId,
+        /// Incremental text chunk.
+        delta: String,
+        /// The chunk belongs to the model's reasoning, not the summary itself.
+        #[serde(default)]
+        thinking: bool,
+    },
+    /// A session started handing its context over to a fresh session.
+    SessionHandoffStarted {
+        /// Session being handed off.
+        session_id: SessionId,
+        /// Model that writes the handoff summary.
+        model: String,
+        /// Whether the current session is replaced instead of a new one created.
+        #[serde(default)]
+        override_current: bool,
+    },
+    /// A session finished handing its context over (successfully or not).
+    SessionHandoffFinished {
+        /// Session that was handed off.
+        session_id: SessionId,
+        /// Session that received the summary, when a new one was created.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        new_session_id: Option<SessionId>,
+        /// Failure reason, when the handoff did not complete.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     /// A long-term memory reflection run started.
     ReflectionStarted {
         /// Reflection run id (UUID string).

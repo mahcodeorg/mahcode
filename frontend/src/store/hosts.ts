@@ -49,6 +49,10 @@ const LIST_EVENTS = new Set<string>([
   'session_metadata_changed',
   'session_model_changed',
   'session_deleted',
+  'session_migration_started',
+  'session_migration_finished',
+  'session_handoff_started',
+  'session_handoff_finished',
 ]);
 
 function applyEvent(state: HostSnapshot, event: SystemEvent, nowIso: string): HostSnapshot {

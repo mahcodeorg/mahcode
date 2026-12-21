@@ -28,3 +28,29 @@ describe('SessionMiniRow engine icon', () => {
     expect(html).toContain('role="img"');
   });
 });
+
+describe('SessionMiniRow activity marker', () => {
+  it('shows a purple spinner and a label while the session is being summarized', () => {
+    const html = row({ activity: 'summarizing' });
+    expect(html).toContain('data-testid="session-activity"');
+    expect(html).toContain('Summarizing');
+    expect(html).toContain('spinner-ring');
+    expect(html).toContain('text-progress');
+    expect(html).toContain('aria-label="Summarizing"');
+  });
+
+  it('labels a handoff run', () => {
+    const html = row({ activity: 'handoff' });
+    expect(html).toContain('Handing off');
+  });
+
+  it('labels a plain migration', () => {
+    const html = row({ activity: 'migrating' });
+    expect(html).toContain('Migrating');
+  });
+
+  it('shows no activity marker for an idle session', () => {
+    const html = row({});
+    expect(html).not.toContain('data-testid="session-activity"');
+  });
+});

@@ -42,6 +42,16 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
       return patch(event.session_id, { pinned_at: event.pinned_at, archived_at: event.archived_at });
     case 'session_model_changed':
       return patch(event.session_id, { selected_model: event.selected_model });
+    case 'session_migration_started':
+      return patch(event.session_id, {
+        activity: event.strategy === 'summarize' ? 'summarizing' : 'migrating',
+      });
+    case 'session_migration_finished':
+      return patch(event.session_id, { activity: null });
+    case 'session_handoff_started':
+      return patch(event.session_id, { activity: 'handoff' });
+    case 'session_handoff_finished':
+      return patch(event.session_id, { activity: null });
     case 'session_deleted': {
       if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
       const doomed = sessionTreeIds(sessions, event.session_id);

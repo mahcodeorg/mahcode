@@ -32,6 +32,7 @@ import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
+import { SummaryProgressCard } from './SummaryProgressCard';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import { useSessionOverview } from './overview/SessionOverview';
@@ -49,6 +50,24 @@ import { useTelemetryPanel } from './useTelemetryPanel';
 import { useQuota } from '../../session/useQuota';
 
 type Dialog = 'help' | 'rename' | 'delete' | 'handoff' | null;
+
+/** A handoff this client started: the run lives in the session's progress card. */
+interface HandoffRun {
+  /** Model writing the summary. */
+  model: string;
+  /** Whether the current session is replaced instead of a new one created. */
+  overrideCurrent: boolean;
+  /** Current stage line shown under the headline. */
+  stage: string;
+  /** When the run started (ms since epoch). */
+  startedAt: number;
+  /** The summary text written so far. */
+  text: string;
+  /** The model's reasoning about the summary. */
+  thinking: string;
+  /** Failure message, when the run failed. */
+  error: string | null;
+}
 
 export interface SessionPaneProps {
   api: ApiClient;
@@ -129,6 +148,16 @@ export function SessionPane({
   const [composerClearSeq, setComposerClearSeq] = useState(0);
   const previewSeqRef = useRef(0);
 
+  // The handoff run this client started (the daemon also announces it to every
+  // other client through the `session_handoff_*` events).
+  const [handoffRun, setHandoffRun] = useState<HandoffRun | null>(null);
+  // Identifies the latest run so a stale promise cannot touch a newer one.
+  const handoffSeqRef = useRef(0);
+  useEffect(() => {
+    handoffSeqRef.current += 1;
+    setHandoffRun(null);
+  }, [sessionId]);
+
   // Sync model on session switch, external record.selected_model changes, or late-arriving catalog.
   useEffect(() => {
     if (prevSessionIdRef.current !== sessionId) {
@@ -159,6 +188,14 @@ export function SessionPane({
     if (state.migration) setPendingMigration(null);
   }, [state.migration]);
 
+  // When a daemon-announced handoff (no local run) was first seen here, so the
+  // card can show elapsed time.
+  const [announcedSince, setAnnouncedSince] = useState<number | null>(null);
+  const hasAnnouncedHandoff = state.handoff !== null;
+  useEffect(() => {
+    setAnnouncedSince(hasAnnouncedHandoff ? Date.now() : null);
+  }, [hasAnnouncedHandoff, sessionId]);
+
   const applyModelChange = useCallback(
     (id: string) => {
       setPendingMigration(null);
@@ -185,6 +222,8 @@ export function SessionPane({
   const isChild = !!record?.parent_session_id || !!state.parentSessionId;
   const roleUnknown = !record && !state.loaded;
   const isMigrating = state.migration !== null;
+  const isHandingOff = handoffRun !== null || state.handoff !== null;
+  const isBusy = isMigrating || isHandingOff;
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -382,6 +421,51 @@ export function SessionPane({
     }),
     [models.length],
   );
+
+  const startHandoff = useCallback(
+    (selected: string, overrideCurrent: boolean) => {
+      setDialog(null);
+      const runId = ++handoffSeqRef.current;
+      setHandoffRun({
+        model: selected,
+        overrideCurrent,
+        stage: `Summarizing with ${selected}…`,
+        startedAt: Date.now(),
+        text: '',
+        thinking: '',
+        error: null,
+      });
+      void (commands ?? noop)
+        .handoff(selected, overrideCurrent, (event) => {
+          if (event.type === 'status') {
+            if (event.stage === 'replacing_session') {
+              setHandoffRun((prev) => (prev ? { ...prev, stage: 'Replacing current session…' } : prev));
+            } else if (event.stage === 'creating_session') {
+              setHandoffRun((prev) => (prev ? { ...prev, stage: 'Creating new session…' } : prev));
+            } else if (event.stage === 'streaming') {
+              setHandoffRun((prev) =>
+                prev ? { ...prev, stage: `Summarizing with ${event.model ?? selected}…` } : prev,
+              );
+            }
+          } else if (event.type === 'thinking') {
+            setHandoffRun((prev) => (prev ? { ...prev, thinking: prev.thinking + event.delta } : prev));
+          } else if (event.type === 'delta') {
+            setHandoffRun((prev) => (prev ? { ...prev, text: prev.text + event.delta } : prev));
+          }
+        })
+        .then(() => {
+          if (handoffSeqRef.current === runId) setHandoffRun(null);
+        })
+        .catch((error: Error) => {
+          if (handoffSeqRef.current !== runId) return;
+          setHandoffRun((prev) =>
+            prev ? { ...prev, error: error.message || 'Handoff failed', stage: '' } : prev,
+          );
+        });
+    },
+    [commands, noop],
+  );
+
   const loadMentions = useCallback(() => loadMentionCatalog(api, sessionId), [api, sessionId]);
   const workspaceId = record?.workspace_id ?? null;
   const searchFiles = useMemo(
@@ -392,6 +476,37 @@ export function SessionPane({
     [api, workspaceId],
   );
   const runCommand = useSlashCommands({ session, model, watchdog: live.watchdog, workspace: commands ?? noop, ui });
+
+  // The handoff card: this client's own run first, otherwise the run the
+  // daemon announced (another client, or a reconnect).
+  const handoffCard = useMemo(() => {
+    const run = handoffRun;
+    if (!run && !state.handoff) return null;
+    const headline = run
+      ? run.overrideCurrent
+        ? 'Replacing this session with a handoff summary'
+        : 'Handing off to a new session'
+      : state.handoff?.override_current
+        ? 'Replacing this session with a handoff summary'
+        : 'Handing off to a new session';
+    const modelLabel = run?.model ?? state.handoff?.model ?? '';
+    const stage = run?.stage ?? `Summarizing with ${modelLabel}…`;
+    const preview = run
+      ? { text: run.text, thinking: run.thinking }
+      : (state.summaryPreview ?? { text: '', thinking: '' });
+    return (
+      <SummaryProgressCard
+        testId="handoff-progress-card"
+        headline={headline}
+        subline={stage}
+        startedAt={run?.startedAt ?? announcedSince ?? undefined}
+        preview={preview}
+        error={run?.error ?? null}
+        footnote="The chat is locked until the handoff finishes."
+        onDismiss={() => setHandoffRun(null)}
+      />
+    );
+  }, [handoffRun, announcedSince, state.handoff, state.summaryPreview]);
 
   const telemetryData: TelemetryPanelData = {
     view,
@@ -553,7 +668,9 @@ export function SessionPane({
             onConfirm={confirmMigration}
             onDismiss={() => setPendingMigration(null)}
             onCancel={session.cancel}
+            summaryPreview={state.summaryPreview}
           />
+          {handoffCard}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {
             const permissionInfo = record as (SessionRecord & Partial<SessionPermissionInfo>) | null;
@@ -563,13 +680,15 @@ export function SessionPane({
                 key={`${server.id}:${sessionId}`}
                 draftKey={`mahcode.draft.${server.id}.${sessionId}`}
                 running={state.running}
-                disabled={connection !== 'open' || roleUnknown || isMigrating}
+                disabled={connection !== 'open' || roleUnknown || isBusy}
                 placeholder={
-                  isMigrating
-                    ? 'Migrating session…'
-                    : connection !== 'open'
-                      ? 'Waiting for connection…'
-                      : undefined
+                  isHandingOff
+                    ? 'Handing off… chat is locked until it finishes'
+                    : isMigrating
+                      ? 'Migrating session… chat is locked until it finishes'
+                      : connection !== 'open'
+                        ? 'Waiting for connection…'
+                        : undefined
                 }
                 onSend={sendMessage}
                 onQueue={sendMessage}
@@ -588,7 +707,7 @@ export function SessionPane({
                     value={permissionInfo?.permission_mode}
                     effectiveMode={permissionInfo?.effective_permission_mode}
                     permissionModes={permissionInfo?.permission_modes}
-                    disabled={connection !== 'open' || isMigrating}
+                    disabled={connection !== 'open' || isBusy}
                     onChange={(mode) => {
                       void updateSessionPermission(api, sessionId, { permission_mode: mode })
                         .then(onSessionChanged)
@@ -601,7 +720,7 @@ export function SessionPane({
                     <BranchPicker
                       api={api}
                       sessionId={sessionId}
-                      disabled={connection !== 'open' || isMigrating}
+                      disabled={connection !== 'open' || isBusy}
                       running={state.running}
                       workingDir={record?.working_dir}
                       onSessionChanged={onSessionChanged}
@@ -610,7 +729,7 @@ export function SessionPane({
                   </div>
                 }
                 leftToolbar={
-                  <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isMigrating} className="min-w-0 shrink" />
+                  <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy} className="min-w-0 shrink" />
                 }
               />
             );
@@ -656,9 +775,7 @@ export function SessionPane({
           currentModel={model}
           loadCachedModel={() => api.getHandoffModel().then((r) => r.model)}
           onClose={() => setDialog(null)}
-          onConfirm={(selected, overrideCurrent, onEvent) =>
-            (commands ?? noop).handoff(selected, overrideCurrent, onEvent)
-          }
+          onConfirm={startHandoff}
         />
       )}
     </div>

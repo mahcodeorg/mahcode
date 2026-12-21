@@ -32,6 +32,7 @@ export default {
         shell: token('shell'),
         'shell-accent': token('shell-accent'),
         'input-border': token('input-border'),
+        progress: token('progress'),
         working: token('working'),
         'working-ink': token('working-ink'),
         attention: token('attention'),

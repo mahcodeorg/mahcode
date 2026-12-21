@@ -469,7 +469,7 @@ pub struct SessionFilter {
 async fn list_sessions(
     State(state): State<AppState>,
     Query(filter): Query<SessionFilter>,
-) -> Result<Json<Vec<crate::SessionRecord>>, ServerError> {
+) -> Result<Json<Vec<crate::migration_state::SessionListEntry>>, ServerError> {
     let mut sessions = state.db.list_sessions(filter.project_id.as_deref())?;
     if let Some(search) = &filter.search {
         let term = search.to_lowercase();
@@ -480,7 +480,12 @@ async fn list_sessions(
                 .is_some_and(|title| title.to_lowercase().contains(&term))
         });
     }
-    Ok(Json(sessions))
+    Ok(Json(
+        sessions
+            .into_iter()
+            .map(|session| crate::migration_state::SessionListEntry::for_session(&state, session))
+            .collect(),
+    ))
 }
 
 /// `POST /api/sessions` — create a new session.

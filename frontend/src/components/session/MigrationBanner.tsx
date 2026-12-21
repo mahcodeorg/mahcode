@@ -1,11 +1,10 @@
 import { clsx } from 'clsx';
-import { ArrowRightLeft, Brain, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRightLeft, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ActiveMigration, MigrationPreviewResponse, ModelInfo } from '../../api/types';
-import { formatDuration } from '../../lib/format';
-import { Button, Spinner } from '../ui/primitives';
+import { Button } from '../ui/primitives';
 import { isNativeModel, ModelPicker } from './ModelPicker';
-import { useNow } from './tools/SubagentRow';
+import { SummaryProgressCard, type SummaryPreview } from './SummaryProgressCard';
 
 function pickDefaultSummaryModel(preview: MigrationPreviewResponse, nativeModels: ModelInfo[]): string | null {
   if (preview.remembered_model && nativeModels.some((m) => m.id === preview.remembered_model)) {
@@ -23,6 +22,7 @@ export function MigrationBanner({
   onConfirm,
   onDismiss,
   onCancel,
+  summaryPreview = null,
 }: {
   /** Active in-progress migration (takes precedence over pre-switch preview). */
   active?: ActiveMigration | null;
@@ -34,6 +34,8 @@ export function MigrationBanner({
   onConfirm?: (strategy: 'as_is' | 'summarize', summaryModel: string | null) => void;
   onDismiss?: () => void;
   onCancel?: () => void;
+  /** Live preview of the summary being written. */
+  summaryPreview?: SummaryPreview | null;
 }) {
   const nativeModels = useMemo(() => models.filter(isNativeModel), [models]);
   const canSummarize = Boolean(preview?.summary_available && nativeModels.length > 0);
@@ -44,13 +46,10 @@ export function MigrationBanner({
     preview ? pickDefaultSummaryModel(preview, nativeModels) : null,
   );
 
-  const startedAtRef = useRef<number | null>(null);
   const activeKey = active ? `${active.from_key}->${active.to_key}:${active.strategy}` : null;
-  useEffect(() => {
-    startedAtRef.current = activeKey ? Date.now() : null;
-  }, [activeKey]);
-  const now = useNow(Boolean(active));
-  const elapsed = startedAtRef.current !== null ? formatDuration(Math.max(0, now - startedAtRef.current)) : '0s';
+  // Computed synchronously so the very first render already has a start time.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const startedAt = useMemo(() => (activeKey ? Date.now() : undefined), [activeKey]);
 
   useEffect(() => {
     if (!preview) return;
@@ -65,42 +64,15 @@ export function MigrationBanner({
         ? `Summarizing context${active.summary_model ? ` with ${active.summary_model}` : ''}…`
         : `Preparing context for ${active.to}…`;
     return (
-      <div className="shrink-0 px-4 pt-2 sm:px-8">
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="migration-banner-active"
-          className="mx-auto w-full max-w-3xl rounded-xl border border-border snake-border shadow-sm"
-        >
-          <div className="relative overflow-hidden rounded-[10.5px] bg-surface px-4 py-3 subagent-working">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                <Spinner className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-fg">
-                    <span className="shimmer-text">{active.headline}</span>
-                  </p>
-                  <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted">
-                    <Brain className="pulse-dot h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-                    <span className="shimmer-text min-w-0 truncate">{thinkingLine}</span>
-                    <span className="shrink-0 tabular-nums text-faint">{elapsed}</span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-muted">
-                    Cancelling mid-migration may leave the conversation partly moved.
-                  </p>
-                </div>
-              </div>
-              <Button
-                variant="secondary"
-                onClick={onCancel}
-                className="min-h-[34px] shrink-0 px-3 text-xs text-muted hover:text-fg"
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <SummaryProgressCard
+        testId="migration-banner-active"
+        headline={active.headline}
+        subline={thinkingLine}
+        startedAt={startedAt}
+        preview={summaryPreview}
+        footnote="Cancelling mid-migration may leave the conversation partly moved."
+        onCancel={onCancel}
+      />
     );
   }
 

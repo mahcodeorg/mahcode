@@ -64,12 +64,17 @@ export function SessionMiniRow({
   // the status mark then only shows when it carries signal (not idle/done).
   const engine = externalEngine(session.agent, session.selected_model, session.title);
   const quietState = state === 'idle' || state === 'done';
+  // A session whose context is being summarized or handed off shows what the
+  // daemon is doing instead of its usual status mark.
+  const activity = session.activity ?? null;
+  const activityLabel = activity === 'handoff' ? 'Handing off' : activity === 'summarizing' ? 'Summarizing' : 'Migrating';
 
   return (
     <div
       className={[
         'group/row relative flex w-full items-center rounded-md transition-colors',
         indented ? 'pl-3.5' : '',
+        activity ? 'bg-progress/10 text-fg' : '',
         multiSelected
           ? 'bg-unread/20 text-fg'
           : selected
@@ -99,20 +104,32 @@ export function SessionMiniRow({
         }}
         className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left text-[12px]"
       >
-        {engine ? (
+        {activity ? (
+          <span
+            className="spinner-ring h-3 w-3 shrink-0 text-progress"
+            role="img"
+            aria-label={activityLabel}
+            title={activityLabel}
+          />
+        ) : engine ? (
           <EngineIcon engine={engine} className="h-3.5 w-3.5 shrink-0" />
         ) : (
           <AgentStatusMark state={state} size={13} />
         )}
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        {engine && !quietState ? <AgentStatusMark state={state} size={11} /> : null}
+        {activity ? (
+          <span className="shimmer-progress shrink-0 text-[10px]" data-testid="session-activity">
+            {activityLabel}
+          </span>
+        ) : null}
+        {engine && !quietState && !activity ? <AgentStatusMark state={state} size={11} /> : null}
         {session.pinned_at ? <Pin size={10} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
         {model ? (
           <span className="shrink-0 truncate rounded bg-fg/10 px-1 font-mono text-[10px] text-muted max-w-[84px]">
             {model}
           </span>
         ) : null}
-        {age ? (
+        {age && !activity ? (
           <span className="shrink-0 text-[10px] text-faint group-hover/row:hidden group-focus-within/row:hidden">
             {age}
           </span>

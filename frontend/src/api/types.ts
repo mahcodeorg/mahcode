@@ -83,9 +83,27 @@ export interface SessionRecord
   working_dir?: string | null;
   /** Active cross-engine migration on the daemon, if one is currently in flight. */
   migration?: ActiveMigration | null;
+  /** Active session handoff on the daemon, if one is currently in flight. */
+  handoff?: ActiveHandoff | null;
+  /**
+   * Frontend-only marker: the session is being summarized or handed off.
+   * Derived from the live `session_migration_*` / `session_handoff_*` events.
+   */
+  activity?: SessionActivity | null;
 }
 
+/** What the daemon is currently doing to a session's context. */
+export type SessionActivity = 'migrating' | 'summarizing' | 'handoff';
+
 export type MigrationStrategy = 'as_is' | 'summarize' | 'fresh';
+
+/** A session handoff that is currently running on the daemon. */
+export interface ActiveHandoff {
+  /** Model writing the handoff summary. */
+  model: string;
+  /** Whether the current session is replaced instead of a new one created. */
+  override_current: boolean;
+}
 
 export interface ActiveMigration {
   from: string;
@@ -404,6 +422,14 @@ export type SystemEvent =
       carried: number;
       omitted: number;
       method: string;
+    }
+  | { type: 'session_summary_progress'; session_id: Uuid; delta: string; thinking?: boolean }
+  | { type: 'session_handoff_started'; session_id: Uuid; model: string; override_current?: boolean }
+  | {
+      type: 'session_handoff_finished';
+      session_id: Uuid;
+      new_session_id?: Uuid | null;
+      error?: string | null;
     }
   | {
       type: 'reflection_started';

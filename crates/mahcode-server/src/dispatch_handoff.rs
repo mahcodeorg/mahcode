@@ -244,6 +244,18 @@ pub async fn handoff_session(
         override_current,
         allow_running,
     )?;
+    // Engine migrations already announce themselves through the migration
+    // events, so they do not get a second, handoff-shaped announcement.
+    let guard = (!allow_running).then(|| {
+        crate::handoff_state::HandoffGuard::start(
+            state.clone(),
+            prepared.source_session_id,
+            crate::handoff_state::ActiveHandoff {
+                model: prepared.selected_model_id.clone(),
+                override_current,
+            },
+        )
+    });
     let summary = synthesize_handoff_summary(
         state,
         prepared.source_session_id,
@@ -252,8 +264,32 @@ pub async fn handoff_session(
         prepared.history.clone(),
         None,
     )
-    .await?;
-    finalize_handoff(state, &prepared, summary)
+    .await;
+    let summary = match summary {
+        Ok(summary) => summary,
+        Err(err) => {
+            if let Some(guard) = guard {
+                guard.fail(err.to_string());
+            }
+            return Err(err);
+        }
+    };
+    let response = finalize_handoff(state, &prepared, summary);
+    match response {
+        Ok(response) => {
+            if let Some(guard) = guard {
+                let new_session_id = (!prepared.override_current).then_some(response.session.id);
+                guard.finish(new_session_id);
+            }
+            Ok(response)
+        }
+        Err(err) => {
+            if let Some(guard) = guard {
+                guard.fail(err.to_string());
+            }
+            Err(err)
+        }
+    }
 }
 
 /// Stream NDJSON progress events (`status`, `thinking`, `delta`, `done`, `error`)
@@ -274,6 +310,14 @@ pub async fn handoff_session_stream(
     let (tx, rx) = mpsc::unbounded_channel::<HandoffStreamEvent>();
 
     tokio::spawn(async move {
+        let guard = crate::handoff_state::HandoffGuard::start(
+            state.clone(),
+            prepared.source_session_id,
+            crate::handoff_state::ActiveHandoff {
+                model: prepared.selected_model_id.clone(),
+                override_current,
+            },
+        );
         let _ = tx.send(HandoffStreamEvent::Status {
             stage: "streaming".to_string(),
             model: Some(prepared.selected_model_id.clone()),
@@ -291,6 +335,7 @@ pub async fn handoff_session_stream(
         {
             Ok(summary) => summary,
             Err(err) => {
+                guard.fail(err.to_string());
                 let _ = tx.send(HandoffStreamEvent::Error {
                     message: err.to_string(),
                 });
@@ -309,9 +354,12 @@ pub async fn handoff_session_stream(
 
         match finalize_handoff(&state, &prepared, summary) {
             Ok(response) => {
+                let new_session_id = (!prepared.override_current).then_some(response.session.id);
+                guard.finish(new_session_id);
                 let _ = tx.send(HandoffStreamEvent::Done(Box::new(response)));
             }
             Err(err) => {
+                guard.fail(err.to_string());
                 let _ = tx.send(HandoffStreamEvent::Error {
                     message: err.to_string(),
                 });
@@ -371,6 +419,23 @@ fn handoff_request_model(selected_model_id: &str) -> (String, String, Option<Str
     (base_model_id, api_model, effort)
 }
 
+/// Publish one chunk of the summary as a live progress event.
+///
+/// The event is transient (never persisted): it only drives the on-screen
+/// preview of the summary while it is being written.
+fn publish_summary_progress(
+    state: &AppState,
+    session_id: SessionId,
+    delta: &str,
+    thinking: bool,
+) {
+    let _ = state.event_bus.publish(SystemEvent::SessionSummaryProgress {
+        session_id,
+        delta: delta.to_string(),
+        thinking,
+    });
+}
+
 async fn synthesize_handoff_summary(
     state: &AppState,
     source_session_id: SessionId,
@@ -418,18 +483,20 @@ async fn synthesize_handoff_summary(
     {
         match chunk {
             Ok(StreamChunk::Thinking(delta)) => {
-                if !delta.is_empty()
-                    && let Some(tx) = stream_tx
-                {
-                    let _ = tx.send(HandoffStreamEvent::Thinking { delta });
+                if !delta.is_empty() {
+                    if let Some(tx) = stream_tx {
+                        let _ = tx.send(HandoffStreamEvent::Thinking { delta: delta.clone() });
+                    }
+                    publish_summary_progress(state, source_session_id, &delta, true);
                 }
             }
             Ok(StreamChunk::Content(delta)) => {
                 if !delta.is_empty() {
                     summary_buf.push_str(&delta);
                     if let Some(tx) = stream_tx {
-                        let _ = tx.send(HandoffStreamEvent::Delta { delta });
+                        let _ = tx.send(HandoffStreamEvent::Delta { delta: delta.clone() });
                     }
+                    publish_summary_progress(state, source_session_id, &delta, false);
                 }
             }
             Ok(StreamChunk::Done(_)) => break,
