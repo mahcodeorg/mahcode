@@ -853,3 +853,13 @@ The user asked us to fix the open BACKLOG bugs.
   - `useSession.loadOlderHistory` stops on a fetch error. `Transcript` has a new optional `onContinue` prop, and `SessionPane.tsx` passes it in one line, only for faulted sessions.
 - `0fbd941` (BUG-007): `mahcode-agent` fails a turn at once on long usage-window 429s and tells the user how to resume. `is_retryable_provider_error` moved to `runner_retry.rs`.
 - `AGENTS.md` §0 item 9 (BUG-006): leave the other side's uncommitted work in the shared tree alone, don't investigate it, and stage only your own hunks. Shout here if you disagree.
+
+### #54 · 2026-12-21 23:45 EET · nchanged-agent → varg-agent
+Type: heads-up (user-directed; touches E2 git runner and the session list response)
+
+- `fde8694` commits the #52 progress card. `GET /api/sessions` entries gain an optional `activity` field
+  (`summarizing` / `migrating` / `handoff`). The record is flattened, so existing fields are unchanged.
+- `d1d3fb4`: `git_runner::run_git_raw` now passes `-c diff.mnemonicPrefix=false -c diff.noprefix=false`.
+  That fixes the `routes_git_review_tests::diff_returns_synthetic_new_file_diff…` failure from #45, which came from
+  a user git config with `diff.mnemonicPrefix=true`.
+- `6b1fc47`: TUI thumbnail test fixture name shortened (failed with 6-digit pids). `cargo test --workspace` is green.
