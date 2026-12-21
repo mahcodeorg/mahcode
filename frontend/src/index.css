@@ -2,21 +2,41 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Theme tokens (RGB triplets, consumed by tailwind.config.ts). Light by default,
-   dark when the system prefers it. One accent color; everything else neutral. */
+/* Theme tokens (RGB triplets, consumed by tailwind.config.ts). Calm neutral
+   greyscale; color only carries status (working / attention / done / failed).
+   Values follow docs/plans/workspace-ui.md section 9. Translucent hairlines are
+   precomputed against the pane surface so Tailwind alpha modifiers keep working. */
 :root {
-  --bg: 250 250 250;
+  --bg: 255 255 255;
+  --shell: 245 245 245;
+  --shell-accent: 234 234 234;
   --surface: 255 255 255;
-  --raised: 243 243 245;
-  --border: 226 226 230;
-  --fg: 24 24 27;
-  --muted: 92 92 102;
-  --faint: 150 150 160;
-  --accent: 99 87 240;
-  --accent-fg: 255 255 255;
-  --danger: 210 52 52;
-  --success: 22 150 90;
-  --warn: 196 130 10;
+  --raised: 245 245 245;
+  --border: 229 229 229;
+  --input-border: 229 229 229;
+  --fg: 10 10 10;
+  --muted: 105 105 105;
+  --faint: 161 161 161;
+  --accent: 23 23 23;
+  --accent-fg: 250 250 250;
+  --working: 234 179 8;
+  --working-ink: 180 83 9;
+  --attention: 234 88 12;
+  --success: 20 118 56;
+  --danger: 228 0 20;
+  --warn: 202 138 4;
+  --unread: 59 130 246;
+  --git-added: 88 124 12;
+  --git-modified: 137 85 3;
+  --git-deleted: 173 7 7;
+  --chat-canvas: rgb(var(--surface));
+  --chat-fg: color-mix(in srgb, rgb(var(--fg)) 88%, rgb(var(--surface)));
+  --chat-fg-strong: color-mix(in srgb, rgb(var(--fg)) 98%, rgb(var(--surface)));
+  --chat-user-surface: color-mix(in srgb, rgb(var(--fg)) 4%, rgb(var(--surface)));
+  --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 7%, rgb(var(--surface)));
+  --chat-composer-surface: rgb(var(--surface));
+  --chat-composer-border: color-mix(in srgb, rgb(var(--fg)) 11%, rgb(var(--surface)));
+  --chat-code-surface: color-mix(in srgb, rgb(var(--fg)) 2%, rgb(var(--surface)));
   --hljs-keyword: #a626a4;
   --hljs-string: #3f8a2e;
   --hljs-number: #b45f06;
@@ -33,18 +53,34 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: 7 7 9;
-    --surface: 14 15 18;
-    --raised: 26 28 33;
-    --border: 38 40 46;
-    --fg: 244 245 248;
-    --muted: 164 168 178;
-    --faint: 112 116 126;
-    --accent: 139 128 255;
-    --accent-fg: 255 255 255;
-    --danger: 244 98 98;
-    --success: 62 200 130;
-    --warn: 230 170 60;
+    --bg: 10 10 10;
+    --shell: 42 42 42;
+    --shell-accent: 53 53 53;
+    --surface: 23 23 23;
+    --raised: 38 38 38;
+    --border: 39 39 39;
+    --input-border: 58 58 58;
+    --fg: 240 240 240;
+    --muted: 172 172 172;
+    --faint: 115 115 115;
+    --accent: 229 229 229;
+    --accent-fg: 10 10 10;
+    --working: 234 179 8;
+    --working-ink: 250 204 21;
+    --attention: 249 115 22;
+    --success: 134 239 172;
+    --danger: 255 101 104;
+    --warn: 234 179 8;
+    --unread: 96 165 250;
+    --git-added: 129 184 139;
+    --git-modified: 226 192 141;
+    --git-deleted: 199 78 57;
+    --chat-canvas: color-mix(in srgb, rgb(var(--fg)) 5%, rgb(var(--surface)));
+    --chat-user-surface: color-mix(in srgb, rgb(var(--fg)) 7%, rgb(var(--surface)));
+    --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 6%, rgb(var(--surface)));
+    --chat-composer-surface: color-mix(in srgb, rgb(var(--fg)) 4%, rgb(var(--surface)));
+    --chat-composer-border: color-mix(in srgb, rgb(var(--fg)) 9%, rgb(var(--surface)));
+    --chat-code-surface: color-mix(in srgb, rgb(var(--fg)) 3.5%, rgb(var(--surface)));
     --hljs-keyword: #d19bf7;
     --hljs-string: #9fd38a;
     --hljs-number: #f2b072;
@@ -56,18 +92,34 @@
 }
 
 :root[data-theme='dark'] {
-  --bg: 7 7 9;
-  --surface: 14 15 18;
-  --raised: 26 28 33;
-  --border: 38 40 46;
-  --fg: 244 245 248;
-  --muted: 164 168 178;
-  --faint: 112 116 126;
-  --accent: 139 128 255;
-  --accent-fg: 255 255 255;
-  --danger: 244 98 98;
-  --success: 62 200 130;
-  --warn: 230 170 60;
+  --bg: 10 10 10;
+  --shell: 42 42 42;
+  --shell-accent: 53 53 53;
+  --surface: 23 23 23;
+  --raised: 38 38 38;
+  --border: 39 39 39;
+  --input-border: 58 58 58;
+  --fg: 240 240 240;
+  --muted: 172 172 172;
+  --faint: 115 115 115;
+  --accent: 229 229 229;
+  --accent-fg: 10 10 10;
+  --working: 234 179 8;
+  --working-ink: 250 204 21;
+  --attention: 249 115 22;
+  --success: 134 239 172;
+  --danger: 255 101 104;
+  --warn: 234 179 8;
+  --unread: 96 165 250;
+  --git-added: 129 184 139;
+  --git-modified: 226 192 141;
+  --git-deleted: 199 78 57;
+  --chat-canvas: color-mix(in srgb, rgb(var(--fg)) 5%, rgb(var(--surface)));
+  --chat-user-surface: color-mix(in srgb, rgb(var(--fg)) 7%, rgb(var(--surface)));
+  --chat-user-border: color-mix(in srgb, rgb(var(--fg)) 6%, rgb(var(--surface)));
+  --chat-composer-surface: color-mix(in srgb, rgb(var(--fg)) 4%, rgb(var(--surface)));
+  --chat-composer-border: color-mix(in srgb, rgb(var(--fg)) 9%, rgb(var(--surface)));
+  --chat-code-surface: color-mix(in srgb, rgb(var(--fg)) 3.5%, rgb(var(--surface)));
   --hljs-keyword: #d19bf7;
   --hljs-string: #9fd38a;
   --hljs-number: #f2b072;
@@ -93,6 +145,7 @@ body {
   @apply bg-bg font-sans text-fg antialiased;
   font-size: var(--app-font-size, 15px);
   line-height: 1.55;
+  letter-spacing: 0.01em;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
@@ -135,6 +188,7 @@ body {
 /* ---------------------------------------------------------------- Markdown */
 .markdown {
   overflow-wrap: anywhere;
+  letter-spacing: 0; /* chat text is tracked at 0, UI chrome at 0.01em */
 }
 .markdown > :first-child {
   margin-top: 0;
@@ -234,6 +288,18 @@ body {
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 600; }
 
+/* Status spinner: a ring in the current text color, 1 rotation/s in 12 steps. */
+@keyframes ring-spin {
+  to { transform: rotate(360deg); }
+}
+.spinner-ring {
+  display: inline-block;
+  border-radius: 9999px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  animation: ring-spin 1s steps(12, end) infinite;
+}
+
 @keyframes pulse-dot {
   0%, 100% { opacity: 0.35; }
   50% { opacity: 1; }
@@ -241,7 +307,7 @@ body {
 .pulse-dot { animation: pulse-dot 1.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .pulse-dot, .animate-spin, .snake-border::before { animation: none; }
+  .pulse-dot, .animate-spin, .spinner-ring, .snake-border::before { animation: none; }
 }
 
 @keyframes snake-spin {

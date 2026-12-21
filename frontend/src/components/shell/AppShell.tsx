@@ -29,20 +29,20 @@ export function AppShell({
   rightPanelWidth = 420,
 }: AppShellProps) {
   return (
-    <div className="app-shell flex w-full flex-col overflow-hidden bg-white text-neutral-950 dark:bg-[#0a0a0a] dark:text-[#f0f0f0]">
+    <div className="app-shell flex w-full flex-col overflow-hidden bg-bg text-fg">
       {header}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {sidebar && sidebarOpen ? (
           <aside
             aria-label="Sidebar"
             style={{ width: sidebarWidth }}
-            className="flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-neutral-200 bg-neutral-100 dark:border-white/[0.07] dark:bg-[#2a2a2a]"
+            className="flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border bg-shell"
           >
             {sidebar}
           </aside>
         ) : null}
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#171717]">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface">
           {main}
         </main>
 
@@ -50,7 +50,7 @@ export function AppShell({
           <aside
             aria-label="Review panel"
             style={{ width: rightPanelWidth }}
-            className="flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-neutral-200 bg-white dark:border-white/[0.07] dark:bg-[#171717]"
+            className="flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-border bg-surface"
           >
             {rightPanel}
           </aside>

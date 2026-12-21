@@ -43,8 +43,8 @@ export function TabGroupView({
       data-active={active ? 'true' : 'false'}
       onMouseDown={() => onFocus?.(group.id)}
       className={[
-        'flex h-full min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-[#171717]',
-        active ? 'ring-1 ring-inset ring-blue-500/30 dark:ring-blue-400/25' : '',
+        'flex h-full min-h-0 min-w-0 flex-1 flex-col bg-surface',
+        active ? 'ring-1 ring-inset ring-unread/30' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -64,18 +64,18 @@ export function TabGroupView({
         {activeTab ? (
           renderTab(activeTab)
         ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-neutral-500 dark:text-neutral-400">
-            <p className="text-sm font-medium text-neutral-600 dark:text-neutral-300">
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-muted">
+            <p className="text-sm font-medium text-muted">
               No open tab
             </p>
-            <p className="max-w-xs text-xs text-neutral-500 dark:text-neutral-500">
+            <p className="max-w-xs text-xs text-faint">
               Select a session or open a new tab in this pane.
             </p>
             {onNewTab ? (
               <button
                 type="button"
                 onClick={() => onNewTab(group.id)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-neutral-950 dark:border-white/10 dark:bg-white/[0.04] dark:text-neutral-200 dark:hover:bg-white/10"
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-raised px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:text-fg hover:bg-fg/10"
               >
                 <Plus size={13} />
                 New tab

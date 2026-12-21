@@ -5,7 +5,7 @@ import type { SidebarPrefs } from '../../api/uiState';
 import { SidebarOptionsMenu } from '../sidebar/SidebarOptionsMenu';
 
 const BTN =
-  'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100';
+  'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted transition-colors hover:text-fg hover:bg-fg/10';
 
 export interface SidebarFooterProps {
   prefs: SidebarPrefs;
@@ -22,19 +22,19 @@ export interface SidebarFooterProps {
 export function SidebarFooter(p: SidebarFooterProps) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   return (
-    <div className="relative shrink-0 border-t border-neutral-200/80 px-2 py-1.5 dark:border-white/[0.07]">
+    <div className="relative shrink-0 border-t border-border px-2 py-1.5">
       {p.error ? (
         <button
           type="button"
           onClick={p.onRefresh}
-          className="mb-1 flex w-full items-center gap-1.5 rounded-md bg-red-500/10 px-2 py-1 text-left text-[11px] text-red-600 dark:text-red-400"
+          className="mb-1 flex w-full items-center gap-1.5 rounded-md bg-danger/10 px-2 py-1 text-left text-[11px] text-danger"
         >
           <RefreshCw size={11} className="shrink-0" />
           <span className="min-w-0 truncate">{p.error} — retry</span>
         </button>
       ) : null}
       <div className="flex items-center gap-0.5">
-        <button type="button" onClick={p.onAutomations} aria-current={p.automationsActive} className={clsx(BTN, p.automationsActive && 'bg-neutral-200/70 text-neutral-900 dark:bg-white/10 dark:text-neutral-100')}>
+        <button type="button" onClick={p.onAutomations} aria-current={p.automationsActive} className={clsx(BTN, p.automationsActive && 'bg-fg/10 text-fg')}>
           <Timer size={13} />
           Automations
         </button>

@@ -86,26 +86,26 @@ export function WorkspaceCard({
       className={[
         'cursor-pointer rounded-[10px] px-2.5 py-2 transition-colors',
         selected
-          ? 'bg-neutral-200/80 dark:bg-[#353535]'
-          : 'hover:bg-neutral-200/45 dark:hover:bg-[#353535]/60',
-        dragOver ? 'ring-1 ring-neutral-500 dark:ring-neutral-400' : '',
+          ? 'bg-shell-accent'
+          : 'hover:bg-shell-accent/60',
+        dragOver ? 'ring-1 ring-faint' : '',
       ]
         .filter(Boolean)
         .join(' ')}
     >
       <div className="group/card flex items-center gap-2">
         <AgentStatusMark state={state} size={14} />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-neutral-900 dark:text-neutral-100">
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">
           {label}
         </span>
-        {workspace.pinned_at ? <Pin size={11} aria-label="Pinned" className="shrink-0 text-neutral-400 dark:text-neutral-500" /> : null}
+        {workspace.pinned_at ? <Pin size={11} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
         {workspace.note.trim() ? (
-          <span title={workspace.note} className="shrink-0 text-neutral-400 dark:text-neutral-500">
+          <span title={workspace.note} className="shrink-0 text-faint">
             <StickyNote size={12} />
           </span>
         ) : null}
         {workspace.kind === 'primary' ? (
-          <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 bg-neutral-200/80 dark:bg-white/10 dark:text-neutral-400">
+          <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-muted bg-fg/10">
             primary
           </span>
         ) : null}
@@ -119,7 +119,7 @@ export function WorkspaceCard({
               const rect = e.currentTarget.getBoundingClientRect();
               onOpenWorkspaceMenu(workspace, { x: rect.left, y: rect.bottom + 2 });
             }}
-            className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-300/60 hover:text-neutral-900 group-hover/card:flex focus:flex dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+            className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-muted hover:bg-fg/10 hover:text-fg group-hover/card:flex focus:flex hover:bg-fg/10"
           >
             <MoreHorizontal size={13} />
           </button>
@@ -127,15 +127,15 @@ export function WorkspaceCard({
       </div>
 
       {git ? (
-        <div className="mt-0.5 flex items-center gap-2 pl-[22px] font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
+        <div className="mt-0.5 flex items-center gap-2 pl-[22px] font-mono text-[11px] text-muted">
           <span className="min-w-0 truncate">{git.branch ?? 'detached'}</span>
           {git.ahead > 0 ? <span className="shrink-0">↑{git.ahead}</span> : null}
           {git.behind > 0 ? <span className="shrink-0">↓{git.behind}</span> : null}
           {git.insertions > 0 || git.deletions > 0 ? (
             <span className="shrink-0">
-              <span className="text-emerald-700 dark:text-emerald-300">+{git.insertions}</span>
+              <span className="text-success">+{git.insertions}</span>
               {'/'}
-              <span className="text-red-600 dark:text-red-400">−{git.deletions}</span>
+              <span className="text-danger">−{git.deletions}</span>
             </span>
           ) : null}
         </div>
@@ -163,7 +163,7 @@ export function WorkspaceCard({
                 e.stopPropagation();
                 setExpanded(true);
               }}
-              className="px-1.5 py-0.5 text-left text-[11px] text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"
+              className="px-1.5 py-0.5 text-left text-[11px] text-muted hover:text-fg"
             >
               +{hiddenCount} more
             </button>

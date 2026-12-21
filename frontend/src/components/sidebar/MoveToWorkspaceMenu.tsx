@@ -41,14 +41,14 @@ export function MoveToWorkspaceMenu({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-[0_10px_24px_rgb(0_0_0_/_0.18)] dark:border-white/10 dark:bg-[#171717]"
+        className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-surface shadow-floating"
       >
-        <div className="flex items-start justify-between gap-2 border-b border-neutral-200 px-4 py-3 dark:border-white/[0.07]">
+        <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
           <div className="min-w-0">
-            <h2 className="text-[14px] font-semibold text-neutral-900 dark:text-neutral-100">
+            <h2 className="text-[14px] font-semibold text-fg">
               Move session
             </h2>
-            <p className="mt-0.5 truncate text-[12px] text-neutral-500 dark:text-neutral-400">
+            <p className="mt-0.5 truncate text-[12px] text-muted">
               {sessionTitle}
             </p>
           </div>
@@ -56,7 +56,7 @@ export function MoveToWorkspaceMenu({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="shrink-0 rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/5 dark:hover:text-neutral-200"
+            className="shrink-0 rounded-md p-1 text-faint hover:bg-fg/5 hover:text-fg"
           >
             <X size={14} />
           </button>
@@ -64,13 +64,13 @@ export function MoveToWorkspaceMenu({
 
         <div className="space-y-2 p-3">
           {disabled ? (
-            <p className="rounded-lg border border-neutral-200/80 bg-neutral-100/70 px-3 py-2 text-[12px] text-neutral-600 dark:border-white/[0.07] dark:bg-white/[0.04] dark:text-neutral-400">
+            <p className="rounded-lg border border-border bg-fg/10 px-3 py-2 text-[12px] text-muted">
               Stop the session before moving it.
             </p>
           ) : null}
 
           {workspaces.length === 0 ? (
-            <div className="px-2 py-6 text-center text-[12px] text-neutral-500 dark:text-neutral-400">
+            <div className="px-2 py-6 text-center text-[12px] text-muted">
               No workspaces available
             </div>
           ) : (
@@ -91,21 +91,21 @@ export function MoveToWorkspaceMenu({
                     }}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
                       isCurrent
-                        ? 'border-neutral-200 bg-neutral-100/80 text-neutral-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-neutral-300'
-                        : 'border-transparent text-neutral-800 hover:border-neutral-200 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-neutral-200 dark:hover:border-white/10 dark:hover:bg-white/[0.04]'
+                        ? 'border-border bg-fg/10 text-fg'
+                        : 'border-transparent text-muted hover:border-border hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50'
                     }`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-[13px] font-medium">{label}</span>
                         {ws.kind === 'primary' ? (
-                          <span className="shrink-0 rounded bg-neutral-200/80 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
+                          <span className="shrink-0 rounded bg-fg/10 px-1.5 py-0.5 text-[10px] font-medium text-muted">
                             primary
                           </span>
                         ) : null}
                       </div>
                       {branch ? (
-                        <div className="mt-0.5 flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+                        <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted">
                           <GitBranch size={11} className="shrink-0" />
                           <span className="truncate font-mono">{branch}</span>
                         </div>
@@ -115,7 +115,7 @@ export function MoveToWorkspaceMenu({
                       <Check
                         size={14}
                         aria-hidden="true"
-                        className="shrink-0 text-neutral-600 dark:text-neutral-300"
+                        className="shrink-0 text-muted"
                       />
                     ) : null}
                   </button>
@@ -124,11 +124,11 @@ export function MoveToWorkspaceMenu({
             </div>
           )}
 
-          <div className="flex items-center justify-end border-t border-neutral-200/70 pt-2 dark:border-white/[0.06]">
+          <div className="flex items-center justify-end border-t border-border pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-[13px] font-medium text-neutral-700 hover:bg-neutral-100 dark:border-white/10 dark:bg-transparent dark:text-neutral-300 dark:hover:bg-white/5"
+              className="rounded-lg border border-border bg-surface px-3 py-1.5 text-[13px] font-medium text-fg hover:bg-fg/5"
             >
               Cancel
             </button>

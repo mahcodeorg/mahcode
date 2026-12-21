@@ -104,23 +104,23 @@ export function WorkspaceSidebar({
   return (
     <div className="flex h-full min-h-0 flex-col select-none">
       {/* Fixed top block: search pill + section header */}
-      <div className="shrink-0 space-y-2 border-b border-neutral-200/80 px-2.5 pt-2.5 pb-2 dark:border-white/[0.07]">
+      <div className="shrink-0 space-y-2 border-b border-border px-2.5 pt-2.5 pb-2">
         <button
           type="button"
           onClick={() => onOpenPalette?.()}
           aria-label="Search workspaces and commands"
           data-sidebar-search
-          className="flex w-full items-center gap-2 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-left text-[12px] text-neutral-500 transition-colors hover:border-neutral-300 hover:text-neutral-700 dark:border-white/10 dark:bg-[#1f1f1f] dark:text-neutral-400 dark:hover:border-white/20 dark:hover:text-neutral-200"
+          className="flex w-full items-center gap-2 rounded-lg border border-input-border bg-surface px-2.5 py-1.5 text-left text-[12px] text-muted transition-colors hover:border-faint hover:text-fg"
         >
           <Search size={13} className="shrink-0" />
           <span className="min-w-0 flex-1 truncate">Search…</span>
-          <kbd className="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-500 dark:bg-white/10 dark:text-neutral-400">
+          <kbd className="shrink-0 rounded bg-raised px-1.5 py-0.5 font-mono text-[10px] text-muted">
             ⌘K
           </kbd>
         </button>
 
         <div className="flex items-center justify-between px-0.5">
-          <span className="text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
+          <span className="text-[11px] font-semibold tracking-wider text-muted uppercase">
             Projects
           </span>
           <button
@@ -128,7 +128,7 @@ export function WorkspaceSidebar({
             onClick={() => onNewWorkspace?.()}
             aria-label="New workspace"
             title="New workspace"
-            className="flex h-5 w-5 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-neutral-200/70 hover:text-neutral-800 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+            className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
           >
             <Plus size={13} />
           </button>
@@ -139,13 +139,13 @@ export function WorkspaceSidebar({
         <div
           role="toolbar"
           aria-label="Selected sessions"
-          className="flex shrink-0 items-center gap-1.5 border-b border-neutral-200/80 bg-sky-50 px-2.5 py-1.5 text-[12px] text-neutral-700 dark:border-white/[0.07] dark:bg-sky-400/10 dark:text-neutral-200"
+          className="flex shrink-0 items-center gap-1.5 border-b border-border bg-unread/10 px-2.5 py-1.5 text-[12px] text-fg"
         >
           <span className="min-w-0 flex-1 truncate">{selection.selected.size} selected</span>
           <button
             type="button"
             onClick={() => setOverlay({ kind: 'bulk-delete' })}
-            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-danger hover:bg-danger/10"
           >
             <Trash2 size={12} /> Delete
           </button>
@@ -154,7 +154,7 @@ export function WorkspaceSidebar({
             aria-label="Clear selection"
             title="Clear selection"
             onClick={() => setSelection(EMPTY_SELECTION)}
-            className="flex h-5 w-5 items-center justify-center rounded hover:bg-neutral-200/70 dark:hover:bg-white/10"
+            className="flex h-5 w-5 items-center justify-center rounded hover:bg-fg/10"
           >
             <X size={12} />
           </button>
@@ -166,19 +166,19 @@ export function WorkspaceSidebar({
         {visibleHosts.length > 0 ? (
           <div
             aria-label="Connected hosts"
-            className="mb-2 space-y-1 border-b border-neutral-200/60 pb-2 dark:border-white/[0.06]"
+            className="mb-2 space-y-1 border-b border-border pb-2"
           >
             {visibleHosts.map((host) => {
               const formatted = formatHostLabel(host, hostNamesById.get(host.id));
               return (
                 <div
                   key={host.id}
-                  className="flex items-center gap-1.5 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:text-neutral-300"
+                  className="flex items-center gap-1.5 px-1.5 py-0.5 text-[11px] text-muted"
                 >
-                  <Server size={11} className="shrink-0 text-neutral-400 dark:text-neutral-500" />
+                  <Server size={11} className="shrink-0 text-faint" />
                   <span className="min-w-0 truncate font-medium">{formatted.label}</span>
                   {formatted.detail ? (
-                    <span className="min-w-0 truncate text-neutral-400 dark:text-neutral-500">
+                    <span className="min-w-0 truncate text-faint">
                       {formatted.detail}
                     </span>
                   ) : null}
@@ -189,7 +189,7 @@ export function WorkspaceSidebar({
         ) : null}
 
         {groups.length === 0 ? (
-          <div className="px-2 py-8 text-center text-[12px] text-neutral-500 dark:text-neutral-400">
+          <div className="px-2 py-8 text-center text-[12px] text-muted">
             No matching workspaces
           </div>
         ) : (
@@ -204,7 +204,7 @@ export function WorkspaceSidebar({
                       type="button"
                       aria-expanded={!isCollapsed}
                       onClick={() => onToggleCollapsed?.(group.key)}
-                      className="flex min-w-0 flex-1 items-center gap-1 rounded px-0.5 py-0.5 text-left text-[11px] font-medium text-neutral-600 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-200"
+                      className="flex min-w-0 flex-1 items-center gap-1 rounded px-0.5 py-0.5 text-left text-[11px] font-medium text-muted transition-colors hover:text-fg"
                     >
                       {isCollapsed ? (
                         <ChevronRight size={12} className="shrink-0" />
@@ -212,7 +212,7 @@ export function WorkspaceSidebar({
                         <ChevronDown size={12} className="shrink-0" />
                       )}
                       <span className="min-w-0 flex-1 truncate">{group.label}</span>
-                      <span className="shrink-0 text-[10px] text-neutral-400 dark:text-neutral-500">
+                      <span className="shrink-0 text-[10px] text-faint">
                         {group.workspaces.length}
                       </span>
                     </button>
@@ -225,7 +225,7 @@ export function WorkspaceSidebar({
                         }}
                         aria-label={`${group.label} actions`}
                         title={`${group.label} actions`}
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity group-hover/header:opacity-100 hover:bg-neutral-200/70 hover:text-neutral-800 focus:opacity-100 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity group-hover/header:opacity-100 hover:text-fg focus:opacity-100 hover:bg-fg/10"
                       >
                         <MoreHorizontal size={12} />
                       </button>
@@ -236,7 +236,7 @@ export function WorkspaceSidebar({
                         onClick={() => onNewWorkspace?.(projectId)}
                         aria-label={`New workspace in ${group.label}`}
                         title={`New workspace in ${group.label}`}
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity group-hover/header:opacity-100 hover:bg-neutral-200/70 hover:text-neutral-800 focus:opacity-100 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity group-hover/header:opacity-100 hover:text-fg focus:opacity-100 hover:bg-fg/10"
                       >
                         <Plus size={12} />
                       </button>

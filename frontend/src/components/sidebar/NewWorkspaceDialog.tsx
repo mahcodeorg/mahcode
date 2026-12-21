@@ -20,9 +20,9 @@ export interface NewWorkspaceDialogProps {
 }
 
 const INPUT_CLASS =
-  'w-full rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[13px] text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none dark:border-white/10 dark:bg-[#1f1f1f] dark:text-neutral-100 dark:placeholder:text-neutral-500 dark:focus:border-white/25';
+  'w-full rounded-lg border border-input-border bg-surface px-2.5 py-1.5 text-[13px] text-fg placeholder:text-faint focus:border-faint focus:outline-none';
 
-const LABEL_CLASS = 'mb-1 block text-[11px] font-medium text-neutral-600 dark:text-neutral-400';
+const LABEL_CLASS = 'mb-1 block text-[11px] font-medium text-muted';
 
 /**
  * Modal dialog for creating a managed workspace (§5.5).
@@ -89,10 +89,10 @@ export function NewWorkspaceDialog({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-[0_10px_24px_rgb(0_0_0_/_0.18)] dark:border-white/10 dark:bg-[#171717]"
+        className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-surface shadow-floating"
       >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3 dark:border-white/[0.07]">
-          <h2 className="text-[14px] font-semibold text-neutral-900 dark:text-neutral-100">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+          <h2 className="text-[14px] font-semibold text-fg">
             New workspace
           </h2>
           <button
@@ -100,7 +100,7 @@ export function NewWorkspaceDialog({
             aria-label="Close"
             onClick={onCancel}
             disabled={pending}
-            className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 disabled:opacity-50 dark:text-neutral-500 dark:hover:bg-white/5 dark:hover:text-neutral-200"
+            className="rounded-md p-1 text-faint hover:bg-fg/5 hover:text-fg disabled:opacity-50"
           >
             <X size={14} />
           </button>
@@ -114,7 +114,7 @@ export function NewWorkspaceDialog({
             {fixedProjectLabel ? (
               <div
                 id="new-ws-project"
-                className="rounded-lg border border-neutral-200/80 bg-neutral-100/70 px-2.5 py-1.5 text-[13px] font-medium text-neutral-800 dark:border-white/[0.07] dark:bg-white/[0.04] dark:text-neutral-200"
+                className="rounded-lg border border-border bg-fg/10 px-2.5 py-1.5 text-[13px] font-medium text-muted"
               >
                 {fixedProjectLabel}
               </div>
@@ -137,7 +137,7 @@ export function NewWorkspaceDialog({
 
           <div>
             <label htmlFor="new-ws-name" className={LABEL_CLASS}>
-              Name <span className="font-normal text-neutral-400 dark:text-neutral-500">(optional)</span>
+              Name <span className="font-normal text-faint">(optional)</span>
             </label>
             <input
               id="new-ws-name"
@@ -153,7 +153,7 @@ export function NewWorkspaceDialog({
 
           <div>
             <label htmlFor="new-ws-branch" className={LABEL_CLASS}>
-              Branch <span className="font-normal text-neutral-400 dark:text-neutral-500">(optional)</span>
+              Branch <span className="font-normal text-faint">(optional)</span>
             </label>
             <input
               id="new-ws-branch"
@@ -168,7 +168,7 @@ export function NewWorkspaceDialog({
 
           <div>
             <label htmlFor="new-ws-base-ref" className={LABEL_CLASS}>
-              Base ref <span className="font-normal text-neutral-400 dark:text-neutral-500">(optional)</span>
+              Base ref <span className="font-normal text-faint">(optional)</span>
             </label>
             <input
               id="new-ws-base-ref"
@@ -183,7 +183,7 @@ export function NewWorkspaceDialog({
 
           <div>
             <label htmlFor="new-ws-note" className={LABEL_CLASS}>
-              Note <span className="font-normal text-neutral-400 dark:text-neutral-500">(optional)</span>
+              Note <span className="font-normal text-faint">(optional)</span>
             </label>
             <input
               id="new-ws-note"
@@ -199,7 +199,7 @@ export function NewWorkspaceDialog({
           {error ? (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+              className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger"
             >
               {error}
             </div>
@@ -210,14 +210,14 @@ export function NewWorkspaceDialog({
               type="button"
               onClick={onCancel}
               disabled={pending}
-              className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-[13px] font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 dark:border-white/10 dark:bg-transparent dark:text-neutral-300 dark:hover:bg-white/5"
+              className="rounded-lg border border-border bg-surface px-3 py-1.5 text-[13px] font-medium text-fg hover:bg-fg/5 disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={pending}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-neutral-800 disabled:opacity-60 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-fg/10 disabled:opacity-60"
             >
               {pending ? <Loader2 size={14} className="animate-spin" /> : null}
               Create workspace

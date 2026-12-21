@@ -48,7 +48,8 @@ describe('layout ops', () => {
   });
 
   it('splits a tab out only when its group keeps another tab', () => {
-    expect(splitTabOp('t1', 'row', 'g2')(base())).toEqual(base());
+    const single = base();
+    expect(splitTabOp('t1', 'row', 'g2')(single)).toBe(single);
     const two = openSessionOp('s2', { tabId: 't2', groupId: 'x' })(base());
     const out = splitTabOp('t2', 'row', 'g2')(two);
     expect(out.groups.g2?.tab_ids).toEqual(['t2']);

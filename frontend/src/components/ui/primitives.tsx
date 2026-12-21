@@ -9,7 +9,7 @@ const VARIANTS: Record<Variant, string> = {
   primary: 'bg-accent text-accent-fg hover:bg-accent/90 disabled:bg-accent/50',
   secondary: 'border border-border bg-surface text-fg hover:bg-raised disabled:opacity-50',
   ghost: 'text-muted hover:bg-raised hover:text-fg disabled:opacity-40',
-  danger: 'bg-danger text-white hover:bg-danger/90 disabled:opacity-50',
+  danger: 'bg-danger text-accent-fg hover:bg-danger/90 disabled:opacity-50',
 };
 
 export function Button({

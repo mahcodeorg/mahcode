@@ -29,6 +29,42 @@ export default {
         danger: token('danger'),
         success: token('success'),
         warn: token('warn'),
+        shell: token('shell'),
+        'shell-accent': token('shell-accent'),
+        'input-border': token('input-border'),
+        working: token('working'),
+        'working-ink': token('working-ink'),
+        attention: token('attention'),
+        unread: token('unread'),
+        'git-added': token('git-added'),
+        'git-modified': token('git-modified'),
+        'git-deleted': token('git-deleted'),
+        // Chat tokens are precomposed colors (color-mix), so no alpha modifier.
+        'chat-canvas': 'var(--chat-canvas)',
+        'chat-fg': 'var(--chat-fg)',
+        'chat-fg-strong': 'var(--chat-fg-strong)',
+        'chat-user-surface': 'var(--chat-user-surface)',
+        'chat-user-border': 'var(--chat-user-border)',
+        'chat-composer-surface': 'var(--chat-composer-surface)',
+        'chat-composer-border': 'var(--chat-composer-border)',
+        'chat-code-surface': 'var(--chat-code-surface)',
+      },
+      borderRadius: {
+        DEFAULT: '10px',
+        sm: '6px',
+        md: '8px',
+        lg: '10px',
+        xl: '14px',
+      },
+      boxShadow: {
+        floating: '0 10px 24px rgb(0 0 0 / 0.18)',
+      },
+      fontSize: {
+        '2xs': ['11px', { lineHeight: '1.4' }],
+        '3xs': ['10px', { lineHeight: '1.4' }],
+      },
+      animation: {
+        spin: 'spin 1s steps(12, end) infinite',
       },
       // Layering scale: use these names instead of raw z-* numbers.
       zIndex: {
@@ -38,8 +74,8 @@ export default {
         popover: '60',
       },
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
+        sans: ['"Geist Variable"', 'Geist', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        mono: ['"Geist Mono Variable"', '"Geist Mono"', '"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
     },
   },

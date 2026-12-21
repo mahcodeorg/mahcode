@@ -66,10 +66,10 @@ export function SessionMiniRow({
         'group/row relative flex w-full items-center rounded-md transition-colors',
         indented ? 'pl-3.5' : '',
         multiSelected
-          ? 'bg-sky-200/60 text-neutral-950 dark:bg-sky-400/20 dark:text-neutral-100'
+          ? 'bg-unread/20 text-fg'
           : selected
-            ? 'bg-neutral-200/80 text-neutral-950 dark:bg-white/10 dark:text-neutral-100'
-            : 'text-neutral-700 hover:bg-neutral-200/50 dark:text-neutral-300 dark:hover:bg-white/5',
+            ? 'bg-fg/10 text-fg'
+            : 'text-fg hover:bg-fg/5',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -96,14 +96,14 @@ export function SessionMiniRow({
       >
         <AgentStatusMark state={state} size={13} />
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        {session.pinned_at ? <Pin size={10} aria-label="Pinned" className="shrink-0 text-neutral-400 dark:text-neutral-500" /> : null}
+        {session.pinned_at ? <Pin size={10} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
         {model ? (
-          <span className="shrink-0 truncate rounded bg-neutral-200/70 px-1 font-mono text-[10px] text-neutral-600 max-w-[84px] dark:bg-white/10 dark:text-neutral-400">
+          <span className="shrink-0 truncate rounded bg-fg/10 px-1 font-mono text-[10px] text-muted max-w-[84px]">
             {model}
           </span>
         ) : null}
         {age ? (
-          <span className="shrink-0 text-[10px] text-neutral-400 group-hover/row:hidden group-focus-within/row:hidden dark:text-neutral-500">
+          <span className="shrink-0 text-[10px] text-faint group-hover/row:hidden group-focus-within/row:hidden">
             {age}
           </span>
         ) : null}
@@ -118,7 +118,7 @@ export function SessionMiniRow({
             const rect = e.currentTarget.getBoundingClientRect();
             onOpenMenu(session, { x: rect.left, y: rect.bottom + 2 });
           }}
-          className="mr-1 hidden h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-300/60 hover:text-neutral-900 group-hover/row:flex group-focus-within/row:flex dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+          className="mr-1 hidden h-5 w-5 shrink-0 items-center justify-center rounded text-muted hover:bg-fg/10 hover:text-fg group-hover/row:flex group-focus-within/row:flex"
         >
           <MoreHorizontal size={13} />
         </button>

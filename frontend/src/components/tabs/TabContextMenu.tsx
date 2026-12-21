@@ -23,13 +23,13 @@ export function TabContextMenu({ x, y, canSplit, onSplit, onClose, onDismiss }: 
       window.removeEventListener('keydown', onKey);
     };
   }, [onDismiss]);
-  const item = 'block w-full rounded px-2.5 py-1.5 text-left text-[12px] hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent dark:hover:bg-white/10';
+  const item = 'block w-full rounded px-2.5 py-1.5 text-left text-[12px] disabled:opacity-40 disabled:hover:bg-transparent hover:bg-fg/10';
   return (
     <div
       role="menu"
       style={{ left: x, top: y }}
       onMouseDown={(e) => e.stopPropagation()}
-      className="fixed z-popover w-40 rounded-lg border border-neutral-200 bg-white p-1 text-neutral-800 shadow-lg dark:border-white/10 dark:bg-[#242424] dark:text-neutral-100"
+      className="fixed z-popover w-40 rounded-lg border border-border bg-surface p-1 text-fg shadow-floating"
     >
       <button type="button" role="menuitem" disabled={!canSplit} className={item} onClick={() => { onSplit('row'); onDismiss(); }}>
         Split right

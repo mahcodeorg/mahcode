@@ -32,7 +32,7 @@ export function Switch({
       <span className={clsx('relative inline-block h-[18px] w-8 rounded-full transition-colors', checked ? 'bg-accent' : 'bg-border')}>
         <span
           className={clsx(
-            'absolute left-0 top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-transform',
+            'absolute left-0 top-[2px] h-[14px] w-[14px] rounded-full bg-surface shadow-sm transition-transform',
             checked ? 'translate-x-[16px]' : 'translate-x-[2px]',
           )}
         />

@@ -46,10 +46,10 @@ const TOGGLE_OPTIONS: readonly { key: SidebarToggleKey; label: string }[] = [
 ];
 
 const SECTION_LABEL_CLASS =
-  'px-2 pb-1 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400';
+  'px-2 pb-1 text-[10px] font-semibold tracking-wider text-muted uppercase';
 
 const ITEM_CLASS =
-  'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[12px] text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/[0.06] dark:hover:text-neutral-100';
+  'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[12px] text-fg transition-colors hover:bg-fg/5 hover:text-fg';
 
 /**
  * Popover menu for sidebar grouping, sorting, filtering, and visibility toggles (§5.2).
@@ -72,10 +72,10 @@ export function SidebarOptionsMenu({
           onClose();
         }
       }}
-      className="w-60 overflow-hidden rounded-xl border border-neutral-200 bg-white py-2 shadow-[0_10px_24px_rgb(0_0_0_/_0.14)] select-none dark:border-white/10 dark:bg-[#171717]"
+      className="w-60 overflow-hidden rounded-xl border border-border bg-surface py-2 shadow-floating select-none"
     >
-      <div className="flex items-center justify-between border-b border-neutral-200/80 px-3 pb-1.5 dark:border-white/[0.07]">
-        <span className="text-[12px] font-semibold text-neutral-900 dark:text-neutral-100">
+      <div className="flex items-center justify-between border-b border-border px-3 pb-1.5">
+        <span className="text-[12px] font-semibold text-fg">
           Display options
         </span>
         {onClose ? (
@@ -83,7 +83,7 @@ export function SidebarOptionsMenu({
             type="button"
             aria-label="Close options"
             onClick={onClose}
-            className="rounded p-0.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/5 dark:hover:text-neutral-200"
+            className="rounded p-0.5 text-faint hover:bg-fg/5 hover:text-fg"
           >
             <X size={12} />
           </button>
@@ -104,17 +104,17 @@ export function SidebarOptionsMenu({
                 onClick={() => onChange({ group_by: option.value })}
                 className={ITEM_CLASS}
               >
-                <span className={selected ? 'font-medium text-neutral-900 dark:text-neutral-100' : ''}>
+                <span className={selected ? 'font-medium text-fg' : ''}>
                   {option.label}
                 </span>
-                {selected ? <Check size={13} className="shrink-0 text-neutral-700 dark:text-neutral-200" /> : null}
+                {selected ? <Check size={13} className="shrink-0 text-fg" /> : null}
               </button>
             );
           })}
         </div>
       </div>
 
-      <div className="mt-2 border-t border-neutral-200/70 px-1.5 pt-2 dark:border-white/[0.06]">
+      <div className="mt-2 border-t border-border px-1.5 pt-2">
         <div className={SECTION_LABEL_CLASS}>Sort</div>
         <div className="space-y-0.5">
           {SORT_OPTIONS.map((option) => {
@@ -128,17 +128,17 @@ export function SidebarOptionsMenu({
                 onClick={() => onChange({ sort: option.value })}
                 className={ITEM_CLASS}
               >
-                <span className={selected ? 'font-medium text-neutral-900 dark:text-neutral-100' : ''}>
+                <span className={selected ? 'font-medium text-fg' : ''}>
                   {option.label}
                 </span>
-                {selected ? <Check size={13} className="shrink-0 text-neutral-700 dark:text-neutral-200" /> : null}
+                {selected ? <Check size={13} className="shrink-0 text-fg" /> : null}
               </button>
             );
           })}
         </div>
       </div>
 
-      <div className="mt-2 border-t border-neutral-200/70 px-1.5 pt-2 dark:border-white/[0.06]">
+      <div className="mt-2 border-t border-border px-1.5 pt-2">
         <div className={SECTION_LABEL_CLASS}>Filter</div>
         <div className="space-y-0.5">
           {FILTER_OPTIONS.map((option) => {
@@ -152,17 +152,17 @@ export function SidebarOptionsMenu({
                 onClick={() => onChange({ filter: option.value })}
                 className={ITEM_CLASS}
               >
-                <span className={selected ? 'font-medium text-neutral-900 dark:text-neutral-100' : ''}>
+                <span className={selected ? 'font-medium text-fg' : ''}>
                   {option.label}
                 </span>
-                {selected ? <Check size={13} className="shrink-0 text-neutral-700 dark:text-neutral-200" /> : null}
+                {selected ? <Check size={13} className="shrink-0 text-fg" /> : null}
               </button>
             );
           })}
         </div>
       </div>
 
-      <div className="mt-2 border-t border-neutral-200/70 px-1.5 pt-2 dark:border-white/[0.06]">
+      <div className="mt-2 border-t border-border px-1.5 pt-2">
         <div className={SECTION_LABEL_CLASS}>Show</div>
         <div className="space-y-0.5">
           {TOGGLE_OPTIONS.map((option) => {
@@ -177,7 +177,7 @@ export function SidebarOptionsMenu({
                 className={ITEM_CLASS}
               >
                 <span className="truncate">{option.label}</span>
-                {checked ? <Check size={13} className="shrink-0 text-neutral-700 dark:text-neutral-200" /> : null}
+                {checked ? <Check size={13} className="shrink-0 text-fg" /> : null}
               </button>
             );
           })}

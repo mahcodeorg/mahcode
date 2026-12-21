@@ -23,15 +23,15 @@ function tabIcon(tab: LayoutTab, sessionState?: SessionUiState) {
     return <AgentStatusMark state={sessionState ?? 'idle'} size={13} />;
   }
   if (tab.kind === 'terminal') {
-    return <Terminal size={13} className="shrink-0 text-neutral-500" />;
+    return <Terminal size={13} className="shrink-0 text-muted" />;
   }
   if (tab.kind === 'diff') {
-    return <FileDiff size={13} className="shrink-0 text-neutral-500" />;
+    return <FileDiff size={13} className="shrink-0 text-muted" />;
   }
   if (tab.kind === 'file') {
-    return <FileText size={13} className="shrink-0 text-neutral-500" />;
+    return <FileText size={13} className="shrink-0 text-muted" />;
   }
-  return <MessageSquare size={13} className="shrink-0 text-neutral-500" />;
+  return <MessageSquare size={13} className="shrink-0 text-muted" />;
 }
 
 /** Tab bar for a single split-pane group (§5.3). */
@@ -55,7 +55,7 @@ export function TabStrip({
         const draggedId = e.dataTransfer.getData('application/x-mahcode-tab-id');
         if (onReorderTab && draggedId) onReorderTab(draggedId, group.id, group.tab_ids.length);
       }}
-      className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-neutral-200 bg-neutral-100/80 px-1.5 dark:border-white/[0.07] dark:bg-[#2a2a2a]"
+      className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-shell px-1.5"
     >
       {group.tab_ids.map((tabId, index) => {
         const tab = tabs[tabId];
@@ -102,8 +102,8 @@ export function TabStrip({
             className={[
               'group flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors',
               active
-                ? 'bg-white text-neutral-950 shadow-xs dark:bg-[#171717] dark:text-neutral-100'
-                : 'text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/5 dark:hover:text-neutral-200',
+                ? 'bg-surface text-fg shadow-xs'
+                : 'text-muted hover:bg-fg/5 hover:text-fg',
             ].join(' ')}
           >
             {tabIcon(tab, sessionState)}
@@ -115,7 +115,7 @@ export function TabStrip({
                 e.stopPropagation();
                 onCloseTab(tabId);
               }}
-              className="ml-0.5 rounded p-0.5 text-neutral-400 opacity-0 transition-opacity hover:bg-neutral-200 hover:text-neutral-800 group-hover:opacity-100 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+              className="ml-0.5 rounded p-0.5 text-faint opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 hover:bg-fg/10"
             >
               <X size={11} />
             </button>
@@ -127,7 +127,7 @@ export function TabStrip({
           type="button"
           aria-label="New tab"
           onClick={() => onNewTab(group.id)}
-          className="ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-200/80 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+          className="ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:text-fg hover:bg-fg/10"
         >
           <Plus size={14} />
         </button>

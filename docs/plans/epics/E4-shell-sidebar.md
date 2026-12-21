@@ -12,7 +12,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 
 ## Units
 
-- [ ] **P2-U1** tokens + Geist + status mark components (`AgentStatusMark`, spinner).
+- [x] **P2-U1** tokens + Geist + status mark components (`AgentStatusMark`, spinner).
 - [x] **P2-U2** `api/workspaces.ts`, `store/workspaces.ts`, `workspace/status.ts` (+tests).
 - [x] **P2-U3** `sidebar/workspaceTreeModel.ts` (+tests): grouping/sort/filter from prefs.
 - [x] **P2-U4** `WorkspaceCard.tsx`, `SessionMiniRow.tsx`, project header restyle.

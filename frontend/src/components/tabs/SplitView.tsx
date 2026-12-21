@@ -80,7 +80,7 @@ export function SplitView({
         aria-orientation={isRow ? 'vertical' : 'horizontal'}
         onPointerDown={handlePointerDown}
         className={[
-          'shrink-0 bg-neutral-200 transition-colors hover:bg-neutral-400 dark:bg-white/[0.07] dark:hover:bg-neutral-500',
+          'shrink-0 bg-border transition-colors hover:bg-faint',
           isRow ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize',
         ].join(' ')}
       />

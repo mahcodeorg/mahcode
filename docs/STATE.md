@@ -6,6 +6,12 @@
 
 ---
 
+### E4 P2-U1: neutral greyscale tokens, Geist fonts, status colors (2026-12-21)
+
+- `index.css` + `tailwind.config.ts`: spec §9 palette in light/dark (inverted neutral accent; new `--shell`, `--shell-accent`, `--input-border`, `--working(-ink)`, `--attention`, `--unread`, `--git-*`, eight `--chat-*` color-mix tokens), radius scale (base 10), `shadow-floating`, `text-2xs/3xs`, `animate-spin` stepped 12 fps, `.spinner-ring`. Self-hosted `@fontsource-variable/geist` + `geist-mono` 5.3.1 (OFL-1.1) — previously Inter/JetBrains Mono were never actually loaded. Shell/sidebar/tabs/status bar/dialogs converted to tokens; `theme.tokens.test.ts` checks every Tailwind token resolves in both themes.
+- Follow-ups: light `--faint` contrast ~2.6:1 (spec value); `components/session/*` still has some hard-coded colors (E6 owner); `-: #;` Tailwind warning comes from a regex in `lib/models.ts` (harmless). Also fixed a time-dependent assertion in `workspace/layoutOps.test.ts`.
+- Executor: Claude Sonnet 5.5. Gates: `tsc -b --noEmit` clean · `vitest` 147 files / 1023 tests passed · `npm run build` ok · `check-naming.sh` clean.
+
 ### E1: live workspace / ui-state / layout events from the HTTP routes (2026-12-21)
 
 - New `workspace_events.rs` helpers; `SystemEvent::{WorkspaceUpdated, WorkspaceDeleted, UiStateChanged, WorkspaceLayoutChanged}` (+ optional `workspace_id` on `SessionMetadataChanged`), all globally broadcast in `ws.rs`. Emitted by workspace create/patch/delete, external discovery (newly found rows), session move (both workspaces + metadata), and successful `PUT /api/ui-state` / `PUT /layout` (none on revision conflict). One-line `workspace_id: None` in `routes_permissions.rs` (E3, varg).
