@@ -63,7 +63,7 @@ const tools = (state: SessionViewState) => (state.items.find((i): i is Assistant
 
 describe('hydrating abandoned tool calls', () => {
   it('closes a call that never reported a result and marks it interrupted', () => {
-    const [answered, abandoned] = tools(hydrate('running'));
+    const [answered, abandoned] = tools(hydrate('idle'));
     expect(answered).toMatchObject({ completed: true, isError: false });
     expect(answered!.interrupted).toBeFalsy();
     // Must not spin forever, and must not be shown as a success.

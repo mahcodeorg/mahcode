@@ -6,6 +6,12 @@
 
 ---
 
+### Flat project headers, running tool calls stay visible (2026-12-22)
+
+- Sidebar project headers are flat full-width bands: hairline between projects, chevron on the left, plain count, no rounded boxes or letter avatars. Sessions are indented under them.
+- `hydrate.ts`: an unfinished tool call in the last message of a running session hydrates as a running card (started at its `created_at`) instead of "interrupted". This fixes "Working · no output for Ns" with nothing shown after a reload or reconnect.
+- Gates: clippy clean, `cargo test --workspace` 0 failures, naming clean, largest `.rs` 1,000; `tsc -b` clean, vitest 190 files / 1270 tests.
+
 ### Surface system, Overview/picker restyle, real Claude context window (2026-12-22)
 
 - `dcf0ab5`: Overview and model picker are on the panel surface. Background processes is collapsed by default (persisted).

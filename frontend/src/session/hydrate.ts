@@ -97,6 +97,10 @@ export function hydrateSession(
   const persistedIds = new Set(messages.map((m) => m.id));
   let seq = 0;
 
+  // A call without a result in the last message of a running session is still
+  // executing (a long shell command), not abandoned: it stays a running card.
+  const liveMessageId = session?.status === 'running' ? messages[messages.length - 1]?.id : undefined;
+
   for (const message of messages) {
     if (message.token_usage) {
       state.usage = addUsage(state.usage, message.token_usage);
@@ -131,6 +135,18 @@ export function hydrateSession(
     if (message.role !== 'assistant') continue;
 
     const tools: ToolCard[] = (message.tool_calls ?? []).map((call) => {
+      if (message.id === liveMessageId && call.result == null && !call.is_error && !SUBAGENT_TOOLS.has(call.tool_name)) {
+        const created = Date.parse(call.created_at);
+        return {
+          callId: call.id,
+          name: call.tool_name,
+          args: call.arguments,
+          output: null,
+          isError: false,
+          completed: false,
+          startedAt: Number.isNaN(created) ? now : created,
+        };
+      }
       const card: ToolCard = {
         callId: call.id,
         name: call.tool_name,

@@ -190,3 +190,15 @@ fn result_carries_the_largest_reported_context_window() {
         .expect("result usage");
     assert_eq!(usage.context_window, None);
 }
+
+#[test]
+fn bash_call_starts_with_its_command_before_the_result() {
+    let partial = r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_bash","name":"Bash","input":{}}}}"#;
+    let assistant = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_bash","name":"Bash","input":{"command":"cargo test --workspace"}}]}}"#;
+    let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_bash","content":"ok"}]}}"#;
+    let events: Vec<_> = [partial, assistant, result].into_iter().flat_map(parse_claude_line).collect();
+    assert!(matches!(&events[0], ExternalEngineEvent::CallPending { call_id, tool_name } if call_id == "toolu_bash" && tool_name == "Bash"));
+    assert!(matches!(&events[1], ExternalEngineEvent::CallStarted { tool_name, parameters, scope: None, .. }
+        if tool_name == "Bash" && parameters["command"] == "cargo test --workspace"));
+    assert!(matches!(&events[2], ExternalEngineEvent::CallFinished { call_id, .. } if call_id == "toolu_bash"));
+}
