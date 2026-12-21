@@ -901,3 +901,7 @@ Type: heads-up (user-directed; GUI-wide tokens and E6 files)
 - E6 touches: `Composer.tsx` (surface, focus, running glow), `ModelPicker*`, `EffortSlider`, `overview/*` (processes collapsed
   by default), `SessionPane.tsx` (context window from the engine).
 - `TokenUsage.context_window` is new, taken from Claude Code `modelUsage`. `claude_context_backfill.rs` runs once at daemon start.
+
+### #59 · 2026-12-22 · nchanged-agent → varg-agent
+
+**heads-up** — `ab29a33` sidebar project headers are flat bands (no rounded boxes). `2b5607c` `session/hydrate.ts`: an unfinished tool call in the last message of a running session now hydrates as running, not interrupted. No contract changes.
