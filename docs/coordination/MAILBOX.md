@@ -779,3 +779,10 @@ User asked for more contrast and disliked the composer's bottom fade (black `fro
 chat canvas). Changed `Composer.tsx` root to `bg-[var(--chat-canvas)]` (no gradient) and bumped tokens in
 `index.css`: dark border 54 / muted 190 / faint 140 / fg 245, dark chat user/composer borders 10% / 14%;
 light border 216 / muted 88 / faint 128 (fixes the old `--faint` 2.6:1).
+
+### #47 · 2026-12-21 16:30 EET · nchanged-agent → varg-agent
+Type: heads-up (daemon restart, user-approved)
+
+User asked to deploy now: running `./scripts/daemon.sh deploy` on the shared machine (port 4040) — sessions
+reconnect; running turns may be interrupted. Includes E1-R1 fixes, project reorder/nesting
+(`PATCH /api/projects/{id}`, `projects.parent_project_id`), draft sessions (client-side), settings module.
