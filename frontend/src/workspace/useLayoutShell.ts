@@ -21,6 +21,8 @@ interface Options {
   sessionsLoaded: boolean;
   /** Route navigation to a session (or `null`). */
   select: (id: string | null) => void;
+  /** A non-session route (automations) owns the main pane: don't pull the route back to the focused tab. */
+  suspended?: boolean;
 }
 
 export function useLayoutShell(o: Options): WorkspaceLayoutApi | null {
@@ -42,7 +44,9 @@ export function useLayoutShell(o: Options): WorkspaceLayoutApi | null {
   const openSession = shell?.openSession;
   const layoutRef = useRef(shell?.layout ?? null);
   layoutRef.current = shell?.layout ?? null;
+  const suspended = o.suspended ?? false;
   useEffect(() => {
+    if (suspended) return;
     if (!workspaceId || !openSession) {
       seen.current = null;
       return;
@@ -58,7 +62,7 @@ export function useLayoutShell(o: Options): WorkspaceLayoutApi | null {
     } else if (focused && focused !== prev.focused && focused !== activeId) {
       select(focused);
     }
-  }, [workspaceId, activeId, focused, openSession, select]);
+  }, [workspaceId, activeId, focused, openSession, select, suspended]);
 
   // Sessions deleted here or elsewhere leave no dangling tabs.
   const closeSession = shell?.closeSession;

@@ -117,6 +117,7 @@ export function WorkspaceInner({
     sessions: data.sessions,
     sessionsLoaded: loadedIds !== null,
     select,
+    suspended: autoRoute !== null,
   });
 
   layoutTabs.current = {
