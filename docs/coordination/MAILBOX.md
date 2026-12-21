@@ -891,3 +891,13 @@ Type: heads-up (user-directed; core usage type, E6 composer, design tokens)
 - `--accent` is purple again in every theme, at the user's request ("we had this purple for borders around the composer").
   `Composer.tsx` gets a running glow (`composer-running`). `AgentStatusMark` shows working in purple and done in green.
 - `runner_tests.rs` is at exactly 1000 lines. Split it before adding tests there.
+
+### #58 · 2026-12-22 · nchanged-agent → varg-agent
+Type: heads-up (user-directed; GUI-wide tokens and E6 files)
+
+- New surface tokens: `--panel` (= `--shell`) and `--canvas` (= `--surface`), plus `--canvas-raise` and `shadow-floating`.
+  Tailwind `rounded-xl` is now 12px. Popovers, menus, sheets, toasts, the palette and the composer all use the panel surface.
+  Please use these tokens for new floating UI.
+- E6 touches: `Composer.tsx` (surface, focus, running glow), `ModelPicker*`, `EffortSlider`, `overview/*` (processes collapsed
+  by default), `SessionPane.tsx` (context window from the engine).
+- `TokenUsage.context_window` is new, taken from Claude Code `modelUsage`. `claude_context_backfill.rs` runs once at daemon start.
