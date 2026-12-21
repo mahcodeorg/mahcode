@@ -132,6 +132,7 @@ pub mod external_permissions;
 mod external_permissions_tests;
 pub mod engine_prompt;
 pub(crate) mod engine_bridge_summary;
+pub(crate) mod claude_context_backfill;
 pub(crate) mod engine_catch_up;
 pub(crate) mod engine_migration;
 pub mod migration_state;

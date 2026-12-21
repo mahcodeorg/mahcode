@@ -46,7 +46,7 @@ describe('contextGauge', () => {
     expect(contextGauge(84_000, null).label).toBe('84k');
     const over = contextGauge(300_000, 200_000);
     expect(over.percent).toBeNull();
-    expect(over.label).toBe('300k');
+    expect(over.label).toBe('>100% · 300k/200k');
   });
 });
 
@@ -132,5 +132,20 @@ describe('card label pieces', () => {
     expect(createdAgeWords('2026-12-21T11:13:00Z', NOW)).toBe('47 minutes ago');
     expect(createdAgeWords('2026-12-20T12:00:00Z', NOW)).toBe('1 day ago');
     expect(createdAgeWords('2026-12-21T11:59:50Z', NOW)).toBe('just now');
+  });
+});
+
+describe('context window precedence and overflow', () => {
+  it('prefers the engine-reported window over the catalog window', () => {
+    const detail = buildSessionDetail(session({ context_tokens: 305_278, context_window: 1_000_000 }), { contextWindow: 200_000, nowMs: NOW });
+    expect(detail.gauge.percent).toBe(31);
+    expect(detail.gauge.window).toBe(1_000_000);
+  });
+
+  it('shows >100% in the danger state when tokens exceed the window', () => {
+    const g = contextGauge(305_278, 200_000);
+    expect(g.level).toBe('danger');
+    expect(g.percentLabel).toBe('>100%');
+    expect(g.label).toBe('>100% · 305k/200k');
   });
 });

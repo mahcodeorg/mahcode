@@ -106,6 +106,8 @@ export interface ContextView {
   /** Share of the window where compaction triggers, for the meter marker. */
   thresholdRatio: number | null;
   level: 'ok' | 'warn' | 'over';
+  /** True when tokens exceed a known window (show `>100%` rather than unknown). */
+  overflow: boolean;
 }
 
 export function contextView(
@@ -128,9 +130,12 @@ export function contextView(
     if (used >= threshold.effective) level = 'over';
     else if (used >= threshold.effective * 0.85) level = 'warn';
   }
+  const overflow = used !== null && known !== null && used > known;
+  if (overflow) level = 'over';
   return {
     used,
     window,
+    overflow,
     windowKnown: known !== null,
     ratio,
     percentKnown,

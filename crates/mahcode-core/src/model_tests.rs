@@ -389,3 +389,14 @@ fn context_tokens_is_optional_in_json() {
     assert_eq!(call.prompt_tokens(), 712);
     assert_eq!(call.with_single_call_context().context_tokens, Some(712));
 }
+
+#[test]
+fn context_window_is_optional_and_later_value_wins() {
+    let old: TokenUsage = serde_json::from_str(r#"{"input_tokens":8,"output_tokens":2,"reasoning_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0}"#).unwrap();
+    assert_eq!(old.context_window, None);
+    assert!(!serde_json::to_string(&old).unwrap().contains("context_window"));
+    let mut total = TokenUsage { context_window: Some(200_000), ..Default::default() };
+    total.accumulate(&TokenUsage { context_window: Some(1_000_000), ..Default::default() });
+    total.accumulate(&TokenUsage::default());
+    assert_eq!(total.context_window, Some(1_000_000));
+}

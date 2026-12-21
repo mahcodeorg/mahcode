@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageRecord, TokenUsage } from '../api/types';
-import { contextTokensOf } from './contextTokens';
+import { contextTokensOf, resolveContextWindow } from './contextTokens';
 import { hydrateSession } from './hydrate';
 import { sessionReducer } from './reducer';
 import { initialSessionState } from './state';
@@ -57,5 +57,13 @@ describe('session meter', () => {
       0,
     );
     expect(state.lastInputTokens).toBe(150_000);
+  });
+});
+
+describe('resolveContextWindow', () => {
+  it('prefers the reported window, then the catalog, else null', () => {
+    expect(resolveContextWindow(1_000_000, 200_000)).toBe(1_000_000);
+    expect(resolveContextWindow(null, 200_000)).toBe(200_000);
+    expect(resolveContextWindow(0, undefined)).toBeNull();
   });
 });

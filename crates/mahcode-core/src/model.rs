@@ -234,6 +234,10 @@ pub struct TokenUsage {
     /// which cover every call of a turn. `None` when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_tokens: Option<u64>,
+    /// Context window (tokens) the engine reported for this turn's model, when
+    /// it says so itself; wins over the model catalog. `None` when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
 }
 
 impl TokenUsage {
@@ -269,6 +273,7 @@ impl TokenUsage {
         self.cost_nanos += other.cost_nanos;
         self.list_cost_nanos += other.list_cost_nanos;
         self.context_tokens = other.context_tokens.or(self.context_tokens);
+        self.context_window = other.context_window.or(self.context_window);
     }
 }
 

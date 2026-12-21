@@ -1,6 +1,7 @@
 // Pure helpers behind the two-line sidebar session card and its hover panel.
 
 import type { SessionRecord } from '../../api/types';
+import { resolveContextWindow } from '../../session/contextTokens';
 import { formatTokens, relativeTime } from '../../lib/format';
 
 export type GaugeLevel = 'ok' | 'warn' | 'danger';
@@ -61,6 +62,20 @@ export function contextGauge(
       tokensLabel: `${formatTokens(used)}/${formatTokens(window)}`,
       label: `${percent}% · ${formatTokens(used)}/${formatTokens(window)}`,
       detail: `${percent}% of ${window.toLocaleString('en-US')} tokens (${used.toLocaleString('en-US')} used)`,
+    };
+  }
+  if (used !== null && window !== null) {
+    // Over the window anyway (stale catalog value): say so instead of "Unknown".
+    return {
+      used,
+      window,
+      ratio: 1,
+      percent: null,
+      level: 'danger',
+      percentLabel: '>100%',
+      tokensLabel: `${formatTokens(used)}/${formatTokens(window)}`,
+      label: `>100% · ${formatTokens(used)}/${formatTokens(window)}`,
+      detail: `Over the ${window.toLocaleString('en-US')} token window (${used.toLocaleString('en-US')} used)`,
     };
   }
   if (used !== null) {
@@ -198,7 +213,7 @@ function formatTtl(seconds: number): string {
 /** Everything the hover panel shows, as plain data. */
 export function buildSessionDetail(session: SessionRecord, input: SessionDetailInput = {}): SessionDetail {
   const nowMs = input.nowMs ?? Date.now();
-  const gauge = contextGauge(session.context_tokens, input.contextWindow);
+  const gauge = contextGauge(session.context_tokens, resolveContextWindow(session.context_window, input.contextWindow));
   const createdMs = Date.parse(session.created_at);
   const lastIso = session.last_message_at ?? null;
   const lastMs = lastIso ? Date.parse(lastIso) : Number.NaN;

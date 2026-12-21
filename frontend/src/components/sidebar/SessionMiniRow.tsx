@@ -5,6 +5,7 @@ import { sessionUiState } from '../../workspace/status';
 import type { MenuPoint } from './sidebarActions';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
+import { resolveContextWindow } from '../../session/contextTokens';
 import { findModelInfo } from '../../lib/models';
 import { SessionCardGauge } from './SessionCardGauge';
 import { SessionDetailPopover } from './SessionDetailPopover';
@@ -72,7 +73,7 @@ export function SessionMiniRow({
   // daemon is doing instead of its usual status mark.
   const activity = session.activity ?? null;
   const running = session.status === 'running';
-  const contextWindow = findModelInfo(models, session.selected_model)?.contextWindowTokens ?? null;
+  const contextWindow = resolveContextWindow(session.context_window, findModelInfo(models, session.selected_model)?.contextWindowTokens);
   const gauge = contextGauge(session.context_tokens, contextWindow);
   const activityLabel = activity === 'handoff' ? 'Handing off' : activity === 'summarizing' ? 'Summarizing' : 'Migrating';
 

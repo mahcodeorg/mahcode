@@ -126,6 +126,8 @@ export interface SessionViewState {
   usage: TokenUsage;
   /** Prompt size of the latest step: the best proxy for current context use. */
   lastInputTokens: number | null;
+  /** Context window the engine reported with the latest usage, when it did. */
+  lastContextWindow: number | null;
   title: string | null;
   /** Set for subagent child sessions, which are view-only. */
   parentSessionId: string | null;
@@ -170,6 +172,7 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     permissions: [],
     usage: { ...EMPTY_USAGE },
     lastInputTokens: null,
+    lastContextWindow: null,
     title: null,
     parentSessionId: null,
     subagents: {},

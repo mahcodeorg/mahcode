@@ -80,7 +80,12 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
     case 'step_progress': {
       if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
       const context = contextTokensOf(event.token_usage);
-      return patch(event.session_id, context > 0 ? { context_tokens: context, last_message_at: nowIso } : { last_message_at: nowIso });
+      const window = event.token_usage.context_window;
+      return patch(event.session_id, {
+        ...(context > 0 ? { context_tokens: context } : {}),
+        ...(typeof window === 'number' && window > 0 ? { context_window: window } : {}),
+        last_message_at: nowIso,
+      });
     }
     case 'session_deleted': {
       if (!sessions.some((s) => s.id === event.session_id)) return unchanged;

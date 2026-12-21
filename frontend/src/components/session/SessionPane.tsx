@@ -9,6 +9,7 @@ import type { MigrationPreviewResponse, ModelInfo, SessionRecord } from '../../a
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { queuedMessages } from '../../session/reducer';
 import { contextView } from '../../session/telemetry';
+import { resolveContextWindow } from '../../session/contextTokens';
 import { ChildEventLog } from '../../session/childEventLog';
 import { useSession } from '../../session/useSession';
 import { useSessionTelemetry } from '../../session/useSessionTelemetry';
@@ -267,7 +268,7 @@ export function SessionPane({
   const panel = useTelemetryPanel();
   const chipRef = useRef<HTMLButtonElement>(null);
   const modelInfo = findModelInfo(models, model);
-  const modelWindow = modelInfo?.contextWindowTokens ?? null;
+  const modelWindow = resolveContextWindow(state.lastContextWindow, modelInfo?.contextWindowTokens);
   const view = useMemo(() => contextView(state.lastInputTokens, modelWindow, live.compaction), [state.lastInputTokens, modelWindow, live.compaction]);
 
   const processes = useSessionProcesses({ api, socket, sessionId });
@@ -733,7 +734,7 @@ export function SessionPane({
       )}
       </div>
       </div>
-      {panel.docked && <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-surface">{telemetryPanel}</aside>}
+      {panel.docked && <aside className="flex w-80 shrink-0 flex-col border-l border-border/60 bg-panel">{telemetryPanel}</aside>}
       </div>
       </div>
       {panel.open && (

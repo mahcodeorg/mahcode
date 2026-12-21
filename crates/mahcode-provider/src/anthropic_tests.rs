@@ -562,6 +562,7 @@ fn mock_sse_stream_full_conversation() {
             cache_read_tokens: 10,
             cache_write_tokens: 3,
             context_tokens: Some(63),
+            context_window: None,
         })
     );
 }

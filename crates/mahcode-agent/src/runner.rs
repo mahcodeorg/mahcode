@@ -87,6 +87,7 @@ impl Default for RunnerConfig {
 
 /// Terminal outcome of a single [`SessionRunner::run_turn`] invocation.
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // one value per turn; boxing would churn every consumer
 pub enum TurnResult {
     /// The assistant produced a final message with no further tool calls.
     Completed {

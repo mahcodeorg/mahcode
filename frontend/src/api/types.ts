@@ -30,6 +30,8 @@ export interface TokenUsage {
   cache_write_tokens: number;
   /** Prompt size of the latest model call this record represents; absent on older rows. */
   context_tokens?: number | null;
+  /** Context window the engine reported for this turn's model; wins over the catalog. */
+  context_window?: number | null;
 }
 
 export interface HealthResponse {
@@ -87,6 +89,8 @@ export interface SessionRecord
   message_count?: number;
   /** Prompt size of the latest model call (the context size); absent when unknown. */
   context_tokens?: number | null;
+  /** Context window reported by the engine for the latest turn; wins over the catalog window. */
+  context_window?: number | null;
   /** Idle time-to-live in seconds before the session is removed; absent when unlimited. */
   ttl_seconds?: number | null;
   /** Optional per-session working directory override (e.g. an isolated git worktree). */

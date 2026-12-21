@@ -100,7 +100,10 @@ export function hydrateSession(
   for (const message of messages) {
     if (message.token_usage) {
       state.usage = addUsage(state.usage, message.token_usage);
-      if (message.role === 'assistant') state.lastInputTokens = contextTokensOf(message.token_usage);
+      if (message.role === 'assistant') {
+        state.lastInputTokens = contextTokensOf(message.token_usage);
+        state.lastContextWindow = message.token_usage.context_window || null;
+      }
     }
     if (message.role === 'system') {
       const content = message.content;

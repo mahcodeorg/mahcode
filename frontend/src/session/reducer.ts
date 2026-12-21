@@ -328,7 +328,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       }));
     }
     case 'step_progress':
-      return { ...state, usage: addUsage(state.usage, event.token_usage), lastInputTokens: contextTokensOf(event.token_usage) };
+      return { ...state, usage: addUsage(state.usage, event.token_usage), lastInputTokens: contextTokensOf(event.token_usage), lastContextWindow: event.token_usage.context_window || null };
     case 'compaction_started':
       return pushNotice({ ...state, compacting: true }, { tone: 'info', text: 'Compacting context…' });
     case 'compaction_completed': {

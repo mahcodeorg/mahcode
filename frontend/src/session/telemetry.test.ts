@@ -128,9 +128,9 @@ describe('labels', () => {
 });
 
 describe('context percentage hardening', () => {
-  it('treats usage above the window, or a missing window, as unknown', () => {
+  it('treats usage above the window, or a missing window, as overflow or unknown', () => {
     const over = contextView(1_984_000, 200_000, null);
-    expect(over).toMatchObject({ percentKnown: false, percentLabel: null, ratio: 0, level: 'ok', used: 1_984_000 });
+    expect(over).toMatchObject({ percentKnown: false, percentLabel: null, ratio: 0, level: 'over', overflow: true, used: 1_984_000 });
     expect(contextView(10_000, null, null)).toMatchObject({ percentKnown: false, percentLabel: null });
     expect(contextView(null, 200_000, null).percentKnown).toBe(false);
     expect(contextView(200_000, 200_000, null)).toMatchObject({ percentKnown: true, percentLabel: '100.0%' });

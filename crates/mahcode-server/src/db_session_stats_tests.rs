@@ -121,3 +121,19 @@ fn stored_context_tokens_wins_and_external_rows_without_it_are_unknown() {
     add_usage(&db, native, TokenUsage { input_tokens: 42_000, ..TokenUsage::default() });
     assert_eq!(db.session_message_stats().expect("stats")[&native].context_tokens, Some(42_000));
 }
+
+#[test]
+fn context_window_comes_from_newest_row_that_has_one() {
+    let db = Database::open_in_memory().expect("db");
+    db.insert_project(&ProjectRecord {
+        id: "stats".into(),
+        path: "/tmp/stats".into(),
+        name: "stats".into(),
+        created_at: Utc::now(),
+    })
+    .expect("project");
+    let sid = seed_session(&db);
+    add_usage(&db, sid, TokenUsage { input_tokens: 1, context_window: Some(1_000_000), ..TokenUsage::default() });
+    add_usage(&db, sid, TokenUsage { input_tokens: 2, ..TokenUsage::default() });
+    assert_eq!(db.session_message_stats().expect("stats")[&sid].context_window, Some(1_000_000));
+}

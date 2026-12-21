@@ -62,6 +62,20 @@ fn usage_from(value: &Value) -> TokenUsage {
     }
 }
 
+/// Context window the engine reports in `result.modelUsage`. The map is keyed
+/// by model and cannot tell the session's own model from a subagent's, so the
+/// largest `contextWindow` wins: a subagent never needs a bigger window than
+/// the session that launched it, and over-reporting only under-fills the gauge.
+fn model_context_window(result: &Value) -> Option<u64> {
+    result
+        .get("modelUsage")?
+        .as_object()?
+        .values()
+        .filter_map(|m| m.get("contextWindow").and_then(Value::as_u64))
+        .filter(|w| *w > 0)
+        .max()
+}
+
 /// Parse one NDJSON line from Claude Code into engine events.
 pub fn parse_claude_line(line: &str) -> Vec<ExternalEngineEvent> {
     let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
@@ -80,7 +94,11 @@ pub fn parse_claude_line(line: &str) -> Vec<ExternalEngineEvent> {
             vec![ExternalEngineEvent::Result {
                 response: str_field(&value, "result").unwrap_or("").to_string(),
                 status: if failed { "ERROR" } else { "SUCCESS" }.to_string(),
-                usage: value.get("usage").map(usage_from),
+                usage: value.get("usage").map(|u| {
+                    let mut usage = usage_from(u);
+                    usage.context_window = model_context_window(&value);
+                    usage
+                }),
             }]
         }
         _ => Vec::new(),

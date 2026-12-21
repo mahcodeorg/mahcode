@@ -168,3 +168,25 @@ fn latest_unscoped_call_sets_context_and_scoped_calls_are_ignored() {
     seen.extend(contexts(call("null", 8, 750_000, 3_952)));
     assert_eq!(seen, vec![10_002, 753_960]);
 }
+
+#[test]
+fn result_carries_the_largest_reported_context_window() {
+    let line = r#"{"type":"result","subtype":"success","result":"ok","usage":{"input_tokens":1},"modelUsage":{"claude-haiku-5-5":{"contextWindow":200000},"claude-opus-5":{"contextWindow":1000000}}}"#;
+    let usage = parse_claude_line(line)
+        .into_iter()
+        .find_map(|e| match e {
+            ExternalEngineEvent::Result { usage, .. } => usage,
+            _ => None,
+        })
+        .expect("result usage");
+    assert_eq!(usage.context_window, Some(1_000_000));
+    let bare = r#"{"type":"result","subtype":"success","result":"ok","usage":{"input_tokens":1}}"#;
+    let usage = parse_claude_line(bare)
+        .into_iter()
+        .find_map(|e| match e {
+            ExternalEngineEvent::Result { usage, .. } => usage,
+            _ => None,
+        })
+        .expect("result usage");
+    assert_eq!(usage.context_window, None);
+}
