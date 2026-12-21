@@ -6,10 +6,13 @@ import { SidebarFooter, type SidebarFooterProps } from './SidebarFooter';
 export function ShellSidebar({
   serverTabs,
   tree,
+  hostRow,
   footer,
 }: {
   serverTabs?: ReactNode;
   tree: WorkspaceSidebarProps;
+  /** Add/pair/manage row shown instead of the server tabs when host headers render. */
+  hostRow?: ReactNode;
   footer: SidebarFooterProps;
 }) {
   return (
@@ -18,6 +21,7 @@ export function ShellSidebar({
       <div className="min-h-0 flex-1">
         <WorkspaceSidebar {...tree} />
       </div>
+      {hostRow}
       <SidebarFooter {...footer} />
     </div>
   );

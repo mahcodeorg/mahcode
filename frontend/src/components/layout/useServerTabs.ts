@@ -6,7 +6,7 @@ import { useAuthClock } from '../../session/useAuthState';
 import { useServerProbes } from '../../session/useServerProbes';
 import { getAuthState } from '../../store/authState';
 import type { ServerConfig } from '../../store/servers';
-import { buildServerTabs, isApplePlatform, serverShortcutIndex, type ServerTab } from './sidebar/serverTabModel';
+import { buildServerTabs, isApplePlatform, serverShortcutIndex, type ProbeResult, type ServerTab } from './sidebar/serverTabModel';
 
 export function useServerTabs({
   servers,
@@ -18,7 +18,7 @@ export function useServerTabs({
   activeId: string;
   connection: ConnectionState;
   onSelect: (id: string) => void;
-}): { tabs: ServerTab[]; mac: boolean } {
+}): { tabs: ServerTab[]; mac: boolean; probes: Record<string, ProbeResult | undefined> } {
   const mac = useMemo(() => isApplePlatform(), []);
   const probes = useServerProbes(servers, activeId);
   const now = useAuthClock();
@@ -40,5 +40,5 @@ export function useServerTabs({
     return () => window.removeEventListener('keydown', onKey);
   }, [servers, activeId, mac, onSelect]);
 
-  return { tabs, mac };
+  return { tabs, mac, probes };
 }

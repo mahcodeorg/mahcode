@@ -6,6 +6,12 @@
 
 ---
 
+### E8 P8-U1: several daemons in one sidebar (2026-12-21)
+
+- Host registry (`store/hosts.ts`, `workspace/{hostConnection,useHosts,useHostShell,hostNavigation}.ts`): every non-active direct server gets a light background connection (projects, sessions, workspaces, `GET /api/host`, global events; reconnect backoff capped at 60 s); relay servers connect on demand ("Connect"). Sidebar (`components/sidebar/{HostHeader,HostSectionView,SidebarGroups,HostAddRow}.tsx`, `sidebar/hostSections.ts`): with ≥2 servers on desktop, host headers (label per `formatHostLabel`, hostname detail, count, health, collapse, menu Connect/Reconnect/Edit/Remove) with each host's tree nested; non-active hosts read-only; clicking another host's session switches host and opens it. `ServerTabs` hidden on desktop when headers render, kept on mobile. Collapsed host headers per device (localStorage).
+- Gaps: palette still active-host only (P8-U2), status bar items (P8-U3); non-active hosts use the active host's sidebar prefs; `Workspace.tsx` 446 lines.
+- Executor: Claude Sonnet 5.5. Gates: `tsc -b --noEmit` clean · `vitest` 152 files / 1043 tests passed · `npm run build` ok · `check-naming.sh` clean.
+
 ### E4 P2-U1: neutral greyscale tokens, Geist fonts, status colors (2026-12-21)
 
 - `index.css` + `tailwind.config.ts`: spec §9 palette in light/dark (inverted neutral accent; new `--shell`, `--shell-accent`, `--input-border`, `--working(-ink)`, `--attention`, `--unread`, `--git-*`, eight `--chat-*` color-mix tokens), radius scale (base 10), `shadow-floating`, `text-2xs/3xs`, `animate-spin` stepped 12 fps, `.spinner-ring`. Self-hosted `@fontsource-variable/geist` + `geist-mono` 5.3.1 (OFL-1.1) — previously Inter/JetBrains Mono were never actually loaded. Shell/sidebar/tabs/status bar/dialogs converted to tokens; `theme.tokens.test.ts` checks every Tailwind token resolves in both themes.

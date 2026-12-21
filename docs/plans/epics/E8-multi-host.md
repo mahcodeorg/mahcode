@@ -12,7 +12,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 
 ## Units
 
-- [ ] **P8-U1** concurrent host connections in the client (`store/hosts.ts`), host headers.
+- [x] **P8-U1** concurrent host connections in the client (`store/hosts.ts`), host headers.
 - [ ] **P8-U2** ⌘K palette across hosts.
 - [ ] **P8-U3** status bar host/quota/relay items finalized; `ServerTabs` retired on desktop (kept on mobile).
 

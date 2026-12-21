@@ -160,6 +160,14 @@ export function App() {
       });
   };
 
+  // Host header menu: forget a server; leaving the active one returns to the list.
+  const removeHost = (id: string) => {
+    if (connection?.server.id === id) disconnect();
+    else releaseTransport(id);
+    persist(removeServer(servers, id));
+    void repo.forget(id);
+  };
+
   const addAndSwitch = (draft: ServerDraft) => {
     const next = addServer(servers, draft);
     const added = next[next.length - 1]!;
@@ -216,6 +224,7 @@ export function App() {
             if (target) switchServer(target);
           }}
           onAddServer={addAndSwitch}
+          onRemoveServer={removeHost}
         />
         {pairScreen}
       </>

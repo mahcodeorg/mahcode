@@ -37,6 +37,8 @@ export interface SocketOptions {
   probe?: () => Promise<unknown>;
   /** Defaults to a direct WebSocket; relay servers pass their `RelayTransport`. */
   transport?: Transport;
+  /** Reconnect backoff ceiling in ms (default 15 s); background hosts use a longer one. */
+  maxBackoffMs?: number;
 }
 
 export class MahcodeSocket {
@@ -56,12 +58,14 @@ export class MahcodeSocket {
   private lastProbeAt = -Infinity;
   private readonly transport: Transport;
   private readonly authKey: string;
+  private readonly maxBackoffMs: number;
   private readonly probe: () => Promise<unknown>;
 
   constructor(baseUrl: string, token?: string, options: SocketOptions = {}) {
     // Direct: the token travels only in the `mahcode.bearer.` subprotocol (never
     // in the URL) and only over wss:// or to loopback. Relay: no bearer at all.
     this.transport = options.transport ?? new DirectTransport({ baseUrl, token });
+    this.maxBackoffMs = options.maxBackoffMs ?? MAX_BACKOFF_MS;
     this.authKey = authKey({ id: options.serverId, baseUrl });
     this.probe =
       options.probe ?? (() => new ApiClient({ id: options.serverId, baseUrl, token }, this.transport).health());
@@ -237,7 +241,7 @@ export class MahcodeSocket {
   private scheduleReconnect(): void {
     if (this.disposed) return;
     this.attempt += 1;
-    const base = Math.min(MAX_BACKOFF_MS, 500 * 2 ** Math.min(this.attempt - 1, 5));
+    const base = Math.min(this.maxBackoffMs, 500 * 2 ** Math.min(this.attempt - 1, 8));
     const delay = base / 2 + Math.random() * (base / 2);
     this.setState('closed');
     this.retryTimer = setTimeout(() => {

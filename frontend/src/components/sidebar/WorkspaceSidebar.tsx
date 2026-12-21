@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, MoreHorizontal, Plus, Search, Server, Trash2, X } from 'lucide-react';
+import { Plus, Search, Server, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { SidebarPrefs } from '../../api/uiState';
@@ -10,7 +10,10 @@ import { applyRowClickSelection, EMPTY_SELECTION, type SelectionState } from './
 import { pinnedFirst } from './sessionOrder';
 import { SidebarOverlays } from './SidebarOverlays';
 import type { SidebarActions, SidebarOverlay } from './sidebarActions';
-import { WorkspaceCard } from './WorkspaceCard';
+import { HostSectionView } from './HostSectionView';
+import type { HostHeaderActions } from './HostHeader';
+import { SidebarGroups } from './SidebarGroups';
+import type { HostSection } from '../../sidebar/hostSections';
 
 export interface SidebarHostEntry {
   info: HostInfo;
@@ -19,6 +22,12 @@ export interface SidebarHostEntry {
 
 export interface WorkspaceSidebarProps {
   hosts?: readonly SidebarHostEntry[];
+  /** One section per configured host (>= 2): headers with projects nested underneath. */
+  hostSections?: readonly HostSection[];
+  hostActions?: HostHeaderActions;
+  /** Click on a row of another host: switch to it, then open. */
+  onSelectHostWorkspace?: (hostId: string, workspaceId: string) => void;
+  onSelectHostSession?: (hostId: string, workspaceId: string, sessionId: string) => void;
   projects: readonly ProjectRecord[];
   workspaces: readonly WorkspaceRecord[];
   sessions: readonly SessionRecord[];
@@ -41,6 +50,10 @@ export interface WorkspaceSidebarProps {
  */
 export function WorkspaceSidebar({
   hosts,
+  hostSections,
+  hostActions,
+  onSelectHostWorkspace,
+  onSelectHostSession,
   projects,
   workspaces,
   sessions,
@@ -188,88 +201,62 @@ export function WorkspaceSidebar({
           </div>
         ) : null}
 
-        {groups.length === 0 ? (
+        {hostSections ? (
+          <div className="space-y-3" data-host-sections>
+            {hostSections.map((host) => (
+              <HostSectionView
+                key={host.id}
+                host={host}
+                prefs={prefs}
+                collapsed={collapsedSet}
+                hostActions={hostActions}
+                activeWorkspaceId={activeWorkspaceId}
+                activeSessionId={activeSessionId}
+                onToggleCollapsed={onToggleCollapsed}
+                onSelectHostWorkspace={onSelectHostWorkspace}
+                onSelectHostSession={onSelectHostSession}
+                activeProps={
+                  host.active
+                    ? {
+                        multiSelectedIds: selection.selected,
+                        onSelectSession: onSessionClick,
+                        onSelectWorkspace,
+                        onOpenProjectMenu: actions
+                          ? (project, at) => setOverlay({ kind: 'project-menu', project, at })
+                          : undefined,
+                        onOpenSessionMenu: actions ? openSessionMenu : undefined,
+                        onOpenWorkspaceMenu: actions
+                          ? (workspace, at) => setOverlay({ kind: 'workspace-menu', workspace, at })
+                          : undefined,
+                        onDropSession,
+                        onNewWorkspace,
+                      }
+                    : undefined
+                }
+              />
+            ))}
+          </div>
+        ) : groups.length === 0 ? (
           <div className="px-2 py-8 text-center text-[12px] text-muted">
             No matching workspaces
           </div>
         ) : (
-          <div className="space-y-3">
-            {groups.map((group) => {
-              const isCollapsed = collapsedSet.has(group.key);
-              const projectId = group.project?.id;
-              return (
-                <section key={group.key} aria-label={group.label} className="space-y-1">
-                  <div className="group/header flex items-center gap-1 px-1">
-                    <button
-                      type="button"
-                      aria-expanded={!isCollapsed}
-                      onClick={() => onToggleCollapsed?.(group.key)}
-                      className="flex min-w-0 flex-1 items-center gap-1 rounded px-0.5 py-0.5 text-left text-[11px] font-medium text-muted transition-colors hover:text-fg"
-                    >
-                      {isCollapsed ? (
-                        <ChevronRight size={12} className="shrink-0" />
-                      ) : (
-                        <ChevronDown size={12} className="shrink-0" />
-                      )}
-                      <span className="min-w-0 flex-1 truncate">{group.label}</span>
-                      <span className="shrink-0 text-[10px] text-faint">
-                        {group.workspaces.length}
-                      </span>
-                    </button>
-                    {group.project && actions ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setOverlay({ kind: 'project-menu', project: group.project!, at: { x: rect.left, y: rect.bottom + 2 } });
-                        }}
-                        aria-label={`${group.label} actions`}
-                        title={`${group.label} actions`}
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity group-hover/header:opacity-100 hover:text-fg focus:opacity-100 hover:bg-fg/10"
-                      >
-                        <MoreHorizontal size={12} />
-                      </button>
-                    ) : null}
-                    {projectId != null ? (
-                      <button
-                        type="button"
-                        onClick={() => onNewWorkspace?.(projectId)}
-                        aria-label={`New workspace in ${group.label}`}
-                        title={`New workspace in ${group.label}`}
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity group-hover/header:opacity-100 hover:text-fg focus:opacity-100 hover:bg-fg/10"
-                      >
-                        <Plus size={12} />
-                      </button>
-                    ) : null}
-                  </div>
-
-                  {!isCollapsed ? (
-                    <div className="space-y-1">
-                      {group.workspaces.map((node) => (
-                        <WorkspaceCard
-                          key={node.workspace.id}
-                          workspace={node.workspace}
-                          sessions={node.sessions}
-                          state={node.state}
-                          selected={node.workspace.id === activeWorkspaceId}
-                          activeSessionId={activeSessionId}
-                          showModels={prefs.show_models}
-                          onSelectWorkspace={onSelectWorkspace}
-                          onSelectSession={onSessionClick}
-                          multiSelectedIds={selection.selected}
-                          onOpenSessionMenu={actions ? openSessionMenu : undefined}
-                          onOpenWorkspaceMenu={
-                            actions ? (workspace, at) => setOverlay({ kind: 'workspace-menu', workspace, at }) : undefined
-                          }
-                          onDropSession={onDropSession}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                </section>
-              );
-            })}
-          </div>
+          <SidebarGroups
+            groups={groups}
+            collapsed={collapsedSet}
+            showModels={prefs.show_models}
+            activeWorkspaceId={activeWorkspaceId}
+            activeSessionId={activeSessionId}
+            multiSelectedIds={selection.selected}
+            onToggleCollapsed={onToggleCollapsed}
+            onSelectWorkspace={onSelectWorkspace}
+            onSelectSession={onSessionClick}
+            onOpenProjectMenu={actions ? (project, at) => setOverlay({ kind: 'project-menu', project, at }) : undefined}
+            onOpenSessionMenu={actions ? openSessionMenu : undefined}
+            onOpenWorkspaceMenu={actions ? (workspace, at) => setOverlay({ kind: 'workspace-menu', workspace, at }) : undefined}
+            onDropSession={onDropSession}
+            onNewWorkspace={onNewWorkspace}
+          />
         )}
       </nav>
       {actions ? (

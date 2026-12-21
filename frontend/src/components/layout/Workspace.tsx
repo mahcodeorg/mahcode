@@ -13,6 +13,8 @@ import { useSessionRoute } from '../../workspace/useSessionRoute';
 import { useShellActions } from '../../workspace/useShellActions';
 import { useSidebarActions } from '../../workspace/useSidebarActions';
 import { useShellShortcuts } from '../../workspace/useShellShortcuts';
+import { consumeEditRequest } from '../../workspace/hostNavigation';
+import { useHostShell } from '../../workspace/useHostShell';
 import { useUiStateSync } from '../../workspace/useUiStateSync';
 import { useWorkspaceTree } from '../../workspace/useWorkspaceTree';
 import { useLayoutShell } from '../../workspace/useLayoutShell';
@@ -22,6 +24,7 @@ import { Spinner } from '../ui/primitives';
 import { Toaster } from '../ui/Toast';
 import { useSidebarWidth } from './SidebarResizer';
 import { ServerTabs } from './sidebar/ServerTabs';
+import { HostAddRow } from '../sidebar/HostAddRow';
 import { ShellSidebar } from './ShellSidebar';
 import { useServerTabs } from './useServerTabs';
 import { useWorkspaceCommands } from './useWorkspaceCommands';
@@ -45,6 +48,8 @@ interface WorkspaceProps {
   onSelectServer?: (id: string) => void;
   /** Add a server from the tab strip's menu (and switch to it). */
   onAddServer?: (draft: ServerDraft) => void;
+  /** Remove a configured server (host header menu). */
+  onRemoveServer?: (id: string) => void;
 }
 
 export function Workspace(props: WorkspaceProps) {
@@ -94,6 +99,7 @@ function WorkspaceInner({
   servers = [server],
   onSelectServer,
   onAddServer,
+  onRemoveServer,
 }: WorkspaceProps & { api: ApiClient; socket: MahcodeSocket }) {
   const data = useWorkspaceData(api, socket, server.id);
   const automations = useAutomations(api, socket);
@@ -237,10 +243,42 @@ function WorkspaceInner({
     () => data.sessions.filter((s) => !s.parent_session_id && !s.owner_session_id),
     [data.sessions],
   );
+  const hostShell = useHostShell({
+    servers,
+    server,
+    api,
+    desktop,
+    connection,
+    probes: serverTabs.probes,
+    projects: data.projects,
+    workspaces: tree.workspaces,
+    sessions: data.sessions,
+    selectServer,
+    selectActive: (workspaceId, sessionId) => actions.openSession(sessionId, workspaceId),
+    openActiveWorkspace: actions.openWorkspace,
+    editActive: editServer,
+    reconnectActive: () => {
+      socket.reconnectNow();
+      data.refresh();
+      tree.refresh();
+    },
+    removeServer: onRemoveServer,
+  });
+  // "Edit server" chosen on this host's header while another host was active.
+  useEffect(() => {
+    if (consumeEditRequest(server.id)) editServer();
+  }, [server.id, editServer]);
+  const hostHeaders = hostShell.sections !== undefined;
   const sidebar = (
     <ShellSidebar
+      hostRow={
+        hostHeaders ? (
+          <HostAddRow onAdd={() => setAddingServer(true)} onPair={onPair ?? onSwitchServer} onManage={onSwitchServer} />
+        ) : undefined
+      }
       serverTabs={
-        onSelectServer && (
+        onSelectServer &&
+        !hostHeaders && (
           <ServerTabs
             tabs={serverTabs.tabs}
             mac={serverTabs.mac}
@@ -252,6 +290,10 @@ function WorkspaceInner({
         )
       }
       tree={{
+        hostSections: hostShell.sections,
+        hostActions: hostShell.actions,
+        onSelectHostSession: hostShell.onSelectHostSession,
+        onSelectHostWorkspace: hostShell.onSelectHostWorkspace,
         projects: data.projects,
         workspaces: tree.workspaces,
         sessions: treeSessions,
