@@ -10,6 +10,7 @@ import { Menu, MenuItem } from '../ui/Menu';
 import { Popover } from '../ui/Popover';
 import { toast } from '../ui/Toast';
 import { spliceDictation, useDictation } from '../../session/useDictation';
+import { DictationOverlay } from './DictationOverlay';
 import { Spinner } from '../ui/primitives';
 import { AttachmentStrip } from './Attachments';
 import { MentionMenu, mentionOptionId } from './MentionMenu';
@@ -123,6 +124,8 @@ export function Composer({
   useEffect(() => {
     if (dictation.error) toast(dictation.error, 'error');
   }, [dictation.error]);
+  // Where the dictation goes: the draft and caret when the mic was pressed.
+  const dictationBaseRef = useRef<{ text: string; at: number } | null>(null);
   const { sendOnEnter } = useAppSettings();
   const images = useComposerAttachments(!disabled);
   const [sending, setSending] = useState(false);
@@ -139,6 +142,24 @@ export function Composer({
   const matches = useMemo(() => (query === null ? [] : filterCommands(query)), [query]);
   const menuOpen = query !== null && !menuDismissed && !disabled;
   const [caret, setCaret] = useState(() => text.length);
+  const startDictation = () => {
+    const base = { text, at: caret };
+    dictationBaseRef.current = base;
+    ref.current?.blur();
+    dictation.start((transcript) => {
+      const next = spliceDictation(base.text, base.at, transcript);
+      setText(next.text);
+      setCaret(next.caret);
+    });
+  };
+  const cancelDictation = () => {
+    dictation.cancel();
+    const base = dictationBaseRef.current;
+    if (base) {
+      setText(base.text);
+      setCaret(base.at);
+    }
+  };
   const mentions = useMentionMenu({
     text,
     caret,
@@ -297,9 +318,19 @@ export function Composer({
         onRemove={onRemoveQueued}
         disabled={disabled}
       />
+      {dictation.listening && (
+        <DictationOverlay
+          transcript={dictation.transcript}
+          hearing={dictation.hearing}
+          startedAt={dictation.startedAt}
+          onStop={dictation.stop}
+          onCancel={cancelDictation}
+        />
+      )}
       <div
         ref={boxRef}
         className={clsx(
+          dictation.listening && 'hidden',
           'composer-box mx-auto mb-3 w-full max-w-[46rem] rounded-xl border bg-chat-composer-surface p-1.5 shadow-xs transition-colors',
           disabled
             ? 'cursor-not-allowed border-border bg-raised/40 opacity-60'
@@ -502,29 +533,12 @@ export function Composer({
             <button
               type="button"
               disabled={disabled}
-              onClick={() => {
-                if (dictation.listening) {
-                  dictation.stop();
-                  return;
-                }
-                const base = text;
-                const at = caret;
-                dictation.start((transcript) => {
-                  const next = spliceDictation(base, at, transcript);
-                  setText(next.text);
-                  setCaret(next.caret);
-                });
-              }}
-              aria-label={dictation.listening ? 'Stop dictation' : 'Dictate'}
-              aria-pressed={dictation.listening}
-              title={dictation.listening ? 'Stop dictation' : 'Dictate'}
-              className={clsx(
-                'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40',
-                dictation.listening ? 'bg-danger/15 text-danger' : 'text-muted hover:bg-raised hover:text-fg',
-              )}
+              onClick={startDictation}
+              aria-label="Dictate"
+              title="Dictate"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
             >
-              {dictation.listening && <span className="absolute inset-0 animate-ping rounded-full bg-danger/20" aria-hidden />}
-              <Mic className="relative h-4 w-4" />
+              <Mic className="h-4 w-4" />
             </button>
           )}
           {hasContent && (

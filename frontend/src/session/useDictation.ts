@@ -6,6 +6,7 @@
 import { SpeechRecognition as NativeSpeech } from '@capacitor-community/speech-recognition';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isCapacitorNative } from '../lib/platform';
+import { ContinuousDictation, type SpeechEngine } from './continuousDictation';
 
 /** Text with the spoken `transcript` inserted at `caret`, padded with spaces where words would touch. */
 export function spliceDictation(base: string, caret: number, transcript: string): { text: string; caret: number } {
@@ -44,19 +45,78 @@ function webRecognition(): WebRecognitionCtor | null {
 
 export interface Dictation {
   supported: boolean;
+  /** A dictation is running (it keeps going through pauses until stop or cancel). */
   listening: boolean;
+  /** The recognizer hears speech right now (false during a pause). */
+  hearing: boolean;
+  /** Everything dictated so far in the running dictation. */
+  transcript: string;
+  /** When the running dictation started (ms since epoch). */
+  startedAt: number | null;
   error: string | null;
-  /** Starts listening; `onText` receives the whole utterance so far each time it changes. */
+  /** Starts listening; `onText` receives the whole dictation so far each time it changes. */
   start: (onText: (transcript: string) => void) => void;
+  /** Ends the dictation and keeps the text. */
   stop: () => void;
+  /** Ends the dictation; the caller drops the text. */
+  cancel: () => void;
+}
+
+function nativeEngine(): SpeechEngine {
+  return {
+    start: () => NativeSpeech.start({ partialResults: true, popup: false, maxResults: 1 }).then(() => undefined),
+    // The plugin never resolves stop(); fire and forget.
+    stop: () => void NativeSpeech.stop().catch(() => undefined),
+    isListening: () => NativeSpeech.isListening().then((r) => r.listening),
+  };
+}
+
+function webEngine(Ctor: WebRecognitionCtor, ctl: () => ContinuousDictation | null): SpeechEngine {
+  let rec: WebRecognition | null = null;
+  let live = false;
+  return {
+    start: async () => {
+      const r = new Ctor();
+      r.continuous = true;
+      r.interimResults = true;
+      r.lang = navigator.language || 'en-US';
+      let finalText = '';
+      r.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i]!;
+          if (result.isFinal) finalText += result[0].transcript;
+          else interim += result[0].transcript;
+        }
+        ctl()?.partial(finalText + interim);
+      };
+      r.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') ctl()?.fail('Microphone permission was not granted');
+      };
+      r.onend = () => {
+        live = false;
+        if (rec === r) ctl()?.hearing(false);
+      };
+      rec = r;
+      live = true;
+      r.start();
+    },
+    stop: () => rec?.stop(),
+    isListening: async () => live,
+  };
 }
 
 export function useDictation(): Dictation {
   const native = isCapacitorNative();
   const [supported, setSupported] = useState(() => !native && webRecognition() !== null);
   const [listening, setListening] = useState(false);
+  const [hearing, setHearing] = useState(false);
+  const [transcript, setTranscript] = useState('');
+  const [startedAt, setStartedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const webRef = useRef<WebRecognition | null>(null);
+  const ctlRef = useRef<ContinuousDictation | null>(null);
+  // Bumped by every start/stop/cancel, so a start still awaiting permissions knows it was superseded.
+  const seqRef = useRef(0);
 
   useEffect(() => {
     if (!native) return;
@@ -70,22 +130,39 @@ export function useDictation(): Dictation {
   }, [native]);
 
   const stop = useCallback(() => {
-    if (native) void NativeSpeech.stop().catch(() => undefined);
-    else webRef.current?.stop();
-  }, [native]);
+    seqRef.current += 1;
+    ctlRef.current?.stop();
+    setListening(false);
+  }, []);
 
-  useEffect(() => () => stop(), [stop]);
+  const cancel = useCallback(() => {
+    seqRef.current += 1;
+    ctlRef.current?.cancel();
+    setListening(false);
+  }, []);
+
+  useEffect(() => () => ctlRef.current?.cancel(), []);
 
   const start = useCallback(
     (onText: (transcript: string) => void) => {
       setError(null);
-      if (native) {
-        void (async () => {
+      const Ctor = native ? null : webRecognition();
+      if (!native && !Ctor) return;
+      ctlRef.current?.cancel();
+      const seq = ++seqRef.current;
+      setTranscript('');
+      setHearing(false);
+      setStartedAt(Date.now());
+      setListening(true);
+      void (async () => {
+        let engine: SpeechEngine;
+        if (native) {
           try {
             const perm = await NativeSpeech.checkPermissions();
             if (perm.speechRecognition !== 'granted') {
               const asked = await NativeSpeech.requestPermissions();
               if (asked.speechRecognition !== 'granted') {
+                setListening(false);
                 setError('Microphone permission was not granted');
                 return;
               }
@@ -93,47 +170,38 @@ export function useDictation(): Dictation {
             await NativeSpeech.removeAllListeners();
             await NativeSpeech.addListener('partialResults', (data) => {
               const best = data.matches?.[0];
-              if (best !== undefined) onText(best);
+              if (best !== undefined) ctlRef.current?.partial(best);
             });
-            await NativeSpeech.addListener('listeningState', (data) => setListening(data.status === 'started'));
-            setListening(true);
-            await NativeSpeech.start({ partialResults: true, popup: false, maxResults: 1 });
+            await NativeSpeech.addListener('listeningState', (data) => ctlRef.current?.hearing(data.status === 'started'));
           } catch (err) {
             setListening(false);
             setError((err as Error).message || 'Dictation failed');
+            return;
           }
-        })();
-        return;
-      }
-      const Ctor = webRecognition();
-      if (!Ctor) return;
-      const rec = new Ctor();
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.lang = navigator.language || 'en-US';
-      let finalText = '';
-      rec.onresult = (event) => {
-        let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const result = event.results[i]!;
-          if (result.isFinal) finalText += result[0].transcript;
-          else interim += result[0].transcript;
+          if (seq !== seqRef.current) return;
+          engine = nativeEngine();
+        } else {
+          engine = webEngine(Ctor!, () => ctlRef.current);
         }
-        onText(finalText + interim);
-      };
-      rec.onerror = (event) => {
-        if (event.error !== 'no-speech' && event.error !== 'aborted') setError(`Dictation failed (${event.error})`);
-      };
-      rec.onend = () => {
-        setListening(false);
-        webRef.current = null;
-      };
-      webRef.current = rec;
-      setListening(true);
-      rec.start();
+        const ctl: ContinuousDictation = new ContinuousDictation(engine, {
+          onText: (t) => {
+            setTranscript(t);
+            onText(t);
+          },
+          onHearing: setHearing,
+          onError: setError,
+          onEnd: () => {
+            if (ctlRef.current === ctl) ctlRef.current = null;
+            setListening(false);
+            setStartedAt(null);
+          },
+        });
+        ctlRef.current = ctl;
+        ctl.begin();
+      })();
     },
     [native],
   );
 
-  return { supported, listening, error, start, stop };
+  return { supported, listening, hearing, transcript, startedAt, error, start, stop, cancel };
 }
