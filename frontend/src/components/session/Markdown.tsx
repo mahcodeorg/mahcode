@@ -7,6 +7,7 @@ import { safeUrlTransform } from '../../lib/safeUrl';
 import { CopyButton } from '../ui/CopyButton';
 import { Lightbox } from './Attachments';
 import { SessionImage, SessionImageFetcherContext, TranscriptSessionContext } from './ImagePreviews';
+import { splitMarkdownBlocks } from './markdownBlocks';
 
 function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
   const preRef = useRef<HTMLPreElement>(null);
@@ -86,23 +87,35 @@ const components: Components = {
 const remarkPlugins = [remarkGfm];
 const rehypePlugins = [[rehypeHighlight, { detect: false }]] as const;
 
+const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={rehypePlugins as never}
+      components={components}
+      urlTransform={safeUrlTransform}
+      skipHtml
+    >
+      {text}
+    </ReactMarkdown>
+  );
+});
+
 /**
  * GitHub-flavored markdown with highlight.js code blocks. Agent text is
  * untrusted: raw HTML is skipped (no rehype-raw), link/image URLs are limited
  * to http/https/mailto, and links open in a new context without an opener.
+ *
+ * Splits content into independent top-level blocks so streaming updates only
+ * re-parse and re-highlight the trailing unfinished block.
  */
 export const Markdown = memo(function Markdown({ text, className }: { text: string; className?: string }) {
+  const blocks = splitMarkdownBlocks(text);
   return (
     <div className={`markdown ${className ?? ''}`}>
-      <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins as never}
-        components={components}
-        urlTransform={safeUrlTransform}
-        skipHtml
-      >
-        {text}
-      </ReactMarkdown>
+      {blocks.map((block, index) => (
+        <MarkdownBlock key={index} text={block} />
+      ))}
     </div>
   );
 });

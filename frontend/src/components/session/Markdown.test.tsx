@@ -23,4 +23,33 @@ describe('Markdown links', () => {
     expect(html).toContain('aria-label="Copy code"');
     expect(html).toContain('>Copy<');
   });
+
+  it('renders multi-block markdown with headings, paragraphs, code, lists, and tables', () => {
+    const md = [
+      '# Heading',
+      '',
+      'Intro with [link](https://example.com).',
+      '',
+      '```ts',
+      'const value = 42;',
+      '```',
+      '',
+      '1. First',
+      '',
+      '2. Second',
+      '',
+      '| Key | Val |',
+      '| --- | --- |',
+      '| a   | b   |',
+    ].join('\n');
+
+    const html = renderToStaticMarkup(<Markdown text={md} />);
+    expect(html).toContain('<h1>Heading</h1>');
+    expect(html).toContain('href="https://example.com"');
+    expect(html).toContain('code-block');
+    expect(html).toContain('<ol>');
+    expect(html).toContain('First');
+    expect(html).toContain('Second');
+    expect(html).toContain('<div class="table-wrap"><table>');
+  });
 });
