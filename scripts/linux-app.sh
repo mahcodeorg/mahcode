@@ -104,10 +104,14 @@ StartupWMClass=dev.mahcode.app
 EOF
     chmod 0755 "$DESKTOP_FILE"
     echo "==> Installed $INSTALLED_BIN and $DESKTOP_FILE"
+fi
 
-    if [[ "$CHROME_DESKTOP" -eq 1 ]]; then
-        CHROME_DESKTOP_FILE="$DATA_HOME/applications/Mahcode-Chrome.desktop"
-        cat > "$CHROME_DESKTOP_FILE" <<EOF
+# The Chrome launcher does not need the WebKitGTK app installed.
+if [[ "$CHROME_DESKTOP" -eq 1 ]]; then
+    mkdir -p "$DATA_HOME/applications"
+    install_icon
+    CHROME_DESKTOP_FILE="$DATA_HOME/applications/Mahcode-Chrome.desktop"
+    cat > "$CHROME_DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Version=1.0
 Name=Mahcode (Isolated Chrome)
@@ -119,13 +123,12 @@ Icon=mahcode
 StartupNotify=true
 StartupWMClass=mahcode-chrome
 EOF
-        chmod 0755 "$CHROME_DESKTOP_FILE"
-        echo "==> Installed $CHROME_DESKTOP_FILE"
-    fi
+    chmod 0755 "$CHROME_DESKTOP_FILE"
+    echo "==> Installed $CHROME_DESKTOP_FILE"
+fi
 
-    if command -v update-desktop-database >/dev/null 2>&1; then
-        update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true
-    fi
+if [[ "$INSTALL" -eq 1 || "$CHROME_DESKTOP" -eq 1 ]] && command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true
 fi
 
 if [[ "$RELAUNCH" -eq 1 ]]; then
