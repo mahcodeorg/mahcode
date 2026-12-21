@@ -83,6 +83,12 @@ fn quiet_engine_is_closed_after_its_last_child_finishes() {
         scope: None,
     });
     turn.apply(&state, ExternalEngineEvent::TaskStarted { call_id: "toolu_1".into(), task_id: None });
+    turn.apply(&state, ExternalEngineEvent::CallFinished {
+        call_id: "toolu_1".into(),
+        output: "Async agent launched successfully.".into(),
+        is_error: false,
+        scope: None,
+    });
     assert!(!turn.apply(&state, result()));
     turn.apply(&state, ExternalEngineEvent::TaskFinished { call_id: "toolu_1".into(), success: true, summary: None, status: None });
     assert!(!turn.tick(&state), "recent activity: wait for a follow-up turn");
@@ -358,6 +364,48 @@ fn foreground_child_end_expects_no_wake() {
     turn.apply(&state, task_finished("toolu_1"));
     assert_eq!(turn.wakes_expected, 0);
     assert!(turn.apply(&state, result()));
+}
+
+#[test]
+fn foreground_agent_with_task_events_expects_no_wake_and_keeps_its_link() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    turn.apply(&state, ExternalEngineEvent::CallStarted {
+        call_id: "toolu_1".into(),
+        tool_name: "Agent".into(),
+        parameters: serde_json::json!({"description": "d", "prompt": "p", "run_in_background": false}),
+        scope: None,
+    });
+    let child = turn.inline.child_of("toolu_1").unwrap();
+    turn.apply(&state, ExternalEngineEvent::TaskStarted { call_id: "toolu_1".into(), task_id: Some("task_a".into()) });
+    turn.apply(&state, ExternalEngineEvent::BackgroundTasks { task_ids: vec!["task_a".into()] });
+    turn.apply(&state, ExternalEngineEvent::ScopedContent { scope: "toolu_1".into(), delta: "working".into() });
+    turn.apply(&state, ExternalEngineEvent::TaskFinished {
+        call_id: "toolu_1".into(),
+        success: true,
+        summary: Some("done".into()),
+        status: Some("completed".into()),
+    });
+    turn.apply(&state, ExternalEngineEvent::BackgroundTasks { task_ids: Vec::new() });
+    assert_eq!(turn.wakes_expected, 0, "a foreground agent is never woken");
+    assert_eq!(turn.inline.child_of("toolu_1"), Some(child), "still awaiting its tool result");
+    assert_eq!(state.db.get_session(&child).unwrap().unwrap().status, mahcode_core::SessionStatus::Running);
+
+    turn.apply(&state, ExternalEngineEvent::CallFinished {
+        call_id: "toolu_1".into(),
+        output: "[Subagent hand-back] final report".into(),
+        is_error: false,
+        scope: None,
+    });
+    assert!(turn.inline.child_of("toolu_1").is_none());
+    assert_eq!(state.db.get_session(&child).unwrap().unwrap().status, mahcode_core::SessionStatus::Completed);
+    let output = card_result(&state, session, "toolu_1").0;
+    let value: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(value["child_session_id"], child.to_string());
+    assert_eq!(value["report"], "[Subagent hand-back] final report");
+    assert_eq!(turn.wakes_expected, 0);
+    assert!(turn.apply(&state, result()), "single prompt answered: done");
 }
 
 #[test]

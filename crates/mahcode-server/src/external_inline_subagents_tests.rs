@@ -109,7 +109,7 @@ fn unknown_scopes_and_cancel() {
     assert!(inline.spawn_result(&state, "nope", "x", false).is_none());
 
     let child = inline.spawn(&state, "toolu_1", &input(), None);
-    inline.mark_background("toolu_1", None);
+    inline.spawn_result(&state, "toolu_1", "Async agent launched", false);
     inline.finish_all(&state, false, Some("Stopped"));
     assert_eq!(state.db.get_session(&child).unwrap().unwrap().status, SessionStatus::Faulted);
 }
@@ -151,9 +151,25 @@ fn running_grandchild_keeps_the_turn_open_and_is_closed_by_finish_all() {
     let grandchild = inline.child_of("toolu_2").unwrap();
     inline.spawn_result(&state, "toolu_1", "outer report", false);
     assert!(inline.has_running(), "grandchild still running");
-    inline.mark_background("toolu_2", None);
+    inline.spawn_result(&state, "toolu_2", "Async agent launched", false);
     assert!(!inline.is_background_root_child("toolu_2"), "a nested wake belongs to the child, not the session");
     inline.finish_all(&state, false, Some("Stopped"));
     assert!(!inline.has_running());
     assert_eq!(state.db.get_session(&grandchild).unwrap().unwrap().status, SessionStatus::Faulted);
+}
+
+#[test]
+fn run_in_background_input_marks_the_child_and_task_ids_do_not() {
+    let (state, _bus, _dir, parent) = setup();
+    let mut inline = InlineSubagents::new(parent);
+    inline.spawn(&state, "toolu_fg", &input(), None);
+    inline.set_task_id("toolu_fg", Some("task_fg".into()));
+    assert!(!inline.is_background("toolu_fg"), "a task id alone does not make a child background");
+    inline.reconcile_background(&state, &[]);
+    assert!(inline.child_of("toolu_fg").is_some(), "foreground children are not reconciled away");
+
+    let mut bg = input();
+    bg["run_in_background"] = serde_json::json!(true);
+    inline.spawn(&state, "toolu_bg", &bg, None);
+    assert!(inline.is_background("toolu_bg"));
 }

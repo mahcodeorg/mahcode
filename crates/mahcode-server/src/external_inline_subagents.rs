@@ -94,9 +94,10 @@ impl InlineSubagents {
         }
         let child_id = SessionId::new();
         start_child_session(state, parent, child_id, &child_from_input(input), model, None, Some(call_id));
+        let background = input.get("run_in_background").and_then(serde_json::Value::as_bool).unwrap_or(false);
         self.children.insert(
             call_id.to_string(),
-            InlineChild { child_id, parent, accum: TurnAccum::default(), background: false, task_id: None },
+            InlineChild { child_id, parent, accum: TurnAccum::default(), background, task_id: None },
         );
         child_id
     }
@@ -122,15 +123,20 @@ impl InlineSubagents {
         child_id
     }
 
-    /// The child runs in the background (as engine task `task_id`, when
-    /// known); its tool result is only a receipt.
-    pub fn mark_background(&mut self, call_id: &str, task_id: Option<String>) {
-        if let Some(child) = self.children.get_mut(call_id) {
-            child.background = true;
-            if task_id.is_some() {
-                child.task_id = task_id;
-            }
+    /// Record the engine task id (`task_started.task_id`) of the child.
+    /// The engine raises task events for foreground children too, so this
+    /// does not decide background mode: the spawn input or the receipt does.
+    pub fn set_task_id(&mut self, call_id: &str, task_id: Option<String>) {
+        if let Some(child) = self.children.get_mut(call_id)
+            && task_id.is_some()
+        {
+            child.task_id = task_id;
         }
+    }
+
+    /// `true` when `call_id` is a running child that continues in the background.
+    pub fn is_background(&self, call_id: &str) -> bool {
+        self.children.get(call_id).is_some_and(|c| c.background)
     }
 
     /// `true` when `call_id` is a running background child of the root

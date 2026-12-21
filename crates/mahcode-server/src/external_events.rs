@@ -444,7 +444,7 @@ impl TurnState {
                 {
                     return false;
                 }
-                self.inline.mark_background(&call_id, task_id);
+                self.inline.set_task_id(&call_id, task_id);
             }
             ExternalEngineEvent::BackgroundTasks { task_ids } => {
                 self.background_tasks = task_ids.len();
@@ -460,6 +460,11 @@ impl TurnState {
                         summary.as_deref(),
                     )
                 {
+                    return false;
+                }
+                // A foreground child ends with its own tool result (which keeps
+                // the card -> child link); the engine sends no wake for it.
+                if !self.inline.is_background(&call_id) {
                     return false;
                 }
                 if self.inline.is_background_root_child(&call_id) {
