@@ -14,7 +14,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 
 - [x] **P5-U1** spike: Claude Code `--permission-prompt-tool` under our stdin protocol; Codex approval flags in exec mode. Write findings into this spec (§4.3).
 - [x] **P5-U2** storage+API (U2a) and enforcement in engines, native tools and subagents (U2b)
-- [ ] **P5-U4** `/files` endpoint + `@` file popover.
+- [x] **P5-U4** `/files` endpoint + `@` file popover (`aa260be`, `e05eb47`).
 
 ## Done when
 
