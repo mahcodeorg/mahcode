@@ -6,6 +6,16 @@
 
 ---
 
+### Sidebar hierarchy redesign (2026-12-22)
+
+- Projects:
+  - sections with a sticky header: `projectHue.ts` avatar, name, count, and a branch/diff that drops first;
+  - a single primary workspace is folded into the project header.
+- Sessions sit on a guide line with a calmer line 2 (gauge + model chip).
+- Show more/less is persisted in the `collapsed` prefs (`sessionListModel.ts`).
+- The sidebar scroller gets `.sidebar-scroll`: a thin scrollbar shown only on hover.
+- Executor: Claude Sonnet. Checked in headless Chrome (light/dark). Gates: `tsc -b` clean; vitest 189 files / 1258 tests; `vite build` ok; `check-naming` clean.
+
 ### Accurate context size + coloured redesign (2026-12-22)
 
 - Context:
