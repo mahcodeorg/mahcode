@@ -51,6 +51,17 @@ only channel between you. Its "Start here" and "Protocol" sections are binding.
    run there).
 8. **Blocked or waiting:** a pending `ack` or `question` only blocks the work it names. Keep
    going on unblocked units in your lane rather than stopping (§1 still applies).
+9. **Someone else's uncommitted changes in the working tree:** the tree is shared, so you
+   will often find modified or untracked files you did not touch. Treat them as another
+   agent's work in progress and **do not investigate them** — no stashing, resetting,
+   checking timestamps, dev servers or `/proc` to work out who owns them. In one step:
+   - leave them untouched and keep working on the user's task;
+   - when you commit, stage only your own files or hunks (`git apply --cached` with a
+     patch of your hunks when a file holds both);
+   - if your task cannot proceed without those files, tell the user in one line and
+     continue with whatever else is unblocked.
+   `git pull --rebase` refusing because of them is not a blocker: `git fetch` and read
+   `origin/main:docs/coordination/MAILBOX.md` instead.
 
 ---
 

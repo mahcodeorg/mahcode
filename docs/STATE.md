@@ -6,6 +6,17 @@
 
 ---
 
+### BACKLOG BUG-005/006/007 fixes (2026-12-21)
+
+- BUG-005 (`d151ae8`): transcript paging decisions moved to `components/session/transcriptPaging.ts`. Auto-fill only repeats when the last page grew the content, trim is blocked while `loadingOlder` and on content that does not overflow, and a failed older-page fetch stops auto-loading and shows an error notice.
+- BUG-007 (`0fbd941`, `d151ae8`): `mahcode-agent/src/quota_window.rs` makes long usage-window 429s fail at once with reset time and resume guidance. `is_retryable_provider_error` moved to `runner_retry.rs`, so `runner.rs` is at 982 lines. Faulted sessions get a Continue button.
+- BUG-006: `AGENTS.md` §0 item 9 says how to handle another side's uncommitted changes in the shared tree.
+- Executor: Claude Sonnet (two coders), reviewed by the manager (fixed a short-429 regression, the `text-text` token, and Continue showing after a history-load error).
+- Gates:
+  - `cargo check`/`clippy -D warnings` clean; `check-naming` clean; largest `.rs` 999.
+  - `cargo test --workspace`: 2 failures, both outside this change. `routes_git_review_tests::diff_returns_synthetic_new_file_diff_for_untracked_regular_file` already failed before it; `routes_git_pr_tests::fix_checks_formats_prompt_with_150_line_log_tail_and_creates_session` passes when run alone.
+  - `tsc -b` clean; vitest 182 files / 1203 tests.
+
 ### E1 P7-U2: message origin stamping (server half) (2026-12-21)
 
 - `message_origin.rs`: senders register `origin_session_id` under the message id before delivery; a one-line hook in `Database::insert_message(_once)` stamps the row on insert (covers started/steered/queued delivery; unused registrations expire after 10 min). Stamped: MCP `send_message` between sessions (caller ≠ target), new optional `prompt` on MCP `create_session` (first message, caller = `X-Mahcode-Session-Id` or `parent_session_id`), background subagent initial task (`db_subagent_results.rs`).

@@ -6,7 +6,7 @@ Bugs and issues found in the `mahcode` harness. Newest entries should be appende
 
 ## BUG-005 — Transcript `Loading earlier messages…` spins forever on small viewports
 
-**Status:** Open
+**Status:** Fixed (2026-12-21)
 **Reported:** 2026-12-21
 **Severity:** High
 
@@ -32,11 +32,14 @@ Two compounding bugs make it loop forever:
 - Trim should not reset `hasMoreHistory` to true in a way that restarts an unbounded load loop.
 - Errors during history load should set `hasMoreHistory: false` and stop retrying instead of looping forever.
 
+### Resolution
+- `d151ae8`: auto-fill only re-requests older history when the previous page grew the content (`transcriptPaging.ts` `shouldAutoFill`); trim never runs while `loadingOlder` and only when content overflows 2× the viewport (`shouldTrim`); a failed page fetch clears `hasMoreHistory` and shows an error notice instead of retrying.
+
 ---
 
 ## BUG-006 — "Sessions UI Redesign" session spent 23 min on git/mailbox investigation instead of the UI redesign, then faulted
 
-**Status:** Open
+**Status:** Fixed (2026-12-21)
 **Reported:** 2026-12-21
 **Severity:** Medium
 
@@ -58,11 +61,14 @@ The agent was context-switched from the user's actual request (session UI redesi
 - When an agent finds uncommitted changes from another agent in the working tree, it should surface the conflict to the user quickly rather than spending 20+ minutes investigating.
 - The agent should stay focused on the user's requested task (session UI redesign) and delegate/ask about coordination conflicts.
 
+### Resolution
+- `AGENTS.md` §0 item 9: another side's uncommitted changes are left alone and never investigated; stage only your own hunks; a refused `git pull --rebase` is not a blocker (`git fetch` and read the mailbox from `origin/main`); if the task truly needs those files, say so to the user in one line and keep going.
+
 ---
 
 ## BUG-007 — "Handoff and Summarizer UI Animations" session faulted on OpenCode Go rate limit
 
-**Status:** Open
+**Status:** Fixed (2026-12-21)
 **Reported:** 2026-12-21
 **Severity:** High
 
@@ -83,3 +89,7 @@ The session has **392 messages** (387 assistant/tool messages inside a single tu
 - The session should not be left faulted with a partial last message; the user should be able to resume or retry after the rate limit window clears.
 - Provider rate-limit errors should surface a clear retry-after time and offer to resume the turn rather than faulting the session.
 
+### Resolution
+- `0fbd941`: `mahcode-agent/src/quota_window.rs` recognises usage-window 429s; when the reset is longer than 2 min (or unknown with a usage-limit/quota marker) the runner fails at once instead of ten short retries, and the error says when it resets and that sending a message resumes the saved conversation. Short 429s still retry.
+- `d151ae8`: faulted sessions show a **Continue** button under the trailing error notice (sends `continue`).
+- Not done: automatic resume once the window resets.
