@@ -170,7 +170,7 @@ export function WorkspaceCard({
       )}
 
       {visible.length > 0 ? (
-        <div className={['flex flex-col gap-px', inline ? '' : 'ml-[7px] mt-px border-l border-border/40 pl-0'].join(' ')}>
+        <div className={['flex flex-col gap-px', inline ? '' : 'ml-[7px] mt-px'].join(' ')}>
           {visible.map((session) => (
             <SessionMiniRow
               key={session.id}

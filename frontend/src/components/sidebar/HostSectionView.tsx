@@ -59,7 +59,7 @@ export function HostSectionView({
           {host.canConnect ? 'Not connected' : host.status === 'connected' ? 'No matching workspaces' : (host.error ?? 'Loading…')}
         </div>
       ) : (
-        <div className="pl-2">
+        <div>
           <SidebarGroups
             groups={groups}
             collapsed={collapsed}
