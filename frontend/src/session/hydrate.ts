@@ -13,6 +13,7 @@ import {
   type SessionViewState,
   type ToolCard,
   type TranscriptItem,
+  type UserItem,
 } from './state';
 
 const CHECKPOINT_OPEN = '<conversation-checkpoint>';
@@ -114,7 +115,13 @@ export function hydrateSession(
       continue;
     }
     if (message.role === 'user') {
-      items.push({ kind: 'user', key: message.id, text: message.content });
+      const userItem: UserItem = { kind: 'user', key: message.id, text: message.content };
+      if (message.created_at) userItem.createdAt = message.created_at;
+      if (message.origin_session_id) {
+        userItem.originSessionId = message.origin_session_id;
+        if (message.origin_title) userItem.originTitle = message.origin_title;
+      }
+      items.push(userItem);
       continue;
     }
     if (message.role !== 'assistant') continue;

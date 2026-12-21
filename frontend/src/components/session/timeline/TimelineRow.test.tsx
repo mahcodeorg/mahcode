@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Bot } from 'lucide-react';
 import { OriginMessageRow, TimelineRow } from './TimelineRow';
 
@@ -38,33 +38,63 @@ describe('TimelineRow', () => {
 });
 
 describe('OriginMessageRow', () => {
-  it('renders worker-side task and message rows', () => {
+  it('renders worker-side task and message rows with markdown body and preview', () => {
     const taskHtml = renderToStaticMarkup(
       <OriginMessageRow
         kind="task"
         originTitle="coordinator"
         originSessionId="coord-1"
-        summary="Fix ACME-412"
-        body="Full task instructions"
+        body={'Fix **ACME-412**\nSecond line'}
         time="3:02 PM"
         onOpen={() => {}}
       />,
     );
-    expect(taskHtml).toContain('Task from coordinator');
-    expect(taskHtml).toContain('Fix ACME-412');
+    expect(taskHtml).toContain('Task from');
+    expect(taskHtml).toContain('coordinator');
+    expect(taskHtml).toContain('Fix **ACME-412** Second line');
+    expect(taskHtml).toContain('aria-label="Open coordinator"');
     expect(taskHtml).toContain('3:02 PM');
     expect(taskHtml).toContain('aria-expanded="false"');
+    expect(taskHtml).not.toContain('<strong>ACME-412</strong>');
 
     const msgHtml = renderToStaticMarkup(
       <OriginMessageRow
         kind="message"
         originTitle="tax-rules"
         originSessionId="w-1"
-        body="Updated tax table"
+        body="Updated **tax** table"
         defaultOpen
       />,
     );
-    expect(msgHtml).toContain('Message from tax-rules');
-    expect(msgHtml).toContain('Updated tax table');
+    expect(msgHtml).toContain('Message from');
+    expect(msgHtml).toContain('tax-rules');
+    expect(msgHtml).toContain('aria-expanded="true"');
+    expect(msgHtml).toContain('<strong>tax</strong>');
+  });
+
+  it('falls back to "another session" when originTitle is missing and wires onOpen', () => {
+    const onOpen = vi.fn();
+    const html = renderToStaticMarkup(
+      <OriginMessageRow
+        kind="task"
+        originTitle={null}
+        originSessionId="coord-1"
+        body="Do the thing"
+        onOpen={onOpen}
+      />,
+    );
+    expect(html).toContain('another session');
+    expect(html).toContain('aria-label="Open another session"');
+
+    const element = OriginMessageRow({
+      kind: 'task',
+      originTitle: null,
+      originSessionId: 'coord-1',
+      body: 'Do the thing',
+      onOpen,
+    });
+    expect(typeof element.props.onOpen).toBe('function');
+    element.props.onOpen();
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });

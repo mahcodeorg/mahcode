@@ -1252,3 +1252,7 @@ non-empty content. Not yet fixed.
 - Stale-response guards (`asyncGuard.ts`) in Changes/Checks/Notes; selection follows a staged/unstaged file; staged rename unstages both paths; WAI-ARIA tabs with arrow keys; sidebar hover actions reachable by keyboard; tree parent cycles stay top-level; commit textarea disabled while drafting.
 - Not done: F5 (split vs active workspace, other side's layout code — asked in #41), F10b (note side anchors).
 - Gates: `tsc -b` clean; vitest 159 files / 1087 tests; `vite build` ok.
+
+### Workspace UI — E6-U4 agent-to-agent cards (2026-12-21)
+- On the E1 P7-U2 contract: `origin_session_id` / `origin_title` added to `MessageRecord` and `user_message_added` (`api/types.ts`, 2 additive lines agreed in their #41), carried through `hydrate.ts` / `reducer.ts` onto `UserItem`. Origin-stamped user messages render as `OriginMessageRow` (`TimelineRow` primitive): first in the session "Task from <title>", later "Message from <title>", fallback "another session"; collapsed one-line preview, chevron expands Markdown, ↗ opens the origin session. User-typed messages stay bubbles. `AttachedSessionRow` / `SubagentRow` were already on `TimelineRow`.
+- Gates: `tsc -b` clean; vitest 159 files / 1091 tests; `vite build` ok.

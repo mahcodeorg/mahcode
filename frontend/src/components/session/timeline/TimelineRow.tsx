@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import { ArrowUpRight, Bot, ChevronDown, MessageSquare } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Markdown } from '../Markdown';
 
 export interface TimelineRowProps {
   /** 16px left icon slot. */
@@ -69,7 +70,8 @@ export function TimelineRow({
       {prefix && <span className="shrink-0 text-faint">{prefix}</span>}
       <span
         className={clsx(
-          'shrink-0 font-medium',
+          'min-w-0 truncate font-semibold',
+          subtitle ? 'max-w-[55%] shrink-0' : 'shrink',
           running ? 'shimmer-text' : failed ? 'text-danger' : 'text-fg/90',
         )}
       >
@@ -155,7 +157,7 @@ export function TimelineRow({
 
 export interface OriginMessageRowProps {
   kind: 'task' | 'message' | 'update';
-  originTitle: string;
+  originTitle?: string | null;
   originSessionId?: string;
   summary?: string;
   body?: string;
@@ -164,11 +166,16 @@ export interface OriginMessageRowProps {
   defaultOpen?: boolean;
 }
 
+function oneLinePreview(text?: string): string | undefined {
+  if (!text) return undefined;
+  const collapsed = text.replace(/\s+/g, ' ').trim();
+  return collapsed || undefined;
+}
+
 /**
  * Worker-side agent-to-agent row (§6.4):
- * - `"Task from coordinator"` for initial delegated task
+ * - `"Task from <title>"` for the first origin-stamped message
  * - `"Message from <title>"` / `"Update from <title>"` for later traffic
- * Rendered when `messages.origin_session_id` (P7-U2) is available.
  */
 export function OriginMessageRow({
   kind,
@@ -180,27 +187,29 @@ export function OriginMessageRow({
   onOpen,
   defaultOpen = false,
 }: OriginMessageRowProps) {
+  const displayTitle = originTitle?.trim() || 'another session';
   const prefix =
     kind === 'task'
-      ? 'Task from coordinator'
+      ? 'Task from'
       : kind === 'update'
-        ? `Update from ${originTitle}`
-        : `Message from ${originTitle}`;
-  const title = kind === 'task' ? (summary ?? originTitle) : (summary ?? '');
+        ? 'Update from'
+        : 'Message from';
+  const preview = summary ?? oneLinePreview(body);
   const Icon = kind === 'task' ? Bot : MessageSquare;
 
   return (
     <TimelineRow
       data-testid="origin-message-row"
       icon={<Icon className="h-3.5 w-3.5 text-muted" aria-hidden />}
-      prefix={title ? prefix : undefined}
-      title={title || prefix}
+      prefix={prefix}
+      title={displayTitle}
+      subtitle={preview}
       meta={time}
       onOpen={onOpen}
-      openLabel={originSessionId ? `Open ${originTitle}` : 'Open origin session'}
+      openLabel={originSessionId ? `Open ${displayTitle}` : 'Open origin session'}
       defaultOpen={defaultOpen}
     >
-      {body ? <p className="whitespace-pre-wrap break-words py-1 text-fg/90">{body}</p> : undefined}
+      {body ? <Markdown text={body} className="py-1 text-[13px] leading-[1.5]" /> : undefined}
     </TimelineRow>
   );
 }

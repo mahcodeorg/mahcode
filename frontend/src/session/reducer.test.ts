@@ -331,6 +331,44 @@ describe('questions, permissions, and local actions', () => {
       { kind: 'user', key: 'u2', text: 'from tui' },
     ]);
   });
+
+  it('preserves origin_session_id and origin_title from user_message_added WS events', () => {
+    const s = run(
+      [
+        {
+          type: 'user_message_added',
+          session_id: S,
+          message_id: 'u-origin-1',
+          content: 'Fix ACME-412',
+          origin_session_id: CHILD,
+          origin_title: 'Coordinator',
+        },
+        {
+          type: 'user_message_added',
+          session_id: S,
+          message_id: 'u-origin-2',
+          content: 'Follow-up',
+          origin_session_id: CHILD,
+          origin_title: null,
+        },
+      ],
+      initialSessionState(S),
+    );
+    expect(s.items[0]).toMatchObject({
+      kind: 'user',
+      key: 'u-origin-1',
+      text: 'Fix ACME-412',
+      originSessionId: CHILD,
+      originTitle: 'Coordinator',
+    });
+    expect(s.items[1]).toMatchObject({
+      kind: 'user',
+      key: 'u-origin-2',
+      text: 'Follow-up',
+      originSessionId: CHILD,
+    });
+    expect((s.items[1] as { originTitle?: string }).originTitle).toBeUndefined();
+  });
 });
 
 describe('hydrate', () => {
@@ -412,6 +450,49 @@ describe('hydrate', () => {
     expect(card.completed).toBe(false);
     expect(card.child).toMatchObject({ sessionId: CHILD, status: 'running', agent: 'reviewer' });
     expect(s.subagents[CHILD]).toMatchObject({ sessionId: CHILD, status: 'running' });
+  });
+
+  it('preserves origin_session_id and origin_title from hydrated MessageRecords', () => {
+    const originMessages: MessageRecord[] = [
+      {
+        ...base,
+        id: 'm-o1',
+        role: 'user',
+        content: 'Run tests',
+        origin_session_id: CHILD,
+        origin_title: 'Manager',
+      },
+      {
+        ...base,
+        id: 'm-o2',
+        role: 'user',
+        content: 'Check logs',
+        origin_session_id: CHILD,
+        origin_title: null,
+      },
+    ];
+    const s = sessionReducer(initialSessionState(S), {
+      type: 'hydrate',
+      messages: originMessages,
+      now: 99,
+      session: { id: S, project_id: 'p', parent_session_id: null, agent: 'Code', title: null, status: 'idle', created_at: '', updated_at: '' },
+    });
+    expect(s.items[0]).toMatchObject({
+      kind: 'user',
+      key: 'm-o1',
+      text: 'Run tests',
+      createdAt: base.created_at,
+      originSessionId: CHILD,
+      originTitle: 'Manager',
+    });
+    expect(s.items[1]).toMatchObject({
+      kind: 'user',
+      key: 'm-o2',
+      text: 'Check logs',
+      createdAt: base.created_at,
+      originSessionId: CHILD,
+    });
+    expect((s.items[1] as { originTitle?: string }).originTitle).toBeUndefined();
   });
 });
 

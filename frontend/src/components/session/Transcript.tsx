@@ -15,6 +15,7 @@ import { Markdown } from './Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
 import { TurnHeader } from './TurnHeader';
+import { OriginMessageRow } from './timeline/TimelineRow';
 import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
 import { MahcodeLogo } from '../ui/MahcodeLogo';
 
@@ -33,6 +34,7 @@ export function Transcript({
   onTrimToLatest,
   onScrollbarWidth,
   onEditMessage,
+  onOpenSession,
   sessionId = null,
 }: {
   items: TranscriptItem[];
@@ -52,6 +54,8 @@ export function Transcript({
   onScrollbarWidth?: (width: number) => void;
   /** Optional edit-and-resend callback for user messages. */
   onEditMessage?: (text: string) => void;
+  /** Optional callback to open an origin session from an agent-to-agent card. */
+  onOpenSession?: (sessionId: string) => void;
   /** Session the items belong to (image previews fetch through it). */
   sessionId?: string | null;
 }) {
@@ -75,6 +79,13 @@ export function Transcript({
     () => projectTurns(items, { running, turnStartedAt: activity?.turnStartedAt ?? null }),
     [items, running, activity?.turnStartedAt],
   );
+
+  const firstOriginKey = useMemo(() => {
+    for (const item of items) {
+      if (item.kind === 'user' && item.originSessionId) return item.key;
+    }
+    return null;
+  }, [items]);
 
   const onLoadMoreRef = useRef(onLoadMore);
   onLoadMoreRef.current = onLoadMore;
@@ -188,7 +199,14 @@ export function Transcript({
                 turn.items.length > 0;
               return (
                 <div key={turn.id} data-turn-id={turn.id} data-turn-status={turn.status} className="space-y-5">
-                  {turn.userItem && <Row item={turn.userItem} onEditMessage={onEditMessage} />}
+                  {turn.userItem && (
+                    <Row
+                      item={turn.userItem}
+                      isFirstOrigin={turn.userItem.key === firstOriginKey}
+                      onEditMessage={onEditMessage}
+                      onOpenSession={onOpenSession}
+                    />
+                  )}
                   {showHeader && (
                     <TurnHeader
                       status={turn.status}
@@ -199,8 +217,8 @@ export function Transcript({
                       onToggle={() => toggleTurn(turn.id)}
                     />
                   )}
-                  {expanded && turn.items.map((item) => <Row key={item.key} item={item} onEditMessage={onEditMessage} />)}
-                  {turn.finalAssistantItem && <Row item={turn.finalAssistantItem} onEditMessage={onEditMessage} />}
+                  {expanded && turn.items.map((item) => <Row key={item.key} item={item} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />)}
+                  {turn.finalAssistantItem && <Row item={turn.finalAssistantItem} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />}
                 </div>
               );
             })}
@@ -240,15 +258,34 @@ function formatMessageTime(value: unknown): string | null {
 
 const Row = memo(function Row({
   item,
+  isFirstOrigin = false,
   onEditMessage,
+  onOpenSession,
 }: {
   item: TranscriptItem;
+  isFirstOrigin?: boolean;
   onEditMessage?: (text: string) => void;
+  onOpenSession?: (sessionId: string) => void;
 }) {
   if (item.kind === 'user') {
+    if (item.originSessionId) {
+      const originId = item.originSessionId;
+      const originTitle = item.originTitle?.trim() || 'another session';
+      const time = formatMessageTime(item.createdAt) ?? undefined;
+      return (
+        <OriginMessageRow
+          kind={isFirstOrigin ? 'task' : 'message'}
+          originTitle={originTitle}
+          originSessionId={originId}
+          body={item.text}
+          time={time}
+          onOpen={onOpenSession ? () => onOpenSession(originId) : undefined}
+        />
+      );
+    }
     const { text, images } = splitAttachments(item.text);
     const hasBubble = images.length > 0 || Boolean(text);
-    const time = formatMessageTime((item as { createdAt?: unknown }).createdAt);
+    const time = formatMessageTime(item.createdAt);
     const showHoverStrip = Boolean(text) || Boolean(time);
     return (
       <div className="group/user flex flex-col items-end">

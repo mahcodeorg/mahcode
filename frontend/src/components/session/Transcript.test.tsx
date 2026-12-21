@@ -165,3 +165,59 @@ describe('Transcript §6.3 styling', () => {
     expect(html).toContain('Context compacted');
   });
 });
+
+describe('Transcript agent-to-agent origin cards', () => {
+  it('renders first origin message as Task from, second as Message from, and user-typed as bubble', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        items={[
+          {
+            kind: 'user',
+            key: 'u-task',
+            text: 'Initial task prompt',
+            originSessionId: 'origin-1',
+            originTitle: 'Coordinator',
+            createdAt: '2026-01-01T15:02:00Z',
+          },
+          {
+            kind: 'assistant',
+            key: 'a1',
+            messageId: 'm1',
+            startedAt: 1000,
+            thinking: null,
+            thinkingDone: true,
+            content: 'Working on it',
+            tools: [],
+            durationMs: 500,
+            streaming: false,
+          },
+          {
+            kind: 'user',
+            key: 'u-msg',
+            text: 'Follow-up note',
+            originSessionId: 'origin-2',
+          },
+          {
+            kind: 'user',
+            key: 'u-human',
+            text: 'Typed by user',
+          },
+        ]}
+        running={false}
+        retry={null}
+        loaded
+        onOpenSession={() => {}}
+      />,
+    );
+    expect(html).toContain('Task from');
+    expect(html).toContain('Coordinator');
+    expect(html).toContain('aria-label="Open Coordinator"');
+    expect(html).toContain('Message from');
+    expect(html).toContain('another session');
+    expect(html).toContain('aria-label="Open another session"');
+    expect(html).toContain('Typed by user');
+    expect(html).toContain('bg-chat-user-surface');
+    expect(html.match(/data-testid="origin-message-row"/g)?.length).toBe(2);
+    expect(html.match(/bg-chat-user-surface/g)?.length).toBe(1);
+  });
+});

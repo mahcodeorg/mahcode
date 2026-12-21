@@ -47,6 +47,12 @@ export interface UserItem {
   text: string;
   /** Present while the message is not yet durably accepted by the daemon. */
   delivery?: Delivery;
+  /** ISO timestamp from persisted MessageRecord (or live origin event). */
+  createdAt?: string;
+  /** Sending session id when delivered by another session. */
+  originSessionId?: string;
+  /** Sending session title when available. */
+  originTitle?: string;
 }
 
 export interface AssistantItem {

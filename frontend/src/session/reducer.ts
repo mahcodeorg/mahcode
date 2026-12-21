@@ -16,6 +16,7 @@ import {
   type SessionViewState,
   type ToolCard,
   type TranscriptItem,
+  type UserItem,
 } from './state';
 
 export type SessionAction =
@@ -364,9 +365,15 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
         return setDelivery(state, event.message_id, undefined);
       }
       const next = finalizePending(state, now);
+      const userItem: UserItem = { kind: 'user', key: event.message_id, text: event.content };
+      if (event.origin_session_id) {
+        userItem.originSessionId = event.origin_session_id;
+        if (event.origin_title) userItem.originTitle = event.origin_title;
+        userItem.createdAt = new Date(now).toISOString();
+      }
       return {
         ...next,
-        items: [...next.items, { kind: 'user', key: event.message_id, text: event.content }],
+        items: [...next.items, userItem],
       };
     }
     default:
@@ -378,7 +385,8 @@ function setDelivery(state: SessionViewState, key: string, delivery: 'queued' | 
   const index = state.items.findIndex((item) => item.kind === 'user' && item.key === key);
   if (index === -1) return state;
   const item = state.items[index] as TranscriptItem & { kind: 'user' };
-  const updated = delivery ? { ...item, delivery } : { kind: item.kind, key: item.key, text: item.text };
+  const { delivery: _removed, ...rest } = item;
+  const updated = delivery ? { ...item, delivery } : rest;
   return { ...state, items: replaceItem(state.items, index, updated) };
 }
 

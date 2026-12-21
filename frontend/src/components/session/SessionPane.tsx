@@ -517,6 +517,7 @@ export function SessionPane({
             onLoadMore={session.loadOlderHistory}
             onTrimToLatest={session.trimHistory}
             onScrollbarWidth={setScrollbarWidth}
+            onOpenSession={onSelectSession ? showAttachedSession : undefined}
           />
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
