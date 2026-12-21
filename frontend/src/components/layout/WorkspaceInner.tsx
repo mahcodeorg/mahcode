@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
@@ -17,6 +17,8 @@ import { useShellPanels } from '../../workspace/useShellPanels';
 import { useUiStateSync } from '../../workspace/useUiStateSync';
 import { useWorkspaceTree } from '../../workspace/useWorkspaceTree';
 import { useLayoutShell } from '../../workspace/useLayoutShell';
+import { resolveLayoutWorkspaceId } from '../../workspace/layoutAnchor';
+import { sessionRefs } from '../../workspace/layoutOps';
 import { useAutomations } from '../automations/useAutomations';
 import { Toaster } from '../ui/Toast';
 import { useSidebarWidth } from './SidebarResizer';
@@ -96,18 +98,33 @@ export function WorkspaceInner({
   const activeWorkspaceId = active?.workspace_id ?? ui.activeWorkspaceId;
   const activeWorkspace = tree.workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
 
+  // The layout stays anchored to the active workspace while a foreign session
+  // (a worker split next to its coordinator) is focused as a tab inside it.
+  const layoutTabs = useRef<{ workspaceId: string | null; ids: string[] }>({ workspaceId: null, ids: [] });
+  const anchor = ui.activeWorkspaceId;
+  const layoutWorkspaceId = resolveLayoutWorkspaceId(
+    anchor,
+    active,
+    layoutTabs.current.workspaceId === anchor ? layoutTabs.current.ids : [],
+  );
+
   const layoutShell = useLayoutShell({
     api,
     socket,
     desktop,
-    workspaceId: activeWorkspaceId,
+    workspaceId: layoutWorkspaceId,
     activeId,
     sessions: data.sessions,
     sessionsLoaded: loadedIds !== null,
     select,
   });
 
-  const setActiveWorkspace = useActiveWorkspaceSync(ui, active?.workspace_id);
+  layoutTabs.current = {
+    workspaceId: layoutWorkspaceId,
+    ids: layoutShell?.layout ? sessionRefs(layoutShell.layout) : [],
+  };
+
+  const setActiveWorkspace = useActiveWorkspaceSync(ui, layoutWorkspaceId);
 
   const actions = useShellActions({
     api,

@@ -40,6 +40,8 @@ export function useLayoutShell(o: Options): WorkspaceLayoutApi | null {
   const seen = useRef<{ workspaceId: string; activeId: string | null; focused: string | null } | null>(null);
   const focused = shell?.focusedSessionId ?? null;
   const openSession = shell?.openSession;
+  const layoutRef = useRef(shell?.layout ?? null);
+  layoutRef.current = shell?.layout ?? null;
   useEffect(() => {
     if (!workspaceId || !openSession) {
       seen.current = null;
@@ -50,7 +52,8 @@ export function useLayoutShell(o: Options): WorkspaceLayoutApi | null {
     const routeChanged = !prev || prev.workspaceId !== workspaceId || prev.activeId !== activeId;
     if (routeChanged) {
       const record = activeId ? latest.current.sessions.find((s) => s.id === activeId) : null;
-      if (activeId && activeId !== focused && record?.workspace_id === workspaceId) openSession(activeId);
+      const inLayout = !!activeId && !!layoutRef.current && sessionRefs(layoutRef.current).includes(activeId);
+      if (activeId && activeId !== focused && (record?.workspace_id === workspaceId || inLayout)) openSession(activeId);
       else if (!activeId && focused) select(focused);
     } else if (focused && focused !== prev.focused && focused !== activeId) {
       select(focused);
