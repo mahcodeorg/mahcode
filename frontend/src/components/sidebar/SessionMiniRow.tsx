@@ -4,6 +4,7 @@ import type { SessionRecord } from '../../api/types';
 import { sessionUiState } from '../../workspace/status';
 import type { MenuPoint } from './sidebarActions';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
+import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 
 export type ClickModifiers = Pick<MouseEvent, 'shiftKey' | 'metaKey' | 'ctrlKey'>;
 
@@ -59,6 +60,10 @@ export function SessionMiniRow({
   const model = showModel ? shortModelLabel(session.selected_model) : null;
   const age = formatShortAge(session.updated_at, nowMs);
   const highlighted = selected || multiSelected;
+  // External engines (Antigravity, Claude Code, Codex) lead with their brand icon;
+  // the status mark then only shows when it carries signal (not idle/done).
+  const engine = externalEngine(session.agent, session.selected_model, session.title);
+  const quietState = state === 'idle' || state === 'done';
 
   return (
     <div
@@ -94,8 +99,13 @@ export function SessionMiniRow({
         }}
         className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left text-[12px]"
       >
-        <AgentStatusMark state={state} size={13} />
+        {engine ? (
+          <EngineIcon engine={engine} className="h-3.5 w-3.5 shrink-0" />
+        ) : (
+          <AgentStatusMark state={state} size={13} />
+        )}
         <span className="min-w-0 flex-1 truncate">{title}</span>
+        {engine && !quietState ? <AgentStatusMark state={state} size={11} /> : null}
         {session.pinned_at ? <Pin size={10} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
         {model ? (
           <span className="shrink-0 truncate rounded bg-fg/10 px-1 font-mono text-[10px] text-muted max-w-[84px]">
