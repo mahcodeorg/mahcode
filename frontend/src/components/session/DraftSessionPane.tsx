@@ -14,7 +14,6 @@ import { toast } from '../ui/Toast';
 import { Composer } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
-import { ReasoningPicker } from './ReasoningPicker';
 import { SessionHeader } from './SessionHeader';
 
 const ALL_MODES: PermissionMode[] = ['ask', 'accept-edits', 'full-access'];
@@ -145,12 +144,7 @@ export function DraftSessionPane({
             onChange={setPermissionMode}
           />
         }
-        lowPriorityToolbar={
-          <div className="flex items-center gap-1.5">
-            <ReasoningPicker models={models} value={effectiveModel} onChange={changeModel} placement="up" />
-          </div>
-        }
-        rightToolbar={
+        leftToolbar={
           <ModelPicker
             models={models}
             value={effectiveModel}

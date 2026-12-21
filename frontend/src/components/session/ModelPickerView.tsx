@@ -1,5 +1,5 @@
 import { Search, Star, X } from 'lucide-react';
-import type { KeyboardEvent, RefObject } from 'react';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { ModelInfo } from '../../api/types';
 import { cleanModelName } from '../../lib/models';
 import { FAVORITES_PANEL, baseModelId, type ProviderEntry } from '../../lib/modelProviders';
@@ -30,6 +30,8 @@ export interface ModelPickerViewProps {
   hasReasoning: (model: ModelInfo) => boolean;
   onChoose: (id: string) => void;
   onToggleOlder: () => void;
+  /** Bottom bar (the selected model's effort slider). */
+  footer?: ReactNode;
 }
 
 /** Two-panel picker body: search bar, provider list (chips on phones) and model list. */
@@ -41,7 +43,7 @@ export function ModelPickerView(props: ModelPickerViewProps) {
   const olderSelected = rows.find((row) => row.kind === 'model' && row.nested && isSameBaseModel(value, row.model.id));
 
   return (
-    <div className="flex h-[85dvh] min-h-0 shrink flex-col sm:h-[480px]" onKeyDown={props.onKeyDown}>
+    <div className="flex h-[85dvh] min-h-0 shrink flex-col sm:h-[580px]" onKeyDown={props.onKeyDown}>
       <div className="relative shrink-0 p-2 sm:border-b sm:border-border">
         <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
         <input
@@ -147,6 +149,7 @@ export function ModelPickerView(props: ModelPickerViewProps) {
           <KeyHints searching={searching} />
         </div>
       </div>
+      {props.footer}
     </div>
   );
 }

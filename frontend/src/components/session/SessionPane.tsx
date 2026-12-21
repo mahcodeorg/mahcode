@@ -30,7 +30,6 @@ import { Composer } from './Composer';
 import { MigrationBanner } from './MigrationBanner';
 import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
-import { ReasoningPicker } from './ReasoningPicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
 import { TelemetryChip } from './TelemetryChip';
@@ -598,7 +597,6 @@ export function SessionPane({
                 }
                 lowPriorityToolbar={
                   <div className="flex items-center gap-1.5">
-                    <ReasoningPicker models={models} value={model} onChange={changeModel} placement="up" />
                     <BranchPicker
                       api={api}
                       sessionId={sessionId}
@@ -610,7 +608,7 @@ export function SessionPane({
                     />
                   </div>
                 }
-                rightToolbar={
+                leftToolbar={
                   <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isMigrating} className="min-w-0 shrink" />
                 }
               />

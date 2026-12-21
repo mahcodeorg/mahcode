@@ -58,6 +58,11 @@ describe('ModelPicker helpers', () => {
     expect(html).toContain('aria-haspopup="listbox"');
   });
 
+  it('shows the selected effort in the trigger now that there is no separate effort button', () => {
+    const html = renderToStaticMarkup(<ModelPicker models={TEST_MODELS} value="antigravity/gemini-3.8-flash-high" onChange={() => {}} />);
+    expect(html).toContain('· High');
+  });
+
   it('filters out external engine models in isNativeModel while keeping free native models', () => {
     expect(isNativeModel({ id: 'antigravity/gemini-4-hydrogen-medium' })).toBe(false);
     expect(isNativeModel({ id: 'agy/gemini-4-hydrogen-medium' })).toBe(false);

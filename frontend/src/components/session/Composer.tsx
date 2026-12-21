@@ -62,6 +62,7 @@ export function Composer({
   permissionPicker,
   lowPriorityToolbar,
   rightToolbar,
+  leftToolbar,
   defaultCompactToolbar = false,
   queuedMessages = [],
   onSteerQueued,
@@ -88,6 +89,8 @@ export function Composer({
   /** Low-priority controls (e.g. BranchPicker, ReasoningPicker) moved into `…` on narrow panes. */
   lowPriorityToolbar?: ReactNode;
   rightToolbar?: ReactNode;
+  /** Primary controls right after the attach button (the model picker with its effort). */
+  leftToolbar?: ReactNode;
   defaultCompactToolbar?: boolean;
   queuedMessages?: QueuedMessageItem[];
   onSteerQueued?: (key: string) => void;
@@ -414,6 +417,7 @@ export function Composer({
               images.add(files);
             }}
           />
+          {leftToolbar}
           {permissionPicker}
           {!compactToolbar && lowPriorityToolbar}
           {compactToolbar && lowPriorityToolbar && (

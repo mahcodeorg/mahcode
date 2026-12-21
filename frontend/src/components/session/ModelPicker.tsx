@@ -2,17 +2,18 @@ import { clsx } from 'clsx';
 import { ChevronDown, Cpu } from 'lucide-react';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModelInfo } from '../../api/types';
-import { cleanModelName, deduplicateModels, getAvailableEfforts, parseModelEffort, resolveModelForEffort } from '../../lib/models';
+import { cleanModelName, deduplicateModels, effortLabel, getAvailableEfforts, parseModelEffort, resolveModelForEffort } from '../../lib/models';
 import { buildPickerRows, pickerKey, selectedRowIndex, type PickerAction, type PickerNav } from '../../lib/modelPickerNav';
 import { baseModelId, buildProviderEntries, initialPanel, providerKey } from '../../lib/modelProviders';
 import { groupModels } from '../../lib/modelTiers';
 import { FavoriteModelsContext, type FavoriteModels } from '../../session/useFavoriteModels';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { Popover } from '../ui/Popover';
+import { EffortSlider } from './EffortSlider';
 import { ModelPickerView } from './ModelPickerView';
 
-const PICKER_WIDTH = 720;
-const PICKER_HEIGHT = 480;
+const PICKER_WIDTH = 820;
+const PICKER_HEIGHT = 580;
 
 export { groupModels };
 
@@ -207,6 +208,25 @@ export function ModelPicker({
   };
 
   const hasReasoning = (model: ModelInfo) => Boolean(model.reasoning) || getAvailableEfforts(model.id, visible).length > 0;
+  // Effort of the selected model: shown in the trigger and adjusted with the slider in the picker footer.
+  const efforts = getAvailableEfforts(value, visible);
+  const parsedEffort = parseModelEffort(value).effort;
+  const currentEffort = parsedEffort && efforts.includes(parsedEffort) ? parsedEffort : (efforts[0] ?? null);
+  const effortFooter =
+    currentEffort && efforts.length > 1 ? (
+      <div className="flex shrink-0 items-center gap-3 border-t border-border px-3.5 py-2.5">
+        <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-faint">Effort</span>
+        <EffortSlider
+          efforts={efforts}
+          value={currentEffort}
+          onChange={(effort) => {
+            const next = resolveModelForEffort(value, effort, visible);
+            if (next && next !== value) onChange(next);
+          }}
+          className="min-w-0 max-w-[360px] flex-1"
+        />
+      </div>
+    ) : null;
 
   return (
     <div className={clsx('min-w-0', className)}>
@@ -226,6 +246,7 @@ export function ModelPicker({
           <Cpu className="h-3.5 w-3.5 shrink-0" />
         )}
         <span className="truncate">{shortModelName(value, models)}</span>
+        {currentEffort && <span className="shrink-0 text-faint">· {effortLabel(currentEffort, value, visible)}</span>}
         <ChevronDown className="h-3.5 w-3.5 shrink-0" />
       </button>
       {open && (
@@ -260,6 +281,7 @@ export function ModelPicker({
             hasReasoning={hasReasoning}
             onChoose={choose}
             onToggleOlder={() => runAction({ type: 'toggleOlder' })}
+            footer={effortFooter}
           />
         </Popover>
       )}
