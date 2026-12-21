@@ -6,6 +6,17 @@
 
 ---
 
+### Sidebar: two-line session cards with context gauge and hover detail (2026-12-21)
+
+- Cards: line 1 is status, title and last activity. Line 2 has the context gauge (`ctx —` when unknown), created marker, `shortModelName` chip and tokens; whole items drop on narrow widths. Running and summarizing/handoff cards animate.
+- Hover panel (`SessionDetailPopover.tsx`, `useHoverDetail.ts`, fine pointers only) to the right of the sidebar: status, model, context, created / last message, lifetime, message count, directory, TTL, parent, automation.
+- Server: `db_session_stats.rs` uses correlated subqueries on the message indexes (0.5 ms vs 386 ms for a full-table window query on the real DB; a test asserts the plan uses the indexes). `GET /api/sessions` gains `last_message_at`, `message_count` and `context_tokens`.
+- Gap: parent and automation names show as short ids, because the sidebar has no title lookup for them.
+- Executor: Claude Sonnet. Gates:
+  - `cargo test --workspace` 2596 passed / 0 failed; clippy `--all-targets -D warnings` clean; `check-naming` clean; largest `.rs` 999.
+  - `tsc -b` clean; vitest 185 files / 1224 tests; `vite build` ok.
+  - Checked in headless Chrome screenshots with sample context data.
+
 ### BUG-008: foreground Claude Code subagents keep their card link (2026-12-21)
 
 - `f39aadd` (`external_events.rs`, `external_inline_subagents.rs`): `task_started` no longer marks a child background; a foreground child's `task_notification` neither counts a wake nor finishes it, so its tool result keeps the `child_session_id` wrapper.
