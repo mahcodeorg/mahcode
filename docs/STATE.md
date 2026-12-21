@@ -6,6 +6,18 @@
 
 ---
 
+### Progress card completed and committed, test fixes (2026-12-21)
+
+- `fde8694`: the E6/E7 progress card entry below is now committed. Review fixes:
+  - a run id stops a stale handoff request from clearing a newer run, and daemon-announced handoffs show elapsed time;
+  - `MigrationBanner` computes its start time synchronously;
+  - `GET /api/sessions` entries carry `activity` (`summarizing` / `migrating` / `handoff`), so a reloaded sidebar still marks the session (`SessionListEntry` in `migration_state.rs`).
+- `d1d3fb4`: every git run passes `-c diff.mnemonicPrefix=false -c diff.noprefix=false`. This fixes `routes_git_review_tests::diff_returns_synthetic_new_file_diff_for_untracked_regular_file` on machines with `diff.mnemonicPrefix=true`.
+- `6b1fc47`: TUI thumbnail test fixture name shortened (it failed once pids reached 6 digits).
+- Executor: Claude Sonnet (progress-card fixes). Gates:
+  - `cargo test --workspace` 2592 passed / 0 failed; `clippy --all-targets -D warnings` clean; `check-naming` clean; largest `.rs` 999.
+  - `tsc -b` clean; vitest 182 files / 1203 tests; `vite build` ok.
+
 ### BACKLOG BUG-005/006/007 fixes (2026-12-21)
 
 - BUG-005 (`d151ae8`): transcript paging decisions moved to `components/session/transcriptPaging.ts`. Auto-fill only repeats when the last page grew the content, trim is blocked while `loadingOlder` and on content that does not overflow, and a failed older-page fetch stops auto-loading and shows an error notice.
