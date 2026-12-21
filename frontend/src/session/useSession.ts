@@ -1,17 +1,18 @@
 // Session controller hook: subscribes over WebSocket, hydrates from REST,
 // replays events that raced the history fetch, and exposes user actions.
 
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../api/http';
 import type { PermissionDecision, ServerMessage } from '../api/types';
 import type { MahcodeSocket } from '../api/ws';
 import { newId } from '../lib/id';
-import { nextQueued, sessionReducer } from './reducer';
-import { initialSessionState } from './state';
+import { nextQueued, type sessionReducer } from './reducer';
+import { SessionStore } from './sessionStore';
 import { childrenToReconcile, lookupChildren, reconcileEvents } from './reconcileChildren';
 
 export interface SessionController {
   state: ReturnType<typeof sessionReducer>;
+  store: SessionStore;
   loadError: string | null;
   /** Send (idle) or steer (running). Returns false when it could not be delivered. */
   send: (text: string, model: string | null) => boolean;
@@ -42,7 +43,13 @@ export interface SessionController {
 const HISTORY_PAGE_SIZE = 20;
 
 export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: string): SessionController {
-  const [state, dispatch] = useReducer(sessionReducer, sessionId, initialSessionState);
+  const storeRef = useRef<SessionStore | null>(null);
+  if (storeRef.current === null) {
+    storeRef.current = new SessionStore(sessionId);
+  }
+  const store = storeRef.current;
+  const dispatch = store.dispatch;
+  const state = useSyncExternalStore(store.subscribeCoarse, store.getCoarseState, store.getCoarseState);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   /** Non-null while a (re)subscribe is in flight: messages are held until history lands. */
@@ -169,7 +176,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   // completion events may have been missed while the socket was down.
   useEffect(() => {
     if (!hydrations) return;
-    const ids = childrenToReconcile(state);
+    const ids = childrenToReconcile(store.getState());
     if (!ids.length) return;
     const generation = generationRef.current;
     void lookupChildren(ids, (id) => api.getSession(id)).then((results) => {
@@ -178,7 +185,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     });
     // Only once per hydrate, against the state that hydrate produced.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrations, api]);
+  }, [hydrations, api, store, dispatch]);
 
   const sendNow = useCallback(
     (text: string, model: string | null, messageId: string) =>
@@ -188,11 +195,12 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
 
   const send = useCallback(
     (text: string, model: string | null) => {
+      const current = store.getState();
       // Subagent child sessions are view-only; migrating or handing-off
       // sessions lock input.
-      if (state.parentSessionId || state.migration || state.handoff) return false;
+      if (current.parentSessionId || current.migration || current.handoff) return false;
       modelRef.current = model;
-      if (state.running) {
+      if (current.running) {
         const steerId = newId();
         if (!socket.send({ command: 'steer', session_id: sessionId, steer_id: steerId, content: text })) return false;
         dispatch({ type: 'local_steer', steerId, text });
@@ -203,7 +211,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
       dispatch({ type: 'local_send', messageId, text, now: Date.now() });
       return true;
     },
-    [socket, sessionId, state.running, state.parentSessionId, state.migration, state.handoff, sendNow],
+    [socket, sessionId, store, dispatch, sendNow],
   );
 
   // Steers rejected because the turn already ended are re-sent as normal
@@ -228,7 +236,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
 
   const answerQuestion = useCallback(
     (answer: string) => {
-      const question = state.question;
+      const question = store.getState().question;
       if (!question) return;
       const ok = socket.send({
         command: 'answer_question',
@@ -239,12 +247,12 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
       });
       if (ok) dispatch({ type: 'question_answered', now: Date.now() });
     },
-    [socket, sessionId, state.question],
+    [socket, sessionId, store, dispatch],
   );
 
   const answerPermission = useCallback(
     (requestId: string, decision: PermissionDecision) => {
-      const prompt = state.permissions.find((p) => p.request_id === requestId);
+      const prompt = store.getState().permissions.find((p) => p.request_id === requestId);
       if (!prompt) return;
       const ok = socket.send({
         command: 'answer_permission',
@@ -254,7 +262,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
       });
       if (ok) dispatch({ type: 'permission_resolved', requestId });
     },
-    [socket, state.permissions],
+    [socket, store, dispatch],
   );
 
   const reload = useCallback(() => {
@@ -281,9 +289,10 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   const clear = useCallback(() => dispatch({ type: 'local_clear' }), []);
 
   const loadOlderHistory = useCallback(() => {
-    if (loadingOlderRef.current || !state.hasMoreHistory || !state.oldestMessageId) return;
+    const current = store.getState();
+    if (loadingOlderRef.current || !current.hasMoreHistory || !current.oldestMessageId) return;
     const generation = generationRef.current;
-    const before = state.oldestMessageId;
+    const before = current.oldestMessageId;
     loadingOlderRef.current = true;
     setLoadingOlder(true);
     api
@@ -305,7 +314,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
           setLoadingOlder(false);
         }
       });
-  }, [api, sessionId, state.hasMoreHistory, state.oldestMessageId]);
+  }, [api, sessionId, store, dispatch]);
 
   const trimHistory = useCallback(() => {
     dispatch({ type: 'trim_history', keepLatest: HISTORY_PAGE_SIZE });
@@ -317,16 +326,17 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
 
   const steerQueued = useCallback(
     (key: string) => {
-      const item = state.items.find((i) => i.kind === 'user' && i.key === key && i.delivery === 'queued');
+      const item = store.getState().items.find((i) => i.kind === 'user' && i.key === key && i.delivery === 'queued');
       if (!item || item.kind !== 'user') return;
       dispatch({ type: 'remove_queued', key });
       send(item.text, modelRef.current);
     },
-    [state.items, send],
+    [store, dispatch, send],
   );
 
   return {
     state,
+    store,
     loadError,
     send,
     cancel,

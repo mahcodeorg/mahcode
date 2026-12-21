@@ -1,9 +1,10 @@
 import { clsx } from 'clsx';
 import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, Pencil, RotateCw } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { splitAttachments } from '../../lib/attachments';
 import { formatDuration } from '../../lib/format';
 import type { ActivitySource } from '../../session/activity';
+import type { SessionStore } from '../../session/sessionStore';
 import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
 import { projectTurns } from '../../session/turns';
 import { Spinner } from '../ui/primitives';
@@ -12,6 +13,7 @@ import { ActivityLine } from './ActivityLine';
 import { SentImage } from './Attachments';
 import { TranscriptSessionContext } from './ImagePreviews';
 import { Markdown } from './Markdown';
+import { SessionStoreContext } from './sessionStoreContext';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
 import { TurnHeader } from './TurnHeader';
@@ -26,6 +28,12 @@ import {
   VIRTUALIZE_THRESHOLD,
   type VirtualWindow,
 } from './transcriptVirtual';
+
+export { SessionStoreContext };
+
+type LiveSlice = 'full' | 'meta-only' | 'content-only';
+
+const noopSubscribe = () => () => {};
 
 const INITIAL_WINDOW: VirtualWindow = {
   virtualized: false,
@@ -64,6 +72,7 @@ export function Transcript({
   onEditMessage,
   onOpenSession,
   sessionId = null,
+  sessionStore = null,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -88,6 +97,8 @@ export function Transcript({
   onOpenSession?: (sessionId: string) => void;
   /** Session the items belong to (image previews fetch through it). */
   sessionId?: string | null;
+  /** Optional external store for narrow per-item streaming subscriptions. */
+  sessionStore?: SessionStore | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const listWrapRef = useRef<HTMLDivElement>(null);
@@ -336,6 +347,7 @@ export function Transcript({
   const streamingVisible = last?.kind === 'assistant' && last.streaming;
 
   return (
+    <SessionStoreContext.Provider value={sessionStore}>
     <TranscriptSessionContext.Provider value={sessionId}>
     <div className="relative min-h-0 flex-1">
       <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" style={insetRight ? { paddingRight: insetRight } : undefined}>
@@ -399,8 +411,13 @@ export function Transcript({
                         onToggle={() => toggleTurn(turn.id)}
                       />
                     )}
-                    {expanded && turn.items.map((item) => <Row key={item.key} item={item} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />)}
-                    {turn.finalAssistantItem && <Row item={turn.finalAssistantItem} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />}
+                    {expanded &&
+                      turn.items.map((item) => (
+                        <Row key={item.key} item={item} liveSlice={turn.finalAssistantItem && item.key === turn.finalAssistantItem.key ? 'meta-only' : 'full'} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />
+                      ))}
+                    {turn.finalAssistantItem && (
+                      <Row item={turn.finalAssistantItem} liveSlice={turn.items.some((i) => i.key === turn.finalAssistantItem!.key) ? 'content-only' : 'full'} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />
+                    )}
                   </div>
                 );
               })}
@@ -431,6 +448,7 @@ export function Transcript({
       )}
     </div>
     </TranscriptSessionContext.Provider>
+    </SessionStoreContext.Provider>
   );
 }
 
@@ -443,11 +461,13 @@ function formatMessageTime(value: unknown): string | null {
 
 const Row = memo(function Row({
   item,
+  liveSlice = 'full',
   isFirstOrigin = false,
   onEditMessage,
   onOpenSession,
 }: {
   item: TranscriptItem;
+  liveSlice?: LiveSlice;
   isFirstOrigin?: boolean;
   onEditMessage?: (text: string) => void;
   onOpenSession?: (sessionId: string) => void;
@@ -519,21 +539,33 @@ const Row = memo(function Row({
       </div>
     );
   }
-  if (item.kind === 'assistant') return <AssistantRow item={item} />;
+  if (item.kind === 'assistant') return <AssistantRow item={item} liveSlice={liveSlice} />;
   return <NoticeRow item={item} />;
 });
 
-const AssistantRow = memo(function AssistantRow({ item }: { item: AssistantItem }) {
-  const showFooter = !item.streaming && (Boolean(item.content) || (item.durationMs !== null && item.durationMs > 0));
-  const toolSegments = useMemo(() => groupToolCards(item.tools), [item.tools]);
+const AssistantRow = memo(function AssistantRow({ item, liveSlice = 'full' }: { item: AssistantItem; liveSlice?: LiveSlice }) {
+  const store = useContext(SessionStoreContext);
+  const subscribe = useCallback(
+    (cb: () => void) => (store && item.streaming ? store.subscribeItem(item.key, cb) : () => {}),
+    [store, item.key, item.streaming],
+  );
+  const getSnapshot = useCallback(() => (store && item.streaming ? store.getItem(item.key) : undefined), [store, item.key, item.streaming]);
+  const liveItem = useSyncExternalStore(store && item.streaming ? subscribe : noopSubscribe, getSnapshot, () => undefined);
+  const resolvedItem = useMemo(() => {
+    if (!liveItem || liveItem.kind !== 'assistant') return item;
+    if (liveSlice === 'meta-only') return { ...liveItem, content: '' };
+    if (liveSlice === 'content-only') return { ...liveItem, thinking: null, tools: [] };
+    return liveItem;
+  }, [liveItem, item, liveSlice]);
+
+  const showFooter = !resolvedItem.streaming && (Boolean(resolvedItem.content) || (resolvedItem.durationMs !== null && resolvedItem.durationMs > 0));
+  const toolSegments = useMemo(() => groupToolCards(resolvedItem.tools), [resolvedItem.tools]);
   return (
     <div className="group/msg min-w-0">
-      {item.thinking && (
-        <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} durationMs={item.durationMs} />
-      )}
-      {item.content && <Markdown text={item.content} className="text-[14.5px] leading-[1.6]" />}
+      {resolvedItem.thinking && <ThinkingBlock text={resolvedItem.thinking} active={resolvedItem.streaming && !resolvedItem.thinkingDone} durationMs={resolvedItem.durationMs} />}
+      {resolvedItem.content && <Markdown text={resolvedItem.content} className="text-[14.5px] leading-[1.6]" />}
       {toolSegments.length > 0 && (
-        <div className={clsx('flex flex-col', item.content && 'mt-2')}>
+        <div className={clsx('flex flex-col', resolvedItem.content && 'mt-2')}>
           {toolSegments.map((seg) =>
             seg.kind === 'quiet-group' ? (
               <QuietToolGroup key={seg.cards[0]!.callId} cards={seg.cards} />
@@ -543,15 +575,15 @@ const AssistantRow = memo(function AssistantRow({ item }: { item: AssistantItem 
           )}
         </div>
       )}
-      {item.streaming && !item.content && !item.thinking && item.tools.length === 0 && (
+      {resolvedItem.streaming && !resolvedItem.content && !resolvedItem.thinking && resolvedItem.tools.length === 0 && (
         <span className="pulse-dot inline-block h-2 w-2 rounded-full bg-working" />
       )}
       {showFooter && (
         <div className="mt-1 flex items-center gap-2 text-xs text-faint">
-          {item.durationMs !== null && item.durationMs > 0 && <span>{formatDuration(item.durationMs)}</span>}
-          {item.content && (
+          {resolvedItem.durationMs !== null && resolvedItem.durationMs > 0 && <span>{formatDuration(resolvedItem.durationMs)}</span>}
+          {resolvedItem.content && (
             <CopyButton
-              text={item.content}
+              text={resolvedItem.content}
               label="Copy message"
               className="can-hover:opacity-0 can-hover:group-hover/msg:opacity-100 can-hover:group-focus-within/msg:opacity-100 can-hover:focus-visible:opacity-100"
             />

@@ -1,6 +1,8 @@
 import { clsx } from 'clsx';
+import { useContext } from 'react';
 import { deriveActivity, type ActivitySource } from '../../session/activity';
 import { formatDuration, formatTokens } from '../../lib/format';
+import { SessionStoreContext } from './sessionStoreContext';
 import { useNow } from './tools/SubagentRow';
 
 /**
@@ -8,8 +10,15 @@ import { useNow } from './tools/SubagentRow';
  * agent is doing right now (`Thinking… 12s`, `Running Bash · cargo test… 1m 03s`).
  */
 export function ActivityLine({ source, running }: { source: ActivitySource; running: boolean }) {
+  const store = useContext(SessionStoreContext);
   const now = useNow(running || (source.processes ?? []).some((p) => p.status === 'running'));
-  const activity = deriveActivity(source, running, now);
+  const latest = store ? store.getState() : null;
+  const liveSource: ActivitySource = latest
+    ? source.processes
+      ? { ...latest, processes: source.processes }
+      : latest
+    : source;
+  const activity = deriveActivity(liveSource, running, now);
   if (!activity) return null;
   const quiet = activity.kind === 'quiet';
   const background = activity.kind === 'background';

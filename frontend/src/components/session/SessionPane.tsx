@@ -620,6 +620,7 @@ export function SessionPane({
           <ProcessLinkContext.Provider value={processLinks}>
           <Transcript
             sessionId={sessionId}
+            sessionStore={session.store}
             items={state.items}
             running={state.running}
             retry={state.retry}
