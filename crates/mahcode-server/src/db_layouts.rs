@@ -97,6 +97,62 @@ fn merge_object_level(target: &mut Value, patch: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Serialized `UiStateDocument` cap (64 KiB).
+pub(crate) const UI_STATE_MAX_BYTES: usize = 64 * 1024;
+const UI_STRING_ARRAY_MAX_ITEMS: usize = 512;
+const UI_STRING_MAX_LEN: usize = 256;
+const UI_WIDTH_MAX: i64 = 4000;
+
+enum UiPref {
+    Bool,
+    Enum(&'static [&'static str]),
+    Strings,
+    Width,
+}
+
+fn ui_pref_schema(section: &str, key: &str) -> Option<UiPref> {
+    use UiPref::*;
+    Some(match (section, key) {
+        ("sidebar", "group_by") => Enum(&["project", "status", "none"]),
+        ("sidebar", "sort") => Enum(&["smart", "recent", "name", "manual"]),
+        ("sidebar", "filter") => Enum(&["all", "active", "unread"]),
+        (
+            "sidebar",
+            "show_archived" | "show_external_worktrees" | "show_empty_primary" | "show_models",
+        ) => Bool,
+        ("sidebar", "host_filter" | "collapsed") => Strings,
+        ("panels", "sidebar_open" | "right_panel_open" | "status_bar_visible") => Bool,
+        ("panels", "right_panel_tab") => Enum(&["changes", "checks", "notes"]),
+        ("panels", "sidebar_width" | "right_panel_width") => Width,
+        ("panels", "status_bar_hidden") => Strings,
+        _ => return None,
+    })
+}
+
+fn validate_ui_pref(section: &str, key: &str, value: &Value) -> Result<(), String> {
+    let Some(kind) = ui_pref_schema(section, key) else {
+        return Err(format!("unknown pref: prefs.{section}.{key}"));
+    };
+    let ok = match kind {
+        UiPref::Bool => value.is_boolean(),
+        UiPref::Enum(allowed) => value.as_str().is_some_and(|v| allowed.contains(&v)),
+        UiPref::Width => value
+            .as_i64()
+            .is_some_and(|n| (0..=UI_WIDTH_MAX).contains(&n)),
+        UiPref::Strings => value.as_array().is_some_and(|items| {
+            items.len() <= UI_STRING_ARRAY_MAX_ITEMS
+                && items
+                    .iter()
+                    .all(|i| i.as_str().is_some_and(|s| s.len() <= UI_STRING_MAX_LEN))
+        }),
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("invalid value for prefs.{section}.{key}"))
+    }
+}
+
 pub(crate) fn apply_ui_state_patch(
     doc: &mut UiStateDocument,
     patch: &Value,
@@ -119,6 +175,12 @@ pub(crate) fn apply_ui_state_patch(
         for (section, section_patch) in prefs_map {
             if section != "sidebar" && section != "panels" {
                 return Err(format!("unknown prefs section: {section}"));
+            }
+            let Some(section_map) = section_patch.as_object() else {
+                return Err(format!("patch.prefs.{section}: expected object"));
+            };
+            for (key, value) in section_map {
+                validate_ui_pref(section, key, value)?;
             }
             let target = doc
                 .prefs
@@ -288,6 +350,11 @@ impl Database {
         apply_ui_state_patch(&mut current, patch).map_err(ServerError::BadRequest)?;
         current.revision += 1;
         let encoded = serde_json::to_string(&current)?;
+        if encoded.len() > UI_STATE_MAX_BYTES {
+            return Err(ServerError::BadRequest(format!(
+                "ui state exceeds {UI_STATE_MAX_BYTES} bytes"
+            )));
+        }
         conn.execute(
             "INSERT INTO app_preferences (key, value) VALUES (?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",

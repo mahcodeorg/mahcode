@@ -117,3 +117,40 @@ fn workspace_layout_validate_persist_and_conflict() {
     });
     assert!(validate_layout_json(&huge).is_err());
 }
+
+fn put_prefs(db: &Database, rev: u64, patch: serde_json::Value) -> Result<(), String> {
+    match db.put_ui_state(rev, &json!({ "prefs": patch })) {
+        Ok(_) => Ok(()),
+        Err(crate::error::ServerError::BadRequest(m)) => Err(m),
+        Err(e) => panic!("unexpected: {e}"),
+    }
+}
+
+#[test]
+fn ui_state_patch_validates_keys_and_types() {
+    let db = Database::open_in_memory().expect("db");
+    assert!(put_prefs(&db, 0, json!({"sidebar": {"sort": "recent", "collapsed": ["project:a"]}})).is_ok());
+    assert!(put_prefs(&db, 1, json!({"panels": {"sidebar_width": 320, "right_panel_tab": "notes"}})).is_ok());
+    for bad in [
+        json!({"sidebar": {"sort": "bogus"}}),
+        json!({"sidebar": {"show_models": "yes"}}),
+        json!({"sidebar": {"unknown_key": 1}}),
+        json!({"sidebar": {"collapsed": [1]}}),
+        json!({"sidebar": "x"}),
+        json!({"panels": {"sidebar_width": -1}}),
+        json!({"panels": {"sidebar_width": 1e9}}),
+        json!({"panels": {"sidebar_width": 3.5}}),
+    ] {
+        assert!(put_prefs(&db, 2, bad.clone()).is_err(), "accepted {bad}");
+    }
+    assert_eq!(db.get_ui_state().expect("get").revision, 2);
+}
+
+#[test]
+fn ui_state_patch_rejects_oversized_documents() {
+    let db = Database::open_in_memory().expect("db");
+    let big: Vec<String> = (0..150).map(|i| format!("{i}{}", "x".repeat(250))).collect();
+    assert!(put_prefs(&db, 0, json!({"sidebar": {"collapsed": big.clone()}})).is_ok());
+    let err = put_prefs(&db, 1, json!({"panels": {"status_bar_hidden": big}})).unwrap_err();
+    assert!(err.contains("exceeds"), "{err}");
+}

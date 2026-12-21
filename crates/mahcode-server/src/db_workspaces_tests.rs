@@ -319,3 +319,94 @@ fn insert_session_assigns_primary_workspace_organically() {
         .expect("query ws_id");
     assert_eq!(ws_id.as_deref(), Some(primary.id.as_str()));
 }
+
+fn new_managed<'a>(project_id: &'a str, path: &'a str, name: &'a str) -> NewWorkspace<'a> {
+    NewWorkspace {
+        project_id,
+        path,
+        kind: WorkspaceKind::Managed,
+        name,
+        display_name: None,
+        base_ref: None,
+        parent_workspace_id: None,
+        created_by_session_id: None,
+        note: "",
+        setup_state: WorkspaceSetupState::Ok,
+        sort_order: None,
+    }
+}
+
+#[test]
+fn delete_with_detach_moves_working_dir_to_primary_path() {
+    let db = open_test_db();
+    seed_project(&db, "p1", "/repo/main");
+    let primary = db.ensure_primary_workspace("p1").expect("primary");
+    let ws = db
+        .insert_workspace(&new_managed("p1", "/wt/gone", "gone"))
+        .expect("ws");
+    let sid = SessionId::new();
+    seed_session(&db, sid, "p1", Some("/wt/gone"));
+    db.assign_session_to_workspace(&sid, &ws.id).expect("assign");
+
+    assert!(db.delete_workspace_row(&ws.id, Some(&primary.id)).expect("delete"));
+
+    let (wid, dir): (String, String) = db
+        .lock()
+        .query_row(
+            "SELECT workspace_id, working_dir FROM sessions WHERE id = ?1",
+            params![sid.0],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("row");
+    assert_eq!(wid, primary.id);
+    assert_eq!(dir, "/repo/main");
+
+    // Backfill must not resurrect a workspace at the deleted path.
+    migrate_workspaces(&db.lock()).expect("re-migrate");
+    assert_eq!(db.list_workspaces("p1", true, true).expect("list").len(), 1);
+}
+
+#[test]
+fn owned_branch_roundtrips_and_session_states_report_status() {
+    let db = open_test_db();
+    seed_project(&db, "p1", "/repo/main");
+    let ws = db
+        .insert_workspace(&new_managed("p1", "/wt/a", "a"))
+        .expect("ws");
+    assert_eq!(db.workspace_owned_branch(&ws.id).expect("none"), None);
+    db.set_workspace_owned_branch(&ws.id, "mahcode/a").expect("set");
+    assert_eq!(
+        db.workspace_owned_branch(&ws.id).expect("some").as_deref(),
+        Some("mahcode/a")
+    );
+
+    let sid = SessionId::new();
+    seed_session(&db, sid, "p1", Some("/wt/a"));
+    db.assign_session_to_workspace(&sid, &ws.id).expect("assign");
+    db.lock()
+        .execute("UPDATE sessions SET status = 'running' WHERE id = ?1", params![sid.0])
+        .expect("running");
+    let states = db.workspace_session_states(&ws.id).expect("states");
+    assert_eq!(states, vec![(sid, "running".to_string())]);
+}
+
+#[test]
+fn backfill_path_lookup_is_scoped_to_project() {
+    let db = open_test_db();
+    seed_project(&db, "p1", "/repo/one");
+    seed_project(&db, "p2", "/repo/two");
+    db.ensure_primary_workspace("p1").expect("p1 primary");
+    let sid = SessionId::new();
+    // Session of p2 whose working_dir is the path already owned by p1's workspace.
+    seed_session(&db, sid, "p2", Some("/repo/one"));
+    migrate_workspaces(&db.lock()).expect("migrate");
+    let ws_project: String = db
+        .lock()
+        .query_row(
+            "SELECT w.project_id FROM sessions s JOIN workspaces w ON w.id = s.workspace_id WHERE s.id = ?1",
+            params![sid.0],
+            |r| r.get(0),
+        )
+        .expect("ws");
+    assert_eq!(ws_project, "p2");
+}

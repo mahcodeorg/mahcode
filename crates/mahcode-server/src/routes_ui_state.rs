@@ -55,7 +55,7 @@ pub async fn put_ui_state(
         )
             .into_response(),
         Err(ServerError::BadRequest(msg)) => {
-            error_response(StatusCode::UNPROCESSABLE_ENTITY, "invalid_patch", Some(msg))
+            error_response(StatusCode::UNPROCESSABLE_ENTITY, "invalid_ui_state", Some(msg))
         }
         Err(err) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,

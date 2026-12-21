@@ -212,6 +212,7 @@ pub(crate) fn migrate_workspaces(conn: &Connection) -> Result<(), ServerError> {
         "TEXT REFERENCES workspaces(id) ON DELETE SET NULL",
     )?;
     add_column_if_missing(conn, "sessions", "last_read_at", "TEXT")?;
+    add_column_if_missing(conn, "workspaces", "owned_branch", "TEXT")?;
 
     backfill_workspaces(conn)?;
     crate::db_layouts::migrate_layouts(conn)?;
@@ -282,10 +283,14 @@ fn ensure_primary_row(
     {
         return Ok(existing);
     }
+    // `path` is globally UNIQUE: when another project already owns this directory
+    // (a project registered at a worktree path), reuse that row rather than fail the
+    // insert, which would break session creation and startup backfill.
     if let Some(existing) = conn
         .query_row(
-            "SELECT id FROM workspaces WHERE path = ?1 LIMIT 1",
-            params![project_path],
+            "SELECT id FROM workspaces WHERE path = ?1 \
+             ORDER BY (project_id = ?2) DESC LIMIT 1",
+            params![project_path, project_id],
             |row| row.get::<_, String>(0),
         )
         .optional()?
@@ -310,16 +315,27 @@ fn ensure_backfill_workspace(
     conn: &Connection,
     project_id: &str,
     working_dir: &str,
+    fallback_id: &str,
 ) -> Result<String, ServerError> {
     if let Some(existing) = conn
         .query_row(
-            "SELECT id FROM workspaces WHERE path = ?1 LIMIT 1",
-            params![working_dir],
+            "SELECT id FROM workspaces WHERE path = ?1 AND project_id = ?2 LIMIT 1",
+            params![working_dir, project_id],
             |row| row.get::<_, String>(0),
         )
         .optional()?
     {
         return Ok(existing);
+    }
+    // `path` is globally unique: a directory already owned by another project's
+    // workspace must not be claimed here, so the session lands in `fallback_id`.
+    let owned_elsewhere: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspaces WHERE path = ?1)",
+        params![working_dir],
+        |row| row.get(0),
+    )?;
+    if owned_elsewhere {
+        return Ok(fallback_id.to_string());
     }
 
     let id = Uuid::new_v4().to_string();
@@ -355,7 +371,7 @@ fn backfill_workspaces(conn: &Connection) -> Result<(), ServerError> {
             let ws_id = match working_dir.as_deref().map(str::trim) {
                 None | Some("") => primary_id.clone(),
                 Some(dir) if dir == project_path => primary_id.clone(),
-                Some(dir) => ensure_backfill_workspace(conn, project_id, dir)?,
+                Some(dir) => ensure_backfill_workspace(conn, project_id, dir, &primary_id)?,
             };
             conn.execute(
                 "UPDATE sessions SET workspace_id = ?1 WHERE id = ?2 AND workspace_id IS NULL",
@@ -546,13 +562,55 @@ impl Database {
     ) -> Result<bool, ServerError> {
         let conn = self.lock();
         if let Some(target_id) = detach_to {
+            // Move `working_dir` too, or backfill would resurrect a managed
+            // workspace at the deleted path on the next restart.
             conn.execute(
-                "UPDATE sessions SET workspace_id = ?1 WHERE workspace_id = ?2",
+                "UPDATE sessions SET workspace_id = ?1, \
+                 working_dir = (SELECT path FROM workspaces WHERE id = ?1) \
+                 WHERE workspace_id = ?2",
                 params![target_id, id],
             )?;
         }
         let affected = conn.execute("DELETE FROM workspaces WHERE id = ?1", params![id])?;
         Ok(affected > 0)
+    }
+
+    /// Record the branch mahcode created for a managed workspace.
+    pub fn set_workspace_owned_branch(&self, id: &str, branch: &str) -> Result<(), ServerError> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE workspaces SET owned_branch = ?1 WHERE id = ?2",
+            params![branch, id],
+        )?;
+        Ok(())
+    }
+
+    /// Branch mahcode created for this workspace, if any (never exposed in the API).
+    pub fn workspace_owned_branch(&self, id: &str) -> Result<Option<String>, ServerError> {
+        let conn = self.lock();
+        Ok(conn
+            .query_row(
+                "SELECT owned_branch FROM workspaces WHERE id = ?1",
+                params![id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    /// Ids and statuses of every session assigned to the workspace.
+    pub fn workspace_session_states(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Vec<(SessionId, String)>, ServerError> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare("SELECT id, status FROM sessions WHERE workspace_id = ?1")?;
+        let rows = stmt
+            .query_map(params![workspace_id], |row| {
+                Ok((SessionId(row.get::<_, Uuid>(0)?), row.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 
     pub fn set_session_read_at(

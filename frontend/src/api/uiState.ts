@@ -175,7 +175,7 @@ export type UiStateErrorCode =
   | 'revision_conflict' // HTTP 409
   | 'workspace_not_found' // HTTP 404
   | 'invalid_layout' // HTTP 422 (dangling group/tab ids, ratio or size limits)
-  | 'invalid_patch'; // HTTP 422 (unknown keys or wrong value types)
+  | 'invalid_ui_state'; // HTTP 422 (unknown keys or wrong value types)
 
 /**
  * Events (members of `SystemEvent`, broadcast to every client). Clients skip

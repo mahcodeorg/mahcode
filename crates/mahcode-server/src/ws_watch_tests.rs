@@ -51,3 +51,15 @@ fn watch_command_and_watching_message_serde_roundtrip() {
     assert_eq!(json["kind"], "watching");
     assert_eq!(json["session_ids"].as_array().expect("arr").len(), 2);
 }
+
+#[test]
+fn retarget_only_applies_to_legacy_subscribe() {
+    use super::maybe_retarget_single_subscription;
+    let a = SessionId::new();
+    let b = SessionId::new();
+    let mut watched = Some(vec![a]);
+    maybe_retarget_single_subscription(&mut watched, false, b);
+    assert_eq!(watched, Some(vec![a]));
+    maybe_retarget_single_subscription(&mut watched, true, b);
+    assert_eq!(watched, Some(vec![b]));
+}

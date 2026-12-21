@@ -89,6 +89,15 @@ pub(crate) async fn create_child_workspace(
         }
     }
 
+    // A parent from another project is dropped rather than linked cross-project.
+    let parent_workspace_id = spec.parent_workspace_id.filter(|id| {
+        state
+            .db
+            .get_workspace(id)
+            .ok()
+            .flatten()
+            .is_some_and(|p| p.project_id == project.id)
+    });
     let created_by = spec.created_by_session_id.map(ToString::to_string);
     let wt_str = wt_path.to_string_lossy().to_string();
     let record = state
@@ -100,13 +109,14 @@ pub(crate) async fn create_child_workspace(
             name: &name,
             display_name: None,
             base_ref: Some(&base_ref),
-            parent_workspace_id: spec.parent_workspace_id,
+            parent_workspace_id,
             created_by_session_id: created_by.as_deref(),
             note: "",
             setup_state: WorkspaceSetupState::Ok,
             sort_order: None,
         })
         .map_err(|e| e.to_string())?;
+    let _ = state.db.set_workspace_owned_branch(&record.id, &branch);
     crate::workspace_events::publish_workspace_created(state, &record);
     Ok(record)
 }

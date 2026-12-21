@@ -204,6 +204,33 @@ pub async fn create_workspace(
         return err_resp(StatusCode::CONFLICT, "workspace_name_taken", Some(name));
     }
 
+    if let Some(parent_id) = req.parent_workspace_id.as_deref() {
+        match state.db.get_workspace(parent_id) {
+            Ok(Some(parent)) if parent.project_id == project_id => {}
+            Ok(Some(_)) => {
+                return err_resp(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "invalid_parent_workspace",
+                    Some("parent workspace belongs to a different project".to_string()),
+                );
+            }
+            Ok(None) => {
+                return err_resp(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "invalid_parent_workspace",
+                    Some(format!("parent workspace not found: {parent_id}")),
+                );
+            }
+            Err(err) => {
+                return err_resp(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    Some(err.to_string()),
+                );
+            }
+        }
+    }
+
     let branch = req.branch.unwrap_or_else(|| format!("mahcode/{name}"));
     if let Err(err) = validate_branch_name(&branch) {
         return lifecycle_err_resp(err);
@@ -252,6 +279,9 @@ pub async fn create_workspace(
         }
     };
 
+    if !req.existing_branch {
+        let _ = state.db.set_workspace_owned_branch(&created.id, &branch);
+    }
     let workspace = attach_git_summary(created).await;
     crate::workspace_events::publish_workspace_created(&state, &workspace);
     (StatusCode::ACCEPTED, Json(json!({ "workspace": workspace }))).into_response()
@@ -327,12 +357,41 @@ pub async fn delete_workspace(
         }
     };
 
-    let wt_with_git = attach_git_summary(ws.clone()).await;
-    let branch = wt_with_git.git.as_ref().and_then(|g| g.branch.clone());
+    let sessions = match state.db.workspace_session_states(&workspace_id) {
+        Ok(rows) => rows,
+        Err(err) => {
+            return err_resp(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                Some(err.to_string()),
+            );
+        }
+    };
+    if sessions.iter().any(|(_, status)| status == "running") {
+        return err_resp(
+            StatusCode::CONFLICT,
+            "session_running",
+            Some("a session in this workspace is running".to_string()),
+        );
+    }
+
+    if let Err(err) = crate::workspace_remove::ensure_inside_managed_root(
+        &data_dir(),
+        &ws.project_id,
+        &PathBuf::from(&ws.path),
+    ) {
+        return lifecycle_err_resp(err);
+    }
+    // Only a branch mahcode created is ever deleted, never the live HEAD branch.
+    let owned_branch = state
+        .db
+        .workspace_owned_branch(&workspace_id)
+        .ok()
+        .flatten();
     if let Err(err) = remove_managed_worktree(
         &PathBuf::from(&project.path),
         &PathBuf::from(&ws.path),
-        branch.as_deref(),
+        owned_branch.as_deref(),
         ws.base_ref.as_deref(),
         query.force,
     )
@@ -341,6 +400,25 @@ pub async fn delete_workspace(
         return lifecycle_err_resp(err);
     }
 
+    if query.delete_sessions {
+        for (session_id, _) in &sessions {
+            match crate::routes_session_meta::delete_session(
+                State(state.clone()),
+                Path(session_id.to_string()),
+            )
+            .await
+            {
+                Ok(_) | Err(crate::error::ServerError::NotFoundSession(_)) => {}
+                Err(err) => {
+                    return err_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal_error",
+                        Some(err.to_string()),
+                    );
+                }
+            }
+        }
+    }
     let detach_to = if query.delete_sessions {
         None
     } else {

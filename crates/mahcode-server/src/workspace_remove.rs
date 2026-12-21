@@ -27,6 +27,31 @@ async fn is_branch_merged_into(repo: &Path, branch: &str, base_ref: &str) -> boo
     .is_ok_and(|out| out.status == Some(0))
 }
 
+/// Require that `ws_path` (canonicalized) lies inside the managed worktrees
+/// root of `project_id`, so backfilled/foreign directories are never removed.
+pub fn ensure_inside_managed_root(
+    data_dir: &Path,
+    project_id: &str,
+    ws_path: &Path,
+) -> Result<(), WorkspaceLifecycleError> {
+    let root = data_dir.join("worktrees").join(project_id);
+    let inside = match (std::fs::canonicalize(&root), std::fs::canonicalize(ws_path)) {
+        (Ok(root), Ok(path)) => path != root && path.starts_with(&root),
+        // A vanished worktree directory has nothing to remove; allow only a
+        // lexical match under the root so stale rows can still be cleaned up.
+        (Ok(root), Err(_)) => {
+            !ws_path.components().any(|c| matches!(c, std::path::Component::ParentDir))
+                && ws_path.starts_with(&root)
+        }
+        _ => false,
+    };
+    if inside {
+        Ok(())
+    } else {
+        Err(WorkspaceLifecycleError::NotManaged)
+    }
+}
+
 /// Remove a managed git worktree and delete its branch when merged (or `force`).
 pub async fn remove_managed_worktree(
     project_path: &Path,

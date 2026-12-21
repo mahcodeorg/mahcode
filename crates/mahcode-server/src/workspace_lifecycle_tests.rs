@@ -83,3 +83,45 @@ async fn create_copies_env_and_remove_cleans_up_worktree() {
         .expect("remove worktree");
     assert!(!wt.exists());
 }
+
+#[test]
+fn managed_root_check_rejects_foreign_directories() {
+    use crate::workspace_remove::ensure_inside_managed_root;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let data = tmp.path().join("data");
+    let inside = data.join("worktrees").join("p1").join("calm");
+    let foreign = tmp.path().join("user-project");
+    let other_project = data.join("worktrees").join("p2").join("calm");
+    for dir in [&inside, &foreign, &other_project] {
+        std::fs::create_dir_all(dir).expect("mkdir");
+    }
+    assert!(ensure_inside_managed_root(&data, "p1", &inside).is_ok());
+    assert!(ensure_inside_managed_root(&data, "p1", &foreign).is_err());
+    assert!(ensure_inside_managed_root(&data, "p1", &other_project).is_err());
+    // `..` escape through the root is rejected after canonicalization.
+    let escape = inside.join("..").join("..").join("..").join("..").join("user-project");
+    assert!(ensure_inside_managed_root(&data, "p1", &escape).is_err());
+    // The root itself is not a worktree.
+    assert!(ensure_inside_managed_root(&data, "p1", &data.join("worktrees").join("p1")).is_err());
+}
+
+#[tokio::test]
+async fn remove_without_owned_branch_keeps_branch() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let repo = tmp.path().join("repo");
+    let wt = tmp.path().join("wt").join("keep");
+    std::fs::create_dir_all(&repo).expect("mkdir repo");
+    init_temp_repo(&repo);
+    create_managed_worktree(&repo, &wt, "feature/mine", "main", false)
+        .await
+        .expect("create");
+    remove_managed_worktree(&repo, &wt, None, Some("main"), true)
+        .await
+        .expect("remove");
+    let out = Command::new("git")
+        .args(["branch", "--list", "feature/mine"])
+        .current_dir(&repo)
+        .output()
+        .expect("git");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("feature/mine"));
+}

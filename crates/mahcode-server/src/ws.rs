@@ -248,6 +248,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
     let mut bus_rx = state.event_bus.subscribe();
     let mut permission_rx = state.permission_service.subscribe();
     let mut subscribed_sessions: Option<Vec<SessionId>> = None;
+    let mut legacy_subscribe = false;
     let mut child_sessions: std::collections::HashSet<SessionId> = std::collections::HashSet::new();
 
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
@@ -366,6 +367,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                             &text,
                             &state,
                             &mut subscribed_sessions,
+                            &mut legacy_subscribe,
                             &mut child_sessions,
                             &out_tx,
                         )
@@ -552,11 +554,15 @@ fn emit_running_children(
     }
 }
 
-fn maybe_retarget_single_subscription(
+/// Retarget a single-session set only for legacy `Subscribe` clients; a
+/// `Watch` set is explicit and must never be rewritten implicitly.
+pub(crate) fn maybe_retarget_single_subscription(
     subscribed_sessions: &mut Option<Vec<SessionId>>,
+    legacy_subscribe: bool,
     session_id: SessionId,
 ) {
-    if let Some(ids) = subscribed_sessions.as_mut()
+    if legacy_subscribe
+        && let Some(ids) = subscribed_sessions.as_mut()
         && ids.len() == 1
     {
         ids[0] = session_id;
@@ -567,6 +573,7 @@ fn process_command(
     text: &str,
     state: &AppState,
     subscribed_sessions: &mut Option<Vec<SessionId>>,
+    legacy_subscribe: &mut bool,
     child_sessions: &mut std::collections::HashSet<SessionId>,
     out_tx: &mpsc::UnboundedSender<String>,
 ) -> Result<(), ()> {
@@ -589,6 +596,7 @@ fn process_command(
         }
         ClientCommand::Subscribe { session_id } => {
             *subscribed_sessions = session_id.map(|id| vec![id]);
+            *legacy_subscribe = true;
             child_sessions.clear();
             if let Some(session_id) = session_id {
                 prepare_watched_session(state, session_id, child_sessions, out_tx)?;
@@ -605,6 +613,7 @@ fn process_command(
         ClientCommand::Watch { session_ids } => {
             let ids = normalize_watch_ids(session_ids);
             *subscribed_sessions = Some(ids.clone());
+            *legacy_subscribe = false;
             child_sessions.clear();
             for &session_id in &ids {
                 prepare_watched_session(state, session_id, child_sessions, out_tx)?;
@@ -648,7 +657,7 @@ fn process_command(
             model,
             message_id,
         } => {
-            maybe_retarget_single_subscription(subscribed_sessions, session_id);
+            maybe_retarget_single_subscription(subscribed_sessions, *legacy_subscribe, session_id);
             // The agent turn runs in the background so the command round trip
             // stays fast; progress and results stream back through the event
             // bus as [`SystemEvent`]s.
@@ -674,7 +683,7 @@ fn process_command(
             messages,
             model,
         } => {
-            maybe_retarget_single_subscription(subscribed_sessions, session_id);
+            maybe_retarget_single_subscription(subscribed_sessions, *legacy_subscribe, session_id);
             let state = state.clone();
             let ack_tx = out_tx.clone();
             let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
@@ -700,7 +709,7 @@ fn process_command(
             call_id,
             answer,
         } => {
-            maybe_retarget_single_subscription(subscribed_sessions, session_id);
+            maybe_retarget_single_subscription(subscribed_sessions, *legacy_subscribe, session_id);
             let state = state.clone();
             tokio::spawn(async move {
                 crate::dispatch::dispatch_answer_question(
@@ -756,7 +765,7 @@ fn process_command(
             }
         }
         ClientCommand::Compact { session_id, model } => {
-            maybe_retarget_single_subscription(subscribed_sessions, session_id);
+            maybe_retarget_single_subscription(subscribed_sessions, *legacy_subscribe, session_id);
             let _ = state.event_bus.publish(
                 crate::watchdog_runtime::compaction_settings_event(state, session_id),
             );
@@ -799,7 +808,7 @@ fn process_command(
                     if previous != Some(enabled) {
                         crate::watchdog_runtime::notify_config_changed(&workspace_root);
                     }
-                    maybe_retarget_single_subscription(subscribed_sessions, session_id);
+                    maybe_retarget_single_subscription(subscribed_sessions, *legacy_subscribe, session_id);
                     let _ =
                         state
                             .event_bus
