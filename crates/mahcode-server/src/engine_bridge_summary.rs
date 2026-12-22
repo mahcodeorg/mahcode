@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use mahcode_agent::summary_guard::with_summary_rules;
 use mahcode_agent::system_prompts::BRIDGE_SUMMARY_PROMPT;
 use mahcode_core::{Message, SessionId};
 use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
@@ -99,7 +100,7 @@ where
     let request = CompletionRequest::new(
         normalized_model,
         vec![
-            Message::system(session_id, BRIDGE_SUMMARY_PROMPT),
+            Message::system(session_id, with_summary_rules(BRIDGE_SUMMARY_PROMPT)),
             Message::user(
                 session_id,
                 format!(
@@ -139,6 +140,7 @@ pub(crate) fn render_dropped_for_summary(dropped: &[String], max_chars: usize) -
     }
     let mut out = String::new();
     if start > 0 {
+        warn!(omitted = start, "oldest dropped turns exceed the bridge summarizer cap");
         out.push_str("[earlier dropped messages omitted]\n\n");
     }
     for entry in &dropped[start..] {

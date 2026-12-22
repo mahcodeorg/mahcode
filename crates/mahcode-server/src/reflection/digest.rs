@@ -171,7 +171,7 @@ pub fn redact_secrets(input: &str) -> String {
     out
 }
 
-fn format_tool_call(tc: &ToolCallRecord) -> String {
+pub(crate) fn format_tool_call(tc: &ToolCallRecord) -> String {
     let raw_args = tc.arguments.to_string().replace(['\n', '\r'], " ");
     let preview = truncate_chars(raw_args.trim(), TOOL_ARGS_MAX_CHARS);
     if tc.is_error {

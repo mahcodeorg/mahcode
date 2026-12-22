@@ -154,6 +154,7 @@ impl CombineSummarizer for FakeSummarizer {
         _reference_session_id: SessionId,
         _model: &str,
         ordered_summaries: &[(String, String, String)],
+        _feedback: Option<&str>,
     ) -> Result<String, ServerError> {
         self.synth_calls.fetch_add(1, Ordering::SeqCst);
         let parts: Vec<String> = ordered_summaries

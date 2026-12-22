@@ -10,9 +10,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
 use chrono::Utc;
-use futures_util::StreamExt;
 use mahcode_core::{Message, Role, SessionId, SessionStatus, SystemEvent, TokenUsage};
-use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
 use serde::Serialize;
 use tokio::sync::Mutex;
 use tokio::sync::broadcast::error::RecvError;
@@ -27,13 +25,9 @@ pub use crate::bot_compactor_split::{
     is_bot_checkpoint_divider, split_messages_preserving_tail,
 };
 use crate::db_bots::{BotCheckpointRecord, BotRecord, DEFAULT_KEEP_RECENT_TURNS};
-use crate::dispatch::{
-    load_session_history, resolve_configured_model, resolve_provider_for_model,
-};
+use crate::dispatch::{load_session_history, resolve_configured_model};
 use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
 use crate::error::ServerError;
-
-const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Inactivity window after which a bot with `auto_compact_on_idle` enabled
 /// compacts once (1 hour, matching prompt cache expiry).
@@ -243,91 +237,6 @@ fn resolve_compactor_model(
     Ok(selected)
 }
 
-async fn synthesize_compaction_summary(
-    state: &AppState,
-    session_id: SessionId,
-    selected_model_id: &str,
-    prompt: &str,
-    previous_summary: Option<&str>,
-    older: &[Message],
-) -> Result<String, ServerError> {
-    let (base_model_id, effort) =
-        crate::dispatch_provider::parse_model_and_effort(selected_model_id);
-    let api_model = base_model_id
-        .split_once('/')
-        .map_or(base_model_id.as_str(), |(_, slug)| slug)
-        .to_string();
-    let provider = resolve_provider_for_model(state, &base_model_id);
-
-    let mut content_parts = Vec::new();
-    if let Some(prev) = previous_summary.map(str::trim).filter(|s| !s.is_empty()) {
-        content_parts.push(format!(
-            "<previous-checkpoint>\n{prev}\n</previous-checkpoint>"
-        ));
-    }
-    let mut older_bounded = older.to_vec();
-    mahcode_agent::context::ContextAssembler::bound_tool_history(&mut older_bounded);
-    let older_text = format_transcript_for_prompt(&older_bounded);
-    content_parts.push(format!("<older-transcript>\n{older_text}\n</older-transcript>"));
-    content_parts.push(
-        "Update the structured compaction summary incorporating the older transcript above. Do not duplicate the recent tail."
-            .to_string(),
-    );
-
-    let request_messages = vec![
-        Message::system(session_id, prompt.to_string()),
-        Message::user(session_id, content_parts.join("\n\n")),
-    ];
-
-    let mut request = CompletionRequest::new(api_model, request_messages);
-    request.supports_images = state.model_supports_images(&base_model_id);
-    request.thinking = effort.map(ThinkingConfig::for_effort);
-
-    let mut stream = tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, provider.stream(&request))
-        .await
-        .map_err(|_| {
-            ServerError::BadRequest(format!(
-                "bot compactor did not open a response stream within {} seconds",
-                COMPACTION_STREAM_IDLE_TIMEOUT.as_secs()
-            ))
-        })?
-        .map_err(|err| ServerError::BadRequest(format!("bot compactor provider error: {err}")))?;
-
-    let mut summary_buf = String::new();
-    while let Some(chunk) = tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, stream.next())
-        .await
-        .map_err(|_| {
-            ServerError::BadRequest(format!(
-                "bot compactor stream stalled for {} seconds",
-                COMPACTION_STREAM_IDLE_TIMEOUT.as_secs()
-            ))
-        })?
-    {
-        match chunk {
-            Ok(StreamChunk::Content(delta)) => {
-                if !delta.is_empty() {
-                    summary_buf.push_str(&delta);
-                }
-            }
-            Ok(StreamChunk::Done(_)) => break,
-            Ok(_) => {}
-            Err(err) => {
-                return Err(ServerError::BadRequest(format!(
-                    "bot compactor stream failed: {err}"
-                )));
-            }
-        }
-    }
-
-    let trimmed = summary_buf.trim().to_string();
-    if trimmed.is_empty() {
-        return Err(ServerError::BadRequest(
-            "bot compactor returned an empty summary".into(),
-        ));
-    }
-    Ok(trimmed)
-}
-
 /// Run a non-destructive split-tail compaction on any session (bot or regular,
 /// native or external engine), acquiring the session's turn lock with
 /// `try_lock`.
@@ -458,12 +367,12 @@ async fn compact_session_inner(
 
     let run_guard = CompactionRunGuard::start(state, session_id, previous_status);
 
-    let summary = match synthesize_compaction_summary(
+    let summary = match crate::bot_compactor_summary::summarize_older(
         state,
         session_id,
         &selected_model_id,
         prompt,
-        prev_checkpoint.as_ref().map(|cp| cp.summary.as_str()),
+        prev_checkpoint.as_ref(),
         &split.older,
     )
     .await

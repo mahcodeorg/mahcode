@@ -28,6 +28,7 @@ mod subagent_companions;
 pub mod subagent_workspace;
 
 pub mod subagent_tool_policy;
+pub mod summary_guard;
 pub mod system_prompts;
 pub mod watchdog;
 pub mod watchdog_config;
@@ -65,5 +66,7 @@ mod lib_tests;
 mod runner_tests;
 #[cfg(test)]
 mod subagent_tests;
+#[cfg(test)]
+mod summary_guard_tests;
 #[cfg(test)]
 mod system_prompts_tests;

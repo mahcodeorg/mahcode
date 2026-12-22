@@ -327,7 +327,10 @@ async fn bridge_if_truncated_rewrites_text_and_sets_bridge_model() {
     let reqs = provider.requests.lock().unwrap();
     assert_eq!(reqs.len(), 1);
     assert_eq!(reqs[0].model, "main");
-    assert_eq!(reqs[0].messages[0].content, BRIDGE_SUMMARY_PROMPT);
+    assert_eq!(
+        reqs[0].messages[0].content,
+        mahcode_agent::summary_guard::with_summary_rules(BRIDGE_SUMMARY_PROMPT)
+    );
     assert!(reqs[0].messages[1].content.contains("User: old task"));
     assert!(reqs[0].messages[1].content.contains("Assistant: old reply"));
     assert!(!reqs[0].messages[1].content.contains("recent task"));

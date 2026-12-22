@@ -191,6 +191,8 @@ async fn get_migration_preview(
     }
 
     let tool_calls = state.db.list_tool_calls(&session_id).unwrap_or_default();
+    let total = messages.len();
+    let messages = crate::engine_checkpoint::with_bot_checkpoint(&state, session_id, messages);
     let (carried, omitted, fits) = match portable_context_from_records(
         &messages,
         &tool_calls,
@@ -208,7 +210,7 @@ async fn get_migration_preview(
         to,
         to_key: to_key.to_string(),
         model_label,
-        messages: messages.len(),
+        messages: total,
         carried,
         omitted,
         fits,
