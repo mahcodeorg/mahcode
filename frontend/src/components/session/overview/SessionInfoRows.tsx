@@ -46,21 +46,25 @@ export function SessionInfoRows({ info }: { info: SessionInfo }) {
           onClick={info.ownerSession.onOpen}
           data-owner-bot={info.ownerSession.title}
           aria-label={`Back to ${info.ownerSession.title}`}
-          className="group mb-1.5 flex w-full items-center gap-2.5 rounded-xl bg-fg/[0.035] p-2.5 text-left ring-1 ring-fg/[0.07] transition-all hover:bg-fg/[0.06] hover:ring-accent/35 focus-visible:bg-fg/[0.06] focus-visible:outline-none focus-visible:ring-accent/50"
+          className="group mb-1.5 flex w-full items-center gap-3 rounded-2xl bg-fg/[0.035] p-2.5 text-left ring-1 ring-fg/[0.08] transition-all hover:bg-fg/[0.055] hover:ring-accent/40 focus-visible:bg-fg/[0.055] focus-visible:outline-none focus-visible:ring-accent/50"
         >
-          <BotAvatar
-            icon={info.ownerSession.botIcon ?? ''}
-            sizeClass="h-8 w-8"
-            roundedClass="rounded-lg"
-            alt={info.ownerSession.title}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="block text-[10px] font-medium uppercase tracking-wider text-muted">Managed by</span>
-            <span className="block truncate text-xs font-semibold text-fg">{info.ownerSession.title}</span>
+          <span className="h-24 w-24 shrink-0 rounded-2xl">
+            <BotAvatar
+              icon={info.ownerSession.botIcon ?? ''}
+              sizeClass="h-full w-full"
+              roundedClass="rounded-2xl"
+              alt={info.ownerSession.title}
+            />
           </span>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-fg/[0.05] px-2 py-1 text-[11px] font-medium text-muted transition-colors group-hover:bg-accent/15 group-hover:text-accent">
-            <ArrowLeft className="h-3 w-3" aria-hidden />
-            Back
+          <span className="flex min-w-0 flex-1 flex-col items-start gap-2">
+            <span className="w-full min-w-0">
+              <span className="block text-[10px] font-medium uppercase tracking-wider text-muted">Managed by</span>
+              <span className="block w-full truncate text-[14px] font-semibold leading-tight text-fg">{info.ownerSession.title}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-accent/90 to-accent px-3 py-1.5 text-xs font-semibold text-white shadow-[0_2px_10px_rgb(var(--accent)/0.35),inset_0_1px_0_rgba(255,255,255,0.35)] ring-1 ring-inset ring-white/20 transition-all group-hover:brightness-110 group-hover:shadow-[0_4px_14px_rgb(var(--accent)/0.45),inset_0_1px_0_rgba(255,255,255,0.45)] group-active:scale-[0.98]">
+              <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" aria-hidden />
+              Back to bot
+            </span>
           </span>
         </button>
       )}
