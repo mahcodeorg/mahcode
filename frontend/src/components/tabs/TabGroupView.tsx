@@ -71,36 +71,38 @@ export function TabGroupView({
         .filter(Boolean)
         .join(' ')}
     >
-      <TabStrip
-        group={group}
-        tabs={tabs}
-        sessionStates={sessionStates}
-        tabTitles={tabTitles}
-        tabSubtitles={tabSubtitles}
-        tabTooltips={tabTooltips}
-        tabBotIcons={tabBotIcons}
-        tabEngines={tabEngines}
-        onActivateTab={onActivateTab}
-        onCloseTab={onCloseTab}
-        onNewTab={onNewTab}
-        onReorderTab={onReorderTab}
-        onSplitTab={onSplitTab}
-        leading={leading}
-        trailing={trailing}
-        newTabOptions={newTabOptions}
-        onNewTabOption={onNewTabOption}
-        draftTab={draftTab}
-        compact={compact}
-        pinnedTabs={pinnedTabs}
-        activeSessionId={activeSessionId}
-        activeViewKind={activeViewKind}
-        previewSlot={previewSlot}
-        onActivatePinnedTab={onActivatePinnedTab}
-        onUnpinTab={onUnpinTab}
-        onPinSession={onPinSession}
-        onPinView={onPinView}
-        onReorderPinnedTab={onReorderPinnedTab}
-      />
+      {!compact ? (
+        <TabStrip
+          group={group}
+          tabs={tabs}
+          sessionStates={sessionStates}
+          tabTitles={tabTitles}
+          tabSubtitles={tabSubtitles}
+          tabTooltips={tabTooltips}
+          tabBotIcons={tabBotIcons}
+          tabEngines={tabEngines}
+          onActivateTab={onActivateTab}
+          onCloseTab={onCloseTab}
+          onNewTab={onNewTab}
+          onReorderTab={onReorderTab}
+          onSplitTab={onSplitTab}
+          leading={leading}
+          trailing={trailing}
+          newTabOptions={newTabOptions}
+          onNewTabOption={onNewTabOption}
+          draftTab={draftTab}
+          compact={compact}
+          pinnedTabs={pinnedTabs}
+          activeSessionId={activeSessionId}
+          activeViewKind={activeViewKind}
+          previewSlot={previewSlot}
+          onActivatePinnedTab={onActivatePinnedTab}
+          onUnpinTab={onUnpinTab}
+          onPinSession={onPinSession}
+          onPinView={onPinView}
+          onReorderPinnedTab={onReorderPinnedTab}
+        />
+      ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {draftBody ? (
           draftBody

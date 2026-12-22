@@ -166,6 +166,8 @@ describe('WorkspaceView (live shell)', () => {
     const html = renderToStaticMarkup(view(false, main(null)));
     expect(html).toContain('Close menu');
     expect(html).toContain('Shell Wiring');
+    expect(html).toContain('w-[80vw]');
+    expect(html).not.toContain('max-w-[320px]');
     expect(html).not.toContain('review-slot');
     expect(html).not.toContain('v1.2.3');
   });
