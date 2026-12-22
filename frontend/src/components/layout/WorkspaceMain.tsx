@@ -16,7 +16,7 @@ import type { WorkspaceCommandActions } from '../session/useSlashCommands';
 import { Spinner } from '../ui/primitives';
 import type { PinnedTabItem, TabKind } from '../../api/uiState';
 import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
-import { tabCount } from '../../workspace/layoutOps';
+import { hasTabShell, tabCount } from '../../workspace/layoutOps';
 import { EmptyState } from './EmptyState';
 import { WorkspaceTabs } from './WorkspaceTabs';
 
@@ -128,9 +128,15 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
       </Suspense>
     );
   }
-  const tabbed = p.layout && tabCount(p.layout.layout) > 0;
+  const desktopMode = p.desktop ?? true;
+  const pinnedCount = p.pinnedTabsShell?.items.length ?? 0;
+  const tabbed =
+    p.layout &&
+    (desktopMode
+      ? hasTabShell(p.layout.layout, pinnedCount)
+      : tabCount(p.layout.layout) > 0);
   // Desktop keeps the tab strip and shows the draft as a transient tab inside it.
-  if (tabbed && p.layout && (p.desktop ?? true)) return <WorkspaceTabs main={p} shell={p.layout} desktop />;
+  if (tabbed && p.layout && desktopMode) return <WorkspaceTabs main={p} shell={p.layout} desktop />;
   if (p.draft) return renderDraftPane(p, false);
   if (tabbed && p.layout) return <WorkspaceTabs main={p} shell={p.layout} desktop={false} />;
   if (!activeId) {

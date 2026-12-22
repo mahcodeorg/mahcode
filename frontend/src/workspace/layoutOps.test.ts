@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultSessionLayout, findTabByRef, listLeafGroups } from '../layout/model';
+import { createDefaultSessionLayout, createEmptyLayout, findTabByRef, listLeafGroups } from '../layout/model';
 import {
   closeFocusedOp,
   closeSessionOp,
@@ -8,12 +8,14 @@ import {
   cycleTabOp,
   focusedSessionId,
   focusedTabKind,
+  hasTabShell,
   openSessionOp,
   openTerminalOp,
   openViewTabOp,
   replacePreviewSessionOp,
   splitFocusedOp,
   splitTabOp,
+  tabCount,
 } from './layoutOps';
 
 const base = () => createDefaultSessionLayout('s1', 't1', 'g1');
@@ -104,6 +106,39 @@ describe('replacePreviewSessionOp (single preview slot)', () => {
     expect(listLeafGroups(split.root)).toHaveLength(2);
     expect(focusedSessionId(split)).toBe('s2');
     expect(findTabByRef(split, 'session', 's1')?.groupId).toBe('g1');
+  });
+
+  it('does not overwrite a globally pinned session and returns focus to it when preview closes', () => {
+    const pinned = new Set(['manager']);
+    const start = createDefaultSessionLayout('manager', 't-mgr', 'g1');
+
+    // Click a running managed session: opens in its own preview tab, leaving Manager in MRU.
+    const withChild = replacePreviewSessionOp('child-1', ids(), { pinnedSessionIds: pinned })(start);
+    expect(withChild.groups.g1?.tab_ids).toHaveLength(2);
+    expect(findTabByRef(withChild, 'session', 'manager')).not.toBeNull();
+    expect(focusedSessionId(withChild)).toBe('child-1');
+
+    // Clicking a second managed session replaces only the preview tab, never Manager.
+    const withChild2 = replacePreviewSessionOp('child-2', ids(), { pinnedSessionIds: pinned })(withChild);
+    expect(withChild2.groups.g1?.tab_ids).toHaveLength(2);
+    expect(findTabByRef(withChild2, 'session', 'manager')).not.toBeNull();
+    expect(findTabByRef(withChild2, 'session', 'child-1')).toBeNull();
+    expect(focusedSessionId(withChild2)).toBe('child-2');
+
+    // Closing the preview tab returns focus cleanly to Manager with tab shell intact.
+    const afterClose = closeFocusedOp()(withChild2);
+    expect(tabCount(afterClose)).toBe(1);
+    expect(afterClose.groups.g1?.active_tab_id).toBe('t-mgr');
+    expect(focusedSessionId(afterClose)).toBe('manager');
+    expect(hasTabShell(afterClose, pinned.size)).toBe(true);
+  });
+
+  it('keeps hasTabShell true on empty layout only when pinned tabs remain', () => {
+    const empty = createEmptyLayout('g1');
+    expect(hasTabShell(null, 0)).toBe(false);
+    expect(hasTabShell(null, 1)).toBe(false);
+    expect(hasTabShell(empty, 0)).toBe(false);
+    expect(hasTabShell(empty, 1)).toBe(true);
   });
 });
 

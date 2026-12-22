@@ -21,7 +21,7 @@ import { useSessionDraft } from '../../workspace/useSessionDraft';
 import { draftLabel } from '../../session/draftSession';
 import { useLayoutShell } from '../../workspace/useLayoutShell';
 import { resolveLayoutWorkspaceId } from '../../workspace/layoutAnchor';
-import { focusedTabKind, sessionRefs, tabCount } from '../../workspace/layoutOps';
+import { focusedTabKind, hasTabShell, sessionRefs } from '../../workspace/layoutOps';
 import type { AutomationRoute } from '../../lib/automations/route';
 import type { BotView, CreateBotRequest } from '../../api/bots';
 import { useBots } from '../../hooks/useBots';
@@ -130,6 +130,11 @@ export function WorkspaceInner({
     layoutTabs.current.workspaceId === anchor ? layoutTabs.current.ids : [],
   );
 
+  const pinnedSessionIds = useMemo(
+    () => new Set(ui.pinnedTabs.filter((t) => t.kind === 'session').map((t) => t.ref)),
+    [ui.pinnedTabs],
+  );
+
   const layoutShell = useLayoutShell({
     api,
     socket,
@@ -140,6 +145,7 @@ export function WorkspaceInner({
     sessionsLoaded: loadedIds !== null,
     select: routeSelect,
     suspended: autoRoute !== null,
+    pinnedSessionIds,
   });
 
   // Desktop: load every workspace's tab layout up front so switching never
@@ -538,7 +544,8 @@ export function WorkspaceInner({
   );
 
   // Same condition WorkspaceMain uses to keep the tab layout (a draft shows as a tab in it).
-  const headerInTabs = desktop && !autoRoute && !memoriesOpen && tabCount(layoutShell?.layout ?? null) > 0;
+  const headerInTabs =
+    desktop && !autoRoute && !memoriesOpen && hasTabShell(layoutShell?.layout ?? null, ui.pinnedTabs.length);
 
   return (
     <>

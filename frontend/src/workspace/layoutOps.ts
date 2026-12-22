@@ -48,6 +48,11 @@ export function tabCount(layout: WorkspaceLayout | null): number {
   return layout ? Object.keys(layout.tabs).length : 0;
 }
 
+/** True when a workspace layout can render the desktop tab shell (even when only pinned tabs remain). */
+export function hasTabShell(layout: WorkspaceLayout | null, pinnedCount = 0): boolean {
+  return layout !== null && (tabCount(layout) > 0 || pinnedCount > 0);
+}
+
 export function sessionRefs(layout: WorkspaceLayout): string[] {
   return Object.values(layout.tabs)
     .filter((t) => t.kind === 'session')
@@ -78,7 +83,7 @@ export function openSessionOp(sessionId: string, ids: NewIds, opts: { split?: bo
 export function replacePreviewSessionOp(
   sessionId: string,
   ids: NewIds,
-  opts: { split?: boolean; groupId?: string } = {},
+  opts: { split?: boolean; groupId?: string; pinnedSessionIds?: ReadonlySet<string> } = {},
 ): LayoutOp {
   if (opts.split) return openSessionOp(sessionId, ids, opts);
   return (layout) => {
@@ -88,15 +93,18 @@ export function replacePreviewSessionOp(
     const group = layout.groups[groupId];
     if (!group) return layout;
 
+    const isPinnedSession = (tab: WorkspaceLayout['tabs'][string] | undefined) =>
+      Boolean(tab && tab.kind === 'session' && (tab.pinned || opts.pinnedSessionIds?.has(tab.ref)));
+
     // Pick the preview tab to replace: prefer the active tab if it is an unpinned session,
-    // otherwise the last unpinned session tab in this group.
+    // otherwise the last unpinned session tab in this group. Never overwrite a pinned session tab.
     const activeTab = group.active_tab_id ? layout.tabs[group.active_tab_id] : undefined;
     const replaceId =
-      activeTab && activeTab.kind === 'session' && !activeTab.pinned
+      activeTab && activeTab.kind === 'session' && !isPinnedSession(activeTab)
         ? activeTab.id
         : [...group.tab_ids].reverse().find((tid) => {
             const t = layout.tabs[tid];
-            return t && t.kind === 'session' && !t.pinned;
+            return t && t.kind === 'session' && !isPinnedSession(t);
           });
 
     if (!replaceId) {

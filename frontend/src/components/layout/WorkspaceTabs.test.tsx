@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiClient } from '../../api/http';
 import type { SessionRecord } from '../../api/types';
 import { MahcodeSocket } from '../../api/ws';
-import { createDefaultSessionLayout } from '../../layout/model';
+import { createDefaultSessionLayout, createEmptyLayout } from '../../layout/model';
 import type { ServerConfig } from '../../store/servers';
 import { openSessionOp } from '../../workspace/layoutOps';
 import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
@@ -48,7 +48,11 @@ function shellFor(layout: WorkspaceLayoutApi['layout']): WorkspaceLayoutApi {
   };
 }
 
-function render(layout: WorkspaceLayoutApi['layout'], desktop: boolean) {
+function render(
+  layout: WorkspaceLayoutApi['layout'],
+  desktop: boolean,
+  extra?: Partial<WorkspaceMainProps>,
+) {
   const props = {
     api: new ApiClient(server),
     socket: new MahcodeSocket(server.baseUrl, server.token, { serverId: server.id }),
@@ -75,6 +79,7 @@ function render(layout: WorkspaceLayoutApi['layout'], desktop: boolean) {
     onSessionDeleted: noop,
     layout: shellFor(layout),
     desktop,
+    ...extra,
   } as WorkspaceMainProps;
   return renderToStaticMarkup(<WorkspaceMain {...props} />);
 }
@@ -95,5 +100,37 @@ describe('WorkspaceMain tabs and splits', () => {
     expect(html.match(/data-group-id="/g)).toHaveLength(1);
     expect(html).not.toContain('role="separator"');
     expect(html).toContain('data-group-id="g2"');
+  });
+
+  it('desktop: keeps TabStrip visible when layout tabs are empty but pinned tabs exist', () => {
+    const empty = createEmptyLayout('g1');
+    const html = render(empty, true, {
+      pinnedTabsShell: {
+        items: [{ id: 'pin:session:a', kind: 'session', ref: a.id, title: 'Manager' }],
+        onActivate: noop,
+        onUnpin: noop,
+        onPinSession: noop,
+        onReorder: noop,
+      },
+    });
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('data-pinned="true"');
+    expect(html).toContain('Alpha task');
+    expect(html).toContain('No open tab');
+  });
+
+  it('mobile: falls back to SessionPane when layout tabs are empty even if pinned tabs exist', () => {
+    const empty = createEmptyLayout('g1');
+    const html = render(empty, false, {
+      pinnedTabsShell: {
+        items: [{ id: 'pin:session:a', kind: 'session', ref: a.id, title: 'Manager' }],
+        onActivate: noop,
+        onUnpin: noop,
+        onPinSession: noop,
+        onReorder: noop,
+      },
+    });
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('No open tab');
   });
 });
