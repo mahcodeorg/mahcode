@@ -12,8 +12,11 @@ use crate::automation_test_support::{PROJECT, harness};
 use crate::bot_compactor::{
     BOT_CHECKPOINT_DIVIDER_PREFIX, MAX_TAIL_ESTIMATED_TOKENS,
     apply_bot_checkpoint_to_native_history, build_external_checkpoint_seed,
+    effective_context_tokens_for_checkpoint, estimate_post_compaction_tokens,
     has_assistant_turn_since_checkpoint, split_messages_preserving_tail,
 };
+use mahcode_core::TokenUsage;
+use crate::routes_bots::build_bot_view;
 use crate::db_bots::{
     BotCheckpointRecord, BotRecord, DEFAULT_AUTO_COMPACT_TOKENS, DEFAULT_KEEP_RECENT_TURNS,
 };
@@ -53,6 +56,7 @@ fn seed_bot(state: &crate::AppState, bot_id: &str, status: SessionStatus) -> Bot
         compactor_model: None,
         compactor_prompt: None,
         auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
+        auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         created_at: now,
         updated_at: now,
@@ -172,7 +176,7 @@ fn apply_bot_checkpoint_to_native_history_replaces_prefix_and_skips_dividers() {
         .db
         .insert_bot_checkpoint(&BotCheckpointRecord {
             id: "cp-1".into(),
-            bot_id: bot.id.clone(),
+            bot_id: Some(bot.id.clone()),
             session_id: sid,
             summary: "Goals: ship bots".into(),
             tail_start_message_id: Some(u2.id.to_string()),
@@ -215,7 +219,7 @@ fn build_external_checkpoint_seed_formats_and_respects_pending_flag() {
         .db
         .insert_bot_checkpoint(&BotCheckpointRecord {
             id: "cp-ext-1".into(),
-            bot_id: bot.id.clone(),
+            bot_id: Some(bot.id.clone()),
             session_id: sid,
             summary: "Summary body".into(),
             tail_start_message_id: Some(u2.id.to_string()),
@@ -278,7 +282,7 @@ fn stale_context_tokens_guard_requires_assistant_turn_after_divider() {
         .db
         .insert_bot_checkpoint(&BotCheckpointRecord {
             id: "cp-stale-1".into(),
-            bot_id: bot.id.clone(),
+            bot_id: Some(bot.id.clone()),
             session_id: sid,
             summary: "summary".into(),
             tail_start_message_id: Some(u1.id.to_string()),
@@ -357,4 +361,601 @@ async fn compact_endpoint_returns_404_and_409() {
     let body_409: Value =
         serde_json::from_slice(&to_bytes(res_409.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(body_409["error"], "bot_running");
+}
+
+#[tokio::test]
+async fn compact_refuses_when_turn_lock_held_and_guard_broadcasts_events() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-locked", SessionStatus::Idle);
+    let sid = bot.session_id;
+
+    // Holding turn_lock simulates an active turn or duplicate compaction.
+    let lock = h.state.db.turn_lock(sid);
+    let guard = lock.try_lock().expect("lock acquired");
+    let err = crate::bot_compactor::compact_bot_session(&h.state, &bot.id)
+        .await
+        .expect_err("must reject concurrent compaction");
+    assert!(matches!(err, crate::error::ServerError::RunningSession(_)));
+    drop(guard);
+
+    // CompactionRunGuard tracks ACTIVE_COMPACTIONS, broadcasts Running + CompactionStarted,
+    // and emits ErrorOccurred + restores previous status on drop.
+    let mut rx = h.state.event_bus.subscribe();
+    assert!(!crate::bot_compactor::is_compacting(&sid));
+    {
+        let _run_guard =
+            crate::bot_compactor::CompactionRunGuard::start(&h.state, sid, SessionStatus::Idle);
+        assert!(crate::bot_compactor::is_compacting(&sid));
+        assert_eq!(
+            h.state.db.get_session(&sid).unwrap().unwrap().status,
+            SessionStatus::Running
+        );
+    }
+    assert!(!crate::bot_compactor::is_compacting(&sid));
+    assert_eq!(
+        h.state.db.get_session(&sid).unwrap().unwrap().status,
+        SessionStatus::Idle
+    );
+
+    let ev1 = rx.recv().await.expect("status running event");
+    let ev2 = rx.recv().await.expect("compaction started event");
+    let ev3 = rx.recv().await.expect("error occurred event");
+    let ev4 = rx.recv().await.expect("status idle event");
+    assert!(matches!(
+        ev1,
+        mahcode_core::SystemEvent::SessionStatusChanged {
+            session_id,
+            status: SessionStatus::Running,
+        } if session_id == sid
+    ));
+    assert!(matches!(
+        ev2,
+        mahcode_core::SystemEvent::CompactionStarted { session_id } if session_id == sid
+    ));
+    assert!(matches!(
+        ev3,
+        mahcode_core::SystemEvent::ErrorOccurred {
+            session_id: Some(session_id),
+            ..
+        } if session_id == sid
+    ));
+    assert!(matches!(
+        ev4,
+        mahcode_core::SystemEvent::SessionStatusChanged {
+            session_id,
+            status: SessionStatus::Idle,
+        } if session_id == sid
+    ));
+}
+
+#[tokio::test]
+async fn handoff_model_put_validates_persists_and_clears() {
+    let mut h = harness();
+    h.state.models.insert(
+        "openai/gpt-4o-mini".into(),
+        crate::routes::ConfiguredModel {
+            name: Some("GPT-4o mini".into()),
+            context_window_tokens: Some(128_000),
+            vision: Some(false),
+        },
+    );
+    let router = build_router(h.state.clone());
+
+    // Initially unset.
+    let res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/handoff/model")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("GET succeeds");
+    assert_eq!(res.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(res.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert!(body["model"].is_null());
+
+    // Rejects external CLI engines.
+    let res_ext = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri("/api/handoff/model")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({ "model": "antigravity/gemini-3.8-flash" })).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .expect("PUT external succeeds");
+    assert_eq!(res_ext.status(), StatusCode::BAD_REQUEST);
+
+    // Persists a configured native model.
+    let res_set = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri("/api/handoff/model")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({ "model": "openai/gpt-4o-mini" })).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .expect("PUT native succeeds");
+    assert_eq!(res_set.status(), StatusCode::OK);
+    let set_body: Value =
+        serde_json::from_slice(&to_bytes(res_set.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(set_body["model"], "openai/gpt-4o-mini");
+    assert_eq!(
+        h.state
+            .db
+            .get_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY)
+            .unwrap()
+            .as_deref(),
+        Some("openai/gpt-4o-mini")
+    );
+
+    // Clears back to null.
+    let res_clear = router
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri("/api/handoff/model")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({ "model": null })).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .expect("PUT clear succeeds");
+    assert_eq!(res_clear.status(), StatusCode::OK);
+    let clear_body: Value =
+        serde_json::from_slice(&to_bytes(res_clear.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert!(clear_body["model"].is_null());
+    assert!(
+        h.state
+            .db
+            .get_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn compaction_run_guard_locks_emits_events_and_restores_on_error() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-guard", SessionStatus::Idle);
+    let mut rx = h.state.event_bus.subscribe();
+
+    assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
+
+    // Seed enough messages to pass the noop split check, then let compaction
+    // fail due to missing/unconfigured provider or unreachable endpoint.
+    let msgs = vec![
+        Message::user(bot.session_id, "turn 1 user"),
+        Message::assistant(bot.session_id, "turn 1 assistant"),
+        Message::user(bot.session_id, "turn 2 user"),
+        Message::assistant(bot.session_id, "turn 2 assistant"),
+        Message::user(bot.session_id, "turn 3 user"),
+        Message::assistant(bot.session_id, "turn 3 assistant"),
+    ];
+    for m in msgs {
+        h.state.db.insert_message(&m).unwrap();
+    }
+    h.state
+        .db
+        .update_bot(
+            &bot.id,
+            &crate::db_bots::BotPatch {
+                keep_recent_turns: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let err = crate::bot_compactor::compact_bot_session(&h.state, &bot.id).await;
+    assert!(err.is_err());
+    assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
+    let session = h.state.db.get_session(&bot.session_id).unwrap().unwrap();
+    assert_eq!(session.status, SessionStatus::Idle);
+
+    // No lock left behind, and no CompactionStarted event flashed if model
+    // resolution failed before synthesis.
+    let _ = rx.try_recv();
+}
+
+#[test]
+fn effective_context_tokens_ignores_pre_checkpoint_messages_until_new_usage() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-ctx", SessionStatus::Idle);
+    let sid = bot.session_id;
+
+    let u1 = Message::user(sid, "old prompt");
+    let mut a1 = Message::assistant(sid, "old reply");
+    a1.token_usage = Some(TokenUsage {
+        context_tokens: Some(208_029),
+        input_tokens: 208_029,
+        ..Default::default()
+    });
+    let u2 = Message::user(sid, "recent prompt");
+    let a2 = Message::assistant(sid, "recent reply");
+    let divider = Message::system(
+        sid,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nShort summary."),
+    );
+    for msg in [&u1, &a1, &u2, &a2, &divider] {
+        h.state.db.insert_message(msg).expect("insert message");
+    }
+
+    let cp = BotCheckpointRecord {
+        id: "cp-ctx-1".into(),
+        bot_id: Some(bot.id.clone()),
+        session_id: sid,
+        summary: "Short summary.".into(),
+        tail_start_message_id: Some(u2.id.to_string()),
+        divider_message_id: Some(divider.id.to_string()),
+        compactor_model: "openai/test".into(),
+        context_tokens_before: Some(208_029),
+        pending_external_seed: true,
+        created_at: Utc::now().timestamp_millis(),
+    };
+    h.state.db.insert_bot_checkpoint(&cp).expect("insert checkpoint");
+
+    let expected = estimate_post_compaction_tokens(&cp.summary, &[u2.clone(), a2.clone()]) as u64;
+    assert!(expected < 208_029);
+    assert_eq!(
+        effective_context_tokens_for_checkpoint(&h.state, &cp, Some(208_029)),
+        Some(expected)
+    );
+
+    let stats_map = h.state.db.session_message_stats().unwrap_or_default();
+    let view = build_bot_view(&h.state, bot.clone(), &stats_map);
+    assert_eq!(view.context_tokens, Some(expected));
+
+    // A post-divider assistant message with no usage still keeps the estimate
+    // (including its own text), never reverting to pre-compaction 208_029.
+    let mut a_no_usage = Message::assistant(sid, "partial reply");
+    a_no_usage.token_usage = Some(TokenUsage::default());
+    h.state.db.insert_message(&a_no_usage).expect("insert assistant");
+    let expected_with_partial =
+        estimate_post_compaction_tokens(&cp.summary, &[u2.clone(), a2.clone(), a_no_usage]) as u64;
+    assert_eq!(
+        effective_context_tokens_for_checkpoint(&h.state, &cp, Some(208_029)),
+        Some(expected_with_partial)
+    );
+
+    // Once a post-divider assistant message reports real usage, trust stats.
+    let mut a_new = Message::assistant(sid, "new reply");
+    a_new.token_usage = Some(TokenUsage {
+        context_tokens: Some(45_000),
+        input_tokens: 45_000,
+        ..Default::default()
+    });
+    h.state.db.insert_message(&a_new).expect("insert assistant");
+    assert_eq!(
+        effective_context_tokens_for_checkpoint(&h.state, &cp, Some(45_000)),
+        Some(45_000)
+    );
+}
+
+#[test]
+fn effective_context_tokens_prefers_stamped_divider_usage() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-stamped", SessionStatus::Idle);
+    let sid = bot.session_id;
+
+    let u1 = Message::user(sid, "old");
+    let mut a1 = Message::assistant(sid, "old reply");
+    a1.token_usage = Some(TokenUsage {
+        context_tokens: Some(250_000),
+        input_tokens: 250_000,
+        ..Default::default()
+    });
+    let mut divider = Message::system(
+        sid,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nSummary"),
+    );
+    divider.token_usage = Some(TokenUsage {
+        context_tokens: Some(12_345),
+        input_tokens: 12_345,
+        ..Default::default()
+    });
+    for msg in [&u1, &a1, &divider] {
+        h.state.db.insert_message(msg).expect("insert message");
+    }
+    let cp = BotCheckpointRecord {
+        id: "cp-stamped-1".into(),
+        bot_id: Some(bot.id.clone()),
+        session_id: sid,
+        summary: "Summary".into(),
+        tail_start_message_id: Some(u1.id.to_string()),
+        divider_message_id: Some(divider.id.to_string()),
+        compactor_model: "openai/test".into(),
+        context_tokens_before: Some(250_000),
+        pending_external_seed: true,
+        created_at: Utc::now().timestamp_millis(),
+    };
+    h.state.db.insert_bot_checkpoint(&cp).expect("insert checkpoint");
+
+    assert_eq!(
+        effective_context_tokens_for_checkpoint(&h.state, &cp, Some(250_000)),
+        Some(12_345)
+    );
+}
+
+#[test]
+fn auto_compact_on_idle_defaults_false_and_persists_updates() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-idle-persist", SessionStatus::Idle);
+    assert!(!bot.auto_compact_on_idle);
+
+    let fetched = h.state.db.get_bot(&bot.id).unwrap().unwrap();
+    assert!(!fetched.auto_compact_on_idle);
+
+    let enabled = h
+        .state
+        .db
+        .update_bot(
+            &bot.id,
+            &crate::db_bots::BotPatch {
+                auto_compact_on_idle: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(enabled.auto_compact_on_idle);
+    assert!(
+        h.state
+            .db
+            .get_bot(&bot.id)
+            .unwrap()
+            .unwrap()
+            .auto_compact_on_idle
+    );
+
+    let disabled = h
+        .state
+        .db
+        .update_bot(
+            &bot.id,
+            &crate::db_bots::BotPatch {
+                auto_compact_on_idle: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(!disabled.auto_compact_on_idle);
+}
+
+fn msg_record(
+    session_id: SessionId,
+    role: Role,
+    content: impl Into<String>,
+    created_at: chrono::DateTime<Utc>,
+) -> crate::db::MessageRecord {
+    crate::db::MessageRecord {
+        id: mahcode_core::MessageId::new(),
+        session_id,
+        role,
+        content: content.into(),
+        thinking: None,
+        token_usage: None,
+        created_at,
+        tool_calls: Vec::new(),
+    }
+}
+
+#[test]
+fn bot_needs_idle_compaction_enforces_idle_window_and_anti_loop_guard() {
+    let sid = SessionId::new();
+    let now = Utc::now();
+    let two_hours_ago = now - chrono::Duration::seconds(7_200);
+    let thirty_mins_ago = now - chrono::Duration::seconds(1_800);
+    let seventy_mins_ago = now - chrono::Duration::seconds(4_200);
+
+    // No messages -> skip.
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[],
+        None,
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Idle < 1 hour -> skip.
+    let recent_msg = msg_record(sid, Role::Assistant, "recent reply", thirty_mins_ago);
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[recent_msg],
+        None,
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Idle >= 1 hour, no checkpoint yet -> trigger.
+    let u1 = msg_record(sid, Role::User, "turn 1", two_hours_ago);
+    let a1 = msg_record(
+        sid,
+        Role::Assistant,
+        "reply 1",
+        two_hours_ago + chrono::Duration::seconds(10),
+    );
+    assert!(crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1.clone(), a1.clone()],
+        None,
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Idle >= 1 hour, already compacted after last message (anti-loop guard) -> skip!
+    let divider = msg_record(
+        sid,
+        Role::System,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nsummary"),
+        two_hours_ago + chrono::Duration::seconds(30),
+    );
+    let cp_after = BotCheckpointRecord {
+        id: "cp-loop-guard".into(),
+        bot_id: Some("bot-1".into()),
+        session_id: sid,
+        summary: "summary".into(),
+        tail_start_message_id: Some(u1.id.to_string()),
+        divider_message_id: Some(divider.id.to_string()),
+        compactor_model: "openai/test".into(),
+        context_tokens_before: Some(120_000),
+        pending_external_seed: false,
+        created_at: divider.created_at.timestamp_millis(),
+    };
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1.clone(), a1.clone(), divider.clone()],
+        Some(&cp_after),
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Fallback check when divider message is missing from list: created_at >= last msg -> skip!
+    let cp_no_divider = BotCheckpointRecord {
+        divider_message_id: None,
+        ..cp_after.clone()
+    };
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1.clone(), a1.clone()],
+        Some(&cp_no_divider),
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // New message arrived AFTER the checkpoint and is now idle >= 1h -> trigger!
+    let u2 = msg_record(sid, Role::User, "follow-up", seventy_mins_ago);
+    let a2 = msg_record(
+        sid,
+        Role::Assistant,
+        "follow-up reply",
+        seventy_mins_ago + chrono::Duration::seconds(10),
+    );
+    assert!(crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1.clone(), a1.clone(), divider.clone(), u2.clone(), a2.clone()],
+        Some(&cp_after),
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Next sweep immediately after a second compaction with no new messages -> skip!
+    let divider2 = msg_record(
+        sid,
+        Role::System,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nsummary 2"),
+        now,
+    );
+    let cp_second = BotCheckpointRecord {
+        id: "cp-loop-guard-2".into(),
+        divider_message_id: Some(divider2.id.to_string()),
+        created_at: now.timestamp_millis(),
+        ..cp_after
+    };
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1, a1, divider, u2, a2, divider2],
+        Some(&cp_second),
+        now + chrono::Duration::seconds(7_200),
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+}
+
+#[tokio::test]
+async fn sweep_idle_bot_compactions_skips_disabled_recent_and_already_compacted() {
+    let h = harness();
+    let now = Utc::now();
+    let two_hours_ago = now - chrono::Duration::seconds(7_200);
+    let ten_mins_ago = now - chrono::Duration::seconds(600);
+
+    let backdate = |msg_id: mahcode_core::MessageId, ts: chrono::DateTime<Utc>| {
+        let conn = h.state.db.lock();
+        conn.execute(
+            "UPDATE messages SET created_at = ?1 WHERE id = ?2",
+            rusqlite::params![ts.to_rfc3339(), msg_id.0],
+        )
+        .unwrap();
+    };
+
+    // Bot 1: idle >= 1h but auto_compact_on_idle == false -> skipped.
+    let bot_disabled = seed_bot(&h.state, "bot-disabled", SessionStatus::Idle);
+    let m1 = Message::user(bot_disabled.session_id, "old");
+    h.state.db.insert_message(&m1).unwrap();
+    backdate(m1.id, two_hours_ago);
+
+    // Bot 2: auto_compact_on_idle == true but idle < 1h -> skipped.
+    let bot_recent = seed_bot(&h.state, "bot-recent", SessionStatus::Idle);
+    h.state
+        .db
+        .update_bot(
+            &bot_recent.id,
+            &crate::db_bots::BotPatch {
+                auto_compact_on_idle: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let m2 = Message::user(bot_recent.session_id, "fresh");
+    h.state.db.insert_message(&m2).unwrap();
+    backdate(m2.id, ten_mins_ago);
+
+    // Bot 3: auto_compact_on_idle == true, idle >= 1h, already compacted after last msg -> skipped.
+    let bot_cooled = seed_bot(&h.state, "bot-cooled", SessionStatus::Idle);
+    h.state
+        .db
+        .update_bot(
+            &bot_cooled.id,
+            &crate::db_bots::BotPatch {
+                auto_compact_on_idle: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let m3 = Message::user(bot_cooled.session_id, "old turn");
+    let div = Message::system(
+        bot_cooled.session_id,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nsummary"),
+    );
+    h.state.db.insert_message(&m3).unwrap();
+    h.state.db.insert_message(&div).unwrap();
+    backdate(m3.id, two_hours_ago);
+    let div_ts = two_hours_ago + chrono::Duration::seconds(60);
+    backdate(div.id, div_ts);
+    h.state
+        .db
+        .insert_bot_checkpoint(&BotCheckpointRecord {
+            id: "cp-cooled".into(),
+            bot_id: Some(bot_cooled.id.clone()),
+            session_id: bot_cooled.session_id,
+            summary: "summary".into(),
+            tail_start_message_id: Some(m3.id.to_string()),
+            divider_message_id: Some(div.id.to_string()),
+            compactor_model: "openai/test".into(),
+            context_tokens_before: Some(100_000),
+            pending_external_seed: false,
+            created_at: div_ts.timestamp_millis(),
+        })
+        .unwrap();
+
+    let compacted = crate::bot_compactor::sweep_idle_bot_compactions(&h.state, now).await;
+    assert_eq!(compacted, 0);
+}
+
+#[test]
+fn default_bot_compaction_prompt_requests_timeline_identifiers_and_tightness() {
+    let prompt = crate::bot_compactor::DEFAULT_BOT_COMPACTION_PROMPT;
+    assert!(prompt.contains("Recent Actions Timeline"));
+    assert!(prompt.contains("commit SHAs"));
+    assert!(prompt.contains("file paths"));
+    assert!(prompt.contains("Do NOT drop concrete facts into vague prose"));
+    assert!(prompt.contains("tool chatter"));
 }

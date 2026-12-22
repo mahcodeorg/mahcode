@@ -1,8 +1,11 @@
 import { clsx } from 'clsx';
 import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, Pencil, RotateCw } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { BotView } from '../../api/bots';
 import { splitAttachments } from '../../lib/attachments';
 import { formatDuration } from '../../lib/format';
+import { parseScheduledPing } from '../../lib/scheduledPing';
+import { parseWorkerFeedback } from '../../lib/workerFeedback';
 import type { ActivitySource } from '../../session/activity';
 import type { SessionStore } from '../../session/sessionStore';
 import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
@@ -13,13 +16,15 @@ import { ActivityLine } from './ActivityLine';
 import { SentImage } from './Attachments';
 import { TranscriptSessionContext } from './ImagePreviews';
 import { Markdown } from './Markdown';
+import { ScheduledPingCard } from './ScheduledPingCard';
 import { SessionStoreContext } from './sessionStoreContext';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
 import { TurnHeader } from './TurnHeader';
+import { WorkerFeedbackCard } from './WorkerFeedbackCard';
 import { OriginMessageRow } from './timeline/TimelineRow';
 import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
-import { MahcodeLogo } from '../ui/MahcodeLogo';
+import { SessionEmptyState } from './SessionEmptyState';
 import { shouldAutoFill, shouldTrim } from './transcriptPaging';
 import {
   computeVirtualWindow,
@@ -73,6 +78,9 @@ export function Transcript({
   onOpenSession,
   sessionId = null,
   sessionStore = null,
+  bot = null,
+  model = null,
+  onOpenCompactorSettings,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -99,6 +107,12 @@ export function Transcript({
   sessionId?: string | null;
   /** Optional external store for narrow per-item streaming subscriptions. */
   sessionStore?: SessionStore | null;
+  /** Optional bot metadata when rendering a Project Bot session. */
+  bot?: BotView | null;
+  /** Currently selected model id (for bot empty-state setup summary). */
+  model?: string | null;
+  /** Optional callback to open the bot's compactor settings modal from the empty state. */
+  onOpenCompactorSettings?: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const listWrapRef = useRef<HTMLDivElement>(null);
@@ -352,7 +366,7 @@ export function Transcript({
     <div className="relative min-h-0 flex-1">
       <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" style={insetRight ? { paddingRight: insetRight } : undefined}>
         <div className={clsx('px-4 py-6 sm:px-8', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
-          <div className="mx-auto w-full max-w-[46rem]">
+          <div className={clsx('mx-auto w-full', bot && loaded && items.length === 0 && !running ? 'max-w-[50rem]' : 'max-w-[46rem]')}>
           {(loadingOlder || hasMoreHistory) && items.length > 0 && (
             <div className="mb-4 flex justify-center text-xs text-muted">
               {loadingOlder ? (
@@ -370,15 +384,12 @@ export function Transcript({
             </div>
           )}
           {loaded && items.length === 0 && !running && (
-            <div className="mahcode-hero-enter flex flex-col items-center justify-center py-10 text-center">
-              <MahcodeLogo size={58} className="mb-5" />
-              <p className="text-lg font-medium tracking-tight text-fg">Ready when you are</p>
-              <p className="mt-1.5 max-w-sm text-sm text-muted">{emptyText}</p>
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs text-faint">
-                <span className="rounded-md border border-border bg-surface px-2 py-1 font-mono">@ file</span>
-                <span className="rounded-md border border-border bg-surface px-2 py-1 font-mono">/ command</span>
-              </div>
-            </div>
+            <SessionEmptyState
+              emptyText={emptyText}
+              bot={bot}
+              model={model}
+              onOpenCompactorSettings={onOpenCompactorSettings}
+            />
           )}
           <div ref={listWrapRef}>
             {topSpacerPx > 0 && <div style={{ height: topSpacerPx }} aria-hidden="true" />}
@@ -487,6 +498,22 @@ const Row = memo(function Row({
           onOpen={onOpenSession ? () => onOpenSession(originId) : undefined}
         />
       );
+    }
+    const workerFeedback = parseWorkerFeedback(item.text);
+    if (workerFeedback) {
+      const time = formatMessageTime(item.createdAt);
+      return (
+        <WorkerFeedbackCard
+          feedback={workerFeedback}
+          time={time}
+          onOpenSession={onOpenSession ? () => onOpenSession(workerFeedback.sessionId) : undefined}
+        />
+      );
+    }
+    const scheduledPing = parseScheduledPing(item.text);
+    if (scheduledPing) {
+      const time = formatMessageTime(item.createdAt);
+      return <ScheduledPingCard ping={scheduledPing} time={time} />;
     }
     const { text, images } = splitAttachments(item.text);
     const hasBubble = images.length > 0 || Boolean(text);

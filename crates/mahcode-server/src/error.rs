@@ -37,6 +37,10 @@ pub enum ServerError {
     #[error("session is already processing: {0}")]
     SessionBusy(String),
 
+    /// A session is locked by an in-progress or paused combine job.
+    #[error("session is locked by a combine job: {0}")]
+    SessionLocked(String),
+
     /// The accepted message could not start an agent turn.
     #[error("session failed before processing started: {0}")]
     SessionStartFailed(String),

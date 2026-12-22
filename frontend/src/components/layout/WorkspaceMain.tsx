@@ -14,12 +14,26 @@ import { SessionPane } from '../session/SessionPane';
 import type { SessionDraft } from '../../session/draftSession';
 import type { WorkspaceCommandActions } from '../session/useSlashCommands';
 import { Spinner } from '../ui/primitives';
+import type { PinnedTabItem, TabKind } from '../../api/uiState';
 import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
-import { tabCount } from '../../workspace/layoutOps';
+import { hasTabShell, tabCount } from '../../workspace/layoutOps';
 import { EmptyState } from './EmptyState';
 import { WorkspaceTabs } from './WorkspaceTabs';
 
 const AutomationsView = lazy(() => import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })));
+const MemoriesView = lazy(() => import('../memories/MemoriesView').then((m) => ({ default: m.MemoriesView })));
+
+export interface PinnedTabsShell {
+  items: readonly PinnedTabItem[];
+  activeViewKind?: TabKind | null;
+  tabSubtitles?: ReadonlyMap<string, string>;
+  tabTooltips?: ReadonlyMap<string, string>;
+  onActivate: (item: PinnedTabItem) => void;
+  onUnpin: (id: string) => void;
+  onPinSession: (sessionId: string, index?: number) => void;
+  onPinView?: (kind: 'memories' | 'automations', index?: number) => void;
+  onReorder: (id: string, targetIndex: number) => void;
+}
 
 export interface WorkspaceMainProps {
   api: ApiClient;
@@ -31,6 +45,10 @@ export interface WorkspaceMainProps {
   activeId: string | null;
   active: SessionRecord | null;
   autoRoute: AutomationRoute | null;
+  /** Route shown inside an `automations` panel tab (defaults to `{ kind: 'list' }`). */
+  automationTabRoute?: AutomationRoute;
+  /** Non-tabbed / mobile fallback for the Memories view. */
+  memoriesOpen?: boolean;
   automations: ReturnType<typeof useAutomations>;
   projects: ProjectRecord[];
   sessions: SessionRecord[];
@@ -56,6 +74,8 @@ export interface WorkspaceMainProps {
   desktop?: boolean;
   /** Window controls folded into the top tab strip on desktop (replaces the header row). */
   tabChrome?: { leading?: ReactNode; trailing?: ReactNode };
+  /** Server-synced pinned tabs and preview-slot callbacks. */
+  pinnedTabsShell?: PinnedTabsShell;
   /** Project and checkout folder of the workspace whose tabs are shown (terminal tabs open there). */
   layoutWorkspace?: { projectId: string; path: string } | null;
   /** Project Bot lookup & overview actions. */
@@ -89,9 +109,34 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
       </Suspense>
     );
   }
-  const tabbed = p.layout && tabCount(p.layout.layout) > 0;
+  if (p.memoriesOpen) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex flex-1 items-center justify-center text-muted">
+            <Spinner className="h-5 w-5" />
+          </div>
+        }
+      >
+        <MemoriesView
+          api={p.api}
+          socket={p.socket}
+          models={p.models}
+          projects={p.projects}
+          onOpenMenu={p.onOpenMenu}
+        />
+      </Suspense>
+    );
+  }
+  const desktopMode = p.desktop ?? true;
+  const pinnedCount = p.pinnedTabsShell?.items.length ?? 0;
+  const tabbed =
+    p.layout &&
+    (desktopMode
+      ? hasTabShell(p.layout.layout, pinnedCount)
+      : tabCount(p.layout.layout) > 0);
   // Desktop keeps the tab strip and shows the draft as a transient tab inside it.
-  if (tabbed && p.layout && (p.desktop ?? true)) return <WorkspaceTabs main={p} shell={p.layout} desktop />;
+  if (tabbed && p.layout && desktopMode) return <WorkspaceTabs main={p} shell={p.layout} desktop />;
   if (p.draft) return renderDraftPane(p, false);
   if (tabbed && p.layout) return <WorkspaceTabs main={p} shell={p.layout} desktop={false} />;
   if (!activeId) {

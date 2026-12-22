@@ -1,6 +1,7 @@
 import { Bot, Compass, Shield, Sparkles, Terminal, Zap, type LucideIcon } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { BotView } from '../../api/bots';
+import type { SessionRecord } from '../../api/types';
 import botAvatarsSprite from '../../assets/bot-avatars.webp';
 import botAvatarsCyberSprite from '../../assets/bot-avatars-cyber.webp';
 
@@ -161,32 +162,118 @@ export function BotGlyph({
   );
 }
 
+export type BotActivityState = 'idle' | 'waiting' | 'running' | 'compacting';
+
+export type BotAvatarNotice = 'attention' | 'unread';
+
+/**
+ * Returns the pulsing tile notice for an idle/finished bot that has pending
+ * attention or unread messages. Returns `null` while running or compacting.
+ */
+export function botAvatarNotice(
+  bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
+  compacting = false,
+): BotAvatarNotice | null {
+  if (compacting || bot.status === 'running') return null;
+  if (bot.attention) return 'attention';
+  if (bot.unread) return 'unread';
+  return null;
+}
+
 export interface BotStatusDotInfo {
   className: string;
   label: string;
+  compacting?: boolean;
 }
 
-/** Corner status dot: amber attention > purple working > green unread. */
-export function botStatusDot(bot: Pick<BotView, 'status' | 'unread' | 'attention'>): BotStatusDotInfo | null {
+/** Count active (non-archived, running) managed sessions owned by a parent. */
+export function countRunningManagedSessions(
+  managedSessions: readonly Pick<SessionRecord, 'status' | 'archived_at'>[],
+): number {
+  let count = 0;
+  for (const session of managedSessions) {
+    if (!session.archived_at && session.status === 'running') count += 1;
+  }
+  return count;
+}
+
+/**
+ * Derive high-level activity state:
+ * - `compacting` when the bot session is compacting
+ * - `waiting` when attention is needed or the bot is idle with running managed sessions
+ * - `running` when the bot itself is executing a turn
+ * - `idle` otherwise
+ */
+export function botActivityState(
+  bot: Pick<BotView, 'status' | 'compacting'> & { attention?: BotView['attention'] },
+  runningManagedCount = 0,
+  compacting = false,
+): BotActivityState {
+  if (compacting || bot.compacting) return 'compacting';
+  if (bot.attention) return 'waiting';
+  if (bot.status === 'running') return 'running';
+  if (runningManagedCount > 0) return 'waiting';
+  return 'idle';
+}
+
+/** CSS class for the animated border ring matching a bot's activity state. */
+export function botActivityBorderClass(state: BotActivityState): string | null {
+  if (state === 'running') return 'bot-border-active';
+  if (state === 'waiting') return 'bot-border-waiting';
+  return null;
+}
+
+/** Corner status dot: compacting > amber attention > purple working > purple waiting > green unread. */
+export function botStatusDot(
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting'>,
+  runningManagedCount = 0,
+  compacting = false,
+): BotStatusDotInfo | null {
+  if (compacting || bot.compacting) {
+    return {
+      className: 'bg-accent',
+      label: 'Compacting…',
+      compacting: true,
+    };
+  }
   if (bot.attention) {
     return {
-      className: 'bg-warn',
+      className: bot.status === 'running' ? 'bg-warn' : 'bg-warn pulse-dot',
       label: bot.attention === 'permission' ? 'Needs permission' : 'Needs answer',
     };
   }
   if (bot.status === 'running') {
     return { className: 'bg-accent pulse-dot', label: 'Working' };
   }
+  if (runningManagedCount > 0) {
+    return {
+      className: 'bg-accent/80 pulse-dot',
+      label:
+        runningManagedCount === 1
+          ? 'Waiting on 1 session'
+          : `Waiting on ${runningManagedCount} sessions`,
+    };
+  }
   if (bot.unread) {
-    return { className: 'bg-success', label: 'Unread reply' };
+    return { className: 'bg-success pulse-dot', label: 'Unread reply' };
   }
   return null;
 }
 
-export function botStatusLabel(bot: Pick<BotView, 'status' | 'unread' | 'attention'>): string {
+export function botStatusLabel(
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting'>,
+  runningManagedCount = 0,
+  compacting = false,
+): string {
+  if (compacting || bot.compacting) return 'Compacting…';
   if (bot.attention === 'permission') return 'needs permission';
   if (bot.attention === 'question') return 'needs input';
   if (bot.status === 'running') return 'working';
+  if (runningManagedCount > 0) {
+    return runningManagedCount === 1
+      ? 'waiting on 1 session'
+      : `waiting on ${runningManagedCount} sessions`;
+  }
   if (bot.status === 'faulted') return 'faulted';
   if (bot.unread) return 'unread';
   return 'idle';

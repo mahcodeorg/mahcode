@@ -11,6 +11,15 @@ use crate::db::Database;
 use crate::error::ServerError;
 
 pub const UI_STATE_PREF_KEY: &str = "ui_state";
+pub const PINNED_TABS_MAX_ITEMS: usize = 50;
+pub const PINNED_TAB_KINDS: &[&str] = &[
+    "session",
+    "terminal",
+    "diff",
+    "file",
+    "memories",
+    "automations",
+];
 pub const LAYOUT_MAX_BYTES: usize = 64 * 1024;
 pub const LAYOUT_MAX_GROUPS: usize = 16;
 pub const LAYOUT_MAX_TABS: usize = 200;
@@ -26,11 +35,28 @@ CREATE TABLE IF NOT EXISTS workspace_layouts (
 );
 ";
 
+/// A single server-synced pinned tab item shared across all connected devices.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinnedTabItem {
+    pub id: String,
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub tab_ref: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UiStateDocument {
     pub revision: u64,
     pub prefs: Value,
     pub active_workspace_id: Option<String>,
+    #[serde(default)]
+    pub pinned_tabs: Vec<PinnedTabItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +96,7 @@ impl Default for UiStateDocument {
             revision: 0,
             prefs: default_ui_prefs(),
             active_workspace_id: None,
+            pinned_tabs: Vec::new(),
         }
     }
 }
@@ -153,6 +180,85 @@ fn validate_ui_pref(section: &str, key: &str, value: &Value) -> Result<(), Strin
     }
 }
 
+fn validate_optional_str(
+    obj: &serde_json::Map<String, Value>,
+    field: &str,
+    index: usize,
+) -> Result<Option<String>, String> {
+    match obj.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.len() <= UI_STRING_MAX_LEN => Ok(Some(s.clone())),
+        _ => Err(format!(
+            "patch.pinned_tabs[{index}].{field} must be a string <= {UI_STRING_MAX_LEN} chars or null"
+        )),
+    }
+}
+
+pub(crate) fn validate_pinned_tabs(value: &Value) -> Result<Vec<PinnedTabItem>, String> {
+    use std::collections::HashSet;
+
+    let Some(items) = value.as_array() else {
+        return Err("patch.pinned_tabs must be an array".to_string());
+    };
+    if items.len() > PINNED_TABS_MAX_ITEMS {
+        return Err(format!(
+            "patch.pinned_tabs exceeds max {PINNED_TABS_MAX_ITEMS} items"
+        ));
+    }
+
+    let mut seen_ids = HashSet::with_capacity(items.len());
+    let mut seen_refs = HashSet::with_capacity(items.len());
+    let mut out = Vec::with_capacity(items.len());
+
+    for (index, item) in items.iter().enumerate() {
+        let Some(obj) = item.as_object() else {
+            return Err(format!("patch.pinned_tabs[{index}] must be an object"));
+        };
+        for key in obj.keys() {
+            if !matches!(
+                key.as_str(),
+                "id" | "kind" | "ref" | "title" | "workspace_id" | "project_id"
+            ) {
+                return Err(format!("unknown key in patch.pinned_tabs[{index}]: {key}"));
+            }
+        }
+        let id = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty() && s.len() <= UI_STRING_MAX_LEN)
+            .ok_or_else(|| {
+                format!("patch.pinned_tabs[{index}].id must be a non-empty string <= {UI_STRING_MAX_LEN} chars")
+            })?;
+        if !seen_ids.insert(id.to_string()) {
+            return Err(format!("duplicate pinned tab id: {id}"));
+        }
+        let kind = obj
+            .get("kind")
+            .and_then(Value::as_str)
+            .filter(|s| PINNED_TAB_KINDS.contains(s))
+            .ok_or_else(|| format!("invalid pinned tab kind at index {index}"))?;
+        let tab_ref = obj
+            .get("ref")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty() && s.len() <= UI_STRING_MAX_LEN)
+            .ok_or_else(|| {
+                format!("patch.pinned_tabs[{index}].ref must be a non-empty string <= {UI_STRING_MAX_LEN} chars")
+            })?;
+        if !seen_refs.insert((kind.to_string(), tab_ref.to_string())) {
+            return Err(format!("duplicate pinned tab ref: {kind}:{tab_ref}"));
+        }
+        out.push(PinnedTabItem {
+            id: id.to_string(),
+            kind: kind.to_string(),
+            tab_ref: tab_ref.to_string(),
+            title: validate_optional_str(obj, "title", index)?,
+            workspace_id: validate_optional_str(obj, "workspace_id", index)?,
+            project_id: validate_optional_str(obj, "project_id", index)?,
+        });
+    }
+    Ok(out)
+}
+
 pub(crate) fn apply_ui_state_patch(
     doc: &mut UiStateDocument,
     patch: &Value,
@@ -161,7 +267,7 @@ pub(crate) fn apply_ui_state_patch(
         return Err("patch must be a JSON object".to_string());
     };
     for key in map.keys() {
-        if key != "prefs" && key != "active_workspace_id" {
+        if key != "prefs" && key != "active_workspace_id" && key != "pinned_tabs" {
             return Err(format!("unknown patch key: {key}"));
         }
     }
@@ -198,6 +304,9 @@ pub(crate) fn apply_ui_state_patch(
             Value::String(id) => doc.active_workspace_id = Some(id.clone()),
             _ => return Err("patch.active_workspace_id must be a string or null".to_string()),
         }
+    }
+    if let Some(pinned_tabs) = map.get("pinned_tabs") {
+        doc.pinned_tabs = validate_pinned_tabs(pinned_tabs)?;
     }
     Ok(())
 }

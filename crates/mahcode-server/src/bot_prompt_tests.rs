@@ -10,8 +10,9 @@ use crate::automation_test_support::{PROJECT, harness};
 use crate::db_bots::{BotRecord, DEFAULT_AUTO_COMPACT_TOKENS, DEFAULT_KEEP_RECENT_TURNS};
 use crate::dispatch_external::{ExternalEngineKind, first_message_with_note};
 use crate::engine_prompt::{
-    BotPromptContext, bot_instructions_catch_up_note, bot_instructions_hash, bot_prompt_context,
-    engine_identity_note, engine_identity_note_with_bot, format_bot_prompt_note,
+    BotPromptContext, BotPromptTarget, bot_instructions_catch_up_note, bot_instructions_hash,
+    bot_prompt_context, engine_identity_note, engine_identity_note_with_bot,
+    format_bot_prompt_note, format_bot_prompt_note_for,
 };
 use crate::external_turn::{
     bot_prompt_hash_key, build_command_with_permissions_and_bot, resume_bot_catch_up,
@@ -44,6 +45,7 @@ fn insert_bot(state: &crate::AppState, name: &str, instructions: &str) -> BotRec
         compactor_model: None,
         compactor_prompt: None,
         auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
+        auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         created_at: now,
         updated_at: now,
@@ -60,7 +62,9 @@ fn format_bot_prompt_note_includes_purpose_when_present_and_omits_when_empty() {
     assert!(with_purpose.contains("bot_id: bot-123"));
     assert!(with_purpose.contains("project: auto, project_id: auto-project"));
     assert!(with_purpose.contains("Purpose: Keep releases green.\n"));
+    assert!(with_purpose.contains("manager bot, not a coder"));
     assert!(with_purpose.contains(&format!("parent_session_id: {session_id}")));
+    assert!(with_purpose.contains("ttl_seconds: 86400"));
     assert!(with_purpose.contains("target_bot_id: bot-123"));
     assert!(with_purpose.contains("bot_get"));
     assert!(with_purpose.contains("bot_update"));
@@ -93,8 +97,16 @@ fn engine_identity_note_with_bot_appends_note_and_stays_byte_stable() {
         Some(&bot),
     );
     assert_eq!(a, b);
-    assert!(a.starts_with(&base));
-    assert!(a.contains(&format_bot_prompt_note(&bot, session_id)));
+    assert!(
+        !base.contains("manager bot, not a coder"),
+        "non-bot identity note must stay free of bot charter"
+    );
+    assert_eq!(
+        a.matches("parent_session_id:").count(),
+        1,
+        "bot identity note must not duplicate parent_session_id instructions"
+    );
+    assert!(a.contains(&format_bot_prompt_note_for(&bot, session_id, BotPromptTarget::External)));
 }
 
 #[test]

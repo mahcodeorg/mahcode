@@ -12,6 +12,8 @@ export interface TelemetryQuota {
   provider?: QuotaProvider;
   snapshot: AntigravityQuotaSnapshot | null;
   stale: boolean;
+  loading?: boolean;
+  onRefresh?: () => void;
 }
 
 export interface TelemetryPanelData {
@@ -155,6 +157,8 @@ export function TelemetryPanel({
               provider={data.quota.provider ?? 'antigravity'}
               snapshot={data.quota.snapshot}
               stale={data.quota.stale}
+              loading={data.quota.loading}
+              onRefresh={data.quota.onRefresh}
             />
           </Section>
         )}

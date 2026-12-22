@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo } from 'react';
 import { createTerminal, deleteTerminal } from '../../api/terminals';
 import { transportFor } from '../../api/transportFor';
 import { TerminalTabView } from '../terminal/TerminalTabView';
+import { Spinner } from '../ui/primitives';
 import { toast } from '../ui/Toast';
 import type { LayoutTab } from '../../api/uiState';
 import { sessionUiState } from '../../workspace/status';
@@ -10,8 +11,12 @@ import { topCornerGroups } from '../../layout/model';
 import { SplitView } from '../tabs/SplitView';
 import { TabGroupView } from '../tabs/TabGroupView';
 import { newTabOptions, type NewTabOption } from '../tabs/newTabOptions';
+import { externalEngine, type ExternalEngine } from '../ui/EngineIcon';
 import { SessionPane } from '../session/SessionPane';
 import { renderDraftPane, type WorkspaceMainProps } from './WorkspaceMain';
+
+const AutomationsView = lazy(() => import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })));
+const MemoriesView = lazy(() => import('../memories/MemoriesView').then((m) => ({ default: m.MemoriesView })));
 
 export interface WorkspaceTabsProps {
   main: WorkspaceMainProps;
@@ -84,6 +89,23 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
     () => new Map(p.sessions.map((s) => [s.id, sessionUiState({ status: s.status, attention: s.attention, unread: s.unread })] as const)),
     [p.sessions],
   );
+  const tabBotIcons = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!p.botBySessionId) return map;
+    for (const s of p.sessions) {
+      const bot = p.botBySessionId(s.id);
+      if (bot) map.set(s.id, bot.icon);
+    }
+    return map;
+  }, [p.sessions, p.botBySessionId]);
+  const tabEngines = useMemo(() => {
+    const map = new Map<string, ExternalEngine>();
+    for (const s of p.sessions) {
+      const engine = externalEngine(s.agent, s.selected_model, s.title);
+      if (engine) map.set(s.id, engine);
+    }
+    return map;
+  }, [p.sessions]);
   const multiple = Object.keys(layout.groups).length > 1;
   const transport = useMemo(() => transportFor(p.server), [p.server]);
   const workspace = p.layoutWorkspace ?? null;
@@ -113,6 +135,44 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
       />
     ) : tab.kind === 'terminal' ? (
       <TerminalTabView key={tab.ref} terminalId={tab.ref} transport={transport} onClose={() => closeTab(tab.id)} />
+    ) : tab.kind === 'memories' ? (
+      <Suspense
+        key={tab.id}
+        fallback={
+          <div className="flex flex-1 items-center justify-center text-muted">
+            <Spinner className="h-5 w-5" />
+          </div>
+        }
+      >
+        <MemoriesView
+          api={p.api}
+          socket={p.socket}
+          models={p.models}
+          projects={p.projects}
+          onOpenMenu={p.onOpenMenu}
+        />
+      </Suspense>
+    ) : tab.kind === 'automations' ? (
+      <Suspense
+        key={tab.id}
+        fallback={
+          <div className="flex flex-1 items-center justify-center text-muted">
+            <Spinner className="h-5 w-5" />
+          </div>
+        }
+      >
+        <AutomationsView
+          api={p.api}
+          socket={p.socket}
+          route={p.automationTabRoute ?? { kind: 'list' }}
+          model={p.automations}
+          projects={p.projects}
+          models={p.models}
+          navigate={p.openAutomations}
+          onOpenSession={p.select}
+          onOpenMenu={p.onOpenMenu}
+        />
+      </Suspense>
     ) : (
       <div className="flex flex-1 items-center justify-center text-sm text-muted">Unsupported tab</div>
     );
@@ -130,12 +190,18 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
     const group = layout.groups[groupId];
     if (!group) return null;
     const hasDraft = draftGroupId === groupId;
+    const isPrimaryStrip = !desktop || corners?.left === groupId;
+    const pinnedShell = p.pinnedTabsShell;
     return (
       <TabGroupView
         group={group}
         tabs={layout.tabs}
         sessionStates={sessionStates}
         tabTitles={tabTitles}
+        tabSubtitles={pinnedShell?.tabSubtitles}
+        tabTooltips={pinnedShell?.tabTooltips}
+        tabBotIcons={tabBotIcons}
+        tabEngines={tabEngines}
         active={multiple && layout.active_group_id === groupId}
         onFocus={shell.focusGroup}
         onActivateTab={(gid, tid) => {
@@ -154,6 +220,15 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
         draftTab={hasDraft ? { label: p.draftLabel ? `New · ${p.draftLabel}` : 'New session', onClose: () => p.onDiscardDraft?.() } : null}
         draftBody={hasDraft ? renderDraftPane(p, true) : undefined}
         compact={!desktop}
+        previewSlot={Boolean(pinnedShell)}
+        pinnedTabs={isPrimaryStrip ? pinnedShell?.items : undefined}
+        activeSessionId={p.activeId}
+        activeViewKind={pinnedShell?.activeViewKind ?? null}
+        onActivatePinnedTab={isPrimaryStrip ? pinnedShell?.onActivate : undefined}
+        onUnpinTab={isPrimaryStrip ? pinnedShell?.onUnpin : undefined}
+        onPinSession={pinnedShell?.onPinSession}
+        onPinView={pinnedShell?.onPinView}
+        onReorderPinnedTab={isPrimaryStrip ? pinnedShell?.onReorder : undefined}
       />
     );
   };

@@ -58,6 +58,7 @@ fn insert_bot(state: &AppState, bot_id: &str, session_id: SessionId, name: &str)
         compactor_model: None,
         compactor_prompt: None,
         auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
+        auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         created_at: now,
         updated_at: now,
@@ -346,6 +347,118 @@ async fn skips_bot_as_worker_to_prevent_bounce() {
     );
 
     assert!(next(&mut rx).await.is_none());
+}
+
+#[tokio::test]
+async fn loop_wakes_bot_when_worker_finishes_idle_completed() {
+    let h = harness();
+    let state = h.state.clone();
+    let bot_sid = SessionId::new();
+    let worker_sid = SessionId::new();
+    insert_bot(&state, "bot-ag", bot_sid, "Manager");
+    insert_test_session(
+        &state,
+        worker_sid,
+        "Antigravity Worker",
+        Some(bot_sid),
+        None,
+        SessionStatus::Running,
+    );
+    state
+        .db
+        .update_session_selected_model(&worker_sid, Some("antigravity/gemini-helium-medium"))
+        .unwrap();
+    state
+        .db
+        .insert_message(&Message {
+            id: MessageId::new(),
+            session_id: worker_sid,
+            role: Role::Assistant,
+            content: "All checks passed and PR ready.".into(),
+            tool_calls: Vec::new(),
+            tool_results: Vec::new(),
+            thinking: None,
+            token_usage: None,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    // External and native turns persist `status = Idle, last_outcome = "completed"`
+    // before publishing `SessionStatusChanged { status: Idle }`.
+    state
+        .db
+        .finish_session_run(&worker_sid, SessionStatus::Idle, "completed")
+        .unwrap();
+
+    let (deliver, mut rx) = collector();
+    let events = state.event_bus.subscribe();
+    let permissions = state.permission_service.subscribe();
+    let handle = tokio::spawn(run_session_wake_loop(state.clone(), events, permissions, deliver));
+
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+        session_id: worker_sid,
+        status: SessionStatus::Idle,
+    });
+    // Re-emitting the same Idle completion transition must deduplicate.
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+        session_id: worker_sid,
+        status: SessionStatus::Idle,
+    });
+
+    let (to, msg) = next(&mut rx).await.expect("wake-up delivered for idle+completed worker");
+    assert_eq!(to, bot_sid);
+    let (header, body) = msg.split_once('\n').expect("header + excerpt");
+    assert!(
+        header.starts_with(&format!("[worker \"Antigravity Worker\" ({worker_sid}, workspace: "))
+            && header.ends_with(") finished: completed]"),
+        "unexpected header: {header}"
+    );
+    assert_eq!(body, "All checks passed and PR ready.");
+    assert!(next(&mut rx).await.is_none(), "duplicate idle+completed event must not deliver twice");
+
+    handle.abort();
+}
+
+#[tokio::test]
+async fn loop_skips_idle_worker_when_not_completed() {
+    let h = harness();
+    let state = h.state.clone();
+    let bot_sid = SessionId::new();
+    insert_bot(&state, "bot-idle-skip", bot_sid, "Manager");
+
+    let cancelled = SessionId::new();
+    let input_required = SessionId::new();
+    let fresh_idle = SessionId::new();
+    insert_test_session(&state, cancelled, "Cancelled", Some(bot_sid), None, SessionStatus::Running);
+    insert_test_session(&state, input_required, "Question", Some(bot_sid), None, SessionStatus::Running);
+    insert_test_session(&state, fresh_idle, "Fresh", Some(bot_sid), None, SessionStatus::Idle);
+
+    state
+        .db
+        .finish_session_run(&cancelled, SessionStatus::Idle, "cancelled")
+        .unwrap();
+    state
+        .db
+        .finish_session_run(&input_required, SessionStatus::Idle, "input_required")
+        .unwrap();
+
+    let (deliver, mut rx) = collector();
+    let events = state.event_bus.subscribe();
+    let permissions = state.permission_service.subscribe();
+    let handle = tokio::spawn(run_session_wake_loop(state.clone(), events, permissions, deliver));
+
+    for sid in [cancelled, input_required, fresh_idle] {
+        let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+            session_id: sid,
+            status: SessionStatus::Idle,
+        });
+    }
+
+    assert!(
+        next(&mut rx).await.is_none(),
+        "cancelled, input_required, and fresh idle workers must not emit completion wake-ups"
+    );
+
+    handle.abort();
 }
 
 #[test]

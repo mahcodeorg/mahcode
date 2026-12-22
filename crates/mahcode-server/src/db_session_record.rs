@@ -69,6 +69,9 @@ pub struct SessionRecord {
     /// Creating session that this session is attached to for UI grouping.
     #[serde(default)]
     pub owner_session_id: Option<SessionId>,
+    /// When `true`, hides this session from the main sidebar and workspace/worktree lists.
+    #[serde(default)]
+    pub hidden: bool,
     #[serde(default)]
     pub permission_mode: Option<crate::db_migrations_permissions::PermissionMode>,
     /// Workspace that groups this session (§3.3/§3.4).
@@ -164,5 +167,6 @@ pub(super) fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         last_read_at,
         unread,
         attention: None,
+        hidden: row.get::<_, i64>(27)? != 0,
     })
 }

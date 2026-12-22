@@ -20,6 +20,7 @@ const bot: BotView = {
   compactor_model: null,
   compactor_prompt: null,
   auto_compact_tokens: 200_000,
+  auto_compact_on_idle: false,
   keep_recent_turns: 5,
   created_at: 1,
   updated_at: 1,
@@ -103,7 +104,7 @@ const managedSessions: SessionRecord[] = [
 ];
 
 describe('BotOverview', () => {
-  it('renders charter, context meter, compact button, schedules, managed sessions, and MCP', () => {
+  it('renders clickable avatar, context meter, Bot settings button, schedules, managed sessions, and MCP without inline charter', () => {
     const html = renderToStaticMarkup(
       <BotOverview
         api={{} as ApiClient}
@@ -133,12 +134,21 @@ describe('BotOverview', () => {
     expect(html).toContain('Release Manager');
     expect(html).toContain('Change bot avatar');
     expect(html).toContain('h-14 w-14');
-    expect(html).toContain('Track release readiness across every workspace.');
+    expect(html).not.toContain('id="bot-charter-input"');
+    expect(html).not.toMatch(/charter/i);
+    expect(html).not.toContain('Track release readiness across every workspace.');
     expect(html).toContain('142k / 200k');
     expect(html).toContain('Compact now');
     expect(html).toContain('whitespace-nowrap');
-    expect(html).toContain('Compactor settings');
-    expect(html).toContain('Delete bot');
+    expect(html).toContain('Global utility model');
+    expect(html).toContain('Auto 200k · Keep 5 turns');
+    expect(html).toContain('Edit compaction settings');
+    expect(html).not.toContain('1h idle');
+    expect(html).toContain('Bot settings');
+    expect(html).not.toContain('Compactor settings');
+    expect(html).not.toContain('id="bot-compactor-prompt"');
+    expect(html).not.toContain('Delete bot');
+    expect(html).not.toContain('Danger zone');
     expect(html).toContain('Daily standup ping');
     expect(html).toContain('Every hour');
     expect(html).toContain('last succeeded');
@@ -148,6 +158,239 @@ describe('BotOverview', () => {
     expect(html).toContain('Stop Fix flaky test');
     expect(html).toContain('question');
     expect(html).toContain('local-mahcode');
+    expect(html).toContain('bg-shell');
+    expect(html).not.toContain('Show all (');
+    expect(html).not.toContain('quota buckets');
+  });
+
+  it('renders quota section when quota is provided and omits it when unavailable or absent', () => {
+    const baseProps = {
+      api: {} as ApiClient,
+      bot,
+      mcp,
+      mode: 'floating' as const,
+      managedSessions,
+      initialSchedules: schedules,
+      actions: {
+        onUpdateBot: async () => bot,
+        onCompactBot: async () => ({
+          checkpoint_id: null,
+          summary: null,
+          compactor_model: null,
+          kept_tail_messages: 4,
+          compacted_messages: 0,
+          noop: true,
+        }),
+        onDeleteBot: async () => undefined,
+      },
+    };
+
+    const withQuota = renderToStaticMarkup(
+      <BotOverview
+        {...baseProps}
+        quota={{
+          provider: 'claude',
+          stale: false,
+          snapshot: {
+            available: true,
+            stale: false,
+            error: null,
+            groups: [
+              {
+                displayName: 'Claude',
+                buckets: [
+                  {
+                    bucketId: '5h',
+                    displayName: '5 hour window',
+                    window: '5h',
+                    remainingFraction: 0.72,
+                    resetTime: '2026-12-22T16:00:00Z',
+                  },
+                ],
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    expect(withQuota).toContain('Claude quota');
+    expect(withQuota).toContain('aria-label="Claude quota buckets"');
+    expect(withQuota).toContain('fresh');
+    expect(withQuota).toContain('28%');
+
+    const withUnavailableQuota = renderToStaticMarkup(
+      <BotOverview
+        {...baseProps}
+        quota={{
+          provider: 'claude',
+          stale: true,
+          snapshot: {
+            available: false,
+            stale: true,
+            error: null,
+            groups: [],
+          },
+        }}
+      />,
+    );
+    expect(withUnavailableQuota).not.toContain('Claude quota');
+    expect(withUnavailableQuota).not.toContain('quota buckets');
+
+    const withNullQuota = renderToStaticMarkup(<BotOverview {...baseProps} quota={null} />);
+    expect(withNullQuota).not.toContain('quota buckets');
+  });
+
+  it('caps inline managed sessions at 5 prioritized by running then recent and shows Show all (N)', () => {
+    const sessions: SessionRecord[] = [
+      {
+        id: 'idle-old',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Oldest',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T01:00:00Z',
+        updated_at: '2026-12-22T01:00:00Z',
+      },
+      {
+        id: 'idle-2',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Second',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T02:00:00Z',
+        updated_at: '2026-12-22T02:00:00Z',
+      },
+      {
+        id: 'idle-3',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Third',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T03:00:00Z',
+        updated_at: '2026-12-22T03:00:00Z',
+      },
+      {
+        id: 'idle-4',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Fourth',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T04:00:00Z',
+        updated_at: '2026-12-22T04:00:00Z',
+      },
+      {
+        id: 'idle-5',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Fifth',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T05:00:00Z',
+        updated_at: '2026-12-22T05:00:00Z',
+      },
+      {
+        id: 'idle-newest',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Newest',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T06:00:00Z',
+        updated_at: '2026-12-22T06:00:00Z',
+      },
+      {
+        id: 'running-early',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Running Priority',
+        status: 'running',
+        selected_model: 'm',
+        created_at: '2026-12-22T00:30:00Z',
+        updated_at: '2026-12-22T00:30:00Z',
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={bot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={sessions}
+        initialSchedules={schedules}
+        actions={{
+          onUpdateBot: async () => bot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+
+    expect(html).toContain('Running Priority');
+    expect(html).toContain('Idle Newest');
+    expect(html).toContain('Idle Fifth');
+    expect(html).toContain('Idle Fourth');
+    expect(html).toContain('Idle Third');
+    expect(html).not.toContain('Idle Second');
+    expect(html).not.toContain('Idle Oldest');
+    expect(html).toContain('Show all (7)');
+    expect(html).toContain('1 running');
+  });
+
+  it('shows compacting ring, badge, and Compacting… label when compacting prop is true', () => {
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={bot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        initialSchedules={[]}
+        compacting
+        actions={{
+          onUpdateBot: async () => bot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+
+    expect(html).toContain('data-bot-state="compacting"');
+    expect(html).toContain('data-bot-compacting="true"');
+    expect(html).toContain('bot-compacting-ring');
+    expect(html).toContain('Compacting…');
   });
 
   it('uses a wider card width for BotOverview than standard OverviewCard', () => {
@@ -164,5 +407,132 @@ describe('BotOverview', () => {
     expect(html).toContain('aspect-square w-full');
     expect(html).toContain('h-full w-full');
     expect(html).toContain('#4 / 200');
+  });
+
+  it('shows locked compacting status and disables Compact button while compacting', () => {
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={bot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        isCompacting
+        actions={{
+          onUpdateBot: async () => bot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+    expect(html).toContain('Compacting session… chat is locked.');
+    expect(html).toContain('Compacting…');
+    expect(html).toContain('disabled=""');
+  });
+
+  it('shows compacting avatar state and disables Compact now while bot.compacting is true', () => {
+    const compactingBot: BotView = { ...bot, compacting: true };
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={compactingBot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        actions={{
+          onUpdateBot: async () => compactingBot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+    expect(html).toContain('data-compacting="true"');
+    expect(html).toContain('Compacting…');
+    expect(html).toContain('disabled=""');
+  });
+
+  it('displays post-compaction context tokens when a latest checkpoint exists', () => {
+    const compactedBot: BotView = {
+      ...bot,
+      context_tokens: 24_000,
+      latest_checkpoint: {
+        id: 'cp-1',
+        bot_id: bot.id,
+        session_id: bot.session_id,
+        summary: 'Summary',
+        tail_start_message_id: 'u2',
+        divider_message_id: 'd1',
+        compactor_model: 'openai/test',
+        context_tokens_before: 208_029,
+        pending_external_seed: true,
+        created_at: 2,
+      },
+    };
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={compactedBot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        initialSchedules={[]}
+        actions={{
+          onUpdateBot: async () => compactedBot,
+          onCompactBot: async () => ({
+            checkpoint_id: 'cp-1',
+            summary: 'Summary',
+            compactor_model: 'openai/test',
+            kept_tail_messages: 4,
+            compacted_messages: 10,
+            noop: false,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+
+    expect(html).toContain('24k / 200k');
+    expect(html).not.toContain('208k / 200k');
+  });
+
+  it('shows 1h idle tag in summary row when auto_compact_on_idle is enabled', () => {
+    const idleBot: BotView = { ...bot, auto_compact_on_idle: true };
+    const overviewHtml = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={idleBot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        initialSchedules={[]}
+        actions={{
+          onUpdateBot: async () => idleBot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+    expect(overviewHtml).toContain('Auto 200k · 1h idle · Keep 5 turns');
   });
 });

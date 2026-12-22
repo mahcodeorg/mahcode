@@ -308,3 +308,81 @@ async fn get_session_status_exposes_ttl_and_expiry() {
     let expires: DateTime<Utc> = serde_json::from_value(status["expires_at"].clone()).unwrap();
     assert_eq!(expires, base() + chrono::Duration::seconds(600));
 }
+
+#[tokio::test]
+async fn cleanup_empty_managed_workspaces_guards_primary_and_nonempty() {
+    use crate::db_workspaces::{NewWorkspace, WorkspaceKind, WorkspaceSetupState};
+
+    let h = harness();
+    let data_root = h.dir.path().join("data");
+    let wt_root = data_root.join("worktrees").join(PROJECT);
+    std::fs::create_dir_all(&wt_root).unwrap();
+
+    // Primary workspace must never be deleted even when empty.
+    let primary = h.state.db.ensure_primary_workspace(PROJECT).unwrap();
+    // Non-empty managed workspace must never be deleted.
+    let nonempty_path = wt_root.join("nonempty");
+    let nonempty = h
+        .state
+        .db
+        .insert_workspace(&NewWorkspace {
+            project_id: PROJECT,
+            path: nonempty_path.to_str().unwrap(),
+            kind: WorkspaceKind::Managed,
+            name: "nonempty",
+            display_name: None,
+            base_ref: Some("HEAD"),
+            parent_workspace_id: Some(&primary.id),
+            created_by_session_id: None,
+            note: "",
+            setup_state: WorkspaceSetupState::None,
+            sort_order: None,
+        })
+        .unwrap();
+    let survivor = insert(&h.state, None, SessionStatus::Idle, base(), None);
+    h.state.db.assign_session_to_workspace(&survivor, &nonempty.id).unwrap();
+
+    // Empty managed workspace (vanished dir under managed root) should be deleted.
+    let empty_path = wt_root.join("empty");
+    let empty = h
+        .state
+        .db
+        .insert_workspace(&NewWorkspace {
+            project_id: PROJECT,
+            path: empty_path.to_str().unwrap(),
+            kind: WorkspaceKind::Managed,
+            name: "empty",
+            display_name: None,
+            base_ref: Some("HEAD"),
+            parent_workspace_id: Some(&primary.id),
+            created_by_session_id: None,
+            note: "",
+            setup_state: WorkspaceSetupState::None,
+            sort_order: None,
+        })
+        .unwrap();
+
+    crate::routes_workspaces::cleanup_empty_managed_workspaces_in(
+        &h.state,
+        &data_root,
+        vec![primary.id.clone(), nonempty.id.clone(), empty.id.clone()],
+    )
+    .await;
+
+    assert!(h.state.db.get_workspace(&primary.id).unwrap().is_some(), "primary kept");
+    assert!(h.state.db.get_workspace(&nonempty.id).unwrap().is_some(), "nonempty kept");
+    assert!(h.state.db.get_workspace(&empty.id).unwrap().is_none(), "empty managed deleted");
+}
+
+#[tokio::test]
+async fn sweep_deletes_session_in_primary_without_deleting_primary_workspace() {
+    let h = harness();
+    let primary = h.state.db.ensure_primary_workspace(PROJECT).unwrap();
+    let root = insert(&h.state, None, SessionStatus::Idle, base(), Some(300));
+    h.state.db.assign_session_to_workspace(&root, &primary.id).unwrap();
+
+    let report = sweep_expired_sessions(&h.state, base() + chrono::Duration::hours(1)).await;
+    assert_eq!(report.deleted, vec![root]);
+    assert!(!exists(&h.state, root));
+    assert!(h.state.db.get_workspace(&primary.id).unwrap().is_some());
+}

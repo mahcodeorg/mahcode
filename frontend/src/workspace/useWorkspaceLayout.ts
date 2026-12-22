@@ -28,6 +28,8 @@ import {
   focusedSessionId,
   openSessionOp,
   openTerminalOp,
+  openViewTabOp,
+  replacePreviewSessionOp,
   splitFocusedOp,
   splitTabOp,
   type ClosedTab,
@@ -46,6 +48,8 @@ export interface WorkspaceLayoutApi {
   openSession: (sessionId: string, opts?: { split?: boolean; groupId?: string }) => void;
   /** Show a project terminal as a top-level tab. */
   openTerminal: (terminalId: string, opts?: { title?: string; groupId?: string }) => void;
+  /** Open or focus a built-in panel tab (`memories` or `automations`). */
+  openViewTab?: (kind: 'memories' | 'automations', opts?: { title?: string; groupId?: string }) => void;
   activateTab: (groupId: string, tabId: string) => void;
   focusGroup: (groupId: string) => void;
   closeTab: (tabId: string) => void;
@@ -66,6 +70,8 @@ interface Options {
   workspaceId: string | null;
   /** Session to open when the workspace has no saved layout (selected, else most recent). */
   initialSessionId: () => string | null;
+  /** Globally pinned session IDs that must not be overwritten by the preview slot. */
+  pinnedSessionIds?: ReadonlySet<string>;
 }
 
 interface Loaded {
@@ -74,13 +80,21 @@ interface Loaded {
 }
 
 /** Returns `null` while loading, without a workspace, or when the daemon has no layout endpoint. */
-export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId }: Options): WorkspaceLayoutApi | null {
+export function useWorkspaceLayout({
+  api,
+  socket,
+  workspaceId,
+  initialSessionId,
+  pinnedSessionIds,
+}: Options): WorkspaceLayoutApi | null {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const syncRef = useRef<LayoutSyncClient | null>(null);
   const layoutRef = useRef<WorkspaceLayout | null>(null);
   const closedRef = useRef<ClosedTab[]>([]);
   const initialRef = useRef(initialSessionId);
   initialRef.current = initialSessionId;
+  const pinnedRef = useRef(pinnedSessionIds);
+  pinnedRef.current = pinnedSessionIds;
   // Until this workspace's layout loads, show its last known one (no flash of the untabbed view).
   const ready = !!loaded && loaded.workspaceId === workspaceId;
   const layout = ready ? loaded.layout : cachedLayout(workspaceId);
@@ -167,8 +181,14 @@ export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId 
       layout,
       ready,
       focusedSessionId: focusedSessionId(layout),
-      openSession: (sessionId, opts) => apply(openSessionOp(sessionId, ids(), opts)),
+      openSession: (sessionId, opts) =>
+        apply(
+          opts?.split
+            ? openSessionOp(sessionId, ids(), opts)
+            : replacePreviewSessionOp(sessionId, ids(), { ...opts, pinnedSessionIds: pinnedRef.current }),
+        ),
       openTerminal: (terminalId, opts) => apply(openTerminalOp(terminalId, ids(), opts)),
+      openViewTab: (kind, opts) => apply(openViewTabOp(kind, ids(), opts)),
       activateTab: (groupId, tabId) => apply((l) => activateTab(l, groupId, tabId)),
       focusGroup: (groupId) => apply((l) => focusGroup(l, groupId)),
       closeTab: (tabId) => {

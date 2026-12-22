@@ -23,15 +23,25 @@ const MAX_KEEP_RECENT_TURNS: usize = 20;
 /// own `compactor_prompt`.
 pub const DEFAULT_BOT_COMPACTION_PROMPT: &str = "\
 You are compacting older conversation history for a persistent manager bot.
-Produce a concise, high-signal structured summary covering:
-1. Active goals & ongoing work
-2. Managed worker session IDs, titles, workspaces & statuses
-3. Key decisions & user preferences
-4. Open questions & pending follow-ups
+Produce a tight, high-signal Markdown checkpoint so the bot can resume immediately without losing concrete facts.
 
-Preserve exact UUIDs, branch/workspace names, file paths, and status facts.
-Do NOT duplicate the recent conversation tail (it is preserved verbatim separately).
-Do NOT call tools; return only the compacted summary text.";
+Include these sections (keep each concise; omit empty sections):
+### Active Goals & Current State
+Current objective, phase, and exact status (done / running / blocked / waiting).
+### Recent Actions Timeline
+Concise bullet timeline of exact recent actions (commands run, commits, merges, deploys, failures, workers started/stopped/finished) with observed outcomes — include these even though the last `keep_recent_turns` messages remain verbatim.
+### Identifiers & Managed Workers
+Exact concrete identifiers: worker/session IDs & titles, file paths, commit SHAs, branch/workspace names, ports/URLs, config keys, and versions.
+### Decisions, Preferences & Constraints
+Explicit user decisions, standing preferences, scope boundaries, and hard constraints.
+### Open Questions, Blockers & Follow-ups
+Unresolved issues, pending reviews/approvals, and concrete next actions.
+
+Rules:
+- Do NOT drop concrete facts into vague prose — preserve exact names, IDs, SHAs, paths, and numbers.
+- Omit boilerplate, greetings, redundant tool chatter, and verbose raw logs.
+- Do NOT duplicate the recent conversation tail verbatim.
+- Do NOT invent facts or call tools; return only the compacted summary text.";
 
 /// Output of [`split_messages_preserving_tail`].
 #[derive(Debug, Clone)]
@@ -172,7 +182,8 @@ pub fn format_transcript_for_prompt(messages: &[Message]) -> String {
         };
         let mut parts = Vec::new();
         let trimmed = msg.content.trim();
-        if !trimmed.is_empty() {
+        let has_tool_results = msg.role == Role::Tool && !msg.tool_results.is_empty();
+        if !trimmed.is_empty() && !has_tool_results {
             parts.push(format!("{role}: {trimmed}"));
         } else if msg.role == Role::Assistant && !msg.tool_calls.is_empty() {
             parts.push(format!("{role}:"));
@@ -215,6 +226,20 @@ pub fn build_native_checkpoint_history(
         }
     }
     out
+}
+
+/// Estimate prompt tokens after compaction: the `<compacted-history>` anchor
+/// plus all kept verbatim tail messages.
+pub fn estimate_post_compaction_tokens(summary: &str, tail: &[Message]) -> usize {
+    let anchor_tokens = format!(
+        "<compacted-history>\n{}\n</compacted-history>",
+        summary.trim()
+    )
+    .chars()
+    .count()
+        / 4;
+    let tail_tokens: usize = tail.iter().map(estimate_message_tokens).sum();
+    anchor_tokens.saturating_add(tail_tokens)
 }
 
 /// Format the one-time external CLI seed block carrying the compacted summary

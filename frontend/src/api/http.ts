@@ -339,6 +339,10 @@ export class ApiClient {
     return this.request('GET', '/api/handoff/model');
   }
 
+  setHandoffModel(model: string | null): Promise<import('./types').HandoffModelPreference> {
+    return this.request('PUT', '/api/handoff/model', { model });
+  }
+
   /** Skills an `@name` mention resolves to in the session's project (`GET /api/skills`). */
   listSkills(sessionId: string): Promise<SkillEntry[]> {
     return this.request('GET', `/api/skills?session_id=${encodeURIComponent(sessionId)}`);
@@ -463,8 +467,8 @@ export class ApiClient {
   }
 
   /** Current Claude subscription usage (5-hour / weekly limits), same snapshot shape as Antigravity. */
-  getClaudeQuota(): Promise<AntigravityQuotaSnapshot> {
-    return this.request('GET', '/api/claude/quota');
+  getClaudeQuota(force?: boolean): Promise<AntigravityQuotaSnapshot> {
+    return this.request('GET', force ? '/api/claude/quota?force=1' : '/api/claude/quota');
   }
 
   /** Current Codex (ChatGPT plan) usage windows, same snapshot shape as Claude. */

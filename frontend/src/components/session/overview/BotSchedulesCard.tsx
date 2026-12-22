@@ -147,22 +147,19 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
   };
 
   return (
-    <section
-      aria-label="Bot schedules"
-      className="rounded-xl border border-border/60 bg-[rgb(var(--canvas))]/60 p-2.5"
-    >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-          <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+    <section aria-label="Bot schedules" className="px-2 py-1">
+      <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-faint">
+          <CalendarClock className="h-3.5 w-3.5 text-muted" aria-hidden />
           <span>Schedules</span>
-          <span className="rounded-full bg-fg/10 px-1.5 text-[10px] font-medium leading-[16px] text-muted tabular-nums">
+          <span className="rounded-full bg-fg/10 px-1.5 text-[11px] font-medium leading-[18px] text-muted tabular-nums">
             {schedules.length}
           </span>
         </div>
         <button
           type="button"
           onClick={() => setAdding((v) => !v)}
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium text-accent transition-colors hover:bg-accent/10"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium text-accent transition-colors hover:bg-fg/[0.05] focus-visible:bg-fg/[0.07] focus-visible:outline-none"
         >
           <Plus className="h-3 w-3" aria-hidden />
           Add schedule
@@ -176,7 +173,7 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
       ) : null}
 
       {adding ? (
-        <form onSubmit={submitNew} className="mb-2 space-y-1.5 rounded-lg border border-border/60 bg-[rgb(var(--panel))] p-2">
+        <form onSubmit={submitNew} className="mb-2 space-y-1.5 rounded-lg border border-border/60 bg-fg/[0.03] p-2">
           <input
             type="text"
             value={name}
@@ -237,18 +234,18 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
       ) : null}
 
       {loading ? (
-        <p className="py-1 text-[11px] text-faint">Loading schedules…</p>
+        <p className="px-0.5 py-1 text-[12px] text-faint">Loading schedules…</p>
       ) : schedules.length === 0 ? (
-        <p className="py-1 text-[11px] text-faint">No auto-ping schedules yet.</p>
+        <p className="px-0.5 py-1 text-[12px] text-faint">No auto-ping schedules yet.</p>
       ) : (
-        <ul className="space-y-1.5" aria-label="Schedule list">
+        <ul className="space-y-0.5" aria-label="Schedule list">
           {schedules.map((auto) => {
             const busy = busyId === auto.id;
             const lastStatus = auto.last_run?.status;
             return (
               <li
                 key={auto.id}
-                className="rounded-lg border border-border/50 bg-[rgb(var(--panel))] px-2 py-1.5 text-[11px]"
+                className="rounded-md px-1.5 py-1.5 text-[12px] transition-colors hover:bg-fg/[0.05]"
               >
                 <div className="flex items-center gap-1.5">
                   <button
@@ -270,14 +267,14 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
                       )}
                     />
                   </button>
-                  <span className="min-w-0 flex-1 truncate font-medium text-fg">{auto.name}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium text-fg/90">{auto.name}</span>
                   <button
                     type="button"
                     title="Run now"
                     aria-label={`Run ${auto.name} now`}
                     disabled={busy}
                     onClick={() => void runNow(auto)}
-                    className="inline-flex h-5 w-5 items-center justify-center rounded text-faint hover:bg-fg/10 hover:text-fg disabled:opacity-40"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded text-faint hover:bg-fg/[0.07] hover:text-fg disabled:opacity-40"
                   >
                     {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
                   </button>
@@ -292,7 +289,7 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-faint">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-7 text-[11px] text-faint">
                   <span className="truncate">{auto.schedule_description}</span>
                   <span>· next {formatNextRun(auto.next_run_at)}</span>
                   {lastStatus ? (

@@ -15,7 +15,7 @@ pub fn tools_catalog() -> Vec<Value> {
     vec![
         serde_json::json!({
             "name": "search_sessions",
-            "description": "Search and filter mahcode sessions with fuzzy query, directory filter, sorting, subagent filtering, and pagination.",
+            "description": "Search and filter mahcode sessions with fuzzy query, directory filter, sorting, subagent/bot filtering, and pagination. Each returned session includes `bot_id` (`string | null`).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -27,6 +27,8 @@ pub fn tools_catalog() -> Vec<Value> {
                     "subagents_only": { "type": "boolean", "description": "Filter strictly to child subagent sessions (defaults to false)." },
                     "parent_only": { "type": "boolean", "description": "Filter strictly to top-level/main chat sessions without parent_session_id (defaults to false)." },
                     "parent_session_id": { "type": "string", "description": "Filter to subagents belonging to a specific parent session UUID." },
+                    "bots_only": { "type": "boolean", "description": "Filter strictly to Project Bot sessions (defaults to false)." },
+                    "include_bots": { "type": "boolean", "description": "Include Project Bot sessions (defaults to true)." },
                     "include_attached": { "type": "boolean", "description": "Include sessions attached to an owner session via owner_session_id (defaults to true)." },
                     "owner_session_id": { "type": "string", "description": "Filter to sessions attached to a specific owner session UUID." },
                     "order_by": { "type": "string", "enum": ["created_at", "updated_at", "title"], "description": "Sort field (defaults to created_at)." },
@@ -68,7 +70,8 @@ pub fn tools_catalog() -> Vec<Value> {
                     "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main)." },
                     "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." },
                     "prompt": { "type": "string", "description": "Optional initial task. Delivered as the session's first user message; when you call this from a session, it is labelled as a task from your session in the UI." },
-                    "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (the 'mahcode session id' from your instructions). Attaches the new session to that session: it is hidden from the main session list and shown in that session's overview, where the user can open it. The new session stays a normal session you can message, wait for and give a TTL." },
+                    "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (the 'mahcode session id' from your instructions). Attaches the new session to that session, shown in that session's overview where the user can open it. Defaults hidden to true and ttl_seconds to 86400 (24 hours) unless overridden. The new session stays a normal session you can message, wait for and give a TTL." },
+                    "hidden": { "type": "boolean", "description": "When true, hides the session from the main sidebar and workspace/worktree lists (defaults to true when parent_session_id is provided, false otherwise). Pass hidden: false on attached sessions so they stay visible inside their worktree row while still appearing in the parent's Managed Sessions card." },
                     "workspace": {
                         "description": "Where the session runs: \"current\" (default; the project directory as given), \"new\" (a fresh managed git worktree workspace in your project, named after the title, recorded as a child of your own workspace when parent_session_id is given) or {\"id\": \"<workspace id>\"} (an existing workspace of the same project).",
                         "oneOf": [
@@ -174,6 +177,14 @@ pub fn handle_search_sessions(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let parent_session_id = arguments.get("parent_session_id").and_then(Value::as_str);
+    let bots_only = arguments
+        .get("bots_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let include_bots = arguments
+        .get("include_bots")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let include_attached = arguments
         .get("include_attached")
         .and_then(Value::as_bool)
@@ -191,14 +202,44 @@ pub fn handle_search_sessions(
         .and_then(Value::as_u64)
         .unwrap_or(0) as usize;
 
+    let bot_by_session: std::collections::HashMap<SessionId, String> = state
+        .db
+        .list_bots(None)
+        .map_err(|e| (ERR_INTERNAL_ERROR, format!("database error: {e}"), None))?
+        .into_iter()
+        .map(|bot| (bot.session_id, bot.id))
+        .collect();
+
+    if bots_only && bot_by_session.is_empty() {
+        return Ok(serde_json::json!({
+            "sessions": [],
+            "count": 0,
+            "offset": offset,
+            "limit": limit
+        }));
+    }
+
+    let fetch_limit = if bots_only {
+        i64::MAX as usize
+    } else {
+        (limit + offset) * 4 + 20 + if include_bots { 0 } else { bot_by_session.len() }
+    };
+
     let sessions = state
         .db
-        .search_sessions_ordered(query, directory, (limit + offset) * 4 + 20, 0, order_by, ascending)
+        .search_sessions_ordered(query, directory, fetch_limit, 0, order_by, ascending)
         .map_err(|e| (ERR_INTERNAL_ERROR, format!("database error: {e}"), None))?;
 
     let mut results = Vec::new();
     let mut skipped = 0;
     for mut s in sessions {
+        let bot_id = bot_by_session.get(&s.id).cloned();
+        if bots_only && bot_id.is_none() {
+            continue;
+        }
+        if !include_bots && bot_id.is_some() {
+            continue;
+        }
         if let Some(target_project) = project_id
             && s.project_id != target_project
         {
@@ -253,7 +294,15 @@ pub fn handle_search_sessions(
             continue;
         }
         crate::session_attention::attach_attention(state, &mut s);
-        results.push(s);
+        let mut val = serde_json::to_value(&s)
+            .map_err(|e| (ERR_INTERNAL_ERROR, format!("serialization error: {e}"), None))?;
+        if let Value::Object(ref mut map) = val {
+            map.insert(
+                "bot_id".to_string(),
+                bot_id.map(Value::String).unwrap_or(Value::Null),
+            );
+        }
+        results.push(val);
         if results.len() == limit {
             break;
         }
@@ -429,8 +478,6 @@ pub(crate) async fn handle_create_session_in(
 ) -> Result<Value, MethodError> {
     let workspace_target = mahcode_agent::subagent_workspace::parse_target(arguments.get("workspace"))
         .map_err(|e| (ERR_INVALID_PARAMS, e.to_string(), None))?;
-    let ttl_seconds = crate::session_ttl::parse_ttl(arguments.get("ttl_seconds"))
-        .map_err(|e| (ERR_INVALID_PARAMS, e, None))?;
     let mut owner_project_path = None;
     let owner_session_id = match arguments.get("parent_session_id") {
         None | Some(Value::Null) => None,
@@ -470,6 +517,22 @@ pub(crate) async fn handle_create_session_in(
                 Err(e) => return Err((ERR_INTERNAL_ERROR, format!("database error: {e}"), None)),
             }
         }
+    };
+    let hidden = match arguments.get("hidden") {
+        None | Some(Value::Null) => owner_session_id.is_some(),
+        Some(value) => value.as_bool().ok_or_else(|| {
+            (
+                ERR_INVALID_PARAMS,
+                "hidden must be a boolean".to_string(),
+                None,
+            )
+        })?,
+    };
+    let ttl_seconds = match arguments.get("ttl_seconds") {
+        None if owner_session_id.is_some() => Some(crate::session_ttl::DEFAULT_ATTACHED_TTL_SECONDS),
+        None | Some(Value::Null) => None,
+        Some(value) => crate::session_ttl::parse_ttl(Some(value))
+            .map_err(|e| (ERR_INVALID_PARAMS, e, None))?,
     };
     let validated_browser = match arguments.get("browser") {
         None | Some(Value::Null) => None,
@@ -548,6 +611,7 @@ pub(crate) async fn handle_create_session_in(
             ttl_seconds,
             automation_id: None,
             owner_session_id,
+            hidden,
         },
     )
     .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to create session: {e}"), None))?;

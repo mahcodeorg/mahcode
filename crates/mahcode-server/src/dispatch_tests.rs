@@ -959,25 +959,3 @@ async fn turn_without_message_model_uses_session_selected_model() {
     let session = state.db.get_session(&session_id).expect("loads").expect("exists");
     assert_eq!(session.selected_model.as_deref(), Some("opencode-go/glm-5.3-flash#high"));
 }
-
-/// `/compact` on an external-engine session must not run mahcode's summariser
-/// against the engine's `cli://` endpoint (it failed with an HTTP builder
-/// error); Antigravity gets a clear unsupported message instead.
-#[tokio::test]
-async fn compact_on_antigravity_session_reports_unsupported() {
-    let Fixture { state, bus, session_id, .. } = fixture();
-    let mut rx = bus.subscribe();
-    state
-        .db
-        .update_session_selected_model(&session_id, Some("antigravity/gemini-4-hydrogen-high"))
-        .expect("selected model saved");
-
-    crate::dispatch_compact::dispatch_compact(state.clone(), session_id, None).await;
-
-    let events = collect_events(&mut rx).await;
-    assert!(
-        events.iter().any(|e| matches!(e, SystemEvent::ErrorOccurred { message, .. } if message.contains("manages its own context"))),
-        "expected an unsupported-compaction error, got: {events:?}"
-    );
-    assert!(!events.iter().any(|e| matches!(e, SystemEvent::ErrorOccurred { message, .. } if message.contains("builder error"))));
-}

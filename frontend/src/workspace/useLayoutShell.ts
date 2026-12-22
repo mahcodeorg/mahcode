@@ -23,6 +23,8 @@ interface Options {
   select: (id: string | null) => void;
   /** A non-session route (automations) owns the main pane: don't pull the route back to the focused tab. */
   suspended?: boolean;
+  /** Globally pinned session IDs that must not be overwritten by the preview slot. */
+  pinnedSessionIds?: ReadonlySet<string>;
 }
 
 export function useLayoutShell(o: Options): WorkspaceLayoutApi | null {
@@ -35,7 +37,13 @@ export function useLayoutShell(o: Options): WorkspaceLayoutApi | null {
     if (selected && selected.workspace_id === workspaceId) return selected.id;
     return workspaceId ? (mostRecentSession(all, workspaceId)?.id ?? null) : null;
   }, [workspaceId]);
-  const shell = useWorkspaceLayout({ api: o.api, socket: o.socket, workspaceId, initialSessionId });
+  const shell = useWorkspaceLayout({
+    api: o.api,
+    socket: o.socket,
+    workspaceId,
+    initialSessionId,
+    pinnedSessionIds: o.pinnedSessionIds,
+  });
 
   // Route <-> layout. A route change (sidebar, palette, hash) opens or focuses the
   // session's tab; a focus change in the layout (tab click, shortcut, remote) updates the route.

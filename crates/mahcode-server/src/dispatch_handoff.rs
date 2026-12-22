@@ -199,6 +199,7 @@ fn finalize_handoff(
                 ttl_seconds: None,
                 automation_id: None,
                 owner_session_id: None,
+                hidden: false,
             },
         )?;
 
@@ -521,3 +522,56 @@ async fn synthesize_handoff_summary(
 #[cfg(test)]
 #[path = "dispatch_handoff_tests.rs"]
 mod tests;
+
+#[derive(Debug, Deserialize)]
+pub struct SetHandoffModelRequest {
+    pub model: Option<String>,
+}
+
+/// `GET /api/handoff/model` — return the cached handoff/utility model preference.
+pub async fn get_handoff_model_handler(
+    axum::extract::State(state): axum::extract::State<AppState>,
+) -> Result<axum::Json<HandoffPreferenceResponse>, ServerError> {
+    let model = state.db.get_preference(HANDOFF_MODEL_PREF_KEY)?;
+    Ok(axum::Json(HandoffPreferenceResponse { model }))
+}
+
+/// `PUT /api/handoff/model` — persist or clear the global default utility model
+/// used for compacting, summarizing, and handoffs.
+pub async fn set_handoff_model_handler(
+    axum::extract::State(state): axum::extract::State<AppState>,
+    axum::Json(payload): axum::Json<SetHandoffModelRequest>,
+) -> Result<axum::Json<HandoffPreferenceResponse>, ServerError> {
+    let trimmed = payload
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let Some(raw_model) = trimmed else {
+        state.db.delete_preference(HANDOFF_MODEL_PREF_KEY)?;
+        return Ok(axum::Json(HandoffPreferenceResponse { model: None }));
+    };
+
+    if crate::dispatch_external::detect_external_engine(Some(raw_model), "coder", None).is_some() {
+        return Err(ServerError::BadRequest(
+            "Utility model must be a native LLM model; external CLI engines are not supported for compacting, summarizing, or handoffs."
+                .into(),
+        ));
+    }
+
+    let resolved = resolve_configured_model(&state, Some(raw_model))
+        .map_err(|err| ServerError::BadRequest(err.to_string()))?;
+
+    if crate::dispatch_external::detect_external_engine(Some(&resolved), "coder", None).is_some() {
+        return Err(ServerError::BadRequest(
+            "Utility model must be a native LLM model; external CLI engines are not supported for compacting, summarizing, or handoffs."
+                .into(),
+        ));
+    }
+
+    state.db.set_preference(HANDOFF_MODEL_PREF_KEY, &resolved)?;
+    Ok(axum::Json(HandoffPreferenceResponse {
+        model: Some(resolved),
+    }))
+}

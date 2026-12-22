@@ -21,6 +21,7 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
             compactor_model TEXT,
             compactor_prompt TEXT,
             auto_compact_tokens INTEGER DEFAULT 200000,
+            auto_compact_on_idle INTEGER NOT NULL DEFAULT 0,
             keep_recent_turns INTEGER NOT NULL DEFAULT 5,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
@@ -29,7 +30,7 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
 
         CREATE TABLE IF NOT EXISTS bot_checkpoints (
             id TEXT PRIMARY KEY,
-            bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+            bot_id TEXT REFERENCES bots(id) ON DELETE CASCADE,
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
             summary TEXT NOT NULL,
             tail_start_message_id TEXT,
@@ -43,8 +44,58 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
             ON bot_checkpoints(session_id, created_at DESC);",
     )?;
 
+    if !table_column_exists(conn, "bots", "auto_compact_on_idle")? {
+        conn.execute(
+            "ALTER TABLE bots ADD COLUMN auto_compact_on_idle INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+
     if !table_column_exists(conn, "automations", "target_bot_id")? {
         conn.execute("ALTER TABLE automations ADD COLUMN target_bot_id TEXT", [])?;
+    }
+
+    // Relax bot_checkpoints.bot_id from NOT NULL to nullable so non-bot
+    // regular sessions can share the same checkpoint table.
+    let bot_id_notnull: bool = conn
+        .prepare("PRAGMA table_info(bot_checkpoints)")?
+        .query_map([], |row| {
+            let name: String = row.get(1)?;
+            let notnull: i64 = row.get(3)?;
+            Ok((name, notnull != 0))
+        })?
+        .filter_map(Result::ok)
+        .any(|(name, notnull)| name == "bot_id" && notnull);
+
+    if bot_id_notnull {
+        conn.execute_batch(
+            "CREATE TABLE bot_checkpoints_new (
+                id TEXT PRIMARY KEY,
+                bot_id TEXT REFERENCES bots(id) ON DELETE CASCADE,
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                summary TEXT NOT NULL,
+                tail_start_message_id TEXT,
+                divider_message_id TEXT,
+                compactor_model TEXT NOT NULL,
+                context_tokens_before INTEGER,
+                pending_external_seed INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            );
+            INSERT INTO bot_checkpoints_new (
+                id, bot_id, session_id, summary, tail_start_message_id,
+                divider_message_id, compactor_model, context_tokens_before,
+                pending_external_seed, created_at
+            )
+            SELECT
+                id, bot_id, session_id, summary, tail_start_message_id,
+                divider_message_id, compactor_model, context_tokens_before,
+                pending_external_seed, created_at
+            FROM bot_checkpoints;
+            DROP TABLE bot_checkpoints;
+            ALTER TABLE bot_checkpoints_new RENAME TO bot_checkpoints;
+            CREATE INDEX IF NOT EXISTS idx_bot_checkpoints_session
+                ON bot_checkpoints(session_id, created_at DESC);",
+        )?;
     }
 
     Ok(())

@@ -1,13 +1,9 @@
-import { clsx } from 'clsx';
-import { Search, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { Search } from 'lucide-react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import type { ServerConfig } from '../../store/servers';
-import { IconButton } from '../ui/primitives';
-import { MemoryTab } from './memory/MemoryTab';
 import { QuotaTab } from './quota/QuotaTab';
 import { AboutSection } from './sections/AboutSection';
 import { AppearanceSection } from './sections/AppearanceSection';
@@ -19,7 +15,7 @@ import { McpSection } from './sections/McpSection';
 import { ModelsSection } from './sections/ModelsSection';
 import { PermissionsSection } from './sections/PermissionsSection';
 import { ServerSection } from './sections/ServerSection';
-import { SectionHeader } from './SettingsParts';
+import { SettingsShell, type SettingsNavGroup } from './SettingsShell';
 import { filterNav, stepSection, type SettingsSectionId } from './settingsNav';
 import type { UiPrefsAccess } from './settingsTypes';
 import { useSettingsSection } from './useSettingsSection';
@@ -44,25 +40,21 @@ export interface SettingsDialogProps {
 
 /** Full-window settings module: grouped left nav, one scrolling content column. */
 export function SettingsDialog(props: SettingsDialogProps) {
-  const { server, version, connection, onClose, onManageServers, api, socket, models, projects, ui } = props;
+  const { server, version, connection, onClose, onManageServers, api, models, ui } = props;
   const [section, setSection] = useSettingsSection(props.initialSection);
   const [query, setQuery] = useState('');
-  const groups = useMemo(() => filterNav(query), [query]);
-
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const filteredGroups = useMemo(() => filterNav(query), [query]);
+  const shellGroups = useMemo<SettingsNavGroup<SettingsSectionId>[]>(
+    () => filteredGroups.map((group) => ({ heading: group.heading, items: group.sections })),
+    [filteredGroups],
+  );
 
   const onNavKey = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target instanceof HTMLInputElement) return;
     const delta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (!delta) return;
     event.preventDefault();
-    setSection(stepSection(section, delta, groups.flatMap((g) => g.sections)));
+    setSection(stepSection(section, delta, filteredGroups.flatMap((g) => g.sections)));
   };
 
   const content = (() => {
@@ -74,18 +66,21 @@ export function SettingsDialog(props: SettingsDialogProps) {
       case 'keyboard':
         return <KeyboardSection />;
       case 'models':
-        return <ModelsSection models={models} />;
+        return <ModelsSection api={api} models={models} />;
       case 'permissions':
         return <PermissionsSection />;
-      case 'memory':
-        return (
-          <div className="space-y-6">
-            <SectionHeader title="Memory" description="Nightly self-reflection and the long-term memories agents carry across sessions." />
-            <MemoryTab api={api} socket={socket} models={models} projects={projects} />
-          </div>
-        );
       case 'automations':
-        return <AutomationsSection onOpen={props.onOpenAutomations && (() => { onClose(); props.onOpenAutomations?.(); })} />;
+        return (
+          <AutomationsSection
+            onOpen={
+              props.onOpenAutomations &&
+              (() => {
+                onClose();
+                props.onOpenAutomations?.();
+              })
+            }
+          />
+        );
       case 'mcp':
         return <McpSection api={api} sessionId={props.activeSessionId} />;
       case 'server':
@@ -109,74 +104,35 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   })();
 
-  const body = (
-    <div className="fixed inset-0 z-modal sm:p-6 lg:p-10" role="dialog" aria-modal="true" aria-label="Settings">
-      <button type="button" aria-label="Close dialog" className="absolute inset-0 hidden cursor-default bg-black/60 backdrop-blur-[2px] sm:block" onClick={onClose} />
-      <div className="relative flex h-full w-full flex-col overflow-hidden border-border/60 bg-panel shadow-floating sm:rounded-xl sm:border md:flex-row">
-        <aside className="flex shrink-0 flex-col border-b border-border bg-bg/50 md:w-60 md:border-r md:border-b-0" onKeyDown={onNavKey}>
-          <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2">
-            <span className="text-sm font-semibold text-fg">Settings</span>
-            <IconButton label="Close settings" onClick={onClose} className="md:hidden">
-              <X className="h-4 w-4" />
-            </IconButton>
-          </div>
-          <div className="relative hidden px-3 pb-2 md:block">
-            <Search className="pointer-events-none absolute top-1/2 left-5.5 h-3.5 w-3.5 -translate-y-[70%] text-muted" aria-hidden />
-            <input
-              type="search"
-              aria-label="Filter settings"
-              placeholder="Filter…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="min-h-[32px] w-full rounded-lg border border-border bg-surface pr-2.5 pl-8 text-xs text-fg placeholder:text-faint focus:border-accent focus:outline-none"
-            />
-          </div>
-          <nav aria-label="Settings sections" className="scroll-thin flex gap-1 overflow-x-auto px-2 pb-2 md:flex-1 md:flex-col md:gap-0 md:overflow-y-auto md:overflow-x-visible md:pb-3">
-            {groups.map((group) => (
-              <div key={group.heading} className="flex gap-1 md:mt-2 md:flex-col md:gap-0.5">
-                <div className="hidden px-3 pt-1 pb-1 text-[11px] font-medium tracking-wide text-faint uppercase md:block">{group.heading}</div>
-                {group.sections.map((item) => {
-                  const active = section === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setSection(item.id)}
-                      aria-current={active ? 'page' : undefined}
-                      className={clsx(
-                        'shrink-0 rounded-lg px-3 py-1.5 text-left text-[13px] transition-colors',
-                        active ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised/50 hover:text-fg',
-                      )}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-            {groups.length === 0 && <div className="px-3 py-2 text-xs text-muted">No matching settings.</div>}
-          </nav>
-        </aside>
-
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            title="Close (Esc)"
-            className="absolute top-4 right-4 z-10 hidden h-8 w-8 items-center justify-center rounded-full border border-border bg-raised/60 text-muted transition-colors hover:bg-raised hover:text-fg md:inline-flex"
-          >
-            <X className="h-4 w-4" />
-          </button>
-          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-10 md:py-8" data-settings-scroll data-section={section}>
-            <div className="mx-auto w-full max-w-[760px]">{content}</div>
-          </div>
+  return (
+    <SettingsShell
+      ariaLabel="Settings"
+      header={<span className="text-sm font-semibold tracking-tight text-fg">Settings</span>}
+      groups={shellGroups}
+      activeId={section}
+      onSelect={setSection}
+      onClose={onClose}
+      onNavKeyDown={onNavKey}
+      showEyebrow
+      emptyNav={<div className="px-3 py-2 text-xs text-muted">No matching settings.</div>}
+      sidebarTop={
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute inset-y-0 left-2.5 my-auto h-3.5 w-3.5 text-muted"
+            aria-hidden
+          />
+          <input
+            type="search"
+            aria-label="Filter settings"
+            placeholder="Filter…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="min-h-[34px] w-full rounded-xl bg-fg/[0.05] pr-2.5 pl-8 text-xs text-fg ring-1 ring-transparent transition-colors placeholder:text-faint focus:bg-fg/[0.07] focus:ring-accent/40 focus:outline-none"
+          />
         </div>
-      </div>
-    </div>
+      }
+    >
+      {content}
+    </SettingsShell>
   );
-
-  if (typeof document === 'undefined') return body;
-  return createPortal(body, document.body);
 }
-

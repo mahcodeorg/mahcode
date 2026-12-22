@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 export interface AppShellProps {
   header?: ReactNode;
+  rail?: ReactNode;
   sidebar?: ReactNode;
   main: ReactNode;
   rightPanel?: ReactNode;
@@ -13,12 +14,13 @@ export interface AppShellProps {
 }
 
 /**
- * Composable desktop workspace shell (§5.1). Exposes `header`, `sidebar`,
+ * Composable desktop workspace shell (§5.1). Exposes `header`, `rail`, `sidebar`,
  * `main`, `rightPanel`, and `statusBar` slots so E5 (tabs/splits), E7 (review
  * panel), and E8 (palette/multi-host) plug in independently.
  */
 export function AppShell({
   header,
+  rail,
   sidebar,
   main,
   rightPanel,
@@ -32,6 +34,8 @@ export function AppShell({
     <div className="app-shell flex w-full flex-col overflow-hidden bg-bg text-fg">
       {header}
       <div className="flex min-h-0 flex-1 overflow-hidden">
+        {rail}
+
         {sidebar && sidebarOpen ? (
           <aside
             aria-label="Sidebar"

@@ -359,7 +359,43 @@ body {
 .pulse-dot { animation: pulse-dot 1.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .pulse-dot, .animate-spin, .spinner-ring, .snake-border::before { animation: none; }
+  .pulse-dot, .animate-spin, .spinner-ring, .snake-border::before, .bot-compacting-ring, .bot-attention-ring, .bot-unread-ring { animation: none; }
+}
+
+@keyframes bot-compacting-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(var(--accent) / 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(var(--accent) / 0.18);
+  }
+}
+.bot-compacting-ring {
+  animation: bot-compacting-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes bot-attention-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(var(--warn) / 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(var(--warn) / 0.16);
+  }
+}
+.bot-attention-ring {
+  animation: bot-attention-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes bot-unread-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(var(--success) / 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(var(--success) / 0.14);
+  }
+}
+.bot-unread-ring {
+  animation: bot-unread-pulse 2.2s ease-in-out infinite;
 }
 
 @keyframes snake-spin {
@@ -570,12 +606,54 @@ body {
 .mahcode-hero-enter {
   animation: hero-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+@keyframes empty-halo-breathe {
+  0%, 100% { opacity: 0.42; transform: scale(0.94); }
+  50% { opacity: 0.82; transform: scale(1.08); }
+}
+@keyframes empty-stagger-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes empty-flow-dash {
+  to { stroke-dashoffset: -24; }
+}
+@keyframes empty-gauge-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(220%); }
+}
+.empty-hero-halo {
+  animation: empty-halo-breathe 5.2s ease-in-out infinite;
+}
+.empty-stagger-item {
+  animation: empty-stagger-in 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger-index, 0) * 65ms + 80ms);
+}
+.empty-flow-line {
+  stroke-dasharray: 4 4;
+  animation: empty-flow-dash 1.8s linear infinite;
+}
+.empty-gauge-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgb(var(--accent) / 0.28), transparent);
+  animation: empty-gauge-sweep 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .mahcode-logo-path,
   .mahcode-logo-float,
   .mahcode-logo-glow,
-  .mahcode-hero-enter {
+  .mahcode-hero-enter,
+  .empty-hero-halo,
+  .empty-stagger-item,
+  .empty-flow-line,
+  .empty-gauge-shimmer::after {
     animation: none;
+  }
+  .empty-gauge-shimmer::after {
+    display: none;
   }
 }
 
@@ -645,3 +723,98 @@ body {
 /* Project accordion chevron: rotates 90deg when open. */
 .project-chevron { transition: transform 150ms ease; }
 @media (prefers-reduced-motion: reduce) { .project-chevron { transition: none; } }
+
+/* ------------------------------------------- Active / waiting bot borders */
+.bot-border-active,
+.bot-border-waiting {
+  position: relative;
+  overflow: hidden;
+  padding: 2px;
+  border-radius: 0.875rem;
+}
+.bot-border-active::before,
+.bot-border-waiting::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) rotate(0deg);
+  pointer-events: none;
+}
+.bot-border-active {
+  box-shadow: 0 0 14px -4px rgb(var(--progress) / 0.5);
+}
+.bot-border-active::before {
+  background: conic-gradient(
+    from 0deg,
+    rgb(var(--progress) / 0.14) 0deg 220deg,
+    rgb(var(--progress) / 0.6) 285deg,
+    rgb(var(--progress)) 342deg,
+    rgb(var(--progress) / 0.14) 360deg
+  );
+  animation: snake-spin 2.2s linear infinite;
+}
+.bot-border-waiting {
+  box-shadow: 0 0 10px -5px rgb(var(--progress) / 0.35);
+}
+.bot-border-waiting::before {
+  background: conic-gradient(
+    from 0deg,
+    rgb(var(--progress) / 0.1) 0deg 145deg,
+    rgb(var(--progress) / 0.5) 210deg,
+    rgb(var(--progress) / 0.1) 275deg,
+    rgb(var(--progress) / 0.5) 330deg,
+    rgb(var(--progress) / 0.1) 360deg
+  );
+  animation: snake-spin 4.2s linear infinite;
+}
+.bot-border-active > *,
+.bot-border-waiting > * {
+  position: relative;
+  z-index: 1;
+}
+
+.waiting-banner {
+  position: relative;
+  overflow: hidden;
+}
+.waiting-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(var(--progress) / 0.08), transparent);
+  transform: translateX(-100%);
+  animation: row-sweep 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-border-active::before,
+  .bot-border-waiting::before,
+  .waiting-banner::after {
+    animation: none;
+  }
+  .waiting-banner::after {
+    display: none;
+  }
+  .bot-border-active {
+    box-shadow: 0 0 0 2px rgb(var(--progress) / 0.65);
+  }
+  .bot-border-waiting {
+    box-shadow: 0 0 0 1.5px rgb(var(--progress) / 0.4);
+  }
+}
+
+/* ------------------------------------------- Settings section transition */
+@keyframes settings-section-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.settings-section-enter {
+  animation: settings-section-enter 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-section-enter { animation: none; }
+}

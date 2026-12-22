@@ -48,8 +48,11 @@ export interface WorkspaceSidebarProps {
   onChangePrefs?: (patch: Partial<SidebarPrefs>) => void;
   /** Project Bots grouped by project id. */
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
+  runningManagedByBot?: ReadonlyMap<string, number>;
+  compactingSessionIds?: ReadonlySet<string>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
+  onNewSession?: (projectId: string) => void;
 }
 
 /**
@@ -78,8 +81,11 @@ export function WorkspaceSidebar({
   onOpenInSplit,
   onChangePrefs,
   botsByProject,
+  runningManagedByBot,
+  compactingSessionIds,
   onSelectBot,
   onCreateBot,
+  onNewSession,
 }: WorkspaceSidebarProps) {
   const showHostHeaders = hosts != null && shouldShowHostHeaders(hosts.map((h) => h.info));
   const hostNamesById = new Map<string, string | undefined>();
@@ -251,8 +257,11 @@ export function WorkspaceSidebar({
                         onOpenInSplit,
                         onReorderProjects: reorderProjects,
                         botsByProject,
+                        runningManagedByBot,
+                        compactingSessionIds,
                         onSelectBot,
                         onCreateBot,
+                        onNewSession,
                       }
                     : undefined
                 }
@@ -282,8 +291,11 @@ export function WorkspaceSidebar({
             onOpenInSplit={onOpenInSplit}
             onReorderProjects={reorderProjects}
             botsByProject={botsByProject}
+            runningManagedByBot={runningManagedByBot}
+            compactingSessionIds={compactingSessionIds}
             onSelectBot={onSelectBot}
             onCreateBot={onCreateBot}
+            onNewSession={onNewSession}
           />
         )}
       </nav>

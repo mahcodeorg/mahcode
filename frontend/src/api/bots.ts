@@ -28,6 +28,7 @@ export interface BotRecord {
   compactor_model: string | null;
   compactor_prompt: string | null;
   auto_compact_tokens: number | null;
+  auto_compact_on_idle: boolean;
   keep_recent_turns: number;
   created_at: number;
   updated_at: number;
@@ -36,7 +37,7 @@ export interface BotRecord {
 /** Non-destructive split-tail compaction checkpoint (`BotCheckpointRecord`). */
 export interface BotCheckpointRecord {
   id: string;
-  bot_id: string;
+  bot_id: string | null;
   session_id: Uuid;
   summary: string;
   tail_start_message_id: string | null;
@@ -50,6 +51,7 @@ export interface BotCheckpointRecord {
 /** Enriched bot representation returned by REST endpoints (`BotView`). */
 export interface BotView extends BotRecord {
   status: SessionStatus;
+  compacting?: boolean;
   unread: boolean;
   attention: SessionAttention | null;
   context_tokens: number | null;
@@ -69,6 +71,7 @@ export interface CreateBotRequest {
   compactor_model?: string;
   compactor_prompt?: string;
   auto_compact_tokens?: number;
+  auto_compact_on_idle?: boolean;
   keep_recent_turns?: number;
 }
 
@@ -81,6 +84,7 @@ export interface PatchBotRequest {
   compactor_model?: string | null;
   compactor_prompt?: string | null;
   auto_compact_tokens?: number | null;
+  auto_compact_on_idle?: boolean;
   keep_recent_turns?: number;
 }
 

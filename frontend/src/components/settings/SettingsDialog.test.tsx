@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UI_PREFS } from '../../api/uiState';
 import { SettingsDialog, type SettingsDialogProps } from './SettingsDialog';
+import { Notice, SettingsGroup } from './SettingsParts';
 import { formatKeys } from './sections/KeyboardSection';
 
 const SERVER = { id: 'srv-1', name: 'Local', baseUrl: 'http://127.0.0.1:4040' };
@@ -16,9 +17,15 @@ describe('SettingsDialog', () => {
   it('renders the grouped nav with General active by default', () => {
     const html = render();
     for (const heading of ['App', 'Agents', 'Daemon', 'About']) expect(html).toContain(heading);
-    for (const label of ['General', 'Appearance', 'Keyboard', 'Models &amp; providers', 'Permissions', 'Memory', 'Automations', 'MCP servers', 'Server', 'Devices &amp; relay', 'Quota']) {
+    for (const label of ['General', 'Appearance', 'Keyboard', 'Models &amp; providers', 'Permissions', 'Automations', 'MCP servers', 'Server', 'Devices &amp; relay', 'Quota']) {
       expect(html).toContain(label);
     }
+    expect(html).not.toContain('>Memory</button>');
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain('rounded-r-full bg-accent');
+    expect(html).toContain('bg-violet-500/15');
+    expect(html).toContain('bg-indigo-500/15');
+    expect(html).toContain('bg-emerald-500/15');
     expect(html).toContain('Input Box');
     expect(html).toContain('Send message');
     expect(html).toContain('Cmd+Enter');
@@ -39,9 +46,28 @@ describe('SettingsDialog', () => {
     expect(formatKeys('Mod+K', false)).toBe('Ctrl+K');
   });
 
-  it('renders the memory section with its sub-tabs', () => {
-    const html = render({ initialSection: 'memory' });
-    expect(html).toContain('Self-reflection');
-    expect(html).toContain('Memories');
+  it('renders the Utility Models card inside Models & providers', () => {
+    const html = render({ initialSection: 'models' });
+    expect(html).toContain('Utility Models');
+    expect(html).toContain('Default utility model');
+    expect(html).toContain('compacting, summarizing, and handoffs');
+  });
+
+  it('uses centered tonal surfaces without harsh borders or dashed callouts', () => {
+    const html = render({ initialSection: 'appearance', ui: { prefs: DEFAULT_UI_PREFS, update: vi.fn() } });
+    expect(html).toContain('items-center justify-center');
+    expect(html).toContain('sm:max-w-[1040px]');
+    expect(html).toContain('aria-label="Filter settings"');
+    expect(html).toContain('data-section="appearance"');
+    expect(html).toContain('settings-section-enter');
+
+    const groupHtml = renderToStaticMarkup(<SettingsGroup title="Example"><div>Row</div></SettingsGroup>);
+    expect(groupHtml).toContain('rounded-2xl');
+    expect(groupHtml).toContain('divide-fg/[0.055]');
+    expect(groupHtml).not.toContain('divide-border');
+
+    const noticeHtml = renderToStaticMarkup(<Notice>Subtle note</Notice>);
+    expect(noticeHtml).toContain('ring-fg/[0.06]');
+    expect(noticeHtml).not.toContain('border-dashed');
   });
 });

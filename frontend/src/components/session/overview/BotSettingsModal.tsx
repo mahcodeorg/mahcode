@@ -1,0 +1,509 @@
+import { FileText, Loader2, Palette, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { BotView, PatchBotRequest } from '../../../api/bots';
+import type { ModelInfo } from '../../../api/types';
+import { AutoCompactSlider, snapAutoCompactTokens } from '../../bots/AutoCompactSlider';
+import { BotAvatar } from '../../bots/BotAvatar';
+import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
+import { BOT_AVATAR_COUNT, parseBotAvatarIndex } from '../../bots/botVisuals';
+import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings/SettingsParts';
+import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
+import { ModelPicker } from '../ModelPicker';
+
+export type BotSettingsTab = 'general' | 'avatar' | 'compaction';
+
+export type BotSettingsPatch = Pick<
+  PatchBotRequest,
+  | 'name'
+  | 'icon'
+  | 'instructions'
+  | 'compactor_model'
+  | 'auto_compact_tokens'
+  | 'auto_compact_on_idle'
+  | 'keep_recent_turns'
+>;
+
+export type BotSettingsBot = Pick<
+  BotView,
+  | 'name'
+  | 'icon'
+  | 'instructions'
+  | 'compactor_model'
+  | 'auto_compact_tokens'
+  | 'auto_compact_on_idle'
+  | 'keep_recent_turns'
+>;
+
+export interface BotSettingsModalProps {
+  open: boolean;
+  bot: BotSettingsBot;
+  models: readonly ModelInfo[];
+  initialTab?: BotSettingsTab;
+  saving?: boolean;
+  error?: string | null;
+  onSave: (patch: BotSettingsPatch) => void | Promise<void>;
+  onDelete?: () => void | Promise<void>;
+  onClose: () => void;
+}
+
+export interface BotSettingsFormProps {
+  bot: BotSettingsBot;
+  models: readonly ModelInfo[];
+  initialTab?: BotSettingsTab;
+  saving?: boolean;
+  error?: string | null;
+  defaultConfirmDelete?: boolean;
+  onSave: (patch: BotSettingsPatch) => void | Promise<void>;
+  onDelete?: () => void | Promise<void>;
+  onClose: () => void;
+}
+
+const INPUT_CLASS =
+  'w-full rounded-xl bg-fg/[0.045] px-3 py-2 text-[13px] text-fg ring-1 ring-fg/[0.07] transition-colors placeholder:text-faint focus:bg-fg/[0.06] focus:ring-accent/45 focus:outline-none disabled:opacity-50';
+
+const BOT_NAV_GROUPS: SettingsNavGroup<BotSettingsTab>[] = [
+  {
+    items: [
+      {
+        id: 'general',
+        label: 'General',
+        icon: FileText,
+        iconClass: 'bg-sky-500/15 text-sky-600 ring-sky-500/25 dark:text-sky-300',
+      },
+      {
+        id: 'avatar',
+        label: 'Avatar',
+        icon: Palette,
+        iconClass: 'bg-violet-500/15 text-violet-600 ring-violet-500/25 dark:text-violet-300',
+      },
+      {
+        id: 'compaction',
+        label: 'Compaction',
+        icon: SlidersHorizontal,
+        iconClass: 'bg-amber-500/15 text-amber-600 ring-amber-500/25 dark:text-amber-300',
+      },
+    ],
+  },
+];
+
+function initialThreshold(value: number | null | undefined): number {
+  return value != null && value > 0 ? value : snapAutoCompactTokens(null);
+}
+
+/**
+ * Pure form body for the tabbed Bot Settings modal built on the shared
+ * `SettingsShell` (exported so SSR unit tests can verify each tab directly).
+ */
+export function BotSettingsForm({
+  bot,
+  models,
+  initialTab = 'general',
+  saving = false,
+  error = null,
+  defaultConfirmDelete = false,
+  onSave,
+  onDelete,
+  onClose,
+}: BotSettingsFormProps) {
+  const [activeTab, setActiveTab] = useState<BotSettingsTab>(initialTab);
+  const [name, setName] = useState(bot.name);
+  const [instructions, setInstructions] = useState(bot.instructions);
+  const [icon, setIcon] = useState(bot.icon);
+  const [compactorModel, setCompactorModel] = useState(bot.compactor_model ?? '');
+  const [autoCompactTokens, setAutoCompactTokens] = useState<number>(
+    initialThreshold(bot.auto_compact_tokens),
+  );
+  const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(Boolean(bot.auto_compact_on_idle));
+  const [keepRecentTurns, setKeepRecentTurns] = useState(String(bot.keep_recent_turns));
+  const [confirmDelete, setConfirmDelete] = useState(defaultConfirmDelete);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const busy = saving || deleting;
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    setName(bot.name);
+    setInstructions(bot.instructions);
+    setIcon(bot.icon);
+    setCompactorModel(bot.compactor_model ?? '');
+    setAutoCompactTokens(initialThreshold(bot.auto_compact_tokens));
+    setAutoCompactOnIdle(Boolean(bot.auto_compact_on_idle));
+    setKeepRecentTurns(String(bot.keep_recent_turns));
+  }, [
+    bot.auto_compact_on_idle,
+    bot.auto_compact_tokens,
+    bot.compactor_model,
+    bot.icon,
+    bot.instructions,
+    bot.keep_recent_turns,
+    bot.name,
+  ]);
+
+  const parsedTurns = Number.parseInt(keepRecentTurns, 10);
+  const normalizedTurns = Number.isFinite(parsedTurns)
+    ? Math.min(20, Math.max(1, parsedTurns))
+    : bot.keep_recent_turns;
+  const trimmedName = name.trim();
+  const normalizedCompactorModel = compactorModel.trim() || null;
+  const normalizedThreshold =
+    Number.isFinite(autoCompactTokens) && autoCompactTokens > 0 ? autoCompactTokens : null;
+
+  const isDirty =
+    trimmedName !== bot.name ||
+    icon !== bot.icon ||
+    instructions !== bot.instructions ||
+    normalizedCompactorModel !== (bot.compactor_model ?? null) ||
+    normalizedThreshold !== (bot.auto_compact_tokens ?? null) ||
+    autoCompactOnIdle !== Boolean(bot.auto_compact_on_idle) ||
+    normalizedTurns !== bot.keep_recent_turns;
+
+  const canSave = !busy && trimmedName.length > 0 && isDirty;
+  const avatarIndex = parseBotAvatarIndex(icon);
+
+  const handleConfirmDelete = async () => {
+    if (!onDelete || busy) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await onDelete();
+      onClose();
+    } catch (err) {
+      setDeleteError((err as Error).message || 'Could not delete bot');
+      setDeleting(false);
+    }
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canSave) return;
+    void onSave({
+      name: trimmedName,
+      icon,
+      instructions,
+      compactor_model: normalizedCompactorModel,
+      auto_compact_tokens: normalizedThreshold,
+      auto_compact_on_idle: autoCompactOnIdle,
+      keep_recent_turns: normalizedTurns,
+    });
+  };
+
+  return (
+    <SettingsShell
+      ariaLabel="Bot settings"
+      navAriaLabel="Bot settings sections"
+      size="compact"
+      sidebarWidth="sm"
+      groups={BOT_NAV_GROUPS}
+      activeId={activeTab}
+      onSelect={setActiveTab}
+      onClose={onClose}
+      closeDisabled={busy}
+      onSubmit={handleSubmit}
+      showEyebrow
+      header={
+        <div className="flex min-w-0 items-center gap-2.5">
+          <BotAvatar
+            icon={icon}
+            sizeClass="h-8 w-8"
+            roundedClass="rounded-lg"
+            alt={trimmedName || bot.name}
+          />
+          <div className="min-w-0">
+            <div className="truncate text-[13.5px] font-semibold leading-tight text-fg">
+              {trimmedName || bot.name}
+            </div>
+            <div className="truncate text-[11px] text-muted">Bot settings</div>
+          </div>
+        </div>
+      }
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="rounded-xl bg-fg/[0.05] px-3.5 py-2 text-[12.5px] font-medium text-muted transition-colors hover:bg-fg/[0.09] hover:text-fg disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!canSave}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-[12.5px] font-medium text-accent-fg shadow-xs transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+            Save settings
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-6">
+        {error ? <Notice tone="danger">{error}</Notice> : null}
+
+        {activeTab === 'general' ? (
+          <>
+            <SectionHeader
+              title="General"
+              description="Name and permanent context instructions."
+            />
+
+            <SettingsGroup title="Identity">
+              <div className="px-4 py-3.5 sm:px-5">
+                <label htmlFor="bot-settings-name" className="mb-1.5 block text-[13px] font-medium text-fg">
+                  Name
+                </label>
+                <input
+                  id="bot-settings-name"
+                  type="text"
+                  maxLength={48}
+                  disabled={saving}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Bot name"
+                  className={INPUT_CLASS}
+                />
+                {trimmedName.length === 0 ? (
+                  <p className="mt-1.5 text-[11.5px] text-danger">Bot name cannot be empty.</p>
+                ) : (
+                  <p className="mt-1.5 text-[11.5px] text-muted">Up to 48 characters.</p>
+                )}
+              </div>
+
+              <div className="px-4 py-3.5 sm:px-5">
+                <label
+                  htmlFor="bot-settings-instructions"
+                  className="mb-1.5 block text-[13px] font-medium text-fg"
+                >
+                  Instructions
+                </label>
+                <textarea
+                  id="bot-settings-instructions"
+                  rows={10}
+                  disabled={busy}
+                  value={instructions}
+                  onChange={(event) => setInstructions(event.target.value)}
+                  placeholder="Define this bot's purpose and operating rules..."
+                  className={`${INPUT_CLASS} min-h-[210px] resize-y leading-relaxed`}
+                />
+                <p className="mt-1.5 text-[11.5px] text-muted">
+                  Permanent instructions included in this bot&apos;s context.
+                </p>
+              </div>
+            </SettingsGroup>
+
+            {onDelete ? (
+              <SettingsGroup title="Danger zone">
+                <div className="bg-danger/[0.04] px-4 py-4 sm:px-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="text-[13.5px] font-medium text-danger">Delete bot</div>
+                      <p className="text-[12.5px] leading-snug text-muted">
+                        Delete this bot and its session history. This cannot be undone.
+                      </p>
+                    </div>
+                    {!confirmDelete ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setDeleteError(null);
+                          setConfirmDelete(true);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-danger/12 px-3 py-1.5 text-[12px] font-medium text-danger ring-1 ring-danger/25 transition-colors hover:bg-danger/20 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                        Delete bot
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {confirmDelete ? (
+                    <div
+                      role="group"
+                      aria-label="Confirm bot deletion"
+                      className="mt-3 space-y-3 rounded-xl bg-panel/80 p-3.5 ring-1 ring-danger/25"
+                    >
+                      <p className="text-[12.5px] text-fg">
+                        Permanently delete <span className="font-semibold">{bot.name}</span> and its session?
+                      </p>
+                      {deleteError ? (
+                        <p role="alert" className="text-[11.5px] text-danger">
+                          {deleteError}
+                        </p>
+                      ) : null}
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={() => {
+                            setDeleteError(null);
+                            setConfirmDelete(false);
+                          }}
+                          className="rounded-xl bg-fg/[0.05] px-3 py-1.5 text-[12px] font-medium text-muted transition-colors hover:bg-fg/[0.09] hover:text-fg disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={() => void handleConfirmDelete()}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-danger px-3 py-1.5 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                        >
+                          {deleting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                          )}
+                          {deleting ? 'Deleting…' : 'Confirm delete'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </SettingsGroup>
+            ) : null}
+          </>
+        ) : null}
+
+        {activeTab === 'avatar' ? (
+          <>
+            <SectionHeader
+              title="Avatar"
+              description="Choose how this bot appears across the workspace."
+            />
+
+            <SettingsGroup title="Preview">
+              <div className="flex items-center gap-4 px-4 py-4 sm:px-5">
+                <BotAvatar
+                  icon={icon}
+                  sizeClass="h-16 w-16"
+                  roundedClass="rounded-2xl"
+                  alt={trimmedName || bot.name}
+                  className="shadow-sm ring-1 ring-fg/[0.08]"
+                />
+                <div className="min-w-0">
+                  <div className="truncate text-[15px] font-semibold text-fg">
+                    {trimmedName || bot.name}
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-muted tabular-nums">
+                    Avatar #{avatarIndex + 1} of {BOT_AVATAR_COUNT}
+                  </div>
+                </div>
+              </div>
+            </SettingsGroup>
+
+            <SettingsGroup title="Choose an avatar">
+              <div className="p-4 sm:p-5">
+                <BotAvatarPicker
+                  value={icon}
+                  onChange={setIcon}
+                  gridClassName="max-h-72 grid-cols-[repeat(auto-fill,minmax(48px,1fr))]"
+                />
+              </div>
+            </SettingsGroup>
+          </>
+        ) : null}
+
+        {activeTab === 'compaction' ? (
+          <>
+            <SectionHeader
+              title="Compaction"
+              description="Model, turn retention, and auto-compact triggers."
+            />
+
+            <SettingsGroup title="Model & retention">
+              <SettingRow
+                title="Compactor model"
+                hint="Defaults to the global utility model (external CLI engines excluded)."
+              >
+                <div className="flex w-full items-center gap-1.5 rounded-xl bg-fg/[0.045] px-1 py-0.5 ring-1 ring-fg/[0.07] sm:w-[260px]">
+                  <ModelPicker
+                    models={[...models]}
+                    value={compactorModel || null}
+                    onChange={(next) => setCompactorModel(next)}
+                    nativeOnly
+                    placement="down"
+                    disabled={saving}
+                    className="min-w-0 flex-1"
+                  />
+                  {compactorModel ? (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setCompactorModel('')}
+                      className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-fg/10 hover:text-fg disabled:opacity-50"
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+              </SettingRow>
+
+              <SettingRow
+                title="Keep recent turns"
+                hint="Number of recent conversation turns kept verbatim (1–20)."
+              >
+                <input
+                  id="bot-keep-turns"
+                  type="number"
+                  min={1}
+                  max={20}
+                  disabled={saving}
+                  value={keepRecentTurns}
+                  onChange={(event) => setKeepRecentTurns(event.target.value)}
+                  className={`${INPUT_CLASS} min-h-[38px] w-24 tabular-nums`}
+                />
+              </SettingRow>
+            </SettingsGroup>
+
+            <SettingsGroup title="Triggers">
+              <div className="px-4 py-4 sm:px-5">
+                <AutoCompactSlider
+                  id="bot-auto-compact"
+                  label="Auto-compact threshold"
+                  value={autoCompactTokens}
+                  onChange={setAutoCompactTokens}
+                  disabled={saving}
+                />
+              </div>
+
+              <label
+                htmlFor="bot-auto-compact-idle"
+                className="flex cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:px-5"
+              >
+                <input
+                  id="bot-auto-compact-idle"
+                  type="checkbox"
+                  checked={autoCompactOnIdle}
+                  disabled={saving}
+                  onChange={(event) => setAutoCompactOnIdle(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
+                />
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block text-[13.5px] font-medium text-fg">
+                    Auto-compact after 1 hour of inactivity
+                  </span>
+                  <span className="block text-[12.5px] leading-snug text-muted">
+                    Compacts once after 1h idle so an expired cache isn&apos;t reloaded in full; won&apos;t re-compact until a new message arrives.
+                  </span>
+                </span>
+              </label>
+            </SettingsGroup>
+          </>
+        ) : null}
+      </div>
+    </SettingsShell>
+  );
+}
+
+/**
+ * Centered tabbed modal dialog for editing a bot's name, instructions, avatar,
+ * and compaction settings. Rendered via a portal to `document.body`.
+ */
+export function BotSettingsModal({ open, ...props }: BotSettingsModalProps) {
+  if (!open) return null;
+  return <BotSettingsForm {...props} />;
+}

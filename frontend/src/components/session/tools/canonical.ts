@@ -14,6 +14,8 @@ interface Alias {
   name: string;
   /** Rewrites engine-specific argument keys into mahcode's shape. */
   args?: (record: Args) => Args;
+  /** Overrides both tool name and arguments when the shape depends on args. */
+  resolve?: (record: Args) => CanonicalTool;
 }
 
 function pick(record: Args, ...keys: string[]): unknown {
@@ -37,10 +39,18 @@ function lineRange(record: Args): Args {
   return out;
 }
 
-/** Antigravity `multi_replace_file_content` chunks → mahcode `edits[]`. */
+/** Antigravity `multi_replace_file_content` / `edit_file` chunks → mahcode `edits[]`. */
 function chunks(value: unknown): Args[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return value.flatMap((chunk) => {
+  let list = value;
+  if (typeof list === 'string') {
+    try {
+      list = JSON.parse(list);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!Array.isArray(list)) return undefined;
+  return list.flatMap((chunk) => {
     const c = parseArgs(chunk);
     return c
       ? [{ old_string: pick(c, 'TargetContent', 'Target') ?? '', new_string: pick(c, 'ReplacementContent', 'Replacement') ?? '' }]
@@ -70,7 +80,11 @@ const ALIASES: Record<string, Alias> = {
   // --- Antigravity (snake_case names, PascalCase argument keys) ----------
   edit_file: {
     name: 'edit',
-    args: (r) => ({ path: r.Path, old_string: r.Target ?? '', new_string: r.Replacement ?? '' }),
+    resolve: (r) => {
+      const edits = chunks(r.Edits);
+      if (edits) return { name: 'multiedit', args: { path: r.Path, edits } };
+      return { name: 'edit', args: { path: r.Path, old_string: r.Target ?? '', new_string: r.Replacement ?? '' } };
+    },
   },
   replace_file_content: {
     name: 'edit',
@@ -106,6 +120,10 @@ export interface CanonicalTool {
 export function canonicalTool(name: string, args: unknown): CanonicalTool {
   const alias = ALIASES[name];
   if (!alias) return { name, args };
+  if (alias.resolve) {
+    const record = parseArgs(args);
+    return record ? alias.resolve(record) : { name: alias.name, args };
+  }
   if (!alias.args) return { name: alias.name, args };
   const record = parseArgs(args);
   return { name: alias.name, args: record ? alias.args(record) : args };

@@ -19,6 +19,7 @@ export interface UseBotsResult {
   bots: BotView[];
   botsByProject: ReadonlyMap<string, BotView[]>;
   botSessionIds: ReadonlySet<string>;
+  compactingSessionIds: ReadonlySet<string>;
   botBySessionId: (sessionId: string | null | undefined) => BotView | undefined;
   loading: boolean;
   error: string | null;
@@ -35,10 +36,16 @@ export interface UseBotsResult {
  */
 export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
   const [bots, setBots] = useState<BotView[]>([]);
+  const [compactingSessionIds, setCompactingSessionIds] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const aliveRef = useRef(true);
   const botSessionIdsRef = useRef<Set<string>>(new Set());
+  const botsRef = useRef<BotView[]>([]);
+
+  useEffect(() => {
+    botsRef.current = bots;
+  }, [bots]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -79,12 +86,63 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
   useEffect(() => {
     const offMsg = socket.onMessage((msg) => {
       if (msg.kind !== 'event') return;
+      if (msg.type === 'compaction_started') {
+        if (botSessionIdsRef.current.has(msg.session_id)) {
+          setCompactingSessionIds((prev) => {
+            if (prev.has(msg.session_id)) return prev;
+            const next = new Set(prev);
+            next.add(msg.session_id);
+            return next;
+          });
+          setBots((prev) =>
+            prev.map((b) =>
+              b.session_id === msg.session_id ? { ...b, compacting: true, status: 'running' } : b,
+            ),
+          );
+          void refreshBots();
+        }
+        return;
+      }
+      if (
+        (msg.type === 'compaction_completed' || msg.type === 'error_occurred') &&
+        msg.session_id
+      ) {
+        const sid = msg.session_id;
+        setCompactingSessionIds((prev) => {
+          if (!prev.has(sid)) return prev;
+          const next = new Set(prev);
+          next.delete(sid);
+          return next;
+        });
+        if (botSessionIdsRef.current.has(sid)) {
+          setBots((prev) =>
+            prev.map((b) =>
+              b.session_id === sid
+                ? msg.type === 'compaction_completed'
+                  ? { ...b, compacting: false, context_tokens: msg.tokens_after }
+                  : { ...b, compacting: false }
+                : b,
+            ),
+          );
+          void refreshBots();
+        }
+        return;
+      }
       if (
         msg.type === 'session_status_changed' ||
         msg.type === 'session_deleted' ||
         msg.type === 'session_attention_changed' ||
-        msg.type === 'session_read_changed'
+        msg.type === 'session_read_changed' ||
+        msg.type === 'session_history_changed'
       ) {
+        if (msg.type === 'session_deleted' || (msg.type === 'session_status_changed' && msg.status !== 'running')) {
+          setCompactingSessionIds((prev) => {
+            if (!prev.has(msg.session_id)) return prev;
+            const next = new Set(prev);
+            next.delete(msg.session_id);
+            return next;
+          });
+        }
         if (botSessionIdsRef.current.has(msg.session_id)) {
           void refreshBots();
         }
@@ -148,9 +206,29 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
 
   const compactBot = useCallback(
     async (botId: string) => {
-      const outcome = await apiCompactBot(api.workspaceClient(), botId);
-      void refreshBots();
-      return outcome;
+      const targetSessionId = botsRef.current.find((b) => b.id === botId)?.session_id;
+      if (targetSessionId) {
+        setCompactingSessionIds((prev) => {
+          if (prev.has(targetSessionId)) return prev;
+          const next = new Set(prev);
+          next.add(targetSessionId);
+          return next;
+        });
+      }
+      try {
+        const outcome = await apiCompactBot(api.workspaceClient(), botId);
+        void refreshBots();
+        return outcome;
+      } finally {
+        if (targetSessionId) {
+          setCompactingSessionIds((prev) => {
+            if (!prev.has(targetSessionId)) return prev;
+            const next = new Set(prev);
+            next.delete(targetSessionId);
+            return next;
+          });
+        }
+      }
     },
     [api, refreshBots],
   );
@@ -159,6 +237,7 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     bots,
     botsByProject,
     botSessionIds,
+    compactingSessionIds,
     botBySessionId,
     loading,
     error,

@@ -49,6 +49,7 @@ fn insert_bot(state: &crate::AppState, project_id: &str, name: &str) -> BotRecor
         compactor_model: None,
         compactor_prompt: None,
         auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
+        auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         created_at: now,
         updated_at: now,

@@ -1,0 +1,48 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import type { ModelInfo } from '../../api/types';
+import { CreateBotDialog } from './CreateBotDialog';
+
+const MODELS: ModelInfo[] = [
+  { id: 'anthropic/claude-sonnet-4', name: 'Claude Sonnet 4', provider: 'anthropic', status: 'discovered', isActive: false },
+  { id: 'openai/gpt-5', name: 'GPT-5', provider: 'openai', status: 'discovered', isActive: false },
+];
+
+describe('CreateBotDialog', () => {
+  it('renders a wider modal using ModelPicker (no select) and AutoCompactSlider', () => {
+    const html = renderToStaticMarkup(
+      <CreateBotDialog
+        open
+        projectLabel="mahcode"
+        models={MODELS}
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('max-w-2xl');
+    expect(html).not.toContain('<select');
+    expect(html).toContain('aria-haspopup="listbox"');
+    expect(html).toContain('Default model');
+    expect(html).toContain('type="range"');
+    expect(html).toContain('min="100000"');
+    expect(html).toContain('max="900000"');
+    expect(html).toContain('step="100000"');
+    expect(html).toContain('200k tokens');
+    expect(html).toContain('id="bot-create-auto-compact-idle"');
+    expect(html).toContain('Auto-compact after 1 hour of inactivity');
+    expect(html).toContain('Create bot');
+  });
+
+  it('renders nothing when closed', () => {
+    const html = renderToStaticMarkup(
+      <CreateBotDialog
+        open={false}
+        models={MODELS}
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(html).toBe('');
+  });
+});

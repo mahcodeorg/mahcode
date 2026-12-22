@@ -16,12 +16,13 @@ const populatedGroup: TabGroup = {
 };
 
 describe('TabGroupView (§5.3)', () => {
-  it('renders TabStrip above the active tab content', () => {
+  it('renders TabStrip above the active tab content when compact is false', () => {
     const html = renderToStaticMarkup(
       <TabGroupView
         group={populatedGroup}
         tabs={tabs}
         active
+        compact={false}
         onActivateTab={() => {}}
         onCloseTab={() => {}}
         renderTab={(tab) => <div data-testid="body">{`content:${tab.id}`}</div>}
@@ -32,6 +33,24 @@ describe('TabGroupView (§5.3)', () => {
     expect(html).toContain('content:t1');
     expect(html).toContain('data-active="true"');
     expect(html).not.toContain('No open tab');
+  });
+
+  it('hides TabStrip when compact is true while rendering the active tab content', () => {
+    const html = renderToStaticMarkup(
+      <TabGroupView
+        group={populatedGroup}
+        tabs={tabs}
+        active
+        compact
+        onActivateTab={() => {}}
+        onCloseTab={() => {}}
+        renderTab={(tab) => <div data-testid="body">{`content:${tab.id}`}</div>}
+      />,
+    );
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('data-testid="tab-strip-list"');
+    expect(html).toContain('content:t1');
+    expect(html).toContain('data-active="true"');
   });
 
   it('renders empty-group placeholder when active_tab_id is null', () => {

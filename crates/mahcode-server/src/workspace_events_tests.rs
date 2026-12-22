@@ -109,6 +109,48 @@ async fn ui_state_and_layout_puts_publish_changed_events() {
 }
 
 #[tokio::test]
+async fn pinned_tabs_put_persists_and_broadcasts_ui_state_changed() {
+    let h = harness().await;
+    let (_, ws_id) = seeded(&h).await;
+    let mut rx = h.state.event_bus.subscribe();
+    let doc = response_json(&h.router, Method::GET, "/api/ui-state", None).await;
+    let rev = doc["revision"].as_u64().unwrap();
+    let put = response_json(
+        &h.router,
+        Method::PUT,
+        "/api/ui-state",
+        Some(
+            json!({
+                "base_revision": rev,
+                "patch": {
+                    "pinned_tabs": [
+                        { "id": "pt-1", "kind": "session", "ref": "s-1", "title": "First", "workspace_id": ws_id },
+                        { "id": "pt-2", "kind": "memories", "ref": "memories", "title": "Memories" }
+                    ]
+                }
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(put["revision"].as_u64().unwrap(), rev + 1);
+    assert_eq!(put["pinned_tabs"].as_array().unwrap().len(), 2);
+    assert_eq!(put["pinned_tabs"][0]["id"], "pt-1");
+    assert_eq!(put["pinned_tabs"][1]["kind"], "memories");
+
+    let events = drain(&mut rx);
+    assert_eq!(events.len(), 1);
+    match &events[0] {
+        SystemEvent::UiStateChanged { revision, state: Some(state) } => {
+            assert_eq!(*revision, rev + 1);
+            assert_eq!(state["pinned_tabs"].as_array().unwrap().len(), 2);
+            assert_eq!(state["pinned_tabs"][0]["ref"], "s-1");
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn created_and_deleted_helpers_use_frontend_wire_shape() {
     let h = harness().await;
     let (project_id, ws_id) = seeded(&h).await;

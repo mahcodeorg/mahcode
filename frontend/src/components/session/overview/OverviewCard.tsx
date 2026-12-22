@@ -26,7 +26,13 @@ export interface OverviewData {
   attachedSessions?: AttachedSessionEntry[];
   mcp: SessionMcp;
   /** Quota state from `useQuota`; null when polling is disabled. */
-  quota?: { provider?: QuotaProvider; snapshot: AntigravityQuotaSnapshot | null; stale: boolean } | null;
+  quota?: {
+    provider?: QuotaProvider;
+    snapshot: AntigravityQuotaSnapshot | null;
+    stale: boolean;
+    loading?: boolean;
+    onRefresh?: () => void;
+  } | null;
   /** Background processes (`useSessionProcesses`); the section hides when empty. */
   processes?: ProcessesOverview;
   /** Session facts moved out of the desktop header (context, terminal, project). */
@@ -348,7 +354,13 @@ export function OverviewCard({
         <div className="mx-2.5 my-1 h-px bg-border/60" />
         <McpSection data={mcp.data} loading={mcp.loading} checking={mcp.checking} error={mcp.error} onRetry={mcp.reload} onCheck={mcp.refresh} />
         {data.quota && (
-          <QuotaSection provider={data.quota.provider ?? 'antigravity'} snapshot={data.quota.snapshot} stale={data.quota.stale} />
+          <QuotaSection
+            provider={data.quota.provider ?? 'antigravity'}
+            snapshot={data.quota.snapshot}
+            stale={data.quota.stale}
+            loading={data.quota.loading}
+            onRefresh={data.quota.onRefresh}
+          />
         )}
       </div>
 

@@ -1,7 +1,7 @@
 //! Embedded MCP tools for Project Bots, projects, workspaces, and session
 //! lifecycle (`list_projects`, `list_workspaces`, `create_workspace`,
-//! `delete_workspace`, `stop_session`, `delete_session`, `bot_get`,
-//! `bot_update`).
+//! `delete_workspace`, `stop_session`, `delete_session`, `list_bots`,
+//! `bot_get`, `bot_update`, `bot_compact`).
 
 use std::str::FromStr;
 
@@ -87,6 +87,14 @@ pub fn tools_catalog() -> Vec<Value> {
             &["session_id"],
         ),
         tool(
+            "list_bots",
+            "List Project Bots with live status, counts, and latest compaction checkpoint. Filter optionally by project_id.",
+            json!({
+                "project_id": { "type": "string", "description": "Optional project id filter." },
+            }),
+            &[],
+        ),
+        tool(
             "bot_get",
             "Get a Project Bot's settings, live status/counts, and latest compaction checkpoint. Defaults to the caller session's bot when neither bot_id nor session_id is provided.",
             json!({
@@ -97,7 +105,7 @@ pub fn tools_catalog() -> Vec<Value> {
         ),
         tool(
             "bot_update",
-            "Update a Project Bot's settings (name, instructions, compactor_model, compactor_prompt, auto_compact_tokens, keep_recent_turns). Defaults to the caller session's bot when bot_id is omitted.",
+            "Update a Project Bot's settings (name, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns). Defaults to the caller session's bot when bot_id is omitted.",
             json!({
                 "bot_id": { "type": "string", "description": "Optional bot id (defaults to caller's bot)." },
                 "name": { "type": "string", "description": "Display name (1..=48 chars)." },
@@ -105,6 +113,7 @@ pub fn tools_catalog() -> Vec<Value> {
                 "compactor_model": { "type": ["string", "null"], "description": "Native model override for compaction; null resets to default." },
                 "compactor_prompt": { "type": ["string", "null"], "description": "Custom compaction prompt; null resets to default." },
                 "auto_compact_tokens": { "type": ["integer", "null"], "description": "Auto-compaction threshold in tokens (0 or null disables)." },
+                "auto_compact_on_idle": { "type": "boolean", "description": "Automatically compact once after 1 hour of inactivity when new messages exist since the last checkpoint." },
                 "keep_recent_turns": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Number of recent complete turns preserved verbatim during compaction (1..=20)." },
             }),
             &[],
@@ -134,6 +143,7 @@ pub async fn call(
         "delete_workspace" => handle_delete_workspace(state, arguments).await,
         "stop_session" => handle_stop_session(state, arguments).await,
         "delete_session" => handle_delete_session(state, arguments).await,
+        "list_bots" => handle_list_bots(state, arguments),
         "bot_get" => handle_bot_get(state, arguments, caller),
         "bot_update" => handle_bot_update(state, arguments, caller),
         "bot_compact" => handle_bot_compact(state, arguments, caller).await,
@@ -381,6 +391,26 @@ fn resolve_target_bot(
         .ok_or_else(|| invalid("bot_not_found", format!("no bot found for session: {session_id}")))
 }
 
+fn handle_list_bots(
+    state: &AppState,
+    arguments: &Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let project_id = arguments
+        .get("project_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let bots = state.db.list_bots(project_id).map_err(db_err)?;
+    let stats_map = state.db.session_message_stats().unwrap_or_default();
+    let views: Vec<_> = bots
+        .into_iter()
+        .map(|bot| build_bot_view(state, bot, &stats_map))
+        .collect();
+    let count = views.len();
+    let bots_json =
+        serde_json::to_value(views).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?;
+    Ok(json!({ "bots": bots_json, "count": count }))
+}
+
 fn handle_bot_get(
     state: &AppState,
     arguments: &Map<String, Value>,
@@ -437,6 +467,16 @@ fn handle_bot_update(
             ));
         }
     };
+    let auto_compact_on_idle = match arguments.get("auto_compact_on_idle") {
+        None => None,
+        Some(Value::Bool(v)) => Some(*v),
+        Some(_) => {
+            return Err(invalid(
+                "invalid_auto_compact_on_idle",
+                "auto_compact_on_idle must be a boolean",
+            ));
+        }
+    };
     let keep_recent_turns = match arguments.get("keep_recent_turns") {
         None => None,
         Some(Value::Number(n)) => {
@@ -461,6 +501,7 @@ fn handle_bot_update(
         compactor_model,
         compactor_prompt,
         auto_compact_tokens,
+        auto_compact_on_idle,
         keep_recent_turns,
     };
     let updated = state

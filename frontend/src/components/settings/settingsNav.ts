@@ -1,12 +1,26 @@
 // Pure model for the Settings module: nav groups, filtering and `#/settings/<section>` deep links.
 
+import {
+  CalendarClock,
+  Gauge,
+  Info,
+  Keyboard,
+  Palette,
+  Plug,
+  Server,
+  ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react';
+
 export type SettingsSectionId =
   | 'general'
   | 'appearance'
   | 'keyboard'
   | 'models'
   | 'permissions'
-  | 'memory'
   | 'automations'
   | 'mcp'
   | 'server'
@@ -19,6 +33,10 @@ export interface SettingsSectionDef {
   label: string;
   /** Extra words the nav filter matches on. */
   keywords: string;
+  /** Crisp icon shown inside the nav tile. */
+  icon: LucideIcon;
+  /** Theme-aware soft tinted background + foreground classes for the icon tile. */
+  iconClass: string;
 }
 
 export interface SettingsNavGroup {
@@ -30,30 +48,100 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
   {
     heading: 'App',
     sections: [
-      { id: 'general', label: 'General', keywords: 'composer send enter message status bar' },
-      { id: 'appearance', label: 'Appearance', keywords: 'theme dark light text size font sidebar panel layout' },
-      { id: 'keyboard', label: 'Keyboard', keywords: 'shortcuts keys hotkeys bindings' },
+      {
+        id: 'general',
+        label: 'General',
+        keywords: 'composer send enter message status bar',
+        icon: SlidersHorizontal,
+        iconClass: 'bg-accent/15 text-accent ring-accent/25',
+      },
+      {
+        id: 'appearance',
+        label: 'Appearance',
+        keywords: 'theme dark light text size font sidebar panel layout',
+        icon: Palette,
+        iconClass: 'bg-violet-500/15 text-violet-600 ring-violet-500/25 dark:text-violet-300',
+      },
+      {
+        id: 'keyboard',
+        label: 'Keyboard',
+        keywords: 'shortcuts keys hotkeys bindings',
+        icon: Keyboard,
+        iconClass: 'bg-amber-500/15 text-amber-600 ring-amber-500/25 dark:text-amber-300',
+      },
     ],
   },
   {
     heading: 'Agents',
     sections: [
-      { id: 'models', label: 'Models & providers', keywords: 'llm provider api key context reasoning' },
-      { id: 'permissions', label: 'Permissions', keywords: 'approval access edits ask full' },
-      { id: 'memory', label: 'Memory', keywords: 'reflection remember preferences facts' },
-      { id: 'automations', label: 'Automations', keywords: 'schedule cron prompts' },
-      { id: 'mcp', label: 'MCP servers', keywords: 'tools model context protocol' },
+      {
+        id: 'models',
+        label: 'Models & providers',
+        keywords: 'llm provider api key context reasoning utility compact handoff summary',
+        icon: Sparkles,
+        iconClass: 'bg-indigo-500/15 text-indigo-600 ring-indigo-500/25 dark:text-indigo-300',
+      },
+      {
+        id: 'permissions',
+        label: 'Permissions',
+        keywords: 'approval access edits ask full',
+        icon: ShieldCheck,
+        iconClass: 'bg-emerald-500/15 text-emerald-600 ring-emerald-500/25 dark:text-emerald-300',
+      },
+      {
+        id: 'automations',
+        label: 'Automations',
+        keywords: 'schedule cron prompts',
+        icon: CalendarClock,
+        iconClass: 'bg-cyan-500/15 text-cyan-600 ring-cyan-500/25 dark:text-cyan-300',
+      },
+      {
+        id: 'mcp',
+        label: 'MCP servers',
+        keywords: 'tools model context protocol',
+        icon: Plug,
+        iconClass: 'bg-fuchsia-500/15 text-fuchsia-600 ring-fuchsia-500/25 dark:text-fuchsia-300',
+      },
     ],
   },
   {
     heading: 'Daemon',
     sections: [
-      { id: 'server', label: 'Server', keywords: 'daemon connection host machine switch' },
-      { id: 'devices', label: 'Devices & relay', keywords: 'paired phone revoke relay' },
-      { id: 'quota', label: 'Quota', keywords: 'usage limits warmup' },
+      {
+        id: 'server',
+        label: 'Server',
+        keywords: 'daemon connection host machine switch',
+        icon: Server,
+        iconClass: 'bg-blue-500/15 text-blue-600 ring-blue-500/25 dark:text-blue-300',
+      },
+      {
+        id: 'devices',
+        label: 'Devices & relay',
+        keywords: 'paired phone revoke relay',
+        icon: Smartphone,
+        iconClass: 'bg-teal-500/15 text-teal-600 ring-teal-500/25 dark:text-teal-300',
+      },
+      {
+        id: 'quota',
+        label: 'Quota',
+        keywords: 'usage limits warmup',
+        icon: Gauge,
+        iconClass: 'bg-rose-500/15 text-rose-600 ring-rose-500/25 dark:text-rose-300',
+      },
     ],
   },
-  { heading: 'About', sections: [{ id: 'about', label: 'About', keywords: 'version build host' }] },
+  {
+    heading: 'About',
+    sections: [
+      {
+        id: 'about',
+        label: 'About',
+        keywords: 'version build host',
+        icon: Info,
+        iconClass: 'bg-slate-500/15 text-slate-600 ring-slate-500/25 dark:text-slate-300',
+      },
+    ],
+  },
 ];
 
 export const DEFAULT_SECTION: SettingsSectionId = 'general';
@@ -82,7 +170,7 @@ export function filterNav(query: string, groups: SettingsNavGroup[] = SETTINGS_N
 
 const HASH_PREFIX = '#/settings';
 
-/** `#/settings/memory` -> `memory`; `#/settings` -> default section; anything else -> null. */
+/** `#/settings/quota` -> `quota`; `#/settings` -> default section; anything else -> null. */
 export function parseSettingsHash(hash: string): SettingsSectionId | null {
   if (hash !== HASH_PREFIX && !hash.startsWith(`${HASH_PREFIX}/`)) return null;
   const id = hash.slice(HASH_PREFIX.length + 1);

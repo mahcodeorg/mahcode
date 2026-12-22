@@ -26,6 +26,8 @@ export interface WorkspaceViewProps {
   version: string;
   sessions: readonly SessionRecord[];
   activeWorkspace: WorkspaceRecord | null;
+  /** Far-left vertical icon rail (desktop only). */
+  rail?: ReactNode;
   sidebar: ReactNode;
   main: ReactNode;
   rightPanel: ReactNode;
@@ -57,7 +59,7 @@ export function WorkspaceView(p: WorkspaceViewProps) {
           />
           <aside
             className={clsx(
-              'absolute inset-y-0 left-0 flex w-[85%] max-w-[320px] border-r border-border/60 bg-panel shadow-floating transition-transform duration-200',
+              'absolute inset-y-0 left-0 flex w-[80vw] max-w-[480px] border-r border-border/60 bg-panel shadow-floating transition-transform duration-200',
               p.drawerOpen ? 'translate-x-0' : '-translate-x-full',
             )}
             style={{ paddingLeft: 'var(--safe-left)' }}
@@ -82,6 +84,7 @@ export function WorkspaceView(p: WorkspaceViewProps) {
           pinned={p.pinned}
         />
       }
+      rail={p.rail}
       sidebar={
         <div className="relative flex h-full min-h-0 w-full">
           {p.sidebar}

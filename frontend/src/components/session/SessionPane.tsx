@@ -38,6 +38,7 @@ import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import type { BotView } from '../../api/bots';
 import type { BotOverviewActions } from './overview/BotOverview';
+import { BotSettingsModal, type BotSettingsTab } from './overview/BotSettingsModal';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
@@ -47,6 +48,7 @@ import { OpenChildContext, type ChildRef } from './tools/subagent';
 const TerminalOverlay = lazy(() => import('../terminal/TerminalOverlay').then((m) => ({ default: m.TerminalOverlay })));
 const ProcessLogViewer = lazy(() => import('./processes/ProcessLogViewer').then((m) => ({ default: m.ProcessLogViewer })));
 import { Transcript } from './Transcript';
+import { WaitingOnSessionsBanner, runningManagedSessions } from './WaitingOnSessionsBanner';
 import { findModelInfo, modelNeedsPersist } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
@@ -231,7 +233,8 @@ export function SessionPane({
   const roleUnknown = !record && !state.loaded;
   const isMigrating = state.migration !== null;
   const isHandingOff = handoffRun !== null || state.handoff !== null;
-  const isBusy = isMigrating || isHandingOff;
+  const isCompacting = state.compacting;
+  const isBusy = isMigrating || isHandingOff || isCompacting;
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -268,10 +271,22 @@ export function SessionPane({
   );
   const subagentList = Object.values(state.subagents);
   const activeSubagents = subagentList.filter((s) => s.status === 'running').length;
+  const runningManaged = useMemo(
+    () => runningManagedSessions(attachedSessions, sessionId),
+    [attachedSessions, sessionId],
+  );
 
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [compactorOpen, setCompactorOpen] = useState(false);
+  const [botSettingsTab, setBotSettingsTab] = useState<BotSettingsTab>('general');
+  const [savingCompactor, setSavingCompactor] = useState(false);
+  const [compactorError, setCompactorError] = useState<string | null>(null);
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
+  useEffect(() => {
+    setCompactorOpen(false);
+    setCompactorError(null);
+  }, [sessionId]);
   const panel = useTelemetryPanel();
   const chipRef = useRef<HTMLButtonElement>(null);
   const modelInfo = findModelInfo(models, model);
@@ -294,7 +309,13 @@ export function SessionPane({
   const columnRef = useRef<HTMLDivElement>(null);
   const quota = useQuota({ api, socket, selectedModel: model });
   const quotaData = quota.state.provider
-    ? { provider: quota.state.provider, snapshot: quota.state.snapshot, stale: quota.state.stale }
+    ? {
+        provider: quota.state.provider,
+        snapshot: quota.state.snapshot,
+        stale: quota.state.stale,
+        loading: quota.state.loading,
+        onRefresh: quota.refresh,
+      }
     : null;
   const overview = useSessionOverview({
     api,
@@ -311,6 +332,7 @@ export function SessionPane({
     bot,
     botActions,
     models,
+    compacting: isCompacting,
     info: desktopTabs
       ? {
           view,
@@ -527,7 +549,13 @@ export function SessionPane({
     subagents: { total: subagentList.length, running: activeSubagents },
     connected: connection === 'open',
     quota: quota.state.provider
-      ? { provider: quota.state.provider, snapshot: quota.state.snapshot, stale: quota.state.stale }
+      ? {
+          provider: quota.state.provider,
+          snapshot: quota.state.snapshot,
+          stale: quota.state.stale,
+          loading: quota.state.loading,
+          onRefresh: quota.refresh,
+        }
       : null,
   };
   const telemetryPanel = (
@@ -645,6 +673,9 @@ export function SessionPane({
             onContinue={record?.status === 'faulted' ? () => void sendMessage('continue', []) : undefined}
             onScrollbarWidth={setScrollbarWidth}
             onOpenSession={onSelectSession ? showAttachedSession : undefined}
+            bot={bot}
+            model={model}
+            onOpenCompactorSettings={bot && botActions ? () => { setBotSettingsTab('compaction'); setCompactorOpen(true); } : undefined}
           />
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
@@ -677,6 +708,20 @@ export function SessionPane({
             summaryPreview={state.summaryPreview}
           />
           {handoffCard}
+          {!state.running && runningManaged.length > 0 && (
+            <WaitingOnSessionsBanner
+              sessions={runningManaged}
+              onOpenSession={onSelectSession ? showAttachedSession : undefined}
+            />
+          )}
+          {isCompacting ? (
+            <SummaryProgressCard
+              testId="compaction-progress-card"
+              headline="Compacting session…"
+              subline="Summarizing older turns while keeping recent messages verbatim."
+              footnote="The chat is locked until compaction finishes."
+            />
+          ) : null}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {
             const permissionInfo = record as (SessionRecord & Partial<SessionPermissionInfo>) | null;
@@ -688,13 +733,15 @@ export function SessionPane({
                 running={state.running}
                 disabled={connection !== 'open' || roleUnknown || isBusy}
                 placeholder={
-                  isHandingOff
-                    ? 'Handing off… chat is locked until it finishes'
-                    : isMigrating
-                      ? 'Migrating session… chat is locked until it finishes'
-                      : connection !== 'open'
-                        ? 'Waiting for connection…'
-                        : undefined
+                  isCompacting
+                    ? 'Compacting session… chat is locked until it finishes'
+                    : isHandingOff
+                      ? 'Handing off… chat is locked until it finishes'
+                      : isMigrating
+                        ? 'Migrating session… chat is locked until it finishes'
+                        : connection !== 'open'
+                          ? 'Waiting for connection…'
+                          : undefined
                 }
                 onSend={sendMessage}
                 onQueue={sendMessage}
@@ -782,6 +829,35 @@ export function SessionPane({
           loadCachedModel={() => api.getHandoffModel().then((r) => r.model)}
           onClose={() => setDialog(null)}
           onConfirm={startHandoff}
+        />
+      )}
+      {bot && botActions && (
+        <BotSettingsModal
+          open={compactorOpen}
+          bot={bot}
+          models={models}
+          initialTab={botSettingsTab}
+          saving={savingCompactor}
+          error={compactorError}
+          onClose={() => {
+            if (!savingCompactor) {
+              setCompactorError(null);
+              setCompactorOpen(false);
+            }
+          }}
+          onSave={async (patch) => {
+            setSavingCompactor(true);
+            setCompactorError(null);
+            try {
+              await botActions.onUpdateBot(bot.id, patch);
+              setCompactorOpen(false);
+            } catch (err) {
+              setCompactorError(err instanceof Error ? err.message : 'Failed to save bot settings');
+            } finally {
+              setSavingCompactor(false);
+            }
+          }}
+          onDelete={() => botActions.onDeleteBot(bot.id)}
         />
       )}
     </div>

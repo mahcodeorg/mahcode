@@ -42,6 +42,7 @@ export const LIST_EVENTS = new Set<string>([
   'user_message_added',
   'turn_completed',
   'step_progress',
+  'compaction_completed',
 ]);
 
 export function applySessionListEvent(sessions: SessionRecord[], event: SystemEvent, nowIso: string): SessionListUpdate {
@@ -85,6 +86,12 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
         ...(context > 0 ? { context_tokens: context } : {}),
         ...(typeof window === 'number' && window > 0 ? { context_window: window } : {}),
         last_message_at: nowIso,
+      });
+    }
+    case 'compaction_completed': {
+      if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
+      return patch(event.session_id, {
+        context_tokens: event.tokens_after > 0 ? event.tokens_after : null,
       });
     }
     case 'session_deleted': {

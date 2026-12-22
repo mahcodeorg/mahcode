@@ -289,7 +289,11 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/sessions/{id}/cancel", post(cancel_session))
         .route("/api/sessions/{id}/handoff", post(handoff_session_handler))
         .route("/api/sessions/{id}/handoff/stream", post(handoff_session_stream_handler))
-        .route("/api/handoff/model", get(get_handoff_model_handler))
+        .route(
+            "/api/handoff/model",
+            get(crate::dispatch_handoff::get_handoff_model_handler)
+                .put(crate::dispatch_handoff::set_handoff_model_handler),
+        )
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/sessions/{id}/mcp", get(list_session_mcp))
         .merge(crate::routes_modules::router())
@@ -401,10 +405,12 @@ async fn get_antigravity_quota(
     Ok(Json(snapshot))
 }
 
-/// `GET /api/claude/quota` — Claude subscription usage (5-hour / weekly limits).
-async fn get_claude_quota() -> Result<Json<QuotaSnapshot>, ServerError> {
-    let snapshot = crate::claude_quota::ClaudeQuotaCache::shared().get().await;
-    Ok(Json(snapshot))
+/// `GET /api/claude/quota[?force=1]` — Claude subscription usage (5-hour / weekly limits).
+async fn get_claude_quota(
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<QuotaSnapshot>, ServerError> {
+    let force = crate::claude_quota::parse_force_flag(params.get("force").map(String::as_str));
+    Ok(Json(crate::claude_quota::ClaudeQuotaCache::shared().get_with_force(force).await))
 }
 
 /// `GET /api/codex/quota` — Codex (ChatGPT plan) 5-hour / weekly limits read
@@ -481,11 +487,23 @@ async fn list_sessions(
         });
     }
     let mut stats = state.db.session_message_stats()?;
+    let checkpoints = state
+        .db
+        .latest_bot_checkpoints_by_session()
+        .unwrap_or_default();
     Ok(Json(
         sessions
             .into_iter()
             .map(|session| {
-                let stats = stats.remove(&session.id).unwrap_or_default();
+                let mut stats = stats.remove(&session.id).unwrap_or_default();
+                if let Some(cp) = checkpoints.get(&session.id) {
+                    stats.context_tokens =
+                        crate::bot_compactor::effective_context_tokens_for_checkpoint(
+                            &state,
+                            cp,
+                            stats.context_tokens,
+                        );
+                }
                 crate::migration_state::SessionListEntry::for_session(&state, session, stats)
             })
             .collect(),
@@ -703,17 +721,7 @@ async fn handoff_session_stream_handler(
     .await
 }
 
-/// `GET /api/handoff/model` — return the cached handoff model preference.
-async fn get_handoff_model_handler(
-    State(state): State<AppState>,
-) -> Result<Json<crate::dispatch_handoff::HandoffPreferenceResponse>, ServerError> {
-    let model = state
-        .db
-        .get_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY)?;
-    Ok(Json(crate::dispatch_handoff::HandoffPreferenceResponse {
-        model,
-    }))
-}
+
 
 // ---------------------------------------------------------------------------
 // Models & agents
@@ -953,6 +961,7 @@ impl IntoResponse for ServerError {
             ServerError::DuplicatePath(_)
             | ServerError::RunningSession(_)
             | ServerError::SessionBusy(_)
+            | ServerError::SessionLocked(_)
             | ServerError::PendingQuestion(_)
             | ServerError::IdempotencyConflict(_)
             | ServerError::ChildSessionViewOnly(_) => (StatusCode::CONFLICT, self.to_string()),

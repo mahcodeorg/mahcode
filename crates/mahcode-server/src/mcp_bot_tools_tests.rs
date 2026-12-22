@@ -94,6 +94,7 @@ fn seed_bot(state: &crate::AppState, bot_id: &str, name: &str) -> BotRecord {
         compactor_model: None,
         compactor_prompt: None,
         auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
+        auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         created_at: now,
         updated_at: now,
@@ -123,6 +124,7 @@ async fn bot_tools_are_registered_in_tools_list() {
         "delete_workspace",
         "stop_session",
         "delete_session",
+        "list_bots",
         "bot_get",
         "bot_update",
     ] {
@@ -402,4 +404,119 @@ async fn bot_get_update_and_automations_target_bot_id() {
     .await
     .unwrap();
     assert_eq!(listed["automations"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn search_sessions_exposes_bot_id_and_filters_bots() {
+    let h = harness();
+    let state = &h.state;
+    let bot = seed_bot(state, "bot-filter-1", "Project Bot");
+    let regular = SessionId::new();
+    insert_test_session(state, regular, PROJECT, None, "Regular Session", SessionStatus::Idle);
+
+    // Default: both returned, bot_id populated for bot and null for regular.
+    let all = call_tool(state, "search_sessions", json!({}), None)
+        .await
+        .unwrap();
+    let all_sessions = all["sessions"].as_array().unwrap();
+    assert_eq!(all_sessions.len(), 2);
+    let bot_row = all_sessions
+        .iter()
+        .find(|s| s["id"] == bot.session_id.to_string())
+        .expect("bot session present");
+    assert_eq!(bot_row["bot_id"], "bot-filter-1");
+    let regular_row = all_sessions
+        .iter()
+        .find(|s| s["id"] == regular.to_string())
+        .expect("regular session present");
+    assert!(regular_row.as_object().unwrap().contains_key("bot_id"));
+    assert_eq!(regular_row["bot_id"], Value::Null);
+
+    // bots_only: true returns only bot sessions.
+    let bots_only = call_tool(state, "search_sessions", json!({ "bots_only": true }), None)
+        .await
+        .unwrap();
+    assert_eq!(bots_only["count"], 1);
+    assert_eq!(bots_only["sessions"][0]["id"], bot.session_id.to_string());
+    assert_eq!(bots_only["sessions"][0]["bot_id"], "bot-filter-1");
+
+    // include_bots: false excludes bot sessions.
+    let no_bots = call_tool(state, "search_sessions", json!({ "include_bots": false }), None)
+        .await
+        .unwrap();
+    assert_eq!(no_bots["count"], 1);
+    assert_eq!(no_bots["sessions"][0]["id"], regular.to_string());
+    assert_eq!(no_bots["sessions"][0]["bot_id"], Value::Null);
+
+    // Contradictory filters return empty set.
+    let empty = call_tool(
+        state,
+        "search_sessions",
+        json!({ "bots_only": true, "include_bots": false }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(empty["count"], 0);
+    assert!(empty["sessions"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn list_bots_returns_all_or_filters_by_project_id() {
+    let h = harness();
+    let state = &h.state;
+    let _bot1 = seed_bot(state, "bot-p1", "Alpha Bot");
+
+    let other_project = "proj-2";
+    state
+        .db
+        .insert_project(&crate::db::ProjectRecord {
+            id: other_project.into(),
+            path: "/tmp/proj-2".into(),
+            name: "proj-2".into(),
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    let sid2 = SessionId::new();
+    insert_test_session(state, sid2, other_project, None, "Beta Bot", SessionStatus::Idle);
+    let now = Utc::now().timestamp_millis();
+    state
+        .db
+        .insert_bot(&BotRecord {
+            id: "bot-p2".into(),
+            project_id: other_project.into(),
+            session_id: sid2,
+            name: "Beta Bot".into(),
+            icon: "bot".into(),
+            color: "blue".into(),
+            instructions: "Second project bot.".into(),
+            compactor_model: None,
+            compactor_prompt: None,
+            auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
+            auto_compact_on_idle: false,
+            keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+
+    let all = call_tool(state, "list_bots", json!({}), None)
+        .await
+        .unwrap();
+    assert_eq!(all["count"], 2);
+    let all_ids: Vec<&str> = all["bots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|b| b["id"].as_str())
+        .collect();
+    assert!(all_ids.contains(&"bot-p1"));
+    assert!(all_ids.contains(&"bot-p2"));
+
+    let filtered = call_tool(state, "list_bots", json!({ "project_id": other_project }), None)
+        .await
+        .unwrap();
+    assert_eq!(filtered["count"], 1);
+    assert_eq!(filtered["bots"][0]["id"], "bot-p2");
+    assert_eq!(filtered["bots"][0]["project_id"], other_project);
 }

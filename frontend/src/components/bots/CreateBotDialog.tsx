@@ -6,6 +6,8 @@ import {
   type CreateBotRequest,
 } from '../../api/bots';
 import type { ModelInfo } from '../../api/types';
+import { ModelPicker } from '../session/ModelPicker';
+import { AutoCompactSlider } from './AutoCompactSlider';
 import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
 import { botColorStyle } from './botVisuals';
@@ -39,7 +41,8 @@ export function CreateBotDialog({
   const [color, setColor] = useState<string>('purple');
   const [instructions, setInstructions] = useState('');
   const [model, setModel] = useState('');
-  const [autoCompactTokens, setAutoCompactTokens] = useState(String(DEFAULT_AUTO_COMPACT_TOKENS));
+  const [autoCompactTokens, setAutoCompactTokens] = useState<number>(DEFAULT_AUTO_COMPACT_TOKENS);
+  const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -48,7 +51,8 @@ export function CreateBotDialog({
       setColor('purple');
       setInstructions('');
       setModel('');
-      setAutoCompactTokens(String(DEFAULT_AUTO_COMPACT_TOKENS));
+      setAutoCompactTokens(DEFAULT_AUTO_COMPACT_TOKENS);
+      setAutoCompactOnIdle(false);
     }
   }, [open]);
 
@@ -63,14 +67,12 @@ export function CreateBotDialog({
       name: name.trim(),
       icon,
       color,
+      auto_compact_tokens: autoCompactTokens,
+      auto_compact_on_idle: autoCompactOnIdle,
     };
     const trimmedInstructions = instructions.trim();
     if (trimmedInstructions) req.instructions = trimmedInstructions;
     if (model.trim()) req.model = model.trim();
-    const parsedThreshold = Number.parseInt(autoCompactTokens, 10);
-    if (Number.isFinite(parsedThreshold) && parsedThreshold >= 0) {
-      req.auto_compact_tokens = parsedThreshold;
-    }
     void onSubmit(req);
   };
 
@@ -84,7 +86,7 @@ export function CreateBotDialog({
         if (e.target === e.currentTarget && !pending) onCancel();
       }}
     >
-      <div className="w-full max-w-md rounded-xl border border-border bg-[rgb(var(--panel))] shadow-2xl">
+      <div className="w-full max-w-2xl rounded-xl border border-border bg-[rgb(var(--panel))] shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
             <h2 className="text-[14px] font-semibold text-fg">New bot</h2>
@@ -166,52 +168,64 @@ export function CreateBotDialog({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="bot-model-select" className={LABEL_CLASS}>
-                Model
-              </label>
-              {models.length > 0 ? (
-                <select
-                  id="bot-model-select"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  className={INPUT_CLASS}
-                >
-                  <option value="">Default model</option>
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name || m.id}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  id="bot-model-select"
-                  type="text"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder="Default model"
-                  className={INPUT_CLASS}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="min-w-0">
+              <span className={LABEL_CLASS}>Model</span>
+              <div className="flex items-center gap-1.5 rounded-lg border border-input-border bg-surface px-1 py-0.5">
+                <ModelPicker
+                  models={[...models]}
+                  value={model || null}
+                  onChange={(next) => setModel(next)}
+                  placement="up"
+                  disabled={pending}
+                  className="min-w-0 flex-1"
                 />
-              )}
+                {model ? (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => setModel('')}
+                    className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-fg/10 hover:text-fg disabled:opacity-50"
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <p className="mt-1 text-[10px] text-faint">Leave unset to use the default model.</p>
             </div>
 
-            <div>
-              <label htmlFor="bot-compact-threshold" className={LABEL_CLASS}>
-                Auto-compact tokens
-              </label>
-              <input
+            <div className="min-w-0">
+              <AutoCompactSlider
                 id="bot-compact-threshold"
-                type="number"
-                min={0}
-                step={10000}
+                label="Auto-compact threshold"
                 value={autoCompactTokens}
-                onChange={(e) => setAutoCompactTokens(e.target.value)}
-                className={`${INPUT_CLASS} tabular-nums`}
+                onChange={setAutoCompactTokens}
+                disabled={pending}
               />
             </div>
           </div>
+
+          <label
+            htmlFor="bot-create-auto-compact-idle"
+            className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-surface/50 px-3 py-2 transition-colors hover:border-border"
+          >
+            <input
+              id="bot-create-auto-compact-idle"
+              type="checkbox"
+              checked={autoCompactOnIdle}
+              disabled={pending}
+              onChange={(e) => setAutoCompactOnIdle(e.target.checked)}
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[rgb(var(--accent))]"
+            />
+            <span className="min-w-0 space-y-0.5">
+              <span className="block text-[12px] font-medium text-fg">
+                Auto-compact after 1 hour of inactivity
+              </span>
+              <span className="block text-[10px] leading-snug text-faint">
+                Compacts once after 1h idle so an expired cache isn&apos;t reloaded in full; won&apos;t re-compact until a new message arrives.
+              </span>
+            </span>
+          </label>
 
           {error ? (
             <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger">

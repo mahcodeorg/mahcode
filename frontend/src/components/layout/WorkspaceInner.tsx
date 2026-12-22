@@ -21,7 +21,8 @@ import { useSessionDraft } from '../../workspace/useSessionDraft';
 import { draftLabel } from '../../session/draftSession';
 import { useLayoutShell } from '../../workspace/useLayoutShell';
 import { resolveLayoutWorkspaceId } from '../../workspace/layoutAnchor';
-import { sessionRefs } from '../../workspace/layoutOps';
+import { focusedTabKind, hasTabShell, sessionRefs } from '../../workspace/layoutOps';
+import type { AutomationRoute } from '../../lib/automations/route';
 import type { BotView, CreateBotRequest } from '../../api/bots';
 import { useBots } from '../../hooks/useBots';
 import { CreateBotDialog } from '../bots/CreateBotDialog';
@@ -34,13 +35,20 @@ import { useShellPalette } from './useShellPalette';
 import { useStatusBarData } from './useStatusBarData';
 import { useWorkspaceCommands } from './useWorkspaceCommands';
 import { WorkspaceDialogs } from './WorkspaceDialogs';
-import { WorkspaceMain } from './WorkspaceMain';
+import { WorkspaceMain, type PinnedTabsShell } from './WorkspaceMain';
 import { WorkspaceRightPanel } from './WorkspaceRightPanel';
 import { WorkspaceSidebarPane } from './WorkspaceSidebarPane';
+import { LeftNavRail } from './LeftNavRail';
 import { SidebarToggleButton, TrailingWindowControls } from '../shell/WindowControls';
-import { tabCount } from '../../workspace/layoutOps';
 import { prefetchLayouts } from '../../workspace/layoutCache';
-import { PinnedSessionsStrip } from '../shell/PinnedSessionsStrip';
+import {
+  createSessionPinnedTab,
+  createViewPinnedTab,
+  pinTab,
+  removePinnedSession,
+  reorderPinnedTab,
+  unpinTab,
+} from '../../tabs/pinnedTabs';
 import { WorkspaceView } from './WorkspaceView';
 
 export interface WorkspaceProps {
@@ -87,6 +95,8 @@ export function WorkspaceInner({
   const [editingServer, setEditingServer] = useState(false);
   const [addingServer, setAddingServer] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(() => parseSettingsHash(window.location.hash) !== null);
+  const [memoriesOpen, setMemoriesOpen] = useState(false);
+  const [automationTabRoute, setAutomationTabRoute] = useState<AutomationRoute>({ kind: 'list' });
   const relayed = server.kind === 'relay';
   const revoked = relayed && auth.state.kind === 'token_rejected';
   // Relay servers have no token form: a revoked device pairs again, otherwise
@@ -120,6 +130,11 @@ export function WorkspaceInner({
     layoutTabs.current.workspaceId === anchor ? layoutTabs.current.ids : [],
   );
 
+  const pinnedSessionIds = useMemo(
+    () => new Set(ui.pinnedTabs.filter((t) => t.kind === 'session').map((t) => t.ref)),
+    [ui.pinnedTabs],
+  );
+
   const layoutShell = useLayoutShell({
     api,
     socket,
@@ -130,6 +145,7 @@ export function WorkspaceInner({
     sessionsLoaded: loadedIds !== null,
     select: routeSelect,
     suspended: autoRoute !== null,
+    pinnedSessionIds,
   });
 
   // Desktop: load every workspace's tab layout up front so switching never
@@ -163,6 +179,7 @@ export function WorkspaceInner({
   const select = useCallback(
     (id: string | null) => {
       discardDraft();
+      setMemoriesOpen(false);
       routeSelect(id);
     },
     [discardDraft, routeSelect],
@@ -225,10 +242,23 @@ export function WorkspaceInner({
   const treeSessions = useMemo(
     () =>
       data.sessions.filter(
-        (s) => !s.parent_session_id && !s.owner_session_id && !bots.botSessionIds.has(s.id),
+        (s) =>
+          !s.parent_session_id &&
+          !(s.hidden === true || (Boolean(s.owner_session_id) && s.hidden !== false)) &&
+          !bots.botSessionIds.has(s.id),
       ),
     [data.sessions, bots.botSessionIds],
   );
+
+  const runningManagedByBot = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of data.sessions) {
+      if (s.archived_at || s.status !== 'running' || !s.owner_session_id) continue;
+      if (!bots.botSessionIds.has(s.owner_session_id)) continue;
+      map.set(s.owner_session_id, (map.get(s.owner_session_id) ?? 0) + 1);
+    }
+    return map;
+  }, [data.sessions, bots.botSessionIds]);
 
   const handleSelectBot = useCallback(
     (bot: BotView) => {
@@ -323,6 +353,40 @@ export function WorkspaceInner({
     total: hostShell.summary.total,
     ui,
   });
+  const activeTabKind = desktop ? focusedTabKind(layoutShell?.layout ?? null) : null;
+  const automationsTabActive = desktop && activeTabKind === 'automations';
+  const memoriesTabActive = desktop && activeTabKind === 'memories';
+  const automationsActive = autoRoute !== null || automationsTabActive;
+  const memoriesActive = memoriesOpen || memoriesTabActive;
+
+  const handleOpenAutomations = useCallback(
+    (route: AutomationRoute = { kind: 'list' }) => {
+      setDrawerOpen(false);
+      discardDraft();
+      setMemoriesOpen(false);
+      setAutomationTabRoute(route);
+      if (desktop && layoutShell?.ready && layoutShell.openViewTab) {
+        layoutShell.openViewTab('automations', { title: 'Automations' });
+        return;
+      }
+      openAutomations(route);
+    },
+    [setDrawerOpen, discardDraft, desktop, layoutShell, openAutomations],
+  );
+
+  const handleOpenMemories = useCallback(() => {
+    setDrawerOpen(false);
+    discardDraft();
+    if (desktop && layoutShell?.ready && layoutShell.openViewTab) {
+      if (autoRoute) routeSelect(null);
+      setMemoriesOpen(false);
+      layoutShell.openViewTab('memories', { title: 'Memories' });
+      return;
+    }
+    if (autoRoute) routeSelect(null);
+    setMemoriesOpen(true);
+  }, [setDrawerOpen, discardDraft, desktop, layoutShell, autoRoute, routeSelect]);
+
   const sidebar = (
     <WorkspaceSidebarPane
       hostShell={hostShell}
@@ -336,7 +400,8 @@ export function WorkspaceInner({
       models={data.models}
       activeWorkspaceId={activeWorkspaceId}
       activeSessionId={activeId}
-      automationsActive={autoRoute !== null}
+      automationsActive={automationsActive}
+      memoriesActive={memoriesActive}
       error={data.error ?? tree.error}
       sidebarActions={sidebarActions}
       actions={actions}
@@ -352,17 +417,24 @@ export function WorkspaceInner({
         data.refresh();
         tree.refresh();
       }}
-      onAutomations={() => openAutomations({ kind: 'list' })}
+      onAutomations={desktop ? undefined : () => handleOpenAutomations({ kind: 'list' })}
+      onMemories={desktop ? undefined : handleOpenMemories}
       onAddProject={() => {
         setDrawerOpen(false);
         setCreating('project');
       }}
-      onOpenSettings={openSettings}
+      onOpenSettings={desktop ? undefined : openSettings}
       botsByProject={bots.botsByProject}
+      runningManagedByBot={runningManagedByBot}
+      compactingSessionIds={bots.compactingSessionIds}
       onSelectBot={handleSelectBot}
       onCreateBot={(projectId) => {
         setCreateBotError(null);
         setCreateBotProjectId(projectId);
+      }}
+      onNewSession={(projectId) => {
+        setDrawerOpen(false);
+        draft.openInProject(projectId);
       }}
     />
   );
@@ -376,20 +448,104 @@ export function WorkspaceInner({
     if (session.workspace_id) setActiveWorkspace(session.workspace_id);
     select(session.id);
   };
-  const title = autoRoute ? 'Automations' : draft.draft ? 'New session' : active ? active.title?.trim() || 'Untitled session' : server.name;
+  const title = automationsActive
+    ? 'Automations'
+    : memoriesActive
+      ? 'Memories'
+      : draft.draft
+        ? 'New session'
+        : active
+          ? active.title?.trim() || 'Untitled session'
+          : server.name;
   const branch = activeWorkspace?.git?.branch;
-  const subtitle = activeWorkspace && !autoRoute ? [activeWorkspace.display_name || activeWorkspace.name, branch].filter(Boolean).join(' · ') : undefined;
+  const subtitle =
+    activeWorkspace && !automationsActive && !memoriesActive
+      ? [activeWorkspace.display_name || activeWorkspace.name, branch].filter(Boolean).join(' · ')
+      : undefined;
 
-  const pinned = (
-    <PinnedSessionsStrip
-      sessions={data.sessions}
-      activeId={activeId}
-      onOpen={(s) => actions.openSession(s.id, s.workspace_id ?? null)}
-      onTogglePin={sidebarActions.session.togglePin}
-    />
+  const tabContext = useMemo(() => {
+    const projectNames = new Map(data.projects.map((proj) => [proj.id, proj.name] as const));
+    const wsNames = new Map(
+      tree.workspaces.map((ws) => [ws.id, ws.display_name || ws.name] as const),
+    );
+    const subtitles = new Map<string, string>();
+    const tooltips = new Map<string, string>();
+    for (const s of data.sessions) {
+      const label = s.title?.trim() || s.agent || 'Untitled session';
+      const projName = s.project_id ? projectNames.get(s.project_id) : undefined;
+      const wsName = s.workspace_id ? wsNames.get(s.workspace_id) : undefined;
+      if (projName) subtitles.set(s.id, projName);
+      const loc = [projName, wsName].filter(Boolean).join(' / ');
+      tooltips.set(s.id, loc ? `${label} · ${loc}` : label);
+    }
+    return { subtitles, tooltips };
+  }, [data.projects, data.sessions, tree.workspaces]);
+
+  const pinnedTabsShell = useMemo<PinnedTabsShell>(
+    () => ({
+      items: ui.pinnedTabs,
+      activeViewKind: automationsTabActive
+        ? 'automations'
+        : memoriesTabActive
+          ? 'memories'
+          : autoRoute
+            ? 'automations'
+            : null,
+      tabSubtitles: tabContext.subtitles,
+      tabTooltips: tabContext.tooltips,
+      onActivate: (item) => {
+        if (item.kind === 'session') {
+          setMemoriesOpen(false);
+          const live = data.sessions.find((s) => s.id === item.ref);
+          const targetWs = live?.workspace_id ?? item.workspace_id ?? null;
+          actions.openSession(item.ref, targetWs);
+          if (targetWs === layoutWorkspaceId && layoutShell?.ready) {
+            layoutShell.openSession(item.ref);
+          }
+        } else if (item.kind === 'automations') {
+          handleOpenAutomations({ kind: 'list' });
+        } else if (item.kind === 'memories') {
+          handleOpenMemories();
+        }
+      },
+      onUnpin: (id) => {
+        const next = unpinTab(ui.pinnedTabs, id);
+        if (next !== ui.pinnedTabs) ui.update({ pinned_tabs: next });
+      },
+      onPinSession: (sessionId, index) => {
+        const session = data.sessions.find((s) => s.id === sessionId);
+        if (!session) return;
+        const next = pinTab(ui.pinnedTabs, createSessionPinnedTab(session), index);
+        if (next !== ui.pinnedTabs) ui.update({ pinned_tabs: next });
+      },
+      onPinView: (kind, index) => {
+        const label = kind === 'memories' ? 'Memories' : 'Automations';
+        const next = pinTab(ui.pinnedTabs, createViewPinnedTab(kind, kind, label), index);
+        if (next !== ui.pinnedTabs) ui.update({ pinned_tabs: next });
+      },
+      onReorder: (id, targetIndex) => {
+        const next = reorderPinnedTab(ui.pinnedTabs, id, targetIndex);
+        if (next !== ui.pinnedTabs) ui.update({ pinned_tabs: next });
+      },
+    }),
+    [
+      ui,
+      autoRoute,
+      automationsTabActive,
+      memoriesTabActive,
+      tabContext,
+      data.sessions,
+      actions,
+      layoutWorkspaceId,
+      layoutShell,
+      handleOpenAutomations,
+      handleOpenMemories,
+    ],
   );
+
   // Same condition WorkspaceMain uses to keep the tab layout (a draft shows as a tab in it).
-  const headerInTabs = desktop && !autoRoute && tabCount(layoutShell?.layout ?? null) > 0;
+  const headerInTabs =
+    desktop && !autoRoute && !memoriesOpen && hasTabShell(layoutShell?.layout ?? null, ui.pinnedTabs.length);
 
   return (
     <>
@@ -411,11 +567,22 @@ export function WorkspaceInner({
         version={version}
         sessions={data.sessions}
         activeWorkspace={activeWorkspace}
+        rail={
+          desktop ? (
+            <LeftNavRail
+              automationsActive={automationsActive}
+              memoriesActive={memoriesActive}
+              settingsActive={settingsOpen}
+              onOpenAutomations={() => handleOpenAutomations({ kind: 'list' })}
+              onOpenMemories={handleOpenMemories}
+              onOpenSettings={openSettings}
+            />
+          ) : undefined
+        }
         sidebar={sidebar}
         onToggleSidebar={toggleSidebar}
         onToggleRightPanel={toggleRightPanel}
         onOpenPalette={() => setPaletteOpen(true)}
-        pinned={pinned}
         headerInTabs={headerInTabs}
         main={
           <WorkspaceMain
@@ -428,13 +595,15 @@ export function WorkspaceInner({
             activeId={activeId}
             active={active}
             autoRoute={autoRoute}
+            automationTabRoute={automationTabRoute}
+            memoriesOpen={memoriesOpen}
             automations={automations}
             projects={data.projects}
             sessions={data.sessions}
             models={slash.models}
             commands={slash.commands}
             select={select}
-            openAutomations={openAutomations}
+            openAutomations={handleOpenAutomations}
             onOpenMenu={() => (desktop ? toggleSidebar() : setDrawerOpen(true))}
             onEditServer={editServer}
             onNewSession={() => setCreating('session')}
@@ -451,15 +620,17 @@ export function WorkspaceInner({
               leading: <SidebarToggleButton open={panels.sidebar_open} onToggle={toggleSidebar} />,
               trailing: (
                 <TrailingWindowControls
-                  pinned={pinned}
                   onOpenPalette={() => setPaletteOpen(true)}
                   rightPanelOpen={panels.right_panel_open}
                   onToggleRightPanel={activeWorkspaceId ? toggleRightPanel : undefined}
                 />
               ),
             }}
+            pinnedTabsShell={pinnedTabsShell}
             onSessionDeleted={(id) => {
               layoutShell?.closeSession(id);
+              const nextPinned = removePinnedSession(ui.pinnedTabs, id);
+              if (nextPinned !== ui.pinnedTabs) ui.update({ pinned_tabs: nextPinned });
               data.removeSession(id);
               select(null);
             }}
@@ -512,7 +683,7 @@ export function WorkspaceInner({
         settingsOpen={settingsOpen}
         ui={ui}
         activeSessionId={activeId}
-        onOpenAutomations={() => openAutomations({ kind: 'list' })}
+        onOpenAutomations={() => handleOpenAutomations({ kind: 'list' })}
         onCloseSettings={() => setSettingsOpen(false)}
         onManageServers={onSwitchServer}
       />

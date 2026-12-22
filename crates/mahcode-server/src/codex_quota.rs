@@ -61,6 +61,7 @@ fn bucket(id: &str, window: &Value, fallback: &str, observed: Option<DateTime<Ut
         window: label,
         remaining_fraction: (1.0 - used / 100.0).clamp(0.0, 1.0),
         reset_time: reset_time(window, observed),
+        multiplier: None,
     })
 }
 
@@ -81,6 +82,7 @@ pub(crate) fn summary_from_rate_limits(limits: &Value, timestamp: Option<&str>) 
     Some(QuotaSummary {
         groups: vec![QuotaGroup { display_name: "All models".to_string(), description: None, buckets }],
         description,
+        notes: Vec::new(),
     })
 }
 

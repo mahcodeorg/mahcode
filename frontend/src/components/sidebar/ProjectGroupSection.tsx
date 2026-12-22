@@ -182,12 +182,17 @@ export function ProjectGroupSection({
             <div className="ml-3.5 mt-0.5">
               <ProjectBotStrip
                 bots={props.botsByProject?.get(projectId) ?? []}
+                runningManagedByBot={props.runningManagedByBot}
                 activeSessionId={props.activeSessionId}
+                compactingSessionIds={props.compactingSessionIds}
                 projectLabel={group.label}
                 readOnly={props.readOnly}
                 onSelectBot={props.onSelectBot}
                 onCreateBot={
                   props.onCreateBot ? () => props.onCreateBot?.(projectId) : undefined
+                }
+                onNewSession={
+                  props.onNewSession ? () => props.onNewSession?.(projectId) : undefined
                 }
               />
             </div>

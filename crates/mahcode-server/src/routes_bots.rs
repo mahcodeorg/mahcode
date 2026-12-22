@@ -46,6 +46,7 @@ pub struct CreateBotRequest {
     pub compactor_model: Option<String>,
     pub compactor_prompt: Option<String>,
     pub auto_compact_tokens: Option<i64>,
+    pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
 }
 
@@ -61,6 +62,7 @@ pub struct UpdateBotRequest {
     pub compactor_prompt: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub auto_compact_tokens: Option<Option<i64>>,
+    pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
 }
 
@@ -70,6 +72,7 @@ pub struct BotView {
     #[serde(flatten)]
     pub bot: BotRecord,
     pub status: SessionStatus,
+    pub compacting: bool,
     pub unread: bool,
     pub attention: Option<SessionAttention>,
     pub context_tokens: Option<u64>,
@@ -172,10 +175,11 @@ pub(crate) fn build_bot_view(
         .as_ref()
         .map(|s| s.status)
         .unwrap_or(SessionStatus::Idle);
+    let compacting = crate::bot_compactor::is_compacting(&bot.session_id);
     let unread = session.as_ref().is_some_and(|s| s.unread);
     let selected_model = session.as_ref().and_then(|s| s.selected_model.clone());
     let attention = session_attention_for(state, bot.session_id);
-    let context_tokens = stats_map
+    let raw_context_tokens = stats_map
         .get(&bot.session_id)
         .and_then(|s| s.context_tokens);
     let managed_session_count = state
@@ -188,9 +192,19 @@ pub(crate) fn build_bot_view(
         .latest_bot_checkpoint(&bot.session_id)
         .ok()
         .flatten();
+    let context_tokens = latest_checkpoint
+        .as_ref()
+        .map_or(raw_context_tokens, |cp| {
+            crate::bot_compactor::effective_context_tokens_for_checkpoint(
+                state,
+                cp,
+                raw_context_tokens,
+            )
+        });
     BotView {
         bot,
         status,
+        compacting,
         unread,
         attention,
         context_tokens,
@@ -309,6 +323,7 @@ pub async fn create_bot(
             ttl_seconds: None,
             automation_id: None,
             owner_session_id: None,
+            hidden: false,
         },
     ) {
         Ok(session) => session,
@@ -329,6 +344,7 @@ pub async fn create_bot(
         compactor_model: normalize_optional_text(req.compactor_model),
         compactor_prompt: normalize_optional_text(req.compactor_prompt),
         auto_compact_tokens,
+        auto_compact_on_idle: req.auto_compact_on_idle.unwrap_or(false),
         keep_recent_turns,
         created_at: now,
         updated_at: now,
@@ -429,6 +445,7 @@ pub async fn update_bot(
         compactor_model: req.compactor_model.map(normalize_optional_text),
         compactor_prompt: req.compactor_prompt.map(normalize_optional_text),
         auto_compact_tokens,
+        auto_compact_on_idle: req.auto_compact_on_idle,
         keep_recent_turns,
     };
 

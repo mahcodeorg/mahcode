@@ -251,3 +251,163 @@ async fn live_windows_merge_into_http_snapshot_and_clear_backoff() {
     assert!((scoped.remaining_fraction - 1.0).abs() < 1e-9);
     assert_eq!(snap.groups[1].display_name, "Fable only");
 }
+
+#[tokio::test]
+async fn force_refresh_bypasses_ttl_but_respects_backoff() {
+    let failure = FetchFailure { message: "HTTP 429".into(), retry_after: Some(Duration::from_secs(300)) };
+    let (cache, now, calls) = cache_with(vec![Ok(sample_summary()), Err(failure), Ok(sample_summary())]);
+    // 12:00:00 ok
+    assert!(!cache.get().await.stale);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // 12:00:30 normal get hits TTL
+    *now.lock().unwrap() = utc(12, 0, 30);
+    assert!(!cache.get_with_force(false).await.stale);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // 12:00:30 force bypasses TTL -> triggers fetch which fails with 429 + Retry-After 300s
+    let stale = cache.get_with_force(true).await;
+    assert!(stale.available && stale.stale);
+    assert_eq!(stale.error.as_deref(), Some("HTTP 429"));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    // 12:02:00 force MUST still respect Retry-After backoff
+    *now.lock().unwrap() = utc(12, 2, 0);
+    let backed_off = cache.get_with_force(true).await;
+    assert!(backed_off.available && backed_off.stale);
+    assert_eq!(backed_off.error.as_deref(), Some("HTTP 429"));
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "force must not bypass 429 backoff");
+
+    // 12:05:31 backoff elapsed -> force fetches again
+    *now.lock().unwrap() = utc(12, 5, 31);
+    let recovered = cache.get_with_force(true).await;
+    assert!(recovered.available && !recovered.stale);
+    assert!(recovered.error.is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn stale_snapshot_preserves_error_reason() {
+    let (cache, now, _) = cache_with(vec![
+        Ok(sample_summary()),
+        Err("Claude OAuth token expired; run `claude` to refresh".into()),
+    ]);
+    cache.get().await;
+    *now.lock().unwrap() = utc(12, 2, 0);
+    let snap = cache.get().await;
+    assert!(snap.available && snap.stale);
+    assert_eq!(snap.error.as_deref(), Some("Claude OAuth token expired; run `claude` to refresh"));
+    assert!(snap.fetched_at.is_some());
+}
+
+#[test]
+fn background_probe_decision_respects_backoff_age_and_past_reset() {
+    let now = utc(12, 0, 0);
+    // No snapshot and no backoff -> probe
+    assert!(should_background_probe(None, None, now));
+    // Active backoff -> never probe
+    assert!(!should_background_probe(None, Some(utc(12, 1, 0)), now));
+
+    let healthy = sample_summary();
+    // Fresh snapshot (5m old), no exhausted past-reset bucket -> skip
+    assert!(!should_background_probe(Some((&healthy, utc(11, 55, 0))), None, now));
+    // Snapshot >= 10m old -> probe
+    assert!(should_background_probe(Some((&healthy, utc(11, 50, 0))), None, now));
+    // Backing off even when stale -> skip
+    assert!(!should_background_probe(Some((&healthy, utc(11, 40, 0))), Some(utc(12, 2, 0)), now));
+
+    // Exhausted bucket with reset in the past (even if fetched 2m ago) -> probe
+    let exhausted_past = summary_from_usage(serde_json::from_str(r#"{
+      "limits": [
+        {"kind":"session","group":"session","percent":100,"resets_at":"2026-11-16T11:59:00+00:00"}
+      ]
+    }"#).unwrap());
+    assert!(should_background_probe(Some((&exhausted_past, utc(11, 58, 0))), None, now));
+
+    // Exhausted bucket with reset 5m in the future -> skip
+    let exhausted_future = summary_from_usage(serde_json::from_str(r#"{
+      "limits": [
+        {"kind":"session","group":"session","percent":100,"resets_at":"2026-11-16T12:05:00+00:00"}
+      ]
+    }"#).unwrap());
+    assert!(!should_background_probe(Some((&exhausted_future, utc(11, 58, 0))), None, now));
+}
+
+#[tokio::test]
+async fn probe_if_due_fetches_when_stale_and_skips_during_backoff() {
+    let (cache, now, calls) = cache_with(vec![
+        Ok(sample_summary()),
+        Err("HTTP 429".into()),
+        Ok(sample_summary()),
+    ]);
+    assert!(cache.probe_if_due().await);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Within 10m and healthy -> skip
+    *now.lock().unwrap() = utc(12, 5, 0);
+    assert!(!cache.probe_if_due().await);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // At 10m -> probe fails -> backoff 30s
+    *now.lock().unwrap() = utc(12, 10, 0);
+    assert!(cache.probe_if_due().await);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    // During backoff -> skip
+    *now.lock().unwrap() = utc(12, 10, 15);
+    assert!(!cache.probe_if_due().await);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn parses_extra_usage_multiplier_and_unknown_fields_safely() {
+    let json = r#"{
+      "unknown_top_level": {"foo": "bar"},
+      "extra_usage": {
+        "is_enabled": true,
+        "utilization": 42.4,
+        "resets_at": "2026-12-01T00:00:00+00:00",
+        "unexpected_field": 123
+      },
+      "limits": [
+        {
+          "kind": "session",
+          "group": "session",
+          "percent": 25,
+          "multiplier": 2,
+          "extra_limit_field": true
+        },
+        {
+          "kind": "weekly_all",
+          "group": "weekly",
+          "percent": 10,
+          "multiplier": "1.5x"
+        }
+      ]
+    }"#;
+    let summary = summary_from_usage(serde_json::from_str(json).expect("parses with extra fields"));
+    assert_eq!(summary.groups[0].buckets[0].multiplier.as_deref(), Some("2x"));
+    assert_eq!(summary.groups[0].buckets[1].multiplier.as_deref(), Some("1.5x"));
+    assert_eq!(summary.notes.len(), 1);
+    assert_eq!(summary.notes[0].label, "Extra usage enabled");
+    assert_eq!(summary.notes[0].detail.as_deref(), Some("42% used"));
+    assert_eq!(summary.notes[0].expires_at.as_deref(), Some("2026-12-01T00:00:00+00:00"));
+
+    // Snapshot preserves notes and multiplier
+    let snap = QuotaSnapshot::from_summary(summary, utc(12, 0, 0), false);
+    assert_eq!(snap.notes.len(), 1);
+    assert_eq!(bucket(&snap, "session").multiplier.as_deref(), Some("2x"));
+}
+
+#[test]
+fn disabled_extra_usage_and_unit_multiplier_are_omitted() {
+    let json = r#"{
+      "extra_usage": {"is_enabled": false, "utilization": 0},
+      "limits": [
+        {"kind": "session", "group": "session", "percent": 25, "multiplier": 1}
+      ]
+    }"#;
+    let summary = summary_from_usage(serde_json::from_str(json).unwrap());
+    assert!(summary.notes.is_empty());
+    assert!(summary.groups[0].buckets[0].multiplier.is_none());
+}

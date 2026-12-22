@@ -794,6 +794,7 @@ pub fn read_antigravity_subagent_session_from_path(
         migration_strategy: None,
         migration_summary_model: None,
         owner_session_id: None,
+        hidden: false,
         permission_mode: None,
         workspace_id: None,
         last_read_at: None,

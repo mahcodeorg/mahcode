@@ -387,6 +387,9 @@ pub async fn start_server(
         tracing::warn!("Web UI bundle not embedded; build frontend/ and rebuild to serve it");
     }
     crate::claude_context_backfill::spawn_backfill(Arc::clone(&state.db));
+    if !cfg!(test) {
+        crate::combine_runner::recover_combine_jobs(state.clone());
+    }
     let reaction_state = state.clone();
     let reaction_scheduler = tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
@@ -413,9 +416,11 @@ pub async fn start_server(
     let reflection_scheduler = crate::reflection_scheduler::spawn_reflection_scheduler(state.clone());
     let quota_warmup_scheduler =
         crate::antigravity_quota_warmup::spawn_quota_warmup_scheduler(state.clone());
+    let claude_quota_probe = crate::claude_quota::spawn_background_probe();
     let process_wake = crate::process_wake::spawn_process_wake(state.clone());
     let session_wake = crate::session_wake::spawn_session_wake(state.clone());
     let bot_auto_compact = crate::bot_compactor::spawn_bot_auto_compact(state.clone());
+    let bot_idle_compact = crate::bot_compactor::spawn_bot_idle_compact(state.clone());
     let relay = state.relay.clone();
     let router =
         build_router_with_cors(state, config.api_token, remote_api, config.allowed_origins);
@@ -441,9 +446,11 @@ pub async fn start_server(
     automation_scheduler.abort();
     reflection_scheduler.abort();
     quota_warmup_scheduler.abort();
+    claude_quota_probe.abort();
     process_wake.abort();
     session_wake.abort();
     bot_auto_compact.abort();
+    bot_idle_compact.abort();
     relay.stop();
     result?;
     Ok(())
