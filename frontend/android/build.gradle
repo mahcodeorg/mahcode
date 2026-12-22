@@ -22,6 +22,13 @@ allprojects {
         google()
         mavenCentral()
     }
+    // Replace bundled ML Kit barcode scanning (4 KB-aligned libbarhopper_v3.so, ~20 MB)
+    // with the unbundled Play Services variant for Android 16 KB page-size compatibility.
+    configurations.configureEach {
+        resolutionStrategy.dependencySubstitution {
+            substitute module('com.google.mlkit:barcode-scanning') using module('com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1')
+        }
+    }
 }
 
 task clean(type: Delete) {
