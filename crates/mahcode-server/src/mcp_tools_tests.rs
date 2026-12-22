@@ -162,3 +162,76 @@ async fn search_sessions_filters_attached_sessions() {
         owner_a_id.to_string()
     );
 }
+
+#[tokio::test]
+async fn create_session_hidden_and_attached_ttl_defaults_and_overrides() {
+    let (state, dir) = test_state();
+    let dir_str = dir.path().to_string_lossy().into_owned();
+
+    // Plain session: hidden=false, ttl_seconds=null.
+    let owner = handle_create_session(&state, &args(json!({ "directory": dir_str })))
+        .await
+        .unwrap();
+    let owner_id: SessionId = serde_json::from_value(owner["id"].clone()).unwrap();
+    assert_eq!(owner["hidden"], false);
+    assert_eq!(owner["ttl_seconds"], Value::Null);
+    assert!(!state.db.get_session(&owner_id).unwrap().unwrap().hidden);
+
+    // Attached session with omitted hidden and ttl_seconds: defaults to hidden=true, ttl_seconds=86400.
+    let default_attached = handle_create_session(
+        &state,
+        &args(json!({ "directory": dir_str, "parent_session_id": owner_id.to_string() })),
+    )
+    .await
+    .unwrap();
+    let default_id: SessionId = serde_json::from_value(default_attached["id"].clone()).unwrap();
+    assert_eq!(default_attached["hidden"], true);
+    assert_eq!(default_attached["ttl_seconds"], 86400);
+    let rec = state.db.get_session(&default_id).unwrap().unwrap();
+    assert!(rec.hidden);
+    assert_eq!(rec.ttl_seconds, Some(86400));
+
+    // Attached session with explicit hidden=false and ttl_seconds=3600.
+    let visible_attached = handle_create_session(
+        &state,
+        &args(json!({
+            "directory": dir_str,
+            "parent_session_id": owner_id.to_string(),
+            "hidden": false,
+            "ttl_seconds": 3600
+        })),
+    )
+    .await
+    .unwrap();
+    let visible_id: SessionId = serde_json::from_value(visible_attached["id"].clone()).unwrap();
+    assert_eq!(visible_attached["hidden"], false);
+    assert_eq!(visible_attached["ttl_seconds"], 3600);
+    let rec = state.db.get_session(&visible_id).unwrap().unwrap();
+    assert!(!rec.hidden);
+    assert_eq!(rec.ttl_seconds, Some(3600));
+
+    // Attached session with explicit ttl_seconds=null clears the default.
+    let forever_attached = handle_create_session(
+        &state,
+        &args(json!({
+            "directory": dir_str,
+            "parent_session_id": owner_id.to_string(),
+            "ttl_seconds": null
+        })),
+    )
+    .await
+    .unwrap();
+    let forever_id: SessionId = serde_json::from_value(forever_attached["id"].clone()).unwrap();
+    assert_eq!(forever_attached["ttl_seconds"], Value::Null);
+    assert_eq!(state.db.get_session(&forever_id).unwrap().unwrap().ttl_seconds, None);
+
+    // Invalid hidden type rejected.
+    let (code, msg, _) = handle_create_session(
+        &state,
+        &args(json!({ "directory": dir_str, "hidden": "yes" })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code, ERR_INVALID_PARAMS);
+    assert!(msg.contains("boolean"), "{msg}");
+}

@@ -8,6 +8,7 @@ import { tabStatus, type ProbeResult, type TabStatus } from '../components/layou
 import type { AuthState } from '../store/authState';
 import type { HostSnapshot } from '../store/hosts';
 import { needsToken, type ServerConfig } from '../store/servers';
+import { isHiddenSession } from '../session/sidebarModel';
 import { formatHostLabel } from './multiHost';
 
 export interface HostSection {
@@ -49,9 +50,9 @@ export interface HostSectionInput {
   collapsed: ReadonlySet<string>;
 }
 
-/** Top-level sessions only: children and worker sessions nest elsewhere. */
+/** Top-level sessions only: children and hidden worker sessions nest elsewhere. */
 export function treeSessionsOf(sessions: readonly SessionRecord[]): SessionRecord[] {
-  return sessions.filter((s) => !s.parent_session_id && !s.owner_session_id);
+  return sessions.filter((s) => !s.parent_session_id && !isHiddenSession(s));
 }
 
 export function buildHostSections(input: HostSectionInput): HostSection[] {

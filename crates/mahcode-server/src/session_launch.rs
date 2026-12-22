@@ -16,6 +16,7 @@ pub(crate) struct NewSession<'a> {
     pub ttl_seconds: Option<i64>,
     pub automation_id: Option<&'a str>,
     pub owner_session_id: Option<SessionId>,
+    pub hidden: bool,
 }
 
 /// Insert an idle top-level session, store its model/TTL/automation tags and
@@ -39,6 +40,9 @@ pub(crate) fn create_session_in_project(
     }
     if let Some(owner_session_id) = spec.owner_session_id.as_ref() {
         state.db.set_session_owner(&session.id, Some(owner_session_id))?;
+    }
+    if spec.hidden {
+        state.db.set_session_hidden(&session.id, true)?;
     }
     let record = state
         .db
@@ -70,6 +74,7 @@ pub(crate) fn create_session_in_workspace(
             ttl_seconds: None,
             automation_id: None,
             owner_session_id: None,
+            hidden: false,
         },
     )?;
     state

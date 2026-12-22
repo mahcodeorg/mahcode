@@ -53,18 +53,31 @@ pub(crate) async fn delete_session(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ServerError> {
-    let root = parse_session_id(&id)?;
+    let workspace_ids = delete_session_no_cleanup(&state, &id).await?;
+    crate::routes_workspaces::cleanup_empty_managed_workspaces(&state, workspace_ids).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn delete_session_no_cleanup(
+    state: &AppState,
+    id: &str,
+) -> Result<std::collections::BTreeSet<String>, ServerError> {
+    let root = parse_session_id(id)?;
     let tree = state.db.list_session_tree(&root)?;
     if tree.is_empty() {
-        return Err(ServerError::NotFoundSession(id));
+        return Err(ServerError::NotFoundSession(id.to_string()));
     }
     // Suppress watchdog/auto-reaction follow-ups while runners wind down.
     state
         .db
         .set_stop_latch(&root, crate::db::SessionStopSource::ManualUser)?;
-    cancel_tree(&state, root, &tree).await;
-    let (tree, _guards) = wait_until_quiescent(&state, root, &id).await?;
+    cancel_tree(state, root, &tree).await;
+    let (tree, _guards) = wait_until_quiescent(state, root, id).await?;
     let ids = tree.iter().map(|session| session.id).collect::<Vec<_>>();
+    let workspace_ids: std::collections::BTreeSet<String> = tree
+        .iter()
+        .filter_map(|session| session.workspace_id.clone())
+        .collect();
     let worktrees: Vec<(String, String)> = tree
         .iter()
         .filter_map(|session| {
@@ -107,7 +120,7 @@ pub(crate) async fn delete_session(
             session_id: *session_id,
         });
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(workspace_ids)
 }
 
 pub(crate) fn child_is_active(state: ChildRunState) -> bool {

@@ -57,9 +57,18 @@ const time = (iso: string | null | undefined): number => {
 export const isPinned = (s: SessionRecord): boolean => !!s.pinned_at;
 export const isArchived = (s: SessionRecord): boolean => !!s.archived_at;
 
-/** True when `session` is attached to an owner session that is present in `sessionIds`. */
-export function isAttachedSession(session: Pick<SessionRecord, 'owner_session_id'>, sessionIds: ReadonlySet<string>): boolean {
-  return Boolean(session.owner_session_id && sessionIds.has(session.owner_session_id));
+/** True when a session should be hidden from the main sidebar and workspace lists. */
+export function isHiddenSession(session: Pick<SessionRecord, 'owner_session_id' | 'hidden'>): boolean {
+  return session.hidden === true || (Boolean(session.owner_session_id) && session.hidden !== false);
+}
+
+/** True when `session` should be hidden because it is explicitly hidden or attached to a present owner session. */
+export function isAttachedSession(
+  session: Pick<SessionRecord, 'owner_session_id' | 'hidden'>,
+  sessionIds: ReadonlySet<string>,
+): boolean {
+  if (session.hidden === true) return true;
+  return Boolean(session.owner_session_id && session.hidden !== false && sessionIds.has(session.owner_session_id));
 }
 
 const byRecency = (a: SessionRecord, b: SessionRecord) => time(b.updated_at) - time(a.updated_at);

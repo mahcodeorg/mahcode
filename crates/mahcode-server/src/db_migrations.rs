@@ -135,6 +135,17 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
         "CREATE INDEX IF NOT EXISTS idx_sessions_owner ON sessions(owner_session_id)",
         [],
     )?;
+    if !session_column_exists(conn, "hidden")? {
+        conn.execute(
+            "ALTER TABLE sessions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+        // Preserve existing behavior: previously-attached sessions were always hidden.
+        conn.execute(
+            "UPDATE sessions SET hidden = 1 WHERE owner_session_id IS NOT NULL",
+            [],
+        )?;
+    }
     let missing_session_ids = {
         let mut statement =
             conn.prepare("SELECT id FROM sessions WHERE inference_session_id IS NULL")?;

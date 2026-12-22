@@ -21,6 +21,8 @@ use crate::{AppState, ServerError};
 pub const MIN_TTL_SECONDS: i64 = 300;
 /// Largest accepted TTL (90 days).
 pub const MAX_TTL_SECONDS: i64 = 90 * 24 * 60 * 60;
+/// Default inactivity TTL applied when creating an attached session (`parent_session_id` set) without specifying `ttl_seconds` (24 hours).
+pub const DEFAULT_ATTACHED_TTL_SECONDS: i64 = 24 * 60 * 60;
 /// Default delay between sweeps.
 pub const DEFAULT_SWEEP_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// Minimum sweep interval accepted from the environment.
@@ -58,7 +60,12 @@ pub fn parse_ttl(value: Option<&Value>) -> Result<Option<i64>, String> {
 
 /// JSON schema fragment for the `ttl_seconds` property of `create_session`.
 pub fn create_session_ttl_schema() -> Value {
-    serde_json::json!({ "type": "integer", "minimum": MIN_TTL_SECONDS, "maximum": MAX_TTL_SECONDS, "description": TTL_DESCRIPTION })
+    serde_json::json!({
+        "type": ["integer", "null"],
+        "minimum": MIN_TTL_SECONDS,
+        "maximum": MAX_TTL_SECONDS,
+        "description": format!("{TTL_DESCRIPTION} Defaults to {DEFAULT_ATTACHED_TTL_SECONDS} (24 hours) when parent_session_id is provided and ttl_seconds is omitted; pass null to keep the session forever.")
+    })
 }
 
 /// MCP catalog entries contributed by this module.

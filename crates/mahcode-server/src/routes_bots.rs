@@ -309,6 +309,7 @@ pub async fn create_bot(
             ttl_seconds: None,
             automation_id: None,
             owner_session_id: None,
+            hidden: false,
         },
     ) {
         Ok(session) => session,
