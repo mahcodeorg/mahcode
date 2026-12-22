@@ -2,7 +2,9 @@
 //! needs user input (permission prompt or question).
 //!
 //! A daemon task subscribes to both the system [`EventBus`] (terminal session
-//! status changes and `QuestionRequested`) and the live
+//! status changes — `Completed`, `Faulted`, and `Idle` with `last_outcome ==
+//! "completed"`, as emitted by native and external engines — plus
+//! `QuestionRequested`) and the live
 //! [`PermissionCoordinator`] prompt stream. For each candidate worker session:
 //! - Looks up `session.owner_session_id`.
 //! - Only wakes if the owner is a Project Bot (`db.get_bot_by_session_id`) and
@@ -109,7 +111,10 @@ pub(crate) async fn run_session_wake_loop(
         let candidate = tokio::select! {
             recv = events.recv(), if events_open => match recv {
                 Ok(SystemEvent::SessionStatusChanged { session_id, status })
-                    if matches!(status, SessionStatus::Completed | SessionStatus::Faulted) =>
+                    if matches!(
+                        status,
+                        SessionStatus::Completed | SessionStatus::Faulted | SessionStatus::Idle
+                    ) =>
                 {
                     Some(WorkerWakeEvent::StatusChanged { session_id, status })
                 }
@@ -225,7 +230,20 @@ pub(crate) fn handle_wake_event(
 
     let (dedup_key, text) = match event {
         WorkerWakeEvent::StatusChanged { status, .. } => {
-            let status_str = status_label(status);
+            // Normal turns (native and external engines such as antigravity,
+            // claude_code, and codex) finish as `Idle` with `last_outcome =
+            // "completed"`; cancelled/input_required/reset idle transitions must
+            // not emit a completion wake-up.
+            let status_str = match status {
+                SessionStatus::Idle => {
+                    if worker.last_outcome.as_deref() != Some("completed") {
+                        return;
+                    }
+                    "completed"
+                }
+                SessionStatus::Running => return,
+                SessionStatus::Completed | SessionStatus::Faulted => status_label(status),
+            };
             let stamp = worker
                 .status_changed_at
                 .map(|t| t.timestamp_millis())
