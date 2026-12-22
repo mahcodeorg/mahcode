@@ -1,6 +1,7 @@
 // Server-synced tab/split layout of the active workspace (§5.3, §4.7): load
-// `GET /layout`, edit through pure ops, persist via `LayoutSyncClient`, and
-// apply `workspace_layout_changed` events from other devices.
+// `GET /layout`, edit through pure ops, and persist via `LayoutSyncClient`.
+// Live `workspace_layout_changed` events from other devices are intentionally
+// ignored so devices do not hijack each other's open tabs or active session.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http';
@@ -82,7 +83,6 @@ interface Loaded {
 /** Returns `null` while loading, without a workspace, or when the daemon has no layout endpoint. */
 export function useWorkspaceLayout({
   api,
-  socket,
   workspaceId,
   initialSessionId,
   pinnedSessionIds,
@@ -133,25 +133,14 @@ export function useWorkspaceLayout({
         sync.update(initial);
       })
       .catch(() => undefined);
-    const off = socket.onMessage((message) => {
-      if (message.kind !== 'event' || message.type !== 'workspace_layout_changed' || message.workspace_id !== workspaceId) return;
-      const sync = syncRef.current;
-      if (!sync) return;
-      if (message.layout !== undefined) sync.applyRemote(message.revision, message.layout);
-      else
-        getWorkspaceLayout(client, workspaceId)
-          .then((doc) => sync.applyRemote(doc.revision, doc.layout))
-          .catch(() => undefined);
-    });
     return () => {
       cancelled = true;
-      off();
       const sync = syncRef.current;
       syncRef.current = null;
       sync?.flushNow().catch(() => undefined);
       sync?.dispose();
     };
-  }, [api, socket, workspaceId]);
+  }, [api, workspaceId]);
 
   const apply = useCallback(
     (op: LayoutOp) => {
@@ -163,7 +152,8 @@ export function useWorkspaceLayout({
       layoutRef.current = next;
       rememberLayout(workspaceId, next);
       setLoaded({ workspaceId, layout: next });
-      sync.update(next, (base) => op(base ?? current));
+      // Persist the local layout as-is without rebasing onto another device's tabs on 409.
+      sync.update(next);
     },
     [workspaceId],
   );
