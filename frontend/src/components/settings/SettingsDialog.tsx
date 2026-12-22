@@ -127,6 +127,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               <div key={group.heading} className="flex gap-1 md:mt-2 md:flex-col md:gap-0.5">
                 <div className="hidden px-3 pt-1 pb-1 text-[11px] font-medium tracking-wide text-faint uppercase md:block">{group.heading}</div>
                 {group.sections.map((item) => {
+                  const Icon = item.icon;
                   const active = section === item.id;
                   return (
                     <button
@@ -135,11 +136,29 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       onClick={() => setSection(item.id)}
                       aria-current={active ? 'page' : undefined}
                       className={clsx(
-                        'shrink-0 rounded-lg px-3 py-1.5 text-left text-[13px] transition-colors',
-                        active ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised/50 hover:text-fg',
+                        'group relative flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+                        active
+                          ? 'bg-raised font-medium text-fg shadow-sm'
+                          : 'text-muted hover:bg-raised/60 hover:text-fg',
                       )}
                     >
-                      {item.label}
+                      {active ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-1/2 left-0 hidden h-4 w-[2px] -translate-y-1/2 rounded-r-full bg-accent md:block"
+                        />
+                      ) : null}
+                      <span
+                        aria-hidden="true"
+                        className={clsx(
+                          'flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all duration-150',
+                          item.iconClass,
+                          active ? 'ring-1 shadow-xs' : 'opacity-90 group-hover:opacity-100 group-hover:ring-1',
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5" strokeWidth={active ? 2.1 : 1.8} />
+                      </span>
+                      <span className="truncate">{item.label}</span>
                     </button>
                   );
                 })}

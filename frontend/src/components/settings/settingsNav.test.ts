@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { ALL_SECTIONS, filterNav, isSectionId, parseSettingsHash, settingsHash, stepSection } from './settingsNav';
 
 describe('settingsNav', () => {
-  it('has unique section ids and the expected groups', () => {
+  it('has unique section ids, icon tiles, and the expected groups', () => {
     expect(new Set(ALL_SECTIONS.map((s) => s.id)).size).toBe(ALL_SECTIONS.length);
     expect(filterNav('').map((g) => g.heading)).toEqual(['App', 'Agents', 'Daemon', 'About']);
+    for (const section of ALL_SECTIONS) {
+      expect(section.icon).toBeDefined();
+      expect(section.iconClass.length).toBeGreaterThan(0);
+    }
+    expect(new Set(ALL_SECTIONS.map((s) => s.iconClass)).size).toBe(ALL_SECTIONS.length);
   });
 
   it('round-trips deep links', () => {

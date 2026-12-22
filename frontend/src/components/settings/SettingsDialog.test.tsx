@@ -20,6 +20,11 @@ describe('SettingsDialog', () => {
       expect(html).toContain(label);
     }
     expect(html).not.toContain('>Memory</button>');
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain('rounded-r-full bg-accent');
+    expect(html).toContain('bg-violet-500/15');
+    expect(html).toContain('bg-indigo-500/15');
+    expect(html).toContain('bg-emerald-500/15');
     expect(html).toContain('Input Box');
     expect(html).toContain('Send message');
     expect(html).toContain('Cmd+Enter');
