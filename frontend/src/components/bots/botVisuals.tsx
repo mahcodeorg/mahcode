@@ -2,8 +2,10 @@ import { Bot, Compass, Shield, Sparkles, Terminal, Zap, type LucideIcon } from '
 import type { CSSProperties } from 'react';
 import type { BotView } from '../../api/bots';
 import botAvatarsSprite from '../../assets/bot-avatars.webp';
+import botAvatarsCyberSprite from '../../assets/bot-avatars-cyber.webp';
 
-export const BOT_AVATAR_COUNT = 100;
+export const BOT_AVATARS_PER_SHEET = 100;
+export const BOT_AVATAR_COUNT = 200;
 export const BOT_AVATAR_COLS = 10;
 export const BOT_AVATAR_ROWS = 10;
 
@@ -19,9 +21,10 @@ const LEGACY_ICON_TO_AVATAR: Record<string, number> = {
 };
 
 /**
- * Resolve a bot's `icon` string to a tile index `0..99` in the 10×10 robot
- * avatar sprite sheet. Supports `"avatar:<n>"`, bare integer `"<n>"`, and
- * legacy icon names; falls back to `0` for unknown or out-of-range values.
+ * Resolve a bot's `icon` string to a tile index `0..199` across the two 10×10
+ * robot avatar sprite sheets (Robots `0..99`, Cyber `100..199`). Supports
+ * `"avatar:<n>"`, bare integer `"<n>"`, and legacy icon names; falls back to
+ * `0` for unknown or out-of-range values.
  */
 export function parseBotAvatarIndex(icon: string): number {
   const trimmed = icon.trim();
@@ -38,16 +41,19 @@ export function parseBotAvatarIndex(icon: string): number {
 
 /**
  * Inline CSS sprite styles selecting one tile from the 10×10 zero-gutter
- * robot avatar sprite sheet (`bot-avatars.webp`).
+ * robot avatar sprite sheets (`bot-avatars.webp` for `0..99`,
+ * `bot-avatars-cyber.webp` for `100..199`).
  */
 export function botAvatarStyle(icon: string): CSSProperties {
   const idx = parseBotAvatarIndex(icon);
-  const row = Math.floor(idx / BOT_AVATAR_COLS);
-  const col = idx % BOT_AVATAR_COLS;
+  const sprite = idx >= BOT_AVATARS_PER_SHEET ? botAvatarsCyberSprite : botAvatarsSprite;
+  const local = idx % BOT_AVATARS_PER_SHEET;
+  const row = Math.floor(local / BOT_AVATAR_COLS);
+  const col = local % BOT_AVATAR_COLS;
   const x = (col / (BOT_AVATAR_COLS - 1)) * 100;
   const y = (row / (BOT_AVATAR_ROWS - 1)) * 100;
   return {
-    backgroundImage: `url(${botAvatarsSprite})`,
+    backgroundImage: `url(${sprite})`,
     backgroundSize: `${BOT_AVATAR_COLS * 100}% ${BOT_AVATAR_ROWS * 100}%`,
     backgroundPosition: `${x}% ${y}%`,
     backgroundRepeat: 'no-repeat',

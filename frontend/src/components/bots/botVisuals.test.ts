@@ -3,13 +3,15 @@ import {
   BOT_AVATAR_COLS,
   BOT_AVATAR_COUNT,
   BOT_AVATAR_ROWS,
+  BOT_AVATARS_PER_SHEET,
   botAvatarStyle,
   parseBotAvatarIndex,
 } from './botVisuals';
 
 describe('botVisuals sprite helpers', () => {
-  it('exposes 10x10 sprite sheet constants', () => {
-    expect(BOT_AVATAR_COUNT).toBe(100);
+  it('exposes dual 10x10 sprite sheet constants', () => {
+    expect(BOT_AVATARS_PER_SHEET).toBe(100);
+    expect(BOT_AVATAR_COUNT).toBe(200);
     expect(BOT_AVATAR_COLS).toBe(10);
     expect(BOT_AVATAR_ROWS).toBe(10);
   });
@@ -18,9 +20,14 @@ describe('botVisuals sprite helpers', () => {
     expect(parseBotAvatarIndex('avatar:0')).toBe(0);
     expect(parseBotAvatarIndex('avatar:42')).toBe(42);
     expect(parseBotAvatarIndex('avatar:99')).toBe(99);
+    expect(parseBotAvatarIndex('avatar:100')).toBe(100);
+    expect(parseBotAvatarIndex('avatar:142')).toBe(142);
+    expect(parseBotAvatarIndex('avatar:199')).toBe(199);
     expect(parseBotAvatarIndex('0')).toBe(0);
     expect(parseBotAvatarIndex('7')).toBe(7);
     expect(parseBotAvatarIndex('99')).toBe(99);
+    expect(parseBotAvatarIndex('100')).toBe(100);
+    expect(parseBotAvatarIndex('199')).toBe(199);
 
     expect(parseBotAvatarIndex('bot')).toBe(0);
     expect(parseBotAvatarIndex('rocket')).toBe(3);
@@ -32,14 +39,14 @@ describe('botVisuals sprite helpers', () => {
     expect(parseBotAvatarIndex('brain')).toBe(31);
 
     expect(parseBotAvatarIndex('avatar:-1')).toBe(0);
-    expect(parseBotAvatarIndex('avatar:100')).toBe(0);
-    expect(parseBotAvatarIndex('100')).toBe(0);
+    expect(parseBotAvatarIndex('avatar:200')).toBe(0);
+    expect(parseBotAvatarIndex('200')).toBe(0);
     expect(parseBotAvatarIndex('avatar:abc')).toBe(0);
     expect(parseBotAvatarIndex('unknown')).toBe(0);
     expect(parseBotAvatarIndex('')).toBe(0);
   });
 
-  it('computes exact CSS sprite backgroundPosition percentages', () => {
+  it('computes exact CSS sprite backgroundPosition percentages for both sheets', () => {
     const first = botAvatarStyle('avatar:0');
     expect(first.backgroundSize).toBe('1000% 1000%');
     expect(first.backgroundPosition).toBe('0% 0%');
@@ -48,11 +55,31 @@ describe('botVisuals sprite helpers', () => {
 
     const last = botAvatarStyle('avatar:99');
     expect(last.backgroundPosition).toBe('100% 100%');
+    expect(last.backgroundImage).toBe(first.backgroundImage);
 
     const fortyTwo = botAvatarStyle('avatar:42');
     expect(fortyTwo.backgroundPosition).toBe(`${(2 / 9) * 100}% ${(4 / 9) * 100}%`);
 
     const rocket = botAvatarStyle('rocket');
     expect(rocket.backgroundPosition).toBe(`${(3 / 9) * 100}% 0%`);
+
+    const cyberFirst = botAvatarStyle('avatar:100');
+    expect(cyberFirst.backgroundSize).toBe('1000% 1000%');
+    expect(cyberFirst.backgroundPosition).toBe('0% 0%');
+    expect(cyberFirst.backgroundRepeat).toBe('no-repeat');
+    expect(cyberFirst.backgroundImage).toMatch(/^url\(.+\)$/);
+    expect(cyberFirst.backgroundImage).not.toBe(first.backgroundImage);
+
+    const cyber142 = botAvatarStyle('avatar:142');
+    expect(cyber142.backgroundPosition).toBe(`${(2 / 9) * 100}% ${(4 / 9) * 100}%`);
+    expect(cyber142.backgroundImage).toBe(cyberFirst.backgroundImage);
+
+    const cyberLast = botAvatarStyle('avatar:199');
+    expect(cyberLast.backgroundPosition).toBe('100% 100%');
+    expect(cyberLast.backgroundImage).toBe(cyberFirst.backgroundImage);
+
+    const outOfRange = botAvatarStyle('avatar:200');
+    expect(outOfRange.backgroundImage).toBe(first.backgroundImage);
+    expect(outOfRange.backgroundPosition).toBe('0% 0%');
   });
 });
