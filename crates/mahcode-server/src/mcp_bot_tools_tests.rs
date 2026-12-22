@@ -1,0 +1,405 @@
+//! Tests for Project Bot, workspace, project, session-lifecycle, and extended
+//! search/automation MCP tools.
+
+use chrono::Utc;
+use mahcode_core::{Message, MessageId, Role, Session, SessionId, SessionStatus, ToolCall};
+use serde_json::{Value, json};
+
+use crate::automation_test_support::{PROJECT, harness};
+use crate::db::ToolCallRecord;
+use crate::db_bots::{BotRecord, DEFAULT_AUTO_COMPACT_TOKENS, DEFAULT_KEEP_RECENT_TURNS};
+use crate::db_workspaces::{NewWorkspace, WorkspaceKind, WorkspacePatch, WorkspaceSetupState};
+use crate::mcp::{JsonRpcRequest, handle_mcp_request, handle_mcp_request_scoped};
+
+async fn call_tool(
+    state: &crate::AppState,
+    name: &str,
+    arguments: Value,
+    caller: Option<SessionId>,
+) -> Result<Value, String> {
+    let response = handle_mcp_request_scoped(
+        state,
+        JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(json!(1)),
+            method: "tools/call".into(),
+            params: Some(json!({ "name": name, "arguments": arguments })),
+        },
+        caller,
+        None,
+    )
+    .await;
+    if let Some(err) = response.error {
+        return Err(err.message);
+    }
+    let result = response.result.expect("tool result");
+    let is_error = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
+    if is_error {
+        let msg = result
+            .get("content")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.first())
+            .and_then(|item| item.get("text"))
+            .and_then(Value::as_str)
+            .unwrap_or("tool error")
+            .to_string();
+        return Err(msg);
+    }
+    Ok(result
+        .get("structuredContent")
+        .cloned()
+        .unwrap_or(result))
+}
+
+fn insert_test_session(
+    state: &crate::AppState,
+    id: SessionId,
+    project_id: &str,
+    workspace_id: Option<&str>,
+    title: &str,
+    status: SessionStatus,
+) {
+    let now = Utc::now();
+    state
+        .db
+        .insert_session(&Session {
+            id,
+            project_id: project_id.into(),
+            parent_session_id: None,
+            agent: "Code".into(),
+            title: Some(title.into()),
+            status,
+            messages: Vec::new(),
+            created_at: now,
+            updated_at: now,
+        })
+        .unwrap();
+    if let Some(ws_id) = workspace_id {
+        state.db.assign_session_to_workspace(&id, ws_id).unwrap();
+    }
+}
+
+fn seed_bot(state: &crate::AppState, bot_id: &str, name: &str) -> BotRecord {
+    let sid = SessionId::new();
+    insert_test_session(state, sid, PROJECT, None, name, SessionStatus::Idle);
+    let now = Utc::now().timestamp_millis();
+    let bot = BotRecord {
+        id: bot_id.into(),
+        project_id: PROJECT.into(),
+        session_id: sid,
+        name: name.into(),
+        icon: "bot".into(),
+        color: "purple".into(),
+        instructions: "Coordinate project work.".into(),
+        compactor_model: None,
+        compactor_prompt: None,
+        auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
+        keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
+        created_at: now,
+        updated_at: now,
+    };
+    state.db.insert_bot(&bot).unwrap();
+    bot
+}
+
+#[tokio::test]
+async fn bot_tools_are_registered_in_tools_list() {
+    let h = harness();
+    let response = handle_mcp_request(
+        &h.state,
+        JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(json!(1)),
+            method: "tools/list".into(),
+            params: None,
+        },
+    )
+    .await;
+    let tools = response.result.unwrap()["tools"].as_array().unwrap().clone();
+    for expected in [
+        "list_projects",
+        "list_workspaces",
+        "create_workspace",
+        "delete_workspace",
+        "stop_session",
+        "delete_session",
+        "bot_get",
+        "bot_update",
+    ] {
+        assert!(tools.iter().any(|t| t["name"] == expected), "missing {expected}");
+    }
+}
+
+#[tokio::test]
+async fn list_projects_and_list_workspaces() {
+    let h = harness();
+    let state = &h.state;
+    let active = state
+        .db
+        .insert_workspace(&NewWorkspace {
+            project_id: PROJECT,
+            path: "/tmp/ws-active",
+            kind: WorkspaceKind::Managed,
+            name: "feat-1",
+            display_name: None,
+            base_ref: Some("main"),
+            parent_workspace_id: None,
+            created_by_session_id: None,
+            note: "active ws",
+            setup_state: WorkspaceSetupState::Ok,
+            sort_order: None,
+        })
+        .unwrap();
+    let archived = state
+        .db
+        .insert_workspace(&NewWorkspace {
+            project_id: PROJECT,
+            path: "/tmp/ws-archived",
+            kind: WorkspaceKind::Managed,
+            name: "old-branch",
+            display_name: None,
+            base_ref: Some("main"),
+            parent_workspace_id: None,
+            created_by_session_id: None,
+            note: "done",
+            setup_state: WorkspaceSetupState::Ok,
+            sort_order: None,
+        })
+        .unwrap();
+    state
+        .db
+        .update_workspace(
+            &archived.id,
+            &WorkspacePatch {
+                archived_at: Some(Some("2026-01-01T00:00:00.000Z")),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let s_run = SessionId::new();
+    insert_test_session(
+        state,
+        s_run,
+        PROJECT,
+        Some(&active.id),
+        "Running task",
+        SessionStatus::Running,
+    );
+
+    let projects = call_tool(state, "list_projects", json!({}), None).await.unwrap();
+    assert_eq!(projects["count"], 1);
+    let p = &projects["projects"][0];
+    assert_eq!(p["id"], PROJECT);
+    assert_eq!(p["active_session_count"], 1);
+    assert!(p["workspace_count"].as_u64().unwrap() >= 1);
+
+    let ws_default = call_tool(
+        state,
+        "list_workspaces",
+        json!({ "project_id": PROJECT }),
+        None,
+    )
+    .await
+    .unwrap();
+    let names: Vec<&str> = ws_default["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|w| w["name"].as_str())
+        .collect();
+    assert!(names.contains(&"feat-1"));
+    assert!(!names.contains(&"old-branch"));
+
+    let ws_all = call_tool(
+        state,
+        "list_workspaces",
+        json!({ "project_id": PROJECT, "include_archived": true }),
+        None,
+    )
+    .await
+    .unwrap();
+    let all_names: Vec<&str> = ws_all["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|w| w["name"].as_str())
+        .collect();
+    assert!(all_names.contains(&"old-branch"));
+}
+
+#[tokio::test]
+async fn search_sessions_filters_project_workspace_and_attaches_attention() {
+    let h = harness();
+    let state = &h.state;
+    let ws1 = state
+        .db
+        .insert_workspace(&NewWorkspace {
+            project_id: PROJECT,
+            path: "/tmp/ws-s1",
+            kind: WorkspaceKind::Managed,
+            name: "ws-one",
+            display_name: None,
+            base_ref: Some("main"),
+            parent_workspace_id: None,
+            created_by_session_id: None,
+            note: "",
+            setup_state: WorkspaceSetupState::Ok,
+            sort_order: None,
+        })
+        .unwrap();
+
+    let s1 = SessionId::new();
+    let s2 = SessionId::new();
+    insert_test_session(state, s1, PROJECT, Some(&ws1.id), "Alpha", SessionStatus::Idle);
+    insert_test_session(state, s2, PROJECT, None, "Beta", SessionStatus::Idle);
+
+    // Pending question tool call on s1 => attention = "question".
+    let msg_id = MessageId::new();
+    state
+        .db
+        .insert_message(&Message {
+            id: msg_id,
+            session_id: s1,
+            role: Role::Assistant,
+            content: String::new(),
+            tool_calls: vec![ToolCall {
+                id: "q-1".into(),
+                name: "question".into(),
+                arguments: json!({ "question": "Continue?" }),
+            }],
+            tool_results: Vec::new(),
+            thinking: None,
+            token_usage: None,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    state
+        .db
+        .insert_tool_call(&ToolCallRecord {
+            id: "q-1".into(),
+            session_id: s1,
+            message_id: Some(msg_id),
+            tool_name: "question".into(),
+            arguments: json!({ "question": "Continue?" }),
+            result: None,
+            is_error: false,
+            duration_ms: None,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+
+    let res = call_tool(
+        state,
+        "search_sessions",
+        json!({ "project_id": PROJECT, "workspace_id": ws1.id }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res["count"], 1);
+    let hit = &res["sessions"][0];
+    assert_eq!(hit["id"], s1.to_string());
+    assert_eq!(hit["workspace_id"], ws1.id);
+    assert_eq!(hit["attention"], "question");
+}
+
+#[tokio::test]
+async fn stop_session_and_delete_session_guards() {
+    let h = harness();
+    let state = &h.state;
+    let idle = SessionId::new();
+    let running = SessionId::new();
+    insert_test_session(state, idle, PROJECT, None, "Idle one", SessionStatus::Idle);
+    insert_test_session(state, running, PROJECT, None, "Busy one", SessionStatus::Running);
+
+    let err = call_tool(state, "delete_session", json!({ "session_id": running }), None)
+        .await
+        .unwrap_err();
+    assert!(err.contains("running"), "{err}");
+
+    let stopped = call_tool(state, "stop_session", json!({ "session_id": running }), None)
+        .await
+        .unwrap();
+    assert_eq!(stopped["session_id"], running.to_string());
+    assert!(state.db.has_stop_latch(&running).unwrap());
+
+    let deleted = call_tool(state, "delete_session", json!({ "session_id": idle }), None)
+        .await
+        .unwrap();
+    assert_eq!(deleted["deleted"], true);
+    assert!(state.db.get_session(&idle).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn bot_get_update_and_automations_target_bot_id() {
+    let h = harness();
+    let state = &h.state;
+    let bot = seed_bot(state, "bot-mcp-1", "Captain");
+
+    // Defaults to caller session's bot when bot_id is omitted.
+    let got = call_tool(state, "bot_get", json!({}), Some(bot.session_id))
+        .await
+        .unwrap();
+    assert_eq!(got["id"], "bot-mcp-1");
+    assert_eq!(got["name"], "Captain");
+
+    let updated = call_tool(
+        state,
+        "bot_update",
+        json!({
+            "name": "Admiral",
+            "instructions": "Ship weekly summaries.",
+            "auto_compact_tokens": 150000,
+            "keep_recent_turns": 8,
+        }),
+        Some(bot.session_id),
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated["name"], "Admiral");
+    assert_eq!(updated["instructions"], "Ship weekly summaries.");
+    assert_eq!(updated["auto_compact_tokens"], 150000);
+    assert_eq!(updated["keep_recent_turns"], 8);
+    assert_eq!(
+        state.db.get_session(&bot.session_id).unwrap().unwrap().title.as_deref(),
+        Some("Admiral")
+    );
+
+    let bad = call_tool(
+        state,
+        "bot_update",
+        json!({ "bot_id": "bot-mcp-1", "keep_recent_turns": 99 }),
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert!(bad.contains("keep_recent_turns"), "{bad}");
+
+    // Automations with target_bot_id.
+    let created = call_tool(
+        state,
+        "create_automation",
+        json!({
+            "name": "Morning Ping",
+            "project_id": PROJECT,
+            "prompt": "Check worker status",
+            "target_bot_id": "bot-mcp-1",
+            "schedule": { "type": "interval", "every_seconds": 3600 },
+        }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(created["target_bot_id"], "bot-mcp-1");
+
+    let listed = call_tool(
+        state,
+        "list_automations",
+        json!({ "target_bot_id": "bot-mcp-1" }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(listed["automations"].as_array().unwrap().len(), 1);
+}

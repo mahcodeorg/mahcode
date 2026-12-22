@@ -186,6 +186,10 @@ mod mcp_send_message;
 pub mod mcp_stream;
 pub mod mcp_relay_tools;
 pub mod mcp_automation_tools;
+pub mod mcp_bot_tools;
+#[cfg(test)]
+#[path = "mcp_bot_tools_tests.rs"]
+mod mcp_bot_tools_tests;
 pub mod mcp_memory_tools;
 pub mod memory_settings;
 pub(crate) mod memory_tool;
@@ -197,6 +201,7 @@ pub mod reflection_scheduler;
 pub mod process_registry;
 mod process_signals;
 mod process_wake;
+mod session_wake;
 pub(crate) mod routes_processes;
 pub(crate) mod charges_observer;
 #[cfg(test)]

@@ -79,8 +79,8 @@ fn err_resp(status: StatusCode, code: &str, message: Option<String>) -> Response
     (status, Json(body)).into_response()
 }
 
-fn lifecycle_err_resp(err: WorkspaceLifecycleError) -> Response {
-    let (status, code) = match &err {
+pub(crate) fn lifecycle_err_status(err: &WorkspaceLifecycleError) -> (StatusCode, &'static str, String) {
+    let (status, code) = match err {
         WorkspaceLifecycleError::InvalidName(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_name"),
         WorkspaceLifecycleError::InvalidBranch(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_branch"),
         WorkspaceLifecycleError::InvalidPath(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_path"),
@@ -92,7 +92,7 @@ fn lifecycle_err_resp(err: WorkspaceLifecycleError) -> Response {
             (StatusCode::INTERNAL_SERVER_ERROR, "git_failed")
         }
     };
-    err_resp(status, code, Some(err.message()))
+    (status, code, err.message())
 }
 
 fn data_dir() -> PathBuf {
@@ -172,26 +172,26 @@ pub async fn get_workspace(
     }
 }
 
-pub async fn create_workspace(
-    State(state): State<AppState>,
-    Path(project_id): Path<String>,
-    Json(req): Json<CreateWorkspaceRequest>,
-) -> Response {
-    let project = match state.db.get_project_by_id(&project_id) {
+pub(crate) async fn create_workspace_core(
+    state: &AppState,
+    project_id: &str,
+    req: CreateWorkspaceRequest,
+) -> Result<WorkspaceRecord, (StatusCode, &'static str, Option<String>)> {
+    let project = match state.db.get_project_by_id(project_id) {
         Ok(Some(p)) => p,
-        Ok(None) => return err_resp(StatusCode::NOT_FOUND, "project_not_found", None),
+        Ok(None) => return Err((StatusCode::NOT_FOUND, "project_not_found", None)),
         Err(err) => {
-            return err_resp(
+            return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_error",
                 Some(err.to_string()),
-            );
+            ));
         }
     };
 
     let existing_names: Vec<String> = state
         .db
-        .list_workspaces(&project_id, true, true)
+        .list_workspaces(project_id, true, true)
         .unwrap_or_default()
         .into_iter()
         .map(|w| w.name)
@@ -200,53 +200,60 @@ pub async fn create_workspace(
     let name = match req.name.as_deref() {
         Some(raw) => match validate_workspace_name(raw) {
             Ok(valid) => valid.to_string(),
-            Err(err) => return lifecycle_err_resp(err),
+            Err(err) => {
+                let (s, c, m) = lifecycle_err_status(&err);
+                return Err((s, c, Some(m)));
+            }
         },
         None => generate_workspace_name(&existing_names),
     };
     if existing_names.iter().any(|n| n == &name) {
-        return err_resp(StatusCode::CONFLICT, "workspace_name_taken", Some(name));
+        return Err((StatusCode::CONFLICT, "workspace_name_taken", Some(name)));
     }
 
     if let Some(parent_id) = req.parent_workspace_id.as_deref() {
         match state.db.get_workspace(parent_id) {
             Ok(Some(parent)) if parent.project_id == project_id => {}
             Ok(Some(_)) => {
-                return err_resp(
+                return Err((
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "invalid_parent_workspace",
                     Some("parent workspace belongs to a different project".to_string()),
-                );
+                ));
             }
             Ok(None) => {
-                return err_resp(
+                return Err((
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "invalid_parent_workspace",
                     Some(format!("parent workspace not found: {parent_id}")),
-                );
+                ));
             }
             Err(err) => {
-                return err_resp(
+                return Err((
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal_error",
                     Some(err.to_string()),
-                );
+                ));
             }
         }
     }
 
     let branch = req.branch.unwrap_or_else(|| format!("mahcode/{name}"));
     if let Err(err) = validate_branch_name(&branch) {
-        return lifecycle_err_resp(err);
+        let (s, c, m) = lifecycle_err_status(&err);
+        return Err((s, c, Some(m)));
     }
 
     let project_path = PathBuf::from(&project.path);
     let base_ref = match resolve_base_ref(&project_path, req.base_ref.as_deref(), None).await {
         Ok(base) => base,
-        Err(err) => return lifecycle_err_resp(err),
+        Err(err) => {
+            let (s, c, m) = lifecycle_err_status(&err);
+            return Err((s, c, Some(m)));
+        }
     };
 
-    let wt_path = managed_worktree_path(&data_dir(), &project_id, &name);
+    let wt_path = managed_worktree_path(&data_dir(), project_id, &name);
     if let Err(err) = create_managed_worktree(
         &project_path,
         &wt_path,
@@ -256,12 +263,13 @@ pub async fn create_workspace(
     )
     .await
     {
-        return lifecycle_err_resp(err);
+        let (s, c, m) = lifecycle_err_status(&err);
+        return Err((s, c, Some(m)));
     }
 
     let wt_str = wt_path.to_string_lossy().to_string();
     let created = match state.db.insert_workspace(&NewWorkspace {
-        project_id: &project_id,
+        project_id,
         path: &wt_str,
         kind: WorkspaceKind::Managed,
         name: &name,
@@ -275,11 +283,11 @@ pub async fn create_workspace(
     }) {
         Ok(ws) => ws,
         Err(err) => {
-            return err_resp(
+            return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_error",
                 Some(err.to_string()),
-            );
+            ));
         }
     };
 
@@ -287,8 +295,19 @@ pub async fn create_workspace(
         let _ = state.db.set_workspace_owned_branch(&created.id, &branch);
     }
     let workspace = attach_git_summary(created).await;
-    crate::workspace_events::publish_workspace_created(&state, &workspace);
-    (StatusCode::ACCEPTED, Json(json!({ "workspace": workspace }))).into_response()
+    crate::workspace_events::publish_workspace_created(state, &workspace);
+    Ok(workspace)
+}
+
+pub async fn create_workspace(
+    State(state): State<AppState>,
+    Path(project_id): Path<String>,
+    Json(req): Json<CreateWorkspaceRequest>,
+) -> Response {
+    match create_workspace_core(&state, &project_id, req).await {
+        Ok(workspace) => (StatusCode::ACCEPTED, Json(json!({ "workspace": workspace }))).into_response(),
+        Err((status, code, msg)) => err_resp(status, code, msg),
+    }
 }
 
 pub async fn update_workspace(
@@ -329,54 +348,56 @@ pub async fn update_workspace(
     }
 }
 
-pub async fn delete_workspace(
-    State(state): State<AppState>,
-    Path(workspace_id): Path<String>,
-    Query(query): Query<DeleteWorkspaceQuery>,
-) -> Response {
-    let ws = match state.db.get_workspace(&workspace_id) {
+pub(crate) async fn delete_workspace_core(
+    state: &AppState,
+    workspace_id: &str,
+    force: bool,
+    delete_sessions: bool,
+) -> Result<(), (StatusCode, &'static str, Option<String>)> {
+    let ws = match state.db.get_workspace(workspace_id) {
         Ok(Some(ws)) => ws,
-        Ok(None) => return err_resp(StatusCode::NOT_FOUND, "workspace_not_found", None),
+        Ok(None) => return Err((StatusCode::NOT_FOUND, "workspace_not_found", None)),
         Err(err) => {
-            return err_resp(
+            return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_error",
                 Some(err.to_string()),
-            );
+            ));
         }
     };
     if ws.kind != WorkspaceKind::Managed {
-        return lifecycle_err_resp(WorkspaceLifecycleError::NotManaged);
+        let (s, c, m) = lifecycle_err_status(&WorkspaceLifecycleError::NotManaged);
+        return Err((s, c, Some(m)));
     }
 
     let project = match state.db.get_project_by_id(&ws.project_id) {
         Ok(Some(p)) => p,
-        Ok(None) => return err_resp(StatusCode::NOT_FOUND, "project_not_found", None),
+        Ok(None) => return Err((StatusCode::NOT_FOUND, "project_not_found", None)),
         Err(err) => {
-            return err_resp(
+            return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_error",
                 Some(err.to_string()),
-            );
+            ));
         }
     };
 
-    let sessions = match state.db.workspace_session_states(&workspace_id) {
+    let sessions = match state.db.workspace_session_states(workspace_id) {
         Ok(rows) => rows,
         Err(err) => {
-            return err_resp(
+            return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_error",
                 Some(err.to_string()),
-            );
+            ));
         }
     };
     if sessions.iter().any(|(_, status)| status == "running") {
-        return err_resp(
+        return Err((
             StatusCode::CONFLICT,
             "session_running",
             Some("a session in this workspace is running".to_string()),
-        );
+        ));
     }
 
     if let Err(err) = crate::workspace_remove::ensure_inside_managed_root(
@@ -384,12 +405,13 @@ pub async fn delete_workspace(
         &ws.project_id,
         &PathBuf::from(&ws.path),
     ) {
-        return lifecycle_err_resp(err);
+        let (s, c, m) = lifecycle_err_status(&err);
+        return Err((s, c, Some(m)));
     }
     // Only a branch mahcode created is ever deleted, never the live HEAD branch.
     let owned_branch = state
         .db
-        .workspace_owned_branch(&workspace_id)
+        .workspace_owned_branch(workspace_id)
         .ok()
         .flatten();
     if let Err(err) = remove_managed_worktree(
@@ -397,14 +419,15 @@ pub async fn delete_workspace(
         &PathBuf::from(&ws.path),
         owned_branch.as_deref(),
         ws.base_ref.as_deref(),
-        query.force,
+        force,
     )
     .await
     {
-        return lifecycle_err_resp(err);
+        let (s, c, m) = lifecycle_err_status(&err);
+        return Err((s, c, Some(m)));
     }
 
-    if query.delete_sessions {
+    if delete_sessions {
         for (session_id, _) in &sessions {
             match crate::routes_session_meta::delete_session(
                 State(state.clone()),
@@ -414,16 +437,16 @@ pub async fn delete_workspace(
             {
                 Ok(_) | Err(crate::error::ServerError::NotFoundSession(_)) => {}
                 Err(err) => {
-                    return err_resp(
+                    return Err((
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "internal_error",
                         Some(err.to_string()),
-                    );
+                    ));
                 }
             }
         }
     }
-    let detach_to = if query.delete_sessions {
+    let detach_to = if delete_sessions {
         None
     } else {
         state
@@ -432,19 +455,30 @@ pub async fn delete_workspace(
             .ok()
             .map(|p| p.id)
     };
-    match state.db.delete_workspace_row(&workspace_id, detach_to.as_deref()) {
+    match state.db.delete_workspace_row(workspace_id, detach_to.as_deref()) {
         Ok(_) => {
-            crate::workspace_events::publish_workspace_deleted(&state, &ws);
+            crate::workspace_events::publish_workspace_deleted(state, &ws);
             if let Some(primary) = detach_to.as_deref() {
-                crate::workspace_events::publish_workspace_updated_by_id(&state, primary);
+                crate::workspace_events::publish_workspace_updated_by_id(state, primary);
             }
-            StatusCode::NO_CONTENT.into_response()
+            Ok(())
         }
-        Err(err) => err_resp(
+        Err(err) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal_error",
             Some(err.to_string()),
-        ),
+        )),
+    }
+}
+
+pub async fn delete_workspace(
+    State(state): State<AppState>,
+    Path(workspace_id): Path<String>,
+    Query(query): Query<DeleteWorkspaceQuery>,
+) -> Response {
+    match delete_workspace_core(&state, &workspace_id, query.force, query.delete_sessions).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err((status, code, msg)) => err_resp(status, code, msg),
     }
 }
 

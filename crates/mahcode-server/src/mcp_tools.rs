@@ -21,6 +21,8 @@ pub fn tools_catalog() -> Vec<Value> {
                 "properties": {
                     "query": { "type": "string", "description": "Fuzzy text search matching title, session ID, or project path." },
                     "directory": { "type": "string", "description": "Filter by workspace directory path." },
+                    "project_id": { "type": "string", "description": "Filter by project id." },
+                    "workspace_id": { "type": "string", "description": "Filter by workspace id." },
                     "status": { "type": "string", "description": "Filter by status: idle, running, completed, or failed." },
                     "subagents_only": { "type": "boolean", "description": "Filter strictly to child subagent sessions (defaults to false)." },
                     "parent_only": { "type": "boolean", "description": "Filter strictly to top-level/main chat sessions without parent_session_id (defaults to false)." },
@@ -160,6 +162,8 @@ pub fn handle_search_sessions(
 ) -> Result<Value, MethodError> {
     let query = arguments.get("query").and_then(Value::as_str);
     let directory = arguments.get("directory").and_then(Value::as_str);
+    let project_id = arguments.get("project_id").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let workspace_id = arguments.get("workspace_id").and_then(Value::as_str).filter(|s| !s.is_empty());
     let status_filter = arguments.get("status").and_then(Value::as_str);
     let subagents_only = arguments
         .get("subagents_only")
@@ -194,7 +198,17 @@ pub fn handle_search_sessions(
 
     let mut results = Vec::new();
     let mut skipped = 0;
-    for s in sessions {
+    for mut s in sessions {
+        if let Some(target_project) = project_id
+            && s.project_id != target_project
+        {
+            continue;
+        }
+        if let Some(target_workspace) = workspace_id
+            && s.workspace_id.as_deref() != Some(target_workspace)
+        {
+            continue;
+        }
         if parent_only && s.parent_session_id.is_some() {
             continue;
         }
@@ -238,6 +252,7 @@ pub fn handle_search_sessions(
             skipped += 1;
             continue;
         }
+        crate::session_attention::attach_attention(state, &mut s);
         results.push(s);
         if results.len() == limit {
             break;

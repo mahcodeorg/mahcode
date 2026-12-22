@@ -415,6 +415,7 @@ fn handle_tools_list(state: &AppState) -> Value {
     tools.extend(crate::browser_pin::tools_catalog());
     tools.extend(crate::mcp_relay_tools::tools_catalog());
     tools.extend(crate::mcp_automation_tools::tools_catalog());
+    tools.extend(crate::mcp_bot_tools::tools_catalog());
     tools.extend(crate::mcp_memory_tools::tools_catalog(state));
     tools.extend(crate::mcp_permission_prompt::tools_catalog());
 
@@ -472,9 +473,12 @@ async fn handle_tools_call(
                 Some(result) => result,
                 None => match crate::mcp_automation_tools::call(state, other, &arguments) {
                     Some(result) => result,
-                    None => match crate::mcp_memory_tools::call(state, other, &arguments) {
+                    None => match crate::mcp_bot_tools::call(state, other, &arguments, session_id).await {
                         Some(result) => result,
-                        None => return Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
+                        None => match crate::mcp_memory_tools::call(state, other, &arguments) {
+                            Some(result) => result,
+                            None => return Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
+                        },
                     },
                 },
             },

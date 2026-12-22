@@ -1401,3 +1401,9 @@ non-empty content. Not yet fixed.
 - Extended `automations` (`db_automations.rs`, `automations.rs`, `routes_automations.rs`, `automation_runner.rs`) with `target_bot_id` so scheduled pings deliver into the bot's live channel via `deliver_auto` (with event-bus race protection before `wait_until_idle`).
 - Tests: `bot_prompt_tests.rs` (5/5), `bot_schedule_tests.rs` (3/3), `automation` (44/44), `engine_prompt` (6/6).
 - Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` all clean; Helium review findings addressed.
+
+### Project Bots — Unit 3: Async worker wakeups & MCP management tools (2026-12-22)
+- Added `session_wake.rs` (wired in `daemon.rs`) to wake Project Bots via `deliver_auto` when owned worker sessions complete, fault, or need input (`QuestionRequested` / `PermissionPrompt`), with bounded FIFO dedup (`MAX_DEDUP_ENTRIES = 10_000`) and bot-as-worker bounce protection.
+- Added `mcp_bot_tools.rs` (`list_projects`, `list_workspaces`, `create_workspace`, `delete_workspace`, `stop_session`, `delete_session`, `bot_get`, `bot_update`), extended `search_sessions` (`project_id`, `workspace_id`, live `attention`), and extended automation MCP tools with `target_bot_id`.
+- Tests: `session_wake_tests.rs` (6/6), `mcp_bot_tools_tests.rs` (5/5), `mcp_tools` (3/3), `mcp_automation` (3/3).
+- Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` all clean; Helium review findings addressed.

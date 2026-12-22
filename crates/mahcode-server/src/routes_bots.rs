@@ -95,7 +95,7 @@ fn err_resp(status: StatusCode, code: &str, message: impl Into<String>) -> Respo
         .into_response()
 }
 
-fn validate_name(raw: &str) -> Result<String, (&'static str, String)> {
+pub(crate) fn validate_name(raw: &str) -> Result<String, (&'static str, String)> {
     let trimmed = raw.trim();
     let len = trimmed.chars().count();
     if len == 0 || len > MAX_BOT_NAME_CHARS {
@@ -123,7 +123,7 @@ fn validate_badge_field(
     Ok(trimmed.to_string())
 }
 
-fn validate_instructions(raw: &str) -> Result<String, (&'static str, String)> {
+pub(crate) fn validate_instructions(raw: &str) -> Result<String, (&'static str, String)> {
     if raw.chars().count() > MAX_BOT_INSTRUCTIONS_CHARS {
         return Err((
             "invalid_instructions",
@@ -133,14 +133,14 @@ fn validate_instructions(raw: &str) -> Result<String, (&'static str, String)> {
     Ok(raw.to_string())
 }
 
-fn normalize_optional_text(raw: Option<String>) -> Option<String> {
+pub(crate) fn normalize_optional_text(raw: Option<String>) -> Option<String> {
     raw.and_then(|s| {
         let trimmed = s.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     })
 }
 
-fn validate_keep_recent_turns(value: i64) -> Result<i64, (&'static str, String)> {
+pub(crate) fn validate_keep_recent_turns(value: i64) -> Result<i64, (&'static str, String)> {
     if !(MIN_KEEP_RECENT_TURNS..=MAX_KEEP_RECENT_TURNS).contains(&value) {
         return Err((
             "invalid_keep_recent_turns",
@@ -152,7 +152,7 @@ fn validate_keep_recent_turns(value: i64) -> Result<i64, (&'static str, String)>
     Ok(value)
 }
 
-fn validate_auto_compact_tokens(value: i64) -> Result<Option<i64>, (&'static str, String)> {
+pub(crate) fn validate_auto_compact_tokens(value: i64) -> Result<Option<i64>, (&'static str, String)> {
     if value < 0 {
         return Err((
             "invalid_auto_compact_tokens",
@@ -162,7 +162,7 @@ fn validate_auto_compact_tokens(value: i64) -> Result<Option<i64>, (&'static str
     Ok((value > 0).then_some(value))
 }
 
-fn build_bot_view(
+pub(crate) fn build_bot_view(
     state: &AppState,
     bot: BotRecord,
     stats_map: &std::collections::HashMap<mahcode_core::SessionId, crate::SessionMessageStats>,

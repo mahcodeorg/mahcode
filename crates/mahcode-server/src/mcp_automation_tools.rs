@@ -33,7 +33,8 @@ pub fn input_properties() -> Value {
         "agent": { "type": ["string", "null"], "description": "Agent profile for the session (defaults to Code)." },
         "session_ttl_seconds": { "type": ["integer", "null"], "minimum": 300, "maximum": 7776000, "description": "Delete each produced session after this many seconds of inactivity (300..7776000); null keeps sessions." },
         "overlap": { "type": "string", "enum": ["skip", "allow"], "description": "skip (default): do not start a run while the previous run's session is still busy; allow: always start." },
-        "catch_up": { "type": "string", "enum": ["skip", "run_once"], "description": "After daemon downtime: skip (default) missed runs, or run_once to fire one catch-up run." }
+        "catch_up": { "type": "string", "enum": ["skip", "run_once"], "description": "After daemon downtime: skip (default) missed runs, or run_once to fire one catch-up run." },
+        "target_bot_id": { "type": ["string", "null"], "description": "Optional Project Bot id: when set, fires deliver a ping into the bot's live session instead of creating a new session." }
     })
 }
 
@@ -51,7 +52,7 @@ pub fn tools_catalog() -> Vec<Value> {
     let mut update_props = input_properties();
     update_props["id"] = id.clone();
     vec![
-        tool("list_automations", "List automations (scheduled prompts that start a new full-featured mahcode session in a project on a schedule), with next_run_at and last_run.".into(), json!({ "project_id": { "type": "string", "description": "Optional project filter." } }), &[]),
+        tool("list_automations", "List automations (scheduled prompts that start a new full-featured mahcode session in a project or ping a Project Bot on a schedule), with next_run_at and last_run.".into(), json!({ "project_id": { "type": "string", "description": "Optional project filter." }, "target_bot_id": { "type": "string", "description": "Optional Project Bot filter." } }), &[]),
         tool("get_automation", "Get one automation including its 20 most recent runs (recent_runs) with produced session ids and statuses.".into(), json!({ "id": id }), &["id"]),
         tool("create_automation", format!("Create an automation: when it fires, the daemon creates a new session in the project and sends the prompt. {SCHEDULE_HELP}"), input_properties(), &["name", "project_id", "prompt", "schedule"]),
         tool("update_automation", "Partially update an automation: pass id plus only the fields to change (session_ttl_seconds/model/agent null clears). Changing schedule or re-enabling recomputes next_run_at.".into(), update_props, &["id"]),
@@ -75,9 +76,17 @@ pub fn call(state: &AppState, name: &str, arguments: &Map<String, Value>) -> Opt
     let result = match name {
         "list_automations" => {
             let project = arguments.get("project_id").and_then(Value::as_str).filter(|p| !p.is_empty());
-            state
-                .db
-                .list_automations(project)
+            let target_bot = arguments.get("target_bot_id").and_then(Value::as_str).filter(|b| !b.is_empty());
+            let listed = match target_bot {
+                Some(bot_id) => state.db.list_automations_for_bot(bot_id).map(|records| {
+                    records
+                        .into_iter()
+                        .filter(|r| project.is_none_or(|p| r.project_id == p))
+                        .collect::<Vec<_>>()
+                }),
+                None => state.db.list_automations(project),
+            };
+            listed
                 .map_err(AutomationError::from)
                 .map(|records| json!({ "automations": records.iter().map(|r| automations::view(state, r)).collect::<Vec<_>>() }))
         }
