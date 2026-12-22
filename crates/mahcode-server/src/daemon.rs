@@ -387,6 +387,9 @@ pub async fn start_server(
         tracing::warn!("Web UI bundle not embedded; build frontend/ and rebuild to serve it");
     }
     crate::claude_context_backfill::spawn_backfill(Arc::clone(&state.db));
+    if !cfg!(test) {
+        crate::combine_runner::recover_combine_jobs(state.clone());
+    }
     let reaction_state = state.clone();
     let reaction_scheduler = tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));

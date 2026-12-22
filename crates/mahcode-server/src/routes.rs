@@ -961,6 +961,7 @@ impl IntoResponse for ServerError {
             ServerError::DuplicatePath(_)
             | ServerError::RunningSession(_)
             | ServerError::SessionBusy(_)
+            | ServerError::SessionLocked(_)
             | ServerError::PendingQuestion(_)
             | ServerError::IdempotencyConflict(_)
             | ServerError::ChildSessionViewOnly(_) => (StatusCode::CONFLICT, self.to_string()),

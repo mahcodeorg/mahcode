@@ -27,5 +27,6 @@ pub fn router() -> Router<AppState> {
         .merge(crate::model_favorites::favorites_routes())
         .merge(crate::routes_processes::process_routes())
         .merge(crate::routes_terminals::terminal_routes())
+        .merge(crate::routes_combine::combine_routes())
         .merge(crate::browser_pin::browser_routes())
 }

@@ -288,6 +288,12 @@ pub async fn send_message(
     if session.parent_session_id.is_some() {
         return Err(ServerError::ChildSessionViewOnly(id));
     }
+    if let Some(lock) = crate::combine_state::active_combine(&session_id) {
+        return Err(ServerError::SessionLocked(format!(
+            "session {} is locked by combine job {} ({})",
+            session_id, lock.job_id, lock.status
+        )));
+    }
     let header_message_id = headers
         .get("idempotency-key")
         .map(|value| {
@@ -483,6 +489,12 @@ pub async fn answer_question(
         .ok_or_else(|| ServerError::NotFoundSession(id.clone()))?;
     if session.parent_session_id.is_some() {
         return Err(ServerError::ChildSessionViewOnly(id));
+    }
+    if let Some(lock) = crate::combine_state::active_combine(&session_id) {
+        return Err(ServerError::SessionLocked(format!(
+            "session {} is locked by combine job {} ({})",
+            session_id, lock.job_id, lock.status
+        )));
     }
     let pending = state
         .db
