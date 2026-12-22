@@ -3,6 +3,7 @@ import { DEFAULT_UI_PREFS } from '../api/uiState';
 import type { UiStateDocument } from '../api/uiState';
 import {
   applyUiStateRemote,
+  applyUiStateRemotePreservingViewport,
   buildUiStatePatch,
   defaultUiStateDocument,
   isCollapsed,
@@ -74,6 +75,62 @@ describe('store/sidebarPrefs (UiPrefs helpers)', () => {
     expect(applyUiStateRemote(current, older)).toBe(current);
     expect(applyUiStateRemote(current, same)).toBe(current);
     expect(applyUiStateRemote(current, newer)).toBe(newer);
+  });
+
+  it('preserves viewport state on live remote ui_state_changed updates', () => {
+    const current: UiStateDocument = {
+      revision: 4,
+      prefs: {
+        sidebar: { ...DEFAULT_UI_PREFS.sidebar, sort: 'smart', view: 'projects' },
+        panels: {
+          sidebar_open: false,
+          sidebar_width: 310,
+          right_panel_open: true,
+          right_panel_tab: 'checks',
+          right_panel_width: 500,
+          status_bar_visible: false,
+          status_bar_hidden: ['model'],
+        },
+      },
+      active_workspace_id: 'ws-desktop',
+      pinned_tabs: [{ id: 'pin-1', kind: 'session', ref: 's1' }],
+    };
+    const remoteOlder: UiStateDocument = {
+      ...current,
+      revision: 4,
+      active_workspace_id: 'ws-phone',
+    };
+    expect(applyUiStateRemotePreservingViewport(current, remoteOlder)).toBe(current);
+
+    const remoteNewer: UiStateDocument = {
+      revision: 5,
+      prefs: {
+        sidebar: { ...DEFAULT_UI_PREFS.sidebar, sort: 'name', view: 'bots' },
+        panels: {
+          sidebar_open: true,
+          sidebar_width: 240,
+          right_panel_open: false,
+          right_panel_tab: 'notes',
+          right_panel_width: 360,
+          status_bar_visible: true,
+        },
+      },
+      active_workspace_id: 'ws-phone',
+      pinned_tabs: [{ id: 'pin-2', kind: 'session', ref: 's2' }],
+    };
+
+    const merged = applyUiStateRemotePreservingViewport(current, remoteNewer);
+    expect(merged.revision).toBe(5);
+    expect(merged.active_workspace_id).toBe('ws-desktop');
+    expect(merged.prefs.panels).toEqual(current.prefs.panels);
+    expect(merged.prefs.sidebar).toEqual(remoteNewer.prefs.sidebar);
+    expect(merged.pinned_tabs).toEqual(remoteNewer.pinned_tabs);
+
+    const remoteWithoutPins: UiStateDocument = { ...remoteNewer, revision: 6 };
+    delete remoteWithoutPins.pinned_tabs;
+    expect(applyUiStateRemotePreservingViewport(current, remoteWithoutPins).pinned_tabs).toEqual(
+      current.pinned_tabs,
+    );
   });
 
   it('returns an independent default UiStateDocument', () => {

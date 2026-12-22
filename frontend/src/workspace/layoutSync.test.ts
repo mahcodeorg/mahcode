@@ -70,4 +70,26 @@ describe('layout sync glue', () => {
     expect(sync.layout).toBe(edited);
     expect(sync.isDirty).toBe(true);
   });
+
+  it('keeps local tabs on 409 when no rebase op is supplied', async () => {
+    const base = createDefaultSessionLayout('s1', 't1', 'g1');
+    const remote = openSessionOp('s9', { tabId: 'tr', groupId: 'gr' })(base);
+    const local = openSessionOp('s2', { tabId: 't2', groupId: 'g2' })(base);
+    let calls = 0;
+    const request = vi.fn(async (_m: HttpMethod, _p: string, body?: unknown) => {
+      const req = body as { base_revision: number; layout: WorkspaceLayout };
+      if (calls++ === 0) throw { error: 'revision_conflict', current: doc(5, remote) };
+      return doc(req.base_revision + 1, req.layout);
+    });
+    const onChange = vi.fn();
+    const client: WorkspaceHttpClient = { request: <T,>(m: HttpMethod, p: string, b?: unknown) => request(m, p, b) as Promise<T> };
+    const sync = new LayoutSyncClient({ workspaceId: 'w1', client, initialRevision: 1, initialLayout: base, onChange });
+    sync.update(local);
+    const saved = await sync.flushNow();
+    expect(saved?.revision).toBe(6);
+    const refs = Object.values(saved!.layout!.tabs).map((t) => t.ref).sort();
+    expect(refs).toEqual(['s1', 's2']);
+    expect(focusedSessionId(saved!.layout)).toBe('s2');
+    expect(onChange).toHaveBeenCalledWith(local, 6);
+  });
 });

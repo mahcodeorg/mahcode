@@ -8,7 +8,12 @@ import type { ApiClient } from '../api/http';
 import { UI_SYNC_DEBOUNCE_MS, type PinnedTabItem, type UiPrefs, type UiStateDocument } from '../api/uiState';
 import { getUiState, putUiState } from '../api/workspacesHttp';
 import type { MahcodeSocket } from '../api/ws';
-import { applyUiStateRemote, buildUiStatePatch, defaultUiStateDocument } from '../store/sidebarPrefs';
+import {
+  applyUiStateRemote,
+  applyUiStateRemotePreservingViewport,
+  buildUiStatePatch,
+  defaultUiStateDocument,
+} from '../store/sidebarPrefs';
 import { isUnsupportedError, writeUiStatePatch } from './uiStateWrite';
 import { applyUiStatePatch, mergeUiStatePatches, type UiStatePatch } from './uiStatePatch';
 
@@ -29,38 +34,52 @@ export function useUiStateSync(api: ApiClient, socket: MahcodeSocket): UiStateSy
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const supported = useRef(true);
   const inFlight = useRef(false);
+  const hasLoaded = useRef(false);
 
   const commit = useCallback((next: UiStateDocument) => {
     docRef.current = next;
     setDoc(next);
   }, []);
 
-  const load = useCallback(() => {
-    getUiState(api.workspaceClient())
-      .then((remote) => {
-        // Re-apply queued local edits so a resync doesn't visually revert them.
-        const next = applyUiStateRemote(docRef.current, remote);
-        commit(pending.current ? applyUiStatePatch(next, pending.current) : next);
-      })
-      .catch((err) => {
-        if (isUnsupportedError(err)) supported.current = false;
-      })
-      .finally(() => setReady(true));
-  }, [api, commit]);
+  const applyRemote = useCallback(
+    (remote: UiStateDocument, preserveViewport: boolean) => {
+      const next = preserveViewport
+        ? applyUiStateRemotePreservingViewport(docRef.current, remote)
+        : applyUiStateRemote(docRef.current, remote);
+      // Re-apply queued local edits so a resync doesn't visually revert them.
+      commit(pending.current ? applyUiStatePatch(next, pending.current) : next);
+    },
+    [commit],
+  );
+
+  const load = useCallback(
+    (preserveViewport = false) => {
+      getUiState(api.workspaceClient())
+        .then((remote) => {
+          applyRemote(remote, preserveViewport);
+          hasLoaded.current = true;
+        })
+        .catch((err) => {
+          if (isUnsupportedError(err)) supported.current = false;
+        })
+        .finally(() => setReady(true));
+    },
+    [api, applyRemote],
+  );
 
   useEffect(() => {
-    load();
+    load(false);
     const offMessage = socket.onMessage((message) => {
       if (message.kind !== 'event' || message.type !== 'ui_state_changed') return;
       if (message.revision <= docRef.current.revision) return;
-      if (message.state) commit(applyUiStateRemote(docRef.current, message.state));
-      else load();
+      if (message.state) applyRemote(message.state, hasLoaded.current);
+      else load(hasLoaded.current);
     });
     return () => {
       offMessage();
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [socket, load, commit]);
+  }, [socket, load, applyRemote]);
 
   const flush = useCallback(() => {
     timer.current = null;
@@ -93,7 +112,7 @@ export function useUiStateSync(api: ApiClient, socket: MahcodeSocket): UiStateSy
         }
         // Transient failure: keep the change queued for the next write and resync.
         pending.current = mergeUiStatePatches(patch, pending.current ?? {});
-        load();
+        load(hasLoaded.current);
       });
   }, [api, commit, load]);
 

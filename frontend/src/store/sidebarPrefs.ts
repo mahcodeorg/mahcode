@@ -83,6 +83,28 @@ export function applyUiStateRemote(
   return incoming.revision > current.revision ? incoming : current;
 }
 
+/**
+ * Apply a live `ui_state_changed` update from another device only if its
+ * revision is strictly newer, while preserving this device's viewport state
+ * (`active_workspace_id` and `prefs.panels`). Advances `revision` and keeps
+ * shared preferences (`prefs.sidebar`, `pinned_tabs`) in sync.
+ */
+export function applyUiStateRemotePreservingViewport(
+  current: UiStateDocument,
+  incoming: UiStateDocument,
+): UiStateDocument {
+  if (incoming.revision <= current.revision) return current;
+  return {
+    ...incoming,
+    prefs: {
+      sidebar: incoming.prefs.sidebar,
+      panels: current.prefs.panels,
+    },
+    active_workspace_id: current.active_workspace_id,
+    pinned_tabs: incoming.pinned_tabs ?? current.pinned_tabs ?? [],
+  };
+}
+
 /** Return the initial default `UiStateDocument` before any server state is saved. */
 export function defaultUiStateDocument(): UiStateDocument {
   return {
