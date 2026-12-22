@@ -1,4 +1,6 @@
 import { Suspense, lazy, type ReactNode } from 'react';
+import type { BotView } from '../../api/bots';
+import type { BotOverviewActions } from '../session/overview/BotOverview';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
@@ -56,6 +58,9 @@ export interface WorkspaceMainProps {
   tabChrome?: { leading?: ReactNode; trailing?: ReactNode };
   /** Project and checkout folder of the workspace whose tabs are shown (terminal tabs open there). */
   layoutWorkspace?: { projectId: string; path: string } | null;
+  /** Project Bot lookup & overview actions. */
+  botBySessionId?: (sessionId: string | null | undefined) => BotView | undefined;
+  botActions?: BotOverviewActions;
 }
 
 /** The main pane: automations, the workspace's tab/split layout, one `SessionPane` (fallback), or the empty state. */
@@ -129,6 +134,8 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
         owner ? { title: owner.title?.trim() || owner.agent || 'owner session', onOpen: () => p.select(owner.id) } : null
       }
       onDeleted={p.onSessionDeleted}
+      bot={p.botBySessionId?.(activeId) ?? null}
+      botActions={p.botActions}
     />
   );
 }

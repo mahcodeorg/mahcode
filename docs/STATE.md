@@ -1413,3 +1413,9 @@ non-empty content. Not yet fixed.
 - Wired `POST /api/bots/{id}/compact` (`routes_bots.rs`), `bot_compact` MCP tool (`mcp_bot_tools.rs`), and idle auto-trigger loop (`spawn_bot_auto_compact` in `daemon.rs`) with stale `context_tokens` guard.
 - Tests: `bot_compactor_tests.rs` (9/9), `routes_bots` (4/4), `mcp_bot_tools` (5/5).
 - Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` all clean; Helium review findings addressed (`dispatch.rs` stays at 999 lines).
+
+### Project Bots — Unit 5: Frontend square bot avatars & Bot Overview UI (2026-12-22)
+- Added `frontend/src/api/bots.ts`, `frontend/src/hooks/useBots.ts`, `frontend/src/components/bots/{botVisuals,ProjectBotStrip,CreateBotDialog}.tsx`, and `frontend/src/components/session/overview/{BotOverview,BotSchedulesCard}.tsx`.
+- Wired up to 4 square bot avatars directly under each project header above workspaces (`SidebarGroups.tsx`, `ProjectGroupSection.tsx`, `WorkspaceSidebar.tsx`, `WorkspaceSidebarPane.tsx`), filtered bot sessions out of regular workspace rows, and rendered `BotOverview` (charter, context meter + `Compact now`, compactor settings, bot schedules, managed sessions, MCP) when viewing a bot session.
+- Extended `api/automationTypes.ts` and `api/http.ts` with `target_bot_id` support.
+- Gates: `tsc -b` clean, full `vitest run` passing, `npm run build` ok, `./scripts/check-naming.sh` clean; Helium frontend review findings addressed.

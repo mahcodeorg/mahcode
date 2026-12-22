@@ -49,6 +49,8 @@ export interface Automation {
   catch_up: CatchUpPolicy;
   next_run_at: Timestamp | null;
   last_run: AutomationRun | null;
+  /** Optional Project Bot id: fires deliver a ping into the bot's live session. */
+  target_bot_id?: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -64,6 +66,7 @@ export interface AutomationInput {
   session_ttl_seconds?: number | null;
   overlap?: OverlapPolicy;
   catch_up?: CatchUpPolicy;
+  target_bot_id?: string | null;
 }
 
 /** PATCH body: any subset; `session_ttl_seconds: null` clears the TTL. */

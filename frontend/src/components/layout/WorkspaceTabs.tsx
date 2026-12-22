@@ -67,6 +67,8 @@ function WatchedSessionPane({
       onDeleted={p.onSessionDeleted}
       desktopTabs={desktopTabs}
       onOpenTerminalTab={onOpenTerminalTab}
+      bot={p.botBySessionId?.(sessionId) ?? null}
+      botActions={p.botActions}
     />
   );
 }

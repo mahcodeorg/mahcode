@@ -1,7 +1,10 @@
 import { clsx } from 'clsx';
 import { ChevronDown, LayoutList } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
+import type { BackgroundProcess, ModelInfo, SessionRecord } from '../../../api/types';
+import { BotOverview, type BotOverviewActions } from './BotOverview';
 import type { TranscriptItem } from '../../../session/state';
 import {
   attachedSessionEntries,
@@ -20,7 +23,6 @@ import { Popover } from '../../ui/Popover';
 import { Spinner } from '../../ui/primitives';
 import type { ChildRef } from '../tools/subagent';
 import { OverviewCard, type OverviewData } from './OverviewCard';
-import type { BackgroundProcess, SessionRecord } from '../../../api/types';
 
 function storage(): Storage | null {
   try {
@@ -73,6 +75,9 @@ export function useSessionOverview({
   onOpenProcess,
   quota,
   info,
+  bot,
+  botActions,
+  models,
 }: {
   api: ApiClient;
   serverId: string;
@@ -88,6 +93,10 @@ export function useSessionOverview({
   onOpenProcess?: (processId: string) => void;
   quota?: OverviewData['quota'];
   info?: OverviewData['info'];
+  /** When set, renders the custom `BotOverview` instead of the generic `OverviewCard`. */
+  bot?: BotView | null;
+  botActions?: BotOverviewActions;
+  models?: readonly ModelInfo[];
 }) {
   const width = useWidth(columnRef);
   const mode = width > 0 ? overviewMode(width) : 'popover';
@@ -157,6 +166,34 @@ export function useSessionOverview({
     <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-label="An MCP server failed" />
   ) : null;
 
+  const managedSessions = useMemo(
+    () => (attachedSessions && bot ? attachedSessions.filter((s) => s.owner_session_id === bot.session_id) : []),
+    [attachedSessions, bot],
+  );
+  const renderCard = (cardMode: 'floating' | 'popover', onCollapse?: () => void) =>
+    bot && botActions ? (
+      <BotOverview
+        key={bot.id}
+        api={api}
+        bot={bot}
+        mcp={mcp}
+        mode={cardMode}
+        managedSessions={managedSessions}
+        models={models}
+        actions={botActions}
+        onCollapse={onCollapse}
+      />
+    ) : (
+      <OverviewCard
+        data={data}
+        mode={cardMode}
+        onJumpToChange={jump}
+        onOpenChild={openChild}
+        onOpenAttachedSession={openAttached}
+        onCollapse={onCollapse}
+      />
+    );
+
   let floating = null;
   let inset = 0;
   if (mode === 'floating') {
@@ -176,7 +213,7 @@ export function useSessionOverview({
           </button>
         ) : (
           <div className="pointer-events-auto flex max-h-full min-h-0 w-full flex-col">
-            <OverviewCard data={data} mode="floating" onJumpToChange={jump} onOpenChild={openChild} onOpenAttachedSession={openAttached} onCollapse={() => setCollapsedPersist(true)} />
+            {renderCard('floating', () => setCollapsedPersist(true))}
           </div>
         )}
       </div>
@@ -206,7 +243,7 @@ export function useSessionOverview({
         </button>
         {popoverOpen && (
           <Popover anchorRef={buttonRef} onClose={() => setPopoverOpen(false)} side="down" align="end" width={CARD_WIDTH + 16} maxHeight={560} label="Session overview">
-            <OverviewCard data={data} mode="popover" onJumpToChange={jump} onOpenChild={openChild} onOpenAttachedSession={openAttached} />
+            {renderCard('popover')}
           </Popover>
         )}
       </>

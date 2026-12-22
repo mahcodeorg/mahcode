@@ -415,8 +415,11 @@ export class ApiClient {
 
   // --- Automations (scheduled prompts; see api/automationTypes.ts) ---------
 
-  async listAutomations(projectId?: string): Promise<Automation[]> {
-    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+  async listAutomations(projectId?: string, targetBotId?: string): Promise<Automation[]> {
+    const parts: string[] = [];
+    if (projectId) parts.push(`project_id=${encodeURIComponent(projectId)}`);
+    if (targetBotId) parts.push(`target_bot_id=${encodeURIComponent(targetBotId)}`);
+    const query = parts.length > 0 ? `?${parts.join('&')}` : '';
     const body = await this.request<{ automations: Automation[] }>('GET', `/api/automations${query}`);
     return body?.automations ?? [];
   }

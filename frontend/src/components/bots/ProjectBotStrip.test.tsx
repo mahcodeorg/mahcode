@@ -1,0 +1,92 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { BotView } from '../../api/bots';
+import { ProjectBotStrip } from './ProjectBotStrip';
+
+function makeBot(id: string, overrides: Partial<BotView> = {}): BotView {
+  return {
+    id,
+    project_id: 'p1',
+    session_id: `sess-${id}`,
+    name: `Bot ${id}`,
+    icon: 'bot',
+    color: 'purple',
+    instructions: 'Manage tasks',
+    compactor_model: null,
+    compactor_prompt: null,
+    auto_compact_tokens: 200_000,
+    keep_recent_turns: 5,
+    created_at: 1,
+    updated_at: 1,
+    status: 'idle',
+    unread: false,
+    attention: null,
+    context_tokens: 12_000,
+    selected_model: 'anthropic/claude-sonnet-4',
+    managed_session_count: 0,
+    schedule_count: 0,
+    latest_checkpoint: null,
+    ...overrides,
+  };
+}
+
+describe('ProjectBotStrip', () => {
+  it('renders square avatars, status dots, active state, and + button when under 4 bots', () => {
+    const bots = [
+      makeBot('1', { name: 'Alpha', status: 'running', color: 'purple' }),
+      makeBot('2', { name: 'Beta', unread: true, color: 'emerald' }),
+      makeBot('3', { name: 'Gamma', attention: 'permission', color: 'amber' }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip
+        bots={bots}
+        activeSessionId="sess-2"
+        projectLabel="mahcode"
+        onSelectBot={() => undefined}
+        onCreateBot={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('Open bot Alpha, working');
+    expect(html).toContain('Open bot Beta, unread');
+    expect(html).toContain('Open bot Gamma, needs permission');
+    expect(html).toContain('data-bot-status-dot="Working"');
+    expect(html).toContain('data-bot-status-dot="Unread reply"');
+    expect(html).toContain('data-bot-status-dot="Needs permission"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('h-8 w-8');
+    expect(html).toContain('Add bot to mahcode');
+  });
+
+  it('caps rendered avatars at 4 and hides the + button when 4 bots exist', () => {
+    const bots = [makeBot('1'), makeBot('2'), makeBot('3'), makeBot('4'), makeBot('5')];
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip
+        bots={bots}
+        projectLabel="mahcode"
+        onSelectBot={() => undefined}
+        onCreateBot={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('data-bot-id="1"');
+    expect(html).toContain('data-bot-id="4"');
+    expect(html).not.toContain('data-bot-id="5"');
+    expect(html).not.toContain('Add bot to mahcode');
+  });
+
+  it('binds bot session id and renders nothing when empty and readOnly', () => {
+    const bot = makeBot('alpha', { name: 'Release', session_id: 'sess-alpha' });
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip bots={[bot]} onSelectBot={() => undefined} />,
+    );
+    expect(html).toContain('data-bot-session-id="sess-alpha"');
+    expect(html).toContain('Open bot Release, idle');
+
+    const emptyHtml = renderToStaticMarkup(
+      <ProjectBotStrip bots={[]} readOnly onCreateBot={() => undefined} />,
+    );
+    expect(emptyHtml).toBe('');
+  });
+});

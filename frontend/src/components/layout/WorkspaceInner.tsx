@@ -22,6 +22,10 @@ import { draftLabel } from '../../session/draftSession';
 import { useLayoutShell } from '../../workspace/useLayoutShell';
 import { resolveLayoutWorkspaceId } from '../../workspace/layoutAnchor';
 import { sessionRefs } from '../../workspace/layoutOps';
+import type { BotView, CreateBotRequest } from '../../api/bots';
+import { useBots } from '../../hooks/useBots';
+import { CreateBotDialog } from '../bots/CreateBotDialog';
+import type { BotOverviewActions } from '../session/overview/BotOverview';
 import { useAutomations } from '../automations/useAutomations';
 import { Toaster } from '../ui/Toast';
 import { useSidebarWidth } from './SidebarResizer';
@@ -71,6 +75,7 @@ export function WorkspaceInner({
   onRemoveServer,
 }: WorkspaceProps & { api: ApiClient; socket: MahcodeSocket }) {
   const data = useWorkspaceData(api, socket, server.id);
+  const bots = useBots(api, socket);
   const automations = useAutomations(api, socket);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const sidebarWidth = useSidebarWidth();
@@ -213,9 +218,67 @@ export function WorkspaceInner({
   };
   const showSettings = useCallback(() => setSettingsOpen(true), []);
 
+  const [createBotProjectId, setCreateBotProjectId] = useState<string | null>(null);
+  const [creatingBot, setCreatingBot] = useState(false);
+  const [createBotError, setCreateBotError] = useState<string | null>(null);
+
   const treeSessions = useMemo(
-    () => data.sessions.filter((s) => !s.parent_session_id && !s.owner_session_id),
-    [data.sessions],
+    () =>
+      data.sessions.filter(
+        (s) => !s.parent_session_id && !s.owner_session_id && !bots.botSessionIds.has(s.id),
+      ),
+    [data.sessions, bots.botSessionIds],
+  );
+
+  const handleSelectBot = useCallback(
+    (bot: BotView) => {
+      const botSession = data.sessions.find((s) => s.id === bot.session_id);
+      actions.openSession(bot.session_id, botSession?.workspace_id ?? null);
+    },
+    [data.sessions, actions],
+  );
+
+  const handleCreateBotSubmit = useCallback(
+    async (req: CreateBotRequest) => {
+      if (!createBotProjectId) return;
+      setCreatingBot(true);
+      setCreateBotError(null);
+      try {
+        const created = await bots.createBot(createBotProjectId, req);
+        setCreateBotProjectId(null);
+        await data.refresh();
+        actions.openSession(created.session_id, null);
+      } catch (err) {
+        setCreateBotError((err as Error).message || 'Could not create bot');
+      } finally {
+        setCreatingBot(false);
+      }
+    },
+    [createBotProjectId, bots, data, actions],
+  );
+
+  const botActions = useMemo<BotOverviewActions>(
+    () => ({
+      onUpdateBot: bots.updateBot,
+      onCompactBot: bots.compactBot,
+      onDeleteBot: async (botId: string) => {
+        const target = bots.bots.find((b) => b.id === botId);
+        await bots.deleteBot(botId);
+        if (target) {
+          layoutShell?.closeSession(target.session_id);
+          data.removeSession(target.session_id);
+          if (activeId === target.session_id) select(null);
+        }
+      },
+      onStopSession: async (sessionId: string) => {
+        await api.cancelSession(sessionId);
+      },
+      onOpenSession: (sessionId: string) => {
+        const target = data.sessions.find((s) => s.id === sessionId);
+        actions.openSession(sessionId, target?.workspace_id ?? null);
+      },
+    }),
+    [bots, api, data, actions, layoutShell, activeId, select],
   );
   const hostShell = useHostShell({
     servers,
@@ -295,6 +358,12 @@ export function WorkspaceInner({
         setCreating('project');
       }}
       onOpenSettings={openSettings}
+      botsByProject={bots.botsByProject}
+      onSelectBot={handleSelectBot}
+      onCreateBot={(projectId) => {
+        setCreateBotError(null);
+        setCreateBotProjectId(projectId);
+      }}
     />
   );
 
@@ -394,6 +463,8 @@ export function WorkspaceInner({
               data.removeSession(id);
               select(null);
             }}
+            botBySessionId={bots.botBySessionId}
+            botActions={botActions}
           />
         }
         rightPanel={
@@ -444,6 +515,17 @@ export function WorkspaceInner({
         onOpenAutomations={() => openAutomations({ kind: 'list' })}
         onCloseSettings={() => setSettingsOpen(false)}
         onManageServers={onSwitchServer}
+      />
+      <CreateBotDialog
+        open={createBotProjectId !== null}
+        projectLabel={data.projects.find((p) => p.id === createBotProjectId)?.name}
+        models={data.models}
+        pending={creatingBot}
+        error={createBotError}
+        onSubmit={handleCreateBotSubmit}
+        onCancel={() => {
+          if (!creatingBot) setCreateBotProjectId(null);
+        }}
       />
       <Toaster />
     </>

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { BotView } from '../../api/bots';
 import type { ModelInfo, ProjectRecord, SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { UiPrefs } from '../../api/uiState';
@@ -45,6 +46,9 @@ export interface WorkspaceSidebarPaneProps {
   onOpenSettings: () => void;
   /** Opens a worker workspace's session in a new split (E7 P7-U3). */
   onOpenInSplit?: (sessionId: string) => void;
+  botsByProject?: ReadonlyMap<string, readonly BotView[]>;
+  onSelectBot?: (bot: BotView) => void;
+  onCreateBot?: (projectId: string) => void;
 }
 
 const NO_MODELS: ModelInfo[] = [];
@@ -90,6 +94,9 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           onOpenPalette: p.onOpenPalette,
           onNewWorkspace: p.actions.openNewWorkspace,
           onChangePrefs: (patch) => p.ui.update({ prefs: { sidebar: patch } }),
+          botsByProject: p.botsByProject,
+          onSelectBot: p.onSelectBot,
+          onCreateBot: p.onCreateBot,
         }}
         footer={{
           prefs: prefs.sidebar,

@@ -3,6 +3,7 @@ import type { DragEvent } from "react";
 import { canNestInto } from "../../sidebar/projectReorder";
 import type { SidebarGroup } from "../../sidebar/workspaceTreeModel";
 import type { ProjectDropState, SidebarGroupsProps } from "./SidebarGroups";
+import { ProjectBotStrip } from "../bots/ProjectBotStrip";
 import { AgentStatusMark } from "../workspace/AgentStatusMark";
 import { expandedKey, inlineWorkspace } from "./sessionListModel";
 import { WorkspaceCard, WorkspaceGitSummary } from "./WorkspaceCard";
@@ -177,6 +178,20 @@ export function ProjectGroupSection({
 
       {!isCollapsed ? (
         <>
+          {isProject && projectId != null ? (
+            <div className="ml-3.5 mt-0.5">
+              <ProjectBotStrip
+                bots={props.botsByProject?.get(projectId) ?? []}
+                activeSessionId={props.activeSessionId}
+                projectLabel={group.label}
+                readOnly={props.readOnly}
+                onSelectBot={props.onSelectBot}
+                onCreateBot={
+                  props.onCreateBot ? () => props.onCreateBot?.(projectId) : undefined
+                }
+              />
+            </div>
+          ) : null}
           <div className={isProject ? "ml-3.5 mt-0.5" : "mt-0.5"}>
             <div className={inlineNode ? "" : "space-y-1.5"}>
               {group.workspaces.map((node) => {

@@ -1,0 +1,89 @@
+import { clsx } from 'clsx';
+import { Plus } from 'lucide-react';
+import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
+import { botColorStyle, BotGlyph, botStatusDot, botStatusLabel } from './botVisuals';
+
+export interface ProjectBotStripProps {
+  bots: readonly BotView[];
+  activeSessionId?: string | null;
+  projectLabel?: string;
+  onSelectBot?: (bot: BotView) => void;
+  onCreateBot?: () => void;
+  readOnly?: boolean;
+}
+
+/**
+ * Compact row of up to 4 square bot avatars rendered directly beneath a
+ * project header and above its workspaces.
+ */
+export function ProjectBotStrip({
+  bots,
+  activeSessionId = null,
+  projectLabel,
+  onSelectBot,
+  onCreateBot,
+  readOnly = false,
+}: ProjectBotStripProps) {
+  const visibleBots = bots.slice(0, MAX_BOTS_PER_PROJECT);
+  const canAdd = !readOnly && onCreateBot != null && bots.length < MAX_BOTS_PER_PROJECT;
+
+  if (visibleBots.length === 0 && !canAdd) return null;
+
+  return (
+    <div
+      role="group"
+      aria-label={projectLabel ? `${projectLabel} bots` : 'Project bots'}
+      className="flex items-center gap-1.5 px-1 py-1.5"
+    >
+      {visibleBots.map((bot) => {
+        const style = botColorStyle(bot.color);
+        const dot = botStatusDot(bot);
+        const active = activeSessionId != null && bot.session_id === activeSessionId;
+        const statusText = botStatusLabel(bot);
+        return (
+          <button
+            key={bot.id}
+            type="button"
+            title={`${bot.name} (${statusText})`}
+            aria-label={`Open bot ${bot.name}, ${statusText}`}
+            aria-pressed={active}
+            data-bot-id={bot.id}
+            data-bot-session-id={bot.session_id}
+            onClick={() => onSelectBot?.(bot)}
+            className={clsx(
+              'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+              style.tint,
+              style.text,
+              active ? clsx('ring-2 ring-offset-1 ring-offset-[rgb(var(--panel))]', style.ring) : 'hover:brightness-110',
+            )}
+          >
+            <BotGlyph icon={bot.icon} name={bot.name} className="h-4 w-4" />
+            {dot ? (
+              <span
+                role="img"
+                aria-label={dot.label}
+                data-bot-status-dot={dot.label}
+                className={clsx(
+                  'absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[rgb(var(--panel))]',
+                  dot.className,
+                )}
+              />
+            ) : null}
+          </button>
+        );
+      })}
+
+      {canAdd ? (
+        <button
+          type="button"
+          onClick={onCreateBot}
+          title={projectLabel ? `Add bot to ${projectLabel}` : 'Add bot'}
+          aria-label={projectLabel ? `Add bot to ${projectLabel}` : 'Add bot'}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-dashed border-border text-faint transition-colors hover:border-faint hover:bg-fg/5 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <Plus size={14} aria-hidden />
+        </button>
+      ) : null}
+    </div>
+  );
+}

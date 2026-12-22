@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { BotView } from '../../api/bots';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { SidebarGroup } from '../../sidebar/workspaceTreeModel';
@@ -28,6 +29,10 @@ export interface SidebarGroupsProps {
   onOpenInSplit?: (sessionId: string) => void;
   /** Another host's tree: no "new workspace" affordance. */
   readOnly?: boolean;
+  /** Project Bots grouped by project id. */
+  botsByProject?: ReadonlyMap<string, readonly BotView[]>;
+  onSelectBot?: (bot: BotView) => void;
+  onCreateBot?: (projectId: string) => void;
 }
 
 export interface ProjectDropState {

@@ -36,6 +36,8 @@ import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './Ses
 import { SummaryProgressCard } from './SummaryProgressCard';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
+import type { BotView } from '../../api/bots';
+import type { BotOverviewActions } from './overview/BotOverview';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
@@ -105,6 +107,9 @@ export interface SessionPaneProps {
   desktopTabs?: boolean;
   /** Desktop tab layout: open a new project terminal as its own tab. */
   onOpenTerminalTab?: () => void;
+  /** When this session is a Project Bot, renders the custom `BotOverview`. */
+  bot?: BotView | null;
+  botActions?: BotOverviewActions;
 }
 
 export function SessionPane({
@@ -129,6 +134,8 @@ export function SessionPane({
   attachedSessions,
   desktopTabs = false,
   onOpenTerminalTab,
+  bot = null,
+  botActions,
 }: SessionPaneProps) {
   // Registered before useSession subscribes so the post-subscribe status events are seen.
   const live = useSessionTelemetry(socket, sessionId);
@@ -301,6 +308,9 @@ export function SessionPane({
     processes,
     onOpenProcess: setOpenProcessId,
     quota: quotaData,
+    bot,
+    botActions,
+    models,
     info: desktopTabs
       ? {
           view,

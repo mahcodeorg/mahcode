@@ -1,5 +1,6 @@
 import { Plus, Search, Server, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import type { BotView } from '../../api/bots';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { SidebarPrefs } from '../../api/uiState';
 import type { HostInfo, WorkspaceRecord } from '../../api/workspaces';
@@ -45,6 +46,10 @@ export interface WorkspaceSidebarProps {
   onOpenInSplit?: (sessionId: string) => void;
   /** Sidebar pref patch; a project drag switches `sort` to manual. */
   onChangePrefs?: (patch: Partial<SidebarPrefs>) => void;
+  /** Project Bots grouped by project id. */
+  botsByProject?: ReadonlyMap<string, readonly BotView[]>;
+  onSelectBot?: (bot: BotView) => void;
+  onCreateBot?: (projectId: string) => void;
 }
 
 /**
@@ -72,6 +77,9 @@ export function WorkspaceSidebar({
   onNewWorkspace,
   onOpenInSplit,
   onChangePrefs,
+  botsByProject,
+  onSelectBot,
+  onCreateBot,
 }: WorkspaceSidebarProps) {
   const showHostHeaders = hosts != null && shouldShowHostHeaders(hosts.map((h) => h.info));
   const hostNamesById = new Map<string, string | undefined>();
@@ -242,6 +250,9 @@ export function WorkspaceSidebar({
                         onNewWorkspace,
                         onOpenInSplit,
                         onReorderProjects: reorderProjects,
+                        botsByProject,
+                        onSelectBot,
+                        onCreateBot,
                       }
                     : undefined
                 }
@@ -270,6 +281,9 @@ export function WorkspaceSidebar({
             onNewWorkspace={onNewWorkspace}
             onOpenInSplit={onOpenInSplit}
             onReorderProjects={reorderProjects}
+            botsByProject={botsByProject}
+            onSelectBot={onSelectBot}
+            onCreateBot={onCreateBot}
           />
         )}
       </nav>

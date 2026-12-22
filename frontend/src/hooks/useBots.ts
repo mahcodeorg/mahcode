@@ -1,0 +1,171 @@
+// React hook managing Project Bots state for one daemon connection.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  compactBot as apiCompactBot,
+  createBot as apiCreateBot,
+  deleteBot as apiDeleteBot,
+  listBots as apiListBots,
+  updateBot as apiUpdateBot,
+  type BotCompactOutcome,
+  type BotView,
+  type CreateBotRequest,
+  type PatchBotRequest,
+} from '../api/bots';
+import type { ApiClient } from '../api/http';
+import type { MahcodeSocket } from '../api/ws';
+
+export interface UseBotsResult {
+  bots: BotView[];
+  botsByProject: ReadonlyMap<string, BotView[]>;
+  botSessionIds: ReadonlySet<string>;
+  botBySessionId: (sessionId: string | null | undefined) => BotView | undefined;
+  loading: boolean;
+  error: string | null;
+  refreshBots: () => Promise<void>;
+  createBot: (projectId: string, body: CreateBotRequest) => Promise<BotView>;
+  updateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
+  deleteBot: (botId: string) => Promise<void>;
+  compactBot: (botId: string) => Promise<BotCompactOutcome>;
+}
+
+/**
+ * Fetches Project Bots for the active host and keeps them refreshed when
+ * session status/deletion/attention events arrive or the socket reconnects.
+ */
+export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
+  const [bots, setBots] = useState<BotView[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const aliveRef = useRef(true);
+  const botSessionIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  const refreshBots = useCallback(async () => {
+    try {
+      const next = await apiListBots(api.workspaceClient());
+      if (!aliveRef.current) return;
+      setBots(Array.isArray(next) ? next : []);
+      setError(null);
+    } catch (err) {
+      if (!aliveRef.current) return;
+      setError((err as Error).message || 'Could not load project bots');
+    } finally {
+      if (aliveRef.current) setLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    setLoading(true);
+    void refreshBots();
+  }, [refreshBots]);
+
+  const botSessionIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const bot of bots) ids.add(bot.session_id);
+    return ids;
+  }, [bots]);
+
+  useEffect(() => {
+    botSessionIdsRef.current = botSessionIds;
+  }, [botSessionIds]);
+
+  useEffect(() => {
+    const offMsg = socket.onMessage((msg) => {
+      if (msg.kind !== 'event') return;
+      if (
+        msg.type === 'session_status_changed' ||
+        msg.type === 'session_deleted' ||
+        msg.type === 'session_attention_changed' ||
+        msg.type === 'session_read_changed'
+      ) {
+        if (botSessionIdsRef.current.has(msg.session_id)) {
+          void refreshBots();
+        }
+      }
+    });
+    const offState = socket.onState((state) => {
+      if (state === 'open') void refreshBots();
+    });
+    return () => {
+      offMsg();
+      offState();
+    };
+  }, [socket, refreshBots]);
+
+  const botsByProject = useMemo(() => {
+    const map = new Map<string, BotView[]>();
+    for (const bot of bots) {
+      const existing = map.get(bot.project_id);
+      if (existing) existing.push(bot);
+      else map.set(bot.project_id, [bot]);
+    }
+    return map;
+  }, [bots]);
+
+  const bySession = useMemo(() => {
+    const map = new Map<string, BotView>();
+    for (const bot of bots) map.set(bot.session_id, bot);
+    return map;
+  }, [bots]);
+
+  const botBySessionId = useCallback(
+    (sessionId: string | null | undefined) => (sessionId ? bySession.get(sessionId) : undefined),
+    [bySession],
+  );
+
+  const createBot = useCallback(
+    async (projectId: string, body: CreateBotRequest) => {
+      const created = await apiCreateBot(api.workspaceClient(), projectId, body);
+      setBots((prev) => [...prev.filter((b) => b.id !== created.id), created]);
+      return created;
+    },
+    [api],
+  );
+
+  const updateBot = useCallback(
+    async (botId: string, patch: PatchBotRequest) => {
+      const updated = await apiUpdateBot(api.workspaceClient(), botId, patch);
+      setBots((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+      return updated;
+    },
+    [api],
+  );
+
+  const deleteBot = useCallback(
+    async (botId: string) => {
+      await apiDeleteBot(api.workspaceClient(), botId);
+      setBots((prev) => prev.filter((b) => b.id !== botId));
+    },
+    [api],
+  );
+
+  const compactBot = useCallback(
+    async (botId: string) => {
+      const outcome = await apiCompactBot(api.workspaceClient(), botId);
+      void refreshBots();
+      return outcome;
+    },
+    [api, refreshBots],
+  );
+
+  return {
+    bots,
+    botsByProject,
+    botSessionIds,
+    botBySessionId,
+    loading,
+    error,
+    refreshBots,
+    createBot,
+    updateBot,
+    deleteBot,
+    compactBot,
+  };
+}
