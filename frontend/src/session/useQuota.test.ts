@@ -81,3 +81,21 @@ describe('codex quota', () => {
     expect(quotaFetchModel('codex/gpt-5.5')).toBeNull();
   });
 });
+
+describe('claude force refresh', () => {
+  it('forwards the force flag to getClaudeQuota', async () => {
+    const getClaudeQuota = vi.fn().mockResolvedValue(snap(true));
+    const api = { getClaudeQuota, getCodexQuota: vi.fn(), getAntigravityQuota: vi.fn(), getOpenCodeQuota: vi.fn() } as unknown as ApiClient;
+    await fetchQuota(api, 'claude', null, false);
+    expect(getClaudeQuota).toHaveBeenLastCalledWith(false);
+    await fetchQuota(api, 'claude', null, true);
+    expect(getClaudeQuota).toHaveBeenLastCalledWith(true);
+  });
+
+  it('preserves the error reason when keeping the last good snapshot', () => {
+    const kept = keepLastGood(snap(true), snap(false));
+    expect(kept.available).toBe(true);
+    expect(kept.stale).toBe(true);
+    expect(kept.error).toBe('Claude usage endpoint is rate limiting (HTTP 429)');
+  });
+});

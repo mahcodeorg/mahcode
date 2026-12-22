@@ -21,6 +21,7 @@ fn bucket_with_id(id: &str, window: &str, reset_time: Option<&str>) -> QuotaBuck
         window: window.to_string(),
         remaining_fraction: if reset_time.is_some() { 0.5 } else { 1.0 },
         reset_time: reset_time.map(str::to_string),
+        multiplier: None,
     }
 }
 
@@ -42,6 +43,7 @@ fn snapshot(groups: Vec<(&str, Vec<QuotaBucket>)>) -> QuotaSnapshot {
         fetched_at: None,
         stale: false,
         error: None,
+        notes: Vec::new(),
     }
 }
 

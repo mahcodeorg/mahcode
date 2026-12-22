@@ -109,6 +109,7 @@ pub(crate) fn parse_agy_usage_json(raw: &str) -> Result<QuotaSummary, QuotaError
                     window: b.window,
                     remaining_fraction: b.remaining_fraction,
                     reset_time: b.reset_time,
+                    multiplier: None,
                 })
                 .collect(),
         })
@@ -117,6 +118,7 @@ pub(crate) fn parse_agy_usage_json(raw: &str) -> Result<QuotaSummary, QuotaError
     Ok(QuotaSummary {
         groups,
         description: data.description,
+        notes: Vec::new(),
     })
 }
 

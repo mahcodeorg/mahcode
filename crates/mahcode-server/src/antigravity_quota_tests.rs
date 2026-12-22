@@ -376,9 +376,11 @@ fn snapshot_mapping() {
                 window: "weekly".into(),
                 remaining_fraction: 0.62,
                 reset_time: Some("2026-11-21T14:45:20Z".into()),
+                multiplier: None,
             }],
         }],
         description: Some("Within each group...".into()),
+        notes: Vec::new(),
     };
     let fetched_at = utc(2026, 11, 15, 12, 0, 0);
     let snapshot = QuotaSnapshot::from_summary(summary.clone(), fetched_at, false);

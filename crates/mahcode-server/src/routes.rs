@@ -405,10 +405,12 @@ async fn get_antigravity_quota(
     Ok(Json(snapshot))
 }
 
-/// `GET /api/claude/quota` — Claude subscription usage (5-hour / weekly limits).
-async fn get_claude_quota() -> Result<Json<QuotaSnapshot>, ServerError> {
-    let snapshot = crate::claude_quota::ClaudeQuotaCache::shared().get().await;
-    Ok(Json(snapshot))
+/// `GET /api/claude/quota[?force=1]` — Claude subscription usage (5-hour / weekly limits).
+async fn get_claude_quota(
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<QuotaSnapshot>, ServerError> {
+    let force = crate::claude_quota::parse_force_flag(params.get("force").map(String::as_str));
+    Ok(Json(crate::claude_quota::ClaudeQuotaCache::shared().get_with_force(force).await))
 }
 
 /// `GET /api/codex/quota` — Codex (ChatGPT plan) 5-hour / weekly limits read

@@ -20,12 +20,16 @@ use reqwest::Client;
 use serde::Deserialize;
 
 use crate::antigravity_quota::{
-    BoxFuture, Clock, QuotaBucket, QuotaGroup, QuotaSnapshot, QuotaSummary, RealClock,
+    BoxFuture, Clock, QuotaBucket, QuotaGroup, QuotaNote, QuotaSnapshot, QuotaSummary, RealClock,
 };
 use crate::external_stream::RateLimitWindow;
 
 /// How long a successful usage fetch is considered fresh.
 const QUOTA_TTL: Duration = Duration::from_secs(120);
+/// Cadence for the gentle background re-probe task.
+pub(crate) const PROBE_INTERVAL: Duration = Duration::from_secs(10 * 60);
+/// Re-probe when an exhausted bucket's reset is in the past or within this window.
+const RESET_APPROACH_SECS: i64 = 60;
 /// First backoff after a failed fetch; doubles per consecutive failure.
 const FAILED_RETRY: Duration = Duration::from_secs(30);
 /// Upper bound for the failure backoff (the usage endpoint rate-limits with
@@ -106,6 +110,28 @@ async fn load_credentials_json() -> Option<String> {
 pub(crate) struct UsageResponse {
     #[serde(default)]
     limits: Vec<UsageLimit>,
+    #[serde(default)]
+    extra_usage: Option<ExtraUsage>,
+    #[serde(flatten)]
+    #[allow(dead_code)]
+    extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct ExtraUsage {
+    #[serde(default)]
+    is_enabled: Option<bool>,
+    #[serde(default)]
+    monthly_limit: Option<f64>,
+    #[serde(default)]
+    used_credits: Option<f64>,
+    #[serde(default)]
+    utilization: Option<f64>,
+    #[serde(default)]
+    resets_at: Option<String>,
+    #[serde(flatten)]
+    #[allow(dead_code)]
+    extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -119,6 +145,51 @@ struct UsageLimit {
     resets_at: Option<String>,
     #[serde(default)]
     scope: Option<serde_json::Value>,
+    #[serde(default)]
+    multiplier: Option<serde_json::Value>,
+    #[serde(flatten)]
+    #[allow(dead_code)]
+    extra: serde_json::Map<String, serde_json::Value>,
+}
+
+fn format_multiplier(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(s) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+        }
+        serde_json::Value::Number(n) => {
+            let v = n.as_f64()?;
+            if !v.is_finite() || v <= 0.0 || (v - 1.0).abs() < f64::EPSILON {
+                return None;
+            }
+            if (v.fract()).abs() < f64::EPSILON {
+                Some(format!("{}x", v as i64))
+            } else {
+                Some(format!("{v:.1}x"))
+            }
+        }
+        _ => None,
+    }
+}
+
+fn extra_usage_note(extra: &ExtraUsage) -> Option<QuotaNote> {
+    if extra.is_enabled != Some(true) {
+        return None;
+    }
+    let detail = if let Some(util) = extra.utilization {
+        Some(format!("{}% used", util.round() as i64))
+    } else if let (Some(used), Some(limit)) = (extra.used_credits, extra.monthly_limit) {
+        Some(format!("{used:.2} / {limit:.2} credits"))
+    } else {
+        None
+    };
+    Some(QuotaNote {
+        label: "Extra usage enabled".to_string(),
+        detail,
+        expires_at: extra.resets_at.clone(),
+        url: None,
+    })
 }
 
 impl UsageLimit {
@@ -149,6 +220,7 @@ impl UsageLimit {
             window: window.to_string(),
             remaining_fraction: (1.0 - self.percent / 100.0).clamp(0.0, 1.0),
             reset_time: self.resets_at.clone(),
+            multiplier: self.multiplier.as_ref().and_then(format_multiplier),
         }
     }
 }
@@ -168,7 +240,8 @@ pub(crate) fn summary_from_usage(usage: UsageResponse) -> QuotaSummary {
             None => groups.push(QuotaGroup { display_name: name, description: None, buckets: vec![bucket] }),
         }
     }
-    QuotaSummary { groups, description: None }
+    let notes = usage.extra_usage.as_ref().and_then(extra_usage_note).into_iter().collect();
+    QuotaSummary { groups, description: None, notes }
 }
 
 /// A failed usage fetch; `retry_after` comes from the server when it says.
@@ -276,6 +349,34 @@ fn backoff_for(failures: u32, retry_after: Option<Duration>) -> Duration {
     exp.min(MAX_BACKOFF).max(retry_after.unwrap_or_default().min(MAX_BACKOFF))
 }
 
+/// Pure eligibility check for the gentle 10-minute background re-probe.
+/// Never probes during active failure backoff (`Retry-After` / 429).
+pub(crate) fn should_background_probe(
+    last_good: Option<(&QuotaSummary, DateTime<Utc>)>,
+    next_attempt: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> bool {
+    if next_attempt.is_some_and(|next| now < next) {
+        return false;
+    }
+    let Some((summary, fetched_at)) = last_good else {
+        return true;
+    };
+    if now >= fetched_at + PROBE_INTERVAL {
+        return true;
+    }
+    let approach = chrono::TimeDelta::seconds(RESET_APPROACH_SECS);
+    summary.groups.iter().flat_map(|g| g.buckets.iter()).any(|b| {
+        if b.remaining_fraction > 0.0 {
+            return false;
+        }
+        b.reset_time
+            .as_deref()
+            .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
+            .is_some_and(|reset| reset.with_timezone(&Utc) <= now + approach)
+    })
+}
+
 impl ClaudeQuotaCache {
     pub fn new() -> Self {
         let mut cache = Self::with_parts(RealClock, RealSource);
@@ -314,9 +415,16 @@ impl ClaudeQuotaCache {
     }
 
     pub async fn get(&self) -> QuotaSnapshot {
+        self.get_with_force(false).await
+    }
+
+    /// Return the current quota snapshot. When `force` is true, bypasses the
+    /// 120s fresh TTL while still respecting active `Retry-After` / backoff.
+    pub async fn get_with_force(&self, force: bool) -> QuotaSnapshot {
         let mut inner = self.inner.lock().await;
         let now = self.clock.now();
-        if let Some((summary, at)) = &inner.last_good
+        if !force
+            && let Some((summary, at)) = &inner.last_good
             && now < *at + QUOTA_TTL
         {
             return QuotaSnapshot::from_summary(summary.clone(), *at, false);
@@ -326,7 +434,9 @@ impl ClaudeQuotaCache {
             && now < next
         {
             return match &inner.last_good {
-                Some((summary, at)) => QuotaSnapshot::from_summary(summary.clone(), *at, true),
+                Some((summary, at)) => {
+                    QuotaSnapshot::from_summary_with_error(summary.clone(), *at, true, inner.last_error.clone())
+                }
                 None => QuotaSnapshot::unavailable_with_error(inner.last_error.clone().unwrap_or_default()),
             };
         }
@@ -345,11 +455,40 @@ impl ClaudeQuotaCache {
                 inner.next_attempt = Some(now + wait);
                 inner.last_error = Some(err.message.clone());
                 match &inner.last_good {
-                    Some((summary, at)) => QuotaSnapshot::from_summary(summary.clone(), *at, true),
+                    Some((summary, at)) => {
+                        QuotaSnapshot::from_summary_with_error(summary.clone(), *at, true, Some(err.message))
+                    }
                     None => QuotaSnapshot::unavailable_with_error(err.message),
                 }
             }
         }
+    }
+
+    /// Run a gentle background re-probe if eligible. Returns `true` if a live
+    /// fetch was attempted.
+    pub(crate) async fn probe_if_due(&self) -> bool {
+        let mut inner = self.inner.lock().await;
+        let now = self.clock.now();
+        let last_good = inner.last_good.as_ref().map(|(s, at)| (s, *at));
+        if !should_background_probe(last_good, inner.next_attempt, now) {
+            return false;
+        }
+        match self.source.fetch(now).await {
+            Ok(summary) => {
+                inner.last_good = Some((summary.clone(), now));
+                inner.last_error = None;
+                inner.next_attempt = None;
+                inner.consecutive_failures = 0;
+                self.persist(&summary, now);
+            }
+            Err(err) => {
+                inner.consecutive_failures += 1;
+                let wait = backoff_for(inner.consecutive_failures, err.retry_after);
+                inner.next_attempt = Some(now + wait);
+                inner.last_error = Some(err.message);
+            }
+        }
+        true
     }
 }
 
@@ -376,7 +515,7 @@ fn live_bucket_meta(name: &str) -> Option<(&'static str, &'static str, &'static 
 /// buckets are updated in place, missing ones added under "All models", and
 /// buckets the stream does not report are kept.
 pub(crate) fn merge_live_windows(base: Option<QuotaSummary>, windows: &[RateLimitWindow]) -> QuotaSummary {
-    let mut summary = base.unwrap_or(QuotaSummary { groups: Vec::new(), description: None });
+    let mut summary = base.unwrap_or(QuotaSummary { groups: Vec::new(), description: None, notes: Vec::new() });
     for w in windows {
         let Some((id, window, label)) = live_bucket_meta(&w.name) else { continue };
         let remaining = (1.0 - w.utilization).clamp(0.0, 1.0);
@@ -399,6 +538,7 @@ pub(crate) fn merge_live_windows(base: Option<QuotaSummary>, windows: &[RateLimi
             window: window.to_string(),
             remaining_fraction: remaining,
             reset_time: reset,
+            multiplier: None,
         };
         match summary.groups.iter_mut().find(|g| g.display_name == "All models") {
             Some(group) => group.buckets.push(bucket),
@@ -439,6 +579,35 @@ pub(crate) fn record_live_windows_shared(windows: Vec<RateLimitWindow>) {
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         handle.spawn(async move { ClaudeQuotaCache::shared().record_live_windows(&windows).await });
     }
+}
+
+/// Parse an optional `?force=...` query parameter (`1`, `true`, `yes`).
+pub(crate) fn parse_force_flag(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
+/// Spawn the gentle 10-minute background re-probe task; abort on shutdown.
+/// Skips silently when Claude credentials are missing or expired, and is a
+/// no-op under `cfg!(test)`.
+pub fn spawn_background_probe() -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        if cfg!(test) {
+            return;
+        }
+        let mut interval = tokio::time::interval(PROBE_INTERVAL);
+        // First tick fires immediately; wait one full interval before probing.
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let Some(json) = load_credentials_json().await else {
+                continue;
+            };
+            if token_from_credentials(&json, Utc::now()).is_err() {
+                continue;
+            }
+            ClaudeQuotaCache::shared().probe_if_due().await;
+        }
+    })
 }
 
 impl Default for ClaudeQuotaCache {

@@ -595,6 +595,14 @@ export interface McpServerStatus {
 // when no Antigravity language server is running and there is no cached data.
 // Consumers should render nothing when `!available` — this is a nice-to-have
 // meter, not an error.
+/** Optional provider-supplied notice, promo, perk, or extra-usage note. */
+export interface QuotaNote {
+  label: string;
+  detail?: string | null;
+  expiresAt?: Timestamp | null;
+  url?: string | null;
+}
+
 export interface AntigravityBucket {
   bucketId: string;
   displayName: string;
@@ -604,6 +612,8 @@ export interface AntigravityBucket {
   /** Fraction of the limit remaining, 0..1. */
   remainingFraction: number;
   resetTime: Timestamp;
+  /** Optional multiplier badge (e.g. `"2x"`). */
+  multiplier?: string | null;
 }
 
 export interface AntigravityGroup {
@@ -618,4 +628,5 @@ export interface AntigravityQuotaSnapshot {
   fetchedAt?: Timestamp | null;
   error: string | null;
   groups: AntigravityGroup[];
+  notes?: QuotaNote[];
 }
