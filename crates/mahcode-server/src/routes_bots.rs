@@ -70,6 +70,7 @@ pub struct BotView {
     #[serde(flatten)]
     pub bot: BotRecord,
     pub status: SessionStatus,
+    pub compacting: bool,
     pub unread: bool,
     pub attention: Option<SessionAttention>,
     pub context_tokens: Option<u64>,
@@ -172,6 +173,7 @@ pub(crate) fn build_bot_view(
         .as_ref()
         .map(|s| s.status)
         .unwrap_or(SessionStatus::Idle);
+    let compacting = crate::bot_compactor::is_compacting(&bot.session_id);
     let unread = session.as_ref().is_some_and(|s| s.unread);
     let selected_model = session.as_ref().and_then(|s| s.selected_model.clone());
     let attention = session_attention_for(state, bot.session_id);
@@ -191,6 +193,7 @@ pub(crate) fn build_bot_view(
     BotView {
         bot,
         status,
+        compacting,
         unread,
         attention,
         context_tokens,

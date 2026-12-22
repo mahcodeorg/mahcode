@@ -205,11 +205,11 @@ export function countRunningManagedSessions(
  * - `idle` otherwise
  */
 export function botActivityState(
-  bot: Pick<BotView, 'status'> & { attention?: BotView['attention'] },
+  bot: Pick<BotView, 'status' | 'compacting'> & { attention?: BotView['attention'] },
   runningManagedCount = 0,
   compacting = false,
 ): BotActivityState {
-  if (compacting) return 'compacting';
+  if (compacting || bot.compacting) return 'compacting';
   if (bot.attention) return 'waiting';
   if (bot.status === 'running') return 'running';
   if (runningManagedCount > 0) return 'waiting';
@@ -225,11 +225,11 @@ export function botActivityBorderClass(state: BotActivityState): string | null {
 
 /** Corner status dot: compacting > amber attention > purple working > purple waiting > green unread. */
 export function botStatusDot(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting'>,
   runningManagedCount = 0,
   compacting = false,
 ): BotStatusDotInfo | null {
-  if (compacting) {
+  if (compacting || bot.compacting) {
     return {
       className: 'bg-accent',
       label: 'Compacting…',
@@ -261,11 +261,11 @@ export function botStatusDot(
 }
 
 export function botStatusLabel(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting'>,
   runningManagedCount = 0,
   compacting = false,
 ): string {
-  if (compacting) return 'Compacting…';
+  if (compacting || bot.compacting) return 'Compacting…';
   if (bot.attention === 'permission') return 'needs permission';
   if (bot.attention === 'question') return 'needs input';
   if (bot.status === 'running') return 'working';

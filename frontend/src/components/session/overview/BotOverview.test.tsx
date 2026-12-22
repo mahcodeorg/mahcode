@@ -431,7 +431,7 @@ describe('BotOverview', () => {
     );
     expect(defaultHtml).toContain('aria-haspopup="listbox"');
     expect(defaultHtml).toContain('Default model');
-    expect(defaultHtml).toContain('Using default handoff model');
+    expect(defaultHtml).toContain('Using global utility model');
     expect(defaultHtml).not.toContain('<select');
     expect(defaultHtml).not.toContain('>Clear<');
 
@@ -475,6 +475,34 @@ describe('BotOverview', () => {
       />,
     );
     expect(html).toContain('Compacting session… chat is locked.');
+    expect(html).toContain('Compacting…');
+    expect(html).toContain('disabled=""');
+  });
+
+  it('shows compacting avatar state and disables Compact now while bot.compacting is true', () => {
+    const compactingBot: BotView = { ...bot, compacting: true };
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={compactingBot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        actions={{
+          onUpdateBot: async () => compactingBot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+    expect(html).toContain('data-compacting="true"');
     expect(html).toContain('Compacting…');
     expect(html).toContain('disabled=""');
   });

@@ -38,7 +38,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
   {
     heading: 'Agents',
     sections: [
-      { id: 'models', label: 'Models & providers', keywords: 'llm provider api key context reasoning' },
+      { id: 'models', label: 'Models & providers', keywords: 'llm provider api key context reasoning utility compact handoff summary' },
       { id: 'permissions', label: 'Permissions', keywords: 'approval access edits ask full' },
       { id: 'memory', label: 'Memory', keywords: 'reflection remember preferences facts' },
       { id: 'automations', label: 'Automations', keywords: 'schedule cron prompts' },

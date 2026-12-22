@@ -8,7 +8,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Automation } from '../../../api/automationTypes';
 import type { BotCompactOutcome, BotView, PatchBotRequest } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
@@ -23,6 +23,7 @@ import {
   countRunningManagedSessions,
   formatTokenCount,
 } from '../../bots/botVisuals';
+import { ModelPicker, shortModelName } from '../ModelPicker';
 import { BotSchedulesCard } from './BotSchedulesCard';
 import {
   MANAGED_SESSIONS_PREVIEW_LIMIT,
@@ -32,7 +33,6 @@ import {
   sortManagedSessions,
 } from './ManagedSessionsModal';
 import { McpSection } from './McpSection';
-import { ModelPicker } from '../ModelPicker';
 import type { OverviewData } from './OverviewCard';
 import { QuotaSection } from './QuotaSection';
 
@@ -100,6 +100,7 @@ export function BotOverview({
   const [localCompacting, setLocalCompacting] = useState(false);
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
   const [allSessionsOpen, setAllSessionsOpen] = useState(false);
+  const [defaultUtilityModel, setDefaultUtilityModel] = useState<string | null>(null);
 
   const [settingsOpen, setSettingsOpen] = useState(defaultSettingsOpen);
   const [compactorModel, setCompactorModel] = useState(bot.compactor_model ?? '');
@@ -114,7 +115,7 @@ export function BotOverview({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isCompacting = sessionCompacting || compactingProp || localCompacting;
+  const isCompacting = sessionCompacting || compactingProp || localCompacting || Boolean(bot.compacting);
   const runningManagedCount = countRunningManagedSessions(managedSessions);
   const activity = botActivityState(bot, runningManagedCount, isCompacting);
   const statusText = botStatusLabel(bot, runningManagedCount, isCompacting);
@@ -130,6 +131,20 @@ export function BotOverview({
     () => sortedSessions.filter((s) => s.status === 'running').length,
     [sortedSessions],
   );
+
+  useEffect(() => {
+    if (typeof api?.getHandoffModel !== 'function') return;
+    let active = true;
+    api
+      .getHandoffModel()
+      .then((res) => {
+        if (active) setDefaultUtilityModel(res?.model ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api]);
 
   const contextTokens = bot.context_tokens ?? 0;
   const threshold = bot.auto_compact_tokens ?? 0;
@@ -399,7 +414,11 @@ export function BotOverview({
                     ) : null}
                   </div>
                   {!compactorModel.trim() ? (
-                    <p className="mt-0.5 text-[10px] text-faint">Using default handoff model (native models only).</p>
+                    <p className="mt-1 text-[10px] text-faint">
+                      {defaultUtilityModel
+                        ? `Using global utility model (${shortModelName(defaultUtilityModel, models as ModelInfo[])})`
+                        : 'Using global utility model (native models only).'}
+                    </p>
                   ) : null}
                 </div>
                 <div className="grid grid-cols-2 gap-2">

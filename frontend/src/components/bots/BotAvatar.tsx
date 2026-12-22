@@ -26,14 +26,24 @@ export function BotAvatar({
       role={alt ? 'img' : undefined}
       aria-label={alt}
       aria-hidden={alt ? undefined : true}
+      data-compacting={compacting ? 'true' : undefined}
       style={botAvatarStyle(icon)}
       className={clsx(
-        'shrink-0 overflow-hidden rounded-xl border bg-surface transition-colors',
-        compacting ? 'border-accent ring-2 ring-accent/70 bot-compacting-ring' : 'border-border/60',
+        'relative shrink-0 overflow-hidden rounded-xl border bg-surface transition-all',
+        compacting
+          ? 'border-accent ring-2 ring-accent/70 ring-offset-1 ring-offset-[rgb(var(--panel))] bot-compacting-ring'
+          : 'border-border/60',
         sizeClass,
         className,
       )}
-    />
+    >
+      {compacting ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 animate-pulse bg-accent/20"
+        />
+      ) : null}
+    </div>
   );
 
   if (!compacting) return avatar;

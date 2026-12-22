@@ -256,4 +256,17 @@ describe('ProjectBotStrip', () => {
     expect(onNewSession).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('shows compacting status dot and avatar indicator when bot.compacting is true', () => {
+    const bot = makeBot('alpha', { name: 'Manager', status: 'running', compacting: true });
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip bots={[bot]} onSelectBot={() => undefined} />,
+    );
+    expect(html).toContain('data-bot-state="compacting"');
+    expect(html).toContain('data-bot-compacting="true"');
+    expect(html).toContain('bot-compacting-ring');
+    expect(html).toContain('Open bot Manager, Compacting…');
+    expect(html).toContain('data-compacting="true"');
+    expect(html).toContain('aria-label="Compacting…"');
+  });
 });

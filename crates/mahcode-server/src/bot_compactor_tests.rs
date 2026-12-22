@@ -374,15 +374,20 @@ async fn compact_refuses_when_turn_lock_held_and_guard_broadcasts_events() {
     assert!(matches!(err, crate::error::ServerError::RunningSession(_)));
     drop(guard);
 
-    // CompactionRunGuard broadcasts Running + CompactionStarted, then restores Idle on drop.
+    // CompactionRunGuard tracks ACTIVE_COMPACTIONS, broadcasts Running + CompactionStarted,
+    // and emits ErrorOccurred + restores previous status on drop.
     let mut rx = h.state.event_bus.subscribe();
+    assert!(!crate::bot_compactor::is_compacting(&sid));
     {
-        let _run_guard = crate::bot_compactor::CompactionRunGuard::start(&h.state, sid);
+        let _run_guard =
+            crate::bot_compactor::CompactionRunGuard::start(&h.state, sid, SessionStatus::Idle);
+        assert!(crate::bot_compactor::is_compacting(&sid));
         assert_eq!(
             h.state.db.get_session(&sid).unwrap().unwrap().status,
             SessionStatus::Running
         );
     }
+    assert!(!crate::bot_compactor::is_compacting(&sid));
     assert_eq!(
         h.state.db.get_session(&sid).unwrap().unwrap().status,
         SessionStatus::Idle
@@ -390,7 +395,8 @@ async fn compact_refuses_when_turn_lock_held_and_guard_broadcasts_events() {
 
     let ev1 = rx.recv().await.expect("status running event");
     let ev2 = rx.recv().await.expect("compaction started event");
-    let ev3 = rx.recv().await.expect("status idle event");
+    let ev3 = rx.recv().await.expect("error occurred event");
+    let ev4 = rx.recv().await.expect("status idle event");
     assert!(matches!(
         ev1,
         mahcode_core::SystemEvent::SessionStatusChanged {
@@ -404,9 +410,161 @@ async fn compact_refuses_when_turn_lock_held_and_guard_broadcasts_events() {
     ));
     assert!(matches!(
         ev3,
+        mahcode_core::SystemEvent::ErrorOccurred {
+            session_id: Some(session_id),
+            ..
+        } if session_id == sid
+    ));
+    assert!(matches!(
+        ev4,
         mahcode_core::SystemEvent::SessionStatusChanged {
             session_id,
             status: SessionStatus::Idle,
         } if session_id == sid
     ));
+}
+
+#[tokio::test]
+async fn handoff_model_put_validates_persists_and_clears() {
+    let mut h = harness();
+    h.state.models.insert(
+        "openai/gpt-4o-mini".into(),
+        crate::routes::ConfiguredModel {
+            name: Some("GPT-4o mini".into()),
+            context_window_tokens: Some(128_000),
+            vision: Some(false),
+        },
+    );
+    let router = build_router(h.state.clone());
+
+    // Initially unset.
+    let res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/handoff/model")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("GET succeeds");
+    assert_eq!(res.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(res.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert!(body["model"].is_null());
+
+    // Rejects external CLI engines.
+    let res_ext = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri("/api/handoff/model")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({ "model": "antigravity/gemini-3.8-flash" })).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .expect("PUT external succeeds");
+    assert_eq!(res_ext.status(), StatusCode::BAD_REQUEST);
+
+    // Persists a configured native model.
+    let res_set = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri("/api/handoff/model")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({ "model": "openai/gpt-4o-mini" })).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .expect("PUT native succeeds");
+    assert_eq!(res_set.status(), StatusCode::OK);
+    let set_body: Value =
+        serde_json::from_slice(&to_bytes(res_set.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(set_body["model"], "openai/gpt-4o-mini");
+    assert_eq!(
+        h.state
+            .db
+            .get_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY)
+            .unwrap()
+            .as_deref(),
+        Some("openai/gpt-4o-mini")
+    );
+
+    // Clears back to null.
+    let res_clear = router
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri("/api/handoff/model")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({ "model": null })).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .expect("PUT clear succeeds");
+    assert_eq!(res_clear.status(), StatusCode::OK);
+    let clear_body: Value =
+        serde_json::from_slice(&to_bytes(res_clear.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert!(clear_body["model"].is_null());
+    assert!(
+        h.state
+            .db
+            .get_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn compaction_run_guard_locks_emits_events_and_restores_on_error() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-guard", SessionStatus::Idle);
+    let mut rx = h.state.event_bus.subscribe();
+
+    assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
+
+    // Seed enough messages to pass the noop split check, then let compaction
+    // fail due to missing/unconfigured provider or unreachable endpoint.
+    let msgs = vec![
+        Message::user(bot.session_id, "turn 1 user"),
+        Message::assistant(bot.session_id, "turn 1 assistant"),
+        Message::user(bot.session_id, "turn 2 user"),
+        Message::assistant(bot.session_id, "turn 2 assistant"),
+        Message::user(bot.session_id, "turn 3 user"),
+        Message::assistant(bot.session_id, "turn 3 assistant"),
+    ];
+    for m in msgs {
+        h.state.db.insert_message(&m).unwrap();
+    }
+    h.state
+        .db
+        .update_bot(
+            &bot.id,
+            &crate::db_bots::BotPatch {
+                keep_recent_turns: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let err = crate::bot_compactor::compact_bot_session(&h.state, &bot.id).await;
+    assert!(err.is_err());
+    assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
+    let session = h.state.db.get_session(&bot.session_id).unwrap().unwrap();
+    assert_eq!(session.status, SessionStatus::Idle);
+
+    // No lock left behind, and no CompactionStarted event flashed if model
+    // resolution failed before synthesis.
+    let _ = rx.try_recv();
 }

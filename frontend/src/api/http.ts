@@ -339,6 +339,10 @@ export class ApiClient {
     return this.request('GET', '/api/handoff/model');
   }
 
+  setHandoffModel(model: string | null): Promise<import('./types').HandoffModelPreference> {
+    return this.request('PUT', '/api/handoff/model', { model });
+  }
+
   /** Skills an `@name` mention resolves to in the session's project (`GET /api/skills`). */
   listSkills(sessionId: string): Promise<SkillEntry[]> {
     return this.request('GET', `/api/skills?session_id=${encodeURIComponent(sessionId)}`);

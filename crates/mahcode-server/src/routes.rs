@@ -289,7 +289,11 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/sessions/{id}/cancel", post(cancel_session))
         .route("/api/sessions/{id}/handoff", post(handoff_session_handler))
         .route("/api/sessions/{id}/handoff/stream", post(handoff_session_stream_handler))
-        .route("/api/handoff/model", get(get_handoff_model_handler))
+        .route(
+            "/api/handoff/model",
+            get(crate::dispatch_handoff::get_handoff_model_handler)
+                .put(crate::dispatch_handoff::set_handoff_model_handler),
+        )
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/sessions/{id}/mcp", get(list_session_mcp))
         .merge(crate::routes_modules::router())
@@ -703,17 +707,7 @@ async fn handoff_session_stream_handler(
     .await
 }
 
-/// `GET /api/handoff/model` — return the cached handoff model preference.
-async fn get_handoff_model_handler(
-    State(state): State<AppState>,
-) -> Result<Json<crate::dispatch_handoff::HandoffPreferenceResponse>, ServerError> {
-    let model = state
-        .db
-        .get_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY)?;
-    Ok(Json(crate::dispatch_handoff::HandoffPreferenceResponse {
-        model,
-    }))
-}
+
 
 // ---------------------------------------------------------------------------
 // Models & agents

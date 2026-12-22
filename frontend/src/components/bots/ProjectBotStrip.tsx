@@ -132,7 +132,8 @@ export function ProjectBotStrip({
       {visibleBots.map((bot) => {
         const style = botColorStyle(bot.color);
         const runningManagedCount = runningManagedByBot?.get(bot.session_id) ?? 0;
-        const isCompacting = compactingSessionIds?.has(bot.session_id) ?? false;
+        const isCompacting =
+          Boolean(bot.compacting) || (compactingSessionIds?.has(bot.session_id) ?? false);
         const activity = botActivityState(bot, runningManagedCount, isCompacting);
         const notice = botAvatarNotice(bot, isCompacting);
         const borderClass = notice ? null : botActivityBorderClass(activity);

@@ -94,17 +94,30 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
             next.add(msg.session_id);
             return next;
           });
+          setBots((prev) =>
+            prev.map((b) =>
+              b.session_id === msg.session_id ? { ...b, compacting: true, status: 'running' } : b,
+            ),
+          );
+          void refreshBots();
         }
         return;
       }
-      if (msg.type === 'compaction_completed') {
+      if (
+        (msg.type === 'compaction_completed' || msg.type === 'error_occurred') &&
+        msg.session_id
+      ) {
+        const sid = msg.session_id;
         setCompactingSessionIds((prev) => {
-          if (!prev.has(msg.session_id)) return prev;
+          if (!prev.has(sid)) return prev;
           const next = new Set(prev);
-          next.delete(msg.session_id);
+          next.delete(sid);
           return next;
         });
-        if (botSessionIdsRef.current.has(msg.session_id)) {
+        if (botSessionIdsRef.current.has(sid)) {
+          setBots((prev) =>
+            prev.map((b) => (b.session_id === sid ? { ...b, compacting: false } : b)),
+          );
           void refreshBots();
         }
         return;
