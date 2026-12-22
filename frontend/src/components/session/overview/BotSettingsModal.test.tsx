@@ -126,4 +126,52 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).not.toContain('>Clear<');
     expect(html).not.toContain('<select');
   });
+
+  it('renders Danger zone with Delete bot on General tab when onDelete is provided and shows explicit confirmation', () => {
+    const idleHtml = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={baseBot}
+        models={testModels}
+        onSave={() => undefined}
+        onDelete={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(idleHtml).toContain('Danger zone');
+    expect(idleHtml).toContain('Delete this bot and its session history. This cannot be undone.');
+    expect(idleHtml).toContain('Delete bot');
+    expect(idleHtml).not.toContain('Confirm delete');
+
+    const confirmHtml = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={baseBot}
+        models={testModels}
+        defaultConfirmDelete
+        onSave={() => undefined}
+        onDelete={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(confirmHtml).toContain('aria-label="Confirm bot deletion"');
+    expect(confirmHtml).toContain('Permanently delete');
+    expect(confirmHtml).toContain('Release Manager');
+    expect(confirmHtml).toContain('Confirm delete');
+    expect(confirmHtml).toContain('Cancel');
+
+    const otherTabHtml = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={baseBot}
+        models={testModels}
+        initialTab="compaction"
+        onSave={() => undefined}
+        onDelete={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(otherTabHtml).not.toContain('Danger zone');
+    expect(otherTabHtml).not.toContain('Delete bot');
+  });
 });

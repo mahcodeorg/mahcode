@@ -845,6 +845,7 @@ export function SessionPane({
               setSavingCompactor(false);
             }
           }}
+          onDelete={() => botActions.onDeleteBot(bot.id)}
         />
       )}
     </div>

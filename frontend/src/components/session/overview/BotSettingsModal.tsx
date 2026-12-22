@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { FileText, Loader2, Palette, SlidersHorizontal, X } from 'lucide-react';
+import { FileText, Loader2, Palette, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ComponentType, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { BotView, PatchBotRequest } from '../../../api/bots';
@@ -42,6 +42,7 @@ export interface BotSettingsModalProps {
   saving?: boolean;
   error?: string | null;
   onSave: (patch: BotSettingsPatch) => void | Promise<void>;
+  onDelete?: () => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -51,7 +52,9 @@ export interface BotSettingsFormProps {
   initialTab?: BotSettingsTab;
   saving?: boolean;
   error?: string | null;
+  defaultConfirmDelete?: boolean;
   onSave: (patch: BotSettingsPatch) => void | Promise<void>;
+  onDelete?: () => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -99,7 +102,9 @@ export function BotSettingsForm({
   initialTab = 'general',
   saving = false,
   error = null,
+  defaultConfirmDelete = false,
   onSave,
+  onDelete,
   onClose,
 }: BotSettingsFormProps) {
   const [activeTab, setActiveTab] = useState<BotSettingsTab>(initialTab);
@@ -112,6 +117,10 @@ export function BotSettingsForm({
   );
   const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(Boolean(bot.auto_compact_on_idle));
   const [keepRecentTurns, setKeepRecentTurns] = useState(String(bot.keep_recent_turns));
+  const [confirmDelete, setConfirmDelete] = useState(defaultConfirmDelete);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const busy = saving || deleting;
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -153,9 +162,22 @@ export function BotSettingsForm({
     autoCompactOnIdle !== Boolean(bot.auto_compact_on_idle) ||
     normalizedTurns !== bot.keep_recent_turns;
 
-  const canSave = !saving && trimmedName.length > 0 && isDirty;
+  const canSave = !busy && trimmedName.length > 0 && isDirty;
   const currentTabMeta = NAV_TABS.find((t) => t.id === activeTab) ?? NAV_TABS[0]!;
   const avatarIndex = parseBotAvatarIndex(icon);
+
+  const handleConfirmDelete = async () => {
+    if (!onDelete || busy) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await onDelete();
+      onClose();
+    } catch (err) {
+      setDeleteError((err as Error).message || 'Could not delete bot');
+      setDeleting(false);
+    }
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -192,7 +214,7 @@ export function BotSettingsForm({
         <button
           type="button"
           onClick={onClose}
-          disabled={saving}
+          disabled={busy}
           aria-label="Close"
           title="Close (Esc)"
           className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-raised/60 text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-50"
@@ -280,7 +302,7 @@ export function BotSettingsForm({
                 <textarea
                   id="bot-settings-instructions"
                   rows={10}
-                  disabled={saving}
+                  disabled={busy}
                   value={instructions}
                   onChange={(event) => setInstructions(event.target.value)}
                   placeholder="Define this bot's purpose and operating rules..."
@@ -290,6 +312,75 @@ export function BotSettingsForm({
                   Permanent instructions included in this bot&apos;s context.
                 </p>
               </div>
+
+              {onDelete ? (
+                <section
+                  aria-label="Danger zone"
+                  className="rounded-xl border border-danger/35 bg-danger/[0.04] p-3.5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <h4 className="text-[12px] font-semibold text-danger">Danger zone</h4>
+                      <p className="text-[11px] leading-snug text-muted">
+                        Delete this bot and its session history. This cannot be undone.
+                      </p>
+                    </div>
+                    {!confirmDelete ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setDeleteError(null);
+                          setConfirmDelete(true);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[12px] font-medium text-danger transition-colors hover:bg-danger/20 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                        Delete bot
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {confirmDelete ? (
+                    <div
+                      role="group"
+                      aria-label="Confirm bot deletion"
+                      className="mt-3 space-y-2.5 rounded-lg border border-danger/40 bg-panel/80 p-3"
+                    >
+                      <p className="text-[12px] text-fg">
+                        Permanently delete <span className="font-semibold">{bot.name}</span> and its session?
+                      </p>
+                      {deleteError ? (
+                        <p role="alert" className="text-[11px] text-danger">
+                          {deleteError}
+                        </p>
+                      ) : null}
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={() => {
+                            setDeleteError(null);
+                            setConfirmDelete(false);
+                          }}
+                          className="rounded-lg border border-border px-2.5 py-1 text-[12px] font-medium text-muted transition-colors hover:bg-fg/5 hover:text-fg disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={() => void handleConfirmDelete()}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-danger px-2.5 py-1 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                        >
+                          {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Trash2 className="h-3.5 w-3.5" aria-hidden />}
+                          {deleting ? 'Deleting…' : 'Confirm delete'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
             </div>
           ) : null}
 
@@ -411,7 +502,7 @@ export function BotSettingsForm({
         <button
           type="button"
           onClick={onClose}
-          disabled={saving}
+          disabled={busy}
           className="rounded-lg border border-border px-3 py-1.5 text-[12px] font-medium text-muted transition-colors hover:bg-fg/5 hover:text-fg disabled:opacity-50"
         >
           Cancel
@@ -441,6 +532,7 @@ export function BotSettingsModal({
   saving = false,
   error = null,
   onSave,
+  onDelete,
   onClose,
 }: BotSettingsModalProps) {
   useEffect(() => {
@@ -475,6 +567,7 @@ export function BotSettingsModal({
           saving={saving}
           error={error}
           onSave={onSave}
+          onDelete={onDelete}
           onClose={onClose}
         />
       </div>

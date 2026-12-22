@@ -147,7 +147,8 @@ describe('BotOverview', () => {
     expect(html).toContain('Bot settings');
     expect(html).not.toContain('Compactor settings');
     expect(html).not.toContain('id="bot-compactor-prompt"');
-    expect(html).toContain('Delete bot');
+    expect(html).not.toContain('Delete bot');
+    expect(html).not.toContain('Danger zone');
     expect(html).toContain('Daily standup ping');
     expect(html).toContain('Every hour');
     expect(html).toContain('last succeeded');

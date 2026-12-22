@@ -8,7 +8,6 @@ import {
   RefreshCw,
   Settings2,
   Square,
-  Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Automation } from '../../../api/automationTypes';
@@ -104,8 +103,6 @@ export function BotOverview({
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isCompacting = sessionCompacting || compactingProp || localCompacting || Boolean(bot.compacting);
@@ -183,14 +180,8 @@ export function BotOverview({
   };
 
   const handleDelete = async () => {
-    setDeleting(true);
     setError(null);
-    try {
-      await actions.onDeleteBot(bot.id);
-    } catch (err) {
-      setError((err as Error).message || 'Could not delete bot');
-      setDeleting(false);
-    }
+    await actions.onDeleteBot(bot.id);
   };
 
   return (
@@ -346,42 +337,6 @@ export function BotOverview({
               Bot settings
             </button>
           </div>
-
-          {/* Danger delete bot */}
-          <div className="border-t border-border/50 pt-2">
-            {confirmDelete ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 px-2 py-1.5">
-                <span className="text-[11px] text-danger">Delete bot & session?</span>
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    disabled={deleting}
-                    className="rounded px-1.5 py-0.5 text-[11px] text-muted hover:text-fg"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={() => void handleDelete()}
-                    className="rounded bg-danger px-1.5 py-0.5 text-[11px] font-medium text-white disabled:opacity-50"
-                  >
-                    {deleting ? 'Deleting…' : 'Confirm'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="inline-flex items-center gap-1 text-[11px] text-danger/80 transition-colors hover:text-danger"
-              >
-                <Trash2 className="h-3 w-3" aria-hidden />
-                Delete bot
-              </button>
-            )}
-          </div>
         </section>
 
         <div className="mx-2.5 my-1 h-px bg-border/60" />
@@ -506,6 +461,7 @@ export function BotOverview({
         saving={savingSettings}
         error={settingsError}
         onSave={saveBotSettings}
+        onDelete={handleDelete}
         onClose={() => {
           setSettingsError(null);
           setSettingsOpen(false);
