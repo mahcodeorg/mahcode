@@ -49,6 +49,7 @@ export interface WorkspaceSidebarPaneProps {
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
+  onNewSession?: (projectId: string) => void;
 }
 
 const NO_MODELS: ModelInfo[] = [];
@@ -97,6 +98,7 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           botsByProject: p.botsByProject,
           onSelectBot: p.onSelectBot,
           onCreateBot: p.onCreateBot,
+          onNewSession: p.onNewSession,
         }}
         footer={{
           prefs: prefs.sidebar,

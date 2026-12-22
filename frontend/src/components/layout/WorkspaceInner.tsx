@@ -364,6 +364,10 @@ export function WorkspaceInner({
         setCreateBotError(null);
         setCreateBotProjectId(projectId);
       }}
+      onNewSession={(projectId) => {
+        setDrawerOpen(false);
+        draft.openInProject(projectId);
+      }}
     />
   );
 

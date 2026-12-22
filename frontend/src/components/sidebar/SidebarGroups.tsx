@@ -33,6 +33,7 @@ export interface SidebarGroupsProps {
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
+  onNewSession?: (projectId: string) => void;
 }
 
 export interface ProjectDropState {
