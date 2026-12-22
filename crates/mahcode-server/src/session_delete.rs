@@ -63,7 +63,11 @@ pub(crate) async fn delete_idle_session_tree(
             .remove(descendant);
         crate::browser_pin::clear_session_browser_pin(*descendant);
     }
-    state.transcript_mgr.delete_sessions(&session_ids)?;
+    let transcript_mgr = state.transcript_mgr.clone();
+    let delete_ids = session_ids.clone();
+    tokio::task::spawn_blocking(move || transcript_mgr.delete_sessions(&delete_ids))
+        .await
+        .map_err(|err| ServerError::Io(std::io::Error::other(format!("transcript deletion task failed: {err}"))))??;
     state.db.delete_session(&root)?;
     for descendant in &session_ids {
         if let Ok(handle) = state.child_controls.get_authorized(root, *descendant) {

@@ -33,6 +33,31 @@ describe('ApiClient.deleteProject', () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(409);
   });
+
+  it('allows up to 120s before timing out', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+        return new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      });
+      let settled = false;
+      const promise = new ApiClient(SERVER).deleteProject('p1').catch((e: unknown) => {
+        settled = true;
+        return e;
+      });
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const error = await promise;
+      expect(settled).toBe(true);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).message).toContain('request timed out');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('ApiClient.listSessionMcp', () => {

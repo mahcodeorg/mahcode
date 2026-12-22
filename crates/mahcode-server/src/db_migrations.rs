@@ -195,7 +195,9 @@ pub(super) fn migrate_provider_charges(conn: &Connection) -> Result<(), ServerEr
             created_at INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_provider_charges_spend
-            ON provider_charges(provider, model, created_at);",
+            ON provider_charges(provider, model, created_at);
+        CREATE INDEX IF NOT EXISTS idx_provider_charges_session
+            ON provider_charges(session_id);",
     )?;
     Ok(())
 }

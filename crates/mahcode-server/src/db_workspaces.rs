@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
     UNIQUE(project_id, name)
 );
 CREATE INDEX IF NOT EXISTS idx_workspaces_project_id ON workspaces(project_id);
+CREATE INDEX IF NOT EXISTS idx_workspaces_created_by_session ON workspaces(created_by_session_id);
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

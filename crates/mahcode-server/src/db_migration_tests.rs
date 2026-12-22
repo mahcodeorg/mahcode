@@ -474,3 +474,43 @@ fn legacy_database_adds_owner_session_id_and_deletes_owner_cleanly() {
         "deleting owner must clear owner_session_id via ON DELETE SET NULL"
     );
 }
+
+#[test]
+fn database_creates_session_fk_indexes_for_project_deletion() {
+    let temp_dir = tempdir().expect("temporary directory is created");
+    let path = temp_dir.path().join("fk-indexes.sqlite");
+    let db = Database::open(&path).expect("database opens and migrates");
+    let conn = db.conn.lock().unwrap();
+    for index in [
+        "idx_provider_charges_session",
+        "idx_workspaces_created_by_session",
+    ] {
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                [index],
+                |row| row.get(0),
+            )
+            .expect("index query succeeds");
+        assert!(exists, "{index} index must exist");
+    }
+    drop(conn);
+    drop(db);
+
+    // Reopening must remain idempotent.
+    let reopened = Database::open(&path).expect("database reopens");
+    let conn = reopened.conn.lock().unwrap();
+    for index in [
+        "idx_provider_charges_session",
+        "idx_workspaces_created_by_session",
+    ] {
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                [index],
+                |row| row.get(0),
+            )
+            .expect("index query succeeds");
+        assert!(exists, "{index} index must remain after reopen");
+    }
+}
