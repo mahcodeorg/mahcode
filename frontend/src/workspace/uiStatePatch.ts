@@ -14,6 +14,8 @@ export function applyUiStatePatch(doc: UiStateDocument, patch: UiStatePatch): Ui
     },
     active_workspace_id:
       patch.active_workspace_id === undefined ? doc.active_workspace_id : patch.active_workspace_id,
+    pinned_tabs:
+      patch.pinned_tabs === undefined ? (doc.pinned_tabs ?? []) : patch.pinned_tabs,
   };
 }
 
@@ -30,5 +32,7 @@ export function mergeUiStatePatches(base: UiStatePatch | null, next: UiStatePatc
   }
   const active = next.active_workspace_id !== undefined ? next.active_workspace_id : base.active_workspace_id;
   if (active !== undefined) merged.active_workspace_id = active;
+  const pinnedTabs = next.pinned_tabs !== undefined ? next.pinned_tabs : base.pinned_tabs;
+  if (pinnedTabs !== undefined) merged.pinned_tabs = pinnedTabs;
   return merged;
 }

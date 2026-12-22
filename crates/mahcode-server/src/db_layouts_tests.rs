@@ -154,3 +154,110 @@ fn ui_state_patch_rejects_oversized_documents() {
     let err = put_prefs(&db, 1, json!({"panels": {"status_bar_hidden": big}})).unwrap_err();
     assert!(err.contains("exceeds"), "{err}");
 }
+
+#[test]
+fn ui_state_pinned_tabs_persist_reorder_and_validate() {
+    let db = Database::open_in_memory().expect("db");
+    assert!(db.get_ui_state().expect("get").pinned_tabs.is_empty());
+
+    // Older rows saved without pinned_tabs deserialize cleanly with an empty list.
+    db.set_preference(
+        crate::db_layouts::UI_STATE_PREF_KEY,
+        r#"{"revision":3,"prefs":{"sidebar":{},"panels":{}},"active_workspace_id":"ws-old"}"#,
+    )
+    .expect("seed legacy row");
+    let legacy = db.get_ui_state().expect("read legacy");
+    assert_eq!(legacy.revision, 3);
+    assert!(legacy.pinned_tabs.is_empty());
+
+    // Persist ordered pinned tabs including extensible panel kinds.
+    let saved = db
+        .put_ui_state(
+            3,
+            &json!({
+                "pinned_tabs": [
+                    {
+                        "id": "pt-1",
+                        "kind": "session",
+                        "ref": "sess-1",
+                        "title": "Main",
+                        "workspace_id": "ws-1",
+                        "project_id": "p-1"
+                    },
+                    {
+                        "id": "pt-2",
+                        "kind": "memories",
+                        "ref": "memories",
+                        "title": "Memories"
+                    },
+                    {
+                        "id": "pt-3",
+                        "kind": "automations",
+                        "ref": "automations",
+                        "title": "Automations"
+                    }
+                ]
+            }),
+        )
+        .expect("put pinned")
+        .expect("accepted");
+    assert_eq!(saved.revision, 4);
+    assert_eq!(saved.pinned_tabs.len(), 3);
+    assert_eq!(saved.pinned_tabs[0].id, "pt-1");
+    assert_eq!(saved.pinned_tabs[1].kind, "memories");
+    assert_eq!(saved.pinned_tabs[2].kind, "automations");
+
+    // Reorder preserves exact order and leaves other ui_state fields intact.
+    let reordered = db
+        .put_ui_state(
+            4,
+            &json!({
+                "pinned_tabs": [
+                    { "id": "pt-3", "kind": "automations", "ref": "automations", "title": "Automations" },
+                    { "id": "pt-1", "kind": "session", "ref": "sess-1", "title": "Main", "workspace_id": "ws-1", "project_id": "p-1" }
+                ]
+            }),
+        )
+        .expect("put reorder")
+        .expect("accepted");
+    assert_eq!(reordered.revision, 5);
+    assert_eq!(reordered.active_workspace_id.as_deref(), Some("ws-old"));
+    assert_eq!(
+        reordered.pinned_tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        vec!["pt-3", "pt-1"]
+    );
+
+    // Updating unrelated prefs leaves pinned_tabs unchanged.
+    let prefs_only = db
+        .put_ui_state(5, &json!({ "prefs": { "sidebar": { "show_models": false } } }))
+        .expect("put prefs")
+        .expect("accepted");
+    assert_eq!(prefs_only.pinned_tabs, reordered.pinned_tabs);
+
+    // Reject invalid pinned_tabs payloads.
+    let too_many: Vec<_> = (0..=crate::db_layouts::PINNED_TABS_MAX_ITEMS)
+        .map(|i| json!({ "id": format!("id-{i}"), "kind": "session", "ref": format!("s-{i}") }))
+        .collect();
+    for bad in [
+        json!("not-an-array"),
+        json!([{ "id": "", "kind": "session", "ref": "s1" }]),
+        json!([{ "id": "a", "kind": "bogus", "ref": "s1" }]),
+        json!([{ "id": "a", "kind": "session", "ref": "" }]),
+        json!([{ "id": "a", "kind": "session", "ref": "s1", "extra": true }]),
+        json!([
+            { "id": "dup", "kind": "session", "ref": "s1" },
+            { "id": "dup", "kind": "session", "ref": "s2" }
+        ]),
+        json!([
+            { "id": "a", "kind": "session", "ref": "same" },
+            { "id": "b", "kind": "session", "ref": "same" }
+        ]),
+        json!(too_many),
+    ] {
+        assert!(
+            db.put_ui_state(6, &json!({ "pinned_tabs": bad.clone() })).is_err(),
+            "accepted invalid pinned_tabs: {bad}"
+        );
+    }
+    assert_eq!(db.get_ui_state().expect("unchanged").revision, 6);
+}

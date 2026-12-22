@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http';
-import { UI_SYNC_DEBOUNCE_MS, type UiPrefs, type UiStateDocument } from '../api/uiState';
+import { UI_SYNC_DEBOUNCE_MS, type PinnedTabItem, type UiPrefs, type UiStateDocument } from '../api/uiState';
 import { getUiState, putUiState } from '../api/workspacesHttp';
 import type { MahcodeSocket } from '../api/ws';
 import { applyUiStateRemote, buildUiStatePatch, defaultUiStateDocument } from '../store/sidebarPrefs';
@@ -15,6 +15,7 @@ import { applyUiStatePatch, mergeUiStatePatches, type UiStatePatch } from './uiS
 export interface UiStateSync {
   prefs: UiPrefs;
   activeWorkspaceId: string | null;
+  pinnedTabs: PinnedTabItem[];
   /** The first load settled (successfully or not). */
   ready: boolean;
   update: (patch: UiStatePatch) => void;
@@ -107,5 +108,11 @@ export function useUiStateSync(api: ApiClient, socket: MahcodeSocket): UiStateSy
     [commit, flush],
   );
 
-  return { prefs: doc.prefs, activeWorkspaceId: doc.active_workspace_id, ready, update };
+  return {
+    prefs: doc.prefs,
+    activeWorkspaceId: doc.active_workspace_id,
+    pinnedTabs: doc.pinned_tabs ?? [],
+    ready,
+    update,
+  };
 }

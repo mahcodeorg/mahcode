@@ -84,4 +84,57 @@ describe('TabStrip & SplitView (§5.3)', () => {
     expect(html).toContain('role="separator"');
     expect(html).toContain('60.00%');
   });
+
+  it('renders synced pinned tabs (including extensible view kinds) and a single preview slot', () => {
+    const manyGroup: TabGroup = {
+      id: 'g1',
+      tab_ids: ['t1', 't2', 't3'],
+      active_tab_id: 't3',
+      mru: ['t3', 't2', 't1'],
+    };
+    const manyTabs: Record<string, LayoutTab> = {
+      t1: { id: 't1', kind: 'session', ref: 's-pinned', title: 'Pinned Session', created_at: 1 },
+      t2: { id: 't2', kind: 'session', ref: 's-legacy', title: 'Old Auto Tab', created_at: 2 },
+      t3: { id: 't3', kind: 'session', ref: 's-active', title: 'Active Preview', created_at: 3 },
+    };
+    const html = renderToStaticMarkup(
+      <TabStrip
+        group={manyGroup}
+        tabs={manyTabs}
+        previewSlot
+        pinnedTabs={[
+          { id: 'pin:session:s-pinned', kind: 'session', ref: 's-pinned', title: 'Pinned Session', project_id: 'p1' },
+          { id: 'pin:memories:memories', kind: 'memories', ref: 'memories', title: 'Memories' },
+          { id: 'pin:automations:automations', kind: 'automations', ref: 'automations', title: 'Automations' },
+        ]}
+        activeSessionId="s-active"
+        tabSubtitles={new Map([['s-pinned', 'mahcode'], ['s-active', 'web']])}
+        tabTooltips={new Map([['s-active', 'Active Preview · web / main']])}
+        onActivateTab={() => {}}
+        onCloseTab={() => {}}
+        onActivatePinnedTab={() => {}}
+        onUnpinTab={() => {}}
+        onPinSession={() => {}}
+        onReorderPinnedTab={() => {}}
+      />,
+    );
+
+    // Pinned tabs rendered with unpin controls and extensible kinds.
+    expect(html).toContain('data-pinned="true"');
+    expect(html).toContain('data-tab-kind="memories"');
+    expect(html).toContain('data-tab-kind="automations"');
+    expect(html).toContain('aria-label="Unpin Pinned Session"');
+    expect(html).toContain('mahcode');
+
+    // Legacy accumulated unpinned tab is hidden; pinned session is not duplicated.
+    expect(html).not.toContain('Old Auto Tab');
+    expect(html.match(/role="tab"/g)).toHaveLength(4); // 3 pinned tabs + 1 preview slot
+    expect(html.match(/data-pinned-tab-id="pin:session:s-pinned"/g)).toHaveLength(1);
+
+    // Active preview tab shows italic preview styling, project badge, tooltip, and Pin button.
+    expect(html).toContain('data-preview="true"');
+    expect(html).toContain('Active Preview');
+    expect(html).toContain('aria-label="Pin Active Preview"');
+    expect(html).toContain('Active Preview · web / main');
+  });
 });

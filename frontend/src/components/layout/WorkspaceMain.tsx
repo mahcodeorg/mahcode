@@ -14,12 +14,24 @@ import { SessionPane } from '../session/SessionPane';
 import type { SessionDraft } from '../../session/draftSession';
 import type { WorkspaceCommandActions } from '../session/useSlashCommands';
 import { Spinner } from '../ui/primitives';
+import type { PinnedTabItem, TabKind } from '../../api/uiState';
 import type { WorkspaceLayoutApi } from '../../workspace/useWorkspaceLayout';
 import { tabCount } from '../../workspace/layoutOps';
 import { EmptyState } from './EmptyState';
 import { WorkspaceTabs } from './WorkspaceTabs';
 
 const AutomationsView = lazy(() => import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })));
+
+export interface PinnedTabsShell {
+  items: readonly PinnedTabItem[];
+  activeViewKind?: TabKind | null;
+  tabSubtitles?: ReadonlyMap<string, string>;
+  tabTooltips?: ReadonlyMap<string, string>;
+  onActivate: (item: PinnedTabItem) => void;
+  onUnpin: (id: string) => void;
+  onPinSession: (sessionId: string, index?: number) => void;
+  onReorder: (id: string, targetIndex: number) => void;
+}
 
 export interface WorkspaceMainProps {
   api: ApiClient;
@@ -56,6 +68,8 @@ export interface WorkspaceMainProps {
   desktop?: boolean;
   /** Window controls folded into the top tab strip on desktop (replaces the header row). */
   tabChrome?: { leading?: ReactNode; trailing?: ReactNode };
+  /** Server-synced pinned tabs and preview-slot callbacks. */
+  pinnedTabsShell?: PinnedTabsShell;
   /** Project and checkout folder of the workspace whose tabs are shown (terminal tabs open there). */
   layoutWorkspace?: { projectId: string; path: string } | null;
   /** Project Bot lookup & overview actions. */

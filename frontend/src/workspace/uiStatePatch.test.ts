@@ -28,4 +28,22 @@ describe('ui state patches', () => {
     });
     expect(mergeUiStatePatches(null, { active_workspace_id: 'x' })).toEqual({ active_workspace_id: 'x' });
   });
+
+  it('applies and coalesces pinned_tabs patches without clobbering unrelated fields', () => {
+    const doc = defaultUiStateDocument();
+    const first = [{ id: 'pin:session:s1', kind: 'session' as const, ref: 's1', title: 'One' }];
+    const second = [
+      { id: 'pin:memories:memories', kind: 'memories' as const, ref: 'memories', title: 'Memories' },
+      ...first,
+    ];
+    const next = applyUiStatePatch(doc, { pinned_tabs: first });
+    expect(next.pinned_tabs).toEqual(first);
+    expect(applyUiStatePatch(next, { active_workspace_id: 'w2' }).pinned_tabs).toEqual(first);
+
+    const merged = mergeUiStatePatches(
+      { pinned_tabs: first, active_workspace_id: 'w1' },
+      { pinned_tabs: second },
+    );
+    expect(merged).toEqual({ pinned_tabs: second, active_workspace_id: 'w1' });
+  });
 });
