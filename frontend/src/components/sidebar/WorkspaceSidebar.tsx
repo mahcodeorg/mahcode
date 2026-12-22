@@ -1,13 +1,15 @@
+import { clsx } from 'clsx';
 import { Merge, Plus, Search, Server, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { BotView } from '../../api/bots';
 import type { CombineJobView, StartCombineRequest } from '../../api/combine';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
-import type { SidebarPrefs } from '../../api/uiState';
+import type { SidebarPrefs, SidebarView } from '../../api/uiState';
 import type { HostInfo, WorkspaceRecord } from '../../api/workspaces';
 import { filterHosts, formatHostLabel, shouldShowHostHeaders } from '../../sidebar/multiHost';
 import { buildSidebarTree } from '../../sidebar/workspaceTreeModel';
 import { checkCombineEligibility } from '../../workspace/combineEligibility';
+import { BotsSidebarView, botsTabIndicator } from './BotsSidebarView';
 import { CombineJobsBanner } from './CombineJobsBanner';
 import type { ClickModifiers } from './SessionMiniRow';
 import { applyRowClickSelection, EMPTY_SELECTION, type SelectionState } from './selection';
@@ -118,6 +120,15 @@ export function WorkspaceSidebar({
       )
     : [];
 
+  const sidebarView: SidebarView = prefs.view === 'bots' ? 'bots' : 'projects';
+  const botsIndicator = useMemo(
+    () =>
+      sidebarView === 'projects'
+        ? botsTabIndicator(botsByProject, runningManagedByBot, compactingSessionIds)
+        : null,
+    [sidebarView, botsByProject, runningManagedByBot, compactingSessionIds],
+  );
+
   const [overlay, setOverlay] = useState<SidebarOverlay | null>(null);
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION);
 
@@ -197,12 +208,48 @@ export function WorkspaceSidebar({
 
   return (
     <div className="flex h-full min-h-0 flex-col select-none">
-      {/* Fixed top block: section header with search + new workspace */}
+      {/* Fixed top block: Projects | Bots switcher with search + new workspace */}
       <div className="shrink-0 border-b border-border px-2.5 py-2">
-        <div className="flex items-center justify-between px-0.5">
-          <span className="text-[11px] font-semibold tracking-wider text-muted uppercase">
-            Projects
-          </span>
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div
+            role="tablist"
+            aria-label="Sidebar view"
+            className="inline-flex items-center rounded-lg bg-fg/[0.06] p-0.5"
+          >
+            {(['projects', 'bots'] as const).map((tab) => {
+              const active = sidebarView === tab;
+              const label = tab === 'projects' ? 'Projects' : 'Bots';
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    if (!active) onChangePrefs?.({ view: tab });
+                  }}
+                  className={clsx(
+                    'relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+                    active
+                      ? 'bg-panel text-fg shadow-xs ring-1 ring-inset ring-fg/[0.08]'
+                      : 'text-muted hover:text-fg',
+                  )}
+                >
+                  <span>{label}</span>
+                  {tab === 'bots' && !active && botsIndicator ? (
+                    <span
+                      aria-hidden="true"
+                      data-testid="bots-tab-indicator"
+                      className={clsx(
+                        'h-1.5 w-1.5 rounded-full',
+                        botsIndicator === 'attention' ? 'bg-working-ink' : 'bg-accent',
+                      )}
+                    />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
           <span className="flex items-center gap-0.5">
             <button
               type="button"
@@ -214,15 +261,17 @@ export function WorkspaceSidebar({
             >
               <Search size={13} />
             </button>
-            <button
-              type="button"
-              onClick={() => onNewWorkspace?.()}
-              aria-label="New workspace"
-              title="New workspace"
-              className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
-            >
-              <Plus size={13} />
-            </button>
+            {sidebarView === 'projects' ? (
+              <button
+                type="button"
+                onClick={() => onNewWorkspace?.()}
+                aria-label="New workspace"
+                title="New workspace"
+                className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
+              >
+                <Plus size={13} />
+              </button>
+            ) : null}
           </span>
         </div>
       </div>
@@ -235,7 +284,7 @@ export function WorkspaceSidebar({
         />
       ) : null}
 
-      {selection.selected.size > 0 && actions ? (
+      {sidebarView === 'projects' && selection.selected.size > 0 && actions ? (
         <div
           role="toolbar"
           aria-label="Selected sessions"
@@ -276,8 +325,26 @@ export function WorkspaceSidebar({
         </div>
       ) : null}
 
-      {/* Scrollable tree */}
-      <nav aria-label="Workspaces" className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-2 pt-1">
+      {/* Scrollable tree / flat bots list */}
+      <nav
+        aria-label={sidebarView === 'bots' ? 'Bots' : 'Workspaces'}
+        className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-2 pt-1"
+      >
+        {sidebarView === 'bots' ? (
+          <BotsSidebarView
+            projects={projects}
+            botsByProject={botsByProject}
+            hostSections={hostSections}
+            hostFilter={prefs.host_filter}
+            botSessionsById={botSessionsById}
+            runningManagedByBot={runningManagedByBot}
+            compactingSessionIds={compactingSessionIds}
+            activeSessionId={activeSessionId}
+            showModels={prefs.show_models}
+            onSelectBot={onSelectBot}
+          />
+        ) : (
+          <>
         {visibleHosts.length > 0 ? (
           <div
             aria-label="Connected hosts"
@@ -377,6 +444,8 @@ export function WorkspaceSidebar({
             onCreateBot={onCreateBot}
             onNewSession={onNewSession}
           />
+        )}
+          </>
         )}
       </nav>
       {actions ? (
