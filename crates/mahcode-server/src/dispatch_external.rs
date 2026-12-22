@@ -711,6 +711,7 @@ pub(crate) async fn run_external_turn(
                 return;
             }
             Some(steer) = steer_rx.recv() => {
+                turn.accum.clamp_started_before(chrono::Utc::now());
                 let (persisted_tx, persisted_rx) = tokio::sync::oneshot::channel();
                 let _ = steer.persistence_request.send(persisted_tx);
                 let persisted = persisted_rx.await.unwrap_or(false);
@@ -913,6 +914,9 @@ fn spawn_deferred_steer_turn(
             tracing::warn!(%session_id, "deferred steers dropped: session or project missing");
             return;
         };
+        for id in &ids {
+            let _ = state.db.bump_message_after_latest(&session_id, id);
+        }
         mark_steers_synced(&state, session_id, engine, &ids);
         Box::pin(run_external_turn(state, session_id, record, workspace_root, content, model, engine, bin)).await;
     });

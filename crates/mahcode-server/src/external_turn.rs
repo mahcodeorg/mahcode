@@ -365,6 +365,9 @@ pub struct TurnAccum {
     pub thinking: String,
     pub tool_calls: Vec<ToolCall>,
     pub usage: Option<TokenUsage>,
+    /// Timestamp when this assistant message first began streaming or started a
+    /// tool call, so a steer persisted before `Result` still sorts after it.
+    pub created_at: Option<chrono::DateTime<Utc>>,
 }
 
 impl Default for TurnAccum {
@@ -376,6 +379,7 @@ impl Default for TurnAccum {
             thinking: String::new(),
             tool_calls: Vec::new(),
             usage: None,
+            created_at: None,
         }
     }
 }
@@ -385,9 +389,29 @@ impl TurnAccum {
         self.content.is_empty() && self.tool_calls.is_empty()
     }
 
+    /// Record the start timestamp on the first streamed delta or tool call.
+    pub fn mark_started(&mut self) {
+        if self.created_at.is_none() {
+            self.created_at = Some(Utc::now());
+        }
+    }
+
+    /// Ensure an already-started assistant message sorts strictly before `ts`
+    /// (for a steer persisted in the same microsecond before `flush` runs).
+    pub fn clamp_started_before(&mut self, ts: chrono::DateTime<Utc>) {
+        if let Some(started) = self.created_at
+            && started >= ts
+        {
+            self.created_at = Some(ts - chrono::Duration::microseconds(1));
+        }
+    }
+
     fn message(&self, session_id: SessionId) -> Message {
         let mut assistant = Message::assistant(session_id, &self.content);
         assistant.id = self.message_id;
+        if let Some(created_at) = self.created_at {
+            assistant.created_at = created_at;
+        }
         if !self.thinking.is_empty() {
             assistant.thinking = Some(self.thinking.clone());
         }
@@ -423,6 +447,7 @@ impl TurnAccum {
 
     /// Record and publish a started tool step.
     pub fn tool_started(&mut self, state: &AppState, session_id: SessionId, call_id: String, tool_name: String, arguments: serde_json::Value) {
+        self.mark_started();
         if let Some(existing) = self.tool_calls.iter_mut().find(|t| t.id == call_id) {
             if is_fuller_args(&arguments, &existing.arguments) {
                 existing.arguments = arguments.clone();

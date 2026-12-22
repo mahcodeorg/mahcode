@@ -33,6 +33,47 @@ impl Database {
         Ok(())
     }
 
+    /// Ensure `message_id`'s `created_at` is strictly later than every other
+    /// message in `session_id` (`max(now, max_other + 1µs)`).
+    ///
+    /// Leaves the timestamp untouched when it already sorts after all other
+    /// messages. Used when a queued or deferred message was persisted before
+    /// the preceding turn finished flushing its assistant reply.
+    pub fn bump_message_after_latest(
+        &self,
+        session_id: &SessionId,
+        message_id: &MessageId,
+    ) -> Result<Option<DateTime<Utc>>, ServerError> {
+        let conn = self.lock();
+        let current: Option<i64> = conn
+            .query_row(
+                "SELECT created_at FROM messages WHERE session_id = ?1 AND id = ?2",
+                params![session_id.0, message_id.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(current_ts) = current else {
+            return Ok(None);
+        };
+        let max_other: Option<i64> = conn.query_row(
+            "SELECT MAX(created_at) FROM messages WHERE session_id = ?1 AND id != ?2",
+            params![session_id.0, message_id.0],
+            |row| row.get(0),
+        )?;
+        let Some(max_ts) = max_other else {
+            return timestamp_to_datetime(current_ts).map(Some).map_err(Into::into);
+        };
+        if current_ts > max_ts {
+            return timestamp_to_datetime(current_ts).map(Some).map_err(Into::into);
+        }
+        let target = Utc::now().timestamp_micros().max(max_ts.saturating_add(1));
+        conn.execute(
+            "UPDATE messages SET created_at = ?1 WHERE session_id = ?2 AND id = ?3",
+            params![target, session_id.0, message_id.0],
+        )?;
+        timestamp_to_datetime(target).map(Some).map_err(Into::into)
+    }
+
     /// Replace the persisted `token_usage` of an existing message.
     pub fn update_message_token_usage(
         &self,
