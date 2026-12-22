@@ -1,8 +1,9 @@
 import { clsx } from 'clsx';
-import { CalendarClock, Loader2, Play, Plus, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { Automation, AutomationInput, Schedule } from '../../../api/automationTypes';
+import { CalendarClock, Loader2, Pencil, Play, Plus, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import type { Automation, Schedule } from '../../../api/automationTypes';
 import type { ApiClient } from '../../../api/http';
+import { BotScheduleModal } from './BotScheduleModal';
 
 export interface BotSchedulesCardProps {
   api: ApiClient;
@@ -12,22 +13,27 @@ export interface BotSchedulesCardProps {
   initialSchedules?: readonly Automation[];
 }
 
-function formatNextRun(ts: string | null): string {
+function formatDateTime(ts: string | null | undefined): string {
   if (!ts) return 'unscheduled';
   const date = new Date(ts);
   if (Number.isNaN(date.getTime())) return ts;
   return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function parseScheduleInput(mode: 'interval' | 'cron', value: string): Schedule | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (mode === 'interval') {
-    const minutes = Number.parseInt(trimmed, 10);
-    if (!Number.isFinite(minutes) || minutes < 1) return null;
-    return { type: 'interval', every_seconds: minutes * 60 };
+/** Exact technical summary pill for a schedule (cron + tz, interval + anchor, or once). */
+export function formatScheduleDetail(schedule: Schedule): string {
+  if (schedule.type === 'cron') {
+    return schedule.timezone ? `${schedule.expr} · ${schedule.timezone}` : schedule.expr;
   }
-  return { type: 'cron', expr: trimmed, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' };
+  if (schedule.type === 'once') {
+    return `at ${formatDateTime(schedule.at)}`;
+  }
+  const s = schedule.every_seconds;
+  let span: string;
+  if (s % 86_400 === 0) span = `every ${s / 86_400}d`;
+  else if (s % 3600 === 0) span = `every ${s / 3600}h`;
+  else span = `every ${Math.round(s / 60)}m`;
+  return schedule.start_at ? `${span} · anchor ${schedule.start_at}` : span;
 }
 
 /** Bot-scoped auto-ping schedules card backed by `/api/automations?target_bot_id=...`. */
@@ -36,12 +42,8 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
   const [loading, setLoading] = useState(initialSchedules == null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState('');
-  const [mode, setMode] = useState<'interval' | 'cron'>('interval');
-  const [expr, setExpr] = useState('60');
-  const [prompt, setPrompt] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Automation | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -76,6 +78,21 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
       active = false;
     };
   }, [api, botId, initialSchedules]);
+
+  const openCreate = () => {
+    setEditing(null);
+    setModalOpen(true);
+  };
+
+  const openEdit = (auto: Automation) => {
+    setEditing(auto);
+    setModalOpen(true);
+  };
+
+  const handleSaved = (saved: Automation, isEdit: boolean) => {
+    setSchedules((prev) => (isEdit ? prev.map((a) => (a.id === saved.id ? saved : a)) : [...prev, saved]));
+    setError(null);
+  };
 
   const toggleEnabled = async (auto: Automation) => {
     setBusyId(auto.id);
@@ -115,37 +132,6 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
     }
   };
 
-  const submitNew = async (e: FormEvent) => {
-    e.preventDefault();
-    const schedule = parseScheduleInput(mode, expr);
-    if (!name.trim() || !prompt.trim() || !schedule) {
-      setError('Enter a name, valid schedule, and prompt.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const input: AutomationInput = {
-        name: name.trim(),
-        project_id: projectId,
-        prompt: prompt.trim(),
-        schedule,
-        enabled: true,
-        target_bot_id: botId,
-      };
-      const created = await api.createAutomation(input);
-      setSchedules((prev) => [...prev, created]);
-      setName('');
-      setExpr('60');
-      setPrompt('');
-      setAdding(false);
-      setError(null);
-    } catch (err) {
-      setError((err as Error).message || 'Could not create schedule');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   return (
     <section aria-label="Bot schedules" className="px-2 py-1">
       <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
@@ -158,7 +144,7 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
         </div>
         <button
           type="button"
-          onClick={() => setAdding((v) => !v)}
+          onClick={openCreate}
           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium text-accent transition-colors hover:bg-fg/[0.05] focus-visible:bg-fg/[0.07] focus-visible:outline-none"
         >
           <Plus className="h-3 w-3" aria-hidden />
@@ -172,80 +158,20 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
         </p>
       ) : null}
 
-      {adding ? (
-        <form onSubmit={submitNew} className="mb-2 space-y-1.5 rounded-lg border border-border/60 bg-fg/[0.03] p-2">
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Schedule name"
-            aria-label="Schedule name"
-            className="w-full rounded-md border border-input-border bg-surface px-2 py-1 text-[12px] text-fg placeholder:text-faint focus:border-accent/70 focus:outline-none"
-          />
-          <div className="flex gap-1.5">
-            <select
-              value={mode}
-              onChange={(e) => {
-                const next = e.target.value as 'interval' | 'cron';
-                setMode(next);
-                setExpr(next === 'interval' ? '60' : '0 * * * *');
-              }}
-              aria-label="Schedule type"
-              className="rounded-md border border-input-border bg-surface px-1.5 py-1 text-[11px] text-fg focus:outline-none"
-            >
-              <option value="interval">Every (min)</option>
-              <option value="cron">Cron</option>
-            </select>
-            <input
-              type="text"
-              value={expr}
-              onChange={(e) => setExpr(e.target.value)}
-              placeholder={mode === 'interval' ? '60' : '0 9 * * 1-5'}
-              aria-label={mode === 'interval' ? 'Interval minutes' : 'Cron expression'}
-              className="min-w-0 flex-1 rounded-md border border-input-border bg-surface px-2 py-1 font-mono text-[11px] text-fg placeholder:text-faint focus:border-accent/70 focus:outline-none"
-            />
-          </div>
-          <textarea
-            rows={2}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ping prompt to send to the bot..."
-            aria-label="Schedule prompt"
-            className="w-full resize-y rounded-md border border-input-border bg-surface px-2 py-1 text-[12px] text-fg placeholder:text-faint focus:border-accent/70 focus:outline-none"
-          />
-          <div className="flex justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={() => setAdding(false)}
-              className="rounded-md px-2 py-1 text-[11px] text-muted hover:text-fg"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-fg disabled:opacity-50"
-            >
-              {submitting ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-              Save
-            </button>
-          </div>
-        </form>
-      ) : null}
-
       {loading ? (
         <p className="px-0.5 py-1 text-[12px] text-faint">Loading schedules…</p>
       ) : schedules.length === 0 ? (
         <p className="px-0.5 py-1 text-[12px] text-faint">No auto-ping schedules yet.</p>
       ) : (
-        <ul className="space-y-0.5" aria-label="Schedule list">
+        <ul className="space-y-1.5" aria-label="Schedule list">
           {schedules.map((auto) => {
             const busy = busyId === auto.id;
             const lastStatus = auto.last_run?.status;
+            const detail = formatScheduleDetail(auto.schedule);
             return (
               <li
                 key={auto.id}
-                className="rounded-md px-1.5 py-1.5 text-[12px] transition-colors hover:bg-fg/[0.05]"
+                className="rounded-lg bg-fg/[0.025] p-2 ring-1 ring-fg/[0.06] transition-colors hover:bg-fg/[0.04]"
               >
                 <div className="flex items-center gap-1.5">
                   <button
@@ -267,16 +193,28 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
                       )}
                     />
                   </button>
-                  <span className="min-w-0 flex-1 truncate font-medium text-fg/90">{auto.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-fg">
+                    {auto.name}
+                  </span>
+                  <button
+                    type="button"
+                    title="Edit schedule"
+                    aria-label={`Edit ${auto.name}`}
+                    disabled={busy}
+                    onClick={() => openEdit(auto)}
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:opacity-40"
+                  >
+                    <Pencil className="h-3 w-3" aria-hidden />
+                  </button>
                   <button
                     type="button"
                     title="Run now"
                     aria-label={`Run ${auto.name} now`}
                     disabled={busy}
                     onClick={() => void runNow(auto)}
-                    className="inline-flex h-5 w-5 items-center justify-center rounded text-faint hover:bg-fg/[0.07] hover:text-fg disabled:opacity-40"
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:opacity-40"
                   >
-                    {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+                    {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Play className="h-3 w-3" aria-hidden />}
                   </button>
                   <button
                     type="button"
@@ -284,31 +222,62 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
                     aria-label={`Delete ${auto.name}`}
                     disabled={busy}
                     onClick={() => void remove(auto)}
-                    className="inline-flex h-5 w-5 items-center justify-center rounded text-faint hover:bg-danger/10 hover:text-danger disabled:opacity-40"
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
                   >
-                    <Trash2 className="h-3 w-3" />
+                    <Trash2 className="h-3 w-3" aria-hidden />
                   </button>
                 </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-7 text-[11px] text-faint">
-                  <span className="truncate">{auto.schedule_description}</span>
-                  <span>· next {formatNextRun(auto.next_run_at)}</span>
-                  {lastStatus ? (
-                    <span
-                      className={clsx(
-                        lastStatus === 'succeeded' && 'text-success',
-                        lastStatus === 'failed' && 'text-danger',
-                        lastStatus === 'running' && 'text-accent',
-                      )}
-                    >
-                      · last {lastStatus}
-                    </span>
-                  ) : null}
+
+                <div className="mt-1.5 space-y-1 pl-7">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted">
+                    <span className="font-medium text-fg/85">{auto.schedule_description}</span>
+                  </div>
+                  <div className="font-mono text-[10.5px] leading-snug text-faint break-all">
+                    {detail}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-faint">
+                    <span>next {formatDateTime(auto.next_run_at)}</span>
+                    {lastStatus ? (
+                      <span
+                        className={clsx(
+                          'rounded-full px-1.5 py-0 text-[10px] font-medium leading-[16px]',
+                          lastStatus === 'succeeded' && 'bg-success/12 text-success',
+                          lastStatus === 'failed' && 'bg-danger/12 text-danger',
+                          lastStatus === 'running' && 'bg-accent/12 text-accent',
+                          lastStatus === 'skipped' && 'bg-fg/10 text-muted',
+                        )}
+                      >
+                        last {lastStatus}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
+
+                {auto.prompt ? (
+                  <button
+                    type="button"
+                    onClick={() => openEdit(auto)}
+                    title="Click to view and edit full prompt"
+                    className="mt-1.5 block w-full rounded-md bg-fg/[0.03] px-2 py-1 text-left text-[11px] leading-snug text-muted transition-colors hover:bg-fg/[0.06] hover:text-fg/90 focus-visible:bg-fg/[0.06] focus-visible:outline-none"
+                  >
+                    <span className="line-clamp-2">{auto.prompt}</span>
+                  </button>
+                ) : null}
               </li>
             );
           })}
         </ul>
       )}
+
+      <BotScheduleModal
+        open={modalOpen}
+        api={api}
+        botId={botId}
+        projectId={projectId}
+        editing={editing}
+        onSaved={handleSaved}
+        onClose={() => setModalOpen(false)}
+      />
     </section>
   );
 }

@@ -3,7 +3,7 @@
 
 import type { Schedule } from '../../api/automationTypes';
 import { ALL_DAYS, cronToDays, isAllDays } from './days';
-import { defaultBuilderState, formatTime, type BuilderState } from './scheduleBuilder';
+import { defaultBuilderState, formatTime, type BuilderState, type IntervalUnit } from './scheduleBuilder';
 import { utcToZonedWall } from './zonedTime';
 
 const NUM = /^\d{1,2}$/;
@@ -103,14 +103,17 @@ export function scheduleToBuilder(schedule: Schedule, fallbackTz: string, now = 
   };
   if (schedule.type === 'interval') {
     const seconds = schedule.every_seconds;
-    const hours = seconds % 3600 === 0;
+    const isDays = seconds % 86_400 === 0;
+    const isHours = !isDays && seconds % 3600 === 0;
+    const unit: IntervalUnit = isDays ? 'days' : isHours ? 'hours' : 'minutes';
+    const every = isDays ? seconds / 86_400 : isHours ? seconds / 3600 : Math.round(seconds / 60);
     return {
       ...base,
       ...bounds,
       timezone,
       mode: 'interval',
-      every: hours ? seconds / 3600 : Math.round(seconds / 60),
-      unit: hours ? 'hours' : 'minutes',
+      every,
+      unit,
       windowEnabled: false,
       intervalDays: [...ALL_DAYS],
       startAt: schedule.start_at ?? null,

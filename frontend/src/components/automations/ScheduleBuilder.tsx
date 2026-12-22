@@ -49,6 +49,7 @@ export function ScheduleBuilder({
               <select aria-label="Interval unit" className={fieldClass} value={state.unit} onChange={(e) => set({ unit: e.target.value as IntervalUnit })}>
                 <option value="minutes">minutes</option>
                 <option value="hours">hours</option>
+                <option value="days">days</option>
               </select>
             </div>
           </FieldRow>

@@ -13,7 +13,7 @@ import { daysToCron, isAllDays, normalizeDays } from './days';
 import { isValidTimeZone, zonedWallToUtc } from './zonedTime';
 
 export type ScheduleMode = 'interval' | 'daily' | 'weekly' | 'monthly' | 'once' | 'cron';
-export type IntervalUnit = 'minutes' | 'hours';
+export type IntervalUnit = 'minutes' | 'hours' | 'days';
 
 export const SCHEDULE_MODES: { id: ScheduleMode; label: string }[] = [
   { id: 'interval', label: 'Interval' },
@@ -103,7 +103,8 @@ const fail = (error: string): BuildResult => ({ ok: false, error });
 
 /** Interval length in seconds (minutes that are whole hours count as hours). */
 export function intervalSeconds(state: Pick<BuilderState, 'every' | 'unit'>): number {
-  return Math.round(state.every) * (state.unit === 'hours' ? 3600 : 60);
+  const factor = state.unit === 'days' ? 86_400 : state.unit === 'hours' ? 3600 : 60;
+  return Math.round(state.every) * factor;
 }
 
 function intervalCron(state: BuilderState): BuildResult | string {
