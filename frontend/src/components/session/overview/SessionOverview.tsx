@@ -79,7 +79,7 @@ export function useSessionOverview({
   bot,
   botActions,
   models,
-  compacting,
+  compacting = false,
 }: {
   api: ApiClient;
   serverId: string;
@@ -186,6 +186,7 @@ export function useSessionOverview({
         models={models}
         actions={botActions}
         isCompacting={compacting}
+        compacting={compacting}
         onCollapse={onCollapse}
       />
     ) : (

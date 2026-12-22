@@ -8,7 +8,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Automation } from '../../../api/automationTypes';
 import type { BotCompactOutcome, BotView, PatchBotRequest } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
@@ -24,6 +24,13 @@ import {
   formatTokenCount,
 } from '../../bots/botVisuals';
 import { BotSchedulesCard } from './BotSchedulesCard';
+import {
+  MANAGED_SESSIONS_PREVIEW_LIMIT,
+  ManagedSessionsModal,
+  managedSessionDotClass,
+  managedSessionLabel,
+  sortManagedSessions,
+} from './ManagedSessionsModal';
 import { McpSection } from './McpSection';
 import { ModelPicker } from '../ModelPicker';
 import type { OverviewData } from './OverviewCard';
@@ -51,16 +58,21 @@ export interface BotOverviewProps {
   initialSchedules?: readonly Automation[];
   /** Live compaction state from the parent session stream (WS events). */
   isCompacting?: boolean;
+  /** Live compaction state alias from the bot's active session. */
+  compacting?: boolean;
   /** Optional initial expanded state for compactor settings. */
   defaultSettingsOpen?: boolean;
 }
+
+const headerButton =
+  'inline-flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg focus-visible:bg-fg/[0.07] focus-visible:outline-none';
 
 const INPUT_CLASS =
   'w-full rounded-lg border border-input-border bg-surface px-2 py-1 text-[12px] text-fg placeholder:text-faint focus:border-accent/70 focus:outline-none';
 
 /**
  * Custom right-hand Overview panel rendered when the active session is a
- * Project Bot.
+ * Project Bot. Styled to match `OverviewCard` seamlessly.
  */
 export function BotOverview({
   api,
@@ -74,6 +86,7 @@ export function BotOverview({
   onCollapse,
   initialSchedules,
   isCompacting: compactingProp = false,
+  compacting: sessionCompacting = false,
   defaultSettingsOpen = false,
 }: BotOverviewProps) {
   const floating = mode === 'floating';
@@ -84,9 +97,9 @@ export function BotOverview({
   const [savingCharter, setSavingCharter] = useState(false);
   const [charterMsg, setCharterMsg] = useState<string | null>(null);
 
-  const [compacting, setCompacting] = useState(false);
+  const [localCompacting, setLocalCompacting] = useState(false);
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
-  const isCompacting = compacting || compactingProp;
+  const [allSessionsOpen, setAllSessionsOpen] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(defaultSettingsOpen);
   const [compactorModel, setCompactorModel] = useState(bot.compactor_model ?? '');
@@ -101,12 +114,26 @@ export function BotOverview({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isCompacting = sessionCompacting || compactingProp || localCompacting;
+  const runningManagedCount = countRunningManagedSessions(managedSessions);
+  const activity = botActivityState(bot, runningManagedCount, isCompacting);
+  const statusText = botStatusLabel(bot, runningManagedCount, isCompacting);
+  const avatarBorderClass = isCompacting ? null : botActivityBorderClass(activity);
+
+  const sortedSessions = useMemo(() => sortManagedSessions(managedSessions), [managedSessions]);
+  const previewSessions = useMemo(
+    () => sortedSessions.slice(0, MANAGED_SESSIONS_PREVIEW_LIMIT),
+    [sortedSessions],
+  );
+  const hasMoreSessions = sortedSessions.length > MANAGED_SESSIONS_PREVIEW_LIMIT;
+  const runningCount = useMemo(
+    () => sortedSessions.filter((s) => s.status === 'running').length,
+    [sortedSessions],
+  );
+
   const contextTokens = bot.context_tokens ?? 0;
   const threshold = bot.auto_compact_tokens ?? 0;
   const ratio = threshold > 0 ? Math.min(1, contextTokens / threshold) : 0;
-  const runningManagedCount = countRunningManagedSessions(managedSessions);
-  const activity = botActivityState(bot, runningManagedCount);
-  const avatarBorderClass = botActivityBorderClass(activity);
 
   const handleAvatarChange = async (icon: string) => {
     setSavingAvatar(true);
@@ -136,7 +163,7 @@ export function BotOverview({
   };
 
   const handleCompact = async () => {
-    setCompacting(true);
+    setLocalCompacting(true);
     setError(null);
     setCompactMsg(null);
     try {
@@ -149,7 +176,7 @@ export function BotOverview({
     } catch (err) {
       setError((err as Error).message || 'Compaction failed');
     } finally {
-      setCompacting(false);
+      setLocalCompacting(false);
     }
   };
 
@@ -187,54 +214,52 @@ export function BotOverview({
   return (
     <section
       aria-label="Bot overview"
+      data-bot-state={activity}
       className={clsx(
-        'flex min-h-0 flex-col text-[12px] leading-5',
-        floating && 'max-h-full rounded-xl border border-border/60 bg-[rgb(var(--panel))] shadow-xl shadow-black/10 dark:shadow-black/50',
+        'flex min-h-0 flex-col text-[13px] leading-5',
+        floating && 'max-h-full rounded-xl border border-border/60 bg-shell shadow-xl shadow-black/10 dark:shadow-black/50',
       )}
     >
-      <header className="flex h-9 shrink-0 items-center gap-1.5 pl-3.5 pr-2 pt-0.5">
+      <header className="flex h-9 shrink-0 items-center gap-1 pl-3.5 pr-2 pt-0.5">
         <h2 className="flex-1 text-[11px] font-semibold uppercase tracking-wider text-faint">Bot Overview</h2>
-        <button
-          type="button"
-          onClick={mcp.refresh}
-          aria-label="Refresh bot overview"
-          title="Refresh"
-          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </button>
         {floating && onCollapse ? (
           <button
             type="button"
             onClick={onCollapse}
             aria-label="Collapse overview"
             title="Collapse"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg"
+            className={headerButton}
           >
             <ChevronDown className="h-4 w-4 rotate-180" />
           </button>
         ) : null}
+        <button
+          type="button"
+          onClick={mcp.refresh}
+          aria-label="Refresh bot overview"
+          title="Refresh"
+          className={headerButton}
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+        </button>
       </header>
 
-      <div className="scroll-thin min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5 pt-1">
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-1 pb-1">
         {error ? (
-          <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[11px] text-danger">
+          <p role="alert" className="mx-1.5 mb-2 rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[11px] text-danger">
             {error}
           </p>
         ) : null}
 
-        {/* Bot Profile & Charter Card */}
-        <section
-          aria-label="Bot profile and charter"
-          className="space-y-2.5 rounded-xl border border-border/60 bg-[rgb(var(--canvas))]/60 p-2.5"
-        >
+        {/* Bot Profile & Charter */}
+        <section aria-label="Bot profile and charter" className="space-y-2.5 px-2.5 pb-2 pt-1">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
               disabled={savingAvatar}
               aria-expanded={avatarPickerOpen}
               aria-label="Change bot avatar"
-              title="Change avatar"
+              title={isCompacting ? 'Compacting…' : 'Change avatar'}
               data-bot-activity={activity}
               onClick={() => setAvatarPickerOpen((v) => !v)}
               className="group relative h-14 w-14 shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))] disabled:opacity-60"
@@ -248,6 +273,7 @@ export function BotOverview({
                 <BotAvatar
                   icon={bot.icon}
                   sizeClass="h-full w-full"
+                  compacting={isCompacting}
                   className={clsx(avatarBorderClass && 'border-transparent')}
                 />
               </span>
@@ -257,15 +283,20 @@ export function BotOverview({
             </button>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-semibold text-fg">{bot.name}</div>
-              <div className="truncate text-[10px] text-faint">
-                {botStatusLabel(bot, runningManagedCount)}
+              <div
+                className={clsx(
+                  'truncate text-[11px]',
+                  isCompacting ? 'font-medium text-accent' : 'text-faint',
+                )}
+              >
+                {statusText}
                 {bot.selected_model ? ` · ${bot.selected_model}` : ''}
               </div>
             </div>
           </div>
 
           <div>
-            <label htmlFor="bot-charter-input" className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-faint">
+            <label htmlFor="bot-charter-input" className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-faint">
               Charter / Instructions
             </label>
             <textarea
@@ -280,7 +311,7 @@ export function BotOverview({
               className={`${INPUT_CLASS} resize-y`}
             />
             <div className="mt-1 flex items-center justify-between gap-2">
-              <span className="text-[10px] text-success">{charterMsg ?? ''}</span>
+              <span className="text-[11px] text-success">{charterMsg ?? ''}</span>
               <button
                 type="button"
                 disabled={savingCharter || instructions === bot.instructions}
@@ -304,7 +335,7 @@ export function BotOverview({
                 type="button"
                 disabled={isCompacting || bot.status === 'running'}
                 onClick={() => void handleCompact()}
-                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-fg transition-colors hover:bg-fg/5 disabled:opacity-40"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-fg transition-colors hover:bg-fg/[0.05] disabled:opacity-40"
               >
                 {isCompacting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Minimize2 className="h-3 w-3" />}
                 {isCompacting ? 'Compacting…' : 'Compact now'}
@@ -328,7 +359,7 @@ export function BotOverview({
                 <span>Compacting session… chat is locked.</span>
               </div>
             ) : null}
-            {compactMsg ? <p className="text-[10px] text-muted">{compactMsg}</p> : null}
+            {compactMsg ? <p className="text-[11px] text-muted">{compactMsg}</p> : null}
           </div>
 
           {/* Collapsible Compactor Settings */}
@@ -337,7 +368,7 @@ export function BotOverview({
               type="button"
               aria-expanded={settingsOpen}
               onClick={() => setSettingsOpen((v) => !v)}
-              className="flex w-full items-center justify-between text-[11px] font-medium text-muted hover:text-fg"
+              className="flex w-full items-center justify-between text-[11px] font-medium text-muted transition-colors hover:text-fg"
             >
               <span>Compactor settings</span>
               <ChevronDown className={clsx('h-3.5 w-3.5 transition-transform', settingsOpen && 'rotate-180')} />
@@ -345,7 +376,7 @@ export function BotOverview({
             {settingsOpen ? (
               <div className="mt-2 space-y-2">
                 <div>
-                  <span className="mb-0.5 block text-[10px] text-faint">Compactor model</span>
+                  <span className="mb-0.5 block text-[11px] text-faint">Compactor model</span>
                   <div className="flex items-center gap-1.5 rounded-lg border border-input-border bg-surface px-1 py-0.5">
                     <ModelPicker
                       models={models as ModelInfo[]}
@@ -373,7 +404,7 @@ export function BotOverview({
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label htmlFor="bot-auto-compact" className="mb-0.5 block text-[10px] text-faint">
+                    <label htmlFor="bot-auto-compact" className="mb-0.5 block text-[11px] text-faint">
                       Auto threshold
                     </label>
                     <input
@@ -387,7 +418,7 @@ export function BotOverview({
                     />
                   </div>
                   <div>
-                    <label htmlFor="bot-keep-turns" className="mb-0.5 block text-[10px] text-faint">
+                    <label htmlFor="bot-keep-turns" className="mb-0.5 block text-[11px] text-faint">
                       Keep turns
                     </label>
                     <input
@@ -402,7 +433,7 @@ export function BotOverview({
                   </div>
                 </div>
                 <div>
-                  <label htmlFor="bot-compactor-prompt" className="mb-0.5 block text-[10px] text-faint">
+                  <label htmlFor="bot-compactor-prompt" className="mb-0.5 block text-[11px] text-faint">
                     Compactor prompt
                   </label>
                   <textarea
@@ -439,7 +470,7 @@ export function BotOverview({
                     type="button"
                     onClick={() => setConfirmDelete(false)}
                     disabled={deleting}
-                    className="rounded px-1.5 py-0.5 text-[10px] text-muted hover:text-fg"
+                    className="rounded px-1.5 py-0.5 text-[11px] text-muted hover:text-fg"
                   >
                     Cancel
                   </button>
@@ -447,7 +478,7 @@ export function BotOverview({
                     type="button"
                     disabled={deleting}
                     onClick={() => void handleDelete()}
-                    className="rounded bg-danger px-1.5 py-0.5 text-[10px] font-medium text-white disabled:opacity-50"
+                    className="rounded bg-danger px-1.5 py-0.5 text-[11px] font-medium text-white disabled:opacity-50"
                   >
                     {deleting ? 'Deleting…' : 'Confirm'}
                   </button>
@@ -466,50 +497,52 @@ export function BotOverview({
           </div>
         </section>
 
-        {/* Schedules (Auto-pings) Card */}
+        <div className="mx-2.5 my-1 h-px bg-border/60" />
+
+        {/* Schedules (Auto-pings) */}
         <BotSchedulesCard api={api} botId={bot.id} projectId={bot.project_id} initialSchedules={initialSchedules} />
 
-        {/* Managed Sessions Card */}
-        <section
-          aria-label="Managed sessions"
-          className="rounded-xl border border-border/60 bg-[rgb(var(--canvas))]/60 p-2.5"
-        >
-          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-            <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+        <div className="mx-2.5 my-1 h-px bg-border/60" />
+
+        {/* Managed Sessions */}
+        <section aria-label="Managed sessions" className="px-2 py-1">
+          <div className="mb-1 flex items-center gap-2 px-0.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+            <MessageSquare className="h-3.5 w-3.5 text-muted" aria-hidden />
             <span>Managed Sessions</span>
-            <span className="rounded-full bg-fg/10 px-1.5 text-[10px] font-medium leading-[16px] text-muted tabular-nums">
-              {managedSessions.length}
+            <span className="rounded-full bg-fg/10 px-1.5 text-[11px] font-medium leading-[18px] text-muted tabular-nums">
+              {sortedSessions.length}
             </span>
+            {runningCount > 0 ? (
+              <span className="text-[11px] font-normal normal-case tracking-normal text-accent">
+                {runningCount} running
+              </span>
+            ) : null}
           </div>
-          {managedSessions.length === 0 ? (
-            <p className="py-1 text-[11px] text-faint">No worker sessions yet.</p>
+          {sortedSessions.length === 0 ? (
+            <p className="px-0.5 py-1 text-[12px] text-faint">No worker sessions yet.</p>
           ) : (
-            <ul className="space-y-1" aria-label="Managed session list">
-              {managedSessions.map((session) => {
+            <ul className="pb-0.5" aria-label="Managed session list">
+              {previewSessions.map((session) => {
                 const running = session.status === 'running';
-                const label = session.title?.trim() || session.agent || 'Untitled session';
+                const label = managedSessionLabel(session);
                 return (
                   <li
                     key={session.id}
-                    className="flex items-center gap-1.5 rounded-lg border border-border/40 bg-[rgb(var(--panel))] px-2 py-1"
+                    className="group flex h-7 touch:h-9 items-center gap-2 rounded-md pl-1 pr-1 transition-colors hover:bg-fg/[0.05]"
                   >
-                    <span
-                      className={clsx(
-                        'h-2 w-2 shrink-0 rounded-full',
-                        session.attention
-                          ? 'bg-warn'
-                          : running
-                            ? 'bg-accent pulse-dot'
-                            : session.status === 'faulted'
-                              ? 'bg-danger'
-                              : 'bg-success/80',
-                      )}
-                      aria-hidden
-                    />
+                    <span className="flex w-4 shrink-0 justify-center">
+                      <span
+                        className={clsx('h-2 w-2 shrink-0 rounded-full', managedSessionDotClass(session))}
+                        aria-hidden
+                      />
+                    </span>
                     <button
                       type="button"
                       onClick={() => actions.onOpenSession?.(session.id)}
-                      className="min-w-0 flex-1 truncate text-left text-[11px] font-medium text-fg hover:text-accent"
+                      className={clsx(
+                        'min-w-0 flex-1 truncate text-left text-[12px] focus-visible:outline-none',
+                        running ? 'shimmer-text font-medium' : session.status === 'faulted' ? 'text-danger' : 'text-fg/90 hover:text-fg',
+                      )}
                     >
                       {label}
                     </button>
@@ -518,7 +551,7 @@ export function BotOverview({
                         {session.attention}
                       </span>
                     ) : (
-                      <span className="shrink-0 text-[10px] text-faint">{session.status}</span>
+                      <span className="shrink-0 text-[11px] text-faint">{session.status}</span>
                     )}
                     {running && actions.onStopSession ? (
                       <button
@@ -526,7 +559,7 @@ export function BotOverview({
                         title="Stop session"
                         aria-label={`Stop ${label}`}
                         onClick={() => void actions.onStopSession?.(session.id)}
-                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint hover:bg-danger/10 hover:text-danger"
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-colors hover:bg-danger/10 hover:text-danger"
                       >
                         <Square className="h-2.5 w-2.5 fill-current" />
                       </button>
@@ -534,29 +567,49 @@ export function BotOverview({
                   </li>
                 );
               })}
+              {hasMoreSessions ? (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setAllSessionsOpen(true)}
+                    className="flex h-7 touch:h-9 w-full items-center rounded-md pl-7 pr-2 text-left text-xs text-muted transition-colors hover:bg-fg/[0.05] hover:text-fg"
+                  >
+                    Show all ({sortedSessions.length})
+                  </button>
+                </li>
+              ) : null}
             </ul>
           )}
         </section>
 
-        {/* MCP & Quota Card */}
-        <div className="rounded-xl border border-border/60 bg-[rgb(var(--canvas))]/60 px-1 py-1">
-          <McpSection
-            data={mcp.data}
-            loading={mcp.loading}
-            checking={mcp.checking}
-            error={mcp.error}
-            onRetry={mcp.reload}
-            onCheck={mcp.refresh}
+        <div className="mx-2.5 my-1 h-px bg-border/60" />
+
+        {/* MCP Servers & Quota */}
+        <McpSection
+          data={mcp.data}
+          loading={mcp.loading}
+          checking={mcp.checking}
+          error={mcp.error}
+          onRetry={mcp.reload}
+          onCheck={mcp.refresh}
+        />
+        {quota && (
+          <QuotaSection
+            provider={quota.provider ?? 'antigravity'}
+            snapshot={quota.snapshot}
+            stale={quota.stale}
           />
-          {quota && (
-            <QuotaSection
-              provider={quota.provider ?? 'antigravity'}
-              snapshot={quota.snapshot}
-              stale={quota.stale}
-            />
-          )}
-        </div>
+        )}
       </div>
+
+      <ManagedSessionsModal
+        open={allSessionsOpen}
+        sessions={managedSessions}
+        botName={bot.name}
+        onOpenSession={actions.onOpenSession}
+        onStopSession={actions.onStopSession}
+        onClose={() => setAllSessionsOpen(false)}
+      />
 
       <BotAvatarPickerModal
         open={avatarPickerOpen}

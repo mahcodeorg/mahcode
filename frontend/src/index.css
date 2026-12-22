@@ -359,7 +359,43 @@ body {
 .pulse-dot { animation: pulse-dot 1.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .pulse-dot, .animate-spin, .spinner-ring, .snake-border::before { animation: none; }
+  .pulse-dot, .animate-spin, .spinner-ring, .snake-border::before, .bot-compacting-ring, .bot-attention-ring, .bot-unread-ring { animation: none; }
+}
+
+@keyframes bot-compacting-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(var(--accent) / 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(var(--accent) / 0.18);
+  }
+}
+.bot-compacting-ring {
+  animation: bot-compacting-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes bot-attention-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(var(--warn) / 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(var(--warn) / 0.16);
+  }
+}
+.bot-attention-ring {
+  animation: bot-attention-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes bot-unread-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(var(--success) / 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(var(--success) / 0.14);
+  }
+}
+.bot-unread-ring {
+  animation: bot-unread-pulse 2.2s ease-in-out infinite;
 }
 
 @keyframes snake-spin {

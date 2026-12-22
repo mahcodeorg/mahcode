@@ -5,6 +5,7 @@ import { BotAvatar } from './BotAvatar';
 import {
   botActivityBorderClass,
   botActivityState,
+  botAvatarNotice,
   botColorStyle,
   botStatusDot,
   botStatusLabel,
@@ -13,6 +14,7 @@ import {
 export interface ProjectBotStripProps {
   bots: readonly BotView[];
   activeSessionId?: string | null;
+  compactingSessionIds?: ReadonlySet<string>;
   projectLabel?: string;
   /** Map from bot `session_id` to count of running managed worker sessions. */
   runningManagedByBot?: ReadonlyMap<string, number>;
@@ -28,6 +30,7 @@ export interface ProjectBotStripProps {
 export function ProjectBotStrip({
   bots,
   activeSessionId = null,
+  compactingSessionIds,
   projectLabel,
   runningManagedByBot,
   onSelectBot,
@@ -48,11 +51,13 @@ export function ProjectBotStrip({
       {visibleBots.map((bot) => {
         const style = botColorStyle(bot.color);
         const runningManagedCount = runningManagedByBot?.get(bot.session_id) ?? 0;
-        const activity = botActivityState(bot, runningManagedCount);
-        const borderClass = botActivityBorderClass(activity);
-        const dot = botStatusDot(bot, runningManagedCount);
+        const isCompacting = compactingSessionIds?.has(bot.session_id) ?? false;
+        const activity = botActivityState(bot, runningManagedCount, isCompacting);
+        const notice = botAvatarNotice(bot, isCompacting);
+        const borderClass = notice ? null : botActivityBorderClass(activity);
+        const dot = botStatusDot(bot, runningManagedCount, isCompacting);
         const active = activeSessionId != null && bot.session_id === activeSessionId;
-        const statusText = botStatusLabel(bot, runningManagedCount);
+        const statusText = botStatusLabel(bot, runningManagedCount, isCompacting);
         return (
           <button
             key={bot.id}
@@ -63,10 +68,14 @@ export function ProjectBotStrip({
             data-bot-id={bot.id}
             data-bot-session-id={bot.session_id}
             data-bot-activity={activity}
+            data-bot-state={activity}
+            data-bot-notice={notice ?? undefined}
             onClick={() => onSelectBot?.(bot)}
             className={clsx(
               'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-              active ? clsx('ring-2 ring-offset-1 ring-offset-[rgb(var(--panel))]', style.ring) : 'hover:brightness-110',
+              active && !isCompacting && !notice
+                ? clsx('ring-2 ring-offset-1 ring-offset-[rgb(var(--panel))]', style.ring)
+                : !isCompacting && 'hover:brightness-110',
             )}
           >
             <span
@@ -78,10 +87,15 @@ export function ProjectBotStrip({
               <BotAvatar
                 icon={bot.icon}
                 sizeClass="h-full w-full"
-                className={clsx(borderClass && 'border-transparent')}
+                compacting={isCompacting}
+                className={clsx(
+                  borderClass && 'border-transparent',
+                  notice === 'attention' && 'border-warn/80 ring-2 ring-warn/80 bot-attention-ring',
+                  notice === 'unread' && 'border-success/80 ring-2 ring-success/80 bot-unread-ring',
+                )}
               />
             </span>
-            {dot ? (
+            {dot && !dot.compacting ? (
               <span
                 role="img"
                 aria-label={dot.label}

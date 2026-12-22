@@ -148,6 +148,8 @@ describe('BotOverview', () => {
     expect(html).toContain('Stop Fix flaky test');
     expect(html).toContain('question');
     expect(html).toContain('local-mahcode');
+    expect(html).toContain('bg-shell');
+    expect(html).not.toContain('Show all (');
     expect(html).not.toContain('quota buckets');
   });
 
@@ -226,6 +228,159 @@ describe('BotOverview', () => {
 
     const withNullQuota = renderToStaticMarkup(<BotOverview {...baseProps} quota={null} />);
     expect(withNullQuota).not.toContain('quota buckets');
+  });
+
+  it('caps inline managed sessions at 5 prioritized by running then recent and shows Show all (N)', () => {
+    const sessions: SessionRecord[] = [
+      {
+        id: 'idle-old',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Oldest',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T01:00:00Z',
+        updated_at: '2026-12-22T01:00:00Z',
+      },
+      {
+        id: 'idle-2',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Second',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T02:00:00Z',
+        updated_at: '2026-12-22T02:00:00Z',
+      },
+      {
+        id: 'idle-3',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Third',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T03:00:00Z',
+        updated_at: '2026-12-22T03:00:00Z',
+      },
+      {
+        id: 'idle-4',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Fourth',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T04:00:00Z',
+        updated_at: '2026-12-22T04:00:00Z',
+      },
+      {
+        id: 'idle-5',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Fifth',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T05:00:00Z',
+        updated_at: '2026-12-22T05:00:00Z',
+      },
+      {
+        id: 'idle-newest',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Idle Newest',
+        status: 'idle',
+        selected_model: 'm',
+        created_at: '2026-12-22T06:00:00Z',
+        updated_at: '2026-12-22T06:00:00Z',
+      },
+      {
+        id: 'running-early',
+        project_id: 'p1',
+        parent_session_id: null,
+        owner_session_id: 'sess-bot-1',
+        agent: 'coder',
+        title: 'Running Priority',
+        status: 'running',
+        selected_model: 'm',
+        created_at: '2026-12-22T00:30:00Z',
+        updated_at: '2026-12-22T00:30:00Z',
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={bot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={sessions}
+        initialSchedules={schedules}
+        actions={{
+          onUpdateBot: async () => bot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+
+    expect(html).toContain('Running Priority');
+    expect(html).toContain('Idle Newest');
+    expect(html).toContain('Idle Fifth');
+    expect(html).toContain('Idle Fourth');
+    expect(html).toContain('Idle Third');
+    expect(html).not.toContain('Idle Second');
+    expect(html).not.toContain('Idle Oldest');
+    expect(html).toContain('Show all (7)');
+    expect(html).toContain('1 running');
+  });
+
+  it('shows compacting ring, badge, and Compacting… label when compacting prop is true', () => {
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={bot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        initialSchedules={[]}
+        compacting
+        actions={{
+          onUpdateBot: async () => bot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+
+    expect(html).toContain('data-bot-state="compacting"');
+    expect(html).toContain('data-bot-compacting="true"');
+    expect(html).toContain('bot-compacting-ring');
+    expect(html).toContain('Compacting…');
   });
 
   it('uses a wider card width for BotOverview than standard OverviewCard', () => {

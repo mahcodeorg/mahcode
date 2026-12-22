@@ -33,6 +33,7 @@ export interface SidebarGroupsProps {
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   /** Map from bot `session_id` to count of running managed worker sessions. */
   runningManagedByBot?: ReadonlyMap<string, number>;
+  compactingSessionIds?: ReadonlySet<string>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
 }

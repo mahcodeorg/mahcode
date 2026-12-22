@@ -48,6 +48,7 @@ export interface WorkspaceSidebarPaneProps {
   onOpenInSplit?: (sessionId: string) => void;
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   runningManagedByBot?: ReadonlyMap<string, number>;
+  compactingSessionIds?: ReadonlySet<string>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
 }
@@ -97,6 +98,7 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           onChangePrefs: (patch) => p.ui.update({ prefs: { sidebar: patch } }),
           botsByProject: p.botsByProject,
           runningManagedByBot: p.runningManagedByBot,
+          compactingSessionIds: p.compactingSessionIds,
           onSelectBot: p.onSelectBot,
           onCreateBot: p.onCreateBot,
         }}

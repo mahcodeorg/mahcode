@@ -6,6 +6,7 @@ import {
   BOT_AVATARS_PER_SHEET,
   botActivityBorderClass,
   botActivityState,
+  botAvatarNotice,
   botAvatarStyle,
   botStatusDot,
   botStatusLabel,
@@ -135,5 +136,47 @@ describe('botVisuals activity state helpers', () => {
     const attentionBot = { status: 'idle' as const, unread: false, attention: 'permission' as const };
     expect(botStatusDot(attentionBot, 2)?.label).toBe('Needs permission');
     expect(botStatusLabel(attentionBot, 2)).toBe('needs permission');
+  });
+});
+
+describe('botVisuals activity and compacting state', () => {
+  it('prioritizes compacting > waiting > running > idle', () => {
+    expect(botActivityState({ status: 'idle', attention: null }, 0, false)).toBe('idle');
+    expect(botActivityState({ status: 'running', attention: null }, 0, false)).toBe('running');
+    expect(botActivityState({ status: 'running', attention: 'permission' }, 0, false)).toBe('waiting');
+    expect(botActivityState({ status: 'running', attention: 'permission' }, 0, true)).toBe('compacting');
+    expect(botActivityState({ status: 'idle', attention: null }, 0, true)).toBe('compacting');
+  });
+
+  it('returns distinct compacting dot and label', () => {
+    expect(botStatusLabel({ status: 'idle', unread: false, attention: null }, 0, true)).toBe('Compacting…');
+    expect(botStatusLabel({ status: 'running', unread: false, attention: 'question' }, 0, true)).toBe('Compacting…');
+    expect(botStatusDot({ status: 'running', unread: false, attention: null }, 0, true)).toEqual({
+      className: 'bg-accent',
+      label: 'Compacting…',
+      compacting: true,
+    });
+  });
+
+  it('derives unread/attention pulse notice only when not running or compacting', () => {
+    expect(botAvatarNotice({ status: 'idle', unread: false, attention: null }, false)).toBeNull();
+    expect(botAvatarNotice({ status: 'idle', unread: true, attention: null }, false)).toBe('unread');
+    expect(botAvatarNotice({ status: 'idle', unread: false, attention: 'question' }, false)).toBe('attention');
+    expect(botAvatarNotice({ status: 'idle', unread: true, attention: 'permission' }, false)).toBe('attention');
+    expect(botAvatarNotice({ status: 'running', unread: true, attention: 'question' }, false)).toBeNull();
+    expect(botAvatarNotice({ status: 'idle', unread: true, attention: 'question' }, true)).toBeNull();
+
+    expect(botStatusDot({ status: 'idle', unread: true, attention: null }, 0, false)).toEqual({
+      className: 'bg-success pulse-dot',
+      label: 'Unread reply',
+    });
+    expect(botStatusDot({ status: 'idle', unread: false, attention: 'permission' }, 0, false)).toEqual({
+      className: 'bg-warn pulse-dot',
+      label: 'Needs permission',
+    });
+    expect(botStatusDot({ status: 'running', unread: false, attention: 'permission' }, 0, false)).toEqual({
+      className: 'bg-warn',
+      label: 'Needs permission',
+    });
   });
 });

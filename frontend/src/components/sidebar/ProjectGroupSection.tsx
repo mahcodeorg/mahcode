@@ -184,6 +184,7 @@ export function ProjectGroupSection({
                 bots={props.botsByProject?.get(projectId) ?? []}
                 runningManagedByBot={props.runningManagedByBot}
                 activeSessionId={props.activeSessionId}
+                compactingSessionIds={props.compactingSessionIds}
                 projectLabel={group.label}
                 readOnly={props.readOnly}
                 onSelectBot={props.onSelectBot}

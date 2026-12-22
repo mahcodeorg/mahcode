@@ -119,4 +119,54 @@ describe('ProjectBotStrip', () => {
     expect(html).toContain('Open bot Runner, working');
     expect(html).toContain('Open bot Idler, idle');
   });
+
+  it('renders distinct compacting state on the bot avatar when session is compacting', () => {
+    const bot = makeBot('c1', { name: 'Compactor', session_id: 'sess-c1', status: 'running' });
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip
+        bots={[bot]}
+        compactingSessionIds={new Set(['sess-c1'])}
+        onSelectBot={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('data-bot-state="compacting"');
+    expect(html).toContain('data-bot-compacting="true"');
+    expect(html).toContain('bot-compacting-ring');
+    expect(html).toContain('Open bot Compactor, Compacting…');
+    expect(html).toContain('aria-label="Compacting…"');
+    expect(html).not.toContain('data-bot-status-dot=');
+  });
+
+  it('renders pulsing unread and attention rings when idle and clears them when read', () => {
+    const bots = [
+      makeBot('u1', { name: 'UnreadBot', unread: true, status: 'idle' }),
+      makeBot('a1', { name: 'AttnBot', attention: 'question', status: 'idle' }),
+      makeBot('r1', { name: 'ClearBot', unread: false, attention: null, status: 'idle' }),
+      makeBot('w1', { name: 'RunAttnBot', unread: true, attention: 'permission', status: 'running' }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip bots={bots} onSelectBot={() => undefined} />,
+    );
+
+    expect(html).toContain('data-bot-notice="unread"');
+    expect(html).toContain('bot-unread-ring');
+    expect(html).toContain('ring-success/80');
+    expect(html).toContain('data-bot-notice="attention"');
+    expect(html).toContain('bot-attention-ring');
+    expect(html).toContain('ring-warn/80');
+    expect(html).toContain('bg-success pulse-dot');
+    expect(html).toContain('bg-warn pulse-dot');
+
+    const clearedHtml = renderToStaticMarkup(
+      <ProjectBotStrip
+        bots={[makeBot('r1', { name: 'ClearBot', unread: false, attention: null, status: 'idle' })]}
+        onSelectBot={() => undefined}
+      />,
+    );
+    expect(clearedHtml).not.toContain('data-bot-notice=');
+    expect(clearedHtml).not.toContain('bot-unread-ring');
+    expect(clearedHtml).not.toContain('bot-attention-ring');
+  });
 });

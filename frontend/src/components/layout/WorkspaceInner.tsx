@@ -373,6 +373,7 @@ export function WorkspaceInner({
       onOpenSettings={openSettings}
       botsByProject={bots.botsByProject}
       runningManagedByBot={runningManagedByBot}
+      compactingSessionIds={bots.compactingSessionIds}
       onSelectBot={handleSelectBot}
       onCreateBot={(projectId) => {
         setCreateBotError(null);

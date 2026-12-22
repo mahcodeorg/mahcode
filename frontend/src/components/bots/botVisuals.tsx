@@ -162,11 +162,28 @@ export function BotGlyph({
   );
 }
 
-export type BotActivityState = 'idle' | 'waiting' | 'running';
+export type BotActivityState = 'idle' | 'waiting' | 'running' | 'compacting';
+
+export type BotAvatarNotice = 'attention' | 'unread';
+
+/**
+ * Returns the pulsing tile notice for an idle/finished bot that has pending
+ * attention or unread messages. Returns `null` while running or compacting.
+ */
+export function botAvatarNotice(
+  bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
+  compacting = false,
+): BotAvatarNotice | null {
+  if (compacting || bot.status === 'running') return null;
+  if (bot.attention) return 'attention';
+  if (bot.unread) return 'unread';
+  return null;
+}
 
 export interface BotStatusDotInfo {
   className: string;
   label: string;
+  compacting?: boolean;
 }
 
 /** Count active (non-archived, running) managed sessions owned by a parent. */
@@ -182,14 +199,18 @@ export function countRunningManagedSessions(
 
 /**
  * Derive high-level activity state:
+ * - `compacting` when the bot session is compacting
+ * - `waiting` when attention is needed or the bot is idle with running managed sessions
  * - `running` when the bot itself is executing a turn
- * - `waiting` when the bot is idle but 1+ managed worker sessions are running
  * - `idle` otherwise
  */
 export function botActivityState(
-  bot: Pick<BotView, 'status'>,
+  bot: Pick<BotView, 'status'> & { attention?: BotView['attention'] },
   runningManagedCount = 0,
+  compacting = false,
 ): BotActivityState {
+  if (compacting) return 'compacting';
+  if (bot.attention) return 'waiting';
   if (bot.status === 'running') return 'running';
   if (runningManagedCount > 0) return 'waiting';
   return 'idle';
@@ -202,14 +223,22 @@ export function botActivityBorderClass(state: BotActivityState): string | null {
   return null;
 }
 
-/** Corner status dot: amber attention > purple working > purple waiting > green unread. */
+/** Corner status dot: compacting > amber attention > purple working > purple waiting > green unread. */
 export function botStatusDot(
   bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
   runningManagedCount = 0,
+  compacting = false,
 ): BotStatusDotInfo | null {
+  if (compacting) {
+    return {
+      className: 'bg-accent',
+      label: 'Compacting…',
+      compacting: true,
+    };
+  }
   if (bot.attention) {
     return {
-      className: 'bg-warn',
+      className: bot.status === 'running' ? 'bg-warn' : 'bg-warn pulse-dot',
       label: bot.attention === 'permission' ? 'Needs permission' : 'Needs answer',
     };
   }
@@ -226,7 +255,7 @@ export function botStatusDot(
     };
   }
   if (bot.unread) {
-    return { className: 'bg-success', label: 'Unread reply' };
+    return { className: 'bg-success pulse-dot', label: 'Unread reply' };
   }
   return null;
 }
@@ -234,7 +263,9 @@ export function botStatusDot(
 export function botStatusLabel(
   bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
   runningManagedCount = 0,
+  compacting = false,
 ): string {
+  if (compacting) return 'Compacting…';
   if (bot.attention === 'permission') return 'needs permission';
   if (bot.attention === 'question') return 'needs input';
   if (bot.status === 'running') return 'working';
