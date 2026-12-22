@@ -19,6 +19,100 @@ use crate::routes::strip_model_effort_suffix;
 /// exposed to agents (`ReflectionSettings.expose_to_agents == true`).
 pub const MEMORY_IDENTITY_NOTE: &str = "mahcode keeps long-term memory about this user and their projects: call the local-mahcode memory_search tool with a few keywords before starting a non-trivial task or picking conventions, and memory_remember when the user states a lasting preference.\n";
 
+/// Project bot metadata injected as a concise, byte-stable note into bot
+/// sessions across native and external CLI engines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotPromptContext {
+    pub bot_id: String,
+    pub name: String,
+    pub project_id: String,
+    pub project_name: String,
+    pub instructions: String,
+}
+
+/// Resolve [`BotPromptContext`] if `session_id` is the backing session of a
+/// Project Bot.
+pub fn bot_prompt_context(
+    state: &crate::AppState,
+    session_id: SessionId,
+) -> Option<BotPromptContext> {
+    let bot = state.db.get_bot_by_session_id(&session_id).ok()??;
+    let project_name = state
+        .db
+        .get_project_by_id(&bot.project_id)
+        .ok()
+        .flatten()
+        .map(|project| project.name)
+        .unwrap_or_else(|| bot.project_id.clone());
+    Some(BotPromptContext {
+        bot_id: bot.id,
+        name: bot.name,
+        project_id: bot.project_id,
+        project_name,
+        instructions: bot.instructions,
+    })
+}
+
+/// Concise, byte-stable identity note for a persistent Project Bot.
+/// Omits the `Purpose:` line when `instructions` is empty or whitespace.
+pub fn format_bot_prompt_note(bot: &BotPromptContext, session_id: SessionId) -> String {
+    let mut note = format!(
+        "You are \"{}\", a persistent manager bot in mahcode (bot_id: {}, project: {}, project_id: {}).\n",
+        bot.name, bot.bot_id, bot.project_name, bot.project_id
+    );
+    let instructions = bot.instructions.trim();
+    if !instructions.is_empty() {
+        note.push_str(&format!("Purpose: {instructions}\n"));
+    }
+    note.push_str(&format!(
+        "How you operate:\n\
+         - Keep this channel concise and high-level; delegate repo/coding work to worker sessions via `local-mahcode` `create_session` (always pass `parent_session_id: {session_id}`, and `workspace: \"new\"` for isolated worktree edits).\n\
+         - Use `list_workspaces`, `list_projects`, and `search_sessions` (with `project_id` or `workspace_id`) to inspect work across workspaces.\n\
+         - You receive automatic wake-up notifications when your worker sessions finish or need input, so avoid blocking polls unless you need an immediate result.\n\
+         - You can manage your own recurring pings via `local-mahcode` automation tools with `target_bot_id: {}`, and tune your own settings/compaction via `bot_get`, `bot_update`, and `bot_compact`.\n\
+         - Use `memory_search` / `memory_remember` for durable notes across context compactions.\n",
+        bot.bot_id
+    ));
+    note
+}
+
+/// One-time catch-up line prepended to the first resumed stdin message of a
+/// stdin-note external engine when a bot's name or instructions changed.
+pub fn bot_instructions_catch_up_note(bot: &BotPromptContext) -> String {
+    let instructions = bot.instructions.trim();
+    if instructions.is_empty() {
+        format!(
+            "[mahcode: updated bot instructions for \"{}\": (cleared)]",
+            bot.name
+        )
+    } else {
+        format!(
+            "[mahcode: updated bot instructions for \"{}\": {instructions}]",
+            bot.name
+        )
+    }
+}
+
+/// Stable deterministic FNV-1a 64-bit hash covering a bot's `name` and
+/// trimmed `instructions` (used to detect mid-session instruction edits for
+/// stdin-note external engines).
+pub fn bot_instructions_hash(bot: &BotPromptContext) -> String {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0100_0000_01b3;
+    let mut hash = FNV_OFFSET;
+    for byte in bot
+        .name
+        .as_bytes()
+        .iter()
+        .chain([0u8].iter())
+        .chain(bot.instructions.trim().as_bytes().iter())
+    {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    format!("{hash:016x}")
+}
+
 /// Byte-stable identity note for an engine running inside mahcode.
 ///
 /// `engine_display` is the engine's human name ([`ExternalEngineKind::
@@ -32,6 +126,18 @@ pub fn engine_identity_note(
     session_id: SessionId,
     model: Option<&str>,
     memory_enabled: bool,
+) -> String {
+    engine_identity_note_with_bot(engine_display, session_id, model, memory_enabled, None)
+}
+
+/// Same as [`engine_identity_note`], appending [`format_bot_prompt_note`] when
+/// `bot` is `Some`.
+pub fn engine_identity_note_with_bot(
+    engine_display: &str,
+    session_id: SessionId,
+    model: Option<&str>,
+    memory_enabled: bool,
+    bot: Option<&BotPromptContext>,
 ) -> String {
     let mut note = format!(
         "You are running inside a mahcode session through the {engine_display} CLI.\n\
@@ -52,6 +158,10 @@ pub fn engine_identity_note(
     }
     note.push_str(mahcode_agent::system_prompts::TEMP_FILES_NOTE);
     note.push_str(mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE);
+    if let Some(bot) = bot {
+        note.push('\n');
+        note.push_str(&format_bot_prompt_note(bot, session_id));
+    }
     note
 }
 

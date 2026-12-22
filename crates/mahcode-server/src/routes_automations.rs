@@ -53,11 +53,22 @@ fn body_object(body: &Bytes) -> ApiResult<Map<String, Value>> {
 struct ListQuery {
     #[serde(default)]
     project_id: Option<String>,
+    #[serde(default)]
+    target_bot_id: Option<String>,
 }
 
 async fn list(State(state): State<AppState>, Query(query): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let project = query.project_id.as_deref().filter(|id| !id.is_empty());
-    let records = state.db.list_automations(project)?;
+    let target_bot = query.target_bot_id.as_deref().filter(|id| !id.is_empty());
+    let records = match target_bot {
+        Some(bot_id) => state
+            .db
+            .list_automations_for_bot(bot_id)?
+            .into_iter()
+            .filter(|record| project.is_none_or(|pid| record.project_id == pid))
+            .collect(),
+        None => state.db.list_automations(project)?,
+    };
     let items = records.iter().map(|record| automations::view(&state, record)).collect::<Vec<_>>();
     Ok(Json(json!({ "automations": items })))
 }

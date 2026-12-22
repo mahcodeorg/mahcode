@@ -22,6 +22,7 @@ pub struct AutomationRecord {
     pub session_ttl_seconds: Option<i64>,
     pub overlap: String,
     pub catch_up: String,
+    pub target_bot_id: Option<String>,
     pub next_run_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -93,7 +94,7 @@ pub(crate) fn migrate_automations(conn: &Connection) -> Result<(), ServerError> 
     Ok(())
 }
 
-const AUTOMATION_COLUMNS: &str = "id, name, project_id, prompt, schedule_json, enabled, model, agent, session_ttl_seconds, overlap, catch_up, next_run_at, created_at, updated_at";
+const AUTOMATION_COLUMNS: &str = "id, name, project_id, prompt, schedule_json, enabled, model, agent, session_ttl_seconds, overlap, catch_up, next_run_at, created_at, updated_at, target_bot_id";
 const RUN_COLUMNS: &str = "id, automation_id, session_id, trigger, scheduled_for, started_at, finished_at, status, error";
 
 fn automation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AutomationRecord> {
@@ -112,6 +113,7 @@ fn automation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AutomationRe
         next_run_at: opt_ts(row.get(11)?, 11)?,
         created_at: parse_ts(row.get(12)?, 12)?,
         updated_at: parse_ts(row.get(13)?, 13)?,
+        target_bot_id: row.get(14)?,
     })
 }
 
@@ -133,11 +135,11 @@ impl Database {
     /// Insert a new automation row.
     pub fn insert_automation(&self, a: &AutomationRecord) -> Result<(), ServerError> {
         self.lock().execute(
-            &format!("INSERT INTO automations ({AUTOMATION_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"),
+            &format!("INSERT INTO automations ({AUTOMATION_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"),
             params![
                 a.id, a.name, a.project_id, a.prompt, a.schedule_json, a.enabled as i64, a.model,
                 a.agent, a.session_ttl_seconds, a.overlap, a.catch_up, a.next_run_at.map(ts),
-                ts(a.created_at), ts(a.updated_at)
+                ts(a.created_at), ts(a.updated_at), a.target_bot_id
             ],
         )?;
         Ok(())
@@ -149,11 +151,11 @@ impl Database {
         let changed = self.lock().execute(
             "UPDATE automations SET name = ?2, project_id = ?3, prompt = ?4, schedule_json = ?5,
                 enabled = ?6, model = ?7, agent = ?8, session_ttl_seconds = ?9, overlap = ?10,
-                catch_up = ?11, next_run_at = ?12, updated_at = ?13 WHERE id = ?1",
+                catch_up = ?11, next_run_at = ?12, updated_at = ?13, target_bot_id = ?14 WHERE id = ?1",
             params![
                 a.id, a.name, a.project_id, a.prompt, a.schedule_json, a.enabled as i64, a.model,
                 a.agent, a.session_ttl_seconds, a.overlap, a.catch_up, a.next_run_at.map(ts),
-                ts(a.updated_at)
+                ts(a.updated_at), a.target_bot_id
             ],
         )?;
         Ok(changed > 0)
@@ -196,6 +198,20 @@ impl Database {
              WHERE (?1 IS NULL OR project_id = ?1) ORDER BY created_at ASC, rowid ASC"
         ))?;
         let rows = statement.query_map(params![project_id], automation_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Every automation targeting `bot_id`, oldest first.
+    pub fn list_automations_for_bot(
+        &self,
+        bot_id: &str,
+    ) -> Result<Vec<AutomationRecord>, ServerError> {
+        let conn = self.lock();
+        let mut statement = conn.prepare(&format!(
+            "SELECT {AUTOMATION_COLUMNS} FROM automations
+             WHERE target_bot_id = ?1 ORDER BY created_at ASC, rowid ASC"
+        ))?;
+        let rows = statement.query_map(params![bot_id], automation_from_row)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 

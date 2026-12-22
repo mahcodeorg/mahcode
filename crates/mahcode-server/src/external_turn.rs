@@ -10,7 +10,10 @@ use mahcode_core::{Message, MessageId, SessionId, SystemEvent, TokenUsage, ToolC
 use crate::AppState;
 use crate::db::ToolCallRecord;
 use crate::dispatch_external::ExternalEngineKind;
-use crate::engine_prompt::{engine_identity_note, model_change_note, model_display_label};
+use crate::engine_prompt::{
+    BotPromptContext, bot_instructions_catch_up_note, bot_instructions_hash,
+    engine_identity_note_with_bot, model_change_note, model_display_label,
+};
 use crate::external_stream::{ExternalChild, engine_call_id};
 
 /// Build the engine command for a long-lived stream-json print session.
@@ -61,6 +64,37 @@ pub fn build_command_with_permissions(
     permission_mode: mahcode_core::PermissionMode,
     mcp_config_path: Option<&Path>,
 ) -> tokio::process::Command {
+    build_command_with_permissions_and_bot(
+        engine,
+        bin,
+        workspace_root,
+        conversation_id,
+        model,
+        session_id,
+        model_label,
+        memory_enabled,
+        permission_mode,
+        mcp_config_path,
+        None,
+    )
+}
+
+/// Build the engine command with explicit permission mode, optional
+/// `--mcp-config`, and optional Project Bot prompt context.
+#[allow(clippy::too_many_arguments)]
+pub fn build_command_with_permissions_and_bot(
+    engine: ExternalEngineKind,
+    bin: &Path,
+    workspace_root: &Path,
+    conversation_id: Option<&str>,
+    model: Option<&str>,
+    session_id: SessionId,
+    model_label: Option<&str>,
+    memory_enabled: bool,
+    permission_mode: mahcode_core::PermissionMode,
+    mcp_config_path: Option<&Path>,
+    bot: Option<&BotPromptContext>,
+) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.current_dir(workspace_root);
     if engine == ExternalEngineKind::Codex {
@@ -91,11 +125,12 @@ pub fn build_command_with_permissions(
         // Partial messages give live text; --verbose is required for
         // stream-json output in print mode.
         ExternalEngineKind::ClaudeCode => {
-            let note = engine_identity_note(
+            let note = engine_identity_note_with_bot(
                 engine.display_name(),
                 session_id,
                 model_label,
                 memory_enabled,
+                bot,
             );
             cmd.arg("-p").arg("--verbose").arg("--include-partial-messages").arg("--append-system-prompt").arg(note);
         }
@@ -176,6 +211,56 @@ pub(crate) fn resume_model_catch_up(
         .and_then(|b| b.model);
     needs_model_change_marker(engine, model, stored.as_deref())
         .then(|| model_change_note(&model_display_label(state, model)))
+}
+
+/// `app_preferences` key recording the last bot-instructions hash delivered
+/// to a stdin-note external engine for `session_id`.
+pub(crate) fn bot_prompt_hash_key(session_id: SessionId, engine: ExternalEngineKind) -> String {
+    format!("bot_prompt_hash:{session_id}:{}", engine.key())
+}
+
+/// One-time catch-up note to prepend to a RESUMED stdin-note turn when the
+/// bot's name or instructions have changed since the last synced turn.
+pub(crate) fn resume_bot_catch_up(
+    state: &AppState,
+    session_id: SessionId,
+    engine: ExternalEngineKind,
+    bot: Option<&BotPromptContext>,
+) -> Option<String> {
+    if !identity_note_in_stdin(engine) {
+        return None;
+    }
+    let bot = bot?;
+    let current = bot_instructions_hash(bot);
+    let stored = state
+        .db
+        .get_preference(&bot_prompt_hash_key(session_id, engine))
+        .ok()
+        .flatten();
+    if stored.is_none() && bot.instructions.trim().is_empty() {
+        return None;
+    }
+    (stored.as_deref() != Some(current.as_str())).then(|| bot_instructions_catch_up_note(bot))
+}
+
+/// Best-effort sync point after a turn for a stdin-note external engine:
+/// persist the current bot-instructions hash so subsequent resumed turns only
+/// emit a catch-up note when the charter changes.
+pub(crate) fn sync_bot_prompt_hash(
+    state: &AppState,
+    session_id: SessionId,
+    engine: ExternalEngineKind,
+    bot: Option<&BotPromptContext>,
+) {
+    if !identity_note_in_stdin(engine) {
+        return;
+    }
+    let Some(bot) = bot else { return };
+    let key = bot_prompt_hash_key(session_id, engine);
+    let hash = bot_instructions_hash(bot);
+    if let Err(error) = state.db.set_preference(&key, &hash) {
+        tracing::warn!(%session_id, engine = engine.key(), error = %error, "failed to store bot prompt hash");
+    }
 }
 
 /// Best-effort sync point after an external turn: record that the engine's

@@ -72,6 +72,12 @@ pub mod routes_bots;
 #[cfg(test)]
 #[path = "routes_bots_tests.rs"]
 mod routes_bots_tests;
+#[cfg(test)]
+#[path = "bot_prompt_tests.rs"]
+mod bot_prompt_tests;
+#[cfg(test)]
+#[path = "bot_schedule_tests.rs"]
+mod bot_schedule_tests;
 pub mod db_migrations_review;
 pub mod db_review_notes;
 #[cfg(test)]

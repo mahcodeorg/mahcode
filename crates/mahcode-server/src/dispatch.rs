@@ -702,6 +702,9 @@ pub(crate) async fn dispatch_turn_locked(
     );
 
     let system_instructions = manager_system_prompt();
+    let bot_note = crate::engine_prompt::bot_prompt_context(&state, session_id)
+        .map(|bot| format!("\n\n{}", crate::engine_prompt::format_bot_prompt_note(&bot, session_id)))
+        .unwrap_or_default();
     let env_context = mahcode_agent::system_prompts::environment_context(
         &workspace_root,
         Some(&selected_model_id),
@@ -723,7 +726,7 @@ pub(crate) async fn dispatch_turn_locked(
         }
     });
     let config = ContextConfig {
-        system_prompt: Some(format!("{system_instructions}\n\n{env_context}{selected_skills}")),
+        system_prompt: Some(format!("{system_instructions}{bot_note}\n\n{env_context}{selected_skills}")),
         instruction_files: instruction_files(&workspace_root, false),
         workspace_root: workspace_root.clone(),
         max_context_tokens: model_context_window.unwrap_or(usize::MAX),

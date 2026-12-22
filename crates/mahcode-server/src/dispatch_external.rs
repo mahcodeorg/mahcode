@@ -29,10 +29,10 @@ pub use crate::external_stream::{
     parse_external_stream_line,
 };
 use crate::external_events::TurnState;
-use crate::external_turn::{build_command_with_permissions, elapsed_ms};
+use crate::external_turn::{build_command_with_permissions_and_bot, elapsed_ms};
 
 use crate::antigravity_followup::spawn_followup_watcher;
-use crate::engine_prompt::engine_identity_note;
+use crate::engine_prompt::{BotPromptContext, bot_prompt_context, engine_identity_note_with_bot};
 
 /// Supported external CLI autonomous engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,7 +309,14 @@ pub(crate) async fn first_message_with_note(
     if strategy == mahcode_core::MigrationStrategy::Fresh {
         let memory_enabled =
             crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
-        let prompt = wrap_with_identity_note(engine, session_id, user_prompt, memory_enabled);
+        let bot_ctx = bot_prompt_context(state, session_id);
+        let prompt = wrap_with_identity_note(
+            engine,
+            session_id,
+            user_prompt,
+            memory_enabled,
+            bot_ctx.as_ref(),
+        );
         let has_prior = is_migration && state.db.session_has_messages(&session_id).unwrap_or(false);
         return FirstMessageResult {
             prompt,
@@ -388,7 +395,14 @@ pub(crate) async fn first_message_with_note(
     };
     let memory_enabled =
         crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
-    let prompt = wrap_with_identity_note(engine, session_id, &body, memory_enabled);
+    let bot_ctx = bot_prompt_context(state, session_id);
+    let prompt = wrap_with_identity_note(
+        engine,
+        session_id,
+        &body,
+        memory_enabled,
+        bot_ctx.as_ref(),
+    );
     let (carried, omitted, has_prior_context, bridge_model) = match migration {
         Some(ctx) => (
             ctx.included,
@@ -414,11 +428,18 @@ fn wrap_with_identity_note(
     session_id: SessionId,
     body: &str,
     memory_enabled: bool,
+    bot: Option<&BotPromptContext>,
 ) -> String {
     if !crate::external_turn::identity_note_in_stdin(engine) {
         return body.to_string();
     }
-    let mut composed = engine_identity_note(engine.display_name(), session_id, None, memory_enabled);
+    let mut composed = engine_identity_note_with_bot(
+        engine.display_name(),
+        session_id,
+        None,
+        memory_enabled,
+        bot,
+    );
     composed.push_str("\n\n---\n\n");
     composed.push_str(body);
     composed
@@ -468,6 +489,7 @@ pub(crate) async fn run_external_turn(
     let conversation_id = binding.as_ref().map(|b| b.conversation_id.clone());
     let synced_at = binding.as_ref().and_then(|b| b.synced_at);
     let conversation_id_for_watcher = conversation_id.clone();
+    let bot_ctx = bot_prompt_context(&state, session_id);
     let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
     // Decided BEFORE this turn stamps the model (compares to the previous one).
     let first_prompt = if conversation_id.is_none() {
@@ -558,16 +580,24 @@ pub(crate) async fn run_external_turn(
         res.prompt
     } else {
         // Messages exchanged while another model was active come first,
-        // then the model-change marker, then the prompt.
+        // then any model-change / bot-instructions catch-up markers, then the prompt.
         let catch_up = crate::engine_catch_up::resume_catch_up(
             &state,
             session_id,
             synced_at,
             &user_prompt,
         );
-        let prompt = match crate::external_turn::resume_model_catch_up(&state, session_id, engine, model.as_deref()) {
-            Some(marker) => format!("{marker}\n\n{user_prompt}"),
-            None => user_prompt.clone(),
+        let mut prefixes = Vec::new();
+        if let Some(marker) = crate::external_turn::resume_model_catch_up(&state, session_id, engine, model.as_deref()) {
+            prefixes.push(marker);
+        }
+        if let Some(bot_marker) = crate::external_turn::resume_bot_catch_up(&state, session_id, engine, bot_ctx.as_ref()) {
+            prefixes.push(bot_marker);
+        }
+        let prompt = if prefixes.is_empty() {
+            user_prompt.clone()
+        } else {
+            format!("{}\n\n{user_prompt}", prefixes.join("\n"))
         };
         format!("{}{prompt}", catch_up.unwrap_or_default())
     };
@@ -581,7 +611,7 @@ pub(crate) async fn run_external_turn(
         engine,
         permission_mode,
     );
-    let mut cmd = build_command_with_permissions(
+    let mut cmd = build_command_with_permissions_and_bot(
         engine,
         &bin,
         &workspace_root,
@@ -592,6 +622,7 @@ pub(crate) async fn run_external_turn(
         memory_enabled,
         permission_mode,
         _mcp_config_guard.as_ref().map(|g| g.path()),
+        bot_ctx.as_ref(),
     );
     if engine == ExternalEngineKind::ClaudeCode {
         crate::claude_auth::apply(&mut cmd).await;
@@ -754,6 +785,7 @@ pub(crate) async fn run_external_turn(
     // can detect a model switch.
     if succeeded_turn {
         crate::external_turn::sync_external_identity(&state, session_id, engine, model.as_deref());
+        crate::external_turn::sync_bot_prompt_hash(&state, session_id, engine, bot_ctx.as_ref());
         crate::engine_migration::record_last_engine(&state, session_id, engine.key());
     }
     if turn.results == 0 {

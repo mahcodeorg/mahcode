@@ -122,9 +122,14 @@ pub(crate) fn outcome(report: &SessionStatusReport) -> (&'static str, Option<Str
     }
 }
 
-/// Start a run now: create the session, send the prompt, watch it.
-/// Session-creation failures are recorded as a failed run, not returned.
+/// Start a run now: either deliver a stamped ping into `target_bot_id`'s
+/// existing session, or create a new session, send the prompt, and watch it.
+/// Target lookup and session-creation failures are recorded as a failed run,
+/// not returned.
 pub(crate) fn start_run(state: &AppState, automation: &AutomationRecord, trigger: &str, scheduled_for: DateTime<Utc>, now: DateTime<Utc>) -> Result<AutomationRunRecord, ServerError> {
+    if let Some(bot_id) = automation.target_bot_id.as_deref() {
+        return start_bot_ping_run(state, automation, bot_id, trigger, scheduled_for, now);
+    }
     let run = new_run(&automation.id, trigger, scheduled_for, now, "running", None);
     state.db.insert_automation_run(&run)?;
     watched().insert(run.id.clone());
@@ -168,6 +173,102 @@ pub(crate) fn start_run(state: &AppState, automation: &AutomationRecord, trigger
                 finish(&watcher_state, &run_id, status, error.as_deref());
             }
             Err(error) => finish(&watcher_state, &run_id, "failed", Some(&format!("session unavailable: {error}"))),
+        }
+    });
+    Ok(state.db.get_automation_run(&run.id)?.unwrap_or(run))
+}
+
+fn start_bot_ping_run(
+    state: &AppState,
+    automation: &AutomationRecord,
+    bot_id: &str,
+    trigger: &str,
+    scheduled_for: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<AutomationRunRecord, ServerError> {
+    let run = new_run(&automation.id, trigger, scheduled_for, now, "running", None);
+    state.db.insert_automation_run(&run)?;
+    watched().insert(run.id.clone());
+    let guard = WatchGuard(run.id.clone());
+    publish_run(state, &run.id);
+    let Some(bot) = state.db.get_bot(bot_id)? else {
+        finish(
+            state,
+            &run.id,
+            "failed",
+            Some(&format!("target bot not found: {bot_id}")),
+        );
+        drop(guard);
+        return Ok(state.db.get_automation_run(&run.id)?.unwrap_or(run));
+    };
+    let bot_session_id = bot.session_id;
+    state
+        .db
+        .set_automation_run_session(&run.id, &bot_session_id.to_string())?;
+    publish_run(state, &run.id);
+    let ping = format!(
+        "[Scheduled ping — \"{}\"]\n{}",
+        automation.name, automation.prompt
+    );
+    let watcher_state = state.clone();
+    let run_id = run.id.clone();
+    tokio::spawn(async move {
+        let _guard = guard;
+        let mut events = watcher_state.event_bus.subscribe();
+        let delivery = match crate::mcp_send_message::deliver_auto(
+            &watcher_state,
+            bot_session_id,
+            ping,
+        )
+        .await
+        {
+            Ok(delivery) => delivery,
+            Err(error) => {
+                finish(
+                    &watcher_state,
+                    &run_id,
+                    "failed",
+                    Some(&format!("failed to deliver bot ping: {error}")),
+                );
+                return;
+            }
+        };
+        if delivery != "steered" {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+            loop {
+                if crate::routes_session_api::status_snapshot(&watcher_state, bot_session_id)
+                    .is_ok_and(|report| report.processing)
+                {
+                    break;
+                }
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                match tokio::time::timeout(remaining, events.recv()).await {
+                    Ok(Ok(SystemEvent::SessionStatusChanged { session_id, .. }))
+                        if session_id == bot_session_id =>
+                    {
+                        break;
+                    }
+                    Ok(Ok(_)) | Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {
+                        continue;
+                    }
+                    Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) | Err(_) => break,
+                }
+            }
+        }
+        match wait_until_idle(&watcher_state, bot_session_id).await {
+            Ok(report) => {
+                let (status, error) = outcome(&report);
+                finish(&watcher_state, &run_id, status, error.as_deref());
+            }
+            Err(error) => finish(
+                &watcher_state,
+                &run_id,
+                "failed",
+                Some(&format!("bot session unavailable: {error}")),
+            ),
         }
     });
     Ok(state.db.get_automation_run(&run.id)?.unwrap_or(run))

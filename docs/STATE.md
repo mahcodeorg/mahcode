@@ -1395,3 +1395,9 @@ non-empty content. Not yet fixed.
 - Added `db_migrations_bots.rs` (`bots`, `bot_checkpoints`, `automations.target_bot_id`), `db_bots.rs` (atomic `insert_bot_checked` enforcing max 4 bots per project, CRUD, checkpoint & count helpers), and `routes_bots.rs` (`GET /api/bots`, `GET/POST /api/projects/{project_id}/bots`, `GET/PATCH/DELETE /api/bots/{id}`) with full validation, session title sync on rename, and `409` delete guard while running.
 - Tests: `db_bots_tests.rs` (5/5), `routes_bots_tests.rs` (4/4).
 - Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` all clean; Helium review findings addressed.
+
+### Project Bots — Unit 2: Bot prompt injection & auto-ping schedules (2026-12-22)
+- Added lean, byte-stable `BotPromptContext` injection (`engine_prompt.rs`, `external_turn.rs`, `dispatch_external.rs`, `dispatch.rs`) across Claude Code (`--append-system-prompt`), Antigravity/Codex (`first_message_with_note` + hash-based instruction catch-up on resume), and native sessions.
+- Extended `automations` (`db_automations.rs`, `automations.rs`, `routes_automations.rs`, `automation_runner.rs`) with `target_bot_id` so scheduled pings deliver into the bot's live channel via `deliver_auto` (with event-bus race protection before `wait_until_idle`).
+- Tests: `bot_prompt_tests.rs` (5/5), `bot_schedule_tests.rs` (3/3), `automation` (44/44), `engine_prompt` (6/6).
+- Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` all clean; Helium review findings addressed.

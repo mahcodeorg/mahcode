@@ -15,9 +15,9 @@ pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_PROMPT_CHARS: usize = 100_000;
 pub const OVERLAP_VALUES: [&str; 2] = ["skip", "allow"];
 pub const CATCH_UP_VALUES: [&str; 2] = ["skip", "run_once"];
-const INPUT_KEYS: [&str; 10] = [
+const INPUT_KEYS: [&str; 11] = [
     "name", "project_id", "prompt", "schedule", "enabled", "model", "agent",
-    "session_ttl_seconds", "overlap", "catch_up",
+    "session_ttl_seconds", "overlap", "catch_up", "target_bot_id",
 ];
 
 /// Failure of an automation operation, mapped to `{error, message}` bodies.
@@ -79,6 +79,7 @@ pub struct AutomationPatch {
     pub session_ttl_seconds: Option<Option<i64>>,
     pub overlap: Option<String>,
     pub catch_up: Option<String>,
+    pub target_bot_id: Option<Option<String>>,
 }
 
 fn string_field(map: &Map<String, Value>, key: &str) -> Result<Option<String>> {
@@ -134,6 +135,7 @@ pub fn parse_patch(map: &Map<String, Value>, strict: bool, ignore: &[&str]) -> R
         session_ttl_seconds,
         overlap: string_field(map, "overlap")?,
         catch_up: string_field(map, "catch_up")?,
+        target_bot_id: nullable_string(map, "target_bot_id")?,
     })
 }
 
@@ -170,6 +172,18 @@ fn validate_record(state: &AppState, record: &AutomationRecord) -> Result<()> {
     {
         return Err(invalid(format!("agent must not exceed {MAX_NAME_CHARS} characters")));
     }
+    if let Some(bot_id) = &record.target_bot_id {
+        let bot = state
+            .db
+            .get_bot(bot_id)?
+            .ok_or_else(|| invalid(format!("target bot not found: {bot_id}")))?;
+        if bot.project_id != record.project_id {
+            return Err(invalid(format!(
+                "target bot `{bot_id}` belongs to project `{}`, not `{}`",
+                bot.project_id, record.project_id
+            )));
+        }
+    }
     check_choice("overlap", &record.overlap, &OVERLAP_VALUES)?;
     check_choice("catch_up", &record.catch_up, &CATCH_UP_VALUES)
 }
@@ -190,10 +204,20 @@ pub fn build_new(state: &AppState, patch: AutomationPatch, now: DateTime<Utc>) -
     let schedule = patch.schedule.ok_or_else(|| AutomationError::InvalidSchedule("schedule is required".into()))?.normalized();
     let compiled = schedule.validate_new(now).map_err(AutomationError::InvalidSchedule)?;
     let enabled = patch.enabled.unwrap_or(true);
+    let target_bot_id = patch.target_bot_id.flatten();
+    let project_id = match (patch.project_id, target_bot_id.as_deref()) {
+        (Some(pid), _) => pid,
+        (None, Some(bot_id)) => state
+            .db
+            .get_bot(bot_id)?
+            .ok_or_else(|| invalid(format!("target bot not found: {bot_id}")))?
+            .project_id,
+        (None, None) => return Err(invalid("project_id is required")),
+    };
     let record = AutomationRecord {
         id: Uuid::new_v4().to_string(),
         name: required(patch.name, "name")?.trim().to_string(),
-        project_id: required(patch.project_id, "project_id")?,
+        project_id,
         prompt: required(patch.prompt, "prompt")?,
         schedule_json: serde_json::to_string(&schedule).map_err(|e| AutomationError::Internal(e.to_string()))?,
         enabled,
@@ -202,6 +226,7 @@ pub fn build_new(state: &AppState, patch: AutomationPatch, now: DateTime<Utc>) -
         session_ttl_seconds: patch.session_ttl_seconds.flatten(),
         overlap: patch.overlap.unwrap_or_else(|| "skip".into()),
         catch_up: patch.catch_up.unwrap_or_else(|| "skip".into()),
+        target_bot_id,
         next_run_at: if enabled { compiled.next_after(now) } else { None },
         created_at: now,
         updated_at: now,
@@ -231,6 +256,7 @@ pub fn merge(state: &AppState, existing: &AutomationRecord, patch: AutomationPat
     if let Some(ttl) = patch.session_ttl_seconds { record.session_ttl_seconds = ttl; }
     if let Some(overlap) = patch.overlap { record.overlap = overlap; }
     if let Some(catch_up) = patch.catch_up { record.catch_up = catch_up; }
+    if let Some(target_bot_id) = patch.target_bot_id { record.target_bot_id = target_bot_id; }
     let enabling = patch.enabled == Some(true) && !existing.enabled;
     if let Some(enabled) = patch.enabled { record.enabled = enabled; }
     if !record.enabled {
@@ -334,6 +360,7 @@ pub fn view(state: &AppState, record: &AutomationRecord) -> Value {
         "session_ttl_seconds": record.session_ttl_seconds,
         "overlap": record.overlap,
         "catch_up": record.catch_up,
+        "target_bot_id": record.target_bot_id,
         "next_run_at": record.next_run_at.map(ts),
         "last_run": last_run,
         "created_at": ts(record.created_at),

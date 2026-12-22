@@ -29,6 +29,7 @@ fn automation(project_id: &str) -> AutomationRecord {
         session_ttl_seconds: Some(600),
         overlap: "skip".into(),
         catch_up: "skip".into(),
+        target_bot_id: None,
         next_run_at: Some(now + Duration::minutes(5)),
         created_at: now,
         updated_at: now,
