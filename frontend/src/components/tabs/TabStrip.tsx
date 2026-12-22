@@ -1,6 +1,6 @@
 import { MessageSquare, PenLine, Pin, Plus, Terminal, X } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
-import { EngineIcon } from '../ui/EngineIcon';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { EngineIcon, type ExternalEngine } from '../ui/EngineIcon';
 import { Menu, MenuItem } from '../ui/Menu';
 import type { NewTabOption } from './newTabOptions';
 import type { LayoutTab, PinnedTabItem, TabGroup, TabKind } from '../../api/uiState';
@@ -11,7 +11,12 @@ import {
   isTabPinned,
   tabKindLabel,
 } from '../../tabs/pinnedTabs';
-import { PinnedTabButton, renderTabKindIcon, useSessionDragActive } from './PinnedTabButton';
+import {
+  PinnedTabButton,
+  isLeavingContainer,
+  renderTabKindIcon,
+  useSessionDragState,
+} from './PinnedTabButton';
 import { TabContextMenu } from './TabContextMenu';
 
 export interface TabStripProps {
@@ -23,6 +28,10 @@ export interface TabStripProps {
   tabSubtitles?: ReadonlyMap<string, string>;
   /** Full tooltip text (keyed by session id). */
   tabTooltips?: ReadonlyMap<string, string>;
+  /** Bot avatar icon string keyed by bot session id. */
+  tabBotIcons?: ReadonlyMap<string, string>;
+  /** External CLI engine key keyed by session id. */
+  tabEngines?: ReadonlyMap<string, ExternalEngine>;
   onActivateTab: (groupId: string, tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onNewTab?: (groupId: string) => void;
@@ -63,6 +72,8 @@ export function TabStrip({
   tabTitles,
   tabSubtitles,
   tabTooltips,
+  tabBotIcons,
+  tabEngines,
   onActivateTab,
   onCloseTab,
   onNewTab,
@@ -88,7 +99,33 @@ export function TabStrip({
   const [addOpen, setAddOpen] = useState(false);
   const [dragOverStrip, setDragOverStrip] = useState(false);
   const [dragOverPinIndex, setDragOverPinIndex] = useState<number | null>(null);
-  const sessionDragging = useSessionDragActive();
+  const dragDepthRef = useRef(0);
+  const { active: sessionDragging, clear: clearSessionDrag } = useSessionDragState();
+  const clearDragState = useCallback(() => {
+    dragDepthRef.current = 0;
+    setDragOverStrip(false);
+    setDragOverPinIndex(null);
+    clearSessionDrag();
+  }, [clearSessionDrag]);
+
+  useEffect(() => {
+    if (!dragOverStrip && dragOverPinIndex === null && !sessionDragging) return;
+    const reset = () => clearDragState();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') reset();
+    };
+    window.addEventListener('dragend', reset, true);
+    window.addEventListener('drop', reset, true);
+    window.addEventListener('blur', reset);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('dragend', reset, true);
+      window.removeEventListener('drop', reset, true);
+      window.removeEventListener('blur', reset);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [dragOverStrip, dragOverPinIndex, sessionDragging, clearDragState]);
+
   const addRef = useRef<HTMLButtonElement>(null);
   const withMenu = Boolean(newTabOptions && newTabOptions.length > 0 && onNewTabOption);
   const hasPinnedSection = pinnedTabs.length > 0;
@@ -127,6 +164,16 @@ export function TabStrip({
       <div
         role="tablist"
         data-testid="tab-strip-list"
+        onDragEnter={(e) => {
+          const types = Array.from(e.dataTransfer.types);
+          const acceptsTab = Boolean(onReorderTab) && types.includes('application/x-mahcode-tab-id');
+          const acceptsPin =
+            Boolean(onReorderPinnedTab) && types.includes(PINNED_TAB_DRAG_TYPE);
+          const acceptsSession = canDropSession && types.includes(SESSION_DRAG_TYPE);
+          if (!acceptsTab && !acceptsPin && !acceptsSession) return;
+          dragDepthRef.current += 1;
+          if (acceptsSession) setDragOverStrip(true);
+        }}
         onDragOver={(e) => {
           const types = Array.from(e.dataTransfer.types);
           const acceptsTab = Boolean(onReorderTab) && types.includes('application/x-mahcode-tab-id');
@@ -139,14 +186,15 @@ export function TabStrip({
           if (acceptsSession) setDragOverStrip(true);
         }}
         onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0 || isLeavingContainer(e.currentTarget, e.relatedTarget)) {
+            dragDepthRef.current = 0;
             setDragOverStrip(false);
             setDragOverPinIndex(null);
           }
         }}
         onDrop={(e) => {
-          setDragOverStrip(false);
-          setDragOverPinIndex(null);
+          clearDragState();
           const draggedSessionId = e.dataTransfer.getData(SESSION_DRAG_TYPE);
           if (draggedSessionId && onPinSession) {
             e.preventDefault();
@@ -197,11 +245,14 @@ export function TabStrip({
               subtitle={item.kind === 'session' ? tabSubtitles?.get(item.ref) : undefined}
               tooltip={item.kind === 'session' ? tabTooltips?.get(item.ref) : undefined}
               sessionState={sessionState}
+              botIcon={item.kind === 'session' ? tabBotIcons?.get(item.ref) : undefined}
+              engine={item.kind === 'session' ? tabEngines?.get(item.ref) : undefined}
               compact={compact}
               dropHighlight={dragOverPinIndex === index}
               onActivate={(t) => onActivatePinnedTab?.(t)}
               onUnpin={onUnpinTab}
               onDragOverIndex={setDragOverPinIndex}
+              onDropComplete={clearDragState}
               onReorderPinnedTab={onReorderPinnedTab}
               onPinSession={onPinSession}
             />
@@ -250,12 +301,14 @@ export function TabStrip({
                 }
                 e.dataTransfer.effectAllowed = 'move';
               }}
+              onDragEnd={clearDragState}
               onDragOver={(e) => {
                 if (!onReorderTab) return;
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
               }}
               onDrop={(e) => {
+                clearDragState();
                 if (!onReorderTab) return;
                 const draggedId = e.dataTransfer.getData('application/x-mahcode-tab-id');
                 if (draggedId && draggedId !== tabId) {
@@ -292,7 +345,10 @@ export function TabStrip({
                 .filter(Boolean)
                 .join(' ')}
             >
-              {renderTabKindIcon(tab.kind, sessionState)}
+              {renderTabKindIcon(tab.kind, sessionState, {
+                botIcon: tab.kind === 'session' ? tabBotIcons?.get(tab.ref) : undefined,
+                engine: tab.kind === 'session' ? tabEngines?.get(tab.ref) : undefined,
+              })}
               <span className={['truncate', isPreview ? 'italic' : ''].filter(Boolean).join(' ')}>
                 {label}
               </span>

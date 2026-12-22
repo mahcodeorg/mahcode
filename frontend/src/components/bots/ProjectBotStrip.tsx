@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { Bot, Plus, SquarePen } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
+import { BOT_DRAG_TYPE, SESSION_DRAG_TYPE } from '../../tabs/pinnedTabs';
 import { Menu, MenuItem } from '../ui/Menu';
 import { BotAvatar } from './BotAvatar';
 import {
@@ -97,6 +98,16 @@ export function ProjectAddMenuItems(props: ProjectAddMenuItemsProps) {
   );
 }
 
+/** Populate `dataTransfer` when dragging a project bot into the tab bar. */
+export function writeBotDragData(
+  dataTransfer: Pick<DataTransfer, 'setData' | 'effectAllowed'>,
+  bot: Pick<BotView, 'id' | 'session_id'>,
+): void {
+  dataTransfer.setData(SESSION_DRAG_TYPE, bot.session_id);
+  dataTransfer.setData(BOT_DRAG_TYPE, bot.id);
+  dataTransfer.effectAllowed = 'move';
+}
+
 /**
  * Compact row of up to 4 square bot avatars rendered directly beneath a
  * project header and above its workspaces.
@@ -144,6 +155,7 @@ export function ProjectBotStrip({
           <button
             key={bot.id}
             type="button"
+            draggable
             title={`${bot.name} (${statusText})`}
             aria-label={`Open bot ${bot.name}, ${statusText}`}
             aria-pressed={active}
@@ -152,6 +164,7 @@ export function ProjectBotStrip({
             data-bot-activity={activity}
             data-bot-state={activity}
             data-bot-notice={notice ?? undefined}
+            onDragStart={(e) => writeBotDragData(e.dataTransfer, bot)}
             onClick={() => onSelectBot?.(bot)}
             className={clsx(
               'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',

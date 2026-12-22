@@ -11,6 +11,7 @@ import { topCornerGroups } from '../../layout/model';
 import { SplitView } from '../tabs/SplitView';
 import { TabGroupView } from '../tabs/TabGroupView';
 import { newTabOptions, type NewTabOption } from '../tabs/newTabOptions';
+import { externalEngine, type ExternalEngine } from '../ui/EngineIcon';
 import { SessionPane } from '../session/SessionPane';
 import { renderDraftPane, type WorkspaceMainProps } from './WorkspaceMain';
 
@@ -88,6 +89,23 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
     () => new Map(p.sessions.map((s) => [s.id, sessionUiState({ status: s.status, attention: s.attention, unread: s.unread })] as const)),
     [p.sessions],
   );
+  const tabBotIcons = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!p.botBySessionId) return map;
+    for (const s of p.sessions) {
+      const bot = p.botBySessionId(s.id);
+      if (bot) map.set(s.id, bot.icon);
+    }
+    return map;
+  }, [p.sessions, p.botBySessionId]);
+  const tabEngines = useMemo(() => {
+    const map = new Map<string, ExternalEngine>();
+    for (const s of p.sessions) {
+      const engine = externalEngine(s.agent, s.selected_model, s.title);
+      if (engine) map.set(s.id, engine);
+    }
+    return map;
+  }, [p.sessions]);
   const multiple = Object.keys(layout.groups).length > 1;
   const transport = useMemo(() => transportFor(p.server), [p.server]);
   const workspace = p.layoutWorkspace ?? null;
@@ -182,6 +200,8 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
         tabTitles={tabTitles}
         tabSubtitles={pinnedShell?.tabSubtitles}
         tabTooltips={pinnedShell?.tabTooltips}
+        tabBotIcons={tabBotIcons}
+        tabEngines={tabEngines}
         active={multiple && layout.active_group_id === groupId}
         onFocus={shell.focusGroup}
         onActivateTab={(gid, tid) => {

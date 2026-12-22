@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { LayoutTab, TabGroup } from '../../api/uiState';
+import { isLeavingContainer, renderTabKindIcon } from './PinnedTabButton';
 import { SplitView } from './SplitView';
 import { TabStrip } from './TabStrip';
 
@@ -169,5 +170,63 @@ describe('TabStrip & SplitView (§5.3)', () => {
     expect(html.match(/role="tab"/g)).toHaveLength(2);
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
     expect(html).toMatch(/data-pinned-tab-id="pin:memories:memories"[^>]*aria-selected="true"|aria-selected="true"[^>]*data-pinned-tab-id="pin:memories:memories"/);
+  });
+
+  it('renders bot avatars for bot tabs and engine icons for normal session tabs', () => {
+    const richGroup: TabGroup = {
+      id: 'g1',
+      tab_ids: ['t-bot', 't-claude', 't-ag', 't-codex', 't-term'],
+      active_tab_id: 't-bot',
+      mru: ['t-bot', 't-claude', 't-ag', 't-codex', 't-term'],
+    };
+    const richTabs: Record<string, LayoutTab> = {
+      't-bot': { id: 't-bot', kind: 'session', ref: 's-bot', title: 'Helper Bot', created_at: 1 },
+      't-claude': { id: 't-claude', kind: 'session', ref: 's-claude', title: 'Claude Task', created_at: 2 },
+      't-ag': { id: 't-ag', kind: 'session', ref: 's-ag', title: 'AG Task', created_at: 3 },
+      't-codex': { id: 't-codex', kind: 'session', ref: 's-codex', title: 'Codex Task', created_at: 4 },
+      't-term': { id: 't-term', kind: 'terminal', ref: 'term-1', title: 'Shell', created_at: 5 },
+    };
+    const html = renderToStaticMarkup(
+      <TabStrip
+        group={richGroup}
+        tabs={richTabs}
+        pinnedTabs={[
+          { id: 'pin:session:s-bot', kind: 'session', ref: 's-bot', title: 'Helper Bot' },
+        ]}
+        tabBotIcons={new Map([['s-bot', 'avatar:5']])}
+        tabEngines={
+          new Map([
+            ['s-claude', 'claude-code'],
+            ['s-ag', 'antigravity'],
+            ['s-codex', 'codex'],
+          ])
+        }
+        onActivateTab={() => {}}
+        onCloseTab={() => {}}
+        onActivatePinnedTab={() => {}}
+      />,
+    );
+
+    expect(html).toContain('h-4 w-4');
+    expect(html).toContain('rounded-[4px]');
+    expect(html).toContain('aria-label="Claude Code"');
+    expect(html).toContain('aria-label="Antigravity"');
+    expect(html).toContain('aria-label="Codex"');
+    expect(html).toContain('background-size:1000% 1000%');
+    // Compact tab bot avatar never renders the oversized compacting badge.
+    expect(html).not.toContain('data-bot-compacting="true"');
+
+    // Helper direct checks for native fallback & panel icons.
+    const nativeHtml = renderToStaticMarkup(renderTabKindIcon('session', 'working'));
+    expect(nativeHtml).not.toContain('Claude Code');
+    expect(nativeHtml).not.toContain('background-size:1000% 1000%');
+  });
+
+  it('detects drag leave boundaries safely without false negatives', () => {
+    const inside = {} as Node;
+    const outside = {} as Node;
+    const container = { contains: (n: Node | null) => n === inside };
+    expect(isLeavingContainer(container, null)).toBe(true);
+    expect(isLeavingContainer(container, outside as unknown as EventTarget)).toBe(true);
   });
 });
