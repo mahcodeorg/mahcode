@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo } from 'react';
 import { createTerminal, deleteTerminal } from '../../api/terminals';
 import { transportFor } from '../../api/transportFor';
 import { TerminalTabView } from '../terminal/TerminalTabView';
+import { Spinner } from '../ui/primitives';
 import { toast } from '../ui/Toast';
 import type { LayoutTab } from '../../api/uiState';
 import { sessionUiState } from '../../workspace/status';
@@ -12,6 +13,9 @@ import { TabGroupView } from '../tabs/TabGroupView';
 import { newTabOptions, type NewTabOption } from '../tabs/newTabOptions';
 import { SessionPane } from '../session/SessionPane';
 import { renderDraftPane, type WorkspaceMainProps } from './WorkspaceMain';
+
+const AutomationsView = lazy(() => import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })));
+const MemoriesView = lazy(() => import('../memories/MemoriesView').then((m) => ({ default: m.MemoriesView })));
 
 export interface WorkspaceTabsProps {
   main: WorkspaceMainProps;
@@ -113,6 +117,44 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
       />
     ) : tab.kind === 'terminal' ? (
       <TerminalTabView key={tab.ref} terminalId={tab.ref} transport={transport} onClose={() => closeTab(tab.id)} />
+    ) : tab.kind === 'memories' ? (
+      <Suspense
+        key={tab.id}
+        fallback={
+          <div className="flex flex-1 items-center justify-center text-muted">
+            <Spinner className="h-5 w-5" />
+          </div>
+        }
+      >
+        <MemoriesView
+          api={p.api}
+          socket={p.socket}
+          models={p.models}
+          projects={p.projects}
+          onOpenMenu={p.onOpenMenu}
+        />
+      </Suspense>
+    ) : tab.kind === 'automations' ? (
+      <Suspense
+        key={tab.id}
+        fallback={
+          <div className="flex flex-1 items-center justify-center text-muted">
+            <Spinner className="h-5 w-5" />
+          </div>
+        }
+      >
+        <AutomationsView
+          api={p.api}
+          socket={p.socket}
+          route={p.automationTabRoute ?? { kind: 'list' }}
+          model={p.automations}
+          projects={p.projects}
+          models={p.models}
+          navigate={p.openAutomations}
+          onOpenSession={p.select}
+          onOpenMenu={p.onOpenMenu}
+        />
+      </Suspense>
     ) : (
       <div className="flex flex-1 items-center justify-center text-sm text-muted">Unsupported tab</div>
     );
@@ -165,6 +207,7 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
         onActivatePinnedTab={isPrimaryStrip ? pinnedShell?.onActivate : undefined}
         onUnpinTab={isPrimaryStrip ? pinnedShell?.onUnpin : undefined}
         onPinSession={pinnedShell?.onPinSession}
+        onPinView={pinnedShell?.onPinView}
         onReorderPinnedTab={isPrimaryStrip ? pinnedShell?.onReorder : undefined}
       />
     );

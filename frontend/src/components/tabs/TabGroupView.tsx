@@ -48,6 +48,7 @@ export function TabGroupView({
   onActivatePinnedTab,
   onUnpinTab,
   onPinSession,
+  onPinView,
   onReorderPinnedTab,
   active = false,
   renderTab,
@@ -93,6 +94,7 @@ export function TabGroupView({
         onActivatePinnedTab={onActivatePinnedTab}
         onUnpinTab={onUnpinTab}
         onPinSession={onPinSession}
+        onPinView={onPinView}
         onReorderPinnedTab={onReorderPinnedTab}
       />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

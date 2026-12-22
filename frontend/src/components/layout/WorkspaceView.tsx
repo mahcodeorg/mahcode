@@ -26,6 +26,8 @@ export interface WorkspaceViewProps {
   version: string;
   sessions: readonly SessionRecord[];
   activeWorkspace: WorkspaceRecord | null;
+  /** Far-left vertical icon rail (desktop only). */
+  rail?: ReactNode;
   sidebar: ReactNode;
   main: ReactNode;
   rightPanel: ReactNode;
@@ -82,6 +84,7 @@ export function WorkspaceView(p: WorkspaceViewProps) {
           pinned={p.pinned}
         />
       }
+      rail={p.rail}
       sidebar={
         <div className="relative flex h-full min-h-0 w-full">
           {p.sidebar}

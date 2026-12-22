@@ -16,7 +16,8 @@ describe('settingsNav', () => {
     expect(parseSettingsHash('#/settings/nope')).toBe('general');
     expect(parseSettingsHash('#/automations')).toBeNull();
     expect(parseSettingsHash('')).toBeNull();
-    expect(isSectionId('memory')).toBe(true);
+    expect(isSectionId('quota')).toBe(true);
+    expect(isSectionId('memory')).toBe(false);
     expect(isSectionId('x')).toBe(false);
   });
 

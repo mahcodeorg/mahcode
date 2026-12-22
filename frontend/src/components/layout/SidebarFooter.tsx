@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { FolderPlus, ListFilter, RefreshCw, Settings, Timer } from 'lucide-react';
+import { Brain, CalendarClock, FolderPlus, ListFilter, RefreshCw, Settings } from 'lucide-react';
 import { useState } from 'react';
 import type { SidebarPrefs } from '../../api/uiState';
 import { SidebarOptionsMenu } from '../sidebar/SidebarOptionsMenu';
@@ -10,15 +10,18 @@ const BTN =
 export interface SidebarFooterProps {
   prefs: SidebarPrefs;
   error: string | null;
-  automationsActive: boolean;
+  automationsActive?: boolean;
+  memoriesActive?: boolean;
   onChangePrefs: (patch: Partial<SidebarPrefs>) => void;
   onRefresh: () => void;
-  onAutomations: () => void;
+  /** Shown on narrow/mobile viewports; on desktop these live in the left icon rail. */
+  onAutomations?: () => void;
+  onMemories?: () => void;
   onAddProject: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
 }
 
-/** Sidebar footer: entry points that have no home in the workspace tree (automations, add project, options, settings). */
+/** Sidebar footer: tree actions (add project, options) plus mobile utility links when the left rail is hidden. */
 export function SidebarFooter(p: SidebarFooterProps) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   return (
@@ -34,10 +37,32 @@ export function SidebarFooter(p: SidebarFooterProps) {
         </button>
       ) : null}
       <div className="flex items-center gap-0.5">
-        <button type="button" onClick={p.onAutomations} aria-current={p.automationsActive} className={clsx(BTN, p.automationsActive && 'bg-fg/10 text-fg')}>
-          <Timer size={13} />
-          Automations
-        </button>
+        {p.onAutomations ? (
+          <button
+            type="button"
+            onClick={p.onAutomations}
+            aria-label="Automations"
+            title="Automations"
+            aria-current={p.automationsActive ? 'page' : undefined}
+            className={clsx(BTN, p.automationsActive && 'bg-fg/10 text-fg')}
+          >
+            <CalendarClock size={13} />
+            <span className={p.onMemories ? 'sr-only sm:not-sr-only' : undefined}>Automations</span>
+          </button>
+        ) : null}
+        {p.onMemories ? (
+          <button
+            type="button"
+            onClick={p.onMemories}
+            aria-label="Memories"
+            title="Memories"
+            aria-current={p.memoriesActive ? 'page' : undefined}
+            className={clsx(BTN, p.memoriesActive && 'bg-fg/10 text-fg')}
+          >
+            <Brain size={13} />
+            <span className="sr-only sm:not-sr-only">Memories</span>
+          </button>
+        ) : null}
         <div className="flex-1" />
         <button type="button" onClick={p.onAddProject} aria-label="Add project" title="Add project" className={BTN}>
           <FolderPlus size={13} />
@@ -45,9 +70,11 @@ export function SidebarFooter(p: SidebarFooterProps) {
         <button type="button" onClick={() => setOptionsOpen((o) => !o)} aria-label="Sidebar options" title="Sidebar options" aria-expanded={optionsOpen} className={BTN}>
           <ListFilter size={13} />
         </button>
-        <button type="button" onClick={p.onOpenSettings} aria-label="Settings" title="Settings" className={BTN}>
-          <Settings size={13} />
-        </button>
+        {p.onOpenSettings ? (
+          <button type="button" onClick={p.onOpenSettings} aria-label="Settings" title="Settings" className={BTN}>
+            <Settings size={13} />
+          </button>
+        ) : null}
       </div>
       {optionsOpen ? (
         <>

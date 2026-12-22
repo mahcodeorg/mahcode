@@ -2,7 +2,7 @@
 // Each op is `layout -> layout` with every id fixed up front, so it can be
 // replayed on a newer server layout when a sync write conflicts (409 rebase).
 
-import type { WorkspaceLayout } from '../api/uiState';
+import type { TabKind, WorkspaceLayout } from '../api/uiState';
 import {
   activateTab,
   closeTab,
@@ -34,6 +34,14 @@ export function focusedSessionId(layout: WorkspaceLayout | null): string | null 
   const group = layout.groups[layout.active_group_id];
   const tab = group?.active_tab_id ? layout.tabs[group.active_tab_id] : undefined;
   return tab?.kind === 'session' ? tab.ref : null;
+}
+
+/** The kind of the focused group's active tab, if any. */
+export function focusedTabKind(layout: WorkspaceLayout | null): TabKind | null {
+  if (!layout) return null;
+  const group = layout.groups[layout.active_group_id];
+  const tab = group?.active_tab_id ? layout.tabs[group.active_tab_id] : undefined;
+  return tab?.kind ?? null;
 }
 
 export function tabCount(layout: WorkspaceLayout | null): number {
@@ -129,6 +137,24 @@ export function openTerminalOp(terminalId: string, ids: NewIds, opts: { title?: 
   return (layout) => {
     if (findTabByRef(layout, 'terminal', terminalId)) return openTab(layout, { id: ids.tabId, kind: 'terminal', ref: terminalId });
     return openTab(layout, { id: ids.tabId, kind: 'terminal', ref: terminalId, title: opts.title }, opts.groupId);
+  };
+}
+
+/** Open (or focus if already open) a built-in panel/view tab (`memories` or `automations`). */
+export function openViewTabOp(
+  kind: 'memories' | 'automations',
+  ids: NewIds,
+  opts: { title?: string; groupId?: string } = {},
+): LayoutOp {
+  return (layout) => {
+    const existing = findTabByRef(layout, kind, kind);
+    if (existing) return activateTab(layout, existing.groupId, existing.tabId);
+    const defaultTitle = kind === 'memories' ? 'Memories' : 'Automations';
+    return openTab(
+      layout,
+      { id: ids.tabId, kind, ref: kind, title: opts.title ?? defaultTitle },
+      opts.groupId,
+    );
   };
 }
 

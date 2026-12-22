@@ -26,7 +26,8 @@ export interface WorkspaceSidebarPaneProps {
   models?: ModelInfo[];
   activeWorkspaceId: string | null;
   activeSessionId: string | null;
-  automationsActive: boolean;
+  automationsActive?: boolean;
+  memoriesActive?: boolean;
   error: string | null;
   sidebarActions: SidebarActions;
   actions: {
@@ -41,9 +42,10 @@ export interface WorkspaceSidebarPaneProps {
   onManage: () => void;
   onOpenPalette: () => void;
   onRefresh: () => void;
-  onAutomations: () => void;
+  onAutomations?: () => void;
+  onMemories?: () => void;
   onAddProject: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
   /** Opens a worker workspace's session in a new split (E7 P7-U3). */
   onOpenInSplit?: (sessionId: string) => void;
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
@@ -108,9 +110,11 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           prefs: prefs.sidebar,
           error: p.error,
           automationsActive: p.automationsActive,
+          memoriesActive: p.memoriesActive,
           onChangePrefs: (patch) => p.ui.update({ prefs: { sidebar: patch } }),
           onRefresh: p.onRefresh,
           onAutomations: p.onAutomations,
+          onMemories: p.onMemories,
           onAddProject: p.onAddProject,
           onOpenSettings: p.onOpenSettings,
         }}
