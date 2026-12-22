@@ -508,6 +508,34 @@ pub enum SystemEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// A multi-session combine job was created or changed stage/progress/status.
+    SessionCombineUpdated {
+        /// Combine job id (UUID string).
+        job_id: String,
+        /// Project id owning the source and target sessions.
+        project_id: String,
+        /// Current pipeline stage/status.
+        status: String,
+        /// Number of source sessions summarized so far.
+        completed: usize,
+        /// Total number of source sessions.
+        total: usize,
+        /// Source session ids locked by this job.
+        session_ids: Vec<SessionId>,
+        /// Created target session id, once committed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_session_id: Option<SessionId>,
+        /// Failure reason when paused or failed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// A multi-session combine job was cancelled and its source sessions unlocked.
+    SessionCombineRemoved {
+        /// Combine job id (UUID string).
+        job_id: String,
+        /// Source session ids that were unlocked.
+        session_ids: Vec<SessionId>,
+    },
     /// A long-term memory reflection run started.
     ReflectionStarted {
         /// Reflection run id (UUID string).

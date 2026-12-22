@@ -80,6 +80,8 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         SystemEvent::AutomationUpdated { .. }
         | SystemEvent::AutomationRun { .. }
         | SystemEvent::ReflectionStarted { .. }
+        | SystemEvent::SessionCombineUpdated { .. }
+        | SystemEvent::SessionCombineRemoved { .. }
         | SystemEvent::WorkspaceCreated { .. }
         | SystemEvent::WorkspaceUpdated { .. }
         | SystemEvent::WorkspaceDeleted { .. }

@@ -37,6 +37,8 @@ pub(crate) struct SessionWithMigration {
     pub migration: Option<ActiveMigration>,
     /// Live handoff, when this session is currently handing its context over.
     pub handoff: Option<crate::handoff_state::ActiveHandoff>,
+    /// Live combine job lock, when this session is part of an active/paused combine.
+    pub combining: Option<crate::combine_state::ActiveCombine>,
     pub effective_permission_mode: crate::db_migrations_permissions::PermissionMode,
     pub permission_modes: Vec<crate::db_migrations_permissions::PermissionMode>,
 }
@@ -68,6 +70,8 @@ impl SessionListEntry {
             })
         } else if crate::handoff_state::active_handoff(&session.id).is_some() {
             Some("handoff")
+        } else if crate::combine_state::active_combine(&session.id).is_some() {
+            Some("combining")
         } else {
             None
         };
@@ -83,12 +87,14 @@ impl SessionWithMigration {
     pub(crate) fn for_session(state: &AppState, session: crate::SessionRecord) -> Self {
         let migration = active_migration(state, &session.id);
         let handoff = crate::handoff_state::active_handoff(&session.id);
+        let combining = crate::combine_state::active_combine(&session.id);
         let (effective_permission_mode, permission_modes) =
             crate::routes_permissions::session_permission_info(state, &session);
         Self {
             session,
             migration,
             handoff,
+            combining,
             effective_permission_mode,
             permission_modes,
         }

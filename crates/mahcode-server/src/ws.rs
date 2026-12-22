@@ -301,6 +301,8 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                     | SystemEvent::SessionMigrationFinished { .. }
                                     | SystemEvent::SessionHandoffStarted { .. }
                                     | SystemEvent::SessionHandoffFinished { .. }
+                                    | SystemEvent::SessionCombineUpdated { .. }
+                                    | SystemEvent::SessionCombineRemoved { .. }
                                     | SystemEvent::WorkspaceCreated { .. }
                                     | SystemEvent::WorkspaceUpdated { .. }
                                     | SystemEvent::WorkspaceDeleted { .. }
@@ -438,6 +440,8 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         SystemEvent::AutomationUpdated { .. }
         | SystemEvent::AutomationRun { .. }
         | SystemEvent::ReflectionStarted { .. }
+        | SystemEvent::SessionCombineUpdated { .. }
+        | SystemEvent::SessionCombineRemoved { .. }
         | SystemEvent::WorkspaceCreated { .. }
         | SystemEvent::WorkspaceUpdated { .. }
         | SystemEvent::WorkspaceDeleted { .. }
@@ -665,6 +669,18 @@ fn process_command(
             message_id,
         } => {
             maybe_retarget_single_subscription(subscribed_sessions, *legacy_subscribe, session_id);
+            if let Some(lock) = crate::combine_state::active_combine(&session_id) {
+                let _ = out_tx.send(
+                    serde_json::to_string(&ServerMessage::Error {
+                        message: format!(
+                            "Session is locked by combine job {} ({}). Cancel or finish the combine before sending messages.",
+                            lock.job_id, lock.status
+                        ),
+                    })
+                    .unwrap_or_default(),
+                );
+                return Ok(());
+            }
             // The agent turn runs in the background so the command round trip
             // stays fast; progress and results stream back through the event
             // bus as [`SystemEvent`]s.
@@ -691,6 +707,18 @@ fn process_command(
             model,
         } => {
             maybe_retarget_single_subscription(subscribed_sessions, *legacy_subscribe, session_id);
+            if let Some(lock) = crate::combine_state::active_combine(&session_id) {
+                let _ = out_tx.send(
+                    serde_json::to_string(&ServerMessage::Error {
+                        message: format!(
+                            "Session is locked by combine job {} ({}). Cancel or finish the combine before sending messages.",
+                            lock.job_id, lock.status
+                        ),
+                    })
+                    .unwrap_or_default(),
+                );
+                return Ok(());
+            }
             let state = state.clone();
             let ack_tx = out_tx.clone();
             let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
