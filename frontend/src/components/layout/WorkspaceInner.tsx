@@ -411,6 +411,7 @@ export function WorkspaceInner({
   const sidebar = (
     <WorkspaceSidebarPane
       hostShell={hostShell}
+      desktop={desktop}
       onOpenInSplit={(id) => (desktop ? layoutShell?.openSession(id, { split: true }) : select(id))}
       serverTabs={serverTabs}
       switchable={onSelectServer !== undefined}
@@ -602,6 +603,18 @@ export function WorkspaceInner({
         rail={
           desktop ? (
             <LeftNavRail
+              connections={
+                onSelectServer !== undefined
+                  ? {
+                      tabs: serverTabs.tabs,
+                      mac: serverTabs.mac,
+                      onSelect: selectServer,
+                      onAddServer: () => setAddingServer(true),
+                      onPair: onPair ?? onSwitchServer,
+                      onManage: onSwitchServer,
+                    }
+                  : undefined
+              }
               automationsActive={automationsActive}
               memoriesActive={memoriesActive}
               settingsActive={settingsOpen}
