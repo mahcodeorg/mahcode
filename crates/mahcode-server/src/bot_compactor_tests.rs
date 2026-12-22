@@ -56,6 +56,7 @@ fn seed_bot(state: &crate::AppState, bot_id: &str, status: SessionStatus) -> Bot
         compactor_model: None,
         compactor_prompt: None,
         auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
+        auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         created_at: now,
         updated_at: now,
@@ -689,4 +690,272 @@ fn effective_context_tokens_prefers_stamped_divider_usage() {
         effective_context_tokens_for_checkpoint(&h.state, &cp, Some(250_000)),
         Some(12_345)
     );
+}
+
+#[test]
+fn auto_compact_on_idle_defaults_false_and_persists_updates() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-idle-persist", SessionStatus::Idle);
+    assert!(!bot.auto_compact_on_idle);
+
+    let fetched = h.state.db.get_bot(&bot.id).unwrap().unwrap();
+    assert!(!fetched.auto_compact_on_idle);
+
+    let enabled = h
+        .state
+        .db
+        .update_bot(
+            &bot.id,
+            &crate::db_bots::BotPatch {
+                auto_compact_on_idle: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(enabled.auto_compact_on_idle);
+    assert!(
+        h.state
+            .db
+            .get_bot(&bot.id)
+            .unwrap()
+            .unwrap()
+            .auto_compact_on_idle
+    );
+
+    let disabled = h
+        .state
+        .db
+        .update_bot(
+            &bot.id,
+            &crate::db_bots::BotPatch {
+                auto_compact_on_idle: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(!disabled.auto_compact_on_idle);
+}
+
+fn msg_record(
+    session_id: SessionId,
+    role: Role,
+    content: impl Into<String>,
+    created_at: chrono::DateTime<Utc>,
+) -> crate::db::MessageRecord {
+    crate::db::MessageRecord {
+        id: mahcode_core::MessageId::new(),
+        session_id,
+        role,
+        content: content.into(),
+        thinking: None,
+        token_usage: None,
+        created_at,
+        tool_calls: Vec::new(),
+    }
+}
+
+#[test]
+fn bot_needs_idle_compaction_enforces_idle_window_and_anti_loop_guard() {
+    let sid = SessionId::new();
+    let now = Utc::now();
+    let two_hours_ago = now - chrono::Duration::seconds(7_200);
+    let thirty_mins_ago = now - chrono::Duration::seconds(1_800);
+    let seventy_mins_ago = now - chrono::Duration::seconds(4_200);
+
+    // No messages -> skip.
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[],
+        None,
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Idle < 1 hour -> skip.
+    let recent_msg = msg_record(sid, Role::Assistant, "recent reply", thirty_mins_ago);
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[recent_msg],
+        None,
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Idle >= 1 hour, no checkpoint yet -> trigger.
+    let u1 = msg_record(sid, Role::User, "turn 1", two_hours_ago);
+    let a1 = msg_record(
+        sid,
+        Role::Assistant,
+        "reply 1",
+        two_hours_ago + chrono::Duration::seconds(10),
+    );
+    assert!(crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1.clone(), a1.clone()],
+        None,
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Idle >= 1 hour, already compacted after last message (anti-loop guard) -> skip!
+    let divider = msg_record(
+        sid,
+        Role::System,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nsummary"),
+        two_hours_ago + chrono::Duration::seconds(30),
+    );
+    let cp_after = BotCheckpointRecord {
+        id: "cp-loop-guard".into(),
+        bot_id: "bot-1".into(),
+        session_id: sid,
+        summary: "summary".into(),
+        tail_start_message_id: Some(u1.id.to_string()),
+        divider_message_id: Some(divider.id.to_string()),
+        compactor_model: "openai/test".into(),
+        context_tokens_before: Some(120_000),
+        pending_external_seed: false,
+        created_at: divider.created_at.timestamp_millis(),
+    };
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1.clone(), a1.clone(), divider.clone()],
+        Some(&cp_after),
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Fallback check when divider message is missing from list: created_at >= last msg -> skip!
+    let cp_no_divider = BotCheckpointRecord {
+        divider_message_id: None,
+        ..cp_after.clone()
+    };
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1.clone(), a1.clone()],
+        Some(&cp_no_divider),
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // New message arrived AFTER the checkpoint and is now idle >= 1h -> trigger!
+    let u2 = msg_record(sid, Role::User, "follow-up", seventy_mins_ago);
+    let a2 = msg_record(
+        sid,
+        Role::Assistant,
+        "follow-up reply",
+        seventy_mins_ago + chrono::Duration::seconds(10),
+    );
+    assert!(crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1.clone(), a1.clone(), divider.clone(), u2.clone(), a2.clone()],
+        Some(&cp_after),
+        now,
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+
+    // Next sweep immediately after a second compaction with no new messages -> skip!
+    let divider2 = msg_record(
+        sid,
+        Role::System,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nsummary 2"),
+        now,
+    );
+    let cp_second = BotCheckpointRecord {
+        id: "cp-loop-guard-2".into(),
+        divider_message_id: Some(divider2.id.to_string()),
+        created_at: now.timestamp_millis(),
+        ..cp_after
+    };
+    assert!(!crate::bot_compactor::bot_needs_idle_compaction(
+        &[u1, a1, divider, u2, a2, divider2],
+        Some(&cp_second),
+        now + chrono::Duration::seconds(7_200),
+        crate::bot_compactor::BOT_IDLE_COMPACT_AFTER_SECS,
+    ));
+}
+
+#[tokio::test]
+async fn sweep_idle_bot_compactions_skips_disabled_recent_and_already_compacted() {
+    let h = harness();
+    let now = Utc::now();
+    let two_hours_ago = now - chrono::Duration::seconds(7_200);
+    let ten_mins_ago = now - chrono::Duration::seconds(600);
+
+    let backdate = |msg_id: mahcode_core::MessageId, ts: chrono::DateTime<Utc>| {
+        let conn = h.state.db.lock();
+        conn.execute(
+            "UPDATE messages SET created_at = ?1 WHERE id = ?2",
+            rusqlite::params![ts.to_rfc3339(), msg_id.0],
+        )
+        .unwrap();
+    };
+
+    // Bot 1: idle >= 1h but auto_compact_on_idle == false -> skipped.
+    let bot_disabled = seed_bot(&h.state, "bot-disabled", SessionStatus::Idle);
+    let m1 = Message::user(bot_disabled.session_id, "old");
+    h.state.db.insert_message(&m1).unwrap();
+    backdate(m1.id, two_hours_ago);
+
+    // Bot 2: auto_compact_on_idle == true but idle < 1h -> skipped.
+    let bot_recent = seed_bot(&h.state, "bot-recent", SessionStatus::Idle);
+    h.state
+        .db
+        .update_bot(
+            &bot_recent.id,
+            &crate::db_bots::BotPatch {
+                auto_compact_on_idle: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let m2 = Message::user(bot_recent.session_id, "fresh");
+    h.state.db.insert_message(&m2).unwrap();
+    backdate(m2.id, ten_mins_ago);
+
+    // Bot 3: auto_compact_on_idle == true, idle >= 1h, already compacted after last msg -> skipped.
+    let bot_cooled = seed_bot(&h.state, "bot-cooled", SessionStatus::Idle);
+    h.state
+        .db
+        .update_bot(
+            &bot_cooled.id,
+            &crate::db_bots::BotPatch {
+                auto_compact_on_idle: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let m3 = Message::user(bot_cooled.session_id, "old turn");
+    let div = Message::system(
+        bot_cooled.session_id,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nsummary"),
+    );
+    h.state.db.insert_message(&m3).unwrap();
+    h.state.db.insert_message(&div).unwrap();
+    backdate(m3.id, two_hours_ago);
+    let div_ts = two_hours_ago + chrono::Duration::seconds(60);
+    backdate(div.id, div_ts);
+    h.state
+        .db
+        .insert_bot_checkpoint(&BotCheckpointRecord {
+            id: "cp-cooled".into(),
+            bot_id: bot_cooled.id.clone(),
+            session_id: bot_cooled.session_id,
+            summary: "summary".into(),
+            tail_start_message_id: Some(m3.id.to_string()),
+            divider_message_id: Some(div.id.to_string()),
+            compactor_model: "openai/test".into(),
+            context_tokens_before: Some(100_000),
+            pending_external_seed: false,
+            created_at: div_ts.timestamp_millis(),
+        })
+        .unwrap();
+
+    let compacted = crate::bot_compactor::sweep_idle_bot_compactions(&h.state, now).await;
+    assert_eq!(compacted, 0);
+}
+
+#[test]
+fn default_bot_compaction_prompt_requests_timeline_identifiers_and_tightness() {
+    let prompt = crate::bot_compactor::DEFAULT_BOT_COMPACTION_PROMPT;
+    assert!(prompt.contains("Recent Actions Timeline"));
+    assert!(prompt.contains("commit SHAs"));
+    assert!(prompt.contains("file paths"));
+    assert!(prompt.contains("Do NOT drop concrete facts into vague prose"));
+    assert!(prompt.contains("tool chatter"));
 }

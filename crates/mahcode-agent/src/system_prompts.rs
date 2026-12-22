@@ -126,15 +126,16 @@ pub fn subagent_system_prompt(name: Option<&str>) -> String {
 
 /// Default checkpoint prompt used by [`crate::compactor::ContextCompactor`].
 pub const DEFAULT_COMPACTION_PROMPT: &str = concat!(
-    "You are a context compacter. Read the conversation and produce a concise, accurate ",
-    "continuation checkpoint so another model call can continue the active task. Include:\n",
-    "### Objective & Current Goal\nThe user's goal and the current work unit.\n",
-    "### Constraints & Decisions\nUser requirements, scope boundaries, and decisions that must be preserved.\n",
+    "You are a context compacter. Read the conversation and produce a tight, high-signal ",
+    "continuation checkpoint so another model call can resume immediately. Include:\n",
+    "### Objective & Current Goal\nThe user's goal, current work unit, and exact state (done / running / blocked).\n",
+    "### Constraints & Decisions\nExplicit user requirements, preferences, scope boundaries, and decisions that must hold.\n",
     "### Completed Work\nChanges made and verified outcomes; distinguish verified from unverified.\n",
-    "### Recent Changes & Observations\nThe latest edits, files, commands, findings, and relevant recent conversation details.\n",
-    "### Active State & Blockers\nWhat is in progress, unresolved, or waiting on input.\n",
-    "### Concrete Next Steps\nThe next actions needed to continue. Preserve useful paths, names, and identifiers.\n",
-    "Be concise without dropping operational details. Do not invent facts or call tools."
+    "### Recent Changes & Observations\nBullet timeline of exact recent actions (commands run, edits, commits, merges, deploys, failures, started tasks) with concrete file paths, SHAs, branch names, session/worker IDs, ports/URLs, and config keys.\n",
+    "### Active State & Blockers\nWhat is in progress, unresolved, failed, or waiting on input.\n",
+    "### Concrete Next Steps\nImmediate next actions needed to continue.\n",
+    "Do NOT flatten concrete facts into vague prose. Omit boilerplate and redundant tool chatter. ",
+    "Preserve exact paths, SHAs, branches, IDs, ports/URLs, and config keys. Do not invent facts or call tools."
 );
 
 /// Prompt used by the server's interactive `/compact` operation.

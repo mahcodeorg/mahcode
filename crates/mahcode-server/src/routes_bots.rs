@@ -46,6 +46,7 @@ pub struct CreateBotRequest {
     pub compactor_model: Option<String>,
     pub compactor_prompt: Option<String>,
     pub auto_compact_tokens: Option<i64>,
+    pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
 }
 
@@ -61,6 +62,7 @@ pub struct UpdateBotRequest {
     pub compactor_prompt: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub auto_compact_tokens: Option<Option<i64>>,
+    pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
 }
 
@@ -342,6 +344,7 @@ pub async fn create_bot(
         compactor_model: normalize_optional_text(req.compactor_model),
         compactor_prompt: normalize_optional_text(req.compactor_prompt),
         auto_compact_tokens,
+        auto_compact_on_idle: req.auto_compact_on_idle.unwrap_or(false),
         keep_recent_turns,
         created_at: now,
         updated_at: now,
@@ -442,6 +445,7 @@ pub async fn update_bot(
         compactor_model: req.compactor_model.map(normalize_optional_text),
         compactor_prompt: req.compactor_prompt.map(normalize_optional_text),
         auto_compact_tokens,
+        auto_compact_on_idle: req.auto_compact_on_idle,
         keep_recent_turns,
     };
 

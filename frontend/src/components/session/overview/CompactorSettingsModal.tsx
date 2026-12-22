@@ -12,11 +12,11 @@ const LABEL_CLASS = 'mb-1 block text-[11px] font-medium text-muted';
 
 export interface CompactorSettingsModalProps {
   open: boolean;
-  bot: Pick<BotView, 'name' | 'compactor_model' | 'compactor_prompt' | 'auto_compact_tokens' | 'keep_recent_turns'>;
+  bot: Pick<BotView, 'name' | 'compactor_model' | 'compactor_prompt' | 'auto_compact_tokens' | 'auto_compact_on_idle' | 'keep_recent_turns'>;
   models: readonly ModelInfo[];
   saving?: boolean;
   error?: string | null;
-  onSave: (patch: Pick<PatchBotRequest, 'compactor_model' | 'compactor_prompt' | 'auto_compact_tokens' | 'keep_recent_turns'>) => void | Promise<void>;
+  onSave: (patch: Pick<PatchBotRequest, 'compactor_model' | 'compactor_prompt' | 'auto_compact_tokens' | 'auto_compact_on_idle' | 'keep_recent_turns'>) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -47,6 +47,7 @@ export function CompactorSettingsForm({
       ? bot.auto_compact_tokens
       : snapAutoCompactTokens(null),
   );
+  const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(Boolean(bot.auto_compact_on_idle));
   const [keepRecentTurns, setKeepRecentTurns] = useState(String(bot.keep_recent_turns));
   const [compactorPrompt, setCompactorPrompt] = useState(bot.compactor_prompt ?? '');
 
@@ -57,9 +58,10 @@ export function CompactorSettingsForm({
         ? bot.auto_compact_tokens
         : snapAutoCompactTokens(null),
     );
+    setAutoCompactOnIdle(Boolean(bot.auto_compact_on_idle));
     setKeepRecentTurns(String(bot.keep_recent_turns));
     setCompactorPrompt(bot.compactor_prompt ?? '');
-  }, [bot.auto_compact_tokens, bot.compactor_model, bot.compactor_prompt, bot.keep_recent_turns]);
+  }, [bot.auto_compact_on_idle, bot.auto_compact_tokens, bot.compactor_model, bot.compactor_prompt, bot.keep_recent_turns]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -71,6 +73,7 @@ export function CompactorSettingsForm({
       auto_compact_tokens: Number.isFinite(autoCompactTokens) && autoCompactTokens > 0
         ? autoCompactTokens
         : null,
+      auto_compact_on_idle: autoCompactOnIdle,
       keep_recent_turns: Number.isFinite(turnsNum)
         ? Math.min(20, Math.max(1, turnsNum))
         : bot.keep_recent_turns,
@@ -163,6 +166,28 @@ export function CompactorSettingsForm({
           onChange={setAutoCompactTokens}
           disabled={saving}
         />
+
+        <label
+          htmlFor="bot-auto-compact-idle"
+          className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5 transition-colors hover:border-border"
+        >
+          <input
+            id="bot-auto-compact-idle"
+            type="checkbox"
+            checked={autoCompactOnIdle}
+            disabled={saving}
+            onChange={(event) => setAutoCompactOnIdle(event.target.checked)}
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[rgb(var(--accent))]"
+          />
+          <span className="min-w-0 space-y-0.5">
+            <span className="block text-[12px] font-medium text-fg">
+              Auto-compact after 1 hour of inactivity
+            </span>
+            <span className="block text-[11px] leading-snug text-faint">
+              Compacts once after 1h idle so an expired cache isn&apos;t reloaded in full; won&apos;t re-compact until a new message arrives.
+            </span>
+          </span>
+        </label>
 
         <div>
           <label htmlFor="bot-compactor-prompt" className={LABEL_CLASS}>

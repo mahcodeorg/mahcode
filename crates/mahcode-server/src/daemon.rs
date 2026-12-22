@@ -416,6 +416,7 @@ pub async fn start_server(
     let process_wake = crate::process_wake::spawn_process_wake(state.clone());
     let session_wake = crate::session_wake::spawn_session_wake(state.clone());
     let bot_auto_compact = crate::bot_compactor::spawn_bot_auto_compact(state.clone());
+    let bot_idle_compact = crate::bot_compactor::spawn_bot_idle_compact(state.clone());
     let relay = state.relay.clone();
     let router =
         build_router_with_cors(state, config.api_token, remote_api, config.allowed_origins);
@@ -444,6 +445,7 @@ pub async fn start_server(
     process_wake.abort();
     session_wake.abort();
     bot_auto_compact.abort();
+    bot_idle_compact.abort();
     relay.stop();
     result?;
     Ok(())

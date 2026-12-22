@@ -29,6 +29,8 @@ describe('CreateBotDialog', () => {
     expect(html).toContain('max="900000"');
     expect(html).toContain('step="100000"');
     expect(html).toContain('200k tokens');
+    expect(html).toContain('id="bot-create-auto-compact-idle"');
+    expect(html).toContain('Auto-compact after 1 hour of inactivity');
     expect(html).toContain('Create bot');
   });
 

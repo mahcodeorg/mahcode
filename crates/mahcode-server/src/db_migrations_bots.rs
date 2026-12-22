@@ -21,6 +21,7 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
             compactor_model TEXT,
             compactor_prompt TEXT,
             auto_compact_tokens INTEGER DEFAULT 200000,
+            auto_compact_on_idle INTEGER NOT NULL DEFAULT 0,
             keep_recent_turns INTEGER NOT NULL DEFAULT 5,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
@@ -42,6 +43,13 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
         CREATE INDEX IF NOT EXISTS idx_bot_checkpoints_session
             ON bot_checkpoints(session_id, created_at DESC);",
     )?;
+
+    if !table_column_exists(conn, "bots", "auto_compact_on_idle")? {
+        conn.execute(
+            "ALTER TABLE bots ADD COLUMN auto_compact_on_idle INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
 
     if !table_column_exists(conn, "automations", "target_bot_id")? {
         conn.execute("ALTER TABLE automations ADD COLUMN target_bot_id TEXT", [])?;

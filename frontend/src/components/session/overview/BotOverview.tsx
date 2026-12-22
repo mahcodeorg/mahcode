@@ -193,7 +193,7 @@ export function BotOverview({
   };
 
   const saveCompactorSettings = async (
-    patch: Pick<PatchBotRequest, 'compactor_model' | 'compactor_prompt' | 'auto_compact_tokens' | 'keep_recent_turns'>,
+    patch: Pick<PatchBotRequest, 'compactor_model' | 'compactor_prompt' | 'auto_compact_tokens' | 'auto_compact_on_idle' | 'keep_recent_turns'>,
   ) => {
     setSavingCompactor(true);
     setCompactorError(null);
@@ -383,6 +383,7 @@ export function BotOverview({
               </div>
               <div className="truncate tabular-nums">
                 {threshold > 0 ? `Auto ${formatTokenCount(threshold)}` : 'Auto off'}
+                {bot.auto_compact_on_idle ? ' · 1h idle' : ''}
                 {` · Keep ${bot.keep_recent_turns} turns`}
                 {bot.compactor_prompt?.trim() ? ' · Custom prompt' : ''}
               </div>
