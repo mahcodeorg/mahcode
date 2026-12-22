@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { Automation } from '../../../api/automationTypes';
 import type { BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
-import type { SessionRecord } from '../../../api/types';
+import type { ModelInfo, SessionRecord } from '../../../api/types';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BOT_CARD_WIDTH, CARD_WIDTH, transcriptInset } from '../../../session/overviewModel';
 import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
 import { BotOverview } from './BotOverview';
+import { CompactorSettingsForm } from './CompactorSettingsModal';
 
 const bot: BotView = {
   id: 'bot-1',
@@ -137,7 +138,10 @@ describe('BotOverview', () => {
     expect(html).toContain('142k / 200k');
     expect(html).toContain('Compact now');
     expect(html).toContain('whitespace-nowrap');
+    expect(html).toContain('Global utility model');
+    expect(html).toContain('Auto 200k · Keep 5 turns');
     expect(html).toContain('Compactor settings');
+    expect(html).not.toContain('id="bot-compactor-prompt"');
     expect(html).toContain('Delete bot');
     expect(html).toContain('Daily standup ping');
     expect(html).toContain('Every hour');
@@ -164,5 +168,46 @@ describe('BotOverview', () => {
     expect(html).toContain('aspect-square w-full');
     expect(html).toContain('h-full w-full');
     expect(html).toContain('#4 / 200');
+  });
+
+  it('renders CompactorSettingsForm with ModelPicker, AutoCompactSlider, keep turns, spacious prompt, and error alert', () => {
+    const models: ModelInfo[] = [
+      { id: 'wirellm/smart', name: 'WireLLM Smart', provider: 'wirellm', status: 'configured', isActive: true },
+      { id: 'antigravity/gemini-3.8-flash-high', name: 'Gemini 3.8 Flash', provider: 'antigravity', status: 'discovered', isActive: false },
+    ];
+    const html = renderToStaticMarkup(
+      <CompactorSettingsForm
+        bot={{
+          ...bot,
+          compactor_model: 'wirellm/smart',
+          compactor_prompt: 'Keep release blockers intact.',
+          auto_compact_tokens: 300_000,
+          keep_recent_turns: 8,
+        }}
+        models={models}
+        error="Save failed"
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('Compactor settings');
+    expect(html).toContain('Release Manager');
+    expect(html).toContain('WireLLM Smart');
+    expect(html).toContain('aria-haspopup="listbox"');
+    expect(html).toContain('Clear');
+    expect(html).toContain('global utility model');
+    expect(html).toContain('type="range"');
+    expect(html).toContain('value="300000"');
+    expect(html).toContain('300k tokens');
+    expect(html).toContain('id="bot-keep-turns"');
+    expect(html).toContain('value="8"');
+    expect(html).toContain('id="bot-compactor-prompt"');
+    expect(html).toContain('rows="8"');
+    expect(html).toContain('min-h-[180px]');
+    expect(html).toContain('Keep release blockers intact.');
+    expect(html).toContain('Save failed');
+    expect(html).toContain('Save settings');
+    expect(html).toContain('Cancel');
   });
 });

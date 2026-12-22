@@ -5,6 +5,7 @@ import {
   MessageSquare,
   Minimize2,
   RefreshCw,
+  SlidersHorizontal,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -17,7 +18,9 @@ import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BotAvatar } from '../../bots/BotAvatar';
 import { BotAvatarPickerModal } from '../../bots/BotAvatarPickerModal';
 import { botStatusLabel, formatTokenCount } from '../../bots/botVisuals';
+import { shortModelName } from '../ModelPicker';
 import { BotSchedulesCard } from './BotSchedulesCard';
+import { CompactorSettingsModal } from './CompactorSettingsModal';
 import { McpSection } from './McpSection';
 
 export interface BotOverviewActions {
@@ -70,13 +73,8 @@ export function BotOverview({
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [compactorModel, setCompactorModel] = useState(bot.compactor_model ?? '');
-  const [autoCompactTokens, setAutoCompactTokens] = useState(
-    bot.auto_compact_tokens != null ? String(bot.auto_compact_tokens) : '0',
-  );
-  const [keepRecentTurns, setKeepRecentTurns] = useState(String(bot.keep_recent_turns));
-  const [compactorPrompt, setCompactorPrompt] = useState(bot.compactor_prompt ?? '');
   const [savingCompactor, setSavingCompactor] = useState(false);
+  const [compactorError, setCompactorError] = useState<string | null>(null);
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -131,21 +129,18 @@ export function BotOverview({
     }
   };
 
-  const saveCompactorSettings = async () => {
+  const saveCompactorSettings = async (
+    patch: Pick<PatchBotRequest, 'compactor_model' | 'compactor_prompt' | 'auto_compact_tokens' | 'keep_recent_turns'>,
+  ) => {
     setSavingCompactor(true);
+    setCompactorError(null);
     setError(null);
     try {
-      const thresholdNum = Number.parseInt(autoCompactTokens, 10);
-      const turnsNum = Number.parseInt(keepRecentTurns, 10);
-      await actions.onUpdateBot(bot.id, {
-        compactor_model: compactorModel.trim() || null,
-        compactor_prompt: compactorPrompt.trim() || null,
-        auto_compact_tokens: Number.isFinite(thresholdNum) && thresholdNum > 0 ? thresholdNum : null,
-        keep_recent_turns: Number.isFinite(turnsNum) ? Math.min(20, Math.max(1, turnsNum)) : bot.keep_recent_turns,
-      });
+      await actions.onUpdateBot(bot.id, patch);
       setCompactMsg('Compactor settings saved.');
+      setSettingsOpen(false);
     } catch (err) {
-      setError((err as Error).message || 'Could not save compactor settings');
+      setCompactorError((err as Error).message || 'Could not save compactor settings');
     } finally {
       setSavingCompactor(false);
     }
@@ -287,104 +282,29 @@ export function BotOverview({
             {compactMsg ? <p className="text-[10px] text-muted">{compactMsg}</p> : null}
           </div>
 
-          {/* Collapsible Compactor Settings */}
-          <div className="border-t border-border/50 pt-1.5">
+          {/* Compactor Settings Summary Row */}
+          <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2">
+            <div className="min-w-0 flex-1 space-y-0.5 text-[10px] leading-4 text-faint">
+              <div className="truncate font-medium text-muted">
+                {bot.compactor_model ? shortModelName(bot.compactor_model, [...models]) : 'Global utility model'}
+              </div>
+              <div className="truncate tabular-nums">
+                {threshold > 0 ? `Auto ${formatTokenCount(threshold)}` : 'Auto off'}
+                {` · Keep ${bot.keep_recent_turns} turns`}
+                {bot.compactor_prompt?.trim() ? ' · Custom prompt' : ''}
+              </div>
+            </div>
             <button
               type="button"
-              aria-expanded={settingsOpen}
-              onClick={() => setSettingsOpen((v) => !v)}
-              className="flex w-full items-center justify-between text-[11px] font-medium text-muted hover:text-fg"
+              onClick={() => {
+                setCompactorError(null);
+                setSettingsOpen(true);
+              }}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-fg/5 hover:text-fg"
             >
-              <span>Compactor settings</span>
-              <ChevronDown className={clsx('h-3.5 w-3.5 transition-transform', settingsOpen && 'rotate-180')} />
+              <SlidersHorizontal className="h-3 w-3" aria-hidden />
+              Compactor settings
             </button>
-            {settingsOpen ? (
-              <div className="mt-2 space-y-2">
-                <div>
-                  <label htmlFor="bot-compactor-model" className="mb-0.5 block text-[10px] text-faint">
-                    Compactor model
-                  </label>
-                  {models.length > 0 ? (
-                    <select
-                      id="bot-compactor-model"
-                      value={compactorModel}
-                      onChange={(e) => setCompactorModel(e.target.value)}
-                      className={INPUT_CLASS}
-                    >
-                      <option value="">Default handoff model</option>
-                      {models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name || m.id}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      id="bot-compactor-model"
-                      type="text"
-                      value={compactorModel}
-                      onChange={(e) => setCompactorModel(e.target.value)}
-                      placeholder="Default handoff model"
-                      className={INPUT_CLASS}
-                    />
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label htmlFor="bot-auto-compact" className="mb-0.5 block text-[10px] text-faint">
-                      Auto threshold
-                    </label>
-                    <input
-                      id="bot-auto-compact"
-                      type="number"
-                      min={0}
-                      step={10000}
-                      value={autoCompactTokens}
-                      onChange={(e) => setAutoCompactTokens(e.target.value)}
-                      className={`${INPUT_CLASS} tabular-nums`}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="bot-keep-turns" className="mb-0.5 block text-[10px] text-faint">
-                      Keep turns
-                    </label>
-                    <input
-                      id="bot-keep-turns"
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={keepRecentTurns}
-                      onChange={(e) => setKeepRecentTurns(e.target.value)}
-                      className={`${INPUT_CLASS} tabular-nums`}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label htmlFor="bot-compactor-prompt" className="mb-0.5 block text-[10px] text-faint">
-                    Compactor prompt
-                  </label>
-                  <textarea
-                    id="bot-compactor-prompt"
-                    rows={3}
-                    value={compactorPrompt}
-                    onChange={(e) => setCompactorPrompt(e.target.value)}
-                    placeholder="Optional override for the compaction prompt..."
-                    className={`${INPUT_CLASS} resize-y`}
-                  />
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={savingCompactor}
-                    onClick={() => void saveCompactorSettings()}
-                    className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-fg disabled:opacity-40"
-                  >
-                    {savingCompactor ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-                    Save settings
-                  </button>
-                </div>
-              </div>
-            ) : null}
           </div>
 
           {/* Danger delete bot */}
@@ -515,6 +435,19 @@ export function BotOverview({
         saving={savingAvatar}
         onSelect={(next) => void handleAvatarChange(next)}
         onClose={() => setAvatarPickerOpen(false)}
+      />
+
+      <CompactorSettingsModal
+        open={settingsOpen}
+        bot={bot}
+        models={models}
+        saving={savingCompactor}
+        error={compactorError}
+        onSave={saveCompactorSettings}
+        onClose={() => {
+          setCompactorError(null);
+          setSettingsOpen(false);
+        }}
       />
     </section>
   );
