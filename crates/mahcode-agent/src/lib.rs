@@ -29,6 +29,7 @@ pub mod subagent_workspace;
 
 pub mod subagent_tool_policy;
 pub mod summary_guard;
+pub mod summary_request;
 pub mod system_prompts;
 pub mod watchdog;
 pub mod watchdog_config;

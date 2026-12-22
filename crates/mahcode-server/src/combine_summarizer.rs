@@ -5,7 +5,7 @@ use mahcode_agent::summary_guard::with_summary_rules;
 use mahcode_core::SessionId;
 
 use crate::db_memories::MemoryScope;
-use crate::reflection::call_reflection_llm;
+use crate::reflection::call_combine_llm;
 use crate::reflection::digest::SessionDigest;
 use crate::reflection::extract::extract_candidates;
 use crate::reflection::merge::{SessionCandidate, merge_scope_group};
@@ -85,8 +85,8 @@ async fn complete(
     empty_error: &str,
 ) -> Result<String, ServerError> {
     let system = with_summary_rules(system_prompt);
-    let resp = call_reflection_llm(state, model, session_id, &system, user_prompt).await?;
-    let trimmed = resp.text.trim();
+    let text = call_combine_llm(state, model, session_id, &system, user_prompt).await?;
+    let trimmed = text.trim();
     if trimmed.is_empty() {
         return Err(ServerError::BadRequest(empty_error.into()));
     }

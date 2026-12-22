@@ -8,6 +8,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::Utc;
 use futures_util::stream;
+use mahcode_agent::summary_request::SUMMARY_MAX_OUTPUT_TOKENS;
 use mahcode_agent::system_prompts::SHARED_SUMMARY_RULES;
 use mahcode_core::{Message, Session, SessionId, SessionStatus};
 use mahcode_provider::{
@@ -23,6 +24,7 @@ use crate::db_bots::{BotCheckpointRecord, BotRecord};
 use crate::db_combine::{CombineJobWithItems, NewCombineJob, NewCombineJobItem};
 use crate::dispatch_handoff::handoff_session;
 use crate::engine_migration::{MIGRATION_MAX_CHARS, portable_context};
+use crate::reflection::collect_llm;
 use crate::routes::AppState;
 use crate::{Database, TranscriptManager};
 
@@ -72,9 +74,10 @@ impl LlmProvider for Scripted {
     async fn stream(&self, request: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
         self.requests.lock().unwrap().push(request.clone());
         let reply = (self.reply.lock().unwrap())(request);
+        let reason = reply.starts_with(CUT).then(|| "max_tokens".to_string());
         Ok(Box::pin(stream::iter(vec![
             Ok(StreamChunk::Content(reply)),
-            Ok(StreamChunk::Done(None)),
+            Ok(StreamChunk::Done(reason)),
         ])))
     }
 }
@@ -87,6 +90,8 @@ struct Fixture {
 }
 
 const SYNTH: &str = "cross-referencing";
+/// A reply starting with this is reported as stopped at the length limit.
+const CUT: &str = "CUT";
 const SUMMARIZE: &str = "summarizing one past coding session";
 
 fn fixture() -> Fixture {
@@ -507,4 +512,162 @@ async fn migration_carries_a_briefing_that_would_fall_off_the_replay() {
             .contains("[Earlier conversation summary]\nBRIEFING-MARKER")
     );
     assert!(migrated.text.contains("recent reply"));
+}
+
+fn paths(prefix: &str, count: usize) -> String {
+    (0..count)
+        .map(|i| format!("- {prefix}/file_{i}.rs"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn assert_archived(fx: &Fixture, done: &CombineJobWithItems, sources: &[SessionId]) {
+    for id in sources {
+        let record = fx.state.db.get_session(id).unwrap().expect("kept");
+        assert!(record.archived_at.is_some());
+    }
+    let error = done.job.error.as_deref().expect("warning");
+    assert!(error.contains("archived instead of deleted"), "{error}");
+}
+
+#[tokio::test]
+async fn a_small_briefing_dropped_beside_a_large_one_keeps_the_sources() {
+    let fx = fixture();
+    let seed = "Combined Collective Knowledge briefing from 2 sessions:";
+    let big = fx.session("Big", &[(seed, &briefing())]);
+    let small = fx.session("Small", &[(seed, &paths("src/small", 10))]);
+    fx.provider.set(|_| briefing());
+    let done = fx.combine(&[big, small]).await;
+
+    let synth = fx.provider.matching(SYNTH);
+    assert_eq!(synth.len(), 2);
+    assert!(synth[1].messages[1].content.contains("src/small/file_9.rs"));
+    assert_archived(&fx, &done, &[big, small]);
+}
+
+#[tokio::test]
+async fn a_first_combine_that_loses_one_session_keeps_the_sources() {
+    let fx = fixture();
+    let a = fx.session("Alpha", &[("alpha work", "did alpha")]);
+    let b = fx.session("Beta", &[("beta work", "did beta")]);
+    fx.provider.set(|r| {
+        let synthesis = r.messages[0].content.contains(SYNTH);
+        if synthesis || r.messages[1].content.contains("alpha work") {
+            paths("src/alpha", 5)
+        } else {
+            paths("src/beta", 5)
+        }
+    });
+    let done = fx.combine(&[a, b]).await;
+
+    assert_eq!(fx.provider.matching(SYNTH).len(), 2);
+    assert_archived(&fx, &done, &[a, b]);
+    let target = done.job.target_session_id.unwrap();
+    let text = fx.state.db.list_messages(&target).unwrap()[1]
+        .content
+        .clone();
+    assert!(text.contains("- Source 0 (2026-01-01)"), "{text}");
+    assert!(text.contains("- Source 1 (2026-01-01)"), "{text}");
+}
+
+#[tokio::test]
+async fn a_first_combine_may_shorten_prose_and_ignores_sessions_with_few_identifiers() {
+    let fx = fixture();
+    let a = fx.session("Alpha", &[("alpha work", "did alpha")]);
+    let b = fx.session("Beta", &[("beta work", "did beta")]);
+    fx.provider.set(|r| {
+        if r.messages[0].content.contains(SYNTH) {
+            paths("src/alpha", 5)
+        } else if r.messages[1].content.contains("alpha work") {
+            format!(
+                "{}{}",
+                "- repeated prose\n".repeat(400),
+                paths("src/alpha", 5)
+            )
+        } else {
+            paths("src/beta", 2)
+        }
+    });
+    let done = fx.combine(&[a, b]).await;
+
+    assert_eq!(done.job.error, None);
+    assert!(!fx.exists(a) && !fx.exists(b));
+    assert!(
+        fx.provider
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|r| r.max_tokens == Some(SUMMARY_MAX_OUTPUT_TOKENS))
+    );
+}
+
+/// Streams `chunks` with a pause before each.
+struct Slow {
+    pause: Duration,
+    chunks: usize,
+}
+
+#[async_trait]
+impl LlmProvider for Slow {
+    fn provider_name(&self) -> &'static str {
+        "slow"
+    }
+
+    async fn stream(&self, _: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+        let pause = self.pause;
+        Ok(Box::pin(stream::unfold(
+            self.chunks,
+            move |left| async move {
+                if left == 0 {
+                    return None;
+                }
+                tokio::time::sleep(pause).await;
+                Some((Ok(StreamChunk::Content("x".into())), left - 1))
+            },
+        )))
+    }
+}
+
+#[tokio::test]
+async fn combine_calls_time_out_on_silence_not_on_total_length() {
+    let request = || CompletionRequest::new("m", Vec::new());
+    let steady = Slow {
+        pause: Duration::from_millis(20),
+        chunks: 20,
+    };
+    let idle = Some(Duration::from_millis(250));
+    let (response, truncated) = collect_llm(&steady, request(), idle).await.unwrap();
+    assert_eq!((response.text.len(), truncated), (20, false));
+
+    let stalled = Slow {
+        pause: Duration::from_secs(30),
+        chunks: 1,
+    };
+    let error = collect_llm(&stalled, request(), idle).await.unwrap_err();
+    assert!(error.to_string().contains("sent nothing"), "{error}");
+}
+
+#[tokio::test]
+async fn truncated_output_is_never_accepted() {
+    let fx = fixture();
+    let a = fx.session("A", &[("one", "1")]);
+    let b = fx.session("B", &[("two", "2")]);
+    fx.provider.set(|r| {
+        if r.messages[0].content.contains(SYNTH) {
+            "CUT half a brief".into()
+        } else {
+            "summary".into()
+        }
+    });
+    let paused = fx.combine(&[a, b]).await;
+    assert!(paused.job.target_session_id.is_none());
+    assert!(paused.job.error.unwrap().contains("output limit"));
+    assert!(fx.exists(a) && fx.exists(b));
+
+    let sid = fx.compacted_session("PREVIOUS");
+    fx.turns_after_checkpoint(sid);
+    fx.provider.set(|_| "CUT half a checkpoint".into());
+    assert!(compact_session(&fx.state, sid, None).await.is_err());
+    assert_eq!(fx.latest_checkpoint(sid), "PREVIOUS");
 }

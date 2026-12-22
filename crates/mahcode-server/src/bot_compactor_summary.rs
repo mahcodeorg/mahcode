@@ -5,8 +5,11 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use mahcode_agent::summary_guard::{
-    CHECKPOINT_BUDGET_CHARS, baseline_from_messages, checkpoint_body, guarded_summary,
+    Baseline, CHECKPOINT_BUDGET_CHARS, baseline_from_messages, checkpoint_body, guarded_summary,
     with_carry_over, with_checkpoint_rules,
+};
+use mahcode_agent::summary_request::{
+    TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit_for,
 };
 use mahcode_core::{Message, SessionId};
 use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
@@ -59,18 +62,19 @@ async fn request_summary(
     request.supports_images = state.model_supports_images(&base_model_id);
     request.thinking = effort.map(ThinkingConfig::for_effort);
 
-    let mut stream =
-        tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, provider.stream(&request))
-            .await
-            .map_err(|_| {
-                ServerError::BadRequest(format!(
-                    "bot compactor did not open a response stream within {} seconds",
-                    COMPACTION_STREAM_IDLE_TIMEOUT.as_secs()
-                ))
-            })?
-            .map_err(|err| {
-                ServerError::BadRequest(format!("bot compactor provider error: {err}"))
-            })?;
+    set_summary_output_limit_for(&mut request, &base_model_id);
+    let mut stream = tokio::time::timeout(
+        COMPACTION_STREAM_IDLE_TIMEOUT,
+        open_summary_stream(provider.as_ref(), &mut request),
+    )
+    .await
+    .map_err(|_| {
+        ServerError::BadRequest(format!(
+            "bot compactor did not open a response stream within {} seconds",
+            COMPACTION_STREAM_IDLE_TIMEOUT.as_secs()
+        ))
+    })?
+    .map_err(|err| ServerError::BadRequest(format!("bot compactor provider error: {err}")))?;
 
     let mut summary_buf = String::new();
     while let Some(chunk) = tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, stream.next())
@@ -83,6 +87,9 @@ async fn request_summary(
         })?
     {
         match chunk {
+            Ok(chunk) if chunk.is_truncation() => {
+                return Err(ServerError::BadRequest(TRUNCATED_SUMMARY.into()));
+            }
             Ok(StreamChunk::Content(delta)) => summary_buf.push_str(&delta),
             Ok(StreamChunk::Done(_)) => break,
             Ok(_) => {}
@@ -135,7 +142,11 @@ pub(crate) async fn summarize_older(
     let system_prompt = with_checkpoint_rules(prompt);
 
     let baseline = baseline(previous, older);
-    let baselines: Vec<&str> = baseline.as_deref().into_iter().collect();
+    let baselines: Vec<Baseline> = baseline
+        .as_deref()
+        .map(Baseline::whole)
+        .into_iter()
+        .collect();
     let guarded = guarded_summary(&baselines, CHECKPOINT_BUDGET_CHARS, |feedback| {
         let user_prompt = match feedback {
             Some(feedback) => format!("{user_prompt}\n\n{feedback}"),

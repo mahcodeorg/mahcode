@@ -33,6 +33,9 @@ pub const MIN_IDENTIFIERS: usize = 8;
 /// Minimum share of baseline identifiers a result must still contain. Up to 40%
 /// may go, so dropping old resolved work does not trip the check.
 pub const MIN_IDENTIFIER_RETENTION: f64 = 0.6;
+/// With at least this many identifiers, losing every one of them is a loss even
+/// below [`MIN_IDENTIFIERS`]: that source is gone from the result.
+pub const MIN_IDENTIFIERS_FOR_WIPEOUT: usize = 3;
 /// Carried-over content allowed even when the new summary already fills the budget.
 pub const MIN_CARRY_OVER_CHARS: usize = 4_000;
 
@@ -147,58 +150,114 @@ fn mentions(text: &str, identifier: &str) -> bool {
         || (is_uuid(identifier) && text.contains(&identifier[..8]))
 }
 
-/// How a candidate summary fell short of its baseline.
+/// One piece of already-summarized knowledge a result must preserve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Baseline<'a> {
+    pub text: &'a str,
+    /// Off for a per-session summary, which deduplication may legitimately
+    /// shrink; its identifiers are still checked.
+    pub check_length: bool,
+}
+
+impl<'a> Baseline<'a> {
+    /// A checkpoint or briefing: its length and identifiers must survive.
+    pub fn whole(text: &'a str) -> Self {
+        Self {
+            text,
+            check_length: true,
+        }
+    }
+
+    pub fn identifiers_only(text: &'a str) -> Self {
+        Self {
+            text,
+            check_length: false,
+        }
+    }
+}
+
+/// How a candidate summary fell short of its baselines.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetentionLoss {
+    /// Baselines that lost too much.
+    pub failed_sources: usize,
+    /// Length of the largest of those.
     pub baseline_chars: usize,
     pub candidate_chars: usize,
+    /// Identifiers they had and the candidate lacks.
     pub missing_identifiers: Vec<String>,
 }
 
-/// `Some` when `candidate` is drastically shorter than the longest baseline or
-/// lost many of the baselines' identifiers. Both limits relax when the
-/// baselines exceed `budget_chars`, since condensing is then expected.
+/// `Some` when any single baseline lost too much: the candidate is drastically
+/// shorter than it, or lost many (or all) of its identifiers. Both limits relax
+/// when the baselines together exceed `budget_chars`, since condensing is then
+/// expected. Baselines are judged one by one so a large one cannot hide the
+/// loss of a small one.
 pub fn assess_retention(
-    baselines: &[&str],
+    baselines: &[Baseline<'_>],
     candidate: &str,
     budget_chars: usize,
 ) -> Option<RetentionLoss> {
-    let longest = baselines.iter().map(|b| b.chars().count()).max()?;
-    let total: usize = baselines.iter().map(|b| b.chars().count()).sum();
-    let candidate_chars = candidate.chars().count();
-    let identifiers: BTreeSet<String> = baselines
-        .iter()
-        .flat_map(|b| extract_identifiers(b))
-        .collect();
-    let missing: Vec<String> = identifiers
-        .iter()
-        .filter(|id| !mentions(candidate, id))
-        .cloned()
-        .collect();
-
-    let expected = longest.min(budget_chars) as f64;
-    let too_short =
-        longest >= MIN_BASELINE_CHARS && (candidate_chars as f64) < expected * MIN_LENGTH_RATIO;
+    let total: usize = baselines.iter().map(|b| b.text.chars().count()).sum();
     let scale = if total > budget_chars {
         budget_chars as f64 / total as f64
     } else {
         1.0
     };
-    let retained = identifiers.len() - missing.len();
-    let lost_identifiers = identifiers.len() >= MIN_IDENTIFIERS
-        && (retained as f64) < identifiers.len() as f64 * MIN_IDENTIFIER_RETENTION * scale;
+    let candidate_chars = candidate.chars().count();
+    let mut failed_sources = 0;
+    let mut baseline_chars = 0;
+    let mut missing_identifiers = BTreeSet::new();
 
-    (too_short || lost_identifiers).then_some(RetentionLoss {
-        baseline_chars: longest,
+    for baseline in baselines {
+        let length = baseline.text.chars().count();
+        let identifiers = extract_identifiers(baseline.text);
+        let missing: Vec<&String> = identifiers
+            .iter()
+            .filter(|id| !mentions(candidate, id))
+            .collect();
+        let retained = identifiers.len() - missing.len();
+
+        let expected = length.min(budget_chars) as f64;
+        let too_short = baseline.check_length
+            && length >= MIN_BASELINE_CHARS
+            && (candidate_chars as f64) < expected * MIN_LENGTH_RATIO;
+        let lost_many = identifiers.len() >= MIN_IDENTIFIERS
+            && (retained as f64) < identifiers.len() as f64 * MIN_IDENTIFIER_RETENTION * scale;
+        let wiped_out = identifiers.len() >= MIN_IDENTIFIERS_FOR_WIPEOUT && retained == 0;
+
+        if too_short || lost_many || wiped_out {
+            failed_sources += 1;
+            baseline_chars = baseline_chars.max(length);
+            missing_identifiers.extend(missing.into_iter().cloned());
+        }
+    }
+
+    (failed_sources > 0).then_some(RetentionLoss {
+        failed_sources,
+        baseline_chars,
         candidate_chars,
-        missing_identifiers: missing,
+        missing_identifiers: missing_identifiers.into_iter().collect(),
     })
+}
+
+/// Whether the retry is at least as good as the first attempt: no loss at all,
+/// else fewer damaged sources, then fewer missing identifiers, then not shorter.
+fn retry_is_better(first: &RetentionLoss, retry: Option<&RetentionLoss>) -> bool {
+    let rank = |loss: &RetentionLoss| {
+        (
+            loss.failed_sources,
+            loss.missing_identifiers.len(),
+            std::cmp::Reverse(loss.candidate_chars),
+        )
+    };
+    retry.is_none_or(|retry| rank(retry) <= rank(first))
 }
 
 /// Explicit instructions for the single retry.
 pub fn retry_feedback(loss: &RetentionLoss) -> String {
     let mut out = format!(
-        "Your previous attempt lost information from the existing checkpoint/briefing: it had {} characters against a baseline of {}.",
+        "Your previous attempt lost information from the existing checkpoint/briefing: it had {} characters, and the largest source it shortchanged has {}.",
         loss.candidate_chars, loss.baseline_chars
     );
     if !loss.missing_identifiers.is_empty() {
@@ -312,9 +371,10 @@ pub struct GuardedSummary {
 }
 
 /// Run `call` (given retry feedback, `None` first) and retry once when the
-/// result loses baseline content. A failed retry keeps the first result.
+/// result loses baseline content, keeping the better of the two. A failed retry
+/// keeps the first result.
 pub async fn guarded_summary<F, Fut, E>(
-    baselines: &[&str],
+    baselines: &[Baseline<'_>],
     budget_chars: usize,
     mut call: F,
 ) -> Result<GuardedSummary, E>
@@ -330,15 +390,23 @@ where
         });
     };
     tracing::warn!(
+        sources = loss.failed_sources,
         baseline_chars = loss.baseline_chars,
         candidate_chars = loss.candidate_chars,
         missing = loss.missing_identifiers.len(),
         "summary lost baseline content; retrying once"
     );
-    let text = match call(Some(retry_feedback(&loss))).await {
-        Ok(second) => second,
-        Err(_) => first,
-    };
-    let loss = assess_retention(baselines, &text, budget_chars);
-    Ok(GuardedSummary { text, loss })
+    if let Ok(second) = call(Some(retry_feedback(&loss))).await {
+        let second_loss = assess_retention(baselines, &second, budget_chars);
+        if retry_is_better(&loss, second_loss.as_ref()) {
+            return Ok(GuardedSummary {
+                text: second,
+                loss: second_loss,
+            });
+        }
+    }
+    Ok(GuardedSummary {
+        text: first,
+        loss: Some(loss),
+    })
 }

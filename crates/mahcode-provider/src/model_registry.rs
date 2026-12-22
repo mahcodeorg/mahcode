@@ -22,6 +22,9 @@ pub struct ModelMetadata {
     pub reasoning: bool,
     pub reasoning_efforts: Vec<String>,
     pub context_window_tokens: Option<u64>,
+    /// Largest output the model accepts, when the catalog says so.
+    #[serde(default)]
+    pub max_output_tokens: Option<u64>,
     pub display_name: Option<String>,
     /// Whether the model accepts image input, when the catalog says so.
     #[serde(default)]
@@ -43,6 +46,11 @@ impl ModelMetadata {
         if self.context_window_tokens.is_none() {
             self.context_window_tokens = other.context_window_tokens;
         }
+        // Entries can disagree between providers; the smaller limit is safe.
+        self.max_output_tokens = match (self.max_output_tokens, other.max_output_tokens) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         if self.display_name.is_none() {
             self.display_name = other.display_name.clone();
         }
@@ -125,6 +133,8 @@ struct RawReasoningOption {
 struct RawModelLimit {
     #[serde(default)]
     context: Option<u64>,
+    #[serde(default)]
+    output: Option<u64>,
 }
 
 impl RawModelEntry {
@@ -146,6 +156,7 @@ impl RawModelEntry {
             reasoning,
             reasoning_efforts,
             context_window_tokens: self.limit.as_ref().and_then(|l| l.context),
+            max_output_tokens: self.limit.as_ref().and_then(|l| l.output).filter(|&o| o > 0),
             display_name: self.name.clone().filter(|s| !s.trim().is_empty()),
             vision: self.modalities.as_ref().and_then(Modalities::accepts_images),
         }

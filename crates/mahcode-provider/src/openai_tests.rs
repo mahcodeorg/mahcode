@@ -662,3 +662,14 @@ fn chunk_with_both_reasoning_keys_parses_once() {
     let null_primary = r#"{"choices":[{"delta":{"reasoning_content":null,"reasoning":"r"}}]}"#;
     assert_eq!(thinking(null_primary), ["r"]);
 }
+
+#[test]
+fn a_length_finish_reason_is_reported_and_a_normal_stop_is_not() {
+    let cut = parse_chat_completion_chunk(
+        r#"{"choices":[{"delta":{"content":"ab"},"finish_reason":"length"}]}"#,
+    );
+    assert_eq!(cut.len(), 2);
+    assert!(cut[1].as_ref().expect("chunk").is_truncation());
+    let done = parse_chat_completion_chunk(r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#);
+    assert!(done.is_empty());
+}

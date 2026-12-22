@@ -576,7 +576,12 @@ pub(crate) fn parse_chat_completion_chunk(data: &str) -> Vec<Result<StreamChunk,
 
     let mut events: Vec<Result<StreamChunk, ProviderError>> = Vec::new();
 
+    let mut truncated = None;
     for choice in chunk.choices {
+        truncated = choice
+            .finish_reason
+            .filter(|reason| crate::types::is_length_limit_reason(reason))
+            .or(truncated);
         let delta = choice.delta;
         let reasoning = delta
             .reasoning_content
@@ -635,6 +640,11 @@ pub(crate) fn parse_chat_completion_chunk(data: &str) -> Vec<Result<StreamChunk,
         })));
     }
 
+    // Only a length stop is reported early; `[DONE]` ends every stream.
+    if let Some(reason) = truncated {
+        events.push(Ok(StreamChunk::Done(Some(reason))));
+    }
+
     events
 }
 
@@ -648,6 +658,8 @@ struct ChatCompletionChunk {
 #[derive(Deserialize, Default)]
 struct ChoiceDelta {
     delta: Delta,
+    #[serde(default)]
+    finish_reason: Option<String>,
 }
 
 #[derive(Deserialize, Default)]

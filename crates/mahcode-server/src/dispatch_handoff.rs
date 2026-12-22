@@ -16,10 +16,13 @@ use mahcode_agent::{
     context::ContextAssembler,
     handoff_config::HandoffSettings,
     summary_guard::{
-        CHECKPOINT_BUDGET_CHARS, HANDOFF_SEED_PREFIX, baseline_from_messages, guarded_summary,
+        Baseline, CHECKPOINT_BUDGET_CHARS, HANDOFF_SEED_PREFIX, baseline_from_messages, guarded_summary,
         with_carry_over, with_checkpoint_rules,
     },
     system_prompts::DEFAULT_HANDOFF_PROMPT,
+};
+use mahcode_agent::summary_request::{
+    TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit_for,
 };
 use mahcode_core::{Message, SessionId, SessionStatus, SystemEvent};
 use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
@@ -436,7 +439,7 @@ async fn summarize_for_handoff(
     stream_tx: Option<&mpsc::UnboundedSender<HandoffStreamEvent>>,
 ) -> Result<String, ServerError> {
     let baseline = baseline_from_messages(&prepared.history);
-    let baselines: Vec<&str> = baseline.as_deref().into_iter().collect();
+    let baselines: Vec<Baseline> = baseline.as_deref().map(Baseline::whole).into_iter().collect();
     let guarded = guarded_summary(&baselines, CHECKPOINT_BUDGET_CHARS, |feedback| {
         synthesize_handoff_summary(state, prepared, feedback, stream_tx)
     })
@@ -484,7 +487,11 @@ async fn synthesize_handoff_summary(
     let mut request = CompletionRequest::new(api_model, request_messages);
     request.supports_images = state.model_supports_images(&base_model_id);
     request.thinking = effort.map(ThinkingConfig::for_effort);
-    let mut stream = tokio::time::timeout(HANDOFF_STREAM_IDLE_TIMEOUT, provider.stream(&request))
+    set_summary_output_limit_for(&mut request, &base_model_id);
+    let mut stream = tokio::time::timeout(
+        HANDOFF_STREAM_IDLE_TIMEOUT,
+        open_summary_stream(provider.as_ref(), &mut request),
+    )
         .await
         .map_err(|_| {
             ServerError::BadRequest(format!(
@@ -505,6 +512,9 @@ async fn synthesize_handoff_summary(
         })?
     {
         match chunk {
+            Ok(chunk) if chunk.is_truncation() => {
+                return Err(ServerError::BadRequest(TRUNCATED_SUMMARY.into()));
+            }
             Ok(StreamChunk::Thinking(delta)) => {
                 if !delta.is_empty() {
                     if let Some(tx) = stream_tx {

@@ -3,13 +3,11 @@
 //! groups instead of cut, and the result is checked against what went in.
 
 use mahcode_agent::summary_guard::{
-    COMBINE_BRIEFING_BUDGET_CHARS, assess_retention, guarded_summary,
+    Baseline, COMBINE_BRIEFING_BUDGET_CHARS, assess_retention, guarded_summary,
 };
 use mahcode_core::SessionId;
 
-use crate::combine_input::{
-    BRIEFING_CLOSE, BRIEFING_OPEN, CombineSource, briefing_bodies, strip_briefing_tags,
-};
+use crate::combine_input::{BRIEFING_CLOSE, BRIEFING_OPEN, CombineSource, strip_briefing_tags};
 use crate::combine_summarizer::CombineSummarizer;
 use crate::db_combine::CombineJobItemRecord;
 use crate::{AppState, ServerError};
@@ -113,8 +111,41 @@ async fn fit_synthesis_input(
     Ok(summaries)
 }
 
-/// The reduce step, with one retry when existing briefings lost content and a
-/// deterministic carry-over of their session index.
+/// What each source put into the synthesis: every briefing block on its own,
+/// and the session's own summarized part (identifiers only, since merging
+/// sessions legitimately shortens it). `true` marks a briefing.
+fn source_baselines<'a>(summaries: impl Iterator<Item = &'a str>) -> Vec<(String, bool)> {
+    let mut baselines = Vec::new();
+    for summary in summaries {
+        let mut outside = String::new();
+        let mut rest = summary;
+        while let Some((before, after)) = rest.split_once(BRIEFING_OPEN) {
+            let Some((body, tail)) = after.split_once(BRIEFING_CLOSE) else {
+                break;
+            };
+            outside.push_str(before);
+            baselines.push((body.trim().to_string(), true));
+            rest = tail;
+        }
+        outside.push_str(rest);
+        baselines.push((outside, false));
+    }
+    baselines
+}
+
+fn as_baselines(owned: &[(String, bool)]) -> Vec<Baseline<'_>> {
+    owned
+        .iter()
+        .map(|(text, check_length)| Baseline {
+            text,
+            check_length: *check_length,
+        })
+        .collect()
+}
+
+/// The reduce step: one retry when any source lost content, then a
+/// deterministic Source Sessions Index covering old entries and this job's
+/// sources.
 pub(crate) async fn synthesize(
     summarizer: &dyn CombineSummarizer,
     state: &AppState,
@@ -122,12 +153,12 @@ pub(crate) async fn synthesize(
     model: &str,
     ordered: Vec<Summary>,
 ) -> Result<String, ServerError> {
-    let originals: Vec<String> = ordered
+    let owned = source_baselines(ordered.iter().map(|s| s.2.as_str()));
+    let baselines = as_baselines(&owned);
+    let sources: Vec<(String, String)> = ordered
         .iter()
-        .flat_map(|s| briefing_bodies(&s.2))
-        .map(str::to_string)
+        .map(|(title, created_at, _)| (title.clone(), created_at.clone()))
         .collect();
-    let baselines: Vec<&str> = originals.iter().map(String::as_str).collect();
     let input = fit_synthesis_input(
         summarizer,
         state,
@@ -154,10 +185,13 @@ pub(crate) async fn synthesize(
         },
     )
     .await?;
-    Ok(carry_over_index(
-        &strip_briefing_tags(&guarded.text),
-        &baselines,
-    ))
+    let briefings: Vec<&str> = owned
+        .iter()
+        .filter(|(_, is_briefing)| *is_briefing)
+        .map(|(text, _)| text.as_str())
+        .collect();
+    let text = carry_over_index(&strip_briefing_tags(&guarded.text), &briefings);
+    Ok(list_sources(&text, &sources))
 }
 
 /// Why the sources of this briefing must be kept, if knowledge was lost.
@@ -165,17 +199,16 @@ pub(crate) fn retention_warning(
     items: &[CombineJobItemRecord],
     synthesized: &str,
 ) -> Option<String> {
-    let baselines: Vec<&str> = items
-        .iter()
-        .filter_map(|i| i.summary_text.as_deref())
-        .flat_map(briefing_bodies)
-        .collect();
-    let loss = assess_retention(&baselines, synthesized, COMBINE_BRIEFING_BUDGET_CHARS)?;
+    let owned = source_baselines(items.iter().filter_map(|i| i.summary_text.as_deref()));
+    let loss = assess_retention(
+        &as_baselines(&owned),
+        synthesized,
+        COMBINE_BRIEFING_BUDGET_CHARS,
+    )?;
     Some(format!(
-        "The combined briefing lost content from earlier briefings ({} identifiers missing, {} characters against {}), so the source sessions were archived instead of deleted.",
-        loss.missing_identifiers.len(),
-        loss.candidate_chars,
-        loss.baseline_chars
+        "The combined briefing lost content from {} of its inputs ({} identifiers missing), so the source sessions were archived instead of deleted.",
+        loss.failed_sources,
+        loss.missing_identifiers.len()
     ))
 }
 
@@ -242,30 +275,64 @@ fn entry_date(entry: &str) -> Option<&str> {
 
 /// Append the entries of earlier Source Sessions Indexes that `text` lost.
 pub(crate) fn carry_over_index(text: &str, baselines: &[&str]) -> String {
-    let present = index_entries(text);
-    let listed = |entry: &str, others: &[(usize, &str)]| {
+    let listed = |entry: &str, others: &[&str]| {
         let title = entry_title(entry);
         let date = entry_date(entry);
-        others.iter().any(|(_, other)| {
+        others.iter().any(|other| {
             normalized(other).contains(&title) && date.is_none_or(|d| other.contains(d))
         })
     };
-    let mut missing: Vec<(usize, &str)> = Vec::new();
+    let present: Vec<&str> = index_entries(text).iter().map(|(_, l)| *l).collect();
+    let mut missing: Vec<&str> = Vec::new();
     for baseline in baselines {
         for (_, entry) in index_entries(baseline) {
             if !listed(entry, &present) && !listed(entry, &missing) {
-                missing.push((0, entry));
+                missing.push(entry);
             }
         }
     }
+    append_to_index(text, &missing)
+}
+
+/// Guarantee one index line per source session of this job, by title and date.
+pub(crate) fn list_sources(text: &str, sources: &[(String, String)]) -> String {
+    let mut unused: Vec<&str> = index_entries(text).iter().map(|(_, l)| *l).collect();
+    let mut wanted: Vec<(String, &str)> = sources
+        .iter()
+        .map(|(title, created_at)| {
+            let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+            (title, created_at.get(..10).unwrap_or(created_at))
+        })
+        .collect();
+    // Longest first, so "Auth" cannot claim the line of "Auth follow-up".
+    wanted.sort_by_key(|(title, _)| std::cmp::Reverse(title.len()));
+    let mut missing = Vec::new();
+    for (title, date) in wanted {
+        let key = normalized(&title);
+        let line = unused
+            .iter()
+            .position(|line| normalized(line).contains(&key) && line.contains(date));
+        match line {
+            Some(found) => {
+                unused.remove(found);
+            }
+            None => missing.push(format!("- {title} ({date})")),
+        }
+    }
+    let missing: Vec<&str> = missing.iter().map(String::as_str).collect();
+    append_to_index(text, &missing)
+}
+
+fn append_to_index(text: &str, missing: &[&str]) -> String {
     if missing.is_empty() {
         return text.to_string();
     }
-    let missing: Vec<&str> = missing.into_iter().map(|(_, e)| e).collect();
     let mut lines: Vec<&str> = text.lines().collect();
-    match present.last() {
-        Some(&(last, _)) => {
-            lines.splice(last + 1..last + 1, missing);
+    let last_entry = index_entries(text).last().map(|&(number, _)| number);
+    let heading = lines.iter().rposition(|line| is_index_heading(line));
+    match last_entry.or(heading) {
+        Some(after) => {
+            lines.splice(after + 1..after + 1, missing.iter().copied());
         }
         None => {
             lines.extend(["", "**Source Sessions Index**"]);

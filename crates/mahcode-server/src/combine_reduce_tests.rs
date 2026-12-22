@@ -37,3 +37,26 @@ fn grouping_keeps_order_and_never_splits_a_summary() {
         .collect();
     assert_eq!(names, vec![vec!["a", "b"], vec!["c"], vec!["d"]]);
 }
+
+#[test]
+fn every_job_source_is_listed_by_title_and_date() {
+    let sources = [
+        ("Auth".to_string(), "2026-01-01T10:00:00Z".to_string()),
+        (
+            "Auth follow-up".to_string(),
+            "2026-01-01T12:00:00Z".to_string(),
+        ),
+        ("Untitled".to_string(), "2026-01-02T00:00:00Z".to_string()),
+        ("Untitled".to_string(), "2026-01-02T01:00:00Z".to_string()),
+    ];
+    let text = "Facts about Auth\n\n## Source Sessions Index\n- Auth follow-up (2026-01-01)\n- Untitled (2026-01-02)";
+    let listed = list_sources(text, &sources);
+    assert_eq!(listed.matches("- Auth (2026-01-01)").count(), 1);
+    assert_eq!(listed.matches("Auth follow-up").count(), 1);
+    assert_eq!(listed.matches("- Untitled (2026-01-02)").count(), 2);
+    assert_eq!(list_sources(&listed, &sources), listed);
+    assert!(
+        list_sources("Facts", &sources[..1])
+            .ends_with("**Source Sessions Index**\n- Auth (2026-01-01)")
+    );
+}

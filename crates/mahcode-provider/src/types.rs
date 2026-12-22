@@ -165,7 +165,18 @@ pub enum StreamChunk {
     Done(Option<String>),
 }
 
+/// Whether a [`StreamChunk::Done`] reason means the output was cut at the
+/// length limit (Anthropic `max_tokens`, OpenAI `length`, Gemini `MAX_TOKENS`).
+pub fn is_length_limit_reason(reason: &str) -> bool {
+    reason.eq_ignore_ascii_case("max_tokens") || reason.eq_ignore_ascii_case("length")
+}
+
 impl StreamChunk {
+    /// `true` when this reports output cut at the length limit.
+    pub fn is_truncation(&self) -> bool {
+        matches!(self, StreamChunk::Done(Some(reason)) if is_length_limit_reason(reason))
+    }
+
     /// `true` when the chunk signals end of stream.
     pub fn is_done(&self) -> bool {
         matches!(self, StreamChunk::Done(_))

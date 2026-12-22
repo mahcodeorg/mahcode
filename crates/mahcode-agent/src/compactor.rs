@@ -18,9 +18,10 @@ use tracing::{debug, info};
 use crate::error::AgentError;
 use crate::runner::{CancellationToken, PROVIDER_STREAM_IDLE_TIMEOUT};
 use crate::summary_guard::{
-    CHECKPOINT_BUDGET_CHARS, baseline_from_messages, guarded_summary, with_carry_over,
+    Baseline, CHECKPOINT_BUDGET_CHARS, baseline_from_messages, guarded_summary, with_carry_over,
     with_checkpoint_rules,
 };
+use crate::summary_request::{TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit};
 pub use crate::system_prompts::DEFAULT_COMPACTION_PROMPT;
 use mahcode_core::{EventBus, Message, Session, SessionId, SystemEvent};
 use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
@@ -95,12 +96,13 @@ impl std::fmt::Display for CompactionTrigger {
 /// a cancelled compaction leaves the history unchanged.
 async fn synthesize(
     provider: &Arc<dyn LlmProvider>,
-    request: CompletionRequest,
+    mut request: CompletionRequest,
     session_id: SessionId,
     cancel_token: &CancellationToken,
 ) -> Result<String, AgentError> {
+    set_summary_output_limit(&mut request);
     let stream_result = tokio::select! {
-        result = tokio::time::timeout(PROVIDER_STREAM_IDLE_TIMEOUT, provider.stream(&request)) => {
+        result = tokio::time::timeout(PROVIDER_STREAM_IDLE_TIMEOUT, open_summary_stream(provider.as_ref(), &mut request)) => {
             match result {
                 Ok(result) => result,
                 Err(_) => return Err(AgentError::from(mahcode_provider::ProviderError::Stream(format!(
@@ -131,6 +133,9 @@ async fn synthesize(
         if cancel_token.is_cancelled() {
             debug!(%session_id, "compaction cancelled mid-stream");
             return Err(AgentError::Cancelled);
+        }
+        if chunk.is_truncation() {
+            return Err(AgentError::CompactionFailed(TRUNCATED_SUMMARY.into()));
         }
         if let StreamChunk::Content(delta) = chunk {
             summary.push_str(&delta);
@@ -323,7 +328,7 @@ impl ContextCompactor {
             });
         }
 
-        let baselines: Vec<&str> = baseline.as_deref().into_iter().collect();
+        let baselines: Vec<Baseline> = baseline.as_deref().map(Baseline::whole).into_iter().collect();
         let session_id = session.id;
         let guarded = guarded_summary(&baselines, budget_chars, |feedback| {
             let mut messages = request_messages.clone();

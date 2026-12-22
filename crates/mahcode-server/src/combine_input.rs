@@ -46,15 +46,6 @@ pub(crate) fn briefing_block(label: &str, body: &str) -> String {
     )
 }
 
-/// The `<existing-briefing>` bodies inside `text`.
-pub(crate) fn briefing_bodies(text: &str) -> Vec<&str> {
-    text.split(BRIEFING_OPEN)
-        .skip(1)
-        .filter_map(|rest| rest.split_once(BRIEFING_CLOSE))
-        .map(|(body, _)| body.trim())
-        .collect()
-}
-
 /// Index of the briefing message seeded by an earlier combine or a handoff.
 fn seed_briefing_index(messages: &[MessageRecord], is_combine_target: bool) -> Option<usize> {
     let seed = messages.iter().position(|m| m.role == Role::User)?;
