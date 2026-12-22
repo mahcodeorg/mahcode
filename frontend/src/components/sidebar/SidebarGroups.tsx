@@ -92,9 +92,16 @@ export function SidebarGroups(props: SidebarGroupsProps) {
     : undefined;
 
   return (
-    <div>
-      {groups.map((group) => (
-        <ProjectGroupSection key={group.key} group={group} depth={0} sidebar={props} dnd={dnd} />
+    <div className="space-y-1.5">
+      {groups.map((group, index) => (
+        <ProjectGroupSection
+          key={group.key}
+          group={group}
+          depth={0}
+          alternate={index % 2 === 1}
+          sidebar={props}
+          dnd={dnd}
+        />
       ))}
     </div>
   );

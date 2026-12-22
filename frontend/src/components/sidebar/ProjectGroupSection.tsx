@@ -31,14 +31,18 @@ export interface ProjectDnd {
 export function ProjectGroupSection({
   group,
   depth,
+  alternate = false,
   sidebar: props,
   dnd,
 }: {
   group: SidebarGroup;
   depth: number;
+  alternate?: boolean;
   sidebar: SidebarGroupsProps;
   dnd?: ProjectDnd;
 }) {
+  const isTopLevel = depth === 0;
+  const isOddTop = isTopLevel && alternate;
   const isCollapsed = props.collapsed.has(group.key);
   const projectId = group.project?.id;
   const draggable = dnd != null && projectId != null;
@@ -65,8 +69,14 @@ export function ProjectGroupSection({
     <section
       aria-label={group.label}
       data-project-id={projectId}
+      data-project-stripe={isTopLevel ? (alternate ? "odd" : "even") : undefined}
       className={[
-        "group/section relative pb-3",
+        "group/section relative",
+        isTopLevel
+          ? isOddTop
+            ? "-mx-1 rounded-xl bg-fg/[0.035] px-1.5 py-1 ring-1 ring-inset ring-fg/[0.04]"
+            : "bg-shell py-1"
+          : "pb-3",
         dnd?.dragId === projectId ? "opacity-50" : "",
       ]
         .filter(Boolean)
@@ -85,8 +95,18 @@ export function ProjectGroupSection({
           draggable ? (e) => dnd.onDragOver(projectId, canNest, e) : undefined
         }
         onDrop={draggable ? (e) => dnd.onDrop(projectId, e) : undefined}
-        className={`group/header sticky top-0 z-10 flex -mx-2 h-8 items-center gap-1 pr-4 transition-colors ${target === "nest" ? "bg-shell ring-1 ring-inset ring-unread" : "bg-shell hover:bg-[var(--panel-header)]"}`}
-        style={{ paddingLeft: 2 + indent }}
+        className={[
+          "group/header sticky top-0 z-10 flex h-8 items-center gap-1 transition-colors",
+          isOddTop
+            ? `-mx-1.5 pr-2 ${isCollapsed ? "rounded-xl" : "rounded-t-xl"}`
+            : "-mx-2 pr-4",
+          target === "nest"
+            ? `${isOddTop ? "bg-[color-mix(in_srgb,rgb(var(--fg))_3.5%,rgb(var(--shell)))]" : "bg-shell"} ring-1 ring-inset ring-unread`
+            : isOddTop
+              ? "bg-[color-mix(in_srgb,rgb(var(--fg))_3.5%,rgb(var(--shell)))] hover:bg-[var(--panel-header)]"
+              : "bg-shell hover:bg-[var(--panel-header)]",
+        ].join(" ")}
+        style={{ paddingLeft: (isOddTop ? 4 : 2) + indent }}
       >
         <button
           type="button"
