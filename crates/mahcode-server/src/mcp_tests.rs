@@ -324,15 +324,16 @@ fn tools_list() {
         .and_then(Value::as_array)
         .expect("tools is an array");
     #[cfg(all(unix, feature = "browser"))]
-    let expected_tool_count = 37;
+    let expected_tool_count = 38;
     #[cfg(not(all(unix, feature = "browser")))]
-    let expected_tool_count = 35;
+    let expected_tool_count = 36;
     assert_eq!(tools.len(), expected_tool_count);
     let names: Vec<&str> = tools
         .iter()
         .filter_map(|t| t.get("name").and_then(Value::as_str))
         .collect();
     assert!(names.contains(&"permission_prompt"), "permission_prompt");
+    assert!(names.contains(&"list_bots"), "list_bots");
     for memory_tool in ["memory_search", "memory_remember"] {
         assert!(names.contains(&memory_tool), "{memory_tool}");
     }
