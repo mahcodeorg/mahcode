@@ -266,6 +266,7 @@ fn window_bucket(window: &str, label: &str, w: &QuotaWindow) -> QuotaBucket {
         window: window.to_string(),
         remaining_fraction: (1.0 - (w.percent as f64) / 100.0).clamp(0.0, 1.0),
         reset_time: Some(w.resets_at.clone()),
+        multiplier: None,
     }
 }
 
@@ -304,6 +305,7 @@ pub(crate) fn model_cap_bucket(
         window: "monthly".to_string(),
         remaining_fraction: (1.0 - used).clamp(0.0, 1.0),
         reset_time: None,
+        multiplier: None,
     }
 }
 
@@ -411,7 +413,7 @@ impl OpenCodeQuotaCache {
         };
         match self.source.fetch(config).await {
             Ok((usage, models)) => {
-                let summary = QuotaSummary { groups: usage_to_groups(&usage), description: None };
+                let summary = QuotaSummary { groups: usage_to_groups(&usage), description: None, notes: Vec::new() };
                 inner.last_good = Some((summary.clone(), now));
                 inner.last_error = None;
                 inner.next_attempt = None;

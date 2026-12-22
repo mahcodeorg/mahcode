@@ -23,11 +23,35 @@ export interface QuotaRow {
   tone: 'good' | 'warn' | 'low';
   /** Compact relative time until reset (e.g. "5d 17h", "1h 38m", "now"), or null if invalid. */
   resetIn: string | null;
+  /** True when the bucket's reset timestamp is already in the past. */
+  resetPassed: boolean;
+  /** Optional multiplier badge (e.g. "2x"). */
+  multiplier: string | null;
 }
 
 const MS_PER_MIN = 60_000;
 const MINS_PER_HOUR = 60;
 const MINS_PER_DAY = 24 * MINS_PER_HOUR;
+
+/** True when `resetTime` parses to an instant at or before `nowMs`. */
+export function isResetPassed(resetTime: string | null | undefined, nowMs = Date.now()): boolean {
+  if (!resetTime) return false;
+  const targetMs = Date.parse(resetTime);
+  return Number.isFinite(targetMs) && targetMs <= nowMs;
+}
+
+/** Compact age of a cached snapshot (e.g. "<1m ago", "5m ago", "3h ago", "2d ago"). */
+export function formatCacheAge(fetchedAt: string | null | undefined, nowMs = Date.now()): string | null {
+  if (!fetchedAt) return null;
+  const ts = Date.parse(fetchedAt);
+  if (!Number.isFinite(ts)) return null;
+  const diffMs = Math.max(0, nowMs - ts);
+  if (diffMs < MS_PER_MIN) return '<1m ago';
+  const totalMins = Math.floor(diffMs / MS_PER_MIN);
+  if (totalMins >= MINS_PER_DAY) return `${Math.floor(totalMins / MINS_PER_DAY)}d ago`;
+  if (totalMins >= MINS_PER_HOUR) return `${Math.floor(totalMins / MINS_PER_HOUR)}h ago`;
+  return `${totalMins}m ago`;
+}
 
 /** Formats an ISO reset timestamp into a compact relative duration (e.g. "5d 17h", "1h 38m", "now"). */
 export function formatResetIn(resetTime: string | null | undefined, nowMs = Date.now()): string | null {
@@ -124,6 +148,8 @@ export function quotaRows(snapshot: { groups: AntigravityGroup[] }, nowMs = Date
         percent: `${Math.round(used * 100)}% used`,
         tone: bucketTone(used),
         resetIn: formatResetIn(bucket.resetTime, nowMs),
+        resetPassed: isResetPassed(bucket.resetTime, nowMs),
+        multiplier: bucket.multiplier ?? null,
       });
     }
   }

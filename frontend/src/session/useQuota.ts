@@ -32,8 +32,9 @@ export function fetchQuota(
   api: ApiClient,
   provider: QuotaProvider,
   selectedModel: string | null | undefined,
+  force = false,
 ): Promise<AntigravityQuotaSnapshot> {
-  if (provider === 'claude') return api.getClaudeQuota();
+  if (provider === 'claude') return api.getClaudeQuota(force);
   if (provider === 'codex') return api.getCodexQuota();
   if (provider === 'opencode') {
     // Pass the full id; the server normalises prefixes/effort suffixes itself.
@@ -62,11 +63,11 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
 
   const rows = quotaRows(snapshot ?? { groups: [] });
 
-  const load = useCallback(() => {
+  const load = useCallback((force = false) => {
     if (!provider) return;
     const id = ++token.current;
     setLoading(true);
-    fetchQuota(api, provider, quotaModel)
+    fetchQuota(api, provider, quotaModel, force)
       .then((next) => {
         if (id !== token.current) return;
         // A transient failure (e.g. the usage endpoint rate limiting) must not
@@ -131,7 +132,7 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
 
   const refresh = useCallback(() => {
     if (!provider) return;
-    load();
+    load(true);
   }, [load, provider]);
 
   return {
@@ -145,7 +146,9 @@ export function keepLastGood(
   prev: AntigravityQuotaSnapshot | null,
   next: AntigravityQuotaSnapshot,
 ): AntigravityQuotaSnapshot {
-  if (!next.available && prev?.available) return { ...prev, stale: true };
+  if (!next.available && prev?.available) {
+    return { ...prev, stale: true, error: next.error ?? prev.error };
+  }
   return next;
 }
 

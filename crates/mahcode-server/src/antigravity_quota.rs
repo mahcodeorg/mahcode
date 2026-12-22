@@ -355,6 +355,19 @@ struct QuotaSummaryEnvelope {
 // Data models
 // ---------------------------------------------------------------------------
 
+/// Optional provider-supplied notice, promo, perk, or extra-usage note.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaNote {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
 /// Full quota summary returned by the language server.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -362,6 +375,8 @@ pub struct QuotaSummary {
     pub groups: Vec<QuotaGroup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<QuotaNote>,
 }
 
 /// One group of quota buckets sharing a limit.
@@ -386,6 +401,8 @@ pub struct QuotaBucket {
     pub remaining_fraction: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_time: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiplier: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -402,6 +419,8 @@ pub struct QuotaSnapshot {
     pub stale: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<QuotaNote>,
 }
 
 impl QuotaSnapshot {
@@ -412,6 +431,7 @@ impl QuotaSnapshot {
             fetched_at: None,
             stale: false,
             error: None,
+            notes: Vec::new(),
         }
     }
 
@@ -422,16 +442,27 @@ impl QuotaSnapshot {
             fetched_at: None,
             stale: false,
             error: Some(error),
+            notes: Vec::new(),
         }
     }
 
     pub fn from_summary(summary: QuotaSummary, fetched_at: DateTime<Utc>, stale: bool) -> Self {
+        Self::from_summary_with_error(summary, fetched_at, stale, None)
+    }
+
+    pub fn from_summary_with_error(
+        summary: QuotaSummary,
+        fetched_at: DateTime<Utc>,
+        stale: bool,
+        error: Option<String>,
+    ) -> Self {
         Self {
             available: true,
             groups: summary.groups,
             fetched_at: Some(to_rfc3339_utc(fetched_at)),
             stale,
-            error: None,
+            error,
+            notes: summary.notes,
         }
     }
 }

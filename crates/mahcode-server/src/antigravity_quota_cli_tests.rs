@@ -196,9 +196,11 @@ fn sample_summary(group_name: &str) -> QuotaSummary {
                 window: "5h".to_string(),
                 remaining_fraction: 0.75,
                 reset_time: None,
+                multiplier: None,
             }],
         }],
         description: None,
+        notes: Vec::new(),
     }
 }
 

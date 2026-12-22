@@ -308,7 +308,13 @@ export function SessionPane({
   const columnRef = useRef<HTMLDivElement>(null);
   const quota = useQuota({ api, socket, selectedModel: model });
   const quotaData = quota.state.provider
-    ? { provider: quota.state.provider, snapshot: quota.state.snapshot, stale: quota.state.stale }
+    ? {
+        provider: quota.state.provider,
+        snapshot: quota.state.snapshot,
+        stale: quota.state.stale,
+        loading: quota.state.loading,
+        onRefresh: quota.refresh,
+      }
     : null;
   const overview = useSessionOverview({
     api,
@@ -542,7 +548,13 @@ export function SessionPane({
     subagents: { total: subagentList.length, running: activeSubagents },
     connected: connection === 'open',
     quota: quota.state.provider
-      ? { provider: quota.state.provider, snapshot: quota.state.snapshot, stale: quota.state.stale }
+      ? {
+          provider: quota.state.provider,
+          snapshot: quota.state.snapshot,
+          stale: quota.state.stale,
+          loading: quota.state.loading,
+          onRefresh: quota.refresh,
+        }
       : null,
   };
   const telemetryPanel = (

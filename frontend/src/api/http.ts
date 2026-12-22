@@ -467,8 +467,8 @@ export class ApiClient {
   }
 
   /** Current Claude subscription usage (5-hour / weekly limits), same snapshot shape as Antigravity. */
-  getClaudeQuota(): Promise<AntigravityQuotaSnapshot> {
-    return this.request('GET', '/api/claude/quota');
+  getClaudeQuota(force?: boolean): Promise<AntigravityQuotaSnapshot> {
+    return this.request('GET', force ? '/api/claude/quota?force=1' : '/api/claude/quota');
   }
 
   /** Current Codex (ChatGPT plan) usage windows, same snapshot shape as Claude. */

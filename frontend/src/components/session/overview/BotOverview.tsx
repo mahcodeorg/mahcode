@@ -539,6 +539,8 @@ export function BotOverview({
             provider={quota.provider ?? 'antigravity'}
             snapshot={quota.snapshot}
             stale={quota.stale}
+            loading={quota.loading}
+            onRefresh={quota.onRefresh}
           />
         )}
       </div>
