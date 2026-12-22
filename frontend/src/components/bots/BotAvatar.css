@@ -110,7 +110,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bot-avatar-animated[data-bot-animate='true'] .bot-avatar-sprite,
+  .bot-avatar-animated[data-bot-animate='true'][data-bot-mood] .bot-avatar-sprite,
   .bot-avatar-host:hover .bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite,
   .bot-avatar-host:focus-visible .bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite {
     animation: none;

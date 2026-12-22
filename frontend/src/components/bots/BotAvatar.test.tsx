@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { BotAvatar } from './BotAvatar';
@@ -52,6 +53,25 @@ describe('BotAvatar animated vs static markup', () => {
     expect(html).toContain('data-bot-mood="sleepy"');
     expect(html).toContain('background-position:100% 0%');
     expect(html).toContain('z-10 animate-pulse bg-accent/20');
+  });
+
+  it('keeps sizeClass on the compacting wrapper with h-full w-full on the inner tile for static and animated avatars', () => {
+    for (const icon of ['avatar:3', 'avatar:201']) {
+      const html = renderToStaticMarkup(
+        <BotAvatar icon={icon} sizeClass="h-12 w-12" compacting />,
+      );
+      expect(html).toMatch(
+        /^<div class="relative inline-flex shrink-0 h-12 w-12" data-bot-compacting="true"/,
+      );
+      expect(html).toContain('h-full w-full');
+    }
+  });
+
+  it('matches mood selector specificity in prefers-reduced-motion rule', () => {
+    const css = readFileSync(new URL('./BotAvatar.css', import.meta.url), 'utf8');
+    expect(css).toMatch(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.bot-avatar-animated\[data-bot-animate='true'\]\[data-bot-mood\]\s+\.bot-avatar-sprite/,
+    );
   });
 });
 

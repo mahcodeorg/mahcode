@@ -40,6 +40,7 @@ export function BotAvatar({
   animate = true,
 }: BotAvatarProps) {
   const animated = getAnimatedBotAvatar(icon);
+  const tileSizeClass = compacting ? 'h-full w-full' : sizeClass;
 
   const avatar = animated ? (
     <div
@@ -55,7 +56,7 @@ export function BotAvatar({
         compacting
           ? 'border-accent ring-2 ring-accent/70 ring-offset-1 ring-offset-[rgb(var(--panel))] bot-compacting-ring'
           : 'border-border/60',
-        sizeClass,
+        tileSizeClass,
         className,
       )}
     >
@@ -92,7 +93,7 @@ export function BotAvatar({
         compacting
           ? 'border-accent ring-2 ring-accent/70 ring-offset-1 ring-offset-[rgb(var(--panel))] bot-compacting-ring'
           : 'border-border/60',
-        sizeClass,
+        tileSizeClass,
         className,
       )}
     >
@@ -109,7 +110,7 @@ export function BotAvatar({
 
   return (
     <div
-      className="relative inline-flex shrink-0"
+      className={clsx('relative inline-flex shrink-0', sizeClass)}
       data-bot-compacting="true"
       title="Compacting…"
     >
