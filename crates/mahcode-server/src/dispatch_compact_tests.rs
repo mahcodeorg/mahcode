@@ -159,8 +159,14 @@ async fn disabling_during_continuous_watchdog_compaction_cancels_before_checkpoi
     let session_id = session.id;
     db.insert_session(&session).unwrap();
     db.set_session_watchdog_enabled(&session_id, true).unwrap();
-    db.insert_message(&Message::user(session_id, "work to preserve"))
-        .unwrap();
+    for i in 1..=6 {
+        let mut msg = Message::user(session_id, format!("earlier work {i}"));
+        msg.created_at = Utc::now() + chrono::Duration::milliseconds(i * 10);
+        db.insert_message(&msg).unwrap();
+    }
+    let mut last = Message::user(session_id, "work to preserve");
+    last.created_at = Utc::now() + chrono::Duration::milliseconds(100);
+    db.insert_message(&last).unwrap();
     let started = Arc::new(tokio::sync::Notify::new());
     let state = AppState {
         db: Arc::clone(&db),
@@ -202,7 +208,7 @@ async fn disabling_during_continuous_watchdog_compaction_cancels_before_checkpoi
         state.clone(),
         session_id,
         Some("test/test-model".into()),
-        1,
+        7,
         settings,
         generation,
         root_for_task,
@@ -218,8 +224,8 @@ async fn disabling_during_continuous_watchdog_compaction_cancels_before_checkpoi
         .unwrap();
 
     let messages = db.list_messages(&session_id).unwrap();
-    assert_eq!(messages.len(), 1);
-    assert_eq!(messages[0].content, "work to preserve");
+    assert_eq!(messages.len(), 7);
+    assert_eq!(messages[6].content, "work to preserve");
     assert_eq!(
         db.get_session(&session_id).unwrap().unwrap().status,
         mahcode_core::SessionStatus::Idle
@@ -248,8 +254,14 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
     let session_id = session.id;
     db.insert_session(&session).unwrap();
     db.set_session_watchdog_enabled(&session_id, true).unwrap();
-    db.insert_message(&Message::user(session_id, "continue active work"))
-        .unwrap();
+    for i in 1..=6 {
+        let mut msg = Message::user(session_id, format!("work turn {i}"));
+        msg.created_at = Utc::now() + chrono::Duration::milliseconds(i * 10);
+        db.insert_message(&msg).unwrap();
+    }
+    let mut last_msg = Message::user(session_id, "continue active work");
+    last_msg.created_at = Utc::now() + chrono::Duration::milliseconds(100);
+    db.insert_message(&last_msg).unwrap();
     let provider = Arc::new(SequencedCompactProvider(Mutex::new(vec![
         vec![
             StreamChunk::Content("Checkpoint state.".into()),
@@ -302,7 +314,7 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
         state.clone(),
         session_id,
         Some("test/test-model".into()),
-        1,
+        7,
         settings,
         generation,
         project_root,

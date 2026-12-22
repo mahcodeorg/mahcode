@@ -176,7 +176,7 @@ fn apply_bot_checkpoint_to_native_history_replaces_prefix_and_skips_dividers() {
         .db
         .insert_bot_checkpoint(&BotCheckpointRecord {
             id: "cp-1".into(),
-            bot_id: bot.id.clone(),
+            bot_id: Some(bot.id.clone()),
             session_id: sid,
             summary: "Goals: ship bots".into(),
             tail_start_message_id: Some(u2.id.to_string()),
@@ -219,7 +219,7 @@ fn build_external_checkpoint_seed_formats_and_respects_pending_flag() {
         .db
         .insert_bot_checkpoint(&BotCheckpointRecord {
             id: "cp-ext-1".into(),
-            bot_id: bot.id.clone(),
+            bot_id: Some(bot.id.clone()),
             session_id: sid,
             summary: "Summary body".into(),
             tail_start_message_id: Some(u2.id.to_string()),
@@ -282,7 +282,7 @@ fn stale_context_tokens_guard_requires_assistant_turn_after_divider() {
         .db
         .insert_bot_checkpoint(&BotCheckpointRecord {
             id: "cp-stale-1".into(),
-            bot_id: bot.id.clone(),
+            bot_id: Some(bot.id.clone()),
             session_id: sid,
             summary: "summary".into(),
             tail_start_message_id: Some(u1.id.to_string()),
@@ -598,7 +598,7 @@ fn effective_context_tokens_ignores_pre_checkpoint_messages_until_new_usage() {
 
     let cp = BotCheckpointRecord {
         id: "cp-ctx-1".into(),
-        bot_id: bot.id.clone(),
+        bot_id: Some(bot.id.clone()),
         session_id: sid,
         summary: "Short summary.".into(),
         tail_start_message_id: Some(u2.id.to_string()),
@@ -674,7 +674,7 @@ fn effective_context_tokens_prefers_stamped_divider_usage() {
     }
     let cp = BotCheckpointRecord {
         id: "cp-stamped-1".into(),
-        bot_id: bot.id.clone(),
+        bot_id: Some(bot.id.clone()),
         session_id: sid,
         summary: "Summary".into(),
         tail_start_message_id: Some(u1.id.to_string()),
@@ -805,7 +805,7 @@ fn bot_needs_idle_compaction_enforces_idle_window_and_anti_loop_guard() {
     );
     let cp_after = BotCheckpointRecord {
         id: "cp-loop-guard".into(),
-        bot_id: "bot-1".into(),
+        bot_id: Some("bot-1".into()),
         session_id: sid,
         summary: "summary".into(),
         tail_start_message_id: Some(u1.id.to_string()),
@@ -934,7 +934,7 @@ async fn sweep_idle_bot_compactions_skips_disabled_recent_and_already_compacted(
         .db
         .insert_bot_checkpoint(&BotCheckpointRecord {
             id: "cp-cooled".into(),
-            bot_id: bot_cooled.id.clone(),
+            bot_id: Some(bot_cooled.id.clone()),
             session_id: bot_cooled.session_id,
             summary: "summary".into(),
             tail_start_message_id: Some(m3.id.to_string()),

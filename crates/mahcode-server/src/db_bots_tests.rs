@@ -138,7 +138,7 @@ fn checkpoints_latest_and_clear_pending_external_seed() {
 
     let cp1 = BotCheckpointRecord {
         id: "cp1".to_string(),
-        bot_id: "b1".to_string(),
+        bot_id: Some("b1".to_string()),
         session_id: s1,
         summary: "older summary".to_string(),
         tail_start_message_id: Some("m1".to_string()),
@@ -150,7 +150,7 @@ fn checkpoints_latest_and_clear_pending_external_seed() {
     };
     let cp2 = BotCheckpointRecord {
         id: "cp2".to_string(),
-        bot_id: "b1".to_string(),
+        bot_id: Some("b1".to_string()),
         session_id: s1,
         summary: "newer summary".to_string(),
         tail_start_message_id: Some("m5".to_string()),
