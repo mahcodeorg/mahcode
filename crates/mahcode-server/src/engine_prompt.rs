@@ -1,10 +1,10 @@
 //! The mahcode identity note handed to external engine CLIs.
 //!
-//! External engines (Claude Code, Antigravity) carry their own system prompts
-//! and tools, so mahcode's manager prompt must never reach them. But an engine
-//! launched from mahcode should know it runs inside a mahcode session: these
-//! small, byte-stable notes tell it that without conflicting with the engine's
-//! own prompt.
+//! External engines (Claude Code, Codex, Antigravity) carry their own system
+//! prompts and tools, so mahcode's manager prompt must never reach them. But an
+//! engine launched from mahcode should know it runs inside a mahcode session:
+//! these small, byte-stable notes tell it that without conflicting with the
+//! engine's own prompt.
 //!
 //! Prompts are never persisted into mahcode history — they only travel to the
 //! engine (a launch flag or the text written to its stdin). The wording must
@@ -53,11 +53,32 @@ pub fn bot_prompt_context(
     })
 }
 
-/// Concise, byte-stable identity note for a persistent Project Bot.
-/// Omits the `Purpose:` line when `instructions` is empty or whitespace.
+/// Where a Project Bot prompt note is being injected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BotPromptTarget {
+    /// Native mahcode agent runner.
+    Native,
+    /// External engine CLI (Claude Code, Codex, Antigravity) using `local-mahcode` MCP.
+    External,
+}
+
+/// Concise, byte-stable identity note for a persistent Project Bot on the
+/// native runner. Omits the `Purpose:` line when `instructions` is empty or
+/// whitespace.
 pub fn format_bot_prompt_note(bot: &BotPromptContext, session_id: SessionId) -> String {
+    format_bot_prompt_note_for(bot, session_id, BotPromptTarget::Native)
+}
+
+/// Shared, concise, byte-stable charter for a persistent Project Bot across
+/// native and external CLI engines. External engines get one extra line
+/// asking them to verify the `local-mahcode` MCP server is available.
+pub fn format_bot_prompt_note_for(
+    bot: &BotPromptContext,
+    session_id: SessionId,
+    target: BotPromptTarget,
+) -> String {
     let mut note = format!(
-        "You are \"{}\", a persistent manager bot in mahcode (bot_id: {}, project: {}, project_id: {}).\n",
+        "You are \"{}\", a persistent Project Bot in mahcode (bot_id: {}, project: {}, project_id: {}).\n",
         bot.name, bot.bot_id, bot.project_name, bot.project_id
     );
     let instructions = bot.instructions.trim();
@@ -65,14 +86,18 @@ pub fn format_bot_prompt_note(bot: &BotPromptContext, session_id: SessionId) -> 
         note.push_str(&format!("Purpose: {instructions}\n"));
     }
     note.push_str(&format!(
-        "How you operate:\n\
-         - Keep this channel concise and high-level; delegate repo/coding work to worker sessions via `local-mahcode` `create_session` (always pass `parent_session_id: {session_id}`, and `workspace: \"new\"` for isolated worktree edits).\n\
-         - Use `list_workspaces`, `list_projects`, and `search_sessions` (with `project_id` or `workspace_id`) to inspect work across workspaces.\n\
-         - You receive automatic wake-up notifications when your worker sessions finish or need input, so avoid blocking polls unless you need an immediate result.\n\
-         - You can manage your own recurring pings via `local-mahcode` automation tools with `target_bot_id: {}`, and tune your own settings/compaction via `bot_get`, `bot_update`, and `bot_compact`.\n\
-         - Use `memory_search` / `memory_remember` for durable notes across context compactions.\n",
+        "Role: You are a manager bot, not a coder. Do not edit code or do repo implementation work directly — delegate coding and repo work to worker sessions.\n\
+         How you operate:\n\
+         - Delegate via `local-mahcode` `create_session` (pass `parent_session_id: {session_id}`, `workspace: \"new\"` for isolated worktree edits, and `ttl_seconds: 86400` by default).\n\
+         - Inspect work with `list_workspaces`, `list_projects`, and `search_sessions`; workers send automatic wake-up notifications when finished or blocked, so avoid blocking polls.\n\
+         - Manage your own pings (`target_bot_id: {}`), settings/compaction (`bot_get`, `bot_update`, `bot_compact`), and durable notes (`memory_search` / `memory_remember`).\n",
         bot.bot_id
     ));
+    if target == BotPromptTarget::External {
+        note.push_str(
+            "- Verify `local-mahcode` MCP is available and working; if it isn't, say so plainly instead of trying to bypass it or coding directly.\n",
+        );
+    }
     note
 }
 
@@ -130,8 +155,10 @@ pub fn engine_identity_note(
     engine_identity_note_with_bot(engine_display, session_id, model, memory_enabled, None)
 }
 
-/// Same as [`engine_identity_note`], appending [`format_bot_prompt_note`] when
-/// `bot` is `Some`.
+/// Same as [`engine_identity_note`], appending the external Project Bot
+/// charter via [`format_bot_prompt_note_for`] when `bot` is `Some`.
+/// Omits the duplicate `create_session` / `parent_session_id` line from the
+/// base identity note when a bot charter is appended.
 pub fn engine_identity_note_with_bot(
     engine_display: &str,
     session_id: SessionId,
@@ -150,9 +177,11 @@ pub fn engine_identity_note_with_bot(
     note.push_str(
         "mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n",
     );
-    note.push_str(&format!(
-        "When you create mahcode sessions with local-mahcode create_session, pass parent_session_id: {session_id} so they are grouped under this session in the user's overview instead of cluttering the session list.\n"
-    ));
+    if bot.is_none() {
+        note.push_str(&format!(
+            "When you create mahcode sessions with local-mahcode create_session, pass parent_session_id: {session_id} so they are grouped under this session in the user's overview instead of cluttering the session list.\n"
+        ));
+    }
     if memory_enabled {
         note.push_str(MEMORY_IDENTITY_NOTE);
     }
@@ -160,7 +189,11 @@ pub fn engine_identity_note_with_bot(
     note.push_str(mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE);
     if let Some(bot) = bot {
         note.push('\n');
-        note.push_str(&format_bot_prompt_note(bot, session_id));
+        note.push_str(&format_bot_prompt_note_for(
+            bot,
+            session_id,
+            BotPromptTarget::External,
+        ));
     }
     note
 }
