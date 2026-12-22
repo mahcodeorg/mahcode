@@ -42,6 +42,25 @@ export interface SessionController {
 
 const HISTORY_PAGE_SIZE = 20;
 
+/**
+ * Whether a `subscribed` or `watching` acknowledgement should trigger a
+ * history reload (which also flushes and clears the reconnect event buffer).
+ *
+ * On reconnect, `MahcodeSocket` sends `watch` instead of `subscribe` when any
+ * pane has called `socket.watch(sessionId)`, so the server replies with
+ * `watching` rather than `subscribed`. Only reload on `watching` while
+ * buffering so a normal post-mount debounced `watch` does not double-fetch.
+ */
+export function shouldReloadOnAck(
+  message: ServerMessage,
+  sessionId: string,
+  buffering: boolean,
+): boolean {
+  if (message.kind === 'subscribed') return message.session_id === sessionId;
+  if (message.kind === 'watching') return buffering && message.session_ids.includes(sessionId);
+  return false;
+}
+
 export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: string): SessionController {
   const storeRef = useRef<SessionStore | null>(null);
   if (storeRef.current === null) {
@@ -128,8 +147,8 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     setLoadError(null);
     bufferRef.current = [];
     const offMessage = socket.onMessage((message) => {
-      if (message.kind === 'subscribed') {
-        if (message.session_id === sessionId) load();
+      if (message.kind === 'subscribed' || message.kind === 'watching') {
+        if (shouldReloadOnAck(message, sessionId, bufferRef.current !== null)) load();
         return;
       }
       if (message.kind === 'pong') return;
