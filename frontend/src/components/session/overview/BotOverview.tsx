@@ -25,6 +25,7 @@ import {
 } from '../../bots/botVisuals';
 import { BotSchedulesCard } from './BotSchedulesCard';
 import { McpSection } from './McpSection';
+import { ModelPicker } from '../ModelPicker';
 import type { OverviewData } from './OverviewCard';
 import { QuotaSection } from './QuotaSection';
 
@@ -48,6 +49,10 @@ export interface BotOverviewProps {
   actions: BotOverviewActions;
   onCollapse?: () => void;
   initialSchedules?: readonly Automation[];
+  /** Live compaction state from the parent session stream (WS events). */
+  isCompacting?: boolean;
+  /** Optional initial expanded state for compactor settings. */
+  defaultSettingsOpen?: boolean;
 }
 
 const INPUT_CLASS =
@@ -68,6 +73,8 @@ export function BotOverview({
   actions,
   onCollapse,
   initialSchedules,
+  isCompacting: compactingProp = false,
+  defaultSettingsOpen = false,
 }: BotOverviewProps) {
   const floating = mode === 'floating';
 
@@ -79,8 +86,9 @@ export function BotOverview({
 
   const [compacting, setCompacting] = useState(false);
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
+  const isCompacting = compacting || compactingProp;
 
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(defaultSettingsOpen);
   const [compactorModel, setCompactorModel] = useState(bot.compactor_model ?? '');
   const [autoCompactTokens, setAutoCompactTokens] = useState(
     bot.auto_compact_tokens != null ? String(bot.auto_compact_tokens) : '0',
@@ -294,12 +302,12 @@ export function BotOverview({
               </span>
               <button
                 type="button"
-                disabled={compacting || bot.status === 'running'}
+                disabled={isCompacting || bot.status === 'running'}
                 onClick={() => void handleCompact()}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-fg transition-colors hover:bg-fg/5 disabled:opacity-40"
               >
-                {compacting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Minimize2 className="h-3 w-3" />}
-                Compact now
+                {isCompacting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Minimize2 className="h-3 w-3" />}
+                {isCompacting ? 'Compacting…' : 'Compact now'}
               </button>
             </div>
             {threshold > 0 ? (
@@ -308,6 +316,16 @@ export function BotOverview({
                   className={clsx('h-full rounded-full transition-all', ratio >= 0.85 ? 'bg-[rgb(var(--working))]' : 'bg-accent')}
                   style={{ width: `${Math.round(ratio * 100)}%` }}
                 />
+              </div>
+            ) : null}
+            {isCompacting ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-2 py-1 text-[10px] font-medium text-accent"
+              >
+                <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden />
+                <span>Compacting session… chat is locked.</span>
               </div>
             ) : null}
             {compactMsg ? <p className="text-[10px] text-muted">{compactMsg}</p> : null}
@@ -327,33 +345,31 @@ export function BotOverview({
             {settingsOpen ? (
               <div className="mt-2 space-y-2">
                 <div>
-                  <label htmlFor="bot-compactor-model" className="mb-0.5 block text-[10px] text-faint">
-                    Compactor model
-                  </label>
-                  {models.length > 0 ? (
-                    <select
-                      id="bot-compactor-model"
-                      value={compactorModel}
-                      onChange={(e) => setCompactorModel(e.target.value)}
-                      className={INPUT_CLASS}
-                    >
-                      <option value="">Default handoff model</option>
-                      {models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name || m.id}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      id="bot-compactor-model"
-                      type="text"
-                      value={compactorModel}
-                      onChange={(e) => setCompactorModel(e.target.value)}
-                      placeholder="Default handoff model"
-                      className={INPUT_CLASS}
+                  <span className="mb-0.5 block text-[10px] text-faint">Compactor model</span>
+                  <div className="flex items-center gap-1.5 rounded-lg border border-input-border bg-surface px-1 py-0.5">
+                    <ModelPicker
+                      models={models as ModelInfo[]}
+                      value={compactorModel.trim() || null}
+                      onChange={(id) => setCompactorModel(id)}
+                      nativeOnly
+                      placement="down"
+                      disabled={savingCompactor}
+                      className="min-w-0 flex-1"
                     />
-                  )}
+                    {compactorModel.trim() ? (
+                      <button
+                        type="button"
+                        disabled={savingCompactor}
+                        onClick={() => setCompactorModel('')}
+                        className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-muted hover:bg-fg/10 hover:text-fg disabled:opacity-40"
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                  {!compactorModel.trim() ? (
+                    <p className="mt-0.5 text-[10px] text-faint">Using default handoff model (native models only).</p>
+                  ) : null}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
