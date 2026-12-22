@@ -5,7 +5,6 @@ import {
   FileText,
   Gauge,
   GitBranch,
-  Layers,
   Minimize2,
   SlidersHorizontal,
   Sparkles,
@@ -278,38 +277,189 @@ export function BotSetupSummaryCard({
 }
 
 /**
- * Compact, simplified capability strip for regular (non-bot) sessions.
+ * Compact, simplified capability strip with micro-infographics for regular (non-bot) sessions.
  */
 export function RegularCapabilityStrip() {
   return (
     <div
       style={staggerStyle(1)}
       aria-label="Session capabilities"
-      className="empty-stagger-item mt-5 grid w-full max-w-lg grid-cols-1 gap-2 sm:grid-cols-2"
+      className="empty-stagger-item mt-6 grid w-full max-w-xl grid-cols-1 gap-2.5 sm:grid-cols-2"
     >
-      <div className="flex items-center gap-2.5 rounded-xl border border-border bg-surface px-3 py-2 text-left">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
-          <GitBranch className="h-3.5 w-3.5" aria-hidden />
-        </span>
-        <div className="min-w-0">
-          <p className="text-[11.5px] font-medium leading-tight text-fg">Parallel worktrees</p>
-          <p className="mt-0.5 truncate text-[10.5px] leading-tight text-faint">
-            Run isolated sessions side by side
-          </p>
+      <section
+        aria-label="Parallel worktrees and sessions"
+        className="flex flex-col justify-between rounded-xl border border-border bg-surface p-3.5 text-left"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium text-fg">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent/10 text-accent">
+              <GitBranch className="h-3.5 w-3.5" aria-hidden />
+            </span>
+            <span>Parallel worktrees</span>
+          </div>
+          <span className="rounded-full border border-border bg-raised px-1.5 py-0.5 text-[9.5px] font-medium text-faint">
+            Isolated
+          </span>
         </div>
-      </div>
 
-      <div className="flex items-center gap-2.5 rounded-xl border border-border bg-surface px-3 py-2 text-left">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
-          <Layers className="h-3.5 w-3.5" aria-hidden />
-        </span>
-        <div className="min-w-0">
-          <p className="text-[11.5px] font-medium leading-tight text-fg">Smart compaction</p>
-          <p className="mt-0.5 truncate text-[10.5px] leading-tight text-faint">
-            Keep recent turns, trim older context
-          </p>
+        <div className="mt-3 rounded-lg border border-border/70 bg-raised/50 px-2.5 py-2">
+          <svg
+            viewBox="0 0 220 44"
+            aria-hidden="true"
+            className="h-10 w-full overflow-visible"
+          >
+            {/* Base trunk line */}
+            <line
+              x1="14"
+              y1="22"
+              x2="206"
+              y2="22"
+              stroke="rgb(var(--border))"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            {/* Upper branch path */}
+            <path
+              d="M 52 22 C 74 22, 76 8, 102 8 L 166 8 C 184 8, 188 22, 206 22"
+              fill="none"
+              stroke="rgb(var(--accent))"
+              strokeOpacity="0.35"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 52 22 C 74 22, 76 8, 102 8 L 166 8"
+              fill="none"
+              stroke="rgb(var(--accent))"
+              strokeWidth="2"
+              strokeLinecap="round"
+              className="empty-flow-line"
+            />
+            {/* Lower branch path */}
+            <path
+              d="M 52 22 C 74 22, 76 36, 102 36 L 154 36"
+              fill="none"
+              stroke="rgb(var(--success))"
+              strokeOpacity="0.4"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            {/* Nodes */}
+            <circle cx="18" cy="22" r="4" fill="rgb(var(--fg))" fillOpacity="0.45" />
+            <circle cx="52" cy="22" r="4.5" fill="rgb(var(--accent))" />
+            <circle cx="118" cy="8" r="3.5" fill="rgb(var(--accent))" />
+            <circle cx="166" cy="8" r="4" fill="rgb(var(--accent))" />
+            <circle cx="112" cy="36" r="3.5" fill="rgb(var(--success))" />
+            <circle cx="154" cy="36" r="4" fill="rgb(var(--success))" />
+            <circle cx="204" cy="22" r="4" fill="rgb(var(--fg))" fillOpacity="0.55" />
+            {/* Tiny branch labels */}
+            <text
+              x="126"
+              y="11"
+              fill="rgb(var(--muted))"
+              fontSize="8"
+              fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+            >
+              wt-a
+            </text>
+            <text
+              x="120"
+              y="39"
+              fill="rgb(var(--muted))"
+              fontSize="8"
+              fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+            >
+              wt-b
+            </text>
+          </svg>
         </div>
-      </div>
+
+        <p className="mt-2.5 text-[11px] leading-snug text-muted">
+          Run isolated sessions and git worktrees side by side without conflicts.
+        </p>
+      </section>
+
+      <section
+        aria-label="Smart auto-compaction"
+        className="flex flex-col justify-between rounded-xl border border-border bg-surface p-3.5 text-left"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium text-fg">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent/10 text-accent">
+              <Gauge className="h-3.5 w-3.5" aria-hidden />
+            </span>
+            <span>Smart auto-compaction</span>
+          </div>
+          <span className="rounded-full border border-success/35 bg-success/10 px-1.5 py-0.5 text-[9.5px] font-medium text-success">
+            Lean
+          </span>
+        </div>
+
+        <div className="mt-3 rounded-lg border border-border/70 bg-raised/50 px-2.5 py-2.5">
+          <div className="relative h-4 w-full overflow-hidden rounded-md border border-border/80 bg-surface">
+            <div
+              aria-hidden
+              className="empty-gauge-shimmer relative h-full w-[76%] rounded-r-sm bg-accent/20"
+            />
+            <div
+              aria-hidden
+              className="absolute inset-y-0 left-0 w-[26%] rounded-r-sm bg-success/50"
+            />
+            <div
+              aria-hidden
+              className="absolute inset-y-0 left-[76%] w-0.5 bg-accent"
+            />
+          </div>
+          <svg
+            viewBox="0 0 220 16"
+            aria-hidden="true"
+            className="mt-1.5 h-3.5 w-full"
+          >
+            <line
+              x1="4"
+              y1="8"
+              x2="56"
+              y2="8"
+              stroke="rgb(var(--success))"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <circle cx="56" cy="8" r="2.5" fill="rgb(var(--success))" />
+            <line
+              x1="62"
+              y1="8"
+              x2="164"
+              y2="8"
+              stroke="rgb(var(--accent))"
+              strokeOpacity="0.65"
+              strokeWidth="1.5"
+              className="empty-flow-line"
+            />
+            <line
+              x1="168"
+              y1="2"
+              x2="168"
+              y2="14"
+              stroke="rgb(var(--accent))"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <text
+              x="174"
+              y="11"
+              fill="rgb(var(--faint))"
+              fontSize="8.5"
+              fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+            >
+              trim
+            </text>
+          </svg>
+        </div>
+
+        <p className="mt-2.5 text-[11px] leading-snug text-muted">
+          Keeps recent turns intact while summarizing older history automatically.
+        </p>
+      </section>
     </div>
   );
 }

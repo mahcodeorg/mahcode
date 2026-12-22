@@ -1,4 +1,4 @@
-import { SquarePen, WifiOff } from 'lucide-react';
+import { WifiOff } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { PermissionMode } from '../../api/permissions';
@@ -14,6 +14,7 @@ import { toast } from '../ui/Toast';
 import { Composer } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
+import { SessionEmptyState } from './SessionEmptyState';
 import { SessionHeader } from './SessionHeader';
 
 const ALL_MODES: PermissionMode[] = ['ask', 'accept-edits', 'full-access'];
@@ -123,10 +124,15 @@ export function DraftSessionPane({
           {connection === 'connecting' ? 'Connecting to live updates…' : 'Disconnected, reconnecting…'}
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted">
-        <SquarePen className="h-6 w-6" aria-hidden />
-        <p className="text-sm">{label ? `New session in ${label}` : 'New session'}</p>
-        <p className="text-xs">It is created when you send the first message.</p>
+      <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-8">
+        <div className="flex min-h-full flex-col justify-center">
+          <div className="mx-auto w-full max-w-[46rem]">
+            <SessionEmptyState
+              title={label ? `New session in ${label}` : 'New session'}
+              emptyText="It is created when you send the first message."
+            />
+          </div>
+        </div>
       </div>
       <Composer
         key={key}
