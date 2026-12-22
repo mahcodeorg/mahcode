@@ -230,6 +230,16 @@ export function WorkspaceInner({
     [data.sessions, bots.botSessionIds],
   );
 
+  const runningManagedByBot = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of data.sessions) {
+      if (s.archived_at || s.status !== 'running' || !s.owner_session_id) continue;
+      if (!bots.botSessionIds.has(s.owner_session_id)) continue;
+      map.set(s.owner_session_id, (map.get(s.owner_session_id) ?? 0) + 1);
+    }
+    return map;
+  }, [data.sessions, bots.botSessionIds]);
+
   const handleSelectBot = useCallback(
     (bot: BotView) => {
       const botSession = data.sessions.find((s) => s.id === bot.session_id);
@@ -359,6 +369,7 @@ export function WorkspaceInner({
       }}
       onOpenSettings={openSettings}
       botsByProject={bots.botsByProject}
+      runningManagedByBot={runningManagedByBot}
       onSelectBot={handleSelectBot}
       onCreateBot={(projectId) => {
         setCreateBotError(null);

@@ -2,12 +2,20 @@ import { clsx } from 'clsx';
 import { Plus } from 'lucide-react';
 import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
 import { BotAvatar } from './BotAvatar';
-import { botColorStyle, botStatusDot, botStatusLabel } from './botVisuals';
+import {
+  botActivityBorderClass,
+  botActivityState,
+  botColorStyle,
+  botStatusDot,
+  botStatusLabel,
+} from './botVisuals';
 
 export interface ProjectBotStripProps {
   bots: readonly BotView[];
   activeSessionId?: string | null;
   projectLabel?: string;
+  /** Map from bot `session_id` to count of running managed worker sessions. */
+  runningManagedByBot?: ReadonlyMap<string, number>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: () => void;
   readOnly?: boolean;
@@ -21,6 +29,7 @@ export function ProjectBotStrip({
   bots,
   activeSessionId = null,
   projectLabel,
+  runningManagedByBot,
   onSelectBot,
   onCreateBot,
   readOnly = false,
@@ -38,9 +47,12 @@ export function ProjectBotStrip({
     >
       {visibleBots.map((bot) => {
         const style = botColorStyle(bot.color);
-        const dot = botStatusDot(bot);
+        const runningManagedCount = runningManagedByBot?.get(bot.session_id) ?? 0;
+        const activity = botActivityState(bot, runningManagedCount);
+        const borderClass = botActivityBorderClass(activity);
+        const dot = botStatusDot(bot, runningManagedCount);
         const active = activeSessionId != null && bot.session_id === activeSessionId;
-        const statusText = botStatusLabel(bot);
+        const statusText = botStatusLabel(bot, runningManagedCount);
         return (
           <button
             key={bot.id}
@@ -50,20 +62,32 @@ export function ProjectBotStrip({
             aria-pressed={active}
             data-bot-id={bot.id}
             data-bot-session-id={bot.session_id}
+            data-bot-activity={activity}
             onClick={() => onSelectBot?.(bot)}
             className={clsx(
               'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
               active ? clsx('ring-2 ring-offset-1 ring-offset-[rgb(var(--panel))]', style.ring) : 'hover:brightness-110',
             )}
           >
-            <BotAvatar icon={bot.icon} sizeClass="h-12 w-12" />
+            <span
+              className={clsx(
+                'flex h-full w-full items-center justify-center rounded-xl',
+                borderClass,
+              )}
+            >
+              <BotAvatar
+                icon={bot.icon}
+                sizeClass="h-full w-full"
+                className={clsx(borderClass && 'border-transparent')}
+              />
+            </span>
             {dot ? (
               <span
                 role="img"
                 aria-label={dot.label}
                 data-bot-status-dot={dot.label}
                 className={clsx(
-                  'absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[rgb(var(--panel))]',
+                  'absolute -right-0.5 -top-0.5 z-10 h-3 w-3 rounded-full border-2 border-[rgb(var(--panel))]',
                   dot.className,
                 )}
               />

@@ -47,6 +47,7 @@ import { OpenChildContext, type ChildRef } from './tools/subagent';
 const TerminalOverlay = lazy(() => import('../terminal/TerminalOverlay').then((m) => ({ default: m.TerminalOverlay })));
 const ProcessLogViewer = lazy(() => import('./processes/ProcessLogViewer').then((m) => ({ default: m.ProcessLogViewer })));
 import { Transcript } from './Transcript';
+import { WaitingOnSessionsBanner, runningManagedSessions } from './WaitingOnSessionsBanner';
 import { findModelInfo, modelNeedsPersist } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
@@ -268,6 +269,10 @@ export function SessionPane({
   );
   const subagentList = Object.values(state.subagents);
   const activeSubagents = subagentList.filter((s) => s.status === 'running').length;
+  const runningManaged = useMemo(
+    () => runningManagedSessions(attachedSessions, sessionId),
+    [attachedSessions, sessionId],
+  );
 
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -677,6 +682,12 @@ export function SessionPane({
             summaryPreview={state.summaryPreview}
           />
           {handoffCard}
+          {!state.running && runningManaged.length > 0 && (
+            <WaitingOnSessionsBanner
+              sessions={runningManaged}
+              onOpenSession={onSelectSession ? showAttachedSession : undefined}
+            />
+          )}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {
             const permissionInfo = record as (SessionRecord & Partial<SessionPermissionInfo>) | null;

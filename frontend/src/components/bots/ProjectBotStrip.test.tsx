@@ -90,4 +90,33 @@ describe('ProjectBotStrip', () => {
     );
     expect(emptyHtml).toBe('');
   });
+
+  it('applies animated border classes and waiting/active aria labels', () => {
+    const bots = [
+      makeBot('run', { name: 'Runner', status: 'running', session_id: 'sess-run' }),
+      makeBot('wait', { name: 'Waiter', status: 'idle', session_id: 'sess-wait' }),
+      makeBot('idle', { name: 'Idler', status: 'idle', session_id: 'sess-idle' }),
+    ];
+    const runningManagedByBot = new Map<string, number>([
+      ['sess-wait', 2],
+    ]);
+
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip
+        bots={bots}
+        runningManagedByBot={runningManagedByBot}
+        onSelectBot={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('data-bot-activity="running"');
+    expect(html).toContain('data-bot-activity="waiting"');
+    expect(html).toContain('data-bot-activity="idle"');
+    expect(html).toContain('bot-border-active');
+    expect(html).toContain('bot-border-waiting');
+    expect(html).toContain('Open bot Waiter, waiting on 2 sessions');
+    expect(html).toContain('data-bot-status-dot="Waiting on 2 sessions"');
+    expect(html).toContain('Open bot Runner, working');
+    expect(html).toContain('Open bot Idler, idle');
+  });
 });
