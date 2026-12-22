@@ -108,4 +108,36 @@ describe('ProjectBotStrip', () => {
     expect(html).toContain('aria-label="Compacting…"');
     expect(html).not.toContain('data-bot-status-dot=');
   });
+
+  it('renders pulsing unread and attention rings when idle and clears them when read', () => {
+    const bots = [
+      makeBot('u1', { name: 'UnreadBot', unread: true, status: 'idle' }),
+      makeBot('a1', { name: 'AttnBot', attention: 'question', status: 'idle' }),
+      makeBot('r1', { name: 'ClearBot', unread: false, attention: null, status: 'idle' }),
+      makeBot('w1', { name: 'RunAttnBot', unread: true, attention: 'permission', status: 'running' }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip bots={bots} onSelectBot={() => undefined} />,
+    );
+
+    expect(html).toContain('data-bot-notice="unread"');
+    expect(html).toContain('bot-unread-ring');
+    expect(html).toContain('ring-success/80');
+    expect(html).toContain('data-bot-notice="attention"');
+    expect(html).toContain('bot-attention-ring');
+    expect(html).toContain('ring-warn/80');
+    expect(html).toContain('bg-success pulse-dot');
+    expect(html).toContain('bg-warn pulse-dot');
+
+    const clearedHtml = renderToStaticMarkup(
+      <ProjectBotStrip
+        bots={[makeBot('r1', { name: 'ClearBot', unread: false, attention: null, status: 'idle' })]}
+        onSelectBot={() => undefined}
+      />,
+    );
+    expect(clearedHtml).not.toContain('data-bot-notice=');
+    expect(clearedHtml).not.toContain('bot-unread-ring');
+    expect(clearedHtml).not.toContain('bot-attention-ring');
+  });
 });

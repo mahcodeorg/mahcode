@@ -174,6 +174,22 @@ export function botActivityState(
   return 'idle';
 }
 
+export type BotAvatarNotice = 'attention' | 'unread';
+
+/**
+ * Returns the pulsing tile notice for an idle/finished bot that has pending
+ * attention or unread messages. Returns `null` while running or compacting.
+ */
+export function botAvatarNotice(
+  bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
+  compacting = false,
+): BotAvatarNotice | null {
+  if (compacting || bot.status === 'running') return null;
+  if (bot.attention) return 'attention';
+  if (bot.unread) return 'unread';
+  return null;
+}
+
 export interface BotStatusDotInfo {
   className: string;
   label: string;
@@ -194,7 +210,7 @@ export function botStatusDot(
   }
   if (bot.attention) {
     return {
-      className: 'bg-warn',
+      className: bot.status === 'running' ? 'bg-warn' : 'bg-warn pulse-dot',
       label: bot.attention === 'permission' ? 'Needs permission' : 'Needs answer',
     };
   }
@@ -202,7 +218,7 @@ export function botStatusDot(
     return { className: 'bg-accent pulse-dot', label: 'Working' };
   }
   if (bot.unread) {
-    return { className: 'bg-success', label: 'Unread reply' };
+    return { className: 'bg-success pulse-dot', label: 'Unread reply' };
   }
   return null;
 }

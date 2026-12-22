@@ -2,7 +2,7 @@ import { clsx } from 'clsx';
 import { Plus } from 'lucide-react';
 import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
 import { BotAvatar } from './BotAvatar';
-import { botActivityState, botColorStyle, botStatusDot, botStatusLabel } from './botVisuals';
+import { botActivityState, botAvatarNotice, botColorStyle, botStatusDot, botStatusLabel } from './botVisuals';
 
 export interface ProjectBotStripProps {
   bots: readonly BotView[];
@@ -42,6 +42,7 @@ export function ProjectBotStrip({
         const style = botColorStyle(bot.color);
         const isCompacting = compactingSessionIds?.has(bot.session_id) ?? false;
         const activity = botActivityState(bot, isCompacting);
+        const notice = botAvatarNotice(bot, isCompacting);
         const dot = botStatusDot(bot, isCompacting);
         const active = activeSessionId != null && bot.session_id === activeSessionId;
         const statusText = botStatusLabel(bot, isCompacting);
@@ -55,15 +56,24 @@ export function ProjectBotStrip({
             data-bot-id={bot.id}
             data-bot-session-id={bot.session_id}
             data-bot-state={activity}
+            data-bot-notice={notice ?? undefined}
             onClick={() => onSelectBot?.(bot)}
             className={clsx(
               'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-              active && !isCompacting
+              active && !isCompacting && !notice
                 ? clsx('ring-2 ring-offset-1 ring-offset-[rgb(var(--panel))]', style.ring)
                 : !isCompacting && 'hover:brightness-110',
             )}
           >
-            <BotAvatar icon={bot.icon} sizeClass="h-12 w-12" compacting={isCompacting} />
+            <BotAvatar
+              icon={bot.icon}
+              sizeClass="h-12 w-12"
+              compacting={isCompacting}
+              className={clsx(
+                notice === 'attention' && 'border-warn/80 ring-2 ring-warn/80 bot-attention-ring',
+                notice === 'unread' && 'border-success/80 ring-2 ring-success/80 bot-unread-ring',
+              )}
+            />
             {dot && !dot.compacting ? (
               <span
                 role="img"

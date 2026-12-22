@@ -5,6 +5,7 @@ import {
   BOT_AVATAR_ROWS,
   BOT_AVATARS_PER_SHEET,
   botActivityState,
+  botAvatarNotice,
   botAvatarStyle,
   botStatusDot,
   botStatusLabel,
@@ -103,6 +104,28 @@ describe('botVisuals activity and compacting state', () => {
       className: 'bg-accent',
       label: 'Compacting…',
       compacting: true,
+    });
+  });
+
+  it('derives unread/attention pulse notice only when not running or compacting', () => {
+    expect(botAvatarNotice({ status: 'idle', unread: false, attention: null }, false)).toBeNull();
+    expect(botAvatarNotice({ status: 'idle', unread: true, attention: null }, false)).toBe('unread');
+    expect(botAvatarNotice({ status: 'idle', unread: false, attention: 'question' }, false)).toBe('attention');
+    expect(botAvatarNotice({ status: 'idle', unread: true, attention: 'permission' }, false)).toBe('attention');
+    expect(botAvatarNotice({ status: 'running', unread: true, attention: 'question' }, false)).toBeNull();
+    expect(botAvatarNotice({ status: 'idle', unread: true, attention: 'question' }, true)).toBeNull();
+
+    expect(botStatusDot({ status: 'idle', unread: true, attention: null }, false)).toEqual({
+      className: 'bg-success pulse-dot',
+      label: 'Unread reply',
+    });
+    expect(botStatusDot({ status: 'idle', unread: false, attention: 'permission' }, false)).toEqual({
+      className: 'bg-warn pulse-dot',
+      label: 'Needs permission',
+    });
+    expect(botStatusDot({ status: 'running', unread: false, attention: 'permission' }, false)).toEqual({
+      className: 'bg-warn',
+      label: 'Needs permission',
     });
   });
 });
