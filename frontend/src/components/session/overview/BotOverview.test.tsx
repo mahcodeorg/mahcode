@@ -148,6 +148,84 @@ describe('BotOverview', () => {
     expect(html).toContain('Stop Fix flaky test');
     expect(html).toContain('question');
     expect(html).toContain('local-mahcode');
+    expect(html).not.toContain('quota buckets');
+  });
+
+  it('renders quota section when quota is provided and omits it when unavailable or absent', () => {
+    const baseProps = {
+      api: {} as ApiClient,
+      bot,
+      mcp,
+      mode: 'floating' as const,
+      managedSessions,
+      initialSchedules: schedules,
+      actions: {
+        onUpdateBot: async () => bot,
+        onCompactBot: async () => ({
+          checkpoint_id: null,
+          summary: null,
+          compactor_model: null,
+          kept_tail_messages: 4,
+          compacted_messages: 0,
+          noop: true,
+        }),
+        onDeleteBot: async () => undefined,
+      },
+    };
+
+    const withQuota = renderToStaticMarkup(
+      <BotOverview
+        {...baseProps}
+        quota={{
+          provider: 'claude',
+          stale: false,
+          snapshot: {
+            available: true,
+            stale: false,
+            error: null,
+            groups: [
+              {
+                displayName: 'Claude',
+                buckets: [
+                  {
+                    bucketId: '5h',
+                    displayName: '5 hour window',
+                    window: '5h',
+                    remainingFraction: 0.72,
+                    resetTime: '2026-12-22T16:00:00Z',
+                  },
+                ],
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    expect(withQuota).toContain('Claude quota');
+    expect(withQuota).toContain('aria-label="Claude quota buckets"');
+    expect(withQuota).toContain('fresh');
+    expect(withQuota).toContain('28%');
+
+    const withUnavailableQuota = renderToStaticMarkup(
+      <BotOverview
+        {...baseProps}
+        quota={{
+          provider: 'claude',
+          stale: true,
+          snapshot: {
+            available: false,
+            stale: true,
+            error: null,
+            groups: [],
+          },
+        }}
+      />,
+    );
+    expect(withUnavailableQuota).not.toContain('Claude quota');
+    expect(withUnavailableQuota).not.toContain('quota buckets');
+
+    const withNullQuota = renderToStaticMarkup(<BotOverview {...baseProps} quota={null} />);
+    expect(withNullQuota).not.toContain('quota buckets');
   });
 
   it('uses a wider card width for BotOverview than standard OverviewCard', () => {
