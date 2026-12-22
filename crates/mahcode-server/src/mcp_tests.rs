@@ -298,9 +298,9 @@ fn tools_list() {
         .and_then(Value::as_array)
         .expect("tools is an array");
     #[cfg(all(unix, feature = "browser"))]
-    let expected_tool_count = 28;
+    let expected_tool_count = 37;
     #[cfg(not(all(unix, feature = "browser")))]
-    let expected_tool_count = 26;
+    let expected_tool_count = 35;
     assert_eq!(tools.len(), expected_tool_count);
     let names: Vec<&str> = tools
         .iter()
