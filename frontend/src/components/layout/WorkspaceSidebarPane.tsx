@@ -8,14 +8,14 @@ import { toggleCollapsed } from '../../store/sidebarPrefs';
 import type { SidebarActions } from '../sidebar/sidebarActions';
 import type { HostShell } from '../../workspace/useHostShell';
 import type { UiStateSync } from '../../workspace/useUiStateSync';
-import { HostAddRow } from '../sidebar/HostAddRow';
 import { SessionModelsContext } from '../sidebar/SessionModelsContext';
 import { ShellSidebar } from './ShellSidebar';
 import { ServerTabs } from './sidebar/ServerTabs';
 import type { useServerTabs } from './useServerTabs';
 
 export interface WorkspaceSidebarPaneProps {
-  hostShell: HostShell;
+  hostShell?: HostShell;
+  desktop?: boolean;
   serverTabs: ReturnType<typeof useServerTabs>;
   /** Whether a server switcher exists at all (`onSelectServer` was provided). */
   switchable: boolean;
@@ -66,17 +66,15 @@ export interface WorkspaceSidebarPaneProps {
 
 const NO_MODELS: ModelInfo[] = [];
 
-/** Sidebar content of the live workspace: host switcher or host headers, tree, footer. */
+/** Sidebar content of the live workspace: mobile host switcher, active server tree, footer. */
 export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
-  const hostHeaders = p.hostShell.sections !== undefined;
+  const desktop = p.desktop ?? true;
   const prefs: UiPrefs = p.ui.prefs;
   return (
     <SessionModelsContext.Provider value={p.models ?? NO_MODELS}>
       <ShellSidebar
-        hostRow={hostHeaders ? <HostAddRow onAdd={p.onAddServer} onPair={p.onPair} onManage={p.onManage} /> : undefined}
         serverTabs={
-          p.switchable &&
-          !hostHeaders && (
+          !desktop && p.switchable ? (
             <ServerTabs
               tabs={p.serverTabs.tabs}
               mac={p.serverTabs.mac}
@@ -85,13 +83,9 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
               onPair={p.onPair}
               onManage={p.onManage}
             />
-          )
+          ) : undefined
         }
         tree={{
-          hostSections: p.hostShell.sections,
-          hostActions: p.hostShell.actions,
-          onSelectHostSession: p.hostShell.onSelectHostSession,
-          onSelectHostWorkspace: p.hostShell.onSelectHostWorkspace,
           projects: p.projects,
           workspaces: p.workspaces,
           sessions: p.sessions,

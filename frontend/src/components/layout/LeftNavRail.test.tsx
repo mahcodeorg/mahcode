@@ -1,6 +1,18 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { LeftNavRail } from './LeftNavRail';
+import type { ServerTab } from './sidebar/serverTabModel';
+
+const makeTab = (over: Partial<ServerTab>): ServerTab => ({
+  id: 'local',
+  name: 'Local',
+  relay: false,
+  active: true,
+  status: 'connected',
+  shortcut: 1,
+  title: 'Local — ⌘1 · connected',
+  ...over,
+});
 
 describe('LeftNavRail', () => {
   it('renders Automations, Memories, and Settings buttons with accessible labels, micro-labels, and hover cards', () => {
@@ -86,5 +98,65 @@ describe('LeftNavRail', () => {
     expect(html).toContain('motion-reduce:transition-none');
     expect(html).toContain('group-hover:opacity-100');
     expect(html).toContain('group-focus-visible:opacity-100');
+  });
+
+  it('renders the Connections button above Auto with active server label, status dot, and menu trigger', () => {
+    const html = renderToStaticMarkup(
+      <LeftNavRail
+        connections={{
+          tabs: [
+            makeTab({ id: 'a', name: 'Linux', active: true, status: 'connected', relay: false }),
+            makeTab({ id: 'b', name: 'macOS', active: false, status: 'idle', relay: true, shortcut: 2 }),
+          ],
+          mac: true,
+          onSelect: vi.fn(),
+          onAddServer: vi.fn(),
+          onPair: vi.fn(),
+          onManage: vi.fn(),
+        }}
+        onOpenAutomations={vi.fn()}
+        onOpenMemories={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+
+    const connIdx = html.indexOf('aria-label="Connections · Linux"');
+    const sepIdx = html.indexOf('role="separator"');
+    const autoIdx = html.indexOf('aria-label="Automations"');
+    expect(connIdx).toBeGreaterThan(-1);
+    expect(sepIdx).toBeGreaterThan(connIdx);
+    expect(autoIdx).toBeGreaterThan(sepIdx);
+
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('bg-emerald-500/[0.12]');
+    expect(html).toContain('bg-success');
+    expect(html).toContain('max-w-[56px] truncate');
+    expect(html).toContain('>Linux<');
+    expect(html).toContain('>Local<');
+    expect(html).toContain('Switch or manage connections · 2 servers');
+  });
+
+  it('falls back to Hosts label and idle dot when no active server tab is present', () => {
+    const html = renderToStaticMarkup(
+      <LeftNavRail
+        connections={{
+          tabs: [],
+          mac: false,
+          onSelect: vi.fn(),
+          onAddServer: vi.fn(),
+          onPair: vi.fn(),
+          onManage: vi.fn(),
+        }}
+        onOpenAutomations={vi.fn()}
+        onOpenMemories={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Connections"');
+    expect(html).toContain('>Hosts<');
+    expect(html).toContain('bg-faint/60');
+    expect(html).toContain('Switch or manage connections');
   });
 });
