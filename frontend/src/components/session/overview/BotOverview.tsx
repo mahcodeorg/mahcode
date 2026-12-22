@@ -14,7 +14,9 @@ import type { BotCompactOutcome, BotView, PatchBotRequest } from '../../../api/b
 import type { ApiClient } from '../../../api/http';
 import type { ModelInfo, SessionRecord } from '../../../api/types';
 import type { SessionMcp } from '../../../session/useSessionMcp';
-import { botColorStyle, BotGlyph, botStatusLabel, formatTokenCount } from '../../bots/botVisuals';
+import { BotAvatar } from '../../bots/BotAvatar';
+import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
+import { botStatusLabel, formatTokenCount } from '../../bots/botVisuals';
 import { BotSchedulesCard } from './BotSchedulesCard';
 import { McpSection } from './McpSection';
 
@@ -57,8 +59,9 @@ export function BotOverview({
   initialSchedules,
 }: BotOverviewProps) {
   const floating = mode === 'floating';
-  const style = botColorStyle(bot.color);
 
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
   const [instructions, setInstructions] = useState(bot.instructions);
   const [savingCharter, setSavingCharter] = useState(false);
   const [charterMsg, setCharterMsg] = useState<string | null>(null);
@@ -82,6 +85,19 @@ export function BotOverview({
   const contextTokens = bot.context_tokens ?? 0;
   const threshold = bot.auto_compact_tokens ?? 0;
   const ratio = threshold > 0 ? Math.min(1, contextTokens / threshold) : 0;
+
+  const handleAvatarChange = async (icon: string) => {
+    setSavingAvatar(true);
+    setError(null);
+    try {
+      await actions.onUpdateBot(bot.id, { icon });
+      setAvatarPickerOpen(false);
+    } catch (err) {
+      setError((err as Error).message || 'Could not update avatar');
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
 
   const saveCharter = async () => {
     setSavingCharter(true);
@@ -191,9 +207,20 @@ export function BotOverview({
           className="space-y-2.5 rounded-xl border border-border/60 bg-[rgb(var(--canvas))]/60 p-2.5"
         >
           <div className="flex items-center gap-2.5">
-            <span className={clsx('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border', style.tint, style.text)}>
-              <BotGlyph icon={bot.icon} name={bot.name} className="h-4 w-4" />
-            </span>
+            <button
+              type="button"
+              disabled={savingAvatar}
+              aria-expanded={avatarPickerOpen}
+              aria-label="Change bot avatar"
+              title="Change avatar"
+              onClick={() => setAvatarPickerOpen((v) => !v)}
+              className="group relative shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))] disabled:opacity-60"
+            >
+              <BotAvatar icon={bot.icon} sizeClass="h-14 w-14" />
+              <span className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-xl bg-black/60 py-0.5 text-center text-[9px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                Change
+              </span>
+            </button>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-semibold text-fg">{bot.name}</div>
               <div className="truncate text-[10px] text-faint">
@@ -202,6 +229,12 @@ export function BotOverview({
               </div>
             </div>
           </div>
+
+          {avatarPickerOpen ? (
+            <div className="rounded-lg border border-border/60 bg-[rgb(var(--panel))] p-2">
+              <BotAvatarPicker value={bot.icon} onChange={(next) => void handleAvatarChange(next)} />
+            </div>
+          ) : null}
 
           <div>
             <label htmlFor="bot-charter-input" className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-faint">

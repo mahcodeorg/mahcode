@@ -129,6 +129,8 @@ describe('BotOverview', () => {
     );
 
     expect(html).toContain('Release Manager');
+    expect(html).toContain('Change bot avatar');
+    expect(html).toContain('h-14 w-14');
     expect(html).toContain('Track release readiness across every workspace.');
     expect(html).toContain('142k / 200k');
     expect(html).toContain('Compact now');

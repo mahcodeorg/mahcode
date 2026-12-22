@@ -1425,3 +1425,9 @@ non-empty content. Not yet fixed.
   - `crates/mahcode-server/src/mcp.rs`: handled `notifications/*`, `resources/templates/list`, and `prompts/list` in the unscoped JSON-RPC branch (previously returned `-32601 method not found`).
   - `crates/mahcode-cli/src/mcp_stdio.rs`: suppressed stdout output (and proxy error replies) for JSON-RPC notifications (messages with `method` and no `id`), per JSON-RPC 2.0.
 - Gates: `mcp_tests` (21/21), `mcp_stdio` (4/4), `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` clean.
+
+### Project Bots — 100-Avatar Sprite Sheet & Visual Picker (2026-12-22)
+- Packed the 10×10 robot avatar grid into a zero-gutter `1280×1280` WebP sprite sheet (`frontend/src/assets/bot-avatars.webp`, 128×128 per face, 348 KB).
+- Added `BotAvatar` (`parseBotAvatarIndex` + `botAvatarStyle` CSS sprite slicing for `avatar:0`..`avatar:99` and legacy icon fallbacks) and `BotAvatarPicker` (100-tile scrollable grid with `#1..#100` tooltips + Random button).
+- Upgraded sidebar bot avatars in `ProjectBotStrip.tsx` to `48×48` (`h-12 w-12 rounded-xl`), updated `CreateBotDialog.tsx`, and made the `56×56` (`h-14 w-14`) avatar in `BotOverview.tsx` clickable to switch faces inline.
+- Gates: `tsc -b`, full `vitest run`, `npm run build`, `./scripts/check-naming.sh` clean.

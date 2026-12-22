@@ -1,7 +1,8 @@
 import { clsx } from 'clsx';
 import { Plus } from 'lucide-react';
 import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
-import { botColorStyle, BotGlyph, botStatusDot, botStatusLabel } from './botVisuals';
+import { BotAvatar } from './BotAvatar';
+import { botColorStyle, botStatusDot, botStatusLabel } from './botVisuals';
 
 export interface ProjectBotStripProps {
   bots: readonly BotView[];
@@ -33,7 +34,7 @@ export function ProjectBotStrip({
     <div
       role="group"
       aria-label={projectLabel ? `${projectLabel} bots` : 'Project bots'}
-      className="flex items-center gap-1.5 px-1 py-1.5"
+      className="flex flex-wrap items-center gap-2 px-1 py-1.5"
     >
       {visibleBots.map((bot) => {
         const style = botColorStyle(bot.color);
@@ -51,20 +52,18 @@ export function ProjectBotStrip({
             data-bot-session-id={bot.session_id}
             onClick={() => onSelectBot?.(bot)}
             className={clsx(
-              'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-              style.tint,
-              style.text,
+              'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
               active ? clsx('ring-2 ring-offset-1 ring-offset-[rgb(var(--panel))]', style.ring) : 'hover:brightness-110',
             )}
           >
-            <BotGlyph icon={bot.icon} name={bot.name} className="h-4 w-4" />
+            <BotAvatar icon={bot.icon} sizeClass="h-12 w-12" />
             {dot ? (
               <span
                 role="img"
                 aria-label={dot.label}
                 data-bot-status-dot={dot.label}
                 className={clsx(
-                  'absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[rgb(var(--panel))]',
+                  'absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[rgb(var(--panel))]',
                   dot.className,
                 )}
               />
@@ -79,9 +78,9 @@ export function ProjectBotStrip({
           onClick={onCreateBot}
           title={projectLabel ? `Add bot to ${projectLabel}` : 'Add bot'}
           aria-label={projectLabel ? `Add bot to ${projectLabel}` : 'Add bot'}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-dashed border-border text-faint transition-colors hover:border-faint hover:bg-fg/5 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-border text-faint transition-colors hover:border-faint hover:bg-fg/5 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <Plus size={14} aria-hidden />
+          <Plus size={18} aria-hidden />
         </button>
       ) : null}
     </div>

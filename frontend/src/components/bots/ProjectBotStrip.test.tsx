@@ -55,7 +55,8 @@ describe('ProjectBotStrip', () => {
     expect(html).toContain('data-bot-status-dot="Unread reply"');
     expect(html).toContain('data-bot-status-dot="Needs permission"');
     expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain('h-8 w-8');
+    expect(html).toContain('h-12 w-12');
+    expect(html).toContain('rounded-xl');
     expect(html).toContain('Add bot to mahcode');
   });
 

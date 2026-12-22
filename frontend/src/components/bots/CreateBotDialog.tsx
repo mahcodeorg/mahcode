@@ -2,12 +2,13 @@ import { Loader2, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   BOT_COLORS,
-  BOT_ICONS,
   DEFAULT_AUTO_COMPACT_TOKENS,
   type CreateBotRequest,
 } from '../../api/bots';
 import type { ModelInfo } from '../../api/types';
-import { botColorStyle, BotGlyph } from './botVisuals';
+import { BotAvatar } from './BotAvatar';
+import { BotAvatarPicker } from './BotAvatarPicker';
+import { botColorStyle } from './botVisuals';
 
 export interface CreateBotDialogProps {
   open: boolean;
@@ -34,7 +35,7 @@ export function CreateBotDialog({
   onCancel,
 }: CreateBotDialogProps) {
   const [name, setName] = useState('');
-  const [icon, setIcon] = useState<string>('bot');
+  const [icon, setIcon] = useState<string>('avatar:0');
   const [color, setColor] = useState<string>('purple');
   const [instructions, setInstructions] = useState('');
   const [model, setModel] = useState('');
@@ -43,7 +44,7 @@ export function CreateBotDialog({
   useEffect(() => {
     if (open) {
       setName('');
-      setIcon('bot');
+      setIcon('avatar:0');
       setColor('purple');
       setInstructions('');
       setModel('');
@@ -101,73 +102,53 @@ export function CreateBotDialog({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5 p-4">
-          <div>
-            <label htmlFor="bot-name-input" className={LABEL_CLASS}>
-              Name
-            </label>
-            <input
-              id="bot-name-input"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Release Manager"
-              maxLength={48}
-              autoFocus
-              className={INPUT_CLASS}
-            />
+          <div className="flex items-end gap-3">
+            <BotAvatar icon={icon} sizeClass="h-12 w-12" alt="Selected bot avatar" />
+            <div className="min-w-0 flex-1">
+              <label htmlFor="bot-name-input" className={LABEL_CLASS}>
+                Name
+              </label>
+              <input
+                id="bot-name-input"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Release Manager"
+                maxLength={48}
+                autoFocus
+                className={INPUT_CLASS}
+              />
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <span className={LABEL_CLASS}>Icon</span>
-              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Bot icon">
-                {BOT_ICONS.map((item) => {
-                  const selected = icon === item;
-                  return (
-                    <button
-                      key={item}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      aria-label={item}
-                      onClick={() => setIcon(item)}
-                      className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
-                        selected
-                          ? 'border-accent bg-accent/15 text-accent'
-                          : 'border-border bg-surface text-muted hover:text-fg'
-                      }`}
-                    >
-                      <BotGlyph icon={item} name={name || item} className="h-3.5 w-3.5" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          <div>
+            <span className={LABEL_CLASS}>Avatar</span>
+            <BotAvatarPicker value={icon} onChange={setIcon} />
+          </div>
 
-            <div>
-              <span className={LABEL_CLASS}>Color</span>
-              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Bot color">
-                {BOT_COLORS.map((item) => {
-                  const style = botColorStyle(item);
-                  const selected = color === item;
-                  return (
-                    <button
-                      key={item}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      aria-label={style.label}
-                      title={style.label}
-                      onClick={() => setColor(item)}
-                      className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-all ${
-                        selected ? 'border-fg ring-2 ring-accent/50' : 'border-border hover:border-faint'
-                      }`}
-                    >
-                      <span className={`h-3.5 w-3.5 rounded-full ${style.swatch}`} aria-hidden />
-                    </button>
-                  );
-                })}
-              </div>
+          <div>
+            <span className={LABEL_CLASS}>Color</span>
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Bot color">
+              {BOT_COLORS.map((item) => {
+                const style = botColorStyle(item);
+                const selected = color === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={style.label}
+                    title={style.label}
+                    onClick={() => setColor(item)}
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-all ${
+                      selected ? 'border-fg ring-2 ring-accent/50' : 'border-border hover:border-faint'
+                    }`}
+                  >
+                    <span className={`h-3.5 w-3.5 rounded-full ${style.swatch}`} aria-hidden />
+                  </button>
+                );
+              })}
             </div>
           </div>
 

@@ -1,5 +1,58 @@
 import { Bot, Compass, Shield, Sparkles, Terminal, Zap, type LucideIcon } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import type { BotView } from '../../api/bots';
+import botAvatarsSprite from '../../assets/bot-avatars.webp';
+
+export const BOT_AVATAR_COUNT = 100;
+export const BOT_AVATAR_COLS = 10;
+export const BOT_AVATAR_ROWS = 10;
+
+const LEGACY_ICON_TO_AVATAR: Record<string, number> = {
+  bot: 0,
+  rocket: 3,
+  broom: 6,
+  shield: 1,
+  spark: 11,
+  wrench: 17,
+  eye: 21,
+  brain: 31,
+};
+
+/**
+ * Resolve a bot's `icon` string to a tile index `0..99` in the 10×10 robot
+ * avatar sprite sheet. Supports `"avatar:<n>"`, bare integer `"<n>"`, and
+ * legacy icon names; falls back to `0` for unknown or out-of-range values.
+ */
+export function parseBotAvatarIndex(icon: string): number {
+  const trimmed = icon.trim();
+  const raw = trimmed.startsWith('avatar:') ? trimmed.slice('avatar:'.length) : trimmed;
+  if (/^\d+$/.test(raw)) {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed < BOT_AVATAR_COUNT) {
+      return parsed;
+    }
+    return 0;
+  }
+  return LEGACY_ICON_TO_AVATAR[trimmed] ?? 0;
+}
+
+/**
+ * Inline CSS sprite styles selecting one tile from the 10×10 zero-gutter
+ * robot avatar sprite sheet (`bot-avatars.webp`).
+ */
+export function botAvatarStyle(icon: string): CSSProperties {
+  const idx = parseBotAvatarIndex(icon);
+  const row = Math.floor(idx / BOT_AVATAR_COLS);
+  const col = idx % BOT_AVATAR_COLS;
+  const x = (col / (BOT_AVATAR_COLS - 1)) * 100;
+  const y = (row / (BOT_AVATAR_ROWS - 1)) * 100;
+  return {
+    backgroundImage: `url(${botAvatarsSprite})`,
+    backgroundSize: `${BOT_AVATAR_COLS * 100}% ${BOT_AVATAR_ROWS * 100}%`,
+    backgroundPosition: `${x}% ${y}%`,
+    backgroundRepeat: 'no-repeat',
+  };
+}
 
 export interface BotColorStyle {
   tint: string;
