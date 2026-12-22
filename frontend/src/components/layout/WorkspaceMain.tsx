@@ -153,6 +153,7 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
     );
   }
   const owner = active?.owner_session_id ? p.sessions.find((s) => s.id === active.owner_session_id) : null;
+  const ownerBot = owner ? p.botBySessionId?.(owner.id) ?? null : null;
   return (
     <SessionPane
       key={activeId}
@@ -180,7 +181,14 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
       }
       attachedSessions={p.sessions}
       ownerSession={
-        owner ? { title: owner.title?.trim() || owner.agent || 'owner session', onOpen: () => p.select(owner.id) } : null
+        owner
+          ? {
+              title: ownerBot?.name?.trim() || owner.title?.trim() || owner.agent || 'owner session',
+              botIcon: ownerBot?.icon ?? null,
+              isBot: Boolean(ownerBot),
+              onOpen: () => p.select(owner.id),
+            }
+          : null
       }
       onDeleted={p.onSessionDeleted}
       bot={p.botBySessionId?.(activeId) ?? null}

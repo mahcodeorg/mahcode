@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { contextView } from '../../../session/telemetry';
 import { OverviewCard, type OverviewData } from './OverviewCard';
 
 const data = (over: Partial<OverviewData> = {}): OverviewData => ({
@@ -142,5 +143,48 @@ describe('OverviewCard', () => {
     expect(html).toContain('claude-sonnet-4');
     expect(html).toContain('bg-working');
     expect(html).toContain('bg-faint');
+  });
+
+  it('renders the Managed by bot avatar card and omits the plain Back to row when owned by a bot', () => {
+    const html = render(
+      data({
+        info: {
+          view: contextView(20_000, 200_000, null),
+          onOpenContext: () => undefined,
+          ownerSession: {
+            title: 'Manager',
+            botIcon: 'avatar:200',
+            isBot: true,
+            onOpen: () => undefined,
+          },
+        },
+      }),
+    );
+    expect(html).toContain('bot-avatar-animated');
+    expect(html).toContain('Managed by');
+    expect(html).toContain('Manager');
+    expect(html).toContain('Back');
+    expect(html).toContain('data-owner-bot="Manager"');
+    expect(html).not.toContain('>Back to<');
+    expect(html.indexOf('data-owner-bot="Manager"')).toBeLessThan(html.indexOf('Context'));
+  });
+
+  it('keeps the plain Back to row for non-bot owner sessions', () => {
+    const html = render(
+      data({
+        info: {
+          view: contextView(20_000, 200_000, null),
+          onOpenContext: () => undefined,
+          ownerSession: {
+            title: 'Parent session',
+            onOpen: () => undefined,
+          },
+        },
+      }),
+    );
+    expect(html).toContain('Back to');
+    expect(html).toContain('Parent session');
+    expect(html).not.toContain('Managed by');
+    expect(html).not.toContain('bot-avatar-animated');
   });
 });

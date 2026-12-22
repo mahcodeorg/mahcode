@@ -30,16 +30,19 @@ function WatchedSessionPane({
   sessionId,
   desktopTabs,
   onOpenTerminalTab,
+  onCloseTab,
 }: {
   main: WorkspaceMainProps;
   sessionId: string;
   desktopTabs: boolean;
   onOpenTerminalTab?: () => void;
+  onCloseTab?: () => void;
 }) {
   const { socket } = p;
   useEffect(() => socket.watch(sessionId), [socket, sessionId]);
   const record = p.sessions.find((s) => s.id === sessionId) ?? null;
   const owner = record?.owner_session_id ? p.sessions.find((s) => s.id === record.owner_session_id) : null;
+  const ownerBot = owner ? p.botBySessionId?.(owner.id) ?? null : null;
   return (
     <SessionPane
       key={sessionId}
@@ -67,7 +70,17 @@ function WatchedSessionPane({
       }
       attachedSessions={p.sessions}
       ownerSession={
-        owner ? { title: owner.title?.trim() || owner.agent || 'owner session', onOpen: () => p.select(owner.id) } : null
+        owner
+          ? {
+              title: ownerBot?.name?.trim() || owner.title?.trim() || owner.agent || 'owner session',
+              botIcon: ownerBot?.icon ?? null,
+              isBot: Boolean(ownerBot),
+              onOpen: () => {
+                onCloseTab?.();
+                p.select(owner.id);
+              },
+            }
+          : null
       }
       onDeleted={p.onSessionDeleted}
       desktopTabs={desktopTabs}
@@ -135,6 +148,7 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
         sessionId={tab.ref}
         desktopTabs={desktop}
         onOpenTerminalTab={desktop && workspace ? () => openTerminalTab() : undefined}
+        onCloseTab={desktop ? () => closeTab(tab.id) : undefined}
       />
     ) : tab.kind === 'terminal' ? (
       <TerminalTabView key={tab.ref} terminalId={tab.ref} transport={transport} onClose={() => closeTab(tab.id)} />
