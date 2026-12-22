@@ -57,5 +57,10 @@ Notes:
 - Remove the token (and restart the daemon) to go back to the CLI's own login.
 - When the token expires after a year, run `claude setup-token` again and
   replace it.
-- The Claude usage/quota display still reads the CLI's Keychain login; it is
-  unaffected by this token.
+- The Claude usage/quota display still queries the usage endpoint using the
+  CLI's own login when it is valid. When the CLI login is missing, expired,
+  empty, or unreadable and a long-lived token is configured, mahcode does not
+  send the long-lived token to the usage endpoint; it keeps serving cached live
+  usage from running Claude Code sessions with a neutral message
+  (`Live usage updates while Claude Code is running`) instead of reporting the
+  login as expired.

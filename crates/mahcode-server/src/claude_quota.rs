@@ -84,6 +84,35 @@ fn credentials_path() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude/.credentials.json"))
 }
 
+/// Message returned when the CLI's own login is unusable but a long-lived
+/// `claude setup-token` token is configured. Must never say "expired" or tell
+/// the user to run `claude`.
+pub(crate) const LIVE_ONLY_MESSAGE: &str = "Live usage updates while Claude Code is running";
+
+/// Choose an access token from the CLI credentials JSON, or return an error
+/// describing why the usage endpoint cannot be queried.
+///
+/// When `has_long_lived_token` is true, an unusable (missing, expired, empty,
+/// or unreadable) CLI login returns [`LIVE_ONLY_MESSAGE`] instead of asking the
+/// user to refresh or sign in with `claude`.
+pub(crate) fn resolve_credentials_token(
+    json: Option<&str>,
+    has_long_lived_token: bool,
+    now: DateTime<Utc>,
+) -> Result<String, String> {
+    let err = match json {
+        Some(text) => match token_from_credentials(text, now) {
+            Ok(token) => return Ok(token),
+            Err(err) => err,
+        },
+        None => "no Claude Code credentials found".to_string(),
+    };
+    if has_long_lived_token {
+        return Err(LIVE_ONLY_MESSAGE.to_string());
+    }
+    Err(err)
+}
+
 /// Load the raw credentials JSON: Keychain on macOS first, then the file.
 async fn load_credentials_json() -> Option<String> {
     if cfg!(target_os = "macos") {
@@ -310,10 +339,12 @@ struct RealSource;
 impl ClaudeUsageSource for RealSource {
     fn fetch(&self, now: DateTime<Utc>) -> BoxFuture<'_, Result<QuotaSummary, FetchFailure>> {
         Box::pin(async move {
-            let json = load_credentials_json()
-                .await
-                .ok_or_else(|| "no Claude Code credentials found".to_string())?;
-            let token = token_from_credentials(&json, now)?;
+            let json = load_credentials_json().await;
+            if let Ok(token) = resolve_credentials_token(json.as_deref(), false, now) {
+                return fetch_usage(&token).await;
+            }
+            let has_long_lived = crate::claude_auth::oauth_token().await.is_some();
+            let token = resolve_credentials_token(json.as_deref(), has_long_lived, now)?;
             fetch_usage(&token).await
         })
     }

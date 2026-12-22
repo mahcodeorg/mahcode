@@ -411,3 +411,65 @@ fn disabled_extra_usage_and_unit_multiplier_are_omitted() {
     assert!(summary.notes.is_empty());
     assert!(summary.groups[0].buckets[0].multiplier.is_none());
 }
+
+#[test]
+fn resolve_credentials_valid_cli_login_ignores_long_lived_flag() {
+    let now = utc(12, 0, 0);
+    let future = now.timestamp_millis() + 60_000;
+    let ok = format!(r#"{{"claudeAiOauth":{{"accessToken":"fake-cli-tok","expiresAt":{future}}}}}"#);
+    assert_eq!(resolve_credentials_token(Some(&ok), false, now).unwrap(), "fake-cli-tok");
+    assert_eq!(resolve_credentials_token(Some(&ok), true, now).unwrap(), "fake-cli-tok");
+}
+
+#[test]
+fn resolve_credentials_unusable_with_long_lived_token_returns_neutral_message() {
+    let now = utc(12, 0, 0);
+    let expired = r#"{"claudeAiOauth":{"accessToken":"fake-old","expiresAt":0}}"#;
+    let empty = r#"{"claudeAiOauth":{"accessToken":""}}"#;
+    let cases = [None, Some(expired), Some(empty), Some("{}"), Some("not json")];
+    for case in cases {
+        let err = resolve_credentials_token(case, true, now).unwrap_err();
+        assert_eq!(err, LIVE_ONLY_MESSAGE);
+        let lower = err.to_lowercase();
+        assert!(!lower.contains("expired"), "{err}");
+        assert!(!lower.contains("not signed in"), "{err}");
+        assert!(!lower.contains("run `claude`"), "{err}");
+    }
+}
+
+#[test]
+fn resolve_credentials_unusable_without_long_lived_token_keeps_existing_messages() {
+    let now = utc(12, 0, 0);
+    let expired = r#"{"claudeAiOauth":{"accessToken":"fake-old","expiresAt":0}}"#;
+    let empty = r#"{"claudeAiOauth":{"accessToken":""}}"#;
+    assert_eq!(resolve_credentials_token(None, false, now).unwrap_err(), "no Claude Code credentials found");
+    assert_eq!(
+        resolve_credentials_token(Some(expired), false, now).unwrap_err(),
+        "Claude OAuth token expired; run `claude` to refresh"
+    );
+    assert_eq!(resolve_credentials_token(Some(empty), false, now).unwrap_err(), "Claude OAuth token missing");
+    assert_eq!(
+        resolve_credentials_token(Some("{}"), false, now).unwrap_err(),
+        "Claude Code is not signed in with a subscription"
+    );
+    assert_eq!(resolve_credentials_token(Some("not json"), false, now).unwrap_err(), "unreadable Claude credentials");
+}
+
+#[tokio::test]
+async fn live_snapshot_past_ttl_with_neutral_failure_stays_stale_without_expired_error() {
+    let (cache, now, calls) = cache_with(vec![Err(LIVE_ONLY_MESSAGE.into())]);
+    cache.record_live_windows(&live_windows()).await;
+    let fresh = cache.get().await;
+    let recorded_at = fresh.fetched_at.clone();
+    assert!(fresh.available && !fresh.stale);
+
+    *now.lock().unwrap() = utc(12, 2, 0);
+    let stale = cache.get().await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(stale.available && stale.stale);
+    assert_eq!(stale.fetched_at, recorded_at);
+    assert_eq!(stale.groups.len(), 1);
+    assert!((bucket(&stale, "session").remaining_fraction - 0.38).abs() < 1e-9);
+    assert_eq!(stale.error.as_deref(), Some(LIVE_ONLY_MESSAGE));
+    assert!(!stale.error.as_deref().unwrap_or_default().to_lowercase().contains("expired"));
+}

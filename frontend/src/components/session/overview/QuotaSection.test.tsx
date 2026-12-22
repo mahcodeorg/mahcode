@@ -99,4 +99,19 @@ describe('QuotaSection', () => {
     expect(html).not.toContain('Refresh Antigravity quota');
     expect(html).not.toContain('reset passed');
   });
+
+  it('shows no inline expired hint for the neutral live-only message', () => {
+    const liveOnly: AntigravityQuotaSnapshot = {
+      ...baseSnapshot,
+      error: 'Live usage updates while Claude Code is running',
+    };
+    const html = renderToStaticMarkup(
+      <QuotaSection provider="claude" snapshot={liveOnly} stale={true} />,
+    );
+    expect(html).toContain('cached 3h ago');
+    expect(html).toContain('title="Live usage updates while Claude Code is running"');
+    expect(html).not.toMatch(/<p[\s>]/);
+    expect(html.toLowerCase()).not.toContain('expired');
+    expect(html.toLowerCase()).not.toContain('run `claude`');
+  });
 });

@@ -6,6 +6,13 @@
 
 ---
 
+### Claude quota card: neutral message when long-lived token is configured (2026-12-22)
+
+- Fixed false `"Claude OAuth token expired; run \`claude\` to refresh"` when mahcode runs `claude` with a long-lived `claude setup-token` token (`CLAUDE_CODE_OAUTH_TOKEN`) and the CLI's own credentials file is leftover/expired/missing/unreadable.
+- `crates/mahcode-server/src/claude_quota.rs`: added `LIVE_ONLY_MESSAGE` (`"Live usage updates while Claude Code is running"`) and pure `resolve_credentials_token(json, has_long_lived_token, now)`. `RealSource::fetch` only checks `claude_auth::oauth_token()` when the CLI login is unusable and never sends the long-lived token to the usage endpoint. Existing `get_with_force`, `from_summary_with_error`, `probe_if_due`, `should_background_probe`, and `spawn_background_probe` behaviour is preserved unchanged.
+- Added unit tests in `crates/mahcode-server/src/claude_quota_tests.rs` and a neutral-message test case in `frontend/src/components/session/overview/QuotaSection.test.tsx` (confirming `QuotaSection.tsx`'s `/expired/i` hint does not trigger), and updated `docs/guides/claude-code-login.md`.
+- Gates: `cargo check --workspace` ok, `cargo test --workspace` 2,677 passed / 0 failed / 1 ignored, `cargo clippy --workspace -- -D warnings` clean, `./scripts/check-naming.sh` clean, largest `.rs` 1,000 (`claude_quota.rs` 652 / `claude_quota_tests.rs` 475); `vitest run src/components/session/overview/QuotaSection.test.tsx` 6 passed / 0 failed, `tsc -b` clean.
+
 ### Session cards: plain context number, "last interacted" label (2026-12-22)
 
 - `SessionCardGauge` is now just the coloured percentage (no bar); `GaugeBar` stays for the hover panel and Overview.
