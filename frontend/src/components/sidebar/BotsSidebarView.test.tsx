@@ -78,6 +78,49 @@ describe('BotsSidebarView', () => {
     expect(html).toContain('data-testid="bots-sidebar-empty"');
     expect(html).toContain('No bots yet');
     expect(html).not.toContain('data-testid="bots-sidebar-list"');
+    expect(html).not.toContain('data-testid="bots-empty-create-btn"');
+  });
+
+  it('renders a New bot button and project selector when empty with multiple projects', () => {
+    const html = renderToStaticMarkup(
+      <BotsSidebarView
+        projects={[projA, projB]}
+        botsByProject={new Map()}
+        onCreateBot={() => undefined}
+        nowMs={NOW}
+      />,
+    );
+    expect(html).toContain('data-testid="bots-empty-create-btn"');
+    expect(html).toContain('New bot');
+    expect(html).toContain('data-testid="bots-empty-project-select"');
+    expect(html).toContain('value="p1"');
+    expect(html).toContain('value="p2"');
+  });
+
+  it('renders a New bot button without a project selector when only one project exists', () => {
+    const html = renderToStaticMarkup(
+      <BotsSidebarView
+        projects={[projA]}
+        botsByProject={new Map()}
+        onCreateBot={() => undefined}
+        nowMs={NOW}
+      />,
+    );
+    expect(html).toContain('data-testid="bots-empty-create-btn"');
+    expect(html).not.toContain('data-testid="bots-empty-project-select"');
+  });
+
+  it('prompts to add a project first when no projects exist', () => {
+    const html = renderToStaticMarkup(
+      <BotsSidebarView
+        projects={[]}
+        botsByProject={new Map()}
+        onCreateBot={() => undefined}
+        nowMs={NOW}
+      />,
+    );
+    expect(html).toContain('Add a project first to create a bot.');
+    expect(html).not.toContain('data-testid="bots-empty-create-btn"');
   });
 
   it('sorts attention, unread, working/waiting, failed, then idle by recency and name', () => {

@@ -1,5 +1,5 @@
-import { Bot } from 'lucide-react';
-import { useMemo } from 'react';
+import { Bot, Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type { BotView } from '../../api/bots';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { HostSection } from '../../sidebar/hostSections';
@@ -17,6 +17,7 @@ export interface BotsSidebarViewProps {
   activeSessionId?: string | null;
   showModels?: boolean;
   onSelectBot?: (bot: BotView) => void;
+  onCreateBot?: (projectId: string) => void;
   nowMs?: number;
 }
 
@@ -86,17 +87,28 @@ export function BotsSidebarView({
   activeSessionId = null,
   showModels = true,
   onSelectBot,
+  onCreateBot,
   nowMs,
 }: BotsSidebarViewProps) {
-  const entries = useMemo<FlattenedBotEntry[]>(() => {
-    if (!botsByProject || botsByProject.size === 0) return [];
-
-    const visibleProjects =
+  const visibleProjects = useMemo(
+    () =>
       hostSections && hostSections.length > 0
         ? hostSections
             .filter((section) => !hostFilter?.length || hostFilter.includes(section.id))
             .flatMap((section) => section.projects)
-        : projects;
+        : projects,
+    [projects, hostSections, hostFilter],
+  );
+
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(
+    () => visibleProjects[0]?.id ?? '',
+  );
+  const activeProjectId = visibleProjects.some((p) => p.id === selectedProjectId)
+    ? selectedProjectId
+    : (visibleProjects[0]?.id ?? '');
+
+  const entries = useMemo<FlattenedBotEntry[]>(() => {
+    if (!botsByProject || botsByProject.size === 0) return [];
 
     const projectNamesById = new Map<string, string>();
     for (const project of visibleProjects) {
@@ -134,19 +146,18 @@ export function BotsSidebarView({
 
     return collected;
   }, [
-    projects,
+    visibleProjects,
     botsByProject,
-    hostSections,
-    hostFilter,
     botSessionsById,
     runningManagedByBot,
     compactingSessionIds,
   ]);
 
   if (entries.length === 0) {
+    const canCreate = onCreateBot != null && visibleProjects.length > 0;
     return (
       <div
-        className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center"
+        className="flex flex-col items-center justify-center gap-3 px-4 py-10 text-center"
         data-testid="bots-sidebar-empty"
       >
         <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-fg/[0.06] text-muted">
@@ -155,9 +166,43 @@ export function BotsSidebarView({
         <div className="space-y-0.5">
           <p className="text-[12px] font-medium text-fg/90">No bots yet</p>
           <p className="text-[11px] leading-4 text-muted">
-            Create a bot inside a project to see it here.
+            {visibleProjects.length === 0
+              ? 'Add a project first to create a bot.'
+              : canCreate
+                ? 'Create a bot to coordinate work inside a project.'
+                : 'Create a bot inside a project to see it here.'}
           </p>
         </div>
+        {canCreate ? (
+          <div className="flex w-full max-w-[200px] flex-col items-stretch gap-2 pt-0.5">
+            {visibleProjects.length > 1 ? (
+              <select
+                aria-label="Project for new bot"
+                data-testid="bots-empty-project-select"
+                value={activeProjectId}
+                onChange={(e) => setSelectedProjectId(e.target.value)}
+                className="h-7 w-full rounded-md border border-border bg-panel px-2 text-[11px] text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+              >
+                {visibleProjects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <button
+              type="button"
+              data-testid="bots-empty-create-btn"
+              onClick={() => {
+                if (activeProjectId) onCreateBot(activeProjectId);
+              }}
+              className="inline-flex h-7 items-center justify-center gap-1 rounded-md bg-accent px-2.5 text-[11px] font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            >
+              <Plus size={12} />
+              <span>New bot</span>
+            </button>
+          </div>
+        ) : null}
       </div>
     );
   }

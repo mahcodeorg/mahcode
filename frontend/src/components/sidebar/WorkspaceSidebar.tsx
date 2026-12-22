@@ -342,6 +342,7 @@ export function WorkspaceSidebar({
             activeSessionId={activeSessionId}
             showModels={prefs.show_models}
             onSelectBot={onSelectBot}
+            onCreateBot={onCreateBot}
           />
         ) : (
           <>

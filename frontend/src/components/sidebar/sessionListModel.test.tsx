@@ -5,7 +5,7 @@ import type { WorkspaceRecord } from '../../api/workspaces';
 import type { SidebarGroup, WorkspaceNode } from '../../sidebar/workspaceTreeModel';
 import { ProjectGroupSection } from './ProjectGroupSection';
 import { expandedKey, inlineWorkspace, showMoreLabel, splitVisible } from './sessionListModel';
-import type { SidebarGroupsProps } from './SidebarGroups';
+import { SidebarGroups, type SidebarGroupsProps } from './SidebarGroups';
 import { WorkspaceCard } from './WorkspaceCard';
 
 function ws(id: string, kind: WorkspaceRecord['kind'], branch: string): WorkspaceRecord {
@@ -142,5 +142,39 @@ describe('show more / show less', () => {
     );
     expect(html).toContain('data-testid="sessions-show-less"');
     expect(html.indexOf('Title d')).toBeLessThan(html.indexOf('Show less'));
+  });
+});
+
+describe('alternating project stripes', () => {
+  const makeGroup = (id: string, label: string, children?: SidebarGroup[]): SidebarGroup => ({
+    key: id,
+    label,
+    project: { id, name: label, path: `/r/${id}`, created_at: '2026-12-01T00:00:00Z' },
+    workspaces: [node(ws(`w-${id}`, 'primary', 'main'), [session(`s-${id}`)])],
+    children,
+  });
+
+  it('alternates data-project-stripe on top-level projects and leaves nested children untinted', () => {
+    const nested = makeGroup('p2-child', 'nested-child');
+    const groups = [
+      makeGroup('p1', 'alpha'),
+      makeGroup('p2', 'beta', [nested]),
+      makeGroup('p3', 'gamma'),
+    ];
+    const html = renderToStaticMarkup(
+      <SidebarGroups groups={groups} collapsed={new Set()} showModels />,
+    );
+
+    const stripes = [...html.matchAll(/data-project-id="([^"]+)"(?:[^>]*data-project-stripe="([^"]+)")?/g)].map(
+      (m) => [m[1], m[2] ?? null],
+    );
+    expect(stripes).toEqual([
+      ['p1', 'even'],
+      ['p2', 'odd'],
+      ['p2-child', null],
+      ['p3', 'even'],
+    ]);
+    expect(html).toContain('bg-fg/[0.035]');
+    expect(html).toContain('space-y-1.5');
   });
 });
