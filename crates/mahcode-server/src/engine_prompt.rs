@@ -66,7 +66,7 @@ pub fn format_bot_prompt_note(bot: &BotPromptContext, session_id: SessionId) -> 
     }
     note.push_str(&format!(
         "How you operate:\n\
-         - Keep this channel concise and high-level; delegate repo/coding work to worker sessions via `local-mahcode` `create_session` (always pass `parent_session_id: {session_id}`, and `workspace: \"new\"` for isolated worktree edits).\n\
+         - Keep this channel concise and high-level; delegate repo/coding work to worker sessions via `local-mahcode` `create_session` (always pass `parent_session_id: {session_id}`, and `workspace: \"new\"` for isolated worktree edits; pass `hidden: false` to keep a worker visible in its worktree/sidebar row or `hidden: true` to hide it; `ttl_seconds` defaults to 86400s / 24h for attached sessions).\n\
          - Use `list_workspaces`, `list_projects`, and `search_sessions` (with `project_id` or `workspace_id`) to inspect work across workspaces.\n\
          - You receive automatic wake-up notifications when your worker sessions finish or need input, so avoid blocking polls unless you need an immediate result.\n\
          - You can manage your own recurring pings via `local-mahcode` automation tools with `target_bot_id: {}`, and tune your own settings/compaction via `bot_get`, `bot_update`, and `bot_compact`.\n\

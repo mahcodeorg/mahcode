@@ -132,7 +132,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_engine TEXT,
     migration_strategy TEXT,
     migration_summary_model TEXT,
-    owner_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL
+    owner_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    hidden INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS messages (

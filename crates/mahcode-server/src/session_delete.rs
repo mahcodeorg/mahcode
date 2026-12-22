@@ -51,6 +51,10 @@ pub(crate) async fn delete_idle_session_tree(
         return Err(busy());
     }
     let session_ids = tree.iter().map(|session| session.id).collect::<Vec<_>>();
+    let workspace_ids: std::collections::BTreeSet<String> = tree
+        .iter()
+        .filter_map(|session| session.workspace_id.clone())
+        .collect();
     for descendant in &session_ids {
         state
             .todo_tools
@@ -71,6 +75,7 @@ pub(crate) async fn delete_idle_session_tree(
             session_id: *descendant,
         });
     }
+    crate::routes_workspaces::cleanup_empty_managed_workspaces(state, workspace_ids).await;
     Ok(session_ids)
 }
 

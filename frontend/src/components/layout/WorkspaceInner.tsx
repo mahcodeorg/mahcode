@@ -225,7 +225,10 @@ export function WorkspaceInner({
   const treeSessions = useMemo(
     () =>
       data.sessions.filter(
-        (s) => !s.parent_session_id && !s.owner_session_id && !bots.botSessionIds.has(s.id),
+        (s) =>
+          !s.parent_session_id &&
+          !(s.hidden === true || (Boolean(s.owner_session_id) && s.hidden !== false)) &&
+          !bots.botSessionIds.has(s.id),
       ),
     [data.sessions, bots.botSessionIds],
   );

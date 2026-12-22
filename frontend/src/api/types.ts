@@ -68,6 +68,8 @@ export interface SessionRecord
   parent_session_id: Uuid | null;
   /** Session that owns/attached this session; absent on older daemons. */
   owner_session_id?: Uuid | null;
+  /** When true, hides this session from the main sidebar and workspace/worktree lists. */
+  hidden?: boolean;
   agent: string;
   title: string | null;
   status: SessionStatus;

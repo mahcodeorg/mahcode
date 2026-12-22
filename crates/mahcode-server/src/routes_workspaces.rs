@@ -354,6 +354,16 @@ pub(crate) async fn delete_workspace_core(
     force: bool,
     delete_sessions: bool,
 ) -> Result<(), (StatusCode, &'static str, Option<String>)> {
+    delete_workspace_core_in(state, &data_dir(), workspace_id, force, delete_sessions).await
+}
+
+pub(crate) async fn delete_workspace_core_in(
+    state: &AppState,
+    data_dir: &std::path::Path,
+    workspace_id: &str,
+    force: bool,
+    delete_sessions: bool,
+) -> Result<(), (StatusCode, &'static str, Option<String>)> {
     let ws = match state.db.get_workspace(workspace_id) {
         Ok(Some(ws)) => ws,
         Ok(None) => return Err((StatusCode::NOT_FOUND, "workspace_not_found", None)),
@@ -401,7 +411,7 @@ pub(crate) async fn delete_workspace_core(
     }
 
     if let Err(err) = crate::workspace_remove::ensure_inside_managed_root(
-        &data_dir(),
+        data_dir,
         &ws.project_id,
         &PathBuf::from(&ws.path),
     ) {
@@ -429,9 +439,9 @@ pub(crate) async fn delete_workspace_core(
 
     if delete_sessions {
         for (session_id, _) in &sessions {
-            match crate::routes_session_meta::delete_session(
-                State(state.clone()),
-                Path(session_id.to_string()),
+            match crate::routes_session_meta::delete_session_no_cleanup(
+                state,
+                &session_id.to_string(),
             )
             .await
             {
@@ -468,6 +478,57 @@ pub(crate) async fn delete_workspace_core(
             "internal_error",
             Some(err.to_string()),
         )),
+    }
+}
+
+/// Best-effort cascade cleanup: for each workspace id, if it is a non-primary
+/// managed workspace with zero remaining sessions, delete it via
+/// [`delete_workspace_core`]. Failures (including git worktree removal errors)
+/// are logged as warnings and never fail the caller or sweeper loop.
+pub(crate) async fn cleanup_empty_managed_workspaces(
+    state: &AppState,
+    workspace_ids: impl IntoIterator<Item = String>,
+) {
+    cleanup_empty_managed_workspaces_in(state, &data_dir(), workspace_ids).await;
+}
+
+pub(crate) async fn cleanup_empty_managed_workspaces_in(
+    state: &AppState,
+    data_dir: &std::path::Path,
+    workspace_ids: impl IntoIterator<Item = String>,
+) {
+    for workspace_id in workspace_ids {
+        let ws = match state.db.get_workspace(&workspace_id) {
+            Ok(Some(ws)) => ws,
+            Ok(None) => continue,
+            Err(err) => {
+                tracing::warn!(%err, workspace_id = %workspace_id, "empty workspace cleanup: failed to load workspace");
+                continue;
+            }
+        };
+        if ws.kind != WorkspaceKind::Managed {
+            continue;
+        }
+        let remaining = match state.db.workspace_session_states(&workspace_id) {
+            Ok(rows) => rows.len(),
+            Err(err) => {
+                tracing::warn!(%err, workspace_id = %workspace_id, "empty workspace cleanup: failed to list sessions");
+                continue;
+            }
+        };
+        if remaining > 0 {
+            continue;
+        }
+        if let Err((_, code, msg)) =
+            delete_workspace_core_in(state, data_dir, &workspace_id, false, false).await
+        {
+            tracing::warn!(
+                workspace_id = %workspace_id,
+                code,
+                detail = msg.as_deref().unwrap_or(""),
+                "empty workspace cleanup: failed to delete managed workspace"
+            );
+        }
     }
 }
 

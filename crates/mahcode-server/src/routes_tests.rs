@@ -833,6 +833,7 @@ fn _record_type_guard() {
         migration_strategy: None,
         migration_summary_model: None,
         owner_session_id: None,
+        hidden: false,
         permission_mode: None,
         workspace_id: None,
         last_read_at: None,

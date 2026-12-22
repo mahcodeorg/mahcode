@@ -150,4 +150,16 @@ describe('buildSidebarModel', () => {
     const withoutOwner = tree(buildSidebarModel({ sessions: [attached], projects }));
     expect(withoutOwner.pinned.map((e) => e.session.id)).toEqual([attached.id]);
   });
+
+  it('shows attached sessions with hidden=false and hides those with hidden=true', () => {
+    const owner = session('a', 1);
+    const visibleAttached = session('a', 2, { owner_session_id: owner.id, hidden: false });
+    const hiddenAttached = session('a', 3, { owner_session_id: owner.id, hidden: true });
+
+    const model = tree(buildSidebarModel({ sessions: [owner, visibleAttached, hiddenAttached], projects }));
+    const visibleIds = model.groups.find((g) => g.project.id === 'a')?.visible.map((s) => s.id) ?? [];
+    expect(visibleIds).toContain(owner.id);
+    expect(visibleIds).toContain(visibleAttached.id);
+    expect(visibleIds).not.toContain(hiddenAttached.id);
+  });
 });

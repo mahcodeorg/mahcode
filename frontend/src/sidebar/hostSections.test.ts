@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { IDLE_HOST, type HostSnapshot } from '../store/hosts';
 import type { ServerConfig } from '../store/servers';
 import { hostInfo, project, session, workspace } from '../testutil/hostFixtures';
-import { buildHostSections, loadCollapsedHosts, saveCollapsedHosts } from './hostSections';
+import { buildHostSections, loadCollapsedHosts, saveCollapsedHosts, treeSessionsOf } from './hostSections';
 
 const direct: ServerConfig = { id: 'a', name: 'Laptop', baseUrl: 'http://127.0.0.1:4040' };
 const remote: ServerConfig = { id: 'b', name: 'Studio', baseUrl: 'http://studio:4040' };
@@ -53,5 +53,16 @@ describe('buildHostSections', () => {
     const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
     saveCollapsedHosts(store, new Set(['b']));
     expect([...loadCollapsedHosts(store)]).toEqual(['b']);
+  });
+
+  it('treeSessionsOf shows attached sessions with hidden=false and hides hidden=true or legacy attached', () => {
+    const plain = session('s1', 'p1', 'w1', 'Plain');
+    const visibleAttached = { ...session('s2', 'p1', 'w1', 'Visible'), owner_session_id: 's1', hidden: false };
+    const hiddenAttached = { ...session('s3', 'p1', 'w1', 'Hidden'), owner_session_id: 's1', hidden: true };
+    const legacyAttached = { ...session('s4', 'p1', 'w1', 'Legacy'), owner_session_id: 's1' };
+    expect(treeSessionsOf([plain, visibleAttached, hiddenAttached, legacyAttached]).map((s) => s.id)).toEqual([
+      's1',
+      's2',
+    ]);
   });
 });

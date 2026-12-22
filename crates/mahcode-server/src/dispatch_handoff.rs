@@ -199,6 +199,7 @@ fn finalize_handoff(
                 ttl_seconds: None,
                 automation_id: None,
                 owner_session_id: None,
+                hidden: false,
             },
         )?;
 
