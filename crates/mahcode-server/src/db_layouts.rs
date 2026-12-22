@@ -69,6 +69,7 @@ pub struct LayoutDocument {
 pub fn default_ui_prefs() -> Value {
     json!({
         "sidebar": {
+            "view": "projects",
             "group_by": "project",
             "sort": "smart",
             "filter": "all",
@@ -140,6 +141,7 @@ enum UiPref {
 fn ui_pref_schema(section: &str, key: &str) -> Option<UiPref> {
     use UiPref::*;
     Some(match (section, key) {
+        ("sidebar", "view") => Enum(&["projects", "bots"]),
         ("sidebar", "group_by") => Enum(&["project", "status", "none"]),
         ("sidebar", "sort") => Enum(&["smart", "recent", "name", "manual"]),
         ("sidebar", "filter") => Enum(&["all", "active", "unread"]),

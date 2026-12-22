@@ -9,6 +9,7 @@ import type { WorkspaceId } from './workspaces';
 // Global UI state: `GET/PUT /api/ui-state`
 // ---------------------------------------------------------------------------
 
+export type SidebarView = 'projects' | 'bots';
 export type SidebarGroupBy = 'project' | 'status' | 'none';
 export type SidebarSort = 'smart' | 'recent' | 'name' | 'manual';
 export type SidebarSessionFilter = 'all' | 'active' | 'unread';
@@ -16,6 +17,8 @@ export type RightPanelTab = 'changes' | 'checks' | 'notes';
 
 /** Sidebar options menu (§5.2). */
 export interface SidebarPrefs {
+  /** Top-level sidebar view; absent/undefined is treated as `'projects'`. */
+  view?: SidebarView;
   group_by: SidebarGroupBy;
   sort: SidebarSort;
   filter: SidebarSessionFilter;
@@ -75,6 +78,7 @@ export interface PutUiStateRequest {
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
   sidebar: {
+    view: 'projects',
     group_by: 'project',
     sort: 'smart',
     filter: 'all',

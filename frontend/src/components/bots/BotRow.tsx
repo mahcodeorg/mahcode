@@ -18,6 +18,8 @@ export interface BotRowProps {
   bot: BotView;
   /** The bot's own session, for its last interaction and context window. */
   session?: SessionRecord;
+  /** Optional muted project label shown beside the bot's name in flat cross-project views. */
+  projectLabel?: string;
   selected?: boolean;
   showModel?: boolean;
   runningManagedCount?: number;
@@ -30,6 +32,7 @@ export interface BotRowProps {
 export function BotRow({
   bot,
   session,
+  projectLabel,
   selected = false,
   showModel = true,
   runningManagedCount = 0,
@@ -80,7 +83,18 @@ export function BotRow({
       />
       <span className="flex min-w-0 flex-1 flex-col justify-center">
         <span className="flex h-[18px] min-w-0 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{bot.name}</span>
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="min-w-0 truncate text-[13px] font-semibold">{bot.name}</span>
+            {projectLabel ? (
+              <span
+                className="max-w-[96px] shrink-0 truncate rounded bg-fg/[0.06] px-1.5 py-px text-[10px] font-medium text-muted/80"
+                data-testid="bot-row-project"
+                title={projectLabel}
+              >
+                {projectLabel}
+              </span>
+            ) : null}
+          </span>
           {status ? (
             <span className={clsx('shrink-0 text-[11px]', status.className)} data-testid="bot-row-status">
               {status.label}

@@ -31,6 +31,7 @@ fn ui_state_defaults_merge_and_conflict() {
     let db = Database::open_in_memory().expect("db");
     let initial = db.get_ui_state().expect("get initial");
     assert_eq!(initial.revision, 0);
+    assert_eq!(initial.prefs["sidebar"]["view"], "projects");
     assert_eq!(initial.prefs["sidebar"]["group_by"], "project");
     assert_eq!(initial.active_workspace_id, None);
 
@@ -131,7 +132,11 @@ fn ui_state_patch_validates_keys_and_types() {
     let db = Database::open_in_memory().expect("db");
     assert!(put_prefs(&db, 0, json!({"sidebar": {"sort": "recent", "collapsed": ["project:a"]}})).is_ok());
     assert!(put_prefs(&db, 1, json!({"panels": {"sidebar_width": 320, "right_panel_tab": "notes"}})).is_ok());
+    assert!(put_prefs(&db, 2, json!({"sidebar": {"view": "bots"}})).is_ok());
+    assert_eq!(db.get_ui_state().expect("get view").prefs["sidebar"]["view"], "bots");
     for bad in [
+        json!({"sidebar": {"view": "bogus"}}),
+        json!({"sidebar": {"view": 123}}),
         json!({"sidebar": {"sort": "bogus"}}),
         json!({"sidebar": {"show_models": "yes"}}),
         json!({"sidebar": {"unknown_key": 1}}),
@@ -141,9 +146,9 @@ fn ui_state_patch_validates_keys_and_types() {
         json!({"panels": {"sidebar_width": 1e9}}),
         json!({"panels": {"sidebar_width": 3.5}}),
     ] {
-        assert!(put_prefs(&db, 2, bad.clone()).is_err(), "accepted {bad}");
+        assert!(put_prefs(&db, 3, bad.clone()).is_err(), "accepted {bad}");
     }
-    assert_eq!(db.get_ui_state().expect("get").revision, 2);
+    assert_eq!(db.get_ui_state().expect("get").revision, 3);
 }
 
 #[test]

@@ -162,4 +162,64 @@ describe('WorkspaceSidebar (§5.2)', () => {
     expect(html).toContain('No matching workspaces');
     expect(html).not.toContain('Sidebar Work');
   });
+
+  it('renders Projects | Bots segmented toggle and switches to flat Bots view', () => {
+    const bot = {
+      id: 'b1',
+      project_id: 'p1',
+      session_id: 'sess-b1',
+      name: 'Planner',
+      icon: 'bot',
+      color: 'purple',
+      instructions: 'Coordinate work',
+      compactor_model: null,
+      compactor_prompt: null,
+      auto_compact_tokens: 200_000,
+      auto_compact_on_idle: false,
+      keep_recent_turns: 5,
+      created_at: 1,
+      updated_at: 100,
+      status: 'running' as const,
+      unread: false,
+      attention: null,
+      context_tokens: 10_000,
+      selected_model: 'anthropic/claude-sonnet-4',
+      managed_session_count: 1,
+      schedule_count: 0,
+      latest_checkpoint: null,
+    };
+    const botsByProject = new Map([['p1', [bot]]]);
+
+    const projectsHtml = renderToStaticMarkup(
+      <WorkspaceSidebar
+        projects={[project]}
+        workspaces={[workspace]}
+        sessions={[session]}
+        prefs={makePrefs({ view: 'projects' })}
+        botsByProject={botsByProject}
+      />,
+    );
+    expect(projectsHtml).toContain('role="tablist"');
+    expect(projectsHtml).toContain('aria-label="Sidebar view"');
+    expect(projectsHtml).toContain('data-testid="bots-tab-indicator"');
+    expect(projectsHtml).toContain('aria-label="New workspace"');
+    expect(projectsHtml).not.toContain('data-testid="bots-sidebar-list"');
+
+    const botsHtml = renderToStaticMarkup(
+      <WorkspaceSidebar
+        projects={[project]}
+        workspaces={[workspace]}
+        sessions={[session]}
+        prefs={makePrefs({ view: 'bots' })}
+        botsByProject={botsByProject}
+      />,
+    );
+    expect(botsHtml).toContain('aria-label="Bots"');
+    expect(botsHtml).toContain('data-testid="bots-sidebar-list"');
+    expect(botsHtml).toContain('Planner');
+    expect(botsHtml).toContain('data-testid="bot-row-project"');
+    expect(botsHtml).toContain('>mahcode<');
+    expect(botsHtml).not.toContain('data-testid="bots-tab-indicator"');
+    expect(botsHtml).not.toContain('aria-label="New workspace"');
+  });
 });
