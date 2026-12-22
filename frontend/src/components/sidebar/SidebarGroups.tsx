@@ -36,6 +36,7 @@ export interface SidebarGroupsProps {
   compactingSessionIds?: ReadonlySet<string>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
+  onNewSession?: (projectId: string) => void;
 }
 
 export interface ProjectDropState {

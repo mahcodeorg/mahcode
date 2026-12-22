@@ -1,6 +1,8 @@
 import { clsx } from 'clsx';
-import { Plus } from 'lucide-react';
+import { Bot, Plus, SquarePen } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
+import { Menu, MenuItem } from '../ui/Menu';
 import { BotAvatar } from './BotAvatar';
 import {
   botActivityBorderClass,
@@ -20,7 +22,79 @@ export interface ProjectBotStripProps {
   runningManagedByBot?: ReadonlyMap<string, number>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: () => void;
+  onNewSession?: () => void;
   readOnly?: boolean;
+}
+
+export interface ProjectAddMenuOption {
+  id: 'add-bot' | 'new-session';
+  label: string;
+  disabled: boolean;
+  onSelect: () => void;
+}
+
+export interface ProjectAddMenuItemsProps {
+  atBotLimit: boolean;
+  onCreateBot?: () => void;
+  onNewSession?: () => void;
+  onClose: () => void;
+}
+
+export function buildProjectAddMenuOptions({
+  atBotLimit,
+  onCreateBot,
+  onNewSession,
+  onClose,
+}: ProjectAddMenuItemsProps): ProjectAddMenuOption[] {
+  const options: ProjectAddMenuOption[] = [];
+  if (onCreateBot != null) {
+    options.push({
+      id: 'add-bot',
+      label: atBotLimit ? `Add a bot (max ${MAX_BOTS_PER_PROJECT})` : 'Add a bot',
+      disabled: atBotLimit,
+      onSelect: () => {
+        if (atBotLimit) return;
+        onClose();
+        onCreateBot();
+      },
+    });
+  }
+  if (onNewSession != null) {
+    options.push({
+      id: 'new-session',
+      label: 'New session',
+      disabled: false,
+      onSelect: () => {
+        onClose();
+        onNewSession();
+      },
+    });
+  }
+  return options;
+}
+
+export function ProjectAddMenuItems(props: ProjectAddMenuItemsProps) {
+  const options = buildProjectAddMenuOptions(props);
+  return (
+    <>
+      {options.map((option) => (
+        <MenuItem
+          key={option.id}
+          icon={
+            option.id === 'add-bot' ? (
+              <Bot className="h-4 w-4" aria-hidden />
+            ) : (
+              <SquarePen className="h-4 w-4" aria-hidden />
+            )
+          }
+          disabled={option.disabled}
+          onSelect={option.onSelect}
+        >
+          {option.label}
+        </MenuItem>
+      ))}
+    </>
+  );
 }
 
 /**
@@ -35,12 +109,19 @@ export function ProjectBotStrip({
   runningManagedByBot,
   onSelectBot,
   onCreateBot,
+  onNewSession,
   readOnly = false,
 }: ProjectBotStripProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const addRef = useRef<HTMLButtonElement>(null);
   const visibleBots = bots.slice(0, MAX_BOTS_PER_PROJECT);
-  const canAdd = !readOnly && onCreateBot != null && bots.length < MAX_BOTS_PER_PROJECT;
+  const atBotLimit = bots.length >= MAX_BOTS_PER_PROJECT;
+  const canAddBot = !readOnly && onCreateBot != null && !atBotLimit;
+  const canNewSession = !readOnly && onNewSession != null;
+  const showAddButton = canAddBot || canNewSession;
+  const addLabel = projectLabel ? `Add bot or session to ${projectLabel}` : 'Add bot or session';
 
-  if (visibleBots.length === 0 && !canAdd) return null;
+  if (visibleBots.length === 0 && !showAddButton) return null;
 
   return (
     <div
@@ -110,16 +191,37 @@ export function ProjectBotStrip({
         );
       })}
 
-      {canAdd ? (
-        <button
-          type="button"
-          onClick={onCreateBot}
-          title={projectLabel ? `Add bot to ${projectLabel}` : 'Add bot'}
-          aria-label={projectLabel ? `Add bot to ${projectLabel}` : 'Add bot'}
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-border text-faint transition-colors hover:border-faint hover:bg-fg/5 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <Plus size={18} aria-hidden />
-        </button>
+      {showAddButton ? (
+        <>
+          <button
+            ref={addRef}
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            title={addLabel}
+            aria-label={addLabel}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-border text-faint transition-colors hover:border-faint hover:bg-fg/5 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Plus size={18} aria-hidden />
+          </button>
+          {menuOpen ? (
+            <Menu
+              anchorRef={addRef}
+              onClose={() => setMenuOpen(false)}
+              label={addLabel}
+              align="start"
+              width={210}
+            >
+              <ProjectAddMenuItems
+                atBotLimit={atBotLimit}
+                onCreateBot={onCreateBot}
+                onNewSession={onNewSession}
+                onClose={() => setMenuOpen(false)}
+              />
+            </Menu>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

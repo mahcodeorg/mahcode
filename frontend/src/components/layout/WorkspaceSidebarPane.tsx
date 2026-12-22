@@ -51,6 +51,7 @@ export interface WorkspaceSidebarPaneProps {
   compactingSessionIds?: ReadonlySet<string>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
+  onNewSession?: (projectId: string) => void;
 }
 
 const NO_MODELS: ModelInfo[] = [];
@@ -101,6 +102,7 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           compactingSessionIds: p.compactingSessionIds,
           onSelectBot: p.onSelectBot,
           onCreateBot: p.onCreateBot,
+          onNewSession: p.onNewSession,
         }}
         footer={{
           prefs: prefs.sidebar,

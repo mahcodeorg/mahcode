@@ -191,6 +191,9 @@ export function ProjectGroupSection({
                 onCreateBot={
                   props.onCreateBot ? () => props.onCreateBot?.(projectId) : undefined
                 }
+                onNewSession={
+                  props.onNewSession ? () => props.onNewSession?.(projectId) : undefined
+                }
               />
             </div>
           ) : null}

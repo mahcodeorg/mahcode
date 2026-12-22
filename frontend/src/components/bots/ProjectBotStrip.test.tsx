@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import type { BotView } from '../../api/bots';
-import { ProjectBotStrip } from './ProjectBotStrip';
+import { describe, expect, it, vi } from 'vitest';
+import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
+import { buildProjectAddMenuOptions, ProjectAddMenuItems, ProjectBotStrip } from './ProjectBotStrip';
 
 function makeBot(id: string, overrides: Partial<BotView> = {}): BotView {
   return {
@@ -31,7 +31,7 @@ function makeBot(id: string, overrides: Partial<BotView> = {}): BotView {
 }
 
 describe('ProjectBotStrip', () => {
-  it('renders square avatars, status dots, active state, and + button when under 4 bots', () => {
+  it('renders square avatars, status dots, active state, and accessible + menu button when under 4 bots', () => {
     const bots = [
       makeBot('1', { name: 'Alpha', status: 'running', color: 'purple' }),
       makeBot('2', { name: 'Beta', unread: true, color: 'emerald' }),
@@ -45,6 +45,7 @@ describe('ProjectBotStrip', () => {
         projectLabel="mahcode"
         onSelectBot={() => undefined}
         onCreateBot={() => undefined}
+        onNewSession={() => undefined}
       />,
     );
 
@@ -57,12 +58,29 @@ describe('ProjectBotStrip', () => {
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('h-12 w-12');
     expect(html).toContain('rounded-xl');
-    expect(html).toContain('Add bot to mahcode');
+    expect(html).toContain('aria-label="Add bot or session to mahcode"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('aria-expanded="false"');
   });
 
-  it('caps rendered avatars at 4 and hides the + button when 4 bots exist', () => {
+  it('caps rendered avatars at 4 and keeps + button visible when onNewSession is provided', () => {
     const bots = [makeBot('1'), makeBot('2'), makeBot('3'), makeBot('4'), makeBot('5')];
-    const html = renderToStaticMarkup(
+    const htmlWithSession = renderToStaticMarkup(
+      <ProjectBotStrip
+        bots={bots}
+        projectLabel="mahcode"
+        onSelectBot={() => undefined}
+        onCreateBot={() => undefined}
+        onNewSession={() => undefined}
+      />,
+    );
+
+    expect(htmlWithSession).toContain('data-bot-id="1"');
+    expect(htmlWithSession).toContain('data-bot-id="4"');
+    expect(htmlWithSession).not.toContain('data-bot-id="5"');
+    expect(htmlWithSession).toContain('aria-label="Add bot or session to mahcode"');
+
+    const htmlWithoutSession = renderToStaticMarkup(
       <ProjectBotStrip
         bots={bots}
         projectLabel="mahcode"
@@ -70,11 +88,7 @@ describe('ProjectBotStrip', () => {
         onCreateBot={() => undefined}
       />,
     );
-
-    expect(html).toContain('data-bot-id="1"');
-    expect(html).toContain('data-bot-id="4"');
-    expect(html).not.toContain('data-bot-id="5"');
-    expect(html).not.toContain('Add bot to mahcode');
+    expect(htmlWithoutSession).not.toContain('Add bot or session to mahcode');
   });
 
   it('binds bot session id and renders nothing when empty and readOnly', () => {
@@ -86,7 +100,7 @@ describe('ProjectBotStrip', () => {
     expect(html).toContain('Open bot Release, idle');
 
     const emptyHtml = renderToStaticMarkup(
-      <ProjectBotStrip bots={[]} readOnly onCreateBot={() => undefined} />,
+      <ProjectBotStrip bots={[]} readOnly onCreateBot={() => undefined} onNewSession={() => undefined} />,
     );
     expect(emptyHtml).toBe('');
   });
@@ -168,5 +182,78 @@ describe('ProjectBotStrip', () => {
     expect(clearedHtml).not.toContain('data-bot-notice=');
     expect(clearedHtml).not.toContain('bot-unread-ring');
     expect(clearedHtml).not.toContain('bot-attention-ring');
+  });
+
+  it('renders both Add a bot and New session items and invokes callbacks then closes', () => {
+    const onCreateBot = vi.fn();
+    const onNewSession = vi.fn();
+    const onClose = vi.fn();
+
+    const html = renderToStaticMarkup(
+      <ProjectAddMenuItems
+        atBotLimit={false}
+        onCreateBot={onCreateBot}
+        onNewSession={onNewSession}
+        onClose={onClose}
+      />,
+    );
+    expect(html).toContain('Add a bot');
+    expect(html).toContain('New session');
+    expect(html).not.toContain('disabled=""');
+
+    const [addBot, newSession] = buildProjectAddMenuOptions({
+      atBotLimit: false,
+      onCreateBot,
+      onNewSession,
+      onClose,
+    });
+    expect(addBot).toBeDefined();
+    expect(newSession).toBeDefined();
+    expect(addBot?.label).toBe('Add a bot');
+    expect(newSession?.label).toBe('New session');
+
+    addBot?.onSelect();
+    expect(onCreateBot).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onNewSession).not.toHaveBeenCalled();
+
+    newSession?.onSelect();
+    expect(onNewSession).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('disables Add a bot at max bots while New session remains enabled', () => {
+    const onCreateBot = vi.fn();
+    const onNewSession = vi.fn();
+    const onClose = vi.fn();
+
+    const html = renderToStaticMarkup(
+      <ProjectAddMenuItems
+        atBotLimit={true}
+        onCreateBot={onCreateBot}
+        onNewSession={onNewSession}
+        onClose={onClose}
+      />,
+    );
+    expect(html).toContain(`Add a bot (max ${MAX_BOTS_PER_PROJECT})`);
+    expect(html).toContain('disabled=""');
+    expect(html).toContain('New session');
+
+    const [addBot, newSession] = buildProjectAddMenuOptions({
+      atBotLimit: true,
+      onCreateBot,
+      onNewSession,
+      onClose,
+    });
+    expect(addBot?.disabled).toBe(true);
+    expect(newSession?.disabled).toBe(false);
+
+    addBot?.onSelect();
+    expect(onCreateBot).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    newSession?.onSelect();
+    expect(onNewSession).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

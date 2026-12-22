@@ -52,6 +52,7 @@ export interface WorkspaceSidebarProps {
   compactingSessionIds?: ReadonlySet<string>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
+  onNewSession?: (projectId: string) => void;
 }
 
 /**
@@ -84,6 +85,7 @@ export function WorkspaceSidebar({
   compactingSessionIds,
   onSelectBot,
   onCreateBot,
+  onNewSession,
 }: WorkspaceSidebarProps) {
   const showHostHeaders = hosts != null && shouldShowHostHeaders(hosts.map((h) => h.info));
   const hostNamesById = new Map<string, string | undefined>();
@@ -259,6 +261,7 @@ export function WorkspaceSidebar({
                         compactingSessionIds,
                         onSelectBot,
                         onCreateBot,
+                        onNewSession,
                       }
                     : undefined
                 }
@@ -292,6 +295,7 @@ export function WorkspaceSidebar({
             compactingSessionIds={compactingSessionIds}
             onSelectBot={onSelectBot}
             onCreateBot={onCreateBot}
+            onNewSession={onNewSession}
           />
         )}
       </nav>
