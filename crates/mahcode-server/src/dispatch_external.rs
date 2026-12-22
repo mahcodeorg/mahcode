@@ -492,92 +492,109 @@ pub(crate) async fn run_external_turn(
     let bot_ctx = bot_prompt_context(&state, session_id);
     let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
     // Decided BEFORE this turn stamps the model (compares to the previous one).
+    let mut pending_checkpoint_id: Option<String> = None;
     let first_prompt = if conversation_id.is_none() {
-        let from_key = session_record.last_engine.as_deref();
-        let is_migration = from_key.is_some_and(|from| from != engine.key());
-        let strategy = session_record
-            .migration_strategy
-            .as_deref()
-            .and_then(|s| s.parse::<mahcode_core::MigrationStrategy>().ok())
-            .unwrap_or_default();
-        let has_prior_messages =
-            is_migration && state.db.session_has_messages(&session_id).unwrap_or(false);
-        let migration_guard = if has_prior_messages && let Some(from_key_str) = from_key {
-            let from_name = crate::engine_migration::engine_display(from_key_str);
-            let to_name = engine.display_name();
-            let summary_model = if strategy == mahcode_core::MigrationStrategy::Summarize {
-                crate::engine_bridge_summary::resolve_bridge_model(&state, Some(&session_record))
-                    .map(|id| crate::engine_prompt::model_display_label(&state, &id))
+        if let Some((cp_id, seed_block)) =
+            crate::bot_compactor::build_external_checkpoint_seed(&state, session_id, &user_prompt)
+        {
+            pending_checkpoint_id = Some(cp_id);
+            let memory_enabled =
+                crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
+            let body = format!("{seed_block}\n\n{user_prompt}");
+            wrap_with_identity_note(
+                engine,
+                session_id,
+                &body,
+                memory_enabled,
+                bot_ctx.as_ref(),
+            )
+        } else {
+            let from_key = session_record.last_engine.as_deref();
+            let is_migration = from_key.is_some_and(|from| from != engine.key());
+            let strategy = session_record
+                .migration_strategy
+                .as_deref()
+                .and_then(|s| s.parse::<mahcode_core::MigrationStrategy>().ok())
+                .unwrap_or_default();
+            let has_prior_messages =
+                is_migration && state.db.session_has_messages(&session_id).unwrap_or(false);
+            let migration_guard = if has_prior_messages && let Some(from_key_str) = from_key {
+                let from_name = crate::engine_migration::engine_display(from_key_str);
+                let to_name = engine.display_name();
+                let summary_model = if strategy == mahcode_core::MigrationStrategy::Summarize {
+                    crate::engine_bridge_summary::resolve_bridge_model(&state, Some(&session_record))
+                        .map(|id| crate::engine_prompt::model_display_label(&state, &id))
+                } else {
+                    None
+                };
+                let headline = crate::migration_state::migration_headline(
+                    strategy,
+                    summary_model.as_deref(),
+                    from_name,
+                    to_name,
+                );
+                Some(crate::migration_state::MigrationGuard::start(
+                    state.clone(),
+                    session_id,
+                    crate::migration_state::ActiveMigration {
+                        from: from_name.to_string(),
+                        from_key: from_key_str.to_string(),
+                        to: to_name.to_string(),
+                        to_key: engine.key().to_string(),
+                        model: model_label.clone(),
+                        strategy: strategy.as_str().to_string(),
+                        summary_model,
+                        headline,
+                    },
+                ))
             } else {
                 None
             };
-            let headline = crate::migration_state::migration_headline(
-                strategy,
-                summary_model.as_deref(),
-                from_name,
-                to_name,
-            );
-            Some(crate::migration_state::MigrationGuard::start(
-                state.clone(),
-                session_id,
-                crate::migration_state::ActiveMigration {
-                    from: from_name.to_string(),
-                    from_key: from_key_str.to_string(),
-                    to: to_name.to_string(),
-                    to_key: engine.key().to_string(),
-                    model: model_label.clone(),
-                    strategy: strategy.as_str().to_string(),
-                    summary_model,
-                    headline,
-                },
-            ))
-        } else {
-            None
-        };
-        let res = tokio::select! {
-            _ = cancel_token.cancelled() => {
-                drop(migration_guard);
-                let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
-                set_status(&state, session_id, SessionStatus::Idle, Some("cancelled"));
-                clean_up_active_controls(&state, session_id);
-                return;
+            let res = tokio::select! {
+                _ = cancel_token.cancelled() => {
+                    drop(migration_guard);
+                    let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
+                    set_status(&state, session_id, SessionStatus::Idle, Some("cancelled"));
+                    clean_up_active_controls(&state, session_id);
+                    return;
+                }
+                res = first_message_with_note(
+                    &state,
+                    session_id,
+                    engine,
+                    &user_prompt,
+                    is_migration,
+                    strategy,
+                ) => res,
+            };
+            if res.has_prior_context
+                && let Some(notice) = crate::engine_migration::migration_notice(
+                    session_record.last_engine.as_deref(),
+                    engine.key(),
+                    model_label.clone(),
+                    res.carried,
+                    res.omitted,
+                    true,
+                    res.method,
+                    res.bridge_model,
+                    res.strategy,
+                )
+            {
+                crate::engine_migration::emit_migration_card(&state, session_id, &notice);
+                // Record the target engine before finishing the migration guard so
+                // any follow-up prompt (including mid-turn steers) sees the new
+                // engine and never re-prompts for migration.
+                crate::engine_migration::record_last_engine(&state, session_id, engine.key());
+                if let Some(guard) = migration_guard {
+                    let method_str = match notice.method {
+                        crate::engine_bridge_summary::MigrationMethod::Direct => "direct",
+                        crate::engine_bridge_summary::MigrationMethod::Bridged => "bridged",
+                    };
+                    guard.finish(res.carried, res.omitted, method_str);
+                }
             }
-            res = first_message_with_note(
-                &state,
-                session_id,
-                engine,
-                &user_prompt,
-                is_migration,
-                strategy,
-            ) => res,
-        };
-        if res.has_prior_context
-            && let Some(notice) = crate::engine_migration::migration_notice(
-                session_record.last_engine.as_deref(),
-                engine.key(),
-                model_label.clone(),
-                res.carried,
-                res.omitted,
-                true,
-                res.method,
-                res.bridge_model,
-                res.strategy,
-            )
-        {
-            crate::engine_migration::emit_migration_card(&state, session_id, &notice);
-            // Record the target engine before finishing the migration guard so
-            // any follow-up prompt (including mid-turn steers) sees the new
-            // engine and never re-prompts for migration.
-            crate::engine_migration::record_last_engine(&state, session_id, engine.key());
-            if let Some(guard) = migration_guard {
-                let method_str = match notice.method {
-                    crate::engine_bridge_summary::MigrationMethod::Direct => "direct",
-                    crate::engine_bridge_summary::MigrationMethod::Bridged => "bridged",
-                };
-                guard.finish(res.carried, res.omitted, method_str);
-            }
+            res.prompt
         }
-        res.prompt
     } else {
         // Messages exchanged while another model was active come first,
         // then any model-change / bot-instructions catch-up markers, then the prompt.
@@ -787,6 +804,9 @@ pub(crate) async fn run_external_turn(
         crate::external_turn::sync_external_identity(&state, session_id, engine, model.as_deref());
         crate::external_turn::sync_bot_prompt_hash(&state, session_id, engine, bot_ctx.as_ref());
         crate::engine_migration::record_last_engine(&state, session_id, engine.key());
+        if let Some(cp_id) = pending_checkpoint_id.take() {
+            let _ = state.db.clear_pending_external_seed(&cp_id);
+        }
     }
     if turn.results == 0 {
         let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });

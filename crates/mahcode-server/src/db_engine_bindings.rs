@@ -109,7 +109,6 @@ impl Database {
     }
 
     /// Drop every binding for a session.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn clear_engine_bindings(&self, id: &SessionId) -> Result<(), ServerError> {
         let conn = self.lock();
         conn.execute(

@@ -6,7 +6,7 @@ use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use chrono::Utc;
 use mahcode_core::{SessionStatus, SystemEvent};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -485,6 +485,28 @@ pub async fn delete_bot(State(state): State<AppState>, Path(id): Path<String>) -
     (StatusCode::OK, Json(json!({ "deleted": true, "id": id }))).into_response()
 }
 
+pub async fn compact_bot(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match crate::bot_compactor::compact_bot_session(&state, &id).await {
+        Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
+        Err(ServerError::NotFoundBot(_)) => {
+            err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found")
+        }
+        Err(ServerError::RunningSession(_)) => err_resp(
+            StatusCode::CONFLICT,
+            "bot_running",
+            "cannot compact a bot while its session is running",
+        ),
+        Err(ServerError::BadRequest(msg)) => {
+            err_resp(StatusCode::BAD_REQUEST, "compaction_failed", msg)
+        }
+        Err(err) => err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            err.to_string(),
+        ),
+    }
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/bots", get(list_bots))
@@ -496,4 +518,5 @@ pub fn router() -> Router<AppState> {
             "/api/bots/{id}",
             get(get_bot).patch(update_bot).delete(delete_bot),
         )
+        .route("/api/bots/{id}/compact", post(compact_bot))
 }

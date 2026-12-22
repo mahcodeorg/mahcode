@@ -1407,3 +1407,9 @@ non-empty content. Not yet fixed.
 - Added `mcp_bot_tools.rs` (`list_projects`, `list_workspaces`, `create_workspace`, `delete_workspace`, `stop_session`, `delete_session`, `bot_get`, `bot_update`), extended `search_sessions` (`project_id`, `workspace_id`, live `attention`), and extended automation MCP tools with `target_bot_id`.
 - Tests: `session_wake_tests.rs` (6/6), `mcp_bot_tools_tests.rs` (5/5), `mcp_tools` (3/3), `mcp_automation` (3/3).
 - Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` all clean; Helium review findings addressed.
+
+### Project Bots — Unit 4: Generic split-tail rolling compactor (2026-12-22)
+- Added `bot_compactor_split.rs` and `bot_compactor.rs`: provider-agnostic split-tail rolling compactor preserving the last `keep_recent_turns` verbatim on `Role::User` boundaries (capped at `30_000` estimated tokens while always keeping the newest complete turn), summarizing only older turns via configurable native model + editable prompt, inserting non-destructive visual dividers, and rotating `engine_bindings` with unified `<compacted-history>` + `<recent-transcript>` seeding across native, Claude Code, Antigravity, and Codex.
+- Wired `POST /api/bots/{id}/compact` (`routes_bots.rs`), `bot_compact` MCP tool (`mcp_bot_tools.rs`), and idle auto-trigger loop (`spawn_bot_auto_compact` in `daemon.rs`) with stale `context_tokens` guard.
+- Tests: `bot_compactor_tests.rs` (9/9), `routes_bots` (4/4), `mcp_bot_tools` (5/5).
+- Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` all clean; Helium review findings addressed (`dispatch.rs` stays at 999 lines).

@@ -280,7 +280,7 @@ pub(crate) async fn dispatch_turn_locked(
         return;
     }
     let mut history: Vec<Message> = match load_session_history(&state.db, &session_id) {
-        Ok(messages) => messages,
+        Ok(messages) => crate::bot_compactor::apply_bot_checkpoint_to_native_history(&state, session_id, messages),
         Err(error) => {
             publish_error(
                 &state.event_bus,

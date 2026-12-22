@@ -57,6 +57,10 @@ pub enum ServerError {
     #[error("project not found: {0}")]
     NotFoundProject(String),
 
+    /// A bot with the given id does not exist.
+    #[error("bot not found: {0}")]
+    NotFoundBot(String),
+
     /// The request was malformed (e.g. an invalid UUID path segment).
     #[error("bad request: {0}")]
     BadRequest(String),

@@ -1,0 +1,434 @@
+//! Generic split-tail rolling compactor for Project Bot sessions.
+//!
+//! Summarizes older conversation turns using a configurable native LLM model
+//! while keeping recent complete user turns verbatim in SQLite and across all
+//! providers (native, Claude Code, Antigravity, Codex). Never deletes
+//! historical messages.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::Utc;
+use futures_util::StreamExt;
+use mahcode_core::{Message, Role, SessionId, SessionStatus, SystemEvent};
+use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
+use serde::Serialize;
+use tokio::sync::Mutex;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+use crate::AppState;
+pub use crate::bot_compactor_split::{
+    BOT_CHECKPOINT_DIVIDER_PREFIX, DEFAULT_BOT_COMPACTION_PROMPT, MAX_TAIL_ESTIMATED_TOKENS,
+    SplitResult, build_native_checkpoint_history, estimate_message_tokens,
+    format_external_seed_block, format_transcript_for_prompt, is_bot_checkpoint_divider,
+    split_messages_preserving_tail,
+};
+use crate::db_bots::BotCheckpointRecord;
+use crate::dispatch::{load_session_history, resolve_configured_model, resolve_provider_for_model};
+use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
+use crate::error::ServerError;
+
+const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// Result of calling [`compact_bot_session`].
+#[derive(Debug, Clone, Serialize)]
+pub struct BotCompactOutcome {
+    pub checkpoint_id: Option<String>,
+    pub summary: Option<String>,
+    pub compactor_model: Option<String>,
+    pub kept_tail_messages: usize,
+    pub compacted_messages: usize,
+    pub noop: bool,
+}
+
+fn is_external_cli_model(model: Option<&str>) -> bool {
+    crate::dispatch_external::detect_external_engine(model, "coder", None).is_some()
+}
+
+fn resolve_compactor_model(
+    state: &AppState,
+    bot_override: Option<&str>,
+) -> Result<String, ServerError> {
+    let handoff_pref = state
+        .db
+        .get_preference(HANDOFF_MODEL_PREF_KEY)
+        .ok()
+        .flatten()
+        .filter(|s| !s.trim().is_empty());
+
+    let candidate = bot_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(handoff_pref.as_deref());
+
+    if is_external_cli_model(candidate) {
+        return Err(ServerError::BadRequest(
+            "Bot compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
+        ));
+    }
+
+    let selected = resolve_configured_model(state, candidate)
+        .map_err(|err| ServerError::BadRequest(err.to_string()))?;
+
+    if is_external_cli_model(Some(&selected)) {
+        return Err(ServerError::BadRequest(
+            "Bot compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
+        ));
+    }
+    Ok(selected)
+}
+
+async fn synthesize_compaction_summary(
+    state: &AppState,
+    session_id: SessionId,
+    selected_model_id: &str,
+    prompt: &str,
+    previous_summary: Option<&str>,
+    older: &[Message],
+) -> Result<String, ServerError> {
+    let (base_model_id, effort) =
+        crate::dispatch_provider::parse_model_and_effort(selected_model_id);
+    let api_model = base_model_id
+        .split_once('/')
+        .map_or(base_model_id.as_str(), |(_, slug)| slug)
+        .to_string();
+    let provider = resolve_provider_for_model(state, &base_model_id);
+
+    let mut content_parts = Vec::new();
+    if let Some(prev) = previous_summary.map(str::trim).filter(|s| !s.is_empty()) {
+        content_parts.push(format!(
+            "<previous-checkpoint>\n{prev}\n</previous-checkpoint>"
+        ));
+    }
+    let older_text = format_transcript_for_prompt(older);
+    content_parts.push(format!("<older-transcript>\n{older_text}\n</older-transcript>"));
+    content_parts.push(
+        "Update the structured compaction summary incorporating the older transcript above. Do not duplicate the recent tail."
+            .to_string(),
+    );
+
+    let request_messages = vec![
+        Message::system(session_id, prompt.to_string()),
+        Message::user(session_id, content_parts.join("\n\n")),
+    ];
+
+    let mut request = CompletionRequest::new(api_model, request_messages);
+    request.supports_images = state.model_supports_images(&base_model_id);
+    request.thinking = effort.map(ThinkingConfig::for_effort);
+
+    let mut stream = tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, provider.stream(&request))
+        .await
+        .map_err(|_| {
+            ServerError::BadRequest(format!(
+                "bot compactor did not open a response stream within {} seconds",
+                COMPACTION_STREAM_IDLE_TIMEOUT.as_secs()
+            ))
+        })?
+        .map_err(|err| ServerError::BadRequest(format!("bot compactor provider error: {err}")))?;
+
+    let mut summary_buf = String::new();
+    while let Some(chunk) = tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, stream.next())
+        .await
+        .map_err(|_| {
+            ServerError::BadRequest(format!(
+                "bot compactor stream stalled for {} seconds",
+                COMPACTION_STREAM_IDLE_TIMEOUT.as_secs()
+            ))
+        })?
+    {
+        match chunk {
+            Ok(StreamChunk::Content(delta)) => {
+                if !delta.is_empty() {
+                    summary_buf.push_str(&delta);
+                }
+            }
+            Ok(StreamChunk::Done(_)) => break,
+            Ok(_) => {}
+            Err(err) => {
+                return Err(ServerError::BadRequest(format!(
+                    "bot compactor stream failed: {err}"
+                )));
+            }
+        }
+    }
+
+    let trimmed = summary_buf.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(ServerError::BadRequest(
+            "bot compactor returned an empty summary".into(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+/// Run a non-destructive split-tail compaction on the bot identified by `bot_id`.
+///
+/// Refuses with [`ServerError::RunningSession`] if a turn is currently active.
+/// On success, persists a visual divider message and a [`BotCheckpointRecord`]
+/// with `pending_external_seed = true`, clears `session_engine_bindings` so all
+/// external CLIs start fresh on the next turn, and publishes
+/// [`SystemEvent::SessionHistoryChanged`].
+pub async fn compact_bot_session(
+    state: &AppState,
+    bot_id: &str,
+) -> Result<BotCompactOutcome, ServerError> {
+    let bot = state
+        .db
+        .get_bot(bot_id)?
+        .ok_or_else(|| ServerError::NotFoundBot(format!("bot not found: {bot_id}")))?;
+
+    let lock = state.db.turn_lock(bot.session_id);
+    let _guard = lock
+        .try_lock()
+        .map_err(|_| ServerError::RunningSession(bot.session_id.to_string()))?;
+
+    if let Some(session) = state.db.get_session(&bot.session_id)?
+        && session.status == SessionStatus::Running
+    {
+        return Err(ServerError::RunningSession(bot.session_id.to_string()));
+    }
+
+    let prev_checkpoint = state.db.latest_bot_checkpoint(&bot.session_id)?;
+    let history = load_session_history(&state.db, &bot.session_id)?;
+    let split = split_messages_preserving_tail(
+        &history,
+        prev_checkpoint
+            .as_ref()
+            .and_then(|cp| cp.tail_start_message_id.as_deref()),
+        bot.keep_recent_turns.max(1) as usize,
+    );
+
+    if split.older.is_empty() {
+        return Ok(BotCompactOutcome {
+            checkpoint_id: prev_checkpoint.as_ref().map(|cp| cp.id.clone()),
+            summary: prev_checkpoint.map(|cp| cp.summary),
+            compactor_model: None,
+            kept_tail_messages: split.tail.len(),
+            compacted_messages: 0,
+            noop: true,
+        });
+    }
+
+    let selected_model_id = resolve_compactor_model(state, bot.compactor_model.as_deref())?;
+    let prompt = bot
+        .compactor_prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_BOT_COMPACTION_PROMPT);
+
+    let context_tokens_before = state
+        .db
+        .session_message_stats()
+        .ok()
+        .and_then(|map| map.get(&bot.session_id).and_then(|s| s.context_tokens))
+        .map(|v| v as i64);
+
+    let summary = synthesize_compaction_summary(
+        state,
+        bot.session_id,
+        &selected_model_id,
+        prompt,
+        prev_checkpoint.as_ref().map(|cp| cp.summary.as_str()),
+        &split.older,
+    )
+    .await?;
+
+    let divider_content = format!(
+        "{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted (kept last {} turns verbatim)\n\n{summary}",
+        split.kept_turns
+    );
+    let divider_msg = Message::system(bot.session_id, divider_content);
+    let divider_id = state.db.insert_message(&divider_msg)?;
+
+    let cp_id = Uuid::new_v4().to_string();
+    let cp = BotCheckpointRecord {
+        id: cp_id.clone(),
+        bot_id: bot.id.clone(),
+        session_id: bot.session_id,
+        summary: summary.clone(),
+        tail_start_message_id: split.tail_start_message_id.map(|id| id.to_string()),
+        divider_message_id: Some(divider_id.to_string()),
+        compactor_model: selected_model_id.clone(),
+        context_tokens_before,
+        pending_external_seed: true,
+        created_at: Utc::now().timestamp_millis(),
+    };
+    state.db.insert_bot_checkpoint(&cp)?;
+
+    // Reset external engine bindings so Claude Code, Antigravity, and Codex
+    // each start a fresh conversation seeded with the checkpoint + verbatim tail.
+    state.db.clear_engine_bindings(&bot.session_id)?;
+
+    let _ = state.event_bus.publish(SystemEvent::SessionHistoryChanged {
+        session_id: bot.session_id,
+    });
+
+    Ok(BotCompactOutcome {
+        checkpoint_id: Some(cp_id),
+        summary: Some(summary),
+        compactor_model: Some(selected_model_id),
+        kept_tail_messages: split.tail.len(),
+        compacted_messages: split.older.len(),
+        noop: false,
+    })
+}
+
+/// Apply the latest bot compaction checkpoint (if any) to a native session's
+/// provider history, returning `history` unchanged for non-bot or uncompacted
+/// sessions.
+pub(crate) fn apply_bot_checkpoint_to_native_history(
+    state: &AppState,
+    session_id: SessionId,
+    history: Vec<Message>,
+) -> Vec<Message> {
+    let Ok(Some(cp)) = state.db.latest_bot_checkpoint(&session_id) else {
+        return history;
+    };
+    build_native_checkpoint_history(
+        session_id,
+        &cp.summary,
+        cp.tail_start_message_id.as_deref(),
+        history,
+    )
+}
+
+/// Build the one-time seed block for a fresh external CLI conversation when the
+/// bot session has an unconsumed compaction checkpoint (`pending_external_seed`).
+///
+/// Strips a trailing `Role::User` message matching `current_user_prompt` so the
+/// incoming prompt (already persisted to SQLite before dispatch) is never
+/// duplicated in `<recent-transcript>`.
+pub(crate) fn build_external_checkpoint_seed(
+    state: &AppState,
+    session_id: SessionId,
+    current_user_prompt: &str,
+) -> Option<(String, String)> {
+    let cp = state.db.latest_bot_checkpoint(&session_id).ok().flatten()?;
+    if !cp.pending_external_seed {
+        return None;
+    }
+    let history = load_session_history(&state.db, &session_id).ok()?;
+    let start_idx = cp
+        .tail_start_message_id
+        .as_deref()
+        .and_then(|id| history.iter().position(|m| m.id.to_string() == id))
+        .unwrap_or(0);
+    let mut tail: Vec<Message> = history
+        .into_iter()
+        .skip(start_idx)
+        .filter(|m| !is_bot_checkpoint_divider(&m.content))
+        .collect();
+    let incoming = current_user_prompt.trim();
+    if !incoming.is_empty()
+        && tail
+            .last()
+            .is_some_and(|m| m.role == Role::User && m.content.trim() == incoming)
+    {
+        tail.pop();
+    }
+    let seed = format_external_seed_block(&cp.summary, &tail);
+    Some((cp.id, seed))
+}
+
+/// Returns `true` when `session_id` has produced a new non-divider assistant
+/// message since the latest compaction checkpoint (preventing re-compaction on
+/// stale pre-compaction `context_tokens`).
+pub(crate) fn has_assistant_turn_since_checkpoint(
+    state: &AppState,
+    session_id: &SessionId,
+) -> bool {
+    let Ok(Some(cp)) = state.db.latest_bot_checkpoint(session_id) else {
+        return true;
+    };
+    let Ok(messages) = state.db.list_messages(session_id) else {
+        return false;
+    };
+    let after_idx = cp
+        .divider_message_id
+        .as_deref()
+        .and_then(|id| messages.iter().position(|m| m.id.to_string() == id))
+        .map(|idx| idx + 1)
+        .unwrap_or(0);
+    messages[after_idx..]
+        .iter()
+        .any(|m| m.role == Role::Assistant && !is_bot_checkpoint_divider(&m.content))
+}
+
+/// Background listener that triggers automatic split-tail compaction when a
+/// bot finishes a turn at or above its configured `auto_compact_tokens`.
+pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
+    let mut events = state.event_bus.subscribe();
+    let in_flight: Arc<Mutex<HashSet<SessionId>>> = Arc::new(Mutex::new(HashSet::new()));
+    tokio::spawn(async move {
+        loop {
+            let event = match events.recv().await {
+                Ok(ev) => ev,
+                Err(RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "bot auto-compact event subscriber lagged");
+                    continue;
+                }
+                Err(RecvError::Closed) => break,
+            };
+            let SystemEvent::SessionStatusChanged { session_id, status } = event else {
+                continue;
+            };
+            if !matches!(status, SessionStatus::Completed | SessionStatus::Idle) {
+                continue;
+            }
+            let Ok(Some(bot)) = state.db.get_bot_by_session_id(&session_id) else {
+                continue;
+            };
+            let Some(threshold) = bot.auto_compact_tokens.filter(|&v| v > 0) else {
+                continue;
+            };
+            let context_tokens = state
+                .db
+                .session_message_stats()
+                .ok()
+                .and_then(|map| map.get(&session_id).and_then(|s| s.context_tokens))
+                .unwrap_or(0);
+            if context_tokens < threshold as u64 {
+                continue;
+            }
+            if !has_assistant_turn_since_checkpoint(&state, &session_id) {
+                continue;
+            }
+            {
+                let mut guard = in_flight.lock().await;
+                if !guard.insert(session_id) {
+                    continue;
+                }
+            }
+            let task_state = state.clone();
+            let task_in_flight = in_flight.clone();
+            let bot_id = bot.id.clone();
+            tokio::spawn(async move {
+                match compact_bot_session(&task_state, &bot_id).await {
+                    Ok(outcome) if !outcome.noop => {
+                        tracing::info!(
+                            %session_id,
+                            bot_id = %bot_id,
+                            compacted = outcome.compacted_messages,
+                            kept_tail = outcome.kept_tail_messages,
+                            "bot auto-compaction completed"
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(
+                            %session_id,
+                            bot_id = %bot_id,
+                            %error,
+                            "bot auto-compaction failed"
+                        );
+                    }
+                }
+                task_in_flight.lock().await.remove(&session_id);
+            });
+        }
+    })
+}

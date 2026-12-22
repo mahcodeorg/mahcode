@@ -65,6 +65,11 @@ pub mod db_workspaces;
 mod db_workspaces_tests;
 pub mod db_migrations_bots;
 pub mod db_bots;
+pub mod bot_compactor_split;
+pub mod bot_compactor;
+#[cfg(test)]
+#[path = "bot_compactor_tests.rs"]
+mod bot_compactor_tests;
 #[cfg(test)]
 #[path = "db_bots_tests.rs"]
 mod db_bots_tests;

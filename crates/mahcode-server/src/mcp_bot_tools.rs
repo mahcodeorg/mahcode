@@ -109,6 +109,14 @@ pub fn tools_catalog() -> Vec<Value> {
             }),
             &[],
         ),
+        tool(
+            "bot_compact",
+            "Trigger a non-destructive split-tail compaction for a Project Bot. Defaults to the caller session's bot when bot_id is omitted.",
+            json!({
+                "bot_id": { "type": "string", "description": "Optional bot id (defaults to caller's bot)." },
+            }),
+            &[],
+        ),
     ]
 }
 
@@ -128,6 +136,7 @@ pub async fn call(
         "delete_session" => handle_delete_session(state, arguments).await,
         "bot_get" => handle_bot_get(state, arguments, caller),
         "bot_update" => handle_bot_update(state, arguments, caller),
+        "bot_compact" => handle_bot_compact(state, arguments, caller).await,
         _ => return None,
     };
     Some(result)
@@ -465,4 +474,24 @@ fn handle_bot_update(
     let stats_map = state.db.session_message_stats().unwrap_or_default();
     let view = build_bot_view(state, updated, &stats_map);
     serde_json::to_value(view).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))
+}
+
+async fn handle_bot_compact(
+    state: &AppState,
+    arguments: &Map<String, Value>,
+    caller: Option<SessionId>,
+) -> Result<Value, MethodError> {
+    let bot = resolve_target_bot(state, arguments, caller)?;
+    let outcome = crate::bot_compactor::compact_bot_session(state, &bot.id)
+        .await
+        .map_err(|err| match err {
+            ServerError::NotFoundBot(_) => invalid("bot_not_found", format!("bot not found: {}", bot.id)),
+            ServerError::RunningSession(_) => invalid(
+                "bot_running",
+                "cannot compact a bot while its session is running",
+            ),
+            ServerError::BadRequest(msg) => invalid("compaction_failed", msg),
+            other => db_err(other),
+        })?;
+    serde_json::to_value(outcome).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))
 }
