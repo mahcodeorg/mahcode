@@ -8,6 +8,7 @@ import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BOT_CARD_WIDTH, CARD_WIDTH, transcriptInset } from '../../../session/overviewModel';
 import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
 import { BotOverview } from './BotOverview';
+import { CompactorSettingsForm } from './CompactorSettingsModal';
 
 const bot: BotView = {
   id: 'bot-1',
@@ -137,7 +138,10 @@ describe('BotOverview', () => {
     expect(html).toContain('142k / 200k');
     expect(html).toContain('Compact now');
     expect(html).toContain('whitespace-nowrap');
+    expect(html).toContain('Global utility model');
+    expect(html).toContain('Auto 200k · Keep 5 turns');
     expect(html).toContain('Compactor settings');
+    expect(html).not.toContain('id="bot-compactor-prompt"');
     expect(html).toContain('Delete bot');
     expect(html).toContain('Daily standup ping');
     expect(html).toContain('Every hour');
@@ -404,47 +408,27 @@ describe('BotOverview', () => {
       { id: 'openai/gpt-4.1-mini', name: 'GPT-4.1 Mini', provider: 'openai', status: 'available', isActive: true },
       { id: 'antigravity/gemini-3-flash', name: 'Gemini 3 Flash', provider: 'antigravity', status: 'available', isActive: true },
     ];
-    const baseActions = {
-      onUpdateBot: async () => bot,
-      onCompactBot: async () => ({
-        checkpoint_id: null,
-        summary: null,
-        compactor_model: null,
-        kept_tail_messages: 4,
-        compacted_messages: 0,
-        noop: true,
-      }),
-      onDeleteBot: async () => undefined,
-    };
 
     const defaultHtml = renderToStaticMarkup(
-      <BotOverview
-        api={{} as ApiClient}
+      <CompactorSettingsForm
         bot={bot}
-        mcp={mcp}
-        mode="floating"
-        managedSessions={[]}
         models={testModels}
-        defaultSettingsOpen
-        actions={baseActions}
+        onSave={() => undefined}
+        onClose={() => undefined}
       />,
     );
     expect(defaultHtml).toContain('aria-haspopup="listbox"');
     expect(defaultHtml).toContain('Default model');
-    expect(defaultHtml).toContain('Using global utility model');
+    expect(defaultHtml).toContain('global utility model');
     expect(defaultHtml).not.toContain('<select');
     expect(defaultHtml).not.toContain('>Clear<');
 
     const selectedHtml = renderToStaticMarkup(
-      <BotOverview
-        api={{} as ApiClient}
+      <CompactorSettingsForm
         bot={{ ...bot, compactor_model: 'openai/gpt-4.1-mini' }}
-        mcp={mcp}
-        mode="floating"
-        managedSessions={[]}
         models={testModels}
-        defaultSettingsOpen
-        actions={baseActions}
+        onSave={() => undefined}
+        onClose={() => undefined}
       />,
     );
     expect(selectedHtml).toContain('GPT-4.1 Mini');
@@ -549,5 +533,46 @@ describe('BotOverview', () => {
 
     expect(html).toContain('24k / 200k');
     expect(html).not.toContain('208k / 200k');
+  });
+
+  it('renders CompactorSettingsForm with ModelPicker, AutoCompactSlider, keep turns, spacious prompt, and error alert', () => {
+    const models: ModelInfo[] = [
+      { id: 'wirellm/smart', name: 'WireLLM Smart', provider: 'wirellm', status: 'configured', isActive: true },
+      { id: 'antigravity/gemini-3.8-flash-high', name: 'Gemini 3.8 Flash', provider: 'antigravity', status: 'discovered', isActive: false },
+    ];
+    const html = renderToStaticMarkup(
+      <CompactorSettingsForm
+        bot={{
+          ...bot,
+          compactor_model: 'wirellm/smart',
+          compactor_prompt: 'Keep release blockers intact.',
+          auto_compact_tokens: 300_000,
+          keep_recent_turns: 8,
+        }}
+        models={models}
+        error="Save failed"
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('Compactor settings');
+    expect(html).toContain('Release Manager');
+    expect(html).toContain('WireLLM Smart');
+    expect(html).toContain('aria-haspopup="listbox"');
+    expect(html).toContain('Clear');
+    expect(html).toContain('global utility model');
+    expect(html).toContain('type="range"');
+    expect(html).toContain('value="300000"');
+    expect(html).toContain('300k tokens');
+    expect(html).toContain('id="bot-keep-turns"');
+    expect(html).toContain('value="8"');
+    expect(html).toContain('id="bot-compactor-prompt"');
+    expect(html).toContain('rows="8"');
+    expect(html).toContain('min-h-[180px]');
+    expect(html).toContain('Keep release blockers intact.');
+    expect(html).toContain('Save failed');
+    expect(html).toContain('Save settings');
+    expect(html).toContain('Cancel');
   });
 });
