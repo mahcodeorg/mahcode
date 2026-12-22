@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { BotView } from '../../api/bots';
+import type { CombineJobView, StartCombineRequest } from '../../api/combine';
 import type { ModelInfo, ProjectRecord, SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { UiPrefs } from '../../api/uiState';
@@ -51,6 +52,12 @@ export interface WorkspaceSidebarPaneProps {
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   runningManagedByBot?: ReadonlyMap<string, number>;
   compactingSessionIds?: ReadonlySet<string>;
+  botSessionIds?: ReadonlySet<string>;
+  combineJobs?: readonly CombineJobView[];
+  lockedSessionIds?: ReadonlySet<string>;
+  onCombineSessions?: (req: StartCombineRequest) => Promise<unknown>;
+  onResumeCombine?: (jobId: string) => void;
+  onCancelCombine?: (jobId: string) => void;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
   onNewSession?: (projectId: string) => void;
@@ -102,6 +109,12 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           botsByProject: p.botsByProject,
           runningManagedByBot: p.runningManagedByBot,
           compactingSessionIds: p.compactingSessionIds,
+          botSessionIds: p.botSessionIds,
+          combineJobs: p.combineJobs,
+          lockedSessionIds: p.lockedSessionIds,
+          onCombineSessions: p.onCombineSessions,
+          onResumeCombine: p.onResumeCombine,
+          onCancelCombine: p.onCancelCombine,
           onSelectBot: p.onSelectBot,
           onCreateBot: p.onCreateBot,
           onNewSession: p.onNewSession,

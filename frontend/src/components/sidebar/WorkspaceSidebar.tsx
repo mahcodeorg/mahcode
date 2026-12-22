@@ -1,11 +1,14 @@
-import { Plus, Search, Server, Trash2, X } from 'lucide-react';
+import { Merge, Plus, Search, Server, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { BotView } from '../../api/bots';
+import type { CombineJobView, StartCombineRequest } from '../../api/combine';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { SidebarPrefs } from '../../api/uiState';
 import type { HostInfo, WorkspaceRecord } from '../../api/workspaces';
 import { filterHosts, formatHostLabel, shouldShowHostHeaders } from '../../sidebar/multiHost';
 import { buildSidebarTree } from '../../sidebar/workspaceTreeModel';
+import { checkCombineEligibility } from '../../workspace/combineEligibility';
+import { CombineJobsBanner } from './CombineJobsBanner';
 import type { ClickModifiers } from './SessionMiniRow';
 import { applyRowClickSelection, EMPTY_SELECTION, type SelectionState } from './selection';
 import { pinnedFirst } from './sessionOrder';
@@ -50,6 +53,12 @@ export interface WorkspaceSidebarProps {
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   runningManagedByBot?: ReadonlyMap<string, number>;
   compactingSessionIds?: ReadonlySet<string>;
+  botSessionIds?: ReadonlySet<string>;
+  combineJobs?: readonly CombineJobView[];
+  lockedSessionIds?: ReadonlySet<string>;
+  onCombineSessions?: (req: StartCombineRequest) => Promise<unknown>;
+  onResumeCombine?: (jobId: string) => void;
+  onCancelCombine?: (jobId: string) => void;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
   onNewSession?: (projectId: string) => void;
@@ -83,6 +92,12 @@ export function WorkspaceSidebar({
   botsByProject,
   runningManagedByBot,
   compactingSessionIds,
+  botSessionIds,
+  combineJobs,
+  lockedSessionIds,
+  onCombineSessions,
+  onResumeCombine,
+  onCancelCombine,
   onSelectBot,
   onCreateBot,
   onNewSession,
@@ -109,12 +124,50 @@ export function WorkspaceSidebar({
     () => (prefs.show_archived ? sessions : sessions.filter((s) => !s.archived_at)),
     [sessions, prefs.show_archived],
   );
-  const groups = buildSidebarTree(projects, workspaces, visibleSessions, prefs);
+  // Decorate sessions with live combine job status so sidebar rows reflect locked/paused states immediately.
+  const displaySessions = useMemo(() => {
+    if (!combineJobs || combineJobs.length === 0) return visibleSessions;
+    const bySid = new Map<string, CombineJobView>();
+    for (const job of combineJobs) {
+      if (job.status === 'done') continue;
+      for (const sid of job.session_ids) bySid.set(sid, job);
+    }
+    if (bySid.size === 0) return visibleSessions;
+    return visibleSessions.map((s) => {
+      const job = bySid.get(s.id);
+      if (!job) return s;
+      return {
+        ...s,
+        activity: 'combining' as const,
+        combining: {
+          job_id: job.job_id,
+          stage: job.status,
+          completed: job.completed,
+          total: job.total,
+          status: job.status,
+          error: job.error,
+        },
+      };
+    });
+  }, [visibleSessions, combineJobs]);
+  const groups = buildSidebarTree(projects, workspaces, displaySessions, prefs);
   // Rows in display order, for shift-click ranges.
   const orderedIds = groups.flatMap((g) =>
     collapsedSet.has(g.key) ? [] : g.workspaces.flatMap((n) => pinnedFirst(n.sessions).map((s) => s.id)),
   );
   const selectedSessions = sessions.filter((s) => selection.selected.has(s.id));
+  const combineEligibility = useMemo(
+    () =>
+      selection.selected.size >= 2
+        ? checkCombineEligibility(
+            selectedSessions.map((s) => s.id),
+            sessions,
+            botSessionIds,
+            lockedSessionIds,
+          )
+        : null,
+    [selection.selected.size, selectedSessions, sessions, botSessionIds, lockedSessionIds],
+  );
 
   const reorderProjects = actions
     ? (changes: readonly ProjectOrderChange[]) => {
@@ -172,6 +225,14 @@ export function WorkspaceSidebar({
         </div>
       </div>
 
+      {combineJobs && combineJobs.length > 0 ? (
+        <CombineJobsBanner
+          jobs={combineJobs}
+          onResume={onResumeCombine}
+          onCancel={onCancelCombine}
+        />
+      ) : null}
+
       {selection.selected.size > 0 && actions ? (
         <div
           role="toolbar"
@@ -179,6 +240,21 @@ export function WorkspaceSidebar({
           className="flex shrink-0 items-center gap-1.5 border-b border-border bg-unread/10 px-2.5 py-1.5 text-[12px] text-fg"
         >
           <span className="min-w-0 flex-1 truncate">{selection.selected.size} selected</span>
+          {selection.selected.size >= 2 && onCombineSessions ? (
+            <button
+              type="button"
+              disabled={!combineEligibility?.ok}
+              title={
+                combineEligibility?.ok
+                  ? `Combine ${selection.selected.size} sessions`
+                  : combineEligibility?.reason
+              }
+              onClick={() => setOverlay({ kind: 'combine-sessions' })}
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Merge size={12} /> Combine
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => setOverlay({ kind: 'bulk-delete' })}
@@ -305,9 +381,15 @@ export function WorkspaceSidebar({
           actions={actions}
           workspaces={workspaces}
           selectedSessions={selectedSessions}
+          allSessions={sessions}
+          botSessionIds={botSessionIds}
+          lockedSessionIds={lockedSessionIds}
+          onCombineSessions={onCombineSessions}
           onOpen={setOverlay}
           onClose={() => {
-            if (overlay?.kind === 'bulk-delete') setSelection(EMPTY_SELECTION);
+            if (overlay?.kind === 'bulk-delete' || overlay?.kind === 'combine-sessions') {
+              setSelection(EMPTY_SELECTION);
+            }
             setOverlay(null);
           }}
         />

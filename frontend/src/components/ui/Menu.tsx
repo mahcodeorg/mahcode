@@ -67,6 +67,7 @@ export function MenuItem({
   danger,
   checked,
   disabled,
+  title,
 }: {
   icon?: ReactNode;
   children: ReactNode;
@@ -75,6 +76,7 @@ export function MenuItem({
   /** When defined, renders as a checkable item. */
   checked?: boolean;
   disabled?: boolean;
+  title?: string;
 }) {
   return (
     <button
@@ -82,6 +84,7 @@ export function MenuItem({
       role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
       aria-checked={checked}
       disabled={disabled}
+      title={title}
       onClick={disabled ? undefined : onSelect}
       className={clsx(
         'flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm outline-none transition-colors sm:min-h-[34px]',

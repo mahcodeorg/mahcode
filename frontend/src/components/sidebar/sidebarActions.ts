@@ -57,6 +57,7 @@ export type SidebarOverlay =
   | { kind: 'note-workspace'; workspace: WorkspaceRecord }
   | { kind: 'delete-workspace'; workspace: WorkspaceRecord }
   | { kind: 'remove-project'; project: ProjectRecord }
+  | { kind: 'combine-sessions' }
   | { kind: 'bulk-delete' };
 
 export type OpenMenu = (overlay: SidebarOverlay) => void;

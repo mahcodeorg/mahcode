@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FolderInput,
   GitBranch,
+  Merge,
   Pencil,
   Pin,
   PinOff,
@@ -45,8 +46,14 @@ export function SessionContextMenu({
   session,
   canMove,
   selectedCount,
+  combineEligibility,
   ...p
-}: MenuProps & { session: SessionRecord; canMove: boolean; selectedCount: number }) {
+}: MenuProps & {
+  session: SessionRecord;
+  canMove: boolean;
+  selectedCount: number;
+  combineEligibility?: { ok: true } | { ok: false; reason: string };
+}) {
   const run = runner(p.onClose);
   const { session: a } = p.actions;
   const pinned = !!session.pinned_at;
@@ -76,6 +83,16 @@ export function SessionContextMenu({
         Copy resume command
       </MenuItem>
       <MenuSeparator />
+      {bulk && combineEligibility ? (
+        <MenuItem
+          icon={<Merge className={ICON} />}
+          disabled={!combineEligibility.ok}
+          title={combineEligibility.ok ? `Combine ${selectedCount} sessions` : combineEligibility.reason}
+          onSelect={run(() => p.open({ kind: 'combine-sessions' }))}
+        >
+          Combine sessions…
+        </MenuItem>
+      ) : null}
       <MenuItem icon={archived ? <ArchiveRestore className={ICON} /> : <Archive className={ICON} />} onSelect={run(() => a.toggleArchive(session))}>
         {archived ? 'Unarchive' : 'Archive'}
       </MenuItem>

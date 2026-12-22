@@ -1,6 +1,10 @@
+import { useState } from 'react';
+import type { StartCombineRequest } from '../../api/combine';
 import type { SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import { sessionTitle } from '../../lib/sessionLabels';
+import { checkCombineEligibility } from '../../workspace/combineEligibility';
+import { CombineSessionsModal } from '../session/CombineSessionsModal';
 import { MoveToWorkspaceMenu } from './MoveToWorkspaceMenu';
 import { RemoveProjectDialog } from './RemoveProjectDialog';
 import { BulkDeleteSessionsDialog, DeleteSessionDialog } from './SessionDialogs';
@@ -14,6 +18,10 @@ export function SidebarOverlays({
   actions,
   workspaces,
   selectedSessions,
+  allSessions,
+  botSessionIds,
+  lockedSessionIds,
+  onCombineSessions,
   onOpen,
   onClose,
 }: {
@@ -21,16 +29,41 @@ export function SidebarOverlays({
   actions: SidebarActions;
   workspaces: readonly WorkspaceRecord[];
   selectedSessions: readonly SessionRecord[];
+  allSessions?: readonly SessionRecord[];
+  botSessionIds?: ReadonlySet<string>;
+  lockedSessionIds?: ReadonlySet<string>;
+  onCombineSessions?: (req: StartCombineRequest) => Promise<unknown>;
   onOpen: (overlay: SidebarOverlay) => void;
   onClose: () => void;
 }) {
+  const [combinePending, setCombinePending] = useState(false);
+  const [combineError, setCombineError] = useState<string | null>(null);
   if (!overlay) return null;
   const menu = { actions, onClose, open: onOpen };
   switch (overlay.kind) {
     case 'session-menu': {
       const siblings = workspaces.filter((w) => w.project_id === overlay.session.project_id);
-      const bulk = selectedSessions.some((s) => s.id === overlay.session.id) ? selectedSessions.length : 1;
-      return <SessionContextMenu {...menu} at={overlay.at} session={overlay.session} canMove={siblings.length > 1} selectedCount={bulk} />;
+      const inSelection = selectedSessions.some((s) => s.id === overlay.session.id);
+      const bulk = inSelection ? selectedSessions.length : 1;
+      const combineEligibility =
+        bulk >= 2 && onCombineSessions
+          ? checkCombineEligibility(
+              selectedSessions.map((s) => s.id),
+              allSessions ?? selectedSessions,
+              botSessionIds,
+              lockedSessionIds,
+            )
+          : undefined;
+      return (
+        <SessionContextMenu
+          {...menu}
+          at={overlay.at}
+          session={overlay.session}
+          canMove={siblings.length > 1}
+          selectedCount={bulk}
+          combineEligibility={combineEligibility}
+        />
+      );
     }
     case 'workspace-menu':
       return <WorkspaceContextMenu {...menu} at={overlay.at} workspace={overlay.workspace} />;
@@ -70,6 +103,39 @@ export function SidebarOverlays({
           onConfirm={() => {
             actions.session.remove(overlay.session);
             onClose();
+          }}
+        />
+      );
+    case 'combine-sessions':
+      return (
+        <CombineSessionsModal
+          open
+          sessions={selectedSessions}
+          workspaces={workspaces}
+          pending={combinePending}
+          error={combineError}
+          onCancel={() => {
+            if (combinePending) return;
+            setCombineError(null);
+            onClose();
+          }}
+          onConfirm={async (opts) => {
+            if (!onCombineSessions) return;
+            setCombinePending(true);
+            setCombineError(null);
+            try {
+              await onCombineSessions({
+                session_ids: selectedSessions.map((s) => s.id),
+                delete_sources: opts.delete_sources,
+                save_memory: opts.save_memory,
+                title: opts.title,
+              });
+              onClose();
+            } catch (err) {
+              setCombineError((err as Error).message || 'Could not start combine job');
+            } finally {
+              setCombinePending(false);
+            }
           }}
         />
       );

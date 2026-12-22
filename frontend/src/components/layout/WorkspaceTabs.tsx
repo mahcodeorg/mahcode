@@ -74,6 +74,9 @@ function WatchedSessionPane({
       onOpenTerminalTab={onOpenTerminalTab}
       bot={p.botBySessionId?.(sessionId) ?? null}
       botActions={p.botActions}
+      combineJob={p.combineJobBySessionId?.(sessionId) ?? null}
+      onResumeCombine={p.onResumeCombine}
+      onCancelCombine={p.onCancelCombine}
     />
   );
 }

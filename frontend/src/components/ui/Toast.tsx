@@ -7,10 +7,16 @@ import { createPortal } from 'react-dom';
 
 export type ToastTone = 'info' | 'error';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface ToastItem {
   id: number;
   text: string;
   tone: ToastTone;
+  action?: ToastAction;
 }
 
 let items: ToastItem[] = [];
@@ -21,8 +27,8 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-export function toast(text: string, tone: ToastTone = 'info', durationMs = 3500): void {
-  const item = { id: nextId++, text, tone };
+export function toast(text: string, tone: ToastTone = 'info', durationMs = 3500, action?: ToastAction): void {
+  const item: ToastItem = { id: nextId++, text, tone, action };
   items = [...items.slice(-2), item];
   emit();
   setTimeout(() => {
@@ -49,11 +55,24 @@ export function Toaster() {
         <div
           key={t.id}
           className={clsx(
-            'pointer-events-auto max-w-sm rounded-md border px-3 py-2 text-sm shadow-floating',
-            t.tone === 'error' ? 'border-danger/40 bg-panel text-danger' : 'border-border/60 bg-panel text-fg',
+            'pointer-events-auto flex max-w-sm items-center gap-3 rounded-lg bg-panel px-3.5 py-2 text-sm shadow-floating ring-1',
+            t.tone === 'error' ? 'text-danger ring-danger/35' : 'text-fg ring-fg/[0.1]',
           )}
         >
-          {t.text}
+          <span className="min-w-0 flex-1">{t.text}</span>
+          {t.action ? (
+            <button
+              type="button"
+              onClick={() => {
+                t.action?.onClick();
+                items = items.filter((x) => x.id !== t.id);
+                emit();
+              }}
+              className="shrink-0 rounded-md bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent transition-colors hover:bg-accent/25"
+            >
+              {t.action.label}
+            </button>
+          ) : null}
         </div>
       ))}
     </div>,
