@@ -47,6 +47,7 @@ export interface WorkspaceSidebarPaneProps {
   /** Opens a worker workspace's session in a new split (E7 P7-U3). */
   onOpenInSplit?: (sessionId: string) => void;
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
+  compactingSessionIds?: ReadonlySet<string>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
 }
@@ -95,6 +96,7 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           onNewWorkspace: p.actions.openNewWorkspace,
           onChangePrefs: (patch) => p.ui.update({ prefs: { sidebar: patch } }),
           botsByProject: p.botsByProject,
+          compactingSessionIds: p.compactingSessionIds,
           onSelectBot: p.onSelectBot,
           onCreateBot: p.onCreateBot,
         }}

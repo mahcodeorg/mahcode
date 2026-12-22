@@ -31,6 +31,7 @@ export interface SidebarGroupsProps {
   readOnly?: boolean;
   /** Project Bots grouped by project id. */
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
+  compactingSessionIds?: ReadonlySet<string>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
 }

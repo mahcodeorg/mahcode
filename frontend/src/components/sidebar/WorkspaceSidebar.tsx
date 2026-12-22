@@ -48,6 +48,7 @@ export interface WorkspaceSidebarProps {
   onChangePrefs?: (patch: Partial<SidebarPrefs>) => void;
   /** Project Bots grouped by project id. */
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
+  compactingSessionIds?: ReadonlySet<string>;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
 }
@@ -78,6 +79,7 @@ export function WorkspaceSidebar({
   onOpenInSplit,
   onChangePrefs,
   botsByProject,
+  compactingSessionIds,
   onSelectBot,
   onCreateBot,
 }: WorkspaceSidebarProps) {
@@ -251,6 +253,7 @@ export function WorkspaceSidebar({
                         onOpenInSplit,
                         onReorderProjects: reorderProjects,
                         botsByProject,
+                        compactingSessionIds,
                         onSelectBot,
                         onCreateBot,
                       }
@@ -282,6 +285,7 @@ export function WorkspaceSidebar({
             onOpenInSplit={onOpenInSplit}
             onReorderProjects={reorderProjects}
             botsByProject={botsByProject}
+            compactingSessionIds={compactingSessionIds}
             onSelectBot={onSelectBot}
             onCreateBot={onCreateBot}
           />

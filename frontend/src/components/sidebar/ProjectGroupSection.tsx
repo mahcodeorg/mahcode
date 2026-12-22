@@ -183,6 +183,7 @@ export function ProjectGroupSection({
               <ProjectBotStrip
                 bots={props.botsByProject?.get(projectId) ?? []}
                 activeSessionId={props.activeSessionId}
+                compactingSessionIds={props.compactingSessionIds}
                 projectLabel={group.label}
                 readOnly={props.readOnly}
                 onSelectBot={props.onSelectBot}

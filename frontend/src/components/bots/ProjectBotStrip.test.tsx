@@ -90,4 +90,22 @@ describe('ProjectBotStrip', () => {
     );
     expect(emptyHtml).toBe('');
   });
+
+  it('renders distinct compacting state on the bot avatar when session is compacting', () => {
+    const bot = makeBot('c1', { name: 'Compactor', session_id: 'sess-c1', status: 'running' });
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip
+        bots={[bot]}
+        compactingSessionIds={new Set(['sess-c1'])}
+        onSelectBot={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('data-bot-state="compacting"');
+    expect(html).toContain('data-bot-compacting="true"');
+    expect(html).toContain('bot-compacting-ring');
+    expect(html).toContain('Open bot Compactor, Compacting…');
+    expect(html).toContain('aria-label="Compacting…"');
+    expect(html).not.toContain('data-bot-status-dot=');
+  });
 });

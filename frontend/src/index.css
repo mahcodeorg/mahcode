@@ -359,7 +359,19 @@ body {
 .pulse-dot { animation: pulse-dot 1.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .pulse-dot, .animate-spin, .spinner-ring, .snake-border::before { animation: none; }
+  .pulse-dot, .animate-spin, .spinner-ring, .snake-border::before, .bot-compacting-ring { animation: none; }
+}
+
+@keyframes bot-compacting-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(var(--accent) / 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(var(--accent) / 0.18);
+  }
+}
+.bot-compacting-ring {
+  animation: bot-compacting-pulse 1.5s ease-in-out infinite;
 }
 
 @keyframes snake-spin {

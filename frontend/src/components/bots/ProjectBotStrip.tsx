@@ -2,11 +2,12 @@ import { clsx } from 'clsx';
 import { Plus } from 'lucide-react';
 import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
 import { BotAvatar } from './BotAvatar';
-import { botColorStyle, botStatusDot, botStatusLabel } from './botVisuals';
+import { botActivityState, botColorStyle, botStatusDot, botStatusLabel } from './botVisuals';
 
 export interface ProjectBotStripProps {
   bots: readonly BotView[];
   activeSessionId?: string | null;
+  compactingSessionIds?: ReadonlySet<string>;
   projectLabel?: string;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: () => void;
@@ -20,6 +21,7 @@ export interface ProjectBotStripProps {
 export function ProjectBotStrip({
   bots,
   activeSessionId = null,
+  compactingSessionIds,
   projectLabel,
   onSelectBot,
   onCreateBot,
@@ -38,9 +40,11 @@ export function ProjectBotStrip({
     >
       {visibleBots.map((bot) => {
         const style = botColorStyle(bot.color);
-        const dot = botStatusDot(bot);
+        const isCompacting = compactingSessionIds?.has(bot.session_id) ?? false;
+        const activity = botActivityState(bot, isCompacting);
+        const dot = botStatusDot(bot, isCompacting);
         const active = activeSessionId != null && bot.session_id === activeSessionId;
-        const statusText = botStatusLabel(bot);
+        const statusText = botStatusLabel(bot, isCompacting);
         return (
           <button
             key={bot.id}
@@ -50,14 +54,17 @@ export function ProjectBotStrip({
             aria-pressed={active}
             data-bot-id={bot.id}
             data-bot-session-id={bot.session_id}
+            data-bot-state={activity}
             onClick={() => onSelectBot?.(bot)}
             className={clsx(
               'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-              active ? clsx('ring-2 ring-offset-1 ring-offset-[rgb(var(--panel))]', style.ring) : 'hover:brightness-110',
+              active && !isCompacting
+                ? clsx('ring-2 ring-offset-1 ring-offset-[rgb(var(--panel))]', style.ring)
+                : !isCompacting && 'hover:brightness-110',
             )}
           >
-            <BotAvatar icon={bot.icon} sizeClass="h-12 w-12" />
-            {dot ? (
+            <BotAvatar icon={bot.icon} sizeClass="h-12 w-12" compacting={isCompacting} />
+            {dot && !dot.compacting ? (
               <span
                 role="img"
                 aria-label={dot.label}

@@ -4,7 +4,10 @@ import {
   BOT_AVATAR_COUNT,
   BOT_AVATAR_ROWS,
   BOT_AVATARS_PER_SHEET,
+  botActivityState,
   botAvatarStyle,
+  botStatusDot,
+  botStatusLabel,
   parseBotAvatarIndex,
 } from './botVisuals';
 
@@ -81,5 +84,25 @@ describe('botVisuals sprite helpers', () => {
     const outOfRange = botAvatarStyle('avatar:200');
     expect(outOfRange.backgroundImage).toBe(first.backgroundImage);
     expect(outOfRange.backgroundPosition).toBe('0% 0%');
+  });
+});
+
+describe('botVisuals activity and compacting state', () => {
+  it('prioritizes compacting > waiting > running > idle', () => {
+    expect(botActivityState({ status: 'idle', attention: null }, false)).toBe('idle');
+    expect(botActivityState({ status: 'running', attention: null }, false)).toBe('running');
+    expect(botActivityState({ status: 'running', attention: 'permission' }, false)).toBe('waiting');
+    expect(botActivityState({ status: 'running', attention: 'permission' }, true)).toBe('compacting');
+    expect(botActivityState({ status: 'idle', attention: null }, true)).toBe('compacting');
+  });
+
+  it('returns distinct compacting dot and label', () => {
+    expect(botStatusLabel({ status: 'idle', unread: false, attention: null }, true)).toBe('Compacting…');
+    expect(botStatusLabel({ status: 'running', unread: false, attention: 'question' }, true)).toBe('Compacting…');
+    expect(botStatusDot({ status: 'running', unread: false, attention: null }, true)).toEqual({
+      className: 'bg-accent',
+      label: 'Compacting…',
+      compacting: true,
+    });
   });
 });

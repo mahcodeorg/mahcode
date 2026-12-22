@@ -161,13 +161,37 @@ export function BotGlyph({
   );
 }
 
+export type BotActivityState = 'idle' | 'waiting' | 'running' | 'compacting';
+
+/** Derive the normalized visual activity state for a bot. */
+export function botActivityState(
+  bot: Pick<BotView, 'status' | 'attention'>,
+  compacting = false,
+): BotActivityState {
+  if (compacting) return 'compacting';
+  if (bot.attention) return 'waiting';
+  if (bot.status === 'running') return 'running';
+  return 'idle';
+}
+
 export interface BotStatusDotInfo {
   className: string;
   label: string;
+  compacting?: boolean;
 }
 
-/** Corner status dot: amber attention > purple working > green unread. */
-export function botStatusDot(bot: Pick<BotView, 'status' | 'unread' | 'attention'>): BotStatusDotInfo | null {
+/** Corner status dot: compacting > amber attention > purple working > green unread. */
+export function botStatusDot(
+  bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
+  compacting = false,
+): BotStatusDotInfo | null {
+  if (compacting) {
+    return {
+      className: 'bg-accent',
+      label: 'Compacting…',
+      compacting: true,
+    };
+  }
   if (bot.attention) {
     return {
       className: 'bg-warn',
@@ -183,7 +207,11 @@ export function botStatusDot(bot: Pick<BotView, 'status' | 'unread' | 'attention
   return null;
 }
 
-export function botStatusLabel(bot: Pick<BotView, 'status' | 'unread' | 'attention'>): string {
+export function botStatusLabel(
+  bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
+  compacting = false,
+): string {
+  if (compacting) return 'Compacting…';
   if (bot.attention === 'permission') return 'needs permission';
   if (bot.attention === 'question') return 'needs input';
   if (bot.status === 'running') return 'working';
