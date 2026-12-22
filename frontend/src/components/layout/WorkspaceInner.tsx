@@ -34,13 +34,19 @@ import { useShellPalette } from './useShellPalette';
 import { useStatusBarData } from './useStatusBarData';
 import { useWorkspaceCommands } from './useWorkspaceCommands';
 import { WorkspaceDialogs } from './WorkspaceDialogs';
-import { WorkspaceMain } from './WorkspaceMain';
+import { WorkspaceMain, type PinnedTabsShell } from './WorkspaceMain';
 import { WorkspaceRightPanel } from './WorkspaceRightPanel';
 import { WorkspaceSidebarPane } from './WorkspaceSidebarPane';
 import { SidebarToggleButton, TrailingWindowControls } from '../shell/WindowControls';
 import { tabCount } from '../../workspace/layoutOps';
 import { prefetchLayouts } from '../../workspace/layoutCache';
-import { PinnedSessionsStrip } from '../shell/PinnedSessionsStrip';
+import {
+  createSessionPinnedTab,
+  pinTab,
+  removePinnedSession,
+  reorderPinnedTab,
+  unpinTab,
+} from '../../tabs/pinnedTabs';
 import { WorkspaceView } from './WorkspaceView';
 
 export interface WorkspaceProps {
@@ -380,14 +386,56 @@ export function WorkspaceInner({
   const branch = activeWorkspace?.git?.branch;
   const subtitle = activeWorkspace && !autoRoute ? [activeWorkspace.display_name || activeWorkspace.name, branch].filter(Boolean).join(' · ') : undefined;
 
-  const pinned = (
-    <PinnedSessionsStrip
-      sessions={data.sessions}
-      activeId={activeId}
-      onOpen={(s) => actions.openSession(s.id, s.workspace_id ?? null)}
-      onTogglePin={sidebarActions.session.togglePin}
-    />
+  const tabContext = useMemo(() => {
+    const projectNames = new Map(data.projects.map((proj) => [proj.id, proj.name] as const));
+    const wsNames = new Map(
+      tree.workspaces.map((ws) => [ws.id, ws.display_name || ws.name] as const),
+    );
+    const subtitles = new Map<string, string>();
+    const tooltips = new Map<string, string>();
+    for (const s of data.sessions) {
+      const label = s.title?.trim() || s.agent || 'Untitled session';
+      const projName = s.project_id ? projectNames.get(s.project_id) : undefined;
+      const wsName = s.workspace_id ? wsNames.get(s.workspace_id) : undefined;
+      if (projName) subtitles.set(s.id, projName);
+      const loc = [projName, wsName].filter(Boolean).join(' / ');
+      tooltips.set(s.id, loc ? `${label} · ${loc}` : label);
+    }
+    return { subtitles, tooltips };
+  }, [data.projects, data.sessions, tree.workspaces]);
+
+  const pinnedTabsShell = useMemo<PinnedTabsShell>(
+    () => ({
+      items: ui.pinnedTabs,
+      activeViewKind: autoRoute ? 'automations' : null,
+      tabSubtitles: tabContext.subtitles,
+      tabTooltips: tabContext.tooltips,
+      onActivate: (item) => {
+        if (item.kind === 'session') {
+          const live = data.sessions.find((s) => s.id === item.ref);
+          actions.openSession(item.ref, live?.workspace_id ?? item.workspace_id ?? null);
+        } else if (item.kind === 'automations') {
+          openAutomations({ kind: 'list' });
+        }
+      },
+      onUnpin: (id) => {
+        const next = unpinTab(ui.pinnedTabs, id);
+        if (next !== ui.pinnedTabs) ui.update({ pinned_tabs: next });
+      },
+      onPinSession: (sessionId, index) => {
+        const session = data.sessions.find((s) => s.id === sessionId);
+        if (!session) return;
+        const next = pinTab(ui.pinnedTabs, createSessionPinnedTab(session), index);
+        if (next !== ui.pinnedTabs) ui.update({ pinned_tabs: next });
+      },
+      onReorder: (id, targetIndex) => {
+        const next = reorderPinnedTab(ui.pinnedTabs, id, targetIndex);
+        if (next !== ui.pinnedTabs) ui.update({ pinned_tabs: next });
+      },
+    }),
+    [ui, autoRoute, tabContext, data.sessions, actions, openAutomations],
   );
+
   // Same condition WorkspaceMain uses to keep the tab layout (a draft shows as a tab in it).
   const headerInTabs = desktop && !autoRoute && tabCount(layoutShell?.layout ?? null) > 0;
 
@@ -415,7 +463,6 @@ export function WorkspaceInner({
         onToggleSidebar={toggleSidebar}
         onToggleRightPanel={toggleRightPanel}
         onOpenPalette={() => setPaletteOpen(true)}
-        pinned={pinned}
         headerInTabs={headerInTabs}
         main={
           <WorkspaceMain
@@ -451,15 +498,17 @@ export function WorkspaceInner({
               leading: <SidebarToggleButton open={panels.sidebar_open} onToggle={toggleSidebar} />,
               trailing: (
                 <TrailingWindowControls
-                  pinned={pinned}
                   onOpenPalette={() => setPaletteOpen(true)}
                   rightPanelOpen={panels.right_panel_open}
                   onToggleRightPanel={activeWorkspaceId ? toggleRightPanel : undefined}
                 />
               ),
             }}
+            pinnedTabsShell={pinnedTabsShell}
             onSessionDeleted={(id) => {
               layoutShell?.closeSession(id);
+              const nextPinned = removePinnedSession(ui.pinnedTabs, id);
+              if (nextPinned !== ui.pinnedTabs) ui.update({ pinned_tabs: nextPinned });
               data.removeSession(id);
               select(null);
             }}

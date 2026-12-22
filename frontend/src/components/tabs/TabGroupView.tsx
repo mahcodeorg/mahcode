@@ -27,6 +27,8 @@ export function TabGroupView({
   tabs,
   sessionStates,
   tabTitles,
+  tabSubtitles,
+  tabTooltips,
   onActivateTab,
   onCloseTab,
   onNewTab,
@@ -39,6 +41,14 @@ export function TabGroupView({
   draftTab,
   draftBody,
   compact,
+  pinnedTabs,
+  activeSessionId,
+  activeViewKind,
+  previewSlot,
+  onActivatePinnedTab,
+  onUnpinTab,
+  onPinSession,
+  onReorderPinnedTab,
   active = false,
   renderTab,
   onFocus,
@@ -63,6 +73,8 @@ export function TabGroupView({
         tabs={tabs}
         sessionStates={sessionStates}
         tabTitles={tabTitles}
+        tabSubtitles={tabSubtitles}
+        tabTooltips={tabTooltips}
         onActivateTab={onActivateTab}
         onCloseTab={onCloseTab}
         onNewTab={onNewTab}
@@ -74,6 +86,14 @@ export function TabGroupView({
         onNewTabOption={onNewTabOption}
         draftTab={draftTab}
         compact={compact}
+        pinnedTabs={pinnedTabs}
+        activeSessionId={activeSessionId}
+        activeViewKind={activeViewKind}
+        previewSlot={previewSlot}
+        onActivatePinnedTab={onActivatePinnedTab}
+        onUnpinTab={onUnpinTab}
+        onPinSession={onPinSession}
+        onReorderPinnedTab={onReorderPinnedTab}
       />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {draftBody ? (

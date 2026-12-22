@@ -55,6 +55,8 @@ export interface UiStateDocument {
   prefs: UiPrefs;
   /** Synced so the phone opens where the desktop is. */
   active_workspace_id: WorkspaceId | null;
+  /** Ordered server-synced pinned tabs shared across all devices. */
+  pinned_tabs?: PinnedTabItem[];
 }
 
 /**
@@ -67,6 +69,7 @@ export interface PutUiStateRequest {
   patch: {
     prefs?: { sidebar?: Partial<SidebarPrefs>; panels?: Partial<PanelPrefs> };
     active_workspace_id?: WorkspaceId | null;
+    pinned_tabs?: PinnedTabItem[];
   };
 }
 
@@ -96,7 +99,23 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
 // Workspace layout: `GET/PUT /api/workspaces/{id}/layout` (§5.3)
 // ---------------------------------------------------------------------------
 
-export type TabKind = 'session' | 'terminal' | 'diff' | 'file';
+export type TabKind = 'session' | 'terminal' | 'diff' | 'file' | 'memories' | 'automations';
+
+export const PINNED_TABS_MAX_ITEMS = 50;
+
+/** A single server-synced pinned tab item shared across desktop, web, and phone. */
+export interface PinnedTabItem {
+  id: string;
+  kind: TabKind;
+  /** Session id, terminal id, repo-relative path, or view key (`memories`, `automations`). */
+  ref: string;
+  /** Optional display label override; sessions derive live titles when available. */
+  title?: string;
+  /** Owning workspace id (used to switch context when opening cross-workspace tabs). */
+  workspace_id?: string;
+  /** Owning project id (used for subtle project badges/tooltips). */
+  project_id?: string;
+}
 
 export interface LayoutTab {
   id: string;

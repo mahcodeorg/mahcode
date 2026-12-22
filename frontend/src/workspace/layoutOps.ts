@@ -62,6 +62,68 @@ export function openSessionOp(sessionId: string, ids: NewIds, opts: { split?: bo
   };
 }
 
+/**
+ * Open a session in the single preview slot: focus it if already open anywhere,
+ * otherwise replace the existing unpinned session tab in the target group in place
+ * instead of piling up tabs. Explicit `split: true` still opens a new split pane.
+ */
+export function replacePreviewSessionOp(
+  sessionId: string,
+  ids: NewIds,
+  opts: { split?: boolean; groupId?: string } = {},
+): LayoutOp {
+  if (opts.split) return openSessionOp(sessionId, ids, opts);
+  return (layout) => {
+    const existing = findTabByRef(layout, 'session', sessionId);
+    if (existing) return activateTab(layout, existing.groupId, existing.tabId);
+    const groupId = opts.groupId && layout.groups[opts.groupId] ? opts.groupId : layout.active_group_id;
+    const group = layout.groups[groupId];
+    if (!group) return layout;
+
+    // Pick the preview tab to replace: prefer the active tab if it is an unpinned session,
+    // otherwise the last unpinned session tab in this group.
+    const activeTab = group.active_tab_id ? layout.tabs[group.active_tab_id] : undefined;
+    const replaceId =
+      activeTab && activeTab.kind === 'session' && !activeTab.pinned
+        ? activeTab.id
+        : [...group.tab_ids].reverse().find((tid) => {
+            const t = layout.tabs[tid];
+            return t && t.kind === 'session' && !t.pinned;
+          });
+
+    if (!replaceId) {
+      return openTab(layout, { id: ids.tabId, kind: 'session', ref: sessionId }, groupId);
+    }
+
+    const oldTab = layout.tabs[replaceId];
+    const nextTabs = {
+      ...layout.tabs,
+      [replaceId]: {
+        ...oldTab,
+        id: replaceId,
+        kind: 'session' as const,
+        ref: sessionId,
+        title: undefined,
+        pinned: false,
+        created_at: Date.now(),
+      },
+    };
+    return {
+      ...layout,
+      active_group_id: groupId,
+      tabs: nextTabs,
+      groups: {
+        ...layout.groups,
+        [groupId]: {
+          ...group,
+          active_tab_id: replaceId,
+          mru: [replaceId, ...group.mru.filter((id) => id !== replaceId)],
+        },
+      },
+    };
+  };
+}
+
 /** Open a terminal as its own tab in the focused group (or `groupId`) and focus it. */
 export function openTerminalOp(terminalId: string, ids: NewIds, opts: { title?: string; groupId?: string } = {}): LayoutOp {
   return (layout) => {

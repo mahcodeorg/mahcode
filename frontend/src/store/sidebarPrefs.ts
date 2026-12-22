@@ -96,5 +96,6 @@ export function defaultUiStateDocument(): UiStateDocument {
       panels: { ...DEFAULT_UI_PREFS.panels },
     },
     active_workspace_id: null,
+    pinned_tabs: [],
   };
 }

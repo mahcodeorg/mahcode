@@ -9,6 +9,7 @@ import {
   focusedSessionId,
   openSessionOp,
   openTerminalOp,
+  replacePreviewSessionOp,
   splitFocusedOp,
   splitTabOp,
 } from './layoutOps';
@@ -71,6 +72,36 @@ describe('layout ops', () => {
     expect(cycleGroupOp(1)(split).active_group_id).toBe('g1');
     const two = openSessionOp('s2', { tabId: 't2', groupId: 'x' })(base());
     expect(focusedSessionId(cycleTabOp(1)(two))).toBe('s1');
+  });
+});
+
+describe('replacePreviewSessionOp (single preview slot)', () => {
+  it('replaces the unpinned active session tab in place instead of piling up tabs', () => {
+    const s1 = base();
+    const s2 = replacePreviewSessionOp('s2', ids())(s1);
+    expect(s2.groups.g1?.tab_ids).toHaveLength(1);
+    expect(focusedSessionId(s2)).toBe('s2');
+
+    const s3 = replacePreviewSessionOp('s3', ids())(s2);
+    expect(s3.groups.g1?.tab_ids).toHaveLength(1);
+    expect(focusedSessionId(s3)).toBe('s3');
+  });
+
+  it('preserves terminal tabs while replacing the preview session tab', () => {
+    const withTerm = openTerminalOp('term-1', ids(), { title: 'Terminal' })(base());
+    const replaced = replacePreviewSessionOp('s2', ids())(withTerm);
+    const group = replaced.groups[replaced.active_group_id]!;
+    expect(group.tab_ids).toHaveLength(2);
+    expect(findTabByRef(replaced, 'terminal', 'term-1')).not.toBeNull();
+    expect(findTabByRef(replaced, 'session', 's1')).toBeNull();
+    expect(focusedSessionId(replaced)).toBe('s2');
+  });
+
+  it('opens in a split pane when split: true is requested', () => {
+    const split = replacePreviewSessionOp('s2', ids(), { split: true })(base());
+    expect(listLeafGroups(split.root)).toHaveLength(2);
+    expect(focusedSessionId(split)).toBe('s2');
+    expect(findTabByRef(split, 'session', 's1')?.groupId).toBe('g1');
   });
 });
 

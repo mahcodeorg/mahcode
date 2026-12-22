@@ -130,12 +130,16 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
     const group = layout.groups[groupId];
     if (!group) return null;
     const hasDraft = draftGroupId === groupId;
+    const isPrimaryStrip = !desktop || corners?.left === groupId;
+    const pinnedShell = p.pinnedTabsShell;
     return (
       <TabGroupView
         group={group}
         tabs={layout.tabs}
         sessionStates={sessionStates}
         tabTitles={tabTitles}
+        tabSubtitles={pinnedShell?.tabSubtitles}
+        tabTooltips={pinnedShell?.tabTooltips}
         active={multiple && layout.active_group_id === groupId}
         onFocus={shell.focusGroup}
         onActivateTab={(gid, tid) => {
@@ -154,6 +158,14 @@ export function WorkspaceTabs({ main: p, shell, desktop }: WorkspaceTabsProps) {
         draftTab={hasDraft ? { label: p.draftLabel ? `New · ${p.draftLabel}` : 'New session', onClose: () => p.onDiscardDraft?.() } : null}
         draftBody={hasDraft ? renderDraftPane(p, true) : undefined}
         compact={!desktop}
+        previewSlot={Boolean(pinnedShell)}
+        pinnedTabs={isPrimaryStrip ? pinnedShell?.items : undefined}
+        activeSessionId={p.activeId}
+        activeViewKind={pinnedShell?.activeViewKind ?? null}
+        onActivatePinnedTab={isPrimaryStrip ? pinnedShell?.onActivate : undefined}
+        onUnpinTab={isPrimaryStrip ? pinnedShell?.onUnpin : undefined}
+        onPinSession={pinnedShell?.onPinSession}
+        onReorderPinnedTab={isPrimaryStrip ? pinnedShell?.onReorder : undefined}
       />
     );
   };

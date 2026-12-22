@@ -28,6 +28,7 @@ import {
   focusedSessionId,
   openSessionOp,
   openTerminalOp,
+  replacePreviewSessionOp,
   splitFocusedOp,
   splitTabOp,
   type ClosedTab,
@@ -167,7 +168,8 @@ export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId 
       layout,
       ready,
       focusedSessionId: focusedSessionId(layout),
-      openSession: (sessionId, opts) => apply(openSessionOp(sessionId, ids(), opts)),
+      openSession: (sessionId, opts) =>
+        apply(opts?.split ? openSessionOp(sessionId, ids(), opts) : replacePreviewSessionOp(sessionId, ids(), opts)),
       openTerminal: (terminalId, opts) => apply(openTerminalOp(terminalId, ids(), opts)),
       activateTab: (groupId, tabId) => apply((l) => activateTab(l, groupId, tabId)),
       focusGroup: (groupId) => apply((l) => focusGroup(l, groupId)),
