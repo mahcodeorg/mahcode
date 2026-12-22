@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UI_PREFS } from '../../api/uiState';
 import { SettingsDialog, type SettingsDialogProps } from './SettingsDialog';
+import { Notice, SettingsGroup } from './SettingsParts';
 import { formatKeys } from './sections/KeyboardSection';
 
 const SERVER = { id: 'srv-1', name: 'Local', baseUrl: 'http://127.0.0.1:4040' };
@@ -50,5 +51,23 @@ describe('SettingsDialog', () => {
     expect(html).toContain('Utility Models');
     expect(html).toContain('Default utility model');
     expect(html).toContain('compacting, summarizing, and handoffs');
+  });
+
+  it('uses centered tonal surfaces without harsh borders or dashed callouts', () => {
+    const html = render({ initialSection: 'appearance', ui: { prefs: DEFAULT_UI_PREFS, update: vi.fn() } });
+    expect(html).toContain('items-center justify-center');
+    expect(html).toContain('sm:max-w-[1040px]');
+    expect(html).toContain('aria-label="Filter settings"');
+    expect(html).toContain('data-section="appearance"');
+    expect(html).toContain('settings-section-enter');
+
+    const groupHtml = renderToStaticMarkup(<SettingsGroup title="Example"><div>Row</div></SettingsGroup>);
+    expect(groupHtml).toContain('rounded-2xl');
+    expect(groupHtml).toContain('divide-fg/[0.055]');
+    expect(groupHtml).not.toContain('divide-border');
+
+    const noticeHtml = renderToStaticMarkup(<Notice>Subtle note</Notice>);
+    expect(noticeHtml).toContain('ring-fg/[0.06]');
+    expect(noticeHtml).not.toContain('border-dashed');
   });
 });
