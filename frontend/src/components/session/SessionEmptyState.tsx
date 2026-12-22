@@ -11,6 +11,7 @@ import {
 } from './EmptyStateInfographics';
 
 export interface SessionEmptyStateProps {
+  title?: string;
   emptyText?: string;
   bot?: BotView | null;
   model?: string | null;
@@ -67,6 +68,7 @@ function HintChips({ className }: { className?: string }) {
  * simplified animated hero + compact capability strip for regular sessions.
  */
 export function SessionEmptyState({
+  title = 'Ready when you are',
   emptyText = 'Send a message to get started.',
   bot = null,
   model = null,
@@ -158,12 +160,15 @@ export function SessionEmptyState({
         <MahcodeLogo size={58} className="relative" />
       </div>
 
-      <p className="text-lg font-medium tracking-tight text-fg">Ready when you are</p>
+      <p className="text-lg font-medium tracking-tight text-fg">{title}</p>
       <p className="mt-1.5 max-w-sm text-sm text-muted">{emptyText}</p>
 
       <RegularCapabilityStrip />
 
-      <HintChips className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs text-faint" />
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs text-faint">
+        <span className="mr-0.5 text-[11px] font-medium text-muted">Tools &amp; context</span>
+        <HintChips className="flex flex-wrap items-center justify-center gap-1.5" />
+      </div>
     </div>
   );
 }

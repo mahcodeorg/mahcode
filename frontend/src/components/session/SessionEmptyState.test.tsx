@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { BotView } from '../../api/bots';
+import type { ApiClient } from '../../api/http';
+import type { MahcodeSocket } from '../../api/ws';
+import { DraftSessionPane } from './DraftSessionPane';
 import { SessionEmptyState } from './SessionEmptyState';
 import { Transcript } from './Transcript';
 
@@ -108,7 +111,11 @@ describe('SessionEmptyState', () => {
     expect(html).toContain('Ready when you are');
     expect(html).toContain('Ask a question or open a file.');
     expect(html).toContain('Parallel worktrees');
-    expect(html).toContain('Smart compaction');
+    expect(html).toContain('Smart auto-compaction');
+    expect(html).toContain('wt-a');
+    expect(html).toContain('wt-b');
+    expect(html).toContain('empty-gauge-shimmer');
+    expect(html).toContain('Tools &amp; context');
     expect(html).toContain('@ file');
     expect(html).toContain('/ command');
 
@@ -117,6 +124,48 @@ describe('SessionEmptyState', () => {
     expect(html).not.toContain('1h Idle Auto-Compact');
     expect(html).not.toContain('Built-in Scheduler');
     expect(html).not.toContain('Prompt &amp; Model Setup');
+  });
+
+  it('supports a custom title on regular SessionEmptyState', () => {
+    const html = renderToStaticMarkup(
+      <SessionEmptyState title="New session in mahcode" emptyText="First message starts it." />,
+    );
+
+    expect(html).toContain('New session in mahcode');
+    expect(html).toContain('First message starts it.');
+    expect(html).not.toContain('Ready when you are');
+  });
+
+  it('renders SessionEmptyState with custom heading and infographics inside DraftSessionPane', () => {
+    const commonProps = {
+      api: {} as ApiClient,
+      socket: { send: vi.fn() } as unknown as MahcodeSocket,
+      server: { id: 'srv-1', name: 'Local', baseUrl: 'http://localhost:3000' },
+      draft: {
+        workspaceId: 'ws-1',
+        projectId: 'proj-1',
+      },
+      projectPath: '/tmp/mahcode',
+      models: [],
+      connection: 'open' as const,
+      onOpenMenu: vi.fn(),
+      onCreated: vi.fn(),
+      hideHeader: true,
+    };
+
+    const labeledHtml = renderToStaticMarkup(<DraftSessionPane {...commonProps} label="mahcode" />);
+    expect(labeledHtml).toContain('data-testid="regular-empty-state"');
+    expect(labeledHtml).toContain('mahcode-chevron');
+    expect(labeledHtml).toContain('New session in mahcode');
+    expect(labeledHtml).toContain('It is created when you send the first message.');
+    expect(labeledHtml).toContain('Parallel worktrees');
+    expect(labeledHtml).toContain('Smart auto-compaction');
+    expect(labeledHtml).toContain('@ file');
+    expect(labeledHtml).toContain('/ command');
+
+    const fallbackHtml = renderToStaticMarkup(<DraftSessionPane {...commonProps} label={null} />);
+    expect(fallbackHtml).toContain('New session');
+    expect(fallbackHtml).not.toContain('New session in ');
   });
 
   it('delegates Transcript empty state to SessionEmptyState for both bot and regular sessions', () => {
