@@ -4,6 +4,11 @@
 //   (browsers cannot set an Authorization header on WebSocket upgrades).
 // - Reconnects with capped exponential backoff + jitter.
 // - Pings every 25s so proxies and mobile networks keep the socket alive.
+// - Liveness: a socket that delivers nothing (not even a pong) for
+//   `STALE_AFTER_MS` is half-dead (wedged proxy, suspended relay, dropped
+//   mobile path): outgoing sends still succeed but no events arrive, so the UI
+//   freezes mid-turn. It is torn down and reconnected, which re-subscribes and
+//   re-fetches history. `checkLiveness()` runs the same check early on resume.
 // - Re-sends the current subscription after every reconnect; listeners get an
 //   `open` status so they can re-fetch history.
 // - Auth: a rejected upgrade is invisible to JS (close code 1006), so after a
@@ -24,6 +29,10 @@ type StateListener = (state: ConnectionState, attempt: number) => void;
 
 const PING_INTERVAL_MS = 25_000;
 const MAX_BACKOFF_MS = 15_000;
+/** No inbound frame for this long (two missed pongs + margin) means the socket is dead. */
+export const STALE_AFTER_MS = 60_000;
+/** After an explicit liveness ping (app resume), how long to wait for any reply. */
+export const LIVENESS_PROBE_MS = 5_000;
 /** At most one auth probe per this interval, however fast reconnects fail. */
 export const PROBE_MIN_INTERVAL_MS = 15_000;
 
@@ -46,6 +55,10 @@ export class MahcodeSocket {
   private state: ConnectionState = 'closed';
   private attempt = 0;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private livenessTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastInboundAt = 0;
+  /** Frames received on the current socket; a liveness probe watches it move. */
+  private inboundCount = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private subscription: string | null | undefined = undefined;
@@ -90,15 +103,26 @@ export class MahcodeSocket {
     socket.onopen = () => {
       if (this.ws !== socket) return;
       this.attempt = 0;
+      this.lastInboundAt = Date.now();
       this.setState('open');
       if (this.watchSet.hasActive) {
         this.rawSend({ command: 'watch', session_ids: this.watchSet.snapshot() });
       } else if (this.subscription !== undefined) {
         this.rawSend({ command: 'subscribe', session_id: this.subscription });
       }
-      this.pingTimer = setInterval(() => this.rawSend({ command: 'ping' }), PING_INTERVAL_MS);
+      this.pingTimer = setInterval(() => {
+        if (Date.now() - this.lastInboundAt >= STALE_AFTER_MS) {
+          this.dropStale();
+          return;
+        }
+        this.rawSend({ command: 'ping' });
+      }, PING_INTERVAL_MS);
     };
     socket.onmessage = (event) => {
+      if (this.ws === socket) {
+        this.lastInboundAt = Date.now();
+        this.inboundCount += 1;
+      }
       if (typeof event.data !== 'string') return;
       let message: ServerMessage;
       try {
@@ -148,6 +172,30 @@ export class MahcodeSocket {
     this.connect();
   }
 
+  /**
+   * Verify an open socket still delivers (e.g. when the app returns to the
+   * foreground): ping, and reconnect if nothing arrives within
+   * `LIVENESS_PROBE_MS`. A closed socket reconnects via `reconnectNow`.
+   */
+  checkLiveness(): void {
+    if (this.disposed) return;
+    if (this.state !== 'open') {
+      this.reconnectNow();
+      return;
+    }
+    if (this.livenessTimer) return;
+    const countAtPing = this.inboundCount;
+    const socket = this.ws;
+    if (!this.rawSend({ command: 'ping' })) {
+      this.dropStale();
+      return;
+    }
+    this.livenessTimer = setTimeout(() => {
+      this.livenessTimer = null;
+      if (this.ws === socket && this.inboundCount === countAtPing) this.dropStale();
+    }, LIVENESS_PROBE_MS);
+  }
+
   onMessage(listener: MessageListener): () => void {
     this.messageListeners.add(listener);
     return () => this.messageListeners.delete(listener);
@@ -183,9 +231,27 @@ export class MahcodeSocket {
     }
   }
 
+  /** Abandon a socket that stopped delivering and reconnect right away. */
+  private dropStale(): void {
+    const socket = this.ws;
+    if (!socket) return;
+    socket.onclose = null;
+    socket.onmessage = null;
+    try {
+      socket.close();
+    } catch {
+      /* already closing */
+    }
+    this.teardown();
+    this.clearRetry();
+    this.connect();
+  }
+
   private teardown(): void {
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = null;
+    if (this.livenessTimer) clearTimeout(this.livenessTimer);
+    this.livenessTimer = null;
     this.ws = null;
     this.setState('closed');
   }

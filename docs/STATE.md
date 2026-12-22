@@ -6,6 +6,13 @@
 
 ---
 
+### Frozen live updates: WebSocket liveness check (2026-12-22)
+
+- Symptom: turns (Antigravity and Claude Code alike) finished in the daemon, but the web/phone UI kept "running" and showed no replies until Stop. Daemon logs and a recorded event stream were correct; the client socket had gone half-dead (sends still worked, nothing arrived). A wedged Vite proxy socket with ~180 KB unread was observed on the desktop.
+- `api/ws.ts`: any inbound frame marks the socket alive. No frame for `STALE_AFTER_MS` (60 s; pings every 25 s) drops and reconnects it, which re-subscribes and re-hydrates. `checkLiveness()` pings on focus/online and reconnects if nothing answers within 5 s (`useWorkspaceSocket.ts`).
+- Open: the daemon's per-client send queue is unbounded (`ws.rs`), so a stalled client grows daemon memory.
+- Gates: `tsc -b` clean, vitest 194 files / 1305 tests, `vite build` ok, naming clean. Frontend-only (no Rust changes).
+
 ### Flat project headers, running tool calls stay visible (2026-12-22)
 
 - Sidebar project headers are flat full-width bands: hairline between projects, chevron on the left, plain count, no rounded boxes or letter avatars. Sessions are indented under them.

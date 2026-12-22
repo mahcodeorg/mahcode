@@ -3,7 +3,7 @@ import { transportFor } from '../api/transportFor';
 import { MahcodeSocket } from '../api/ws';
 import type { ServerConfig } from '../store/servers';
 
-/** The active host's live socket: connects per server, reconnects on focus/online, disposes on change. */
+/** The active host's live socket: connects per server, re-checks liveness on focus/online, disposes on change. */
 export function useWorkspaceSocket(server: ServerConfig): MahcodeSocket | null {
   const [socket, setSocket] = useState<MahcodeSocket | null>(null);
   useEffect(() => {
@@ -11,7 +11,7 @@ export function useWorkspaceSocket(server: ServerConfig): MahcodeSocket | null {
     next.connect();
     setSocket(next);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') next.reconnectNow();
+      if (document.visibilityState === 'visible') next.checkLiveness();
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
