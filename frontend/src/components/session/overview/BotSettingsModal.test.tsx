@@ -67,6 +67,24 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).toContain('Save settings');
   });
 
+  it('edits the description directly under the name on General', () => {
+    const html = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={{ ...baseBot, description: 'Ships builds and changelogs' }}
+        models={testModels}
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('value="Ships builds and changelogs"');
+    expect(html).toContain('Shown in the sidebar. Instructions control behaviour.');
+    const nameAt = html.indexOf('id="bot-settings-name"');
+    const descriptionAt = html.indexOf('id="bot-settings-description"');
+    expect(descriptionAt).toBeGreaterThan(nameAt);
+    expect(html.indexOf('id="bot-settings-instructions"')).toBeGreaterThan(descriptionAt);
+  });
+
   it('opens directly on the Avatar tab with live preview and BotAvatarPicker', () => {
     const html = renderToStaticMarkup(
       <BotSettingsForm

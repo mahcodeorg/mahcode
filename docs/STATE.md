@@ -12,6 +12,12 @@
 - BOTS / SESSIONS / WORKTREES headings replace the dashed + tile; project headers lost the tinted band and divider. `BotRecord` gained the optional `description` field (backend built separately).
 - Gates: `npm run typecheck` clean; `vitest --shard=1/2` 855 passed, `--shard=2/2` 598 passed / 2 failed in `store/platformVault.test.ts` (untouched) while all gates ran concurrently, then 6/6 alone and 600/600 on a shard rerun; `check-naming.sh` clean; `npm run build` ok. Checked in headless Chrome, dark and light, at 400px and 260px.
 
+### Human-facing Project Bot description (2026-12-22)
+
+- Added `bots.description` (`TEXT NOT NULL DEFAULT ''`, idempotent migration), accepted by REST create/patch and MCP `bot_update`, returned by `bot_get` / `list_bots`. Whitespace is collapsed, capped at 160 characters (`invalid_description`), empty clears. It is not added to the bot's prompt.
+- Frontend: field in Create Bot and Bot Settings, shown in Bot Overview and preferred over the instructions summary in the empty state.
+- Gates: `cargo check --workspace` ok, `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace` 2,687 passed / 0 failed / 1 ignored, `npm run typecheck` clean, `npm test` 217 files / 1,445 passed, `npm run build` ok, `./scripts/check-naming.sh` clean, largest `.rs` 1,000 lines.
+
 ### Replace static bot avatars with animated robots (2026-12-22)
 
 - Deleted retired static sheets (`bot-avatars.webp`, `bot-avatars-cyber.webp`, ~1.06 MB) and removed sprite-sheet code (`BOT_AVATARS_PER_SHEET`, `BOT_AVATAR_COLS/ROWS`, `isAnimatedBotAvatar`, `getAnimatedBotAvatar`, `botAvatarStyle`, `BOT_AVATAR_COUNT`, static `BotAvatar` branch, and Robots/Cyber picker packs).

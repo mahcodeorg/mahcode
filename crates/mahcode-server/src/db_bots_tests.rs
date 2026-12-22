@@ -44,6 +44,7 @@ fn sample_bot(id: &str, project_id: &str, session_id: SessionId, created_at: i64
         project_id: project_id.to_string(),
         session_id,
         name: format!("Bot {id}"),
+        description: String::new(),
         icon: "bot".to_string(),
         color: "purple".to_string(),
         instructions: "Manage tasks".to_string(),
@@ -77,6 +78,27 @@ fn migrate_bots_is_idempotent_and_adds_target_bot_id() {
 }
 
 #[test]
+fn migrate_bots_adds_description_to_old_table_and_keeps_rows() {
+    let db = open_test_db();
+    seed_project(&db, "p1");
+    let s1 = seed_session(&db, "p1", None);
+    db.insert_bot(&sample_bot("b1", "p1", s1, 100)).unwrap();
+    {
+        let conn = db.lock();
+        conn.execute("ALTER TABLE bots DROP COLUMN description", [])
+            .expect("simulate old table");
+        migrate_bots(&conn).expect("upgrade old table");
+        migrate_bots(&conn).expect("idempotent");
+    }
+
+    let bot = db.get_bot("b1").unwrap().expect("row survives");
+    assert_eq!(bot.name, "Bot b1");
+    assert_eq!(bot.instructions, "Manage tasks");
+    assert_eq!(bot.updated_at, 100);
+    assert_eq!(bot.description, "");
+}
+
+#[test]
 fn bot_crud_and_lookup_by_session() {
     let db = open_test_db();
     seed_project(&db, "p1");
@@ -104,6 +126,7 @@ fn bot_crud_and_lookup_by_session() {
             "b1",
             &BotPatch {
                 name: Some("Renamed".to_string()),
+                description: Some("Ships builds".to_string()),
                 instructions: Some("New charter".to_string()),
                 compactor_model: Some(Some("native-fast".to_string())),
                 auto_compact_tokens: Some(None),
@@ -115,6 +138,8 @@ fn bot_crud_and_lookup_by_session() {
         .expect("updated bot");
     assert_eq!(updated.name, "Renamed");
     assert_eq!(updated.instructions, "New charter");
+    assert_eq!(updated.description, "Ships builds");
+    assert_eq!(db.get_bot("b1").unwrap(), Some(updated.clone()));
     assert_eq!(updated.compactor_model.as_deref(), Some("native-fast"));
     assert_eq!(updated.auto_compact_tokens, None);
     assert_eq!(updated.keep_recent_turns, 8);

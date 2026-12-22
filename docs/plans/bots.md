@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS bots (
     project_id          TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     session_id          TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
     name                TEXT NOT NULL,             -- 1..=48 chars
+    description         TEXT NOT NULL DEFAULT '',  -- human-facing one-liner, 0..=160 chars; never prompted
     icon                TEXT NOT NULL DEFAULT 'bot',
     color               TEXT NOT NULL DEFAULT 'purple',
     instructions        TEXT NOT NULL DEFAULT '',  -- short charter / purpose
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS bots (
 );
 CREATE INDEX IF NOT EXISTS idx_bots_project ON bots(project_id);
 ```
+- `description` says what the bot is for, for people reading the UI. `instructions` is the charter that drives behaviour; only `instructions` reaches the bot's prompt. Whitespace is collapsed to single spaces and an empty string clears it (`422 invalid_description` above 160 characters).
 - Hard limit enforced on create: **at most 4 bots per `project_id`** (`409 bot_limit_reached`).
 - When a bot is created, the server creates its backing `Session` in `project_id` (using the requested `model`, optional `agent`, title = bot `name`, `working_dir` = project path) in the same flow.
 - Bot sessions are excluded from regular workspace session rows in the sidebar (they are rendered in the project's 4-slot square avatar strip instead).
@@ -75,9 +77,9 @@ CREATE INDEX IF NOT EXISTS idx_bot_checkpoints_session ON bot_checkpoints(sessio
 |---|---|
 | `GET /api/bots` | List all bots (optional `?project_id=...`), enriched with live session status, `unread`, `attention`, `context_tokens`, `selected_model`, `managed_session_count`, `schedule_count`. |
 | `GET /api/projects/{project_id}/bots` | List bots belonging to `project_id`. |
-| `POST /api/projects/{project_id}/bots` | Create a bot + its backing session. Enforces max 4 per project (`409 bot_limit_reached`). Body: `{ name, icon?, color?, instructions?, model?, compactor_model?, compactor_prompt?, auto_compact_tokens?, keep_recent_turns? }`. |
+| `POST /api/projects/{project_id}/bots` | Create a bot + its backing session. Enforces max 4 per project (`409 bot_limit_reached`). Body: `{ name, description?, icon?, color?, instructions?, model?, compactor_model?, compactor_prompt?, auto_compact_tokens?, keep_recent_turns? }`. |
 | `GET /api/bots/{id}` | Get full bot record + live stats + latest checkpoint metadata. |
-| `PATCH /api/bots/{id}` | Update `name` (also updates backing session title), `icon`, `color`, `instructions`, `compactor_model`, `compactor_prompt`, `auto_compact_tokens`, `keep_recent_turns`. |
+| `PATCH /api/bots/{id}` | Update `name` (also updates backing session title), `description`, `icon`, `color`, `instructions`, `compactor_model`, `compactor_prompt`, `auto_compact_tokens`, `keep_recent_turns`. |
 | `DELETE /api/bots/{id}` | Delete bot, its bot-targeted schedules, and its backing session (refuses `409` while the bot session is actively running). |
 | `POST /api/bots/{id}/compact` | Trigger split-tail compaction on demand (refuses `409` while a turn is running). Returns `{ checkpoint_id, summary, compactor_model, kept_tail_messages }`. |
 
@@ -173,7 +175,7 @@ Add to `local-mahcode`:
 | `stop_session` | First-class stop/cancel for a running session and its subagents. |
 | `delete_session` | Delete an idle/completed session tree (refuses `409` while running). |
 | `bot_get` | Get bot settings, live stats, and latest checkpoint info (`bot_id` or `session_id`, defaulting to caller session). |
-| `bot_update` | Update bot `instructions`, `compactor_model`, `compactor_prompt`, `auto_compact_tokens`, `keep_recent_turns`. |
+| `bot_update` | Update bot `description`, `instructions`, `compactor_model`, `compactor_prompt`, `auto_compact_tokens`, `keep_recent_turns`. |
 | `bot_compact` | Trigger split-tail compaction for a bot (`bot_id` or caller session). |
 | Automation tools *(extended)* | Accept/filter `target_bot_id` in `list_automations`, `create_automation`, `update_automation`. |
 

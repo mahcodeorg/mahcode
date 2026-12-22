@@ -81,6 +81,15 @@ describe('SessionEmptyState', () => {
     expect(html).toContain('/ command');
   });
 
+  it('prefers the bot description over the instructions summary', () => {
+    const html = renderToStaticMarkup(
+      <SessionEmptyState bot={makeBot({ description: 'Ships builds and changelogs' })} />,
+    );
+
+    expect(html).toContain('Ships builds and changelogs');
+    expect(html).not.toContain('Coordinate releases, track notes');
+  });
+
   it('reflects disabled idle auto-compact and fallback threshold cleanly', () => {
     const bot = makeBot({
       instructions: '',

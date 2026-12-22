@@ -52,6 +52,7 @@ fn insert_bot(state: &AppState, bot_id: &str, session_id: SessionId, name: &str)
         project_id: PROJECT.into(),
         session_id,
         name: name.into(),
+        description: String::new(),
         icon: "bot".into(),
         color: "purple".into(),
         instructions: "Manage workers.".into(),

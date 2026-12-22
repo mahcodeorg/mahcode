@@ -63,7 +63,7 @@ export function SessionEmptyState({
   onOpenCompactorSettings,
 }: SessionEmptyStateProps) {
   if (bot) {
-    const purpose = summarizeInstructions(bot.instructions);
+    const purpose = bot.description?.trim() || summarizeInstructions(bot.instructions);
     return (
       <div
         data-testid="bot-empty-state"

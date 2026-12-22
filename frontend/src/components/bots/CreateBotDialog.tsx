@@ -38,6 +38,7 @@ export function CreateBotDialog({
 }: CreateBotDialogProps) {
   const defaultIcon = `avatar:${BOT_AVATAR_FIRST_ID}`;
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
   const [icon, setIcon] = useState<string>(defaultIcon);
   const [color, setColor] = useState<string>('purple');
   const [instructions, setInstructions] = useState('');
@@ -48,6 +49,7 @@ export function CreateBotDialog({
   useEffect(() => {
     if (open) {
       setName('');
+      setDescription('');
       setIcon(defaultIcon);
       setColor('purple');
       setInstructions('');
@@ -71,6 +73,8 @@ export function CreateBotDialog({
       auto_compact_tokens: autoCompactTokens,
       auto_compact_on_idle: autoCompactOnIdle,
     };
+    const trimmedDescription = description.trim();
+    if (trimmedDescription) req.description = trimmedDescription;
     const trimmedInstructions = instructions.trim();
     if (trimmedInstructions) req.instructions = trimmedInstructions;
     if (model.trim()) req.model = model.trim();
@@ -129,6 +133,21 @@ export function CreateBotDialog({
           </div>
 
           <div>
+            <label htmlFor="bot-description-input" className={LABEL_CLASS}>
+              Description <span className="font-normal text-faint">(optional)</span>
+            </label>
+            <input
+              id="bot-description-input"
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="What is this bot for?"
+              maxLength={160}
+              className={INPUT_CLASS}
+            />
+          </div>
+
+          <div>
             <span className={LABEL_CLASS}>Avatar</span>
             <BotAvatarPicker value={icon} onChange={setIcon} />
           </div>
@@ -161,7 +180,7 @@ export function CreateBotDialog({
 
           <div>
             <label htmlFor="bot-instructions-input" className={LABEL_CLASS}>
-              Purpose / Instructions
+              Instructions
             </label>
             <textarea
               id="bot-instructions-input"
@@ -171,6 +190,7 @@ export function CreateBotDialog({
               placeholder="Track release readiness across workspaces, summarize PRs, and escalate blockers."
               className={`${INPUT_CLASS} resize-y`}
             />
+            <p className="mt-1 text-[10px] text-faint">How the bot behaves. Included in its context.</p>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

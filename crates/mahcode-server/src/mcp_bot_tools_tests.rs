@@ -88,6 +88,7 @@ fn seed_bot(state: &crate::AppState, bot_id: &str, name: &str) -> BotRecord {
         project_id: PROJECT.into(),
         session_id: sid,
         name: name.into(),
+        description: String::new(),
         icon: "bot".into(),
         color: "purple".into(),
         instructions: "Coordinate project work.".into(),
@@ -351,6 +352,7 @@ async fn bot_get_update_and_automations_target_bot_id() {
         "bot_update",
         json!({
             "name": "Admiral",
+            "description": "  Ships builds\n and   changelogs ",
             "instructions": "Ship weekly summaries.",
             "auto_compact_tokens": 150000,
             "keep_recent_turns": 8,
@@ -360,6 +362,30 @@ async fn bot_get_update_and_automations_target_bot_id() {
     .await
     .unwrap();
     assert_eq!(updated["name"], "Admiral");
+    assert_eq!(updated["description"], "Ships builds and changelogs");
+    for (tool, args) in [("bot_get", json!({ "bot_id": "bot-mcp-1" })), ("list_bots", json!({}))] {
+        let out = call_tool(state, tool, args, None).await.unwrap();
+        let row = if tool == "list_bots" { &out["bots"][0] } else { &out };
+        assert_eq!(row["description"], "Ships builds and changelogs", "{tool}");
+    }
+    let too_long = call_tool(
+        state,
+        "bot_update",
+        json!({ "bot_id": "bot-mcp-1", "description": "x".repeat(161) }),
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert!(too_long.contains("description"), "{too_long}");
+    let cleared = call_tool(
+        state,
+        "bot_update",
+        json!({ "bot_id": "bot-mcp-1", "description": "" }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(cleared["description"], "");
     assert_eq!(updated["instructions"], "Ship weekly summaries.");
     assert_eq!(updated["auto_compact_tokens"], 150000);
     assert_eq!(updated["keep_recent_turns"], 8);
@@ -487,6 +513,7 @@ async fn list_bots_returns_all_or_filters_by_project_id() {
             project_id: other_project.into(),
             session_id: sid2,
             name: "Beta Bot".into(),
+            description: String::new(),
             icon: "bot".into(),
             color: "blue".into(),
             instructions: "Second project bot.".into(),

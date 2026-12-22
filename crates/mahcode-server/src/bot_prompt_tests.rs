@@ -39,6 +39,7 @@ fn insert_bot(state: &crate::AppState, name: &str, instructions: &str) -> BotRec
         project_id: PROJECT.into(),
         session_id: session.id,
         name: name.into(),
+        description: String::new(),
         icon: "bot".into(),
         color: "purple".into(),
         instructions: instructions.into(),

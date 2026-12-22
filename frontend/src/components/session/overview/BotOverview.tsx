@@ -261,6 +261,11 @@ export function BotOverview({
             </button>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-semibold text-fg">{bot.name}</div>
+              {bot.description ? (
+                <p className="line-clamp-2 break-words text-[11px] leading-snug text-muted">
+                  {bot.description}
+                </p>
+              ) : null}
               <div
                 className={clsx(
                   'truncate text-[11px]',

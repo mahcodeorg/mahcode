@@ -50,6 +50,7 @@ fn seed_bot(state: &crate::AppState, bot_id: &str, status: SessionStatus) -> Bot
         project_id: PROJECT.into(),
         session_id: sid,
         name: "Ops Bot".into(),
+        description: String::new(),
         icon: "bot".into(),
         color: "purple".into(),
         instructions: "Manage releases.".into(),

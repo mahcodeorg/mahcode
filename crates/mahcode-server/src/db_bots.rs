@@ -21,7 +21,7 @@ pub const DEFAULT_KEEP_RECENT_TURNS: i64 = 5;
 
 const BOT_COLUMNS: &str = "id, project_id, session_id, name, icon, color, instructions, \
     compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, \
-    keep_recent_turns, created_at, updated_at";
+    keep_recent_turns, created_at, updated_at, description";
 
 const CHECKPOINT_COLUMNS: &str = "id, bot_id, session_id, summary, tail_start_message_id, \
     divider_message_id, compactor_model, context_tokens_before, pending_external_seed, \
@@ -34,6 +34,7 @@ pub struct BotRecord {
     pub project_id: String,
     pub session_id: SessionId,
     pub name: String,
+    pub description: String,
     pub icon: String,
     pub color: String,
     pub instructions: String,
@@ -65,6 +66,7 @@ pub struct BotCheckpointRecord {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct BotPatch {
     pub name: Option<String>,
+    pub description: Option<String>,
     pub icon: Option<String>,
     pub color: Option<String>,
     pub instructions: Option<String>,
@@ -93,6 +95,7 @@ fn bot_from_row(row: &Row<'_>) -> rusqlite::Result<BotRecord> {
         keep_recent_turns: row.get(11)?,
         created_at: row.get(12)?,
         updated_at: row.get(13)?,
+        description: row.get(14)?,
     })
 }
 
@@ -145,7 +148,7 @@ impl Database {
         conn.execute(
             &format!(
                 "INSERT INTO bots ({BOT_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
             ),
             params![
                 bot.id,
@@ -162,6 +165,7 @@ impl Database {
                 bot.keep_recent_turns,
                 bot.created_at,
                 bot.updated_at,
+                bot.description,
             ],
         )?;
         Ok(())
@@ -247,6 +251,9 @@ impl Database {
         if let Some(name) = &patch.name {
             bot.name = name.clone();
         }
+        if let Some(description) = &patch.description {
+            bot.description = description.clone();
+        }
         if let Some(icon) = &patch.icon {
             bot.icon = icon.clone();
         }
@@ -276,7 +283,7 @@ impl Database {
         conn.execute(
             "UPDATE bots SET name = ?1, icon = ?2, color = ?3, instructions = ?4, \
              compactor_model = ?5, compactor_prompt = ?6, auto_compact_tokens = ?7, \
-             auto_compact_on_idle = ?8, keep_recent_turns = ?9, updated_at = ?10 WHERE id = ?11",
+             auto_compact_on_idle = ?8, keep_recent_turns = ?9, updated_at = ?10, description = ?11 WHERE id = ?12",
             params![
                 bot.name,
                 bot.icon,
@@ -288,6 +295,7 @@ impl Database {
                 i64::from(bot.auto_compact_on_idle),
                 bot.keep_recent_turns,
                 bot.updated_at,
+                bot.description,
                 bot.id,
             ],
         )?;

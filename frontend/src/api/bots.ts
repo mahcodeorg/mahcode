@@ -66,6 +66,7 @@ export interface BotView extends BotRecord {
 /** Body for `POST /api/projects/{project_id}/bots` (`CreateBotRequest`). */
 export interface CreateBotRequest {
   name: string;
+  description?: string;
   icon?: string;
   color?: string;
   instructions?: string;
@@ -80,6 +81,7 @@ export interface CreateBotRequest {
 /** Body for `PATCH /api/bots/{id}` (`UpdateBotRequest`). */
 export interface PatchBotRequest {
   name?: string;
+  description?: string;
   icon?: string;
   color?: string;
   instructions?: string;

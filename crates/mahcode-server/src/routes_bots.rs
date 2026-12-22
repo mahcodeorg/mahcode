@@ -26,6 +26,7 @@ use crate::session_launch::{NewSession, create_session_in_project};
 const DEFAULT_BOT_ICON: &str = "bot";
 const DEFAULT_BOT_COLOR: &str = "purple";
 const MAX_BOT_NAME_CHARS: usize = 48;
+const MAX_BOT_DESCRIPTION_CHARS: usize = 160;
 const MAX_BOT_BADGE_CHARS: usize = 32;
 const MAX_BOT_INSTRUCTIONS_CHARS: usize = 20_000;
 const MIN_KEEP_RECENT_TURNS: i64 = 1;
@@ -39,6 +40,7 @@ pub struct ListBotsQuery {
 #[derive(Debug, Deserialize)]
 pub struct CreateBotRequest {
     pub name: String,
+    pub description: Option<String>,
     pub icon: Option<String>,
     pub color: Option<String>,
     pub instructions: Option<String>,
@@ -53,6 +55,7 @@ pub struct CreateBotRequest {
 #[derive(Debug, Default, Deserialize)]
 pub struct UpdateBotRequest {
     pub name: Option<String>,
+    pub description: Option<String>,
     pub icon: Option<String>,
     pub color: Option<String>,
     pub instructions: Option<String>,
@@ -124,6 +127,19 @@ fn validate_badge_field(
         ));
     }
     Ok(trimmed.to_string())
+}
+
+/// Collapse all whitespace (newlines included) to single spaces and enforce the
+/// length cap. An empty result is valid and clears the description.
+pub(crate) fn validate_description(raw: &str) -> Result<String, (&'static str, String)> {
+    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.chars().count() > MAX_BOT_DESCRIPTION_CHARS {
+        return Err((
+            "invalid_description",
+            format!("bot description must be at most {MAX_BOT_DESCRIPTION_CHARS} characters"),
+        ));
+    }
+    Ok(collapsed)
 }
 
 pub(crate) fn validate_instructions(raw: &str) -> Result<String, (&'static str, String)> {
@@ -263,6 +279,10 @@ pub async fn create_bot(
         Ok(v) => v,
         Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
     };
+    let description = match validate_description(req.description.as_deref().unwrap_or_default()) {
+        Ok(v) => v,
+        Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+    };
     let icon = match req.icon.as_deref() {
         Some(raw) => match validate_badge_field(raw, "icon", "invalid_icon") {
             Ok(v) => v,
@@ -338,6 +358,7 @@ pub async fn create_bot(
         project_id,
         session_id: session.id,
         name,
+        description,
         icon,
         color,
         instructions,
@@ -401,6 +422,13 @@ pub async fn update_bot(
         },
         None => None,
     };
+    let description = match req.description {
+        Some(raw) => match validate_description(&raw) {
+            Ok(valid) => Some(valid),
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => None,
+    };
     let icon = match req.icon {
         Some(raw) => match validate_badge_field(&raw, "icon", "invalid_icon") {
             Ok(valid) => Some(valid),
@@ -439,6 +467,7 @@ pub async fn update_bot(
 
     let patch = BotPatch {
         name: name.clone(),
+        description,
         icon,
         color,
         instructions,
