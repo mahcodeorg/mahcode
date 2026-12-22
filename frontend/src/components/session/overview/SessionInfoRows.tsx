@@ -3,6 +3,7 @@ import { ArrowLeft, CalendarClock, Folder, Gauge, Terminal } from 'lucide-react'
 import type { ConnectionState } from '../../../api/ws';
 import { formatTokens } from '../../../lib/format';
 import type { ContextView } from '../../../session/telemetry';
+import { BotAvatar } from '../../bots/BotAvatar';
 import type { AutomationLink, OwnerSessionLink } from '../SessionHeader';
 import { GaugeBar } from '../../sidebar/SessionCardGauge';
 import { contextGauge } from '../../sidebar/sessionCardStats';
@@ -36,8 +37,33 @@ export function SessionInfoRows({ info }: { info: SessionInfo }) {
   const { view } = info;
   const pct = view.percentLabel ?? (view.used === null ? 'not reported yet' : null);
   const gauge = contextGauge(view.percentKnown ? view.used : null, view.window);
+  const hasBotOwner = Boolean(info.ownerSession && (info.ownerSession.isBot || info.ownerSession.botIcon));
   return (
     <>
+      {hasBotOwner && info.ownerSession && (
+        <button
+          type="button"
+          onClick={info.ownerSession.onOpen}
+          data-owner-bot={info.ownerSession.title}
+          aria-label={`Back to ${info.ownerSession.title}`}
+          className="group mb-1.5 flex w-full items-center gap-2.5 rounded-xl bg-fg/[0.035] p-2.5 text-left ring-1 ring-fg/[0.07] transition-all hover:bg-fg/[0.06] hover:ring-accent/35 focus-visible:bg-fg/[0.06] focus-visible:outline-none focus-visible:ring-accent/50"
+        >
+          <BotAvatar
+            icon={info.ownerSession.botIcon ?? ''}
+            sizeClass="h-8 w-8"
+            roundedClass="rounded-lg"
+            alt={info.ownerSession.title}
+          />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[10px] font-medium uppercase tracking-wider text-muted">Managed by</span>
+            <span className="block truncate text-xs font-semibold text-fg">{info.ownerSession.title}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-fg/[0.05] px-2 py-1 text-[11px] font-medium text-muted transition-colors group-hover:bg-accent/15 group-hover:text-accent">
+            <ArrowLeft className="h-3 w-3" aria-hidden />
+            Back
+          </span>
+        </button>
+      )}
       <OverviewRow
         icon={<Gauge className="h-4 w-4" />}
         label="Context"
@@ -86,7 +112,7 @@ export function SessionInfoRows({ info }: { info: SessionInfo }) {
       {info.automation && (
         <OverviewRow icon={<CalendarClock className="h-4 w-4" />} label="Run of" meta={<span className="truncate text-muted">{info.automation.name}</span>} onClick={info.automation.onOpen} />
       )}
-      {info.ownerSession && (
+      {info.ownerSession && !hasBotOwner && (
         <OverviewRow icon={<ArrowLeft className="h-4 w-4" />} label="Back to" meta={<span className="truncate text-muted">{info.ownerSession.title}</span>} onClick={info.ownerSession.onOpen} />
       )}
       <div className="mx-2.5 my-1 h-px bg-border/60" />

@@ -13,6 +13,8 @@ export interface AutomationLink {
 
 export interface OwnerSessionLink {
   title: string;
+  botIcon?: string | null;
+  isBot?: boolean;
   onOpen: () => void;
 }
 
