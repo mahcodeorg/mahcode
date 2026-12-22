@@ -38,6 +38,7 @@ import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import type { BotView } from '../../api/bots';
 import type { BotOverviewActions } from './overview/BotOverview';
+import { CompactorSettingsModal } from './overview/CompactorSettingsModal';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
@@ -277,7 +278,14 @@ export function SessionPane({
 
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [compactorOpen, setCompactorOpen] = useState(false);
+  const [savingCompactor, setSavingCompactor] = useState(false);
+  const [compactorError, setCompactorError] = useState<string | null>(null);
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
+  useEffect(() => {
+    setCompactorOpen(false);
+    setCompactorError(null);
+  }, [sessionId]);
   const panel = useTelemetryPanel();
   const chipRef = useRef<HTMLButtonElement>(null);
   const modelInfo = findModelInfo(models, model);
@@ -652,6 +660,9 @@ export function SessionPane({
             onContinue={record?.status === 'faulted' ? () => void sendMessage('continue', []) : undefined}
             onScrollbarWidth={setScrollbarWidth}
             onOpenSession={onSelectSession ? showAttachedSession : undefined}
+            bot={bot}
+            model={model}
+            onOpenCompactorSettings={bot && botActions ? () => setCompactorOpen(true) : undefined}
           />
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
@@ -805,6 +816,33 @@ export function SessionPane({
           loadCachedModel={() => api.getHandoffModel().then((r) => r.model)}
           onClose={() => setDialog(null)}
           onConfirm={startHandoff}
+        />
+      )}
+      {bot && botActions && (
+        <CompactorSettingsModal
+          open={compactorOpen}
+          bot={bot}
+          models={models}
+          saving={savingCompactor}
+          error={compactorError}
+          onClose={() => {
+            if (!savingCompactor) {
+              setCompactorError(null);
+              setCompactorOpen(false);
+            }
+          }}
+          onSave={async (patch) => {
+            setSavingCompactor(true);
+            setCompactorError(null);
+            try {
+              await botActions.onUpdateBot(bot.id, patch);
+              setCompactorOpen(false);
+            } catch (err) {
+              setCompactorError(err instanceof Error ? err.message : 'Failed to save compactor settings');
+            } finally {
+              setSavingCompactor(false);
+            }
+          }}
         />
       )}
     </div>
