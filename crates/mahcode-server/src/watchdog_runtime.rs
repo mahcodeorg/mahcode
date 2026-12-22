@@ -372,17 +372,6 @@ pub(crate) fn compaction_settings_event_for_loaded_settings(
     }
 }
 
-pub(crate) fn invalid_compaction_settings_event(
-    state: &AppState,
-    session_id: SessionId,
-    model_id: Option<&str>,
-) -> SystemEvent {
-    let model_context_window = model_id
-        .and_then(|model| state.model_context_window(model))
-        .and_then(|window| u64::try_from(window).ok());
-    compaction_settings_event_for_loaded_settings(session_id, model_context_window, None)
-}
-
 /// Run stop-mode evaluation after the caller has released the root turn lock.
 #[cfg(test)]
 pub(crate) async fn react_to_stop(

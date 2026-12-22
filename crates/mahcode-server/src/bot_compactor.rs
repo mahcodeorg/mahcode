@@ -26,7 +26,7 @@ pub use crate::bot_compactor_split::{
     estimate_post_compaction_tokens, format_external_seed_block, format_transcript_for_prompt,
     is_bot_checkpoint_divider, split_messages_preserving_tail,
 };
-use crate::db_bots::BotCheckpointRecord;
+use crate::db_bots::{BotCheckpointRecord, BotRecord, DEFAULT_KEEP_RECENT_TURNS};
 use crate::dispatch::{
     load_session_history, resolve_configured_model, resolve_provider_for_model,
 };
@@ -152,7 +152,7 @@ impl Drop for CompactionRunGuard {
                 &self.state,
                 self.session_id,
                 self.previous_status,
-                "Bot compaction interrupted before completion.".to_string(),
+                "Compaction interrupted before completion.".to_string(),
             );
         }
     }
@@ -208,6 +208,7 @@ fn is_external_cli_model(model: Option<&str>) -> bool {
 fn resolve_compactor_model(
     state: &AppState,
     bot_override: Option<&str>,
+    caller_override: Option<&str>,
 ) -> Result<String, ServerError> {
     let handoff_pref = state
         .db
@@ -216,14 +217,18 @@ fn resolve_compactor_model(
         .flatten()
         .filter(|s| !s.trim().is_empty());
 
-    let candidate = bot_override
+    let bot_candidate = bot_override.map(str::trim).filter(|s| !s.is_empty());
+    let caller_candidate = caller_override
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && !is_external_cli_model(Some(s)));
+
+    let candidate = bot_candidate
+        .or(caller_candidate)
         .or(handoff_pref.as_deref());
 
     if is_external_cli_model(candidate) {
         return Err(ServerError::BadRequest(
-            "Bot compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
+            "Compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
         ));
     }
 
@@ -232,7 +237,7 @@ fn resolve_compactor_model(
 
     if is_external_cli_model(Some(&selected)) {
         return Err(ServerError::BadRequest(
-            "Bot compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
+            "Compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
         ));
     }
     Ok(selected)
@@ -260,7 +265,9 @@ async fn synthesize_compaction_summary(
             "<previous-checkpoint>\n{prev}\n</previous-checkpoint>"
         ));
     }
-    let older_text = format_transcript_for_prompt(older);
+    let mut older_bounded = older.to_vec();
+    mahcode_agent::context::ContextAssembler::bound_tool_history(&mut older_bounded);
+    let older_text = format_transcript_for_prompt(&older_bounded);
     content_parts.push(format!("<older-transcript>\n{older_text}\n</older-transcript>"));
     content_parts.push(
         "Update the structured compaction summary incorporating the older transcript above. Do not duplicate the recent tail."
@@ -321,6 +328,38 @@ async fn synthesize_compaction_summary(
     Ok(trimmed)
 }
 
+/// Run a non-destructive split-tail compaction on any session (bot or regular,
+/// native or external engine), acquiring the session's turn lock with
+/// `try_lock`.
+pub async fn compact_session(
+    state: &AppState,
+    session_id: SessionId,
+    model_override: Option<&str>,
+) -> Result<BotCompactOutcome, ServerError> {
+    let lock = state.db.turn_lock(session_id);
+    let _guard = lock
+        .try_lock()
+        .map_err(|_| ServerError::RunningSession(session_id.to_string()))?;
+    let bot = state.db.get_bot_by_session_id(&session_id)?;
+    compact_session_inner(state, session_id, bot.as_ref(), model_override, false).await
+}
+
+/// Run a non-destructive split-tail compaction on any session when the caller
+/// already holds `state.db.turn_lock(session_id)`.
+///
+/// Because the caller holds the turn lock, an existing `Running` status in
+/// SQLite does not block compaction (for example after a queued `/compact` or
+/// watchdog handoff); `ACTIVE_COMPACTIONS` still guards against concurrent
+/// compactions.
+pub(crate) async fn compact_session_locked(
+    state: &AppState,
+    session_id: SessionId,
+    model_override: Option<&str>,
+) -> Result<BotCompactOutcome, ServerError> {
+    let bot = state.db.get_bot_by_session_id(&session_id)?;
+    compact_session_inner(state, session_id, bot.as_ref(), model_override, true).await
+}
+
 /// Run a non-destructive split-tail compaction on the bot identified by `bot_id`.
 ///
 /// Refuses with [`ServerError::RunningSession`] if a turn or another compaction
@@ -345,27 +384,41 @@ pub async fn compact_bot_session(
         .try_lock()
         .map_err(|_| ServerError::RunningSession(bot.session_id.to_string()))?;
 
-    let previous_status = match state.db.get_session(&bot.session_id)? {
-        Some(session) if session.status == SessionStatus::Running => {
-            return Err(ServerError::RunningSession(bot.session_id.to_string()));
+    compact_session_inner(state, bot.session_id, Some(&bot), None, false).await
+}
+
+async fn compact_session_inner(
+    state: &AppState,
+    session_id: SessionId,
+    bot: Option<&BotRecord>,
+    model_override: Option<&str>,
+    allow_running_status: bool,
+) -> Result<BotCompactOutcome, ServerError> {
+    let previous_status = match state.db.get_session(&session_id)? {
+        Some(session) if session.status == SessionStatus::Running && !allow_running_status => {
+            return Err(ServerError::RunningSession(session_id.to_string()));
         }
+        Some(session) if session.status == SessionStatus::Running => SessionStatus::Idle,
         Some(session) => session.status,
         None => SessionStatus::Idle,
     };
 
-    if is_compacting(&bot.session_id) {
-        return Err(ServerError::RunningSession(bot.session_id.to_string()));
+    if is_compacting(&session_id) {
+        return Err(ServerError::RunningSession(session_id.to_string()));
     }
 
-    let prev_checkpoint = state.db.latest_bot_checkpoint(&bot.session_id)?;
-    let history = load_session_history(&state.db, &bot.session_id)?;
+    let keep_recent_turns = bot
+        .map(|b| b.keep_recent_turns.max(1) as usize)
+        .unwrap_or(DEFAULT_KEEP_RECENT_TURNS as usize);
+    let prev_checkpoint = state.db.latest_bot_checkpoint(&session_id)?;
+    let history = load_session_history(&state.db, &session_id)?;
     let original_message_count = history.len();
     let split = split_messages_preserving_tail(
         &history,
         prev_checkpoint
             .as_ref()
             .and_then(|cp| cp.tail_start_message_id.as_deref()),
-        bot.keep_recent_turns.max(1) as usize,
+        keep_recent_turns,
     );
 
     if split.older.is_empty() {
@@ -379,10 +432,13 @@ pub async fn compact_bot_session(
         });
     }
 
-    let selected_model_id = resolve_compactor_model(state, bot.compactor_model.as_deref())?;
+    let selected_model_id = resolve_compactor_model(
+        state,
+        bot.and_then(|b| b.compactor_model.as_deref()),
+        model_override,
+    )?;
     let prompt = bot
-        .compactor_prompt
-        .as_deref()
+        .and_then(|b| b.compactor_prompt.as_deref())
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(DEFAULT_BOT_COMPACTION_PROMPT);
@@ -392,7 +448,7 @@ pub async fn compact_bot_session(
         .db
         .session_message_stats()
         .ok()
-        .and_then(|map| map.get(&bot.session_id).and_then(|s| s.context_tokens));
+        .and_then(|map| map.get(&session_id).and_then(|s| s.context_tokens));
     let context_tokens_before = prev_checkpoint
         .as_ref()
         .map_or(raw_context_tokens, |cp| {
@@ -400,11 +456,11 @@ pub async fn compact_bot_session(
         })
         .map(|v| v as i64);
 
-    let run_guard = CompactionRunGuard::start(state, bot.session_id, previous_status);
+    let run_guard = CompactionRunGuard::start(state, session_id, previous_status);
 
     let summary = match synthesize_compaction_summary(
         state,
-        bot.session_id,
+        session_id,
         &selected_model_id,
         prompt,
         prev_checkpoint.as_ref().map(|cp| cp.summary.as_str()),
@@ -424,7 +480,7 @@ pub async fn compact_bot_session(
         "{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted (kept last {} turns verbatim)\n\n{summary}",
         split.kept_turns
     );
-    let mut divider_msg = Message::system(bot.session_id, divider_content);
+    let mut divider_msg = Message::system(session_id, divider_content);
     divider_msg.token_usage = Some(TokenUsage {
         input_tokens: tokens_after as u64,
         context_tokens: Some(tokens_after as u64),
@@ -435,8 +491,8 @@ pub async fn compact_bot_session(
     let cp_id = Uuid::new_v4().to_string();
     let cp = BotCheckpointRecord {
         id: cp_id.clone(),
-        bot_id: bot.id.clone(),
-        session_id: bot.session_id,
+        bot_id: bot.map(|b| b.id.clone()),
+        session_id,
         summary: summary.clone(),
         tail_start_message_id: split.tail_start_message_id.map(|id| id.to_string()),
         divider_message_id: Some(divider_id.to_string()),
@@ -449,7 +505,7 @@ pub async fn compact_bot_session(
 
     // Reset external engine bindings so Claude Code, Antigravity, and Codex
     // each start a fresh conversation seeded with the checkpoint + verbatim tail.
-    state.db.clear_engine_bindings(&bot.session_id)?;
+    state.db.clear_engine_bindings(&session_id)?;
 
     run_guard.finish(
         original_message_count,

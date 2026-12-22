@@ -46,11 +46,11 @@ pub struct BotRecord {
     pub updated_at: i64,
 }
 
-/// Non-destructive split-tail compaction checkpoint for a bot session.
+/// Non-destructive split-tail compaction checkpoint for a session (bot or regular).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BotCheckpointRecord {
     pub id: String,
-    pub bot_id: String,
+    pub bot_id: Option<String>,
     pub session_id: SessionId,
     pub summary: String,
     pub tail_start_message_id: Option<String>,

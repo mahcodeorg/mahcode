@@ -37,7 +37,7 @@ export interface BotRecord {
 /** Non-destructive split-tail compaction checkpoint (`BotCheckpointRecord`). */
 export interface BotCheckpointRecord {
   id: string;
-  bot_id: string;
+  bot_id: string | null;
   session_id: Uuid;
   summary: string;
   tail_start_message_id: string | null;

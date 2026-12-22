@@ -182,7 +182,8 @@ pub fn format_transcript_for_prompt(messages: &[Message]) -> String {
         };
         let mut parts = Vec::new();
         let trimmed = msg.content.trim();
-        if !trimmed.is_empty() {
+        let has_tool_results = msg.role == Role::Tool && !msg.tool_results.is_empty();
+        if !trimmed.is_empty() && !has_tool_results {
             parts.push(format!("{role}: {trimmed}"));
         } else if msg.role == Role::Assistant && !msg.tool_calls.is_empty() {
             parts.push(format!("{role}:"));
