@@ -29,7 +29,16 @@ export function sessionPatchForEvent(event: SystemEvent): SessionPatch | null {
     case 'session_attention_changed':
       return { id: event.session_id, fields: { attention: event.attention } };
     case 'session_read_changed':
-      return { id: event.session_id, fields: { last_read_at: event.last_read_at, unread: event.unread } };
+      return {
+        id: event.session_id,
+        fields: {
+          last_read_at: event.last_read_at,
+          unread: event.unread,
+          // Only an explicit mark clears last_read_at; unread with a timestamp is
+          // a turn that finished while the read was being saved.
+          marked_unread: event.unread && event.last_read_at === null,
+        },
+      };
     case 'session_metadata_changed':
       return event.workspace_id === undefined ? null : { id: event.session_id, fields: { workspace_id: event.workspace_id } };
     default:

@@ -184,6 +184,11 @@ export interface SessionWorkspaceFields {
   last_read_at?: Timestamp | null;
   /** `status_changed_at > last_read_at` and status is idle/completed/faulted. */
   unread?: boolean;
+  /**
+   * Client-only, never sent by the server: true after an explicit "mark as
+   * unread", false once read or once a newer turn finished.
+   */
+  marked_unread?: boolean;
 }
 
 /**

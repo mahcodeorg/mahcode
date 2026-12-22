@@ -212,6 +212,15 @@ pub enum SystemEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         layout: Option<serde_json::Value>,
     },
+    /// A session was marked read or unread (`POST`/`DELETE /api/sessions/{id}/read`).
+    SessionReadChanged {
+        /// Session whose read state changed.
+        session_id: SessionId,
+        /// When the session was last read; `None` after marking it unread.
+        last_read_at: Option<chrono::DateTime<chrono::Utc>>,
+        /// Unread flag as derived by the server from status and timestamps.
+        unread: bool,
+    },
     /// A session transitioned between lifecycle statuses.
     SessionStatusChanged {
         /// Session whose status changed.

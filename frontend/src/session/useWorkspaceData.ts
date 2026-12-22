@@ -56,9 +56,17 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket, cacheKey
       .catch(() => undefined);
   }, [api]);
 
-  const refresh = useCallback(() => {
+  const fetchSeq = useRef(0);
+  // Bumped by local read-state changes, which an in-flight list predates.
+  const readEpoch = useRef(0);
+
+  const refresh = useCallback(function load() {
+    const seq = ++fetchSeq.current;
+    const epoch = readEpoch.current;
     Promise.all([api.listProjects(), api.listSessions()])
       .then(([p, s]) => {
+        if (seq !== fetchSeq.current) return;
+        if (epoch !== readEpoch.current) return load();
         setProjects(p);
         setSessions(s);
         setError(null);
@@ -130,6 +138,7 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket, cacheKey
   }, []);
 
   const patchSession = useCallback((id: string, fields: Partial<SessionRecord>) => {
+    if (fields.unread !== undefined) readEpoch.current += 1;
     setSessions((list) => list.map((s) => (s.id === id ? { ...s, ...fields } : s)));
   }, []);
 

@@ -53,7 +53,7 @@ describe('sessionPatchForEvent', () => {
     });
     expect(sessionPatchForEvent({ type: 'session_read_changed', session_id: 's1', last_read_at: 't', unread: false })).toEqual({
       id: 's1',
-      fields: { last_read_at: 't', unread: false },
+      fields: { last_read_at: 't', unread: false, marked_unread: false },
     });
     expect(
       sessionPatchForEvent({ type: 'session_metadata_changed', session_id: 's1', pinned_at: null, archived_at: null, workspace_id: 'w9' }),

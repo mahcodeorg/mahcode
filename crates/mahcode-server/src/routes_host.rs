@@ -12,7 +12,7 @@ use serde_json::json;
 use std::net::SocketAddr;
 use uuid::Uuid;
 
-use mahcode_core::SessionId;
+use mahcode_core::{SessionId, SystemEvent};
 
 use crate::AppState;
 
@@ -123,6 +123,18 @@ fn parse_session_id(raw: &str) -> Option<SessionId> {
     raw.parse::<SessionId>().ok()
 }
 
+/// Broadcast the read state as the database now derives it and return the
+/// derived unread flag. `None` (nothing published) if the row cannot be read.
+fn publish_read_changed(state: &AppState, session_id: SessionId) -> Option<bool> {
+    let record = state.db.get_session(&session_id).ok().flatten()?;
+    let _ = state.event_bus.publish(SystemEvent::SessionReadChanged {
+        session_id,
+        last_read_at: record.last_read_at,
+        unread: record.unread,
+    });
+    Some(record.unread)
+}
+
 pub async fn mark_session_read(
     State(state): State<AppState>,
     Path(raw_id): Path<String>,
@@ -137,7 +149,7 @@ pub async fn mark_session_read(
             Json(SessionReadResponse {
                 session_id: session_id.to_string(),
                 last_read_at: Some(now.to_rfc3339_opts(SecondsFormat::Millis, true)),
-                unread: false,
+                unread: publish_read_changed(&state, session_id).unwrap_or(false),
             }),
         )
             .into_response(),
@@ -167,7 +179,7 @@ pub async fn mark_session_unread(
             Json(SessionReadResponse {
                 session_id: session_id.to_string(),
                 last_read_at: None,
-                unread: true,
+                unread: publish_read_changed(&state, session_id).unwrap_or(true),
             }),
         )
             .into_response(),

@@ -6,6 +6,12 @@
 
 ---
 
+### Sidebar "New reply" label clears when a bot or session is opened (2026-12-23)
+
+- The server now broadcasts `session_read_changed` from `POST`/`DELETE /api/sessions/{id}/read` with the DB-derived flag; `last_read_at` is stored in microseconds (milliseconds could leave a just-changed session unread).
+- Web: `session_status_changed` sets `unread` like the server; the open session is marked read optimistically (`workspace/readState.ts`), an explicit "mark as unread" holds until a newer turn or leaving; bot rows take `unread` from their session; stale bot/session list responses are dropped.
+- Gates: `cargo check` and `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace` 2,692 passed / 0 failed / 1 ignored, `vitest run` 1,470 passed, `tsc -b` clean, `check-naming.sh` clean, largest `.rs` 1,000 lines. Not checked in a running app.
+
 ### Detailed bot list and leaner project groups in the sidebar (2026-12-22)
 
 - Each project now has a BOTS section with one detailed row per bot (`BotRow`: 52px live avatar, name + short status, `description` or first instruction line, context gauge, model, counts, last interaction) instead of the avatar strip; collapsing it (`bots:<projectId>` in the synced `collapsed` set) shows 28px faces. `ProjectBotStrip` and its add menu are removed.

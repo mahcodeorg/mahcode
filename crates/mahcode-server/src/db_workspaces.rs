@@ -620,7 +620,9 @@ impl Database {
         at: Option<DateTime<Utc>>,
     ) -> Result<bool, ServerError> {
         let conn = self.lock();
-        let formatted = at.map(|t| t.to_rfc3339_opts(SecondsFormat::Millis, true));
+        // Same precision as `status_changed_at`: truncating to milliseconds left a
+        // session unread when it was read within the millisecond it changed.
+        let formatted = at.map(|t| t.to_rfc3339_opts(SecondsFormat::Micros, true));
         let affected = conn.execute(
             "UPDATE sessions SET last_read_at = ?1 WHERE id = ?2",
             params![formatted, session_id.0],

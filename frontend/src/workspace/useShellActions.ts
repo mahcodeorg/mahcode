@@ -1,7 +1,7 @@
 // Navigation and mutation actions behind the workspace shell: open a workspace
 // or session, create a workspace, move a session, mark read, send to the agent.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http';
 import { ApiError } from '../api/errors';
 import type { SessionRecord } from '../api/types';
@@ -11,6 +11,7 @@ import { createWorkspace, markSessionRead } from '../api/workspacesHttp';
 import type { MahcodeSocket } from '../api/ws';
 import { toast } from '../components/ui/Toast';
 import { newId } from '../lib/id';
+import { NO_SESSION, trackRead } from './readState';
 import { mostRecentSession } from './sessionPicking';
 
 export interface NewWorkspaceDialogState {
@@ -96,15 +97,24 @@ export function useShellActions(deps: Deps) {
     [api, patchSession],
   );
 
-  // Opening (or finishing a turn in) an unread session marks it read.
+  // Opening (or finishing a turn in) an unread session marks it read. The patch
+  // is applied before the request: patching on the response could hide a reply
+  // that finished in the meantime. A failed request is not retried here (that
+  // would loop); the next list refresh restores the server's state.
   const activeId = active?.id ?? null;
   const unread = active?.unread === true;
+  const markedUnread = active?.marked_unread;
+  const readTracker = useRef(NO_SESSION);
   useEffect(() => {
-    if (!activeId || !unread) return;
-    markSessionRead(api.workspaceClient(), activeId)
-      .then(() => patchSession(activeId, { unread: false }))
-      .catch(() => undefined);
-  }, [api, activeId, unread, patchSession]);
+    const { tracker, markRead } = trackRead(
+      readTracker.current,
+      activeId ? { id: activeId, unread, marked_unread: markedUnread } : null,
+    );
+    readTracker.current = tracker;
+    if (!activeId || !markRead) return;
+    patchSession(activeId, { unread: false, marked_unread: false });
+    markSessionRead(api.workspaceClient(), activeId).catch(() => undefined);
+  }, [api, activeId, unread, markedUnread, patchSession]);
 
   /** Review-panel text goes to the focused session (steering it while a turn runs). */
   const sendToAgent = useCallback(

@@ -95,3 +95,23 @@ describe('applySessionListEvent', () => {
     expect(update.refresh).toBe(false);
   });
 });
+
+describe('unread on session_status_changed', () => {
+  const status = (list: SessionRecord[], next: SessionRecord['status']) =>
+    applySessionListEvent(list, { type: 'session_status_changed', session_id: 'a', status: next }, NOW).sessions[0]!;
+
+  it.each(['idle', 'completed', 'faulted'] as const)('marks a session unread when it turns %s', (next) => {
+    const after = status([session('a', { status: 'running', unread: false, marked_unread: true })], next);
+    expect(after).toMatchObject({ unread: true, marked_unread: false, status_changed_at: NOW });
+  });
+
+  it('clears unread while running and keeps an explicit mark', () => {
+    const after = status([session('a', { unread: true, marked_unread: true })], 'running');
+    expect(after).toMatchObject({ unread: false, marked_unread: true });
+  });
+
+  it('is unread again after a repeated terminal event, as the server advances status_changed_at', () => {
+    const read = session('a', { status: 'idle', unread: false });
+    expect(status([read], 'idle').unread).toBe(true);
+  });
+});
