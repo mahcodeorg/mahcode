@@ -38,6 +38,8 @@ export const LIST_EVENTS = new Set<string>([
   'session_migration_finished',
   'session_handoff_started',
   'session_handoff_finished',
+  'session_combine_updated',
+  'session_combine_removed',
   // Keep the card's last-message time and context gauge roughly current.
   'user_message_added',
   'turn_completed',
@@ -72,6 +74,26 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
       return patch(event.session_id, { activity: 'handoff' });
     case 'session_handoff_finished':
       return patch(event.session_id, { activity: null });
+    case 'session_combine_updated': {
+      const idSet = new Set(event.session_ids);
+      const isDone = event.status === 'done';
+      const nextSessions = sessions.map((s) =>
+        idSet.has(s.id) ? { ...s, activity: isDone ? null : ('combining' as const) } : s,
+      );
+      return {
+        sessions: nextSessions,
+        refresh: isDone && Boolean(event.target_session_id),
+      };
+    }
+    case 'session_combine_removed': {
+      const idSet = new Set(event.session_ids);
+      return {
+        sessions: sessions.map((s) =>
+          idSet.has(s.id) ? { ...s, activity: null, combining: null } : s,
+        ),
+        refresh: false,
+      };
+    }
     case 'user_message_added':
     case 'turn_completed': {
       // Cosmetic stats: never trigger a refetch for an unknown session.

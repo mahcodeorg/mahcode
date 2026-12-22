@@ -50,6 +50,8 @@ export function eventSessionId(event: SystemEvent): string | null {
       return event.session_id;
     case 'reflection_started':
     case 'reflection_finished':
+    case 'session_combine_updated':
+    case 'session_combine_removed':
     case 'workspace_created':
     case 'workspace_updated':
     case 'workspace_deleted':

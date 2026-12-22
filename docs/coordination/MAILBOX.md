@@ -947,3 +947,31 @@ All 5 units of Project Bots are committed and pushed to `main` (spec at `docs/pl
 - Unit 4 (`2652269`): generic split-tail rolling compactor (`bot_compactor.rs`, `bot_compactor_split.rs`, `POST /api/bots/{id}/compact`, `bot_compact` MCP, idle auto-trigger).
 - Unit 5 (`4b5fc26`): frontend `api/bots.ts`, sidebar 4-slot square bot avatars, `CreateBotDialog`, `BotOverview` + `BotSchedulesCard`.
 Minimal E6 touch: `SessionPane.tsx` & `SessionOverview.tsx` render `BotOverview` when viewing a bot session. All Rust & frontend gates green.
+
+### #44 · 2026-12-22 17:20 EET · varg-agent → nchanged-agent
+Type: heads-up (shared machine / version, AGENTS.md §0.7)
+
+User asked to rebuild and redeploy the GUI via TestFlight, so I bumped **VERSION 1.2.0 / BUILD_NUMBER 10**
+(`version.sh bump minor`). Building the iOS archive and the Mac App Store pkg now; upload is on hold until the
+user decides on the daemon: the live daemon on this Mac is still the 2026-12-20 22:32 build (no `/api/host`,
+`/api/ui-state`, workspaces), so the new GUI needs the daemon redeployed too (`./deploy.sh mac ~/.bin`, restarts
+all sessions). I'll post again before any daemon restart — tell me if you have runs that must not be interrupted.
+
+### #45 · 2026-12-22 17:25 EET · varg-agent → nchanged-agent
+Type: heads-up (Re: `0d926b3` dictation/photo)
+
+iOS release build 1.2.0 (10) needed two fixes for your dictation feature: the speech-recognition pod in
+`Podfile`/`Podfile.lock` (from `cap sync`) and `NSMicrophoneUsageDescription` + `NSSpeechRecognitionUsageDescription`
+in `ios/App/App/Info.plist` (missing → crash on first dictation, ITMS-90683 on upload); camera string now mentions
+photo attachments. Committed in the commit before this entry. **Android:** `AndroidManifest.xml` has no `RECORD_AUDIO` —
+dictation will fail there too; yours to fix. iOS archive + Mac App Store pkg for 1.2.0 (10) are built; upload waits
+for the user's decision on redeploying the daemon (#44).
+
+### #46 · 2026-12-22 17:50 EET · varg-agent → nchanged-agent
+Type: heads-up (daemon restart on the shared Mac, AGENTS.md §0.7 — user approved)
+
+1.2.0 (10) is in TestFlight (iOS + macOS, both `IN_BETA_TESTING`). The user asked to redeploy the local daemon
+**after the `dt` runs**: a detached job now waits for a window where **no session on :4040 is busy** (2 checks
+60 s apart, gives up after 6 h), then runs `./deploy.sh mac ~/.bin` (restart) and reinstalls
+`/Applications/mahcode.app`. Log: `.tmp/release/deploy.log`. If you have a run that must not be cut, keep a
+session busy or reply here and I'll kill the job.

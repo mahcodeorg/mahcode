@@ -1,5 +1,6 @@
 import { MoreHorizontal, Pin } from 'lucide-react';
 import { useRef, type MouseEvent } from 'react';
+import { isCombinePausedOrFailed } from '../../api/combine';
 import type { SessionRecord } from '../../api/types';
 import { sessionUiState } from '../../workspace/status';
 import type { MenuPoint } from './sidebarActions';
@@ -78,13 +79,26 @@ export function SessionMiniRow({
   // the status mark then only shows when it carries signal (not idle/done).
   const engine = externalEngine(session.agent, session.selected_model, session.title);
   const quietState = state === 'idle' || state === 'done';
-  // A session whose context is being summarized or handed off shows what the
-  // daemon is doing instead of its usual status mark.
-  const activity = session.activity ?? null;
+  // A session whose context is being summarized, handed off, or combined shows
+  // what the daemon is doing instead of its usual status mark.
+  const activity = session.activity ?? (session.combining ? 'combining' : null);
+  const combining = activity === 'combining';
+  const combinePaused =
+    combining &&
+    session.combining != null &&
+    isCombinePausedOrFailed(session.combining.status);
   const running = session.status === 'running';
   const contextWindow = resolveContextWindow(session.context_window, findModelInfo(models, session.selected_model)?.contextWindowTokens);
   const gauge = contextGauge(session.context_tokens, contextWindow);
-  const activityLabel = activity === 'handoff' ? 'Handing off' : activity === 'summarizing' ? 'Summarizing' : 'Migrating';
+  const activityLabel = combining
+    ? combinePaused
+      ? 'Paused'
+      : 'Combining…'
+    : activity === 'handoff'
+      ? 'Handing off'
+      : activity === 'summarizing'
+        ? 'Summarizing'
+        : 'Migrating';
 
   return (
     <div
@@ -93,12 +107,20 @@ export function SessionMiniRow({
       className={[
         'group/row relative -ml-px flex w-full items-center overflow-hidden rounded-lg transition-colors',
         indented ? 'pl-3.5' : '',
-        activity ? 'session-card-activity bg-progress/10 text-fg' : running ? 'session-card-running' : '',
+        combining
+          ? 'bg-fg/[0.03] text-muted opacity-65'
+          : activity
+            ? 'session-card-activity bg-progress/10 text-fg'
+            : running
+              ? 'session-card-running'
+              : '',
         multiSelected
           ? 'bg-unread/20 text-fg'
           : selected
             ? 'session-card-selected text-fg'
-            : 'text-fg hover:bg-fg/[0.06]',
+            : combining
+              ? 'hover:bg-fg/[0.04]'
+              : 'text-fg hover:bg-fg/[0.06]',
       ]
         .filter(Boolean)
         .join(' ')}

@@ -1,5 +1,6 @@
 import { Suspense, lazy, type ReactNode } from 'react';
 import type { BotView } from '../../api/bots';
+import type { CombineJobView } from '../../api/combine';
 import type { BotOverviewActions } from '../session/overview/BotOverview';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord, SessionRecord } from '../../api/types';
@@ -81,6 +82,9 @@ export interface WorkspaceMainProps {
   /** Project Bot lookup & overview actions. */
   botBySessionId?: (sessionId: string | null | undefined) => BotView | undefined;
   botActions?: BotOverviewActions;
+  combineJobBySessionId?: (sessionId: string | null | undefined) => CombineJobView | undefined;
+  onResumeCombine?: (jobId: string) => void;
+  onCancelCombine?: (jobId: string) => void;
 }
 
 /** The main pane: automations, the workspace's tab/split layout, one `SessionPane` (fallback), or the empty state. */
@@ -181,6 +185,9 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
       onDeleted={p.onSessionDeleted}
       bot={p.botBySessionId?.(activeId) ?? null}
       botActions={p.botActions}
+      combineJob={p.combineJobBySessionId?.(activeId) ?? null}
+      onResumeCombine={p.onResumeCombine}
+      onCancelCombine={p.onCancelCombine}
     />
   );
 }

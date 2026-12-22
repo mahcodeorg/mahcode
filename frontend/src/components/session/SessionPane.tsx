@@ -1,5 +1,6 @@
 import { WifiOff } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CombineJobView } from '../../api/combine';
 import type { ApiClient } from '../../api/http';
 import { searchWorkspaceFiles } from '../../api/filesHttp';
 import type { SessionPermissionInfo } from '../../api/permissions';
@@ -27,6 +28,7 @@ import { composeWithAttachments } from '../../session/sendAttachments';
 import { AttachmentFetcherContext } from './Attachments';
 import { SessionImageFetcherContext } from './ImagePreviews';
 import { BranchPicker } from './BranchPicker';
+import { CombineProgressBanner } from './CombineProgressBanner';
 import { Composer } from './Composer';
 import { MigrationBanner } from './MigrationBanner';
 import { ModelPicker } from './ModelPicker';
@@ -112,6 +114,10 @@ export interface SessionPaneProps {
   /** When this session is a Project Bot, renders the custom `BotOverview`. */
   bot?: BotView | null;
   botActions?: BotOverviewActions;
+  /** Active combine job locking this session, if any. */
+  combineJob?: CombineJobView | null;
+  onResumeCombine?: (jobId: string) => void;
+  onCancelCombine?: (jobId: string) => void;
 }
 
 export function SessionPane({
@@ -138,6 +144,9 @@ export function SessionPane({
   onOpenTerminalTab,
   bot = null,
   botActions,
+  combineJob = null,
+  onResumeCombine,
+  onCancelCombine,
 }: SessionPaneProps) {
   // Registered before useSession subscribes so the post-subscribe status events are seen.
   const live = useSessionTelemetry(socket, sessionId);
@@ -231,10 +240,12 @@ export function SessionPane({
   // Subagent child sessions are view-only (like the TUI); input belongs to the parent.
   const isChild = !!record?.parent_session_id || !!state.parentSessionId;
   const roleUnknown = !record && !state.loaded;
+  const activeCombine = combineJob ?? record?.combining ?? null;
+  const isCombining = activeCombine !== null;
   const isMigrating = state.migration !== null;
   const isHandingOff = handoffRun !== null || state.handoff !== null;
   const isCompacting = state.compacting;
-  const isBusy = isMigrating || isHandingOff || isCompacting;
+  const isBusy = isCombining || isMigrating || isHandingOff || isCompacting;
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -707,6 +718,13 @@ export function SessionPane({
             onCancel={session.cancel}
             summaryPreview={state.summaryPreview}
           />
+          {activeCombine ? (
+            <CombineProgressBanner
+              job={activeCombine}
+              onResume={onResumeCombine}
+              onCancel={onCancelCombine}
+            />
+          ) : null}
           {handoffCard}
           {!state.running && runningManaged.length > 0 && (
             <WaitingOnSessionsBanner
@@ -733,15 +751,17 @@ export function SessionPane({
                 running={state.running}
                 disabled={connection !== 'open' || roleUnknown || isBusy}
                 placeholder={
-                  isCompacting
-                    ? 'Compacting session… chat is locked until it finishes'
-                    : isHandingOff
-                      ? 'Handing off… chat is locked until it finishes'
-                      : isMigrating
-                        ? 'Migrating session… chat is locked until it finishes'
-                        : connection !== 'open'
-                          ? 'Waiting for connection…'
-                          : undefined
+                  isCombining
+                    ? 'Combining sessions… chat is locked until it finishes or is cancelled'
+                    : isCompacting
+                      ? 'Compacting session… chat is locked until it finishes'
+                      : isHandingOff
+                        ? 'Handing off… chat is locked until it finishes'
+                        : isMigrating
+                          ? 'Migrating session… chat is locked until it finishes'
+                          : connection !== 'open'
+                            ? 'Waiting for connection…'
+                            : undefined
                 }
                 onSend={sendMessage}
                 onQueue={sendMessage}

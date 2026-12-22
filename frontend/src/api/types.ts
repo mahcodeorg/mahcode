@@ -13,6 +13,7 @@ export type Uuid = string;
 /** RFC 3339 timestamp produced by chrono's `DateTime<Utc>`. */
 export type Timestamp = string;
 
+import type { ActiveCombine, CombineEvent } from './combine';
 import type { ProjectWorkspaceFields, SessionWorkspaceFields, WatchCommand, WatchingMessage, WorkspaceEvent } from './workspaces';
 import type { UiStateEvent } from './uiState';
 import type { SessionPermissionInfo } from './permissions';
@@ -101,15 +102,17 @@ export interface SessionRecord
   migration?: ActiveMigration | null;
   /** Active session handoff on the daemon, if one is currently in flight. */
   handoff?: ActiveHandoff | null;
+  /** Active multi-session combine job lock snapshot, if currently locked. */
+  combining?: ActiveCombine | null;
   /**
-   * Frontend-only marker: the session is being summarized or handed off.
-   * Derived from the live `session_migration_*` / `session_handoff_*` events.
+   * Frontend-only marker: the session is being summarized, handed off, or combined.
+   * Derived from the live `session_migration_*` / `session_handoff_*` / `session_combine_*` events.
    */
   activity?: SessionActivity | null;
 }
 
 /** What the daemon is currently doing to a session's context. */
-export type SessionActivity = 'migrating' | 'summarizing' | 'handoff';
+export type SessionActivity = 'migrating' | 'summarizing' | 'handoff' | 'combining';
 
 export type MigrationStrategy = 'as_is' | 'summarize' | 'fresh';
 
@@ -460,6 +463,7 @@ export type SystemEvent =
       superseded: number;
       sessions_seen: number;
     }
+  | CombineEvent
   | WorkspaceEvent
   | UiStateEvent;
 

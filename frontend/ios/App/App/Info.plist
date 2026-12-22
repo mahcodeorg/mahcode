@@ -36,9 +36,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>mahcode uses the camera to scan the pairing QR code shown on your computer.</string>
-	<key>UILaunchStoryboardName</key>
-	<string>LaunchScreen</string>
+	<string>mahcode uses the camera to scan the pairing QR code shown on your computer and to take photos you attach to messages.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>mahcode uses the microphone so you can dictate messages to your agent.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>mahcode uses speech recognition to turn your dictation into message text.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -58,6 +60,8 @@
 			</array>
 		</dict>
 	</dict>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>armv7</string>

@@ -25,6 +25,7 @@ import { focusedTabKind, hasTabShell, sessionRefs } from '../../workspace/layout
 import type { AutomationRoute } from '../../lib/automations/route';
 import type { BotView, CreateBotRequest } from '../../api/bots';
 import { useBots } from '../../hooks/useBots';
+import { useCombineJobs } from '../../hooks/useCombineJobs';
 import { CreateBotDialog } from '../bots/CreateBotDialog';
 import type { BotOverviewActions } from '../session/overview/BotOverview';
 import { useAutomations } from '../automations/useAutomations';
@@ -196,6 +197,14 @@ export function WorkspaceInner({
     select,
     setActiveWorkspace,
     openDraftInWorkspace: draft.openInWorkspace,
+  });
+
+  const combine = useCombineJobs(api, socket, {
+    onRefreshSessions: data.refresh,
+    onOpenSession: (sessionId) => {
+      const target = data.sessions.find((s) => s.id === sessionId);
+      actions.openSession(sessionId, target?.workspace_id ?? null);
+    },
   });
 
   const sidebarActions = useSidebarActions({
@@ -427,6 +436,16 @@ export function WorkspaceInner({
       botsByProject={bots.botsByProject}
       runningManagedByBot={runningManagedByBot}
       compactingSessionIds={bots.compactingSessionIds}
+      botSessionIds={bots.botSessionIds}
+      combineJobs={combine.jobs}
+      lockedSessionIds={combine.lockedSessionIds}
+      onCombineSessions={combine.startCombine}
+      onResumeCombine={(jobId) => {
+        void combine.resumeJob(jobId).catch(() => undefined);
+      }}
+      onCancelCombine={(jobId) => {
+        void combine.cancelJob(jobId).catch(() => undefined);
+      }}
       onSelectBot={handleSelectBot}
       onCreateBot={(projectId) => {
         setCreateBotError(null);
@@ -636,6 +655,13 @@ export function WorkspaceInner({
             }}
             botBySessionId={bots.botBySessionId}
             botActions={botActions}
+            combineJobBySessionId={combine.jobBySessionId}
+            onResumeCombine={(jobId) => {
+              void combine.resumeJob(jobId).catch(() => undefined);
+            }}
+            onCancelCombine={(jobId) => {
+              void combine.cancelJob(jobId).catch(() => undefined);
+            }}
           />
         }
         rightPanel={
