@@ -19,6 +19,8 @@ import { BotAvatarPickerModal } from '../../bots/BotAvatarPickerModal';
 import { botStatusLabel, formatTokenCount } from '../../bots/botVisuals';
 import { BotSchedulesCard } from './BotSchedulesCard';
 import { McpSection } from './McpSection';
+import type { OverviewData } from './OverviewCard';
+import { QuotaSection } from './QuotaSection';
 
 export interface BotOverviewActions {
   onUpdateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
@@ -32,6 +34,8 @@ export interface BotOverviewProps {
   api: ApiClient;
   bot: BotView;
   mcp: SessionMcp;
+  /** Quota state from `useQuota`; null when polling is disabled. */
+  quota?: OverviewData['quota'];
   mode: 'floating' | 'popover';
   managedSessions: readonly SessionRecord[];
   models?: readonly ModelInfo[];
@@ -51,6 +55,7 @@ export function BotOverview({
   api,
   bot,
   mcp,
+  quota,
   mode,
   managedSessions,
   models = [],
@@ -496,7 +501,7 @@ export function BotOverview({
           )}
         </section>
 
-        {/* MCP Card */}
+        {/* MCP & Quota Card */}
         <div className="rounded-xl border border-border/60 bg-[rgb(var(--canvas))]/60 px-1 py-1">
           <McpSection
             data={mcp.data}
@@ -506,6 +511,13 @@ export function BotOverview({
             onRetry={mcp.reload}
             onCheck={mcp.refresh}
           />
+          {quota && (
+            <QuotaSection
+              provider={quota.provider ?? 'antigravity'}
+              snapshot={quota.snapshot}
+              stale={quota.stale}
+            />
+          )}
         </div>
       </div>
 

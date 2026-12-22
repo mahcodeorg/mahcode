@@ -178,6 +178,7 @@ export function useSessionOverview({
         api={api}
         bot={bot}
         mcp={mcp}
+        quota={quota}
         mode={cardMode}
         managedSessions={managedSessions}
         models={models}
