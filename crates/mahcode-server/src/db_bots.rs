@@ -334,6 +334,24 @@ impl Database {
         .map_err(Into::into)
     }
 
+    /// Fetch the most recent compaction checkpoint for every session that has one.
+    pub fn latest_bot_checkpoints_by_session(
+        &self,
+    ) -> Result<std::collections::HashMap<SessionId, BotCheckpointRecord>, ServerError> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {CHECKPOINT_COLUMNS} FROM bot_checkpoints \
+             ORDER BY created_at ASC, rowid ASC"
+        ))?;
+        let rows = stmt.query_map([], checkpoint_from_row)?;
+        let mut out = std::collections::HashMap::new();
+        for row in rows {
+            let cp = row?;
+            out.insert(cp.session_id, cp);
+        }
+        Ok(out)
+    }
+
     /// Mark a checkpoint's external CLI seed flag as consumed.
     pub fn clear_pending_external_seed(&self, checkpoint_id: &str) -> Result<(), ServerError> {
         let conn = self.lock();

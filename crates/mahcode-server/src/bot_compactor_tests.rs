@@ -12,8 +12,11 @@ use crate::automation_test_support::{PROJECT, harness};
 use crate::bot_compactor::{
     BOT_CHECKPOINT_DIVIDER_PREFIX, MAX_TAIL_ESTIMATED_TOKENS,
     apply_bot_checkpoint_to_native_history, build_external_checkpoint_seed,
+    effective_context_tokens_for_checkpoint, estimate_post_compaction_tokens,
     has_assistant_turn_since_checkpoint, split_messages_preserving_tail,
 };
+use mahcode_core::TokenUsage;
+use crate::routes_bots::build_bot_view;
 use crate::db_bots::{
     BotCheckpointRecord, BotRecord, DEFAULT_AUTO_COMPACT_TOKENS, DEFAULT_KEEP_RECENT_TURNS,
 };
@@ -567,4 +570,123 @@ async fn compaction_run_guard_locks_emits_events_and_restores_on_error() {
     // No lock left behind, and no CompactionStarted event flashed if model
     // resolution failed before synthesis.
     let _ = rx.try_recv();
+}
+
+#[test]
+fn effective_context_tokens_ignores_pre_checkpoint_messages_until_new_usage() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-ctx", SessionStatus::Idle);
+    let sid = bot.session_id;
+
+    let u1 = Message::user(sid, "old prompt");
+    let mut a1 = Message::assistant(sid, "old reply");
+    a1.token_usage = Some(TokenUsage {
+        context_tokens: Some(208_029),
+        input_tokens: 208_029,
+        ..Default::default()
+    });
+    let u2 = Message::user(sid, "recent prompt");
+    let a2 = Message::assistant(sid, "recent reply");
+    let divider = Message::system(
+        sid,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nShort summary."),
+    );
+    for msg in [&u1, &a1, &u2, &a2, &divider] {
+        h.state.db.insert_message(msg).expect("insert message");
+    }
+
+    let cp = BotCheckpointRecord {
+        id: "cp-ctx-1".into(),
+        bot_id: bot.id.clone(),
+        session_id: sid,
+        summary: "Short summary.".into(),
+        tail_start_message_id: Some(u2.id.to_string()),
+        divider_message_id: Some(divider.id.to_string()),
+        compactor_model: "openai/test".into(),
+        context_tokens_before: Some(208_029),
+        pending_external_seed: true,
+        created_at: Utc::now().timestamp_millis(),
+    };
+    h.state.db.insert_bot_checkpoint(&cp).expect("insert checkpoint");
+
+    let expected = estimate_post_compaction_tokens(&cp.summary, &[u2.clone(), a2.clone()]) as u64;
+    assert!(expected < 208_029);
+    assert_eq!(
+        effective_context_tokens_for_checkpoint(&h.state, &cp, Some(208_029)),
+        Some(expected)
+    );
+
+    let stats_map = h.state.db.session_message_stats().unwrap_or_default();
+    let view = build_bot_view(&h.state, bot.clone(), &stats_map);
+    assert_eq!(view.context_tokens, Some(expected));
+
+    // A post-divider assistant message with no usage still keeps the estimate
+    // (including its own text), never reverting to pre-compaction 208_029.
+    let mut a_no_usage = Message::assistant(sid, "partial reply");
+    a_no_usage.token_usage = Some(TokenUsage::default());
+    h.state.db.insert_message(&a_no_usage).expect("insert assistant");
+    let expected_with_partial =
+        estimate_post_compaction_tokens(&cp.summary, &[u2.clone(), a2.clone(), a_no_usage]) as u64;
+    assert_eq!(
+        effective_context_tokens_for_checkpoint(&h.state, &cp, Some(208_029)),
+        Some(expected_with_partial)
+    );
+
+    // Once a post-divider assistant message reports real usage, trust stats.
+    let mut a_new = Message::assistant(sid, "new reply");
+    a_new.token_usage = Some(TokenUsage {
+        context_tokens: Some(45_000),
+        input_tokens: 45_000,
+        ..Default::default()
+    });
+    h.state.db.insert_message(&a_new).expect("insert assistant");
+    assert_eq!(
+        effective_context_tokens_for_checkpoint(&h.state, &cp, Some(45_000)),
+        Some(45_000)
+    );
+}
+
+#[test]
+fn effective_context_tokens_prefers_stamped_divider_usage() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-stamped", SessionStatus::Idle);
+    let sid = bot.session_id;
+
+    let u1 = Message::user(sid, "old");
+    let mut a1 = Message::assistant(sid, "old reply");
+    a1.token_usage = Some(TokenUsage {
+        context_tokens: Some(250_000),
+        input_tokens: 250_000,
+        ..Default::default()
+    });
+    let mut divider = Message::system(
+        sid,
+        format!("{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted\n\nSummary"),
+    );
+    divider.token_usage = Some(TokenUsage {
+        context_tokens: Some(12_345),
+        input_tokens: 12_345,
+        ..Default::default()
+    });
+    for msg in [&u1, &a1, &divider] {
+        h.state.db.insert_message(msg).expect("insert message");
+    }
+    let cp = BotCheckpointRecord {
+        id: "cp-stamped-1".into(),
+        bot_id: bot.id.clone(),
+        session_id: sid,
+        summary: "Summary".into(),
+        tail_start_message_id: Some(u1.id.to_string()),
+        divider_message_id: Some(divider.id.to_string()),
+        compactor_model: "openai/test".into(),
+        context_tokens_before: Some(250_000),
+        pending_external_seed: true,
+        created_at: Utc::now().timestamp_millis(),
+    };
+    h.state.db.insert_bot_checkpoint(&cp).expect("insert checkpoint");
+
+    assert_eq!(
+        effective_context_tokens_for_checkpoint(&h.state, &cp, Some(250_000)),
+        Some(12_345)
+    );
 }

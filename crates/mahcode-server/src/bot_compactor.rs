@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use futures_util::StreamExt;
-use mahcode_core::{Message, Role, SessionId, SessionStatus, SystemEvent};
+use mahcode_core::{Message, Role, SessionId, SessionStatus, SystemEvent, TokenUsage};
 use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
 use serde::Serialize;
 use tokio::sync::Mutex;
@@ -23,8 +23,8 @@ use crate::AppState;
 pub use crate::bot_compactor_split::{
     BOT_CHECKPOINT_DIVIDER_PREFIX, DEFAULT_BOT_COMPACTION_PROMPT, MAX_TAIL_ESTIMATED_TOKENS,
     SplitResult, build_native_checkpoint_history, estimate_message_tokens,
-    format_external_seed_block, format_transcript_for_prompt, is_bot_checkpoint_divider,
-    split_messages_preserving_tail,
+    estimate_post_compaction_tokens, format_external_seed_block, format_transcript_for_prompt,
+    is_bot_checkpoint_divider, split_messages_preserving_tail,
 };
 use crate::db_bots::BotCheckpointRecord;
 use crate::dispatch::{
@@ -381,12 +381,17 @@ pub async fn compact_bot_session(
         .unwrap_or(DEFAULT_BOT_COMPACTION_PROMPT);
 
     let tokens_before: usize = history.iter().map(estimate_message_tokens).sum();
-    let context_tokens_before_u64 = state
+    let raw_context_tokens = state
         .db
         .session_message_stats()
         .ok()
         .and_then(|map| map.get(&bot.session_id).and_then(|s| s.context_tokens));
-    let context_tokens_before = context_tokens_before_u64.map(|v| v as i64);
+    let context_tokens_before = prev_checkpoint
+        .as_ref()
+        .map_or(raw_context_tokens, |cp| {
+            effective_context_tokens_for_checkpoint(state, cp, raw_context_tokens)
+        })
+        .map(|v| v as i64);
 
     let run_guard = CompactionRunGuard::start(state, bot.session_id, previous_status);
 
@@ -407,11 +412,17 @@ pub async fn compact_bot_session(
         }
     };
 
+    let tokens_after = estimate_post_compaction_tokens(&summary, &split.tail);
     let divider_content = format!(
         "{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted (kept last {} turns verbatim)\n\n{summary}",
         split.kept_turns
     );
-    let divider_msg = Message::system(bot.session_id, divider_content);
+    let mut divider_msg = Message::system(bot.session_id, divider_content);
+    divider_msg.token_usage = Some(TokenUsage {
+        input_tokens: tokens_after as u64,
+        context_tokens: Some(tokens_after as u64),
+        ..Default::default()
+    });
     let divider_id = state.db.insert_message(&divider_msg)?;
 
     let cp_id = Uuid::new_v4().to_string();
@@ -433,16 +444,10 @@ pub async fn compact_bot_session(
     // each start a fresh conversation seeded with the checkpoint + verbatim tail.
     state.db.clear_engine_bindings(&bot.session_id)?;
 
-    let tokens_after: usize = split
-        .tail
-        .iter()
-        .map(estimate_message_tokens)
-        .sum::<usize>()
-        + (summary.chars().count() / 4);
     run_guard.finish(
         original_message_count,
         split.tail.len() + 1,
-        context_tokens_before_u64.unwrap_or(tokens_before as u64) as usize,
+        context_tokens_before.map_or(tokens_before, |v| v.max(0) as usize),
         tokens_after,
         summary.clone(),
     );
@@ -514,6 +519,61 @@ pub(crate) fn build_external_checkpoint_seed(
     Some((cp.id, seed))
 }
 
+/// Returns the current context token count for a session, accounting for its
+/// latest bot compaction checkpoint.
+///
+/// Because bot compaction is non-destructive, `session_message_stats()` still
+/// sees pre-compaction assistant messages until a new assistant turn with
+/// `token_usage` lands after the checkpoint divider. When no post-divider
+/// assistant usage exists yet, this returns the post-compaction estimate
+/// (stamped on the divider if present, or computed from summary + kept tail).
+pub(crate) fn effective_context_tokens_for_checkpoint(
+    state: &AppState,
+    cp: &BotCheckpointRecord,
+    stats_context_tokens: Option<u64>,
+) -> Option<u64> {
+    let Ok(messages) = state.db.list_messages(&cp.session_id) else {
+        return stats_context_tokens;
+    };
+    let divider_idx = cp
+        .divider_message_id
+        .as_deref()
+        .and_then(|id| messages.iter().position(|m| m.id.to_string() == id));
+    if let Some(idx) = divider_idx {
+        let has_post_divider_usage = messages[idx + 1..].iter().any(|m| {
+            m.role == Role::Assistant
+                && !is_bot_checkpoint_divider(&m.content)
+                && m.token_usage
+                    .as_ref()
+                    .is_some_and(|u| u.context_tokens.is_some_and(|c| c > 0) || u.input_tokens > 0)
+        });
+        if has_post_divider_usage {
+            return stats_context_tokens;
+        }
+        if let Some(stamped) = messages[idx]
+            .token_usage
+            .as_ref()
+            .and_then(|u| u.context_tokens.filter(|&c| c > 0))
+        {
+            return Some(stamped);
+        }
+    }
+    let Ok(history) = load_session_history(&state.db, &cp.session_id) else {
+        return stats_context_tokens;
+    };
+    let tail_start = cp
+        .tail_start_message_id
+        .as_deref()
+        .and_then(|id| history.iter().position(|m| m.id.to_string() == id))
+        .unwrap_or(0);
+    let tail: Vec<Message> = history[tail_start..]
+        .iter()
+        .filter(|m| !is_bot_checkpoint_divider(&m.content))
+        .cloned()
+        .collect();
+    Some(estimate_post_compaction_tokens(&cp.summary, &tail) as u64)
+}
+
 /// Returns `true` when `session_id` has produced a new non-divider assistant
 /// message since the latest compaction checkpoint (preventing re-compaction on
 /// stale pre-compaction `context_tokens`).
@@ -565,11 +625,19 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             let Some(threshold) = bot.auto_compact_tokens.filter(|&v| v > 0) else {
                 continue;
             };
-            let context_tokens = state
+            let raw_context_tokens = state
                 .db
                 .session_message_stats()
                 .ok()
-                .and_then(|map| map.get(&session_id).and_then(|s| s.context_tokens))
+                .and_then(|map| map.get(&session_id).and_then(|s| s.context_tokens));
+            let context_tokens = state
+                .db
+                .latest_bot_checkpoint(&session_id)
+                .ok()
+                .flatten()
+                .map_or(raw_context_tokens, |cp| {
+                    effective_context_tokens_for_checkpoint(&state, &cp, raw_context_tokens)
+                })
                 .unwrap_or(0);
             if context_tokens < threshold as u64 {
                 continue;

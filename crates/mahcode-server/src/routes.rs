@@ -485,11 +485,23 @@ async fn list_sessions(
         });
     }
     let mut stats = state.db.session_message_stats()?;
+    let checkpoints = state
+        .db
+        .latest_bot_checkpoints_by_session()
+        .unwrap_or_default();
     Ok(Json(
         sessions
             .into_iter()
             .map(|session| {
-                let stats = stats.remove(&session.id).unwrap_or_default();
+                let mut stats = stats.remove(&session.id).unwrap_or_default();
+                if let Some(cp) = checkpoints.get(&session.id) {
+                    stats.context_tokens =
+                        crate::bot_compactor::effective_context_tokens_for_checkpoint(
+                            &state,
+                            cp,
+                            stats.context_tokens,
+                        );
+                }
                 crate::migration_state::SessionListEntry::for_session(&state, session, stats)
             })
             .collect(),

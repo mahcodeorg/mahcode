@@ -332,7 +332,11 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
     case 'compaction_started':
       return pushNotice({ ...state, compacting: true }, { tone: 'info', text: 'Compacting context…' });
     case 'compaction_completed': {
-      let next: SessionViewState = { ...state, compacting: false };
+      let next: SessionViewState = {
+        ...state,
+        compacting: false,
+        lastInputTokens: event.tokens_after,
+      };
       if (event.summary?.trim()) {
         next = pushNotice(next, { tone: 'compaction', label: 'Compaction', text: event.summary, markdown: true });
       }

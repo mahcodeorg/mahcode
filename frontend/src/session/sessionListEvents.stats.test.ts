@@ -23,6 +23,28 @@ describe('session list stats events', () => {
     expect(applySessionListEvent([base], stamped, NOW).sessions[0]?.context_tokens).toBe(757_000);
   });
 
+  it('updates context_tokens on compaction_completed', () => {
+    const compacted: SystemEvent = {
+      type: 'compaction_completed',
+      session_id: 's1',
+      original_message_count: 20,
+      compacted_message_count: 5,
+      tokens_before: 208_029,
+      tokens_after: 19_500,
+      summary: 'Summary',
+    };
+    const updated = applySessionListEvent([{ ...base, context_tokens: 208_029 }], compacted, NOW);
+    expect(updated.sessions[0]?.context_tokens).toBe(19_500);
+    expect(updated.refresh).toBe(false);
+
+    const zero = applySessionListEvent(
+      [{ ...base, context_tokens: 208_029 }],
+      { ...compacted, tokens_after: 0 },
+      NOW,
+    );
+    expect(zero.sessions[0]?.context_tokens).toBeNull();
+  });
+
   it('never asks for a refetch for an unknown session', () => {
     const ev = { type: 'turn_completed', session_id: 'nope', duration_ms: 1 } as SystemEvent;
     expect(applySessionListEvent([base], ev, NOW).refresh).toBe(false);

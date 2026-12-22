@@ -116,7 +116,13 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
         });
         if (botSessionIdsRef.current.has(sid)) {
           setBots((prev) =>
-            prev.map((b) => (b.session_id === sid ? { ...b, compacting: false } : b)),
+            prev.map((b) =>
+              b.session_id === sid
+                ? msg.type === 'compaction_completed'
+                  ? { ...b, compacting: false, context_tokens: msg.tokens_after }
+                  : { ...b, compacting: false }
+                : b,
+            ),
           );
           void refreshBots();
         }
@@ -126,7 +132,8 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
         msg.type === 'session_status_changed' ||
         msg.type === 'session_deleted' ||
         msg.type === 'session_attention_changed' ||
-        msg.type === 'session_read_changed'
+        msg.type === 'session_read_changed' ||
+        msg.type === 'session_history_changed'
       ) {
         if (msg.type === 'session_deleted' || (msg.type === 'session_status_changed' && msg.status !== 'running')) {
           setCompactingSessionIds((prev) => {
