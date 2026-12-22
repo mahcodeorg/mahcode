@@ -173,6 +173,32 @@ fn ping() {
     assert_eq!(resp.result, Some(serde_json::json!({})));
 }
 
+#[test]
+fn notifications_initialized_succeeds_unscoped() {
+    let harness = harness();
+    let resp = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(handle_mcp_request(
+            &harness.state,
+            JsonRpcRequest {
+                jsonrpc: "2.0".to_string(),
+                id: None,
+                method: "notifications/initialized".to_string(),
+                params: None,
+            },
+        ));
+
+    assert!(
+        resp.error.is_none(),
+        "notifications/initialized must not error on unscoped path: {:?}",
+        resp.error
+    );
+    assert_eq!(resp.result, Some(serde_json::json!({})));
+    assert_eq!(resp.id, None);
+}
+
 /// JSON-RPC 2.0 responses carry exactly one of `result` / `error`. A success
 /// with `"error": null` is rejected by strict MCP clients (Claude Code).
 #[test]

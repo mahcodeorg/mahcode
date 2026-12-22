@@ -85,6 +85,7 @@ async fn forward_request(
     body: String,
     line_tx: &mpsc::UnboundedSender<String>,
 ) {
+    let is_notification = is_jsonrpc_notification(&body);
     let request_id = request_id_from_body(&body);
     let res = client
         .post(mcp_url)
@@ -97,14 +98,22 @@ async fn forward_request(
     let mut resp = match res {
         Ok(resp) => resp,
         Err(e) => {
-            send_proxy_error(
-                line_tx,
-                request_id,
-                format!("failed to proxy to mahcode daemon: {e}"),
-            );
+            if is_notification {
+                eprintln!("mcp stdio notification error: {e}");
+            } else {
+                send_proxy_error(
+                    line_tx,
+                    request_id,
+                    format!("failed to proxy to mahcode daemon: {e}"),
+                );
+            }
             return;
         }
     };
+
+    if is_notification {
+        return;
+    }
 
     let mut buf = Vec::<u8>::new();
     loop {
@@ -146,6 +155,13 @@ fn flush_remaining(buf: &mut Vec<u8>, line_tx: &mpsc::UnboundedSender<String>) {
         let _ = line_tx.send(trimmed.to_string());
     }
     buf.clear();
+}
+
+pub(crate) fn is_jsonrpc_notification(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.as_object().map(|obj| obj.contains_key("method") && !obj.contains_key("id")))
+        .unwrap_or(false)
 }
 
 pub(crate) fn request_id_from_body(body: &str) -> serde_json::Value {

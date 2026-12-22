@@ -1419,3 +1419,9 @@ non-empty content. Not yet fixed.
 - Wired up to 4 square bot avatars directly under each project header above workspaces (`SidebarGroups.tsx`, `ProjectGroupSection.tsx`, `WorkspaceSidebar.tsx`, `WorkspaceSidebarPane.tsx`), filtered bot sessions out of regular workspace rows, and rendered `BotOverview` (charter, context meter + `Compact now`, compactor settings, bot schedules, managed sessions, MCP) when viewing a bot session.
 - Extended `api/automationTypes.ts` and `api/http.ts` with `target_bot_id` support.
 - Gates: `tsc -b` clean, full `vitest run` passing, `npm run build` ok, `./scripts/check-naming.sh` clean; Helium frontend review findings addressed.
+
+### MCP Handshake Fix (`notifications/initialized`) (2026-12-22)
+- Fixed strict MCP client handshake failure (`MCP server connection closed unexpectedly: invalid request`):
+  - `crates/mahcode-server/src/mcp.rs`: handled `notifications/*`, `resources/templates/list`, and `prompts/list` in the unscoped JSON-RPC branch (previously returned `-32601 method not found`).
+  - `crates/mahcode-cli/src/mcp_stdio.rs`: suppressed stdout output (and proxy error replies) for JSON-RPC notifications (messages with `method` and no `id`), per JSON-RPC 2.0.
+- Gates: `mcp_tests` (21/21), `mcp_stdio` (4/4), `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` clean.

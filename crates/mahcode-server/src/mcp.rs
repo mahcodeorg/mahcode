@@ -227,7 +227,10 @@ async fn handle_mcp_request_streaming_with_session(
         match request.method.as_str() {
             "initialize" => Ok(handle_initialize()),
             "ping" => Ok(handle_ping()),
+            method if method.starts_with("notifications/") => Ok(serde_json::json!({})),
             "resources/list" => Ok(handle_resources_list()),
+            "resources/templates/list" => Ok(serde_json::json!({ "resourceTemplates": [] })),
+            "prompts/list" => Ok(serde_json::json!({ "prompts": [] })),
             "resources/read" => match request.params.as_ref() {
                 Some(params) => handle_resources_read(state, params),
                 None => {
