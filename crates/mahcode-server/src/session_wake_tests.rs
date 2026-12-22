@@ -471,3 +471,161 @@ fn bounded_dedup_evicts_oldest_keys() {
     assert!(dedup.insert("c".into()));
     assert!(dedup.insert("a".into()), "oldest key should have been evicted");
 }
+
+#[test]
+fn queued_worker_wake_sorts_after_running_turn_assistant_reply() {
+    let h = harness();
+    let state = &h.state;
+    let bot_sid = SessionId::new();
+    insert_bot(state, "bot-order", bot_sid, "Manager");
+
+    let base = Utc::now() - chrono::Duration::seconds(10);
+    let t0 = base;
+    let t1 = base + chrono::Duration::milliseconds(100);
+    let t2 = base + chrono::Duration::milliseconds(500);
+    let t3 = base + chrono::Duration::milliseconds(900);
+
+    let insert = |role: Role, content: &str, created_at| {
+        let msg = Message {
+            id: MessageId::new(),
+            session_id: bot_sid,
+            role,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_results: Vec::new(),
+            thinking: None,
+            token_usage: None,
+            created_at,
+        };
+        state.db.insert_message(&msg).unwrap();
+        msg.id
+    };
+
+    // Turn 1 user message at T0.
+    insert(Role::User, "User 1", t0);
+    // Worker wake-up arrives while Turn 1 is still mid-turn (T1).
+    let worker_wake_id = insert(Role::User, "[worker \"w\" finished: completed]", t1);
+    // Turn 1 assistant reply persists later at T2 > T1.
+    insert(Role::Assistant, "Assistant 1", t2);
+
+    // Before bumping, the race puts the wake-up ahead of Assistant 1.
+    let before: Vec<_> = state
+        .db
+        .list_messages(&bot_sid)
+        .unwrap()
+        .into_iter()
+        .map(|m| m.content)
+        .collect();
+    assert_eq!(
+        before,
+        vec![
+            "User 1",
+            "[worker \"w\" finished: completed]",
+            "Assistant 1",
+        ]
+    );
+
+    // Turn 2 bumps the queued/deferred wake-up strictly after the latest message.
+    let bumped = state
+        .db
+        .bump_message_after_latest(&bot_sid, &worker_wake_id)
+        .unwrap()
+        .expect("wake message exists");
+    assert!(bumped > t2, "expected bumped timestamp > T2, got {bumped} vs {t2}");
+
+    // Turn 2 assistant reply persists at T3 (or strictly after bumped).
+    let assistant2_at = t3.max(bumped + chrono::Duration::microseconds(1));
+    insert(Role::Assistant, "Assistant 2", assistant2_at);
+
+    let after: Vec<_> = state
+        .db
+        .list_messages(&bot_sid)
+        .unwrap()
+        .into_iter()
+        .map(|m| m.content)
+        .collect();
+    assert_eq!(
+        after,
+        vec![
+            "User 1",
+            "Assistant 1",
+            "[worker \"w\" finished: completed]",
+            "Assistant 2",
+        ]
+    );
+}
+
+#[test]
+fn external_turn_accum_keeps_assistant_before_mid_turn_steer() {
+    let h = harness();
+    let state = &h.state;
+    let bot_sid = SessionId::new();
+    insert_bot(state, "bot-accum-order", bot_sid, "Manager");
+
+    let t0 = Utc::now() - chrono::Duration::seconds(5);
+    let user1 = Message {
+        id: MessageId::new(),
+        session_id: bot_sid,
+        role: Role::User,
+        content: "User 1".into(),
+        tool_calls: Vec::new(),
+        tool_results: Vec::new(),
+        thinking: None,
+        token_usage: None,
+        created_at: t0,
+    };
+    state.db.insert_message(&user1).unwrap();
+
+    // Assistant 1 begins streaming, then a steer is persisted at T1 before Result flushes it.
+    let mut accum = crate::external_turn::TurnAccum::default();
+    accum.mark_started();
+    accum.content.push_str("Assistant 1");
+
+    let steer_at = Utc::now();
+    accum.clamp_started_before(steer_at);
+    let steer = Message {
+        id: MessageId::new(),
+        session_id: bot_sid,
+        role: Role::User,
+        content: "[worker \"w\" finished: completed]".into(),
+        tool_calls: Vec::new(),
+        tool_results: Vec::new(),
+        thinking: None,
+        token_usage: None,
+        created_at: steer_at,
+    };
+    state.db.insert_message(&steer).unwrap();
+
+    // Result arrives later and flushes Assistant 1.
+    accum.flush(state, bot_sid);
+
+    let assistant2 = Message {
+        id: MessageId::new(),
+        session_id: bot_sid,
+        role: Role::Assistant,
+        content: "Assistant 2".into(),
+        tool_calls: Vec::new(),
+        tool_results: Vec::new(),
+        thinking: None,
+        token_usage: None,
+        created_at: steer_at + chrono::Duration::milliseconds(10),
+    };
+    state.db.insert_message(&assistant2).unwrap();
+
+    let ordered: Vec<_> = state
+        .db
+        .list_messages(&bot_sid)
+        .unwrap()
+        .into_iter()
+        .map(|m| m.content)
+        .collect();
+    assert_eq!(
+        ordered,
+        vec![
+            "User 1",
+            "Assistant 1",
+            "[worker \"w\" finished: completed]",
+            "Assistant 2",
+        ]
+    );
+}

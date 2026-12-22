@@ -345,6 +345,7 @@ pub(crate) async fn dispatch_turn_locked(
             true
         };
         if inserted {
+            let _ = state.db.bump_message_after_latest(&session_id, &user_message.id);
             crate::message_origin::publish_user_message_added(&state, &user_message);
             accepted_inputs.push(content);
         }

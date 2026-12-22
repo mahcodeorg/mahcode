@@ -485,12 +485,14 @@ impl TurnState {
             ExternalEngineEvent::CodexAgentsUpdated { states, closed } => self.codex_agents_updated(state, states, closed),
             ExternalEngineEvent::ThinkingDelta { delta } => {
                 self.accum.split_after_tools(state, session_id, &delta);
+                self.accum.mark_started();
                 self.accum.thinking.push_str(&delta);
                 let _ = state.event_bus.publish(SystemEvent::ThinkingDelta { session_id, message_id: self.accum.message_id, delta });
             }
             ExternalEngineEvent::ContentDelta { delta } => {
                 self.final_text.push_str(&delta);
                 self.accum.split_after_tools(state, session_id, &delta);
+                self.accum.mark_started();
                 self.accum.content.push_str(&delta);
                 if self.engine == ExternalEngineKind::Antigravity {
                     apply_task_messages(&state.processes, session_id, &delta);
