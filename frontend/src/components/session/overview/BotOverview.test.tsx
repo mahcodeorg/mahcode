@@ -163,6 +163,34 @@ describe('BotOverview', () => {
     expect(html).not.toContain('quota buckets');
   });
 
+  it('shows the description under the name, before the status line, only when set', () => {
+    const render = (description: string) =>
+      renderToStaticMarkup(
+        <BotOverview
+          api={{} as ApiClient}
+          bot={{ ...bot, description }}
+          mcp={mcp}
+          mode="floating"
+          managedSessions={[]}
+          initialSchedules={[]}
+          actions={{
+            onUpdateBot: async () => bot,
+            onCompactBot: async () => {
+              throw new Error('unused');
+            },
+            onDeleteBot: async () => undefined,
+          }}
+        />,
+      );
+
+    const html = render('Ships builds and changelogs');
+    const descriptionAt = html.indexOf('Ships builds and changelogs');
+    expect(html).toContain('line-clamp-2');
+    expect(descriptionAt).toBeGreaterThan(html.indexOf('>Release Manager<'));
+    expect(html.indexOf(bot.selected_model!)).toBeGreaterThan(descriptionAt);
+    expect(render('')).not.toContain('line-clamp-2');
+  });
+
   it('renders quota section when quota is provided and omits it when unavailable or absent', () => {
     const baseProps = {
       api: {} as ApiClient,

@@ -15,6 +15,7 @@ export type BotSettingsTab = 'general' | 'avatar' | 'compaction';
 export type BotSettingsPatch = Pick<
   PatchBotRequest,
   | 'name'
+  | 'description'
   | 'icon'
   | 'instructions'
   | 'compactor_model'
@@ -26,6 +27,7 @@ export type BotSettingsPatch = Pick<
 export type BotSettingsBot = Pick<
   BotView,
   | 'name'
+  | 'description'
   | 'icon'
   | 'instructions'
   | 'compactor_model'
@@ -107,6 +109,7 @@ export function BotSettingsForm({
 }: BotSettingsFormProps) {
   const [activeTab, setActiveTab] = useState<BotSettingsTab>(initialTab);
   const [name, setName] = useState(bot.name);
+  const [description, setDescription] = useState(bot.description ?? '');
   const [instructions, setInstructions] = useState(bot.instructions);
   const [icon, setIcon] = useState(bot.icon);
   const [compactorModel, setCompactorModel] = useState(bot.compactor_model ?? '');
@@ -126,6 +129,7 @@ export function BotSettingsForm({
 
   useEffect(() => {
     setName(bot.name);
+    setDescription(bot.description ?? '');
     setInstructions(bot.instructions);
     setIcon(bot.icon);
     setCompactorModel(bot.compactor_model ?? '');
@@ -136,6 +140,7 @@ export function BotSettingsForm({
     bot.auto_compact_on_idle,
     bot.auto_compact_tokens,
     bot.compactor_model,
+    bot.description,
     bot.icon,
     bot.instructions,
     bot.keep_recent_turns,
@@ -147,12 +152,14 @@ export function BotSettingsForm({
     ? Math.min(20, Math.max(1, parsedTurns))
     : bot.keep_recent_turns;
   const trimmedName = name.trim();
+  const normalizedDescription = description.replace(/\s+/g, ' ').trim();
   const normalizedCompactorModel = compactorModel.trim() || null;
   const normalizedThreshold =
     Number.isFinite(autoCompactTokens) && autoCompactTokens > 0 ? autoCompactTokens : null;
 
   const isDirty =
     trimmedName !== bot.name ||
+    normalizedDescription !== (bot.description ?? '') ||
     icon !== bot.icon ||
     instructions !== bot.instructions ||
     normalizedCompactorModel !== (bot.compactor_model ?? null) ||
@@ -181,6 +188,7 @@ export function BotSettingsForm({
     if (!canSave) return;
     void onSave({
       name: trimmedName,
+      description: normalizedDescription,
       icon,
       instructions,
       compactor_model: normalizedCompactorModel,
@@ -270,6 +278,28 @@ export function BotSettingsForm({
                 ) : (
                   <p className="mt-1.5 text-[11.5px] text-muted">Up to 48 characters.</p>
                 )}
+              </div>
+
+              <div className="px-4 py-3.5 sm:px-5">
+                <label
+                  htmlFor="bot-settings-description"
+                  className="mb-1.5 block text-[13px] font-medium text-fg"
+                >
+                  Description
+                </label>
+                <input
+                  id="bot-settings-description"
+                  type="text"
+                  maxLength={160}
+                  disabled={busy}
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  placeholder="What is this bot for?"
+                  className={INPUT_CLASS}
+                />
+                <p className="mt-1.5 text-[11.5px] text-muted">
+                  Shown in the sidebar. Instructions control behaviour.
+                </p>
               </div>
 
               <div className="px-4 py-3.5 sm:px-5">

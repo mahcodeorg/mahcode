@@ -43,6 +43,7 @@ fn insert_bot(state: &crate::AppState, project_id: &str, name: &str) -> BotRecor
         project_id: project_id.into(),
         session_id: session.id,
         name: name.into(),
+        description: String::new(),
         icon: "bot".into(),
         color: "purple".into(),
         instructions: "Stay concise.".into(),

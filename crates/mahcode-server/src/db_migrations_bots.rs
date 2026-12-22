@@ -15,6 +15,7 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
             project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
             session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
             name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
             icon TEXT NOT NULL DEFAULT 'bot',
             color TEXT NOT NULL DEFAULT 'purple',
             instructions TEXT NOT NULL DEFAULT '',
@@ -47,6 +48,13 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
     if !table_column_exists(conn, "bots", "auto_compact_on_idle")? {
         conn.execute(
             "ALTER TABLE bots ADD COLUMN auto_compact_on_idle INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+
+    if !table_column_exists(conn, "bots", "description")? {
+        conn.execute(
+            "ALTER TABLE bots ADD COLUMN description TEXT NOT NULL DEFAULT ''",
             [],
         )?;
     }

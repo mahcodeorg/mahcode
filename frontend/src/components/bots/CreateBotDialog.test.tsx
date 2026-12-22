@@ -21,6 +21,10 @@ describe('CreateBotDialog', () => {
     );
 
     expect(html).toContain('max-w-2xl');
+    expect(html).toContain('id="bot-description-input"');
+    expect(html).toContain('placeholder="What is this bot for?"');
+    expect(html).toContain('maxLength="160"');
+    expect(html).toContain('How the bot behaves.');
     expect(html).not.toContain('<select');
     expect(html).toContain('aria-haspopup="listbox"');
     expect(html).toContain('Default model');

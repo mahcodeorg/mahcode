@@ -301,6 +301,50 @@ async fn rejects_invalid_inputs_and_missing_project() {
 }
 
 #[tokio::test]
+async fn description_is_normalized_validated_and_clearable() {
+    let (_state, router, _dir) = fixture(&["proj-a"]);
+    let uri = "/api/projects/proj-a/bots";
+
+    let (st, plain) = send_json(&router, Method::POST, uri, Some(json!({ "name": "Plain" }))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(plain["description"], "");
+
+    let (st, created) = send_json(
+        &router,
+        Method::POST,
+        uri,
+        Some(json!({ "name": "Ops", "description": "  Ships\r\n\tbuilds  " })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(created["description"], "Ships builds");
+    let bot_uri = format!("/api/bots/{}", created["id"].as_str().unwrap());
+
+    // The cap counts characters, not bytes.
+    let max = "é".repeat(160);
+    let (st, patched) =
+        send_json(&router, Method::PATCH, &bot_uri, Some(json!({ "description": max }))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(patched["description"], max);
+
+    for (method, target) in [(Method::PATCH, bot_uri.as_str()), (Method::POST, uri)] {
+        let body = json!({ "name": "Long", "description": "é".repeat(161) });
+        let (st, err) = send_json(&router, method, target, Some(body)).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err["error"], "invalid_description");
+    }
+
+    // Omitting the field leaves it unchanged; an empty string clears it.
+    let (_, kept) =
+        send_json(&router, Method::PATCH, &bot_uri, Some(json!({ "name": "Ops 2" }))).await;
+    assert_eq!(kept["description"], max);
+    let (st, cleared) =
+        send_json(&router, Method::PATCH, &bot_uri, Some(json!({ "description": "  " }))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(cleared["description"], "");
+}
+
+#[tokio::test]
 async fn refuses_delete_while_bot_session_is_running() {
     let (state, router, _dir) = fixture(&["proj-a"]);
 

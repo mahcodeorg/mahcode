@@ -22,6 +22,7 @@ export interface BotRecord {
   project_id: string;
   session_id: Uuid;
   name: string;
+  description?: string | null;
   icon: string;
   color: string;
   instructions: string;
@@ -64,6 +65,7 @@ export interface BotView extends BotRecord {
 /** Body for `POST /api/projects/{project_id}/bots` (`CreateBotRequest`). */
 export interface CreateBotRequest {
   name: string;
+  description?: string;
   icon?: string;
   color?: string;
   instructions?: string;
@@ -78,6 +80,7 @@ export interface CreateBotRequest {
 /** Body for `PATCH /api/bots/{id}` (`UpdateBotRequest`). */
 export interface PatchBotRequest {
   name?: string;
+  description?: string;
   icon?: string;
   color?: string;
   instructions?: string;

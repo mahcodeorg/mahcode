@@ -14,8 +14,8 @@ use crate::db_workspaces::WorkspaceKind;
 use crate::error::ServerError;
 use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
 use crate::routes_bots::{
-    build_bot_view, normalize_optional_text, validate_auto_compact_tokens, validate_instructions,
-    validate_keep_recent_turns, validate_name,
+    build_bot_view, normalize_optional_text, validate_auto_compact_tokens, validate_description,
+    validate_instructions, validate_keep_recent_turns, validate_name,
 };
 use crate::routes_workspaces::{CreateWorkspaceRequest, create_workspace_core, delete_workspace_core};
 use crate::session_delete::delete_idle_session_tree;
@@ -105,10 +105,11 @@ pub fn tools_catalog() -> Vec<Value> {
         ),
         tool(
             "bot_update",
-            "Update a Project Bot's settings (name, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns). Defaults to the caller session's bot when bot_id is omitted.",
+            "Update a Project Bot's settings (name, description, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns). Defaults to the caller session's bot when bot_id is omitted.",
             json!({
                 "bot_id": { "type": "string", "description": "Optional bot id (defaults to caller's bot)." },
                 "name": { "type": "string", "description": "Display name (1..=48 chars)." },
+                "description": { "type": "string", "description": "Short human-facing line saying what the bot is for (max 160 chars; empty clears). Not part of the bot's prompt." },
                 "instructions": { "type": "string", "description": "Bot charter/instructions." },
                 "compactor_model": { "type": ["string", "null"], "description": "Native model override for compaction; null resets to default." },
                 "compactor_prompt": { "type": ["string", "null"], "description": "Custom compaction prompt; null resets to default." },
@@ -442,6 +443,13 @@ fn handle_bot_update(
         Some(Value::String(raw)) => Some(validate_name(raw).map_err(|(c, m)| invalid(c, m))?),
         Some(_) => return Err(invalid("invalid_name", "name must be a string")),
     };
+    let description = match arguments.get("description") {
+        None => None,
+        Some(Value::String(raw)) => {
+            Some(validate_description(raw).map_err(|(c, m)| invalid(c, m))?)
+        }
+        Some(_) => return Err(invalid("invalid_description", "description must be a string")),
+    };
     let instructions = match arguments.get("instructions") {
         None => None,
         Some(Value::String(raw)) => {
@@ -495,6 +503,7 @@ fn handle_bot_update(
 
     let patch = BotPatch {
         name: name.clone(),
+        description,
         icon: None,
         color: None,
         instructions,
