@@ -36,4 +36,15 @@ impl Database {
         )?;
         Ok(())
     }
+
+    /// Delete a stored preference by key (no-op if absent).
+    pub fn delete_preference(&self, key: &str) -> Result<(), ServerError> {
+        let conn = self.lock();
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            [],
+        )?;
+        conn.execute("DELETE FROM app_preferences WHERE key = ?1", params![key])?;
+        Ok(())
+    }
 }

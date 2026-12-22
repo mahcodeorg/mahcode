@@ -50,6 +50,7 @@ export interface BotCheckpointRecord {
 /** Enriched bot representation returned by REST endpoints (`BotView`). */
 export interface BotView extends BotRecord {
   status: SessionStatus;
+  compacting?: boolean;
   unread: boolean;
   attention: SessionAttention | null;
   context_tokens: number | null;

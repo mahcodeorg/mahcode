@@ -74,7 +74,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       case 'keyboard':
         return <KeyboardSection />;
       case 'models':
-        return <ModelsSection models={models} />;
+        return <ModelsSection api={api} models={models} />;
       case 'permissions':
         return <PermissionsSection />;
       case 'memory':

@@ -166,8 +166,11 @@ export interface BotStatusDotInfo {
   label: string;
 }
 
-/** Corner status dot: amber attention > purple working > green unread. */
-export function botStatusDot(bot: Pick<BotView, 'status' | 'unread' | 'attention'>): BotStatusDotInfo | null {
+/** Corner status dot: compacting > amber attention > purple working > green unread. */
+export function botStatusDot(bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting'>): BotStatusDotInfo | null {
+  if (bot.compacting) {
+    return { className: 'bg-accent animate-pulse', label: 'Compacting' };
+  }
   if (bot.attention) {
     return {
       className: 'bg-warn',
@@ -183,7 +186,8 @@ export function botStatusDot(bot: Pick<BotView, 'status' | 'unread' | 'attention
   return null;
 }
 
-export function botStatusLabel(bot: Pick<BotView, 'status' | 'unread' | 'attention'>): string {
+export function botStatusLabel(bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting'>): string {
+  if (bot.compacting) return 'compacting';
   if (bot.attention === 'permission') return 'needs permission';
   if (bot.attention === 'question') return 'needs input';
   if (bot.status === 'running') return 'working';

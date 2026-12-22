@@ -44,4 +44,11 @@ describe('SettingsDialog', () => {
     expect(html).toContain('Self-reflection');
     expect(html).toContain('Memories');
   });
+
+  it('renders the Utility Models card inside Models & providers', () => {
+    const html = render({ initialSection: 'models' });
+    expect(html).toContain('Utility Models');
+    expect(html).toContain('Default utility model');
+    expect(html).toContain('compacting, summarizing, and handoffs');
+  });
 });

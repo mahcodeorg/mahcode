@@ -1,10 +1,12 @@
 import { Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import type { ApiClient } from '../../../api/http';
 import type { ModelInfo } from '../../../api/types';
 import { filterModels, groupModelsByProvider } from '../modelsGroup';
 import { Notice, SectionHeader } from '../SettingsParts';
+import { UtilityModelsCard } from './UtilityModelsSection';
 
-export function ModelsSection({ models = [] }: { models?: ModelInfo[] }) {
+export function ModelsSection({ api, models = [] }: { api?: ApiClient; models?: ModelInfo[] }) {
   const [query, setQuery] = useState('');
   const groups = useMemo(() => groupModelsByProvider(filterModels(models, query)), [models, query]);
   return (
@@ -13,6 +15,7 @@ export function ModelsSection({ models = [] }: { models?: ModelInfo[] }) {
         title="Models & providers"
         description="Providers and models the daemon can use. Configure API keys and providers in the daemon config or the mahcode CLI."
       />
+      <UtilityModelsCard api={api} models={models} />
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden />
         <input

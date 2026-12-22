@@ -56,7 +56,7 @@ export function ProjectBotStrip({
               active ? clsx('ring-2 ring-offset-1 ring-offset-[rgb(var(--panel))]', style.ring) : 'hover:brightness-110',
             )}
           >
-            <BotAvatar icon={bot.icon} sizeClass="h-12 w-12" />
+            <BotAvatar icon={bot.icon} sizeClass="h-12 w-12" compacting={Boolean(bot.compacting)} />
             {dot ? (
               <span
                 role="img"

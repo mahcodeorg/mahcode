@@ -90,4 +90,14 @@ describe('ProjectBotStrip', () => {
     );
     expect(emptyHtml).toBe('');
   });
+
+  it('shows compacting status dot and avatar indicator when bot.compacting is true', () => {
+    const bot = makeBot('alpha', { name: 'Manager', status: 'running', compacting: true });
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip bots={[bot]} onSelectBot={() => undefined} />,
+    );
+    expect(html).toContain('Open bot Manager, compacting');
+    expect(html).toContain('data-bot-status-dot="Compacting"');
+    expect(html).toContain('data-compacting="true"');
+  });
 });

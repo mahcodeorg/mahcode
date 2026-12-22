@@ -8,7 +8,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Automation } from '../../../api/automationTypes';
 import type { BotCompactOutcome, BotView, PatchBotRequest } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
@@ -17,6 +17,7 @@ import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BotAvatar } from '../../bots/BotAvatar';
 import { BotAvatarPickerModal } from '../../bots/BotAvatarPickerModal';
 import { botStatusLabel, formatTokenCount } from '../../bots/botVisuals';
+import { ModelPicker, shortModelName } from '../ModelPicker';
 import { BotSchedulesCard } from './BotSchedulesCard';
 import { McpSection } from './McpSection';
 
@@ -68,6 +69,7 @@ export function BotOverview({
 
   const [compacting, setCompacting] = useState(false);
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
+  const [defaultUtilityModel, setDefaultUtilityModel] = useState<string | null>(null);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [compactorModel, setCompactorModel] = useState(bot.compactor_model ?? '');
@@ -81,6 +83,22 @@ export function BotOverview({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isCompacting = compacting || Boolean(bot.compacting);
+
+  useEffect(() => {
+    if (typeof api?.getHandoffModel !== 'function') return;
+    let active = true;
+    api
+      .getHandoffModel()
+      .then((res) => {
+        if (active) setDefaultUtilityModel(res?.model ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api]);
 
   const contextTokens = bot.context_tokens ?? 0;
   const threshold = bot.auto_compact_tokens ?? 0;
@@ -216,7 +234,7 @@ export function BotOverview({
               onClick={() => setAvatarPickerOpen((v) => !v)}
               className="group relative shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))] disabled:opacity-60"
             >
-              <BotAvatar icon={bot.icon} sizeClass="h-14 w-14" />
+              <BotAvatar icon={bot.icon} sizeClass="h-14 w-14" compacting={isCompacting} />
               <span className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-xl bg-black/60 py-0.5 text-center text-[9px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 Change
               </span>
@@ -268,12 +286,12 @@ export function BotOverview({
               </span>
               <button
                 type="button"
-                disabled={compacting || bot.status === 'running'}
+                disabled={isCompacting || bot.status === 'running'}
                 onClick={() => void handleCompact()}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-fg transition-colors hover:bg-fg/5 disabled:opacity-40"
               >
-                {compacting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Minimize2 className="h-3 w-3" />}
-                Compact now
+                {isCompacting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Minimize2 className="h-3 w-3" />}
+                {isCompacting ? 'Compacting…' : 'Compact now'}
               </button>
             </div>
             {threshold > 0 ? (
@@ -304,30 +322,32 @@ export function BotOverview({
                   <label htmlFor="bot-compactor-model" className="mb-0.5 block text-[10px] text-faint">
                     Compactor model
                   </label>
-                  {models.length > 0 ? (
-                    <select
-                      id="bot-compactor-model"
-                      value={compactorModel}
-                      onChange={(e) => setCompactorModel(e.target.value)}
-                      className={INPUT_CLASS}
-                    >
-                      <option value="">Default handoff model</option>
-                      {models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name || m.id}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      id="bot-compactor-model"
-                      type="text"
-                      value={compactorModel}
-                      onChange={(e) => setCompactorModel(e.target.value)}
-                      placeholder="Default handoff model"
-                      className={INPUT_CLASS}
+                  <div className="flex items-center gap-1.5">
+                    <ModelPicker
+                      models={models as ModelInfo[]}
+                      value={compactorModel.trim() || null}
+                      onChange={(id) => setCompactorModel(id)}
+                      nativeOnly
+                      placement="down"
+                      className="min-w-0 flex-1"
                     />
-                  )}
+                    {compactorModel.trim() ? (
+                      <button
+                        type="button"
+                        onClick={() => setCompactorModel('')}
+                        className="shrink-0 rounded-md px-1.5 py-1 text-[10px] text-muted hover:bg-fg/5 hover:text-fg"
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                  {!compactorModel.trim() ? (
+                    <p className="mt-1 text-[10px] text-faint">
+                      {defaultUtilityModel
+                        ? `Using global utility model (${shortModelName(defaultUtilityModel, models as ModelInfo[])})`
+                        : 'Using global utility model'}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>

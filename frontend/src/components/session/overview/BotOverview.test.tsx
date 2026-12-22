@@ -165,4 +165,32 @@ describe('BotOverview', () => {
     expect(html).toContain('h-full w-full');
     expect(html).toContain('#4 / 200');
   });
+
+  it('shows compacting avatar state and disables Compact now while compacting', () => {
+    const compactingBot: BotView = { ...bot, compacting: true };
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={compactingBot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        actions={{
+          onUpdateBot: async () => compactingBot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+    expect(html).toContain('data-compacting="true"');
+    expect(html).toContain('Compacting…');
+    expect(html).toContain('compacting');
+  });
 });

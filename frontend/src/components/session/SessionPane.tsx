@@ -1,4 +1,4 @@
-import { WifiOff } from 'lucide-react';
+import { Loader2, WifiOff } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import { searchWorkspaceFiles } from '../../api/filesHttp';
@@ -231,7 +231,8 @@ export function SessionPane({
   const roleUnknown = !record && !state.loaded;
   const isMigrating = state.migration !== null;
   const isHandingOff = handoffRun !== null || state.handoff !== null;
-  const isBusy = isMigrating || isHandingOff;
+  const isCompacting = state.compacting;
+  const isBusy = isMigrating || isHandingOff || isCompacting;
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -676,6 +677,16 @@ export function SessionPane({
             onCancel={session.cancel}
             summaryPreview={state.summaryPreview}
           />
+          {isCompacting ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mx-3 mb-2 flex items-center gap-2 rounded-lg border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-fg"
+            >
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" aria-hidden />
+              <span>Compacting context… chat is locked until it finishes.</span>
+            </div>
+          ) : null}
           {handoffCard}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {
@@ -688,13 +699,15 @@ export function SessionPane({
                 running={state.running}
                 disabled={connection !== 'open' || roleUnknown || isBusy}
                 placeholder={
-                  isHandingOff
-                    ? 'Handing off… chat is locked until it finishes'
-                    : isMigrating
-                      ? 'Migrating session… chat is locked until it finishes'
-                      : connection !== 'open'
-                        ? 'Waiting for connection…'
-                        : undefined
+                  isCompacting
+                    ? 'Compacting context… chat is locked until it finishes'
+                    : isHandingOff
+                      ? 'Handing off… chat is locked until it finishes'
+                      : isMigrating
+                        ? 'Migrating session… chat is locked until it finishes'
+                        : connection !== 'open'
+                          ? 'Waiting for connection…'
+                          : undefined
                 }
                 onSend={sendMessage}
                 onQueue={sendMessage}
