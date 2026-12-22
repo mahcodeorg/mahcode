@@ -38,7 +38,7 @@ import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import type { BotView } from '../../api/bots';
 import type { BotOverviewActions } from './overview/BotOverview';
-import { CompactorSettingsModal } from './overview/CompactorSettingsModal';
+import { BotSettingsModal, type BotSettingsTab } from './overview/BotSettingsModal';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
@@ -279,6 +279,7 @@ export function SessionPane({
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [compactorOpen, setCompactorOpen] = useState(false);
+  const [botSettingsTab, setBotSettingsTab] = useState<BotSettingsTab>('general');
   const [savingCompactor, setSavingCompactor] = useState(false);
   const [compactorError, setCompactorError] = useState<string | null>(null);
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
@@ -662,7 +663,7 @@ export function SessionPane({
             onOpenSession={onSelectSession ? showAttachedSession : undefined}
             bot={bot}
             model={model}
-            onOpenCompactorSettings={bot && botActions ? () => setCompactorOpen(true) : undefined}
+            onOpenCompactorSettings={bot && botActions ? () => { setBotSettingsTab('compaction'); setCompactorOpen(true); } : undefined}
           />
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
@@ -819,10 +820,11 @@ export function SessionPane({
         />
       )}
       {bot && botActions && (
-        <CompactorSettingsModal
+        <BotSettingsModal
           open={compactorOpen}
           bot={bot}
           models={models}
+          initialTab={botSettingsTab}
           saving={savingCompactor}
           error={compactorError}
           onClose={() => {
@@ -838,7 +840,7 @@ export function SessionPane({
               await botActions.onUpdateBot(bot.id, patch);
               setCompactorOpen(false);
             } catch (err) {
-              setCompactorError(err instanceof Error ? err.message : 'Failed to save compactor settings');
+              setCompactorError(err instanceof Error ? err.message : 'Failed to save bot settings');
             } finally {
               setSavingCompactor(false);
             }

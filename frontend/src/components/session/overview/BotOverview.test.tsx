@@ -3,12 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { Automation } from '../../../api/automationTypes';
 import type { BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
-import type { ModelInfo, SessionRecord } from '../../../api/types';
+import type { SessionRecord } from '../../../api/types';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BOT_CARD_WIDTH, CARD_WIDTH, transcriptInset } from '../../../session/overviewModel';
 import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
 import { BotOverview } from './BotOverview';
-import { CompactorSettingsForm } from './CompactorSettingsModal';
 
 const bot: BotView = {
   id: 'bot-1',
@@ -105,7 +104,7 @@ const managedSessions: SessionRecord[] = [
 ];
 
 describe('BotOverview', () => {
-  it('renders charter, context meter, compact button, schedules, managed sessions, and MCP', () => {
+  it('renders clickable avatar, context meter, Bot settings button, schedules, managed sessions, and MCP without inline charter', () => {
     const html = renderToStaticMarkup(
       <BotOverview
         api={{} as ApiClient}
@@ -135,14 +134,18 @@ describe('BotOverview', () => {
     expect(html).toContain('Release Manager');
     expect(html).toContain('Change bot avatar');
     expect(html).toContain('h-14 w-14');
-    expect(html).toContain('Track release readiness across every workspace.');
+    expect(html).not.toContain('id="bot-charter-input"');
+    expect(html).not.toMatch(/charter/i);
+    expect(html).not.toContain('Track release readiness across every workspace.');
     expect(html).toContain('142k / 200k');
     expect(html).toContain('Compact now');
     expect(html).toContain('whitespace-nowrap');
     expect(html).toContain('Global utility model');
     expect(html).toContain('Auto 200k · Keep 5 turns');
+    expect(html).toContain('Edit compaction settings');
     expect(html).not.toContain('1h idle');
-    expect(html).toContain('Compactor settings');
+    expect(html).toContain('Bot settings');
+    expect(html).not.toContain('Compactor settings');
     expect(html).not.toContain('id="bot-compactor-prompt"');
     expect(html).toContain('Delete bot');
     expect(html).toContain('Daily standup ping');
@@ -405,38 +408,6 @@ describe('BotOverview', () => {
     expect(html).toContain('#4 / 200');
   });
 
-  it('uses shared ModelPicker for compactor_model with default-null and clear support', () => {
-    const testModels: ModelInfo[] = [
-      { id: 'openai/gpt-4.1-mini', name: 'GPT-4.1 Mini', provider: 'openai', status: 'available', isActive: true },
-      { id: 'antigravity/gemini-3-flash', name: 'Gemini 3 Flash', provider: 'antigravity', status: 'available', isActive: true },
-    ];
-
-    const defaultHtml = renderToStaticMarkup(
-      <CompactorSettingsForm
-        bot={bot}
-        models={testModels}
-        onSave={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    expect(defaultHtml).toContain('aria-haspopup="listbox"');
-    expect(defaultHtml).toContain('Default model');
-    expect(defaultHtml).toContain('global utility model');
-    expect(defaultHtml).not.toContain('<select');
-    expect(defaultHtml).not.toContain('>Clear<');
-
-    const selectedHtml = renderToStaticMarkup(
-      <CompactorSettingsForm
-        bot={{ ...bot, compactor_model: 'openai/gpt-4.1-mini' }}
-        models={testModels}
-        onSave={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    expect(selectedHtml).toContain('GPT-4.1 Mini');
-    expect(selectedHtml).toContain('>Clear<');
-  });
-
   it('shows locked compacting status and disables Compact button while compacting', () => {
     const html = renderToStaticMarkup(
       <BotOverview
@@ -537,51 +508,7 @@ describe('BotOverview', () => {
     expect(html).not.toContain('208k / 200k');
   });
 
-  it('renders CompactorSettingsForm with ModelPicker, AutoCompactSlider, keep turns, spacious prompt, and error alert', () => {
-    const models: ModelInfo[] = [
-      { id: 'wirellm/smart', name: 'WireLLM Smart', provider: 'wirellm', status: 'configured', isActive: true },
-      { id: 'antigravity/gemini-3.8-flash-high', name: 'Gemini 3.8 Flash', provider: 'antigravity', status: 'discovered', isActive: false },
-    ];
-    const html = renderToStaticMarkup(
-      <CompactorSettingsForm
-        bot={{
-          ...bot,
-          compactor_model: 'wirellm/smart',
-          compactor_prompt: 'Keep release blockers intact.',
-          auto_compact_tokens: 300_000,
-          keep_recent_turns: 8,
-        }}
-        models={models}
-        error="Save failed"
-        onSave={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-
-    expect(html).toContain('Compactor settings');
-    expect(html).toContain('Release Manager');
-    expect(html).toContain('WireLLM Smart');
-    expect(html).toContain('aria-haspopup="listbox"');
-    expect(html).toContain('Clear');
-    expect(html).toContain('global utility model');
-    expect(html).toContain('type="range"');
-    expect(html).toContain('value="300000"');
-    expect(html).toContain('300k tokens');
-    expect(html).toContain('id="bot-keep-turns"');
-    expect(html).toContain('value="8"');
-    expect(html).toContain('id="bot-compactor-prompt"');
-    expect(html).toContain('rows="8"');
-    expect(html).toContain('min-h-[180px]');
-    expect(html).toContain('Keep release blockers intact.');
-    expect(html).toContain('Save failed');
-    expect(html).toContain('Save settings');
-    expect(html).toContain('Cancel');
-    expect(html).toContain('id="bot-auto-compact-idle"');
-    expect(html).toContain('Auto-compact after 1 hour of inactivity');
-    expect(html).toContain('won&#x27;t re-compact until a new message arrives');
-  });
-
-  it('shows 1h idle tag in summary row and checks the checkbox when auto_compact_on_idle is enabled', () => {
+  it('shows 1h idle tag in summary row when auto_compact_on_idle is enabled', () => {
     const idleBot: BotView = { ...bot, auto_compact_on_idle: true };
     const overviewHtml = renderToStaticMarkup(
       <BotOverview
@@ -606,15 +533,5 @@ describe('BotOverview', () => {
       />,
     );
     expect(overviewHtml).toContain('Auto 200k · 1h idle · Keep 5 turns');
-
-    const formHtml = renderToStaticMarkup(
-      <CompactorSettingsForm
-        bot={idleBot}
-        models={[]}
-        onSave={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    expect(formHtml).toMatch(/id="bot-auto-compact-idle"[^>]*checked=""/);
   });
 });
