@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { WorkspaceNode } from '../../sidebar/workspaceTreeModel';
-import { formatShortAge } from './SessionMiniRow';
+import { formatAgo } from './SessionMiniRow';
 import { callComponent } from '../../testutil/callComponent';
 import { ChildWorkspaceCard, WorkspaceCard } from './WorkspaceCard';
 
@@ -53,10 +53,13 @@ function session(id: string, title: string): SessionRecord {
 describe('WorkspaceCard & SessionMiniRow (§5.2)', () => {
   it('formats short relative ages', () => {
     const now = Date.parse('2026-12-20T20:00:00Z');
-    expect(formatShortAge('2026-12-20T19:59:30Z', now)).toBe('now');
-    expect(formatShortAge('2026-12-20T19:55:00Z', now)).toBe('5m');
-    expect(formatShortAge('2026-12-20T17:00:00Z', now)).toBe('3h');
-    expect(formatShortAge('2026-12-18T20:00:00Z', now)).toBe('2d');
+    expect(formatAgo('2026-12-20T19:59:30Z', now)).toBe('just now');
+    expect(formatAgo('2026-12-20T19:55:00Z', now)).toBe('5m ago');
+    expect(formatAgo('2026-12-19T21:00:00Z', now)).toBe('23h ago');
+    expect(formatAgo('2026-12-19T20:00:00Z', now)).toBe('1 day ago');
+    expect(formatAgo('2026-12-15T20:00:00Z', now)).toBe('5 days ago');
+    expect(formatAgo('2026-10-20T20:00:00Z', now)).toBe('2 months ago');
+    expect(formatAgo(null, now)).toBe('');
   });
 
   it('renders the sub-header, branch summary, and caps sessions at 3', () => {

@@ -40,21 +40,17 @@ export function GaugeBar({
   );
 }
 
-/**
- * Bar plus percentage, e.g. `▬▬ 42%` (or `—`). The text never truncates;
- * the token detail is a separate line-2 item that drops out first.
- */
-export function SessionCardGauge({ gauge, live = false }: { gauge: ContextGauge; live?: boolean }) {
+/** Context usage as a plain coloured percentage, e.g. `42%` (or `—` when unknown). */
+export function SessionCardGauge({ gauge }: { gauge: ContextGauge }) {
   const unknown = gauge.used === null;
   return (
     <span
-      className={`flex shrink-0 items-center gap-1.5 ${unknown ? 'text-faint' : GAUGE_TEXT[gauge.level]}`}
+      className={`shrink-0 whitespace-nowrap tabular-nums ${unknown ? 'text-faint' : GAUGE_TEXT[gauge.level]}`}
       data-testid="context-gauge"
       data-level={gauge.level}
       title={`Context: ${gauge.detail}`}
     >
-      <GaugeBar gauge={gauge} live={live} className="h-1 w-8" />
-      <span className="whitespace-nowrap tabular-nums">{gauge.percentLabel}</span>
+      {gauge.percentLabel}
     </span>
   );
 }

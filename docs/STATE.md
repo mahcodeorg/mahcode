@@ -6,6 +6,12 @@
 
 ---
 
+### Session cards: plain context number, "last interacted" label (2026-12-22)
+
+- `SessionCardGauge` is now just the coloured percentage (no bar); `GaugeBar` stays for the hover panel and Overview.
+- Line 2 ends with the last interaction (`formatAgo`: `just now`, `5m ago`, `23h ago`, `5 days ago`, `2 months ago`), from `last_message_at`, falling back to `updated_at`. The short age at the top right is gone.
+- Gates: `tsc -b` clean, vitest 194 files / 1307 tests, `vite build` ok, naming clean.
+
 ### Frozen live updates: WebSocket liveness check (2026-12-22)
 
 - Symptom: turns (Antigravity and Claude Code alike) finished in the daemon, but the web/phone UI kept "running" and showed no replies until Stop. Daemon logs and a recorded event stream were correct; the client socket had gone half-dead (sends still worked, nothing arrived). A wedged Vite proxy socket with ~180 KB unread was observed on the desktop.

@@ -56,7 +56,7 @@ describe('SessionMiniRow activity marker', () => {
 });
 
 describe('SessionMiniRow second line', () => {
-  it('shows only the gauge and model chip on the second line', () => {
+  it('shows the context percentage, model chip and last interaction on the second line', () => {
     const html = row({
       selected_model: 'deepseek/deepseek-v4',
       context_tokens: 84_000,
@@ -65,11 +65,13 @@ describe('SessionMiniRow second line', () => {
     expect(html).toContain('data-testid="session-card-meta"');
     expect(html).toContain('>deepseek v4<');
     expect(html).toContain('data-testid="context-gauge"');
-    expect(html).toContain('title="Last activity');
+    expect(html).toContain('data-testid="session-card-ago"');
+    // A plain number: no gauge bar on the card.
+    expect(html).not.toContain('context-gauge-bar');
     // Created marker and token count moved to the hover detail panel.
     expect(html).not.toContain('Created 3 days ago');
     expect(html).not.toContain('session-card-tokens');
-    const order = ['context-gauge"', 'session-card-model'].map((k) => html.indexOf(k));
+    const order = ['context-gauge"', 'session-card-model', 'session-card-ago'].map((k) => html.indexOf(k));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
@@ -88,5 +90,21 @@ describe('SessionMiniRow second line', () => {
 
   it('does not render the hover panel until hovered', () => {
     expect(row({})).not.toContain('session-detail-panel');
+  });
+});
+
+describe('SessionMiniRow last interaction', () => {
+  it('reads the last message time, not the row update time', () => {
+    const now = Date.now();
+    const html = row({
+      updated_at: new Date(now - 30_000).toISOString(),
+      last_message_at: new Date(now - 5 * 86_400_000 - 60_000).toISOString(),
+    });
+    expect(html).toMatch(/data-testid="session-card-ago"[^>]*>5 days ago</);
+  });
+
+  it('falls back to the update time when there are no messages', () => {
+    const html = row({ updated_at: new Date(Date.now() - 23 * 3_600_000 - 60_000).toISOString() });
+    expect(html).toMatch(/>23h ago</);
   });
 });

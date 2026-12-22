@@ -29,17 +29,23 @@ export interface SessionMiniRowProps {
   nowMs?: number;
 }
 
-export function formatShortAge(iso: string, nowMs: number = Date.now()): string {
+/** Relative "last interacted" label: `just now`, `5m ago`, `23h ago`, `5 days ago`, `2 months ago`. */
+export function formatAgo(iso: string | null | undefined, nowMs: number = Date.now()): string {
+  if (!iso) return '';
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return '';
   const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
-  if (diffSec < 60) return 'now';
+  if (diffSec < 60) return 'just now';
   const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m`;
+  if (mins < 60) return `${mins}m ago`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
+  if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
-  return `${days}d`;
+  if (days < 30) return days === 1 ? '1 day ago' : `${days} days ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return months === 1 ? '1 month ago' : `${months} months ago`;
+  const years = Math.floor(days / 365);
+  return years <= 1 ? '1 year ago' : `${years} years ago`;
 }
 
 /** Compact session row nested under a `WorkspaceCard` (§5.2). */
@@ -63,7 +69,9 @@ export function SessionMiniRow({
   });
   const title = session.title?.trim() || 'Untitled session';
   const model = showModel ? shortModelName(session.selected_model) : null;
-  const age = formatShortAge(session.updated_at, nowMs);
+  // Last interaction: the latest message, falling back to the last row update.
+  const lastAt = session.last_message_at ?? session.updated_at;
+  const ago = formatAgo(lastAt, nowMs);
   const highlighted = selected || multiSelected;
   // External engines (Antigravity, Claude Code, Codex) lead with their brand icon;
   // the status mark then only shows when it carries signal (not idle/done).
@@ -136,19 +144,15 @@ export function SessionMiniRow({
           ) : null}
           {engine && !quietState && !activity ? <AgentStatusMark state={state} size={11} /> : null}
           {session.pinned_at ? <Pin size={10} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
-          {age && !activity ? (
-            <span title={age === 'now' ? 'Last activity just now' : `Last activity ${age} ago`} className="min-w-0 shrink overflow-hidden whitespace-nowrap text-[11px] text-faint group-hover/row:hidden group-focus-within/row:hidden">
-              {age}
-            </span>
-          ) : null}
         </span>
-        {/* Gauge and model chip only; created time and token counts live in the hover panel.
-            A chip that does not fit wraps onto a clipped second row and vanishes whole. */}
+        {/* Context percentage, model chip and last interaction; created time and token counts
+            live in the hover panel. An item that does not fit wraps onto a clipped second row
+            and vanishes whole. */}
         <span
           data-testid="session-card-meta"
           className="flex h-[14px] min-w-0 flex-wrap items-center gap-x-2 overflow-hidden pl-[21px] text-[11px] leading-[14px] text-muted"
         >
-          <SessionCardGauge gauge={gauge} live={running || activity !== null} />
+          <SessionCardGauge gauge={gauge} />
           {model ? (
             <span
               className="model-chip shrink-0 whitespace-nowrap rounded-full px-1.5 text-[10px] font-medium"
@@ -156,6 +160,15 @@ export function SessionMiniRow({
               data-family={modelFamily(session.selected_model)}
             >
               {model}
+            </span>
+          ) : null}
+          {ago ? (
+            <span
+              className="ml-auto shrink-0 whitespace-nowrap text-faint"
+              data-testid="session-card-ago"
+              title={`Last interaction: ${new Date(lastAt).toLocaleString()}`}
+            >
+              {ago}
             </span>
           ) : null}
         </span>
