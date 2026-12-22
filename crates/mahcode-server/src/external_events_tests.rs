@@ -230,6 +230,29 @@ fn antigravity_tool_completed_upgrades_truncated_started_args() {
 }
 
 #[test]
+fn needs_transcript_args_handles_single_and_multi_edit_file() {
+    assert!(!needs_transcript_args(
+        "edit_file",
+        Some(&serde_json::json!({ "Path": "/r/a.ts", "Target": "old", "Replacement": "new" }))
+    ));
+    assert!(!needs_transcript_args(
+        "edit_file",
+        Some(&serde_json::json!({
+            "Path": "/r/a.ts",
+            "Edits": [{ "Target": "old", "Replacement": "new" }]
+        }))
+    ));
+    assert!(needs_transcript_args(
+        "edit_file",
+        Some(&serde_json::json!({ "Path": "/r/a.ts" }))
+    ));
+    assert!(needs_transcript_args(
+        "edit_file",
+        Some(&serde_json::json!({ "Path": "/r/a.ts", "Edits": [] }))
+    ));
+}
+
+#[test]
 fn antigravity_result_converts_cumulative_usage_to_turn_deltas() {
     let (state, _dir, session) = setup();
     let mut turn = TurnState::new(ExternalEngineKind::Antigravity, session, None);

@@ -93,14 +93,23 @@ pub fn canonical_tool(name: String, args: Value) -> (String, Value) {
         "TodoWrite" => ("todo", args),
         "Skill" => ("skill", args),
         // Antigravity: snake_case names, PascalCase arguments.
-        "edit_file" => (
-            "edit",
-            json!({
-                "path": opt(&args, &["Path"]),
-                "old_string": text(&args, &["Target"]),
-                "new_string": text(&args, &["Replacement"]),
-            }),
-        ),
+        "edit_file" => {
+            let mapped = if let Some(edits) = args.get("Edits").and_then(Value::as_array) {
+                flatten_edits(
+                    opt(&args, &["Path"]),
+                    edits,
+                    &["Target", "TargetContent"],
+                    &["Replacement", "ReplacementContent"],
+                )
+            } else {
+                json!({
+                    "path": opt(&args, &["Path"]),
+                    "old_string": text(&args, &["Target"]),
+                    "new_string": text(&args, &["Replacement"]),
+                })
+            };
+            ("edit", mapped)
+        }
         "replace_file_content" => (
             "edit",
             json!({

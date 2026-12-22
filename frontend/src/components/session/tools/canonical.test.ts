@@ -75,6 +75,28 @@ describe('Antigravity tool cards', () => {
     expect(b.kind === 'diff' && b.diff.stats).toEqual({ added: 2, removed: 1 });
   });
 
+  it('renders edit_file multi-hunk Edits as a multi-hunk edit diff', () => {
+    const r = selectRenderer('edit_file', {
+      Path: '/r/components/sidebar/WorkspaceSidebar.tsx',
+      Edits: [
+        { Target: '  oldProp?: boolean;', Replacement: '  newProp?: boolean;\n  extraProp?: string;' },
+        { Target: 'return null;', Replacement: 'return <span />;' },
+      ],
+    });
+    expect(r.kind).toBe('diff');
+    if (r.kind === 'diff') {
+      expect(r.diff.verb).toBe('Edit');
+      expect(r.diff.files[0]!.path).toBe('/r/components/sidebar/WorkspaceSidebar.tsx');
+      expect(r.diff.files[0]!.hunks.length).toBe(2);
+      expect(r.diff.stats).toEqual({ added: 3, removed: 2 });
+    }
+    const jsonEncoded = selectRenderer('edit_file', {
+      Path: '/r/components/session/SessionPane.tsx',
+      Edits: JSON.stringify([{ Target: 'a', Replacement: 'b\nc' }]),
+    });
+    expect(jsonEncoded.kind === 'diff' && jsonEncoded.diff.stats).toEqual({ added: 2, removed: 1 });
+  });
+
   it('renders multi_replace_file_content chunks as one multi-hunk edit', () => {
     const r = selectRenderer('multi_replace_file_content', {
       TargetFile: '/r/a.ts',
