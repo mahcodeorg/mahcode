@@ -4,10 +4,10 @@ import {
   Loader2,
   MessageSquare,
   Minimize2,
+  Pencil,
   RefreshCw,
-  SlidersHorizontal,
+  Settings2,
   Square,
-  Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Automation } from '../../../api/automationTypes';
@@ -16,7 +16,6 @@ import type { ApiClient } from '../../../api/http';
 import type { ModelInfo, SessionRecord } from '../../../api/types';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BotAvatar } from '../../bots/BotAvatar';
-import { BotAvatarPickerModal } from '../../bots/BotAvatarPickerModal';
 import {
   botActivityBorderClass,
   botActivityState,
@@ -26,7 +25,11 @@ import {
 } from '../../bots/botVisuals';
 import { shortModelName } from '../ModelPicker';
 import { BotSchedulesCard } from './BotSchedulesCard';
-import { CompactorSettingsModal } from './CompactorSettingsModal';
+import {
+  BotSettingsModal,
+  type BotSettingsPatch,
+  type BotSettingsTab,
+} from './BotSettingsModal';
 import {
   MANAGED_SESSIONS_PREVIEW_LIMIT,
   ManagedSessionsModal,
@@ -69,9 +72,6 @@ export interface BotOverviewProps {
 const headerButton =
   'inline-flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg focus-visible:bg-fg/[0.07] focus-visible:outline-none';
 
-const INPUT_CLASS =
-  'w-full rounded-lg border border-input-border bg-surface px-2 py-1 text-[12px] text-fg placeholder:text-faint focus:border-accent/70 focus:outline-none';
-
 /**
  * Custom right-hand Overview panel rendered when the active session is a
  * Project Bot. Styled to match `OverviewCard` seamlessly.
@@ -93,23 +93,16 @@ export function BotOverview({
 }: BotOverviewProps) {
   const floating = mode === 'floating';
 
-  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
-  const [savingAvatar, setSavingAvatar] = useState(false);
-  const [instructions, setInstructions] = useState(bot.instructions);
-  const [savingCharter, setSavingCharter] = useState(false);
-  const [charterMsg, setCharterMsg] = useState<string | null>(null);
-
   const [localCompacting, setLocalCompacting] = useState(false);
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
   const [allSessionsOpen, setAllSessionsOpen] = useState(false);
   const [defaultUtilityModel, setDefaultUtilityModel] = useState<string | null>(null);
 
   const [settingsOpen, setSettingsOpen] = useState(defaultSettingsOpen);
-  const [savingCompactor, setSavingCompactor] = useState(false);
-  const [compactorError, setCompactorError] = useState<string | null>(null);
+  const [settingsTab, setSettingsTab] = useState<BotSettingsTab>('general');
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
 
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isCompacting = sessionCompacting || compactingProp || localCompacting || Boolean(bot.compacting);
@@ -147,31 +140,10 @@ export function BotOverview({
   const threshold = bot.auto_compact_tokens ?? 0;
   const ratio = threshold > 0 ? Math.min(1, contextTokens / threshold) : 0;
 
-  const handleAvatarChange = async (icon: string) => {
-    setSavingAvatar(true);
-    setError(null);
-    try {
-      await actions.onUpdateBot(bot.id, { icon });
-      setAvatarPickerOpen(false);
-    } catch (err) {
-      setError((err as Error).message || 'Could not update avatar');
-    } finally {
-      setSavingAvatar(false);
-    }
-  };
-
-  const saveCharter = async () => {
-    setSavingCharter(true);
-    setError(null);
-    setCharterMsg(null);
-    try {
-      await actions.onUpdateBot(bot.id, { instructions });
-      setCharterMsg('Saved');
-    } catch (err) {
-      setError((err as Error).message || 'Could not save instructions');
-    } finally {
-      setSavingCharter(false);
-    }
+  const openBotSettings = (tab: BotSettingsTab) => {
+    setSettingsError(null);
+    setSettingsTab(tab);
+    setSettingsOpen(true);
   };
 
   const handleCompact = async () => {
@@ -192,32 +164,24 @@ export function BotOverview({
     }
   };
 
-  const saveCompactorSettings = async (
-    patch: Pick<PatchBotRequest, 'compactor_model' | 'compactor_prompt' | 'auto_compact_tokens' | 'auto_compact_on_idle' | 'keep_recent_turns'>,
-  ) => {
-    setSavingCompactor(true);
-    setCompactorError(null);
+  const saveBotSettings = async (patch: BotSettingsPatch) => {
+    setSavingSettings(true);
+    setSettingsError(null);
     setError(null);
     try {
       await actions.onUpdateBot(bot.id, patch);
-      setCompactMsg('Compactor settings saved.');
+      setCompactMsg('Bot settings saved.');
       setSettingsOpen(false);
     } catch (err) {
-      setCompactorError((err as Error).message || 'Could not save compactor settings');
+      setSettingsError((err as Error).message || 'Could not save bot settings');
     } finally {
-      setSavingCompactor(false);
+      setSavingSettings(false);
     }
   };
 
   const handleDelete = async () => {
-    setDeleting(true);
     setError(null);
-    try {
-      await actions.onDeleteBot(bot.id);
-    } catch (err) {
-      setError((err as Error).message || 'Could not delete bot');
-      setDeleting(false);
-    }
+    await actions.onDeleteBot(bot.id);
   };
 
   return (
@@ -260,18 +224,16 @@ export function BotOverview({
           </p>
         ) : null}
 
-        {/* Bot Profile & Charter */}
-        <section aria-label="Bot profile and charter" className="space-y-2.5 px-2.5 pb-2 pt-1">
+        {/* Bot Profile */}
+        <section aria-label="Bot profile" className="space-y-2.5 px-2.5 pb-2 pt-1">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              disabled={savingAvatar}
-              aria-expanded={avatarPickerOpen}
               aria-label="Change bot avatar"
               title={isCompacting ? 'Compacting…' : 'Change avatar'}
               data-bot-activity={activity}
-              onClick={() => setAvatarPickerOpen((v) => !v)}
-              className="group relative h-14 w-14 shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))] disabled:opacity-60"
+              onClick={() => openBotSettings('avatar')}
+              className="group relative h-14 w-14 shrink-0 rounded-xl transition-transform hover:ring-2 hover:ring-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]"
             >
               <span
                 className={clsx(
@@ -286,8 +248,11 @@ export function BotOverview({
                   className={clsx(avatarBorderClass && 'border-transparent')}
                 />
               </span>
-              <span className="pointer-events-none absolute inset-x-0 bottom-0 z-10 rounded-b-xl bg-black/60 py-0.5 text-center text-[9px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                Change
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -right-1 -bottom-1 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-panel text-muted opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+              >
+                <Pencil className="h-2.5 w-2.5" />
               </span>
             </button>
             <div className="min-w-0 flex-1">
@@ -301,35 +266,6 @@ export function BotOverview({
                 {statusText}
                 {bot.selected_model ? ` · ${bot.selected_model}` : ''}
               </div>
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="bot-charter-input" className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-faint">
-              Charter / Instructions
-            </label>
-            <textarea
-              id="bot-charter-input"
-              rows={3}
-              value={instructions}
-              onChange={(e) => {
-                setInstructions(e.target.value);
-                setCharterMsg(null);
-              }}
-              placeholder="Define this bot's purpose and operating rules..."
-              className={`${INPUT_CLASS} resize-y`}
-            />
-            <div className="mt-1 flex items-center justify-between gap-2">
-              <span className="text-[11px] text-success">{charterMsg ?? ''}</span>
-              <button
-                type="button"
-                disabled={savingCharter || instructions === bot.instructions}
-                onClick={() => void saveCharter()}
-                className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-fg disabled:opacity-40"
-              >
-                {savingCharter ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-                Save
-              </button>
             </div>
           </div>
 
@@ -371,70 +307,35 @@ export function BotOverview({
             {compactMsg ? <p className="text-[11px] text-muted">{compactMsg}</p> : null}
           </div>
 
-          {/* Compactor Settings Summary Row */}
+          {/* Compaction Summary & Bot Settings */}
           <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2">
-            <div className="min-w-0 flex-1 space-y-0.5 text-[10px] leading-4 text-faint">
-              <div className="truncate font-medium text-muted">
+            <button
+              type="button"
+              onClick={() => openBotSettings('compaction')}
+              title="Edit compaction settings"
+              className="group min-w-0 flex-1 space-y-0.5 rounded-md px-1 py-0.5 text-left text-[10px] leading-4 text-faint transition-colors hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]"
+            >
+              <div className="truncate font-medium text-muted group-hover:text-fg">
                 {bot.compactor_model
                   ? shortModelName(bot.compactor_model, [...models])
                   : defaultUtilityModel
                     ? `Global utility model (${shortModelName(defaultUtilityModel, [...models])})`
                     : 'Global utility model'}
               </div>
-              <div className="truncate tabular-nums">
+              <div className="truncate tabular-nums group-hover:text-muted">
                 {threshold > 0 ? `Auto ${formatTokenCount(threshold)}` : 'Auto off'}
                 {bot.auto_compact_on_idle ? ' · 1h idle' : ''}
                 {` · Keep ${bot.keep_recent_turns} turns`}
-                {bot.compactor_prompt?.trim() ? ' · Custom prompt' : ''}
               </div>
-            </div>
+            </button>
             <button
               type="button"
-              onClick={() => {
-                setCompactorError(null);
-                setSettingsOpen(true);
-              }}
+              onClick={() => openBotSettings('general')}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-fg/5 hover:text-fg"
             >
-              <SlidersHorizontal className="h-3 w-3" aria-hidden />
-              Compactor settings
+              <Settings2 className="h-3 w-3" aria-hidden />
+              Bot settings
             </button>
-          </div>
-
-          {/* Danger delete bot */}
-          <div className="border-t border-border/50 pt-2">
-            {confirmDelete ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 px-2 py-1.5">
-                <span className="text-[11px] text-danger">Delete bot & session?</span>
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    disabled={deleting}
-                    className="rounded px-1.5 py-0.5 text-[11px] text-muted hover:text-fg"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={() => void handleDelete()}
-                    className="rounded bg-danger px-1.5 py-0.5 text-[11px] font-medium text-white disabled:opacity-50"
-                  >
-                    {deleting ? 'Deleting…' : 'Confirm'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="inline-flex items-center gap-1 text-[11px] text-danger/80 transition-colors hover:text-danger"
-              >
-                <Trash2 className="h-3 w-3" aria-hidden />
-                Delete bot
-              </button>
-            )}
           </div>
         </section>
 
@@ -554,23 +455,17 @@ export function BotOverview({
         onClose={() => setAllSessionsOpen(false)}
       />
 
-      <BotAvatarPickerModal
-        open={avatarPickerOpen}
-        value={bot.icon}
-        saving={savingAvatar}
-        onSelect={(next) => void handleAvatarChange(next)}
-        onClose={() => setAvatarPickerOpen(false)}
-      />
-
-      <CompactorSettingsModal
+      <BotSettingsModal
         open={settingsOpen}
         bot={bot}
         models={models}
-        saving={savingCompactor}
-        error={compactorError}
-        onSave={saveCompactorSettings}
+        initialTab={settingsTab}
+        saving={savingSettings}
+        error={settingsError}
+        onSave={saveBotSettings}
+        onDelete={handleDelete}
         onClose={() => {
-          setCompactorError(null);
+          setSettingsError(null);
           setSettingsOpen(false);
         }}
       />
