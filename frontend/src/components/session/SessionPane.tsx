@@ -231,7 +231,8 @@ export function SessionPane({
   const roleUnknown = !record && !state.loaded;
   const isMigrating = state.migration !== null;
   const isHandingOff = handoffRun !== null || state.handoff !== null;
-  const isBusy = isMigrating || isHandingOff;
+  const isCompacting = state.compacting;
+  const isBusy = isMigrating || isHandingOff || isCompacting;
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -311,6 +312,7 @@ export function SessionPane({
     bot,
     botActions,
     models,
+    compacting: isCompacting,
     info: desktopTabs
       ? {
           view,
@@ -677,6 +679,14 @@ export function SessionPane({
             summaryPreview={state.summaryPreview}
           />
           {handoffCard}
+          {isCompacting ? (
+            <SummaryProgressCard
+              testId="compaction-progress-card"
+              headline="Compacting session…"
+              subline="Summarizing older turns while keeping recent messages verbatim."
+              footnote="The chat is locked until compaction finishes."
+            />
+          ) : null}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {
             const permissionInfo = record as (SessionRecord & Partial<SessionPermissionInfo>) | null;
@@ -688,13 +698,15 @@ export function SessionPane({
                 running={state.running}
                 disabled={connection !== 'open' || roleUnknown || isBusy}
                 placeholder={
-                  isHandingOff
-                    ? 'Handing off… chat is locked until it finishes'
-                    : isMigrating
-                      ? 'Migrating session… chat is locked until it finishes'
-                      : connection !== 'open'
-                        ? 'Waiting for connection…'
-                        : undefined
+                  isCompacting
+                    ? 'Compacting session… chat is locked until it finishes'
+                    : isHandingOff
+                      ? 'Handing off… chat is locked until it finishes'
+                      : isMigrating
+                        ? 'Migrating session… chat is locked until it finishes'
+                        : connection !== 'open'
+                          ? 'Waiting for connection…'
+                          : undefined
                 }
                 onSend={sendMessage}
                 onQueue={sendMessage}

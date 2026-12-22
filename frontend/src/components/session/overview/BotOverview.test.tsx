@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Automation } from '../../../api/automationTypes';
 import type { BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
-import type { SessionRecord } from '../../../api/types';
+import type { ModelInfo, SessionRecord } from '../../../api/types';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BOT_CARD_WIDTH, CARD_WIDTH, transcriptInset } from '../../../session/overviewModel';
 import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
@@ -164,5 +164,85 @@ describe('BotOverview', () => {
     expect(html).toContain('aspect-square w-full');
     expect(html).toContain('h-full w-full');
     expect(html).toContain('#4 / 200');
+  });
+
+  it('uses shared ModelPicker for compactor_model with default-null and clear support', () => {
+    const testModels: ModelInfo[] = [
+      { id: 'openai/gpt-4.1-mini', name: 'GPT-4.1 Mini', provider: 'openai', status: 'available', isActive: true },
+      { id: 'antigravity/gemini-3-flash', name: 'Gemini 3 Flash', provider: 'antigravity', status: 'available', isActive: true },
+    ];
+    const baseActions = {
+      onUpdateBot: async () => bot,
+      onCompactBot: async () => ({
+        checkpoint_id: null,
+        summary: null,
+        compactor_model: null,
+        kept_tail_messages: 4,
+        compacted_messages: 0,
+        noop: true,
+      }),
+      onDeleteBot: async () => undefined,
+    };
+
+    const defaultHtml = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={bot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        models={testModels}
+        defaultSettingsOpen
+        actions={baseActions}
+      />,
+    );
+    expect(defaultHtml).toContain('aria-haspopup="listbox"');
+    expect(defaultHtml).toContain('Default model');
+    expect(defaultHtml).toContain('Using default handoff model');
+    expect(defaultHtml).not.toContain('<select');
+    expect(defaultHtml).not.toContain('>Clear<');
+
+    const selectedHtml = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={{ ...bot, compactor_model: 'openai/gpt-4.1-mini' }}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        models={testModels}
+        defaultSettingsOpen
+        actions={baseActions}
+      />,
+    );
+    expect(selectedHtml).toContain('GPT-4.1 Mini');
+    expect(selectedHtml).toContain('>Clear<');
+  });
+
+  it('shows locked compacting status and disables Compact button while compacting', () => {
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={bot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        isCompacting
+        actions={{
+          onUpdateBot: async () => bot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+    expect(html).toContain('Compacting session… chat is locked.');
+    expect(html).toContain('Compacting…');
+    expect(html).toContain('disabled=""');
   });
 });

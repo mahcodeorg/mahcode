@@ -27,7 +27,9 @@ pub use crate::bot_compactor_split::{
     split_messages_preserving_tail,
 };
 use crate::db_bots::BotCheckpointRecord;
-use crate::dispatch::{load_session_history, resolve_configured_model, resolve_provider_for_model};
+use crate::dispatch::{
+    load_session_history, publish_error, resolve_configured_model, resolve_provider_for_model,
+};
 use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
 use crate::error::ServerError;
 
@@ -164,12 +166,70 @@ async fn synthesize_compaction_summary(
     Ok(trimmed)
 }
 
+/// Restores session status to `Idle` and broadcasts `SessionStatusChanged` if
+/// compaction returns early or is cancelled mid-flight.
+pub(crate) struct CompactionRunGuard {
+    state: AppState,
+    session_id: SessionId,
+    active: bool,
+}
+
+impl CompactionRunGuard {
+    pub(crate) fn start(state: &AppState, session_id: SessionId) -> Self {
+        let _ = state
+            .db
+            .update_session_status(&session_id, SessionStatus::Running);
+        let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+            session_id,
+            status: SessionStatus::Running,
+        });
+        let _ = state
+            .event_bus
+            .publish(SystemEvent::CompactionStarted { session_id });
+        Self {
+            state: state.clone(),
+            session_id,
+            active: true,
+        }
+    }
+
+    fn finish(mut self) {
+        self.active = false;
+        self.restore_idle();
+    }
+
+    fn restore_idle(&self) {
+        let _ = self
+            .state
+            .db
+            .finish_session_run(&self.session_id, SessionStatus::Idle, "completed");
+        let _ = self
+            .state
+            .event_bus
+            .publish(SystemEvent::SessionStatusChanged {
+                session_id: self.session_id,
+                status: SessionStatus::Idle,
+            });
+    }
+}
+
+impl Drop for CompactionRunGuard {
+    fn drop(&mut self) {
+        if self.active {
+            self.restore_idle();
+        }
+    }
+}
+
 /// Run a non-destructive split-tail compaction on the bot identified by `bot_id`.
 ///
-/// Refuses with [`ServerError::RunningSession`] if a turn is currently active.
-/// On success, persists a visual divider message and a [`BotCheckpointRecord`]
-/// with `pending_external_seed = true`, clears `session_engine_bindings` so all
+/// Refuses with [`ServerError::RunningSession`] if a turn or another compaction
+/// is currently active. Marks the session `Running` and publishes
+/// [`SystemEvent::CompactionStarted`] while summarizing, then on success
+/// persists a visual divider message and a [`BotCheckpointRecord`] with
+/// `pending_external_seed = true`, clears `session_engine_bindings` so all
 /// external CLIs start fresh on the next turn, and publishes
+/// [`SystemEvent::CompactionCompleted`] and
 /// [`SystemEvent::SessionHistoryChanged`].
 pub async fn compact_bot_session(
     state: &AppState,
@@ -220,6 +280,7 @@ pub async fn compact_bot_session(
         .filter(|s| !s.is_empty())
         .unwrap_or(DEFAULT_BOT_COMPACTION_PROMPT);
 
+    let tokens_before: usize = history.iter().map(estimate_message_tokens).sum();
     let context_tokens_before = state
         .db
         .session_message_stats()
@@ -227,7 +288,9 @@ pub async fn compact_bot_session(
         .and_then(|map| map.get(&bot.session_id).and_then(|s| s.context_tokens))
         .map(|v| v as i64);
 
-    let summary = synthesize_compaction_summary(
+    let run_guard = CompactionRunGuard::start(state, bot.session_id);
+
+    let summary = match synthesize_compaction_summary(
         state,
         bot.session_id,
         &selected_model_id,
@@ -235,7 +298,15 @@ pub async fn compact_bot_session(
         prev_checkpoint.as_ref().map(|cp| cp.summary.as_str()),
         &split.older,
     )
-    .await?;
+    .await
+    {
+        Ok(summary) => summary,
+        Err(err) => {
+            publish_error(&state.event_bus, bot.session_id, err.to_string());
+            run_guard.finish();
+            return Err(err);
+        }
+    };
 
     let divider_content = format!(
         "{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted (kept last {} turns verbatim)\n\n{summary}",
@@ -263,9 +334,20 @@ pub async fn compact_bot_session(
     // each start a fresh conversation seeded with the checkpoint + verbatim tail.
     state.db.clear_engine_bindings(&bot.session_id)?;
 
+    let tokens_after: usize =
+        split.tail.iter().map(estimate_message_tokens).sum::<usize>() + (summary.chars().count() / 4);
+    let _ = state.event_bus.publish(SystemEvent::CompactionCompleted {
+        session_id: bot.session_id,
+        original_message_count: history.len(),
+        compacted_message_count: split.tail.len() + 1,
+        tokens_before,
+        tokens_after,
+        summary: Some(summary.clone()),
+    });
     let _ = state.event_bus.publish(SystemEvent::SessionHistoryChanged {
         session_id: bot.session_id,
     });
+    run_guard.finish();
 
     Ok(BotCompactOutcome {
         checkpoint_id: Some(cp_id),

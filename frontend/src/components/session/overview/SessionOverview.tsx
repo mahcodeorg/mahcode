@@ -79,6 +79,7 @@ export function useSessionOverview({
   bot,
   botActions,
   models,
+  compacting,
 }: {
   api: ApiClient;
   serverId: string;
@@ -98,6 +99,7 @@ export function useSessionOverview({
   bot?: BotView | null;
   botActions?: BotOverviewActions;
   models?: readonly ModelInfo[];
+  compacting?: boolean;
 }) {
   const width = useWidth(columnRef);
   const mode = width > 0 ? overviewMode(width) : 'popover';
@@ -182,6 +184,7 @@ export function useSessionOverview({
         managedSessions={managedSessions}
         models={models}
         actions={botActions}
+        isCompacting={compacting}
         onCollapse={onCollapse}
       />
     ) : (

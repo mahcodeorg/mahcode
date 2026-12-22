@@ -358,3 +358,55 @@ async fn compact_endpoint_returns_404_and_409() {
         serde_json::from_slice(&to_bytes(res_409.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(body_409["error"], "bot_running");
 }
+
+#[tokio::test]
+async fn compact_refuses_when_turn_lock_held_and_guard_broadcasts_events() {
+    let h = harness();
+    let bot = seed_bot(&h.state, "bot-locked", SessionStatus::Idle);
+    let sid = bot.session_id;
+
+    // Holding turn_lock simulates an active turn or duplicate compaction.
+    let lock = h.state.db.turn_lock(sid);
+    let guard = lock.try_lock().expect("lock acquired");
+    let err = crate::bot_compactor::compact_bot_session(&h.state, &bot.id)
+        .await
+        .expect_err("must reject concurrent compaction");
+    assert!(matches!(err, crate::error::ServerError::RunningSession(_)));
+    drop(guard);
+
+    // CompactionRunGuard broadcasts Running + CompactionStarted, then restores Idle on drop.
+    let mut rx = h.state.event_bus.subscribe();
+    {
+        let _run_guard = crate::bot_compactor::CompactionRunGuard::start(&h.state, sid);
+        assert_eq!(
+            h.state.db.get_session(&sid).unwrap().unwrap().status,
+            SessionStatus::Running
+        );
+    }
+    assert_eq!(
+        h.state.db.get_session(&sid).unwrap().unwrap().status,
+        SessionStatus::Idle
+    );
+
+    let ev1 = rx.recv().await.expect("status running event");
+    let ev2 = rx.recv().await.expect("compaction started event");
+    let ev3 = rx.recv().await.expect("status idle event");
+    assert!(matches!(
+        ev1,
+        mahcode_core::SystemEvent::SessionStatusChanged {
+            session_id,
+            status: SessionStatus::Running,
+        } if session_id == sid
+    ));
+    assert!(matches!(
+        ev2,
+        mahcode_core::SystemEvent::CompactionStarted { session_id } if session_id == sid
+    ));
+    assert!(matches!(
+        ev3,
+        mahcode_core::SystemEvent::SessionStatusChanged {
+            session_id,
+            status: SessionStatus::Idle,
+        } if session_id == sid
+    ));
+}
