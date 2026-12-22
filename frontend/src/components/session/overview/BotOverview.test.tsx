@@ -5,6 +5,8 @@ import type { BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
 import type { SessionRecord } from '../../../api/types';
 import type { SessionMcp } from '../../../session/useSessionMcp';
+import { BOT_CARD_WIDTH, CARD_WIDTH, transcriptInset } from '../../../session/overviewModel';
+import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
 import { BotOverview } from './BotOverview';
 
 const bot: BotView = {
@@ -134,6 +136,7 @@ describe('BotOverview', () => {
     expect(html).toContain('Track release readiness across every workspace.');
     expect(html).toContain('142k / 200k');
     expect(html).toContain('Compact now');
+    expect(html).toContain('whitespace-nowrap');
     expect(html).toContain('Compactor settings');
     expect(html).toContain('Delete bot');
     expect(html).toContain('Daily standup ping');
@@ -145,5 +148,21 @@ describe('BotOverview', () => {
     expect(html).toContain('Stop Fix flaky test');
     expect(html).toContain('question');
     expect(html).toContain('local-mahcode');
+  });
+
+  it('uses a wider card width for BotOverview than standard OverviewCard', () => {
+    expect(BOT_CARD_WIDTH).toBe(340);
+    expect(BOT_CARD_WIDTH).toBeGreaterThan(CARD_WIDTH);
+    expect(transcriptInset(1400, BOT_CARD_WIDTH)).toBe(372);
+  });
+
+  it('renders BotAvatarPicker with responsive auto-fill grid and square fluid tiles', () => {
+    const html = renderToStaticMarkup(
+      <BotAvatarPicker value="avatar:3" onChange={() => undefined} />,
+    );
+    expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(48px,1fr))]');
+    expect(html).toContain('aspect-square w-full');
+    expect(html).toContain('h-full w-full');
+    expect(html).toContain('#4 / 200');
   });
 });

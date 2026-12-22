@@ -8,6 +8,7 @@ import { BotOverview, type BotOverviewActions } from './BotOverview';
 import type { TranscriptItem } from '../../../session/state';
 import {
   attachedSessionEntries,
+  BOT_CARD_WIDTH,
   CARD_WIDTH,
   mcpRow,
   overviewMode,
@@ -194,12 +195,15 @@ export function useSessionOverview({
       />
     );
 
+  const isBot = Boolean(bot && botActions);
+  const cardWidth = isBot ? BOT_CARD_WIDTH : CARD_WIDTH;
+
   let floating = null;
   let inset = 0;
   if (mode === 'floating') {
-    inset = collapsed ? 0 : transcriptInset(width, CARD_WIDTH);
+    inset = collapsed ? 0 : transcriptInset(width, cardWidth);
     floating = (
-      <div className="pointer-events-none absolute inset-y-0 right-0 z-[5] flex flex-col items-end p-4" style={{ width: collapsed ? undefined : CARD_WIDTH + 32 }}>
+      <div className="pointer-events-none absolute inset-y-0 right-0 z-[5] flex flex-col items-end p-4" style={{ width: collapsed ? undefined : cardWidth + 32 }}>
         {collapsed ? (
           <button
             type="button"
@@ -242,7 +246,7 @@ export function useSessionOverview({
           )}
         </button>
         {popoverOpen && (
-          <Popover anchorRef={buttonRef} onClose={() => setPopoverOpen(false)} side="down" align="end" width={CARD_WIDTH + 16} maxHeight={560} label="Session overview">
+          <Popover anchorRef={buttonRef} onClose={() => setPopoverOpen(false)} side="down" align="end" width={cardWidth + 16} maxHeight={560} label="Session overview">
             {renderCard('popover')}
           </Popover>
         )}

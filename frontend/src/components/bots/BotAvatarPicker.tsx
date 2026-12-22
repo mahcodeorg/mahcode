@@ -8,6 +8,7 @@ export interface BotAvatarPickerProps {
   value: string;
   onChange: (icon: string) => void;
   className?: string;
+  gridClassName?: string;
 }
 
 type AvatarPackId = 'all' | 'robots' | 'cyber';
@@ -41,7 +42,7 @@ const AVATAR_PACKS: ReadonlyArray<{
  * Scrollable grid picker for the 200 bot avatar tiles (`avatar:0`..`avatar:199`)
  * across the Robots (`0..99`) and Cyber (`100..199`) sprite sheets.
  */
-export function BotAvatarPicker({ value, onChange, className }: BotAvatarPickerProps) {
+export function BotAvatarPicker({ value, onChange, className, gridClassName }: BotAvatarPickerProps) {
   const [pack, setPack] = useState<AvatarPackId>('all');
   const selectedIndex = parseBotAvatarIndex(value);
   const activePack = AVATAR_PACKS.find((p) => p.id === pack) ?? AVATAR_PACKS[0]!;
@@ -107,7 +108,10 @@ export function BotAvatarPicker({ value, onChange, className }: BotAvatarPickerP
       <div
         role="radiogroup"
         aria-label="Bot avatar"
-        className="scroll-thin grid max-h-56 grid-cols-5 gap-1.5 overflow-y-auto rounded-lg border border-border/60 bg-surface/60 p-1.5 sm:grid-cols-8"
+        className={clsx(
+          'scroll-thin grid gap-2 overflow-y-auto rounded-lg border border-border/60 bg-surface/60 p-2',
+          gridClassName ?? 'max-h-56 grid-cols-[repeat(auto-fill,minmax(48px,1fr))]',
+        )}
       >
         {visibleIndices.map((idx) => {
           const icon = `avatar:${idx}`;
@@ -122,13 +126,13 @@ export function BotAvatarPicker({ value, onChange, className }: BotAvatarPickerP
               title={`Avatar #${idx + 1}`}
               onClick={() => onChange(icon)}
               className={clsx(
-                'flex h-11 w-11 items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]',
+                'flex aspect-square w-full items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]',
                 selected
                   ? 'ring-2 ring-[rgb(var(--accent))] ring-offset-1 ring-offset-[rgb(var(--panel))]'
                   : 'opacity-90 hover:opacity-100 hover:brightness-110',
               )}
             >
-              <BotAvatar icon={icon} sizeClass="h-11 w-11" className="border-0" />
+              <BotAvatar icon={icon} sizeClass="h-full w-full" className="border-0" />
             </button>
           );
         })}

@@ -15,7 +15,7 @@ import type { ApiClient } from '../../../api/http';
 import type { ModelInfo, SessionRecord } from '../../../api/types';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BotAvatar } from '../../bots/BotAvatar';
-import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
+import { BotAvatarPickerModal } from '../../bots/BotAvatarPickerModal';
 import { botStatusLabel, formatTokenCount } from '../../bots/botVisuals';
 import { BotSchedulesCard } from './BotSchedulesCard';
 import { McpSection } from './McpSection';
@@ -230,12 +230,6 @@ export function BotOverview({
             </div>
           </div>
 
-          {avatarPickerOpen ? (
-            <div className="rounded-lg border border-border/60 bg-[rgb(var(--panel))] p-2">
-              <BotAvatarPicker value={bot.icon} onChange={(next) => void handleAvatarChange(next)} />
-            </div>
-          ) : null}
-
           <div>
             <label htmlFor="bot-charter-input" className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-faint">
               Charter / Instructions
@@ -268,7 +262,7 @@ export function BotOverview({
           {/* Context Meter + Compact now */}
           <div className="space-y-1.5 border-t border-border/50 pt-2">
             <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-muted tabular-nums">
+              <span className="whitespace-nowrap text-muted tabular-nums">
                 Context: {formatTokenCount(contextTokens)}
                 {threshold > 0 ? ` / ${formatTokenCount(threshold)}` : ' (auto off)'}
               </span>
@@ -276,7 +270,7 @@ export function BotOverview({
                 type="button"
                 disabled={compacting || bot.status === 'running'}
                 onClick={() => void handleCompact()}
-                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-fg transition-colors hover:bg-fg/5 disabled:opacity-40"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-fg transition-colors hover:bg-fg/5 disabled:opacity-40"
               >
                 {compacting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Minimize2 className="h-3 w-3" />}
                 Compact now
@@ -514,6 +508,14 @@ export function BotOverview({
           />
         </div>
       </div>
+
+      <BotAvatarPickerModal
+        open={avatarPickerOpen}
+        value={bot.icon}
+        saving={savingAvatar}
+        onSelect={(next) => void handleAvatarChange(next)}
+        onClose={() => setAvatarPickerOpen(false)}
+      />
     </section>
   );
 }

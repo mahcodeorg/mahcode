@@ -248,6 +248,7 @@ export function attachedSessionEntries(sessions: readonly SessionRecord[], owner
 /** Transcript content max width (Tailwind `max-w-3xl`). */
 export const TRANSCRIPT_MAX = 768;
 export const CARD_WIDTH = 264;
+export const BOT_CARD_WIDTH = 340;
 export const COLLAPSED_WIDTH = 132;
 const GAP = 16;
 
