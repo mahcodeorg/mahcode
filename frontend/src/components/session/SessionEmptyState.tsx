@@ -2,6 +2,7 @@ import { CalendarClock, GitBranch, NotebookPen } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { BotView } from '../../api/bots';
 import { BotAvatar } from '../bots/BotAvatar';
+import { summarizeInstructions } from '../bots/instructionSummary';
 import { MahcodeLogo } from '../ui/MahcodeLogo';
 import {
   BotSetupSummaryCard,
@@ -38,19 +39,6 @@ const BOT_CAPABILITIES = [
 
 function staggerStyle(index: number): CSSProperties {
   return { '--stagger-index': index } as CSSProperties;
-}
-
-function summarizeInstructions(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const cleaned = raw
-    .split('\n')
-    .map((line) => line.replace(/^[#>*\-\d.]+\s*/, '').trim())
-    .filter(Boolean)
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!cleaned) return null;
-  return cleaned.length > 130 ? `${cleaned.slice(0, 127).trimEnd()}…` : cleaned;
 }
 
 function HintChips({ className }: { className?: string }) {

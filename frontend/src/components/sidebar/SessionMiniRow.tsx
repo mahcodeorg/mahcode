@@ -105,7 +105,7 @@ export function SessionMiniRow({
       ref={rowRef}
       {...hover.handlers}
       className={[
-        'group/row relative -ml-px flex w-full items-center overflow-hidden rounded-lg transition-colors',
+        'group/row relative flex w-full items-center overflow-hidden rounded-lg transition-colors',
         indented ? 'pl-3.5' : '',
         combining
           ? 'bg-fg/[0.03] text-muted opacity-65'

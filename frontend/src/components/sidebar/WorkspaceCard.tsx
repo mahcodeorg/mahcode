@@ -5,6 +5,7 @@ import type { SessionUiState, WorkspaceRecord } from '../../api/workspaces';
 import type { WorkspaceNode } from '../../sidebar/workspaceTreeModel';
 import { mostRecentSession } from '../../workspace/sessionPicking';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
+import { SectionHeading } from './SectionHeading';
 import { SessionMiniRow, type ClickModifiers } from './SessionMiniRow';
 import { pinnedFirst } from './sessionOrder';
 import { SHOW_LESS_LABEL, showMoreLabel, splitVisible } from './sessionListModel';
@@ -136,7 +137,7 @@ export function WorkspaceCard({
       {inline ? null : (
         <div
           className={[
-            'group/card relative flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors',
+            'group/card relative flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 transition-colors',
             selected ? 'bg-fg/[0.07]' : 'hover:bg-fg/[0.05]',
           ].join(' ')}
         >
@@ -202,7 +203,8 @@ export function WorkspaceCard({
       ) : null}
 
       {childWorkspaces && childWorkspaces.length > 0 ? (
-        <div className="mt-1 flex flex-col gap-0.5 pl-3">
+        <div className={['mt-1 flex flex-col gap-0.5', inline ? '' : 'pl-3'].join(' ')}>
+          {inline ? <SectionHeading label="Worktrees" /> : null}
           {childWorkspaces.map((child) => (
             <ChildWorkspaceCard
               key={child.workspace.id}
@@ -251,7 +253,7 @@ export function ChildWorkspaceCard({
         onOpenWorkspaceMenu(child.workspace, { x: e.clientX, y: e.clientY });
       }}
       className={[
-        'group/child cursor-pointer rounded-md px-1.5 py-1 transition-colors',
+        'group/child cursor-pointer rounded-md px-2 py-1 transition-colors',
         selected ? 'bg-shell-accent' : 'hover:bg-fg/5',
       ].join(' ')}
     >

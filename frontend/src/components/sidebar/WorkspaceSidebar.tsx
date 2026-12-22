@@ -54,6 +54,7 @@ export interface WorkspaceSidebarProps {
   runningManagedByBot?: ReadonlyMap<string, number>;
   compactingSessionIds?: ReadonlySet<string>;
   botSessionIds?: ReadonlySet<string>;
+  botSessionsById?: ReadonlyMap<string, SessionRecord>;
   combineJobs?: readonly CombineJobView[];
   lockedSessionIds?: ReadonlySet<string>;
   onCombineSessions?: (req: StartCombineRequest) => Promise<unknown>;
@@ -93,6 +94,7 @@ export function WorkspaceSidebar({
   runningManagedByBot,
   compactingSessionIds,
   botSessionIds,
+  botSessionsById,
   combineJobs,
   lockedSessionIds,
   onCombineSessions,
@@ -335,6 +337,7 @@ export function WorkspaceSidebar({
                         botsByProject,
                         runningManagedByBot,
                         compactingSessionIds,
+                        botSessionsById,
                         onSelectBot,
                         onCreateBot,
                         onNewSession,
@@ -369,6 +372,7 @@ export function WorkspaceSidebar({
             botsByProject={botsByProject}
             runningManagedByBot={runningManagedByBot}
             compactingSessionIds={compactingSessionIds}
+            botSessionsById={botSessionsById}
             onSelectBot={onSelectBot}
             onCreateBot={onCreateBot}
             onNewSession={onNewSession}

@@ -1,0 +1,14 @@
+/* Narrow rows give up the gauge bar and counts (a stub like "2…" says nothing)
+   so the percentage, model and time still fit. */
+.bot-row {
+  container-type: inline-size;
+}
+
+@container (max-width: 270px) {
+  .bot-row .bot-row-bar {
+    display: none;
+  }
+  .bot-row .bot-row-counts {
+    visibility: hidden;
+  }
+}
