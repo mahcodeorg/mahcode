@@ -221,3 +221,35 @@ describe('Transcript agent-to-agent origin cards', () => {
     expect(html.match(/bg-chat-user-surface/g)?.length).toBe(1);
   });
 });
+
+describe('Transcript scheduled ping cards', () => {
+  it('renders scheduled ping messages as collapsible scheduler cards instead of user bubbles', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        items={[
+          {
+            kind: 'user',
+            key: 'u-ping',
+            text: '[Scheduled ping — "OKX futures block check (every 3h)"]\nCheck 51024 status.',
+            createdAt: '2026-01-01T15:05:00Z',
+          },
+          {
+            kind: 'user',
+            key: 'u-normal',
+            text: 'Thanks, keep monitoring',
+          },
+        ]}
+        running={false}
+        retry={null}
+        loaded
+      />,
+    );
+    expect(html.match(/data-testid="scheduled-ping-card"/g)?.length).toBe(1);
+    expect(html.match(/bg-chat-user-surface/g)?.length).toBe(1);
+    expect(html).toContain('Scheduled ping');
+    expect(html).toContain('OKX futures block check (every 3h)');
+    expect(html).toContain('max-h-[100px] overflow-hidden');
+    expect(html).toContain('Show full prompt');
+    expect(html).toContain('Thanks, keep monitoring');
+  });
+});
