@@ -31,18 +31,23 @@ export interface ProjectDnd {
 export function ProjectGroupSection({
   group,
   depth,
+  isFirst = false,
   alternate = false,
   sidebar: props,
   dnd,
 }: {
   group: SidebarGroup;
   depth: number;
+  isFirst?: boolean;
   alternate?: boolean;
   sidebar: SidebarGroupsProps;
   dnd?: ProjectDnd;
 }) {
   const isTopLevel = depth === 0;
   const isOddTop = isTopLevel && alternate;
+  const topSurfaceBg = isOddTop
+    ? "bg-[color-mix(in_srgb,rgb(var(--fg))_6%,rgb(var(--shell)))]"
+    : "bg-[color-mix(in_srgb,rgb(var(--fg))_2%,rgb(var(--shell)))]";
   const isCollapsed = props.collapsed.has(group.key);
   const projectId = group.project?.id;
   const draggable = dnd != null && projectId != null;
@@ -74,8 +79,8 @@ export function ProjectGroupSection({
         "group/section relative",
         isTopLevel
           ? isOddTop
-            ? "-mx-1 rounded-xl bg-fg/[0.035] px-1.5 py-1 ring-1 ring-inset ring-fg/[0.04]"
-            : "bg-shell py-1"
+            ? `rounded-xl ${isFirst ? "" : "border-t-2 "}border-fg/[0.16] bg-fg/[0.06] px-2 py-1.5 ring-1 ring-inset ring-fg/[0.09]`
+            : `rounded-xl ${isFirst ? "" : "border-t-2 "}border-fg/[0.12] bg-fg/[0.02] px-2 py-1.5 ring-1 ring-inset ring-fg/[0.05]`
           : "pb-3",
         dnd?.dragId === projectId ? "opacity-50" : "",
       ]
@@ -97,16 +102,16 @@ export function ProjectGroupSection({
         onDrop={draggable ? (e) => dnd.onDrop(projectId, e) : undefined}
         className={[
           "group/header sticky top-0 z-10 flex h-8 items-center gap-1 transition-colors",
-          isOddTop
-            ? `-mx-1.5 pr-2 ${isCollapsed ? "rounded-xl" : "rounded-t-xl"}`
-            : "-mx-2 pr-4",
+          isTopLevel
+            ? `pr-1 ${isCollapsed ? "rounded-lg" : "rounded-t-lg"}`
+            : "pr-2",
           target === "nest"
-            ? `${isOddTop ? "bg-[color-mix(in_srgb,rgb(var(--fg))_3.5%,rgb(var(--shell)))]" : "bg-shell"} ring-1 ring-inset ring-unread`
-            : isOddTop
-              ? "bg-[color-mix(in_srgb,rgb(var(--fg))_3.5%,rgb(var(--shell)))] hover:bg-[var(--panel-header)]"
+            ? `${isTopLevel ? topSurfaceBg : "bg-shell"} ring-1 ring-inset ring-unread`
+            : isTopLevel
+              ? `${topSurfaceBg} hover:bg-[var(--panel-header)]`
               : "bg-shell hover:bg-[var(--panel-header)]",
         ].join(" ")}
-        style={{ paddingLeft: (isOddTop ? 4 : 2) + indent }}
+        style={{ paddingLeft: 2 + indent }}
       >
         <button
           type="button"

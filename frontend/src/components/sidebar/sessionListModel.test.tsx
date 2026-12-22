@@ -174,7 +174,15 @@ describe('alternating project stripes', () => {
       ['p2-child', null],
       ['p3', 'even'],
     ]);
-    expect(html).toContain('bg-fg/[0.035]');
-    expect(html).toContain('space-y-1.5');
+    expect(html).toContain('space-y-3');
+    expect(html).toContain('bg-fg/[0.06]');
+    expect(html).toContain('bg-fg/[0.02]');
+    expect(html).toContain('border-t-2 border-fg/[0.16]');
+    expect(html).toContain('border-t-2 border-fg/[0.12]');
+    expect(html).toContain('bg-[color-mix(in_srgb,rgb(var(--fg))_6%,rgb(var(--shell)))]');
+    expect(html).toContain('bg-[color-mix(in_srgb,rgb(var(--fg))_2%,rgb(var(--shell)))]');
+    const firstSectionMatch = html.match(/<section[^>]*data-project-id="p1"[^>]*>/);
+    expect(firstSectionMatch?.[0]).not.toContain('border-t-2');
+    expect(html).not.toContain('-mx-2');
   });
 });
