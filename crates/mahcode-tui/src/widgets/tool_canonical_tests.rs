@@ -49,6 +49,15 @@ fn antigravity_edits_map_to_edit() {
     assert_eq!(name, "edit");
     assert_eq!(args, json!({ "path": "/r/S.md", "old_string": "old", "new_string": "new" }));
     let (name, args) = canon(
+        "edit_file",
+        json!({ "Path": "/r/a.ts", "Edits": [
+            { "Target": "old1", "Replacement": "new1" },
+            { "Target": "old2", "Replacement": "new2" }
+        ]}),
+    );
+    assert_eq!(name, "edit");
+    assert_eq!(args, json!({ "path": "/r/a.ts", "old_string": "old1\nold2", "new_string": "new1\nnew2" }));
+    let (name, args) = canon(
         "replace_file_content",
         json!({ "TargetFile": "/r/a.ts", "TargetContent": "x", "ReplacementContent": "y", "AllowMultiple": true }),
     );

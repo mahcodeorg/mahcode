@@ -617,7 +617,13 @@ fn needs_transcript_args(tool_name: &str, args: Option<&serde_json::Value>) -> b
         keys.iter().any(|k| !obj.contains_key(*k))
     };
     match tool_name {
-        "edit_file" => missing(&["Target", "Replacement"]),
+        "edit_file" => {
+            let has_edits = args
+                .and_then(|v| v.get("Edits"))
+                .and_then(|v| v.as_array())
+                .is_some_and(|a| !a.is_empty());
+            missing(&["Target", "Replacement"]) && !has_edits
+        }
         "replace_file_content" => missing(&["TargetContent", "ReplacementContent"]),
         "multi_replace_file_content" => missing(&["ReplacementChunks"]),
         "write_file" => missing(&["Content"]),
