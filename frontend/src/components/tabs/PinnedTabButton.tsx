@@ -24,6 +24,7 @@ export function renderTabKindIcon(
           icon={options.botIcon}
           sizeClass="h-4 w-4"
           roundedClass="rounded-[4px]"
+          animate={false}
           className="border-border/40"
         />
       );

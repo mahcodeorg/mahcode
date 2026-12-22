@@ -78,10 +78,10 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
       />,
     );
 
-    expect(html).toContain('Avatar #4 of 200');
+    expect(html).toContain('Avatar #4 of 211');
     expect(html).toContain('role="radiogroup"');
     expect(html).toContain('aria-label="Bot avatar"');
-    expect(html).toContain('#4 / 200');
+    expect(html).toContain('#4 / 211');
     expect(html).not.toContain('id="bot-settings-instructions"');
     expect(html).not.toContain('id="bot-keep-turns"');
     expect(html).not.toMatch(/charter/i);

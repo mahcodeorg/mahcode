@@ -19,9 +19,11 @@ import { BotAvatar } from '../../bots/BotAvatar';
 import {
   botActivityBorderClass,
   botActivityState,
+  botAvatarMood,
   botStatusLabel,
   countRunningManagedSessions,
   formatTokenCount,
+  isAnimatedBotAvatar,
 } from '../../bots/botVisuals';
 import { shortModelName } from '../ModelPicker';
 import { BotSchedulesCard } from './BotSchedulesCard';
@@ -108,6 +110,9 @@ export function BotOverview({
   const isCompacting = sessionCompacting || compactingProp || localCompacting || Boolean(bot.compacting);
   const runningManagedCount = countRunningManagedSessions(managedSessions);
   const activity = botActivityState(bot, runningManagedCount, isCompacting);
+  const mood = botAvatarMood(bot, runningManagedCount, isCompacting);
+  const animatedAvatar = isAnimatedBotAvatar(bot.icon);
+  const avatarRoundedClass = animatedAvatar ? 'rounded-2xl' : 'rounded-xl';
   const statusText = botStatusLabel(bot, runningManagedCount, isCompacting);
   const avatarBorderClass = isCompacting ? null : botActivityBorderClass(activity);
 
@@ -233,18 +238,25 @@ export function BotOverview({
               title={isCompacting ? 'Compacting…' : 'Change avatar'}
               data-bot-activity={activity}
               onClick={() => openBotSettings('avatar')}
-              className="group relative h-14 w-14 shrink-0 rounded-xl transition-transform hover:ring-2 hover:ring-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]"
+              className={clsx(
+                'bot-avatar-host group relative shrink-0 transition-transform hover:ring-2 hover:ring-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]',
+                animatedAvatar ? 'h-24 w-24' : 'h-16 w-16',
+                avatarRoundedClass,
+              )}
             >
               <span
                 className={clsx(
-                  'flex h-full w-full items-center justify-center rounded-xl',
+                  'flex h-full w-full items-center justify-center',
+                  avatarRoundedClass,
                   avatarBorderClass,
                 )}
               >
                 <BotAvatar
                   icon={bot.icon}
                   sizeClass="h-full w-full"
+                  roundedClass={avatarRoundedClass}
                   compacting={isCompacting}
+                  mood={mood}
                   className={clsx(avatarBorderClass && 'border-transparent')}
                 />
               </span>

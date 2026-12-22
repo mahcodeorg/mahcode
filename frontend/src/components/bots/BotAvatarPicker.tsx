@@ -2,7 +2,14 @@ import { clsx } from 'clsx';
 import { Shuffle } from 'lucide-react';
 import { useState } from 'react';
 import { BotAvatar } from './BotAvatar';
-import { BOT_AVATAR_COUNT, BOT_AVATARS_PER_SHEET, parseBotAvatarIndex } from './botVisuals';
+import {
+  BOT_ANIMATED_AVATAR_COUNT,
+  BOT_AVATAR_COUNT,
+  BOT_AVATARS_PER_SHEET,
+  BOT_STATIC_AVATAR_COUNT,
+  getAnimatedBotAvatar,
+  parseBotAvatarIndex,
+} from './botVisuals';
 
 export interface BotAvatarPickerProps {
   value: string;
@@ -11,7 +18,17 @@ export interface BotAvatarPickerProps {
   gridClassName?: string;
 }
 
-type AvatarPackId = 'all' | 'robots' | 'cyber';
+type AvatarPackId = 'all' | 'animated' | 'robots' | 'cyber';
+
+const ANIMATED_INDICES = Array.from(
+  { length: BOT_ANIMATED_AVATAR_COUNT },
+  (_, idx) => BOT_STATIC_AVATAR_COUNT + idx,
+);
+const ROBOT_INDICES = Array.from({ length: BOT_AVATARS_PER_SHEET }, (_, idx) => idx);
+const CYBER_INDICES = Array.from(
+  { length: BOT_AVATARS_PER_SHEET },
+  (_, idx) => BOT_AVATARS_PER_SHEET + idx,
+);
 
 const AVATAR_PACKS: ReadonlyArray<{
   id: AvatarPackId;
@@ -21,26 +38,29 @@ const AVATAR_PACKS: ReadonlyArray<{
   {
     id: 'all',
     label: 'All',
-    indices: Array.from({ length: BOT_AVATAR_COUNT }, (_, idx) => idx),
+    indices: [...ANIMATED_INDICES, ...ROBOT_INDICES, ...CYBER_INDICES],
+  },
+  {
+    id: 'animated',
+    label: 'Animated',
+    indices: ANIMATED_INDICES,
   },
   {
     id: 'robots',
     label: 'Robots',
-    indices: Array.from({ length: BOT_AVATARS_PER_SHEET }, (_, idx) => idx),
+    indices: ROBOT_INDICES,
   },
   {
     id: 'cyber',
     label: 'Cyber',
-    indices: Array.from(
-      { length: BOT_AVATARS_PER_SHEET },
-      (_, idx) => BOT_AVATARS_PER_SHEET + idx,
-    ),
+    indices: CYBER_INDICES,
   },
 ];
 
 /**
- * Scrollable grid picker for the 200 bot avatar tiles (`avatar:0`..`avatar:199`)
- * across the Robots (`0..99`) and Cyber (`100..199`) sprite sheets.
+ * Scrollable grid picker for all bot avatars (`avatar:0`..`avatar:210`):
+ * Animated strips (`200..210`, shown first in "All"), Robots (`0..99`), and
+ * Cyber (`100..199`).
  */
 export function BotAvatarPicker({ value, onChange, className, gridClassName }: BotAvatarPickerProps) {
   const [pack, setPack] = useState<AvatarPackId>('all');
@@ -116,17 +136,19 @@ export function BotAvatarPicker({ value, onChange, className, gridClassName }: B
         {visibleIndices.map((idx) => {
           const icon = `avatar:${idx}`;
           const selected = selectedIndex === idx;
+          const animated = getAnimatedBotAvatar(icon);
+          const tileLabel = animated ? `${animated.label} (animated)` : `Avatar #${idx + 1}`;
           return (
             <button
               key={icon}
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={`Avatar #${idx + 1}`}
-              title={`Avatar #${idx + 1}`}
+              aria-label={tileLabel}
+              title={tileLabel}
               onClick={() => onChange(icon)}
               className={clsx(
-                'flex aspect-square w-full items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]',
+                'bot-avatar-host flex aspect-square w-full items-center justify-center rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]',
                 selected
                   ? 'ring-2 ring-[rgb(var(--accent))] ring-offset-1 ring-offset-[rgb(var(--panel))]'
                   : 'opacity-90 hover:opacity-100 hover:brightness-110',

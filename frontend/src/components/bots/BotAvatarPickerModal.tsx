@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
-import { BOT_AVATAR_COUNT, parseBotAvatarIndex } from './botVisuals';
+import { BOT_AVATAR_COUNT, isAnimatedBotAvatar, parseBotAvatarIndex } from './botVisuals';
 
 export interface BotAvatarPickerModalProps {
   open: boolean;
@@ -14,8 +14,9 @@ export interface BotAvatarPickerModalProps {
 }
 
 /**
- * Spacious centered modal for choosing a bot avatar across both 10x10 sprite
- * sheets, rendered via a portal to `document.body` so it escapes floating cards.
+ * Spacious centered modal for choosing a bot avatar across animated strips and
+ * static sprite sheets, rendered via a portal to `document.body` so it escapes
+ * floating cards.
  */
 export function BotAvatarPickerModal({
   open,
@@ -53,7 +54,11 @@ export function BotAvatarPickerModal({
       <div className="flex max-h-[82vh] w-[min(92vw,680px)] flex-col rounded-xl border border-border bg-[rgb(var(--panel))] p-5 shadow-floating">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <BotAvatar icon={value} sizeClass="h-14 w-14" alt="Selected bot avatar" />
+            <BotAvatar
+              icon={value}
+              sizeClass={isAnimatedBotAvatar(value) ? 'h-16 w-16' : 'h-14 w-14'}
+              alt="Selected bot avatar"
+            />
             <div className="min-w-0">
               <h2 className="truncate text-[15px] font-semibold text-fg">Choose bot avatar</h2>
               <p className="text-[12px] text-muted tabular-nums">

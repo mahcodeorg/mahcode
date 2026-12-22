@@ -6,6 +6,14 @@
 
 ---
 
+### Animated bot avatars with mood expressions (2026-12-22)
+
+- Added 11 opaque 1536×256 6-frame animated robot strips under `frontend/src/assets/bot-animated/` and append-only `botAnimatedAvatars.ts` (`avatar:200`..`avatar:210`, `BOT_STATIC_AVATAR_COUNT = 200`, `BOT_AVATAR_COUNT = 211`, `isAnimatedBotAvatar`, `botAvatarMood` precedence). Static indices `0..199`, legacy names, and fallback to `0` (`211+`) are unchanged; no Rust changes.
+- Added pure CSS keyframes in `components/bots/BotAvatar.css` (idle breathe + ~5s blink/double-blink, thinking sway + occasional blink, question hop & happy bounce bursts in ~1s of a 4.5s cycle, sleepy drift + long blink, deterministic negative `--bot-anim-delay`, `prefers-reduced-motion: reduce`, `animate={false}`, and `.bot-avatar-host` hover/focus happy reaction).
+- Updated `BotAvatar`, `ProjectBotStrip`, `BotOverview` (`h-24 w-24 rounded-2xl` animated / `h-16 w-16 rounded-xl` static), `BotSettingsModal` (Avatar preview `h-24 w-24`), `SessionEmptyState` (`h-24 w-24`), `BotAvatarPickerModal` & `CreateBotDialog` (`h-16 w-16` preview), `PinnedTabButton` (`animate={false}`), and `BotAvatarPicker` ("Animated" tab first after "All", animated tiles first in "All" with robot labels).
+- Gates: `npm run typecheck` clean (`tsc -b`), `npm test` 217 files / 1,444 tests passed, `npm run build` ok (`built in 18.57s`), `./scripts/check-naming.sh` clean.
+- Fix (`BotAvatar.css`, `BotAvatar.tsx`): added `[data-bot-mood]` to the `prefers-reduced-motion: reduce` selector so it matches mood-rule specificity and stops animation; moved `sizeClass` onto the compacting wrapper and gave the inner tile `h-full w-full` so compacting avatars keep their size.
+
 ### Claude quota card: neutral message when long-lived token is configured (2026-12-22)
 
 - Fixed false `"Claude OAuth token expired; run \`claude\` to refresh"` when mahcode runs `claude` with a long-lived `claude setup-token` token (`CLAUDE_CODE_OAUTH_TOKEN`) and the CLI's own credentials file is leftover/expired/missing/unreadable.

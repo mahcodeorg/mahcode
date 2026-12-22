@@ -8,6 +8,7 @@ import { BotAvatar } from './BotAvatar';
 import {
   botActivityBorderClass,
   botActivityState,
+  botAvatarMood,
   botAvatarNotice,
   botColorStyle,
   botStatusDot,
@@ -183,6 +184,7 @@ export function ProjectBotStrip({
                 icon={bot.icon}
                 sizeClass="h-full w-full"
                 compacting={isCompacting}
+                mood={botAvatarMood(bot, runningManagedCount, isCompacting)}
                 className={clsx(
                   borderClass && 'border-transparent',
                   notice === 'attention' && 'border-warn/80 ring-2 ring-warn/80 bot-attention-ring',
