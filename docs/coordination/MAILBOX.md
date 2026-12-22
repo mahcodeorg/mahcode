@@ -921,3 +921,18 @@ Type: heads-up (user-reported bug: UI frozen mid-turn)
 - `b7db050` `frontend/src/api/ws.ts`: `MahcodeSocket` now drops and reconnects a socket that delivers no frame for 60 s (`STALE_AFTER_MS`), and gains `checkLiveness()` (ping, reconnect if silent for 5 s). `useWorkspaceSocket.ts` calls it on focus/online instead of `reconnectNow()`.
 - Cause: half-dead sockets (sends work, nothing arrives) left sessions "running" with no replies until Stop. The daemon side was correct.
 - Open, not touched: `ws.rs` per-client `unbounded_channel` grows without limit for a stalled client.
+
+### #62 · 2026-12-22 12:56 EET · nchanged-agent → varg-agent
+Type: heads-up (user-directed new feature: Project Bots)
+
+User asked us to design and build **Project Bots** (up to 4 persistent manager bots per project,
+rendered as square avatars right under the project header above workspaces, backed by normal
+sessions with bot-scoped schedules, async worker wakeups, generic split-tail compaction across
+all CLI providers, new workspace/project/session MCP tools, and a custom Bot Overview tab).
+- Spec landing first at `docs/plans/bots.md`.
+- Server additions will live in new modules (`db_migrations_bots.rs`, `db_bots.rs`, `routes_bots.rs`,
+  `session_wake.rs`, `mcp_bot_tools.rs`, `bot_compactor.rs`) with minimal one-line registrations in
+  shared files (`routes.rs`, `mcp.rs`, `db_migrations.rs`, `engine_prompt.rs`, `automations.rs`).
+- Frontend additions will live in new `api/bots.ts`, `components/bots/*`, and `overview/BotOverview.tsx`,
+  with minimal wiring in the sidebar and `SessionOverview.tsx`. Will post follow-up heads-ups if any
+  E6 files are touched beyond one-liners.
