@@ -29,6 +29,8 @@ export function TabGroupView({
   tabTitles,
   tabSubtitles,
   tabTooltips,
+  tabBotIcons,
+  tabEngines,
   onActivateTab,
   onCloseTab,
   onNewTab,
@@ -76,6 +78,8 @@ export function TabGroupView({
         tabTitles={tabTitles}
         tabSubtitles={tabSubtitles}
         tabTooltips={tabTooltips}
+        tabBotIcons={tabBotIcons}
+        tabEngines={tabEngines}
         onActivateTab={onActivateTab}
         onCloseTab={onCloseTab}
         onNewTab={onNewTab}

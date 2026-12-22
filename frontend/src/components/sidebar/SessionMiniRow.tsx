@@ -3,6 +3,7 @@ import { useRef, type MouseEvent } from 'react';
 import type { SessionRecord } from '../../api/types';
 import { sessionUiState } from '../../workspace/status';
 import type { MenuPoint } from './sidebarActions';
+import { SESSION_DRAG_TYPE } from '../../tabs/pinnedTabs';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { resolveContextWindow } from '../../session/contextTokens';
@@ -114,7 +115,7 @@ export function SessionMiniRow({
         type="button"
         draggable
         onDragStart={(e) => {
-          e.dataTransfer.setData('application/x-mahcode-session-id', session.id);
+          e.dataTransfer.setData(SESSION_DRAG_TYPE, session.id);
           e.dataTransfer.effectAllowed = 'move';
         }}
         onClick={(e) => {

@@ -5,6 +5,7 @@ import { botAvatarStyle } from './botVisuals';
 export interface BotAvatarProps {
   icon: string;
   sizeClass?: string;
+  roundedClass?: string;
   className?: string;
   alt?: string;
   /** Shows an animated compacting ring and corner spinner badge on the avatar. */
@@ -17,6 +18,7 @@ export interface BotAvatarProps {
 export function BotAvatar({
   icon,
   sizeClass = 'h-12 w-12',
+  roundedClass = 'rounded-xl',
   className,
   alt,
   compacting = false,
@@ -29,7 +31,8 @@ export function BotAvatar({
       data-compacting={compacting ? 'true' : undefined}
       style={botAvatarStyle(icon)}
       className={clsx(
-        'relative shrink-0 overflow-hidden rounded-xl border bg-surface transition-all',
+        'relative shrink-0 overflow-hidden border bg-surface transition-all',
+        roundedClass,
         compacting
           ? 'border-accent ring-2 ring-accent/70 ring-offset-1 ring-offset-[rgb(var(--panel))] bot-compacting-ring'
           : 'border-border/60',

@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
-import { buildProjectAddMenuOptions, ProjectAddMenuItems, ProjectBotStrip } from './ProjectBotStrip';
+import { BOT_DRAG_TYPE, SESSION_DRAG_TYPE } from '../../tabs/pinnedTabs';
+import {
+  buildProjectAddMenuOptions,
+  ProjectAddMenuItems,
+  ProjectBotStrip,
+  writeBotDragData,
+} from './ProjectBotStrip';
 
 function makeBot(id: string, overrides: Partial<BotView> = {}): BotView {
   return {
@@ -269,5 +275,23 @@ describe('ProjectBotStrip', () => {
     expect(html).toContain('Open bot Manager, Compacting…');
     expect(html).toContain('data-compacting="true"');
     expect(html).toContain('aria-label="Compacting…"');
+  });
+
+  it('marks bot buttons draggable and writes session/bot drag payload on dragStart', () => {
+    const bot = makeBot('drag-1', { name: 'Pinnable', session_id: 'sess-drag-1' });
+    const html = renderToStaticMarkup(
+      <ProjectBotStrip bots={[bot]} onSelectBot={() => undefined} />,
+    );
+    expect(html).toContain('draggable="true"');
+    expect(html).toContain('data-bot-session-id="sess-drag-1"');
+
+    // Verify the exact drag data written by the button's onDragStart handler.
+    const setData = vi.fn();
+    const dataTransfer = { setData, effectAllowed: 'none' as DataTransfer['effectAllowed'] };
+    writeBotDragData(dataTransfer, bot);
+
+    expect(setData).toHaveBeenCalledWith(SESSION_DRAG_TYPE, 'sess-drag-1');
+    expect(setData).toHaveBeenCalledWith(BOT_DRAG_TYPE, 'drag-1');
+    expect(dataTransfer.effectAllowed).toBe('move');
   });
 });

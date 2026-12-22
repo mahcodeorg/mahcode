@@ -7,6 +7,7 @@ import type { SessionRecord } from '../api/types';
 
 export const PINNED_TAB_DRAG_TYPE = 'application/x-mahcode-pinned-tab-id';
 export const SESSION_DRAG_TYPE = 'application/x-mahcode-session-id';
+export const BOT_DRAG_TYPE = 'application/x-mahcode-bot-id';
 
 export function pinnedTabKey(kind: TabKind, ref: string): string {
   return `${kind}:${ref}`;
