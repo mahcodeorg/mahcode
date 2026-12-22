@@ -14,9 +14,9 @@ export function KeyboardSection() {
       <SectionHeader title="Keyboard" description="Workspace shortcuts. Rebinding is not supported yet." />
       <SettingsGroup title="Workspace">
         {WORKSPACE_SHORTCUT_DOCS.map((s) => (
-          <div key={s.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <span className="text-sm text-fg">{s.label}</span>
-            <kbd className="rounded-md border border-border bg-raised px-2 py-0.5 font-mono text-[11px] text-muted">{formatKeys(s.keys)}</kbd>
+          <div key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-fg/[0.02] sm:px-5">
+            <span className="text-[13.5px] text-fg">{s.label}</span>
+            <kbd className="rounded-md bg-fg/[0.06] px-2 py-0.5 font-mono text-[11px] text-muted ring-1 ring-fg/[0.08]">{formatKeys(s.keys)}</kbd>
           </div>
         ))}
       </SettingsGroup>

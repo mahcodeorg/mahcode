@@ -49,9 +49,9 @@ export function McpSection({ api, sessionId }: { api?: ApiClient; sessionId?: st
           {error && <Notice tone="danger">{error}</Notice>}
           {servers && servers.length === 0 && <Notice>No MCP servers configured for this workspace.</Notice>}
           {servers && servers.length > 0 && (
-            <div className="divide-y divide-border rounded-xl border border-border bg-bg/40">
+            <div className="overflow-hidden rounded-2xl bg-fg/[0.028] ring-1 ring-fg/[0.055] divide-y divide-fg/[0.055]">
               {servers.map((s) => (
-                <div key={`${s.source}:${s.name}`} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                <div key={`${s.source}:${s.name}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 transition-colors hover:bg-fg/[0.02] sm:px-5">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-fg">{s.name}</div>
                     <div className="truncate text-[11px] text-muted">{s.source}</div>
