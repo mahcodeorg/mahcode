@@ -48,6 +48,20 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).not.toMatch(/compactor prompt/i);
     expect(html).not.toContain('bot-compactor-prompt');
 
+    // Shared tonal SettingsShell framing & colored icon tiles
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('sm:max-w-[880px]');
+    expect(html).toContain('md:w-56');
+    expect(html).toContain('rounded-r-full bg-accent');
+    expect(html).toContain('bg-sky-500/15');
+    expect(html).toContain('bg-violet-500/15');
+    expect(html).toContain('bg-amber-500/15');
+    expect(html).toContain('settings-section-enter');
+    expect(html).toContain('data-section="general"');
+    expect(html).toContain('rounded-2xl bg-fg/[0.028]');
+    expect(html).not.toContain('divide-border');
+    expect(html).not.toContain('border-dashed');
+
     // Footer actions
     expect(html).toContain('Cancel');
     expect(html).toContain('Save settings');
