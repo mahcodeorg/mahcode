@@ -68,6 +68,7 @@ pub mod db_migrations_bots;
 pub mod db_bots;
 pub mod bot_compactor_split;
 pub mod bot_compactor;
+pub(crate) mod bot_compactor_summary;
 #[cfg(test)]
 #[path = "bot_compactor_tests.rs"]
 mod bot_compactor_tests;
@@ -155,10 +156,16 @@ pub mod engine_prompt;
 pub(crate) mod engine_bridge_summary;
 pub(crate) mod claude_context_backfill;
 pub(crate) mod engine_catch_up;
+pub(crate) mod engine_checkpoint;
+#[cfg(test)]
+mod summary_preservation_tests;
 pub(crate) mod engine_migration;
 pub mod migration_state;
 pub mod handoff_state;
 pub mod combine_state;
+pub(crate) mod combine_input;
+pub(crate) mod combine_reduce;
+pub mod combine_summarizer;
 pub mod combine_runner;
 pub mod external_stream;
 pub mod external_subagents;

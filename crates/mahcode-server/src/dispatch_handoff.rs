@@ -15,7 +15,14 @@ use futures_util::StreamExt;
 use mahcode_agent::{
     context::ContextAssembler,
     handoff_config::HandoffSettings,
+    summary_guard::{
+        Baseline, CHECKPOINT_BUDGET_CHARS, HANDOFF_SEED_PREFIX, baseline_from_messages, guarded_summary,
+        with_carry_over, with_checkpoint_rules,
+    },
     system_prompts::DEFAULT_HANDOFF_PROMPT,
+};
+use mahcode_agent::summary_request::{
+    TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit_for,
 };
 use mahcode_core::{Message, SessionId, SessionStatus, SystemEvent};
 use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
@@ -130,7 +137,11 @@ fn prepare_handoff(
         ));
     }
 
-    let mut history = load_session_history(&state.db, &source_session_id)?;
+    let mut history = crate::bot_compactor::apply_bot_checkpoint_to_native_history(
+        state,
+        source_session_id,
+        load_session_history(&state.db, &source_session_id)?,
+    );
     ContextAssembler::bound_tool_history(&mut history);
     if history.is_empty() {
         return Err(ServerError::BadRequest(
@@ -170,7 +181,7 @@ fn finalize_handoff(
 
         let user_seed = Message::user(
             prepared.source_session_id,
-            format!("Session handoff from `{}`:", prepared.source_session_id),
+            format!("{HANDOFF_SEED_PREFIX}{}`:", prepared.source_session_id),
         );
         let assistant_seed = Message::assistant(prepared.source_session_id, summary.clone());
         state.db.replace_session_for_handoff(
@@ -205,7 +216,7 @@ fn finalize_handoff(
 
         let user_seed = Message::user(
             new_session.id,
-            format!("Session handoff from `{}`:", prepared.source_session_id),
+            format!("{HANDOFF_SEED_PREFIX}{}`:", prepared.source_session_id),
         );
         let assistant_seed = Message::assistant(new_session.id, summary.clone());
         state.db.insert_message(&user_seed)?;
@@ -257,15 +268,7 @@ pub async fn handoff_session(
             },
         )
     });
-    let summary = synthesize_handoff_summary(
-        state,
-        prepared.source_session_id,
-        &prepared.selected_model_id,
-        &prepared.prompt,
-        prepared.history.clone(),
-        None,
-    )
-    .await;
+    let summary = summarize_for_handoff(state, &prepared, None).await;
     let summary = match summary {
         Ok(summary) => summary,
         Err(err) => {
@@ -324,16 +327,7 @@ pub async fn handoff_session_stream(
             model: Some(prepared.selected_model_id.clone()),
         });
 
-        let summary = match synthesize_handoff_summary(
-            &state,
-            prepared.source_session_id,
-            &prepared.selected_model_id,
-            &prepared.prompt,
-            prepared.history.clone(),
-            Some(&tx),
-        )
-        .await
-        {
+        let summary = match summarize_for_handoff(&state, &prepared, Some(&tx)).await {
             Ok(summary) => summary,
             Err(err) => {
                 guard.fail(err.to_string());
@@ -437,32 +431,67 @@ fn publish_summary_progress(
     });
 }
 
-async fn synthesize_handoff_summary(
+/// Synthesize the handoff document, retrying once and carrying over the
+/// earlier checkpoint or briefing when the result loses it.
+async fn summarize_for_handoff(
     state: &AppState,
-    source_session_id: SessionId,
-    selected_model_id: &str,
-    prompt: &str,
-    history: Vec<Message>,
+    prepared: &PreparedHandoff,
     stream_tx: Option<&mpsc::UnboundedSender<HandoffStreamEvent>>,
 ) -> Result<String, ServerError> {
+    let baseline = baseline_from_messages(&prepared.history);
+    let baselines: Vec<Baseline> = baseline.as_deref().map(Baseline::whole).into_iter().collect();
+    let guarded = guarded_summary(&baselines, CHECKPOINT_BUDGET_CHARS, |feedback| {
+        synthesize_handoff_summary(state, prepared, feedback, stream_tx)
+    })
+    .await?;
+    Ok(match (&baseline, &guarded.loss) {
+        (Some(baseline), Some(_)) => {
+            with_carry_over(&guarded.text, baseline, CHECKPOINT_BUDGET_CHARS)
+        }
+        _ => guarded.text,
+    })
+}
+
+async fn synthesize_handoff_summary(
+    state: &AppState,
+    prepared: &PreparedHandoff,
+    feedback: Option<String>,
+    stream_tx: Option<&mpsc::UnboundedSender<HandoffStreamEvent>>,
+) -> Result<String, ServerError> {
+    let source_session_id = prepared.source_session_id;
+    let selected_model_id = prepared.selected_model_id.as_str();
+    let history = prepared.history.clone();
+    // A retry must not append a second document to the live preview.
+    let preview = feedback.is_none();
+    let stream_tx = stream_tx.filter(|_| preview);
     let (base_model_id, api_model, effort) = handoff_request_model(selected_model_id);
     let provider = resolve_provider_for_model(state, &base_model_id);
 
     let mut request_messages = Vec::with_capacity(history.len() + 2);
     request_messages.push(Message::system(
         source_session_id,
-        format!("{prompt}\n\nDo not call tools; return only the handoff document."),
+        format!(
+            "{}\n\nDo not call tools; return only the handoff document.",
+            with_checkpoint_rules(&prepared.prompt)
+        ),
     ));
     request_messages.extend(history);
     request_messages.push(Message::user(
         source_session_id,
         "Generate the comprehensive session handoff document now.",
     ));
+    if let Some(feedback) = feedback {
+        request_messages.push(Message::user(source_session_id, feedback));
+    }
 
     let mut request = CompletionRequest::new(api_model, request_messages);
     request.supports_images = state.model_supports_images(&base_model_id);
     request.thinking = effort.map(ThinkingConfig::for_effort);
-    let mut stream = tokio::time::timeout(HANDOFF_STREAM_IDLE_TIMEOUT, provider.stream(&request))
+    set_summary_output_limit_for(&mut request, &base_model_id);
+    let mut stream = tokio::time::timeout(
+        HANDOFF_STREAM_IDLE_TIMEOUT,
+        open_summary_stream(provider.as_ref(), &mut request),
+    )
         .await
         .map_err(|_| {
             ServerError::BadRequest(format!(
@@ -483,12 +512,17 @@ async fn synthesize_handoff_summary(
         })?
     {
         match chunk {
+            Ok(chunk) if chunk.is_truncation() => {
+                return Err(ServerError::BadRequest(TRUNCATED_SUMMARY.into()));
+            }
             Ok(StreamChunk::Thinking(delta)) => {
                 if !delta.is_empty() {
                     if let Some(tx) = stream_tx {
                         let _ = tx.send(HandoffStreamEvent::Thinking { delta: delta.clone() });
                     }
-                    publish_summary_progress(state, source_session_id, &delta, true);
+                    if preview {
+                        publish_summary_progress(state, source_session_id, &delta, true);
+                    }
                 }
             }
             Ok(StreamChunk::Content(delta)) => {
@@ -497,7 +531,9 @@ async fn synthesize_handoff_summary(
                     if let Some(tx) = stream_tx {
                         let _ = tx.send(HandoffStreamEvent::Delta { delta: delta.clone() });
                     }
-                    publish_summary_progress(state, source_session_id, &delta, false);
+                    if preview {
+                        publish_summary_progress(state, source_session_id, &delta, false);
+                    }
                 }
             }
             Ok(StreamChunk::Done(_)) => break,

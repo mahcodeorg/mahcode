@@ -142,11 +142,14 @@ Designed as a clean, provider-agnostic module (scoped to bots in v1, reusable fo
    - Resolve `compactor_model`: `bot.compactor_model` -> global `HANDOFF_MODEL_PREF_KEY` -> configured default native model. Reject external CLI models with a clear error.
    - Build summarizer input: `[previous checkpoint summary (if any)]` + `[older messages slice]`.
    - Use `bot.compactor_prompt` or `DEFAULT_BOT_COMPACTION_PROMPT` (explicitly instructs preservation of: active goals, managed worker session IDs & statuses, workspace/branch names, user decisions/preferences, pending follow-ups).
+   - `SHARED_SUMMARY_RULES` and the 10,000-token checkpoint budget are appended to either prompt: the previous checkpoint is the baseline to enrich, and only superseded, resolved or very old items may be shortened.
+   - Safety net (`summary_guard.rs`): a result that shrank drastically or lost many identifiers is retried once with the missing items listed; if still lossy, the lost checkpoint lines are appended in condensed form.
 3. **Non-Destructive Persistence:**
    - Never delete historical rows from `messages`.
    - Insert a visual divider message into `messages` (marked so the UI renders a clean "Context compacted" divider with expandable summary, and future compactions skip dividers).
    - Insert a `bot_checkpoints` row with `pending_external_seed = 1` (for external CLI engines) and `tail_start_message_id`.
 4. **Unified Application Across All Providers:**
+   - **Handoff and engine migration** read the same checkpoint in place of the turns it covers.
    - **Native mahcode:** When assembling context for a bot session that has a `bot_checkpoint`, start from `[checkpoint.summary]` + `[messages from tail_start_message_id..]` verbatim.
    - **External CLIs (Claude Code, Antigravity, Codex):**
      - Clear/delete the session's `engine_bindings` row so the next turn starts a fresh CLI conversation.

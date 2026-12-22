@@ -78,10 +78,11 @@ export function useCombineJobs(
               session_ids: msg.session_ids,
               target_session_id: targetId,
             });
+            // A finished job carries an error when its sources were kept.
             toast(
-              `Combined ${count} sessions`,
+              msg.error ? `Combined ${count} sessions. ${msg.error}` : `Combined ${count} sessions`,
               'info',
-              6000,
+              msg.error ? 20000 : 6000,
               targetId && optionsRef.current.onOpenSession
                 ? {
                     label: 'Open',

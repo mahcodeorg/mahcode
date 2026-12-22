@@ -6,6 +6,17 @@
 
 ---
 
+### Summarizers keep already-summarized knowledge (2026-12-23)
+
+- Cause of the combine loss: it read sources through the reflection digest (assistant messages cut to 600 chars), so re-combining saw only the start of an old briefing, then deleted the source. Combine now has its own input (`combine_input.rs`): briefings and checkpoints go in whole, briefing-only sources skip the per-session model call, long transcripts are chunked, oversized synthesis input is synthesized in groups, and old Source Sessions Index entries are carried over in code. The reflection digest is unchanged.
+- `SHARED_SUMMARY_RULES` is appended in code to every summarizer request (native and split-tail compaction, handoff, migration bridge, combine), including custom prompts.
+- Safety net (`mahcode-agent/src/summary_guard.rs`): a result under 60% of its baseline length, or keeping under 60% of its paths/SHAs/UUIDs, is retried once. Compaction and handoff then append the lost lines (condensed); combine archives the sources instead of deleting them and says so in the new session and the toast.
+- Checkpoint budget 10,000 tokens (combined briefing 20,000).
+- Handoff and engine migration now include the `bot_checkpoints` summary (migration dropped it before; handoff sent the whole uncompacted transcript).
+- Review follow-up: retention is judged per source (a large briefing no longer hides a small one, and first-time combines are checked through each session's own summary); every job source is listed in the index; the better of the two attempts is kept.
+- Summarizer requests set `max_tokens` (32,000, within the catalog's output limit; lowered, then dropped, if the endpoint rejects it). Output stopped at the length limit is a failed attempt. Combine calls time out after 180s of silence (30 min total) instead of 180s total; memory reflection is unchanged.
+- Not verified with a live model or a running app. Gates: `cargo check` and `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace` passed, `tsc -b` clean, `vitest run` 1,472 passed, `check-naming.sh` clean, largest `.rs` 1,000 lines.
+
 ### Sidebar "New reply" label clears when a bot or session is opened (2026-12-23)
 
 - The server now broadcasts `session_read_changed` from `POST`/`DELETE /api/sessions/{id}/read` with the DB-derived flag; `last_read_at` is stored in microseconds (milliseconds could leave a just-changed session unread).

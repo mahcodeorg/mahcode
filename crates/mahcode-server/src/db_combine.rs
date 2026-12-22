@@ -352,6 +352,17 @@ impl Database {
         })
     }
 
+    /// Whether `session_id` holds the briefing produced by an earlier combine.
+    pub fn is_combine_target(&self, session_id: &SessionId) -> Result<bool, ServerError> {
+        let conn = self.lock();
+        let found = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM combine_jobs WHERE target_session_id = ?1)",
+            params![session_id.to_string()],
+            |row| row.get::<_, bool>(0),
+        )?;
+        Ok(found)
+    }
+
     /// Load a single combine job and its ordered items by id.
     pub fn get_combine_job(&self, job_id: &str) -> Result<Option<CombineJobWithItems>, ServerError> {
         let conn = self.lock();

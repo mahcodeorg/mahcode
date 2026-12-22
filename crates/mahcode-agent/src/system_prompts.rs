@@ -124,6 +124,29 @@ pub fn subagent_system_prompt(name: Option<&str>) -> String {
     }
 }
 
+/// Preservation rules appended in code to every summarizer request
+/// (compaction, handoff, migration bridge, session combine), so they also
+/// apply when a custom prompt replaces a default one.
+pub const SHARED_SUMMARY_RULES: &str = concat!(
+    "Preservation rules (they apply in addition to the instructions above and override any request for brevity):\n",
+    "- An existing checkpoint or briefing in your input is the baseline: update and enrich it, do not summarize it again. ",
+    "Baselines appear as <previous-checkpoint>, <conversation-checkpoint>, <compacted-history> or <existing-briefing> blocks, ",
+    "or as an earlier handoff or combined-sessions briefing in the conversation.\n",
+    "- Carry forward still-relevant facts, decisions, user preferences, constraints, identifiers and open items, with their exact values.\n",
+    "- Drop or shorten an item only when it is explicitly superseded, resolved with no lasting relevance, or very old and no longer relevant. ",
+    "Standing user preferences and decisions never expire by age.\n",
+    "- When something is superseded, keep the new state and add a brief note of what it replaced.\n",
+    "- When space is tight, shorten old timeline entries and tool chatter first.\n",
+    "- Growing moderately is fine; shrinking the baseline is not a goal."
+);
+
+/// Size bound appended to rolling checkpoints (compaction and handoff). The
+/// number matches [`crate::summary_guard::CHECKPOINT_BUDGET_TOKENS`].
+pub const CHECKPOINT_BUDGET_RULE: &str = concat!(
+    "Size budget: keep the result under about 10,000 tokens. Only if it would exceed that, ",
+    "condense the oldest resolved items first; never drop standing preferences, decisions or open items to fit."
+);
+
 /// Default checkpoint prompt used by [`crate::compactor::ContextCompactor`].
 pub const DEFAULT_COMPACTION_PROMPT: &str = concat!(
     "You are a context compacter. Read the conversation and produce a tight, high-signal ",

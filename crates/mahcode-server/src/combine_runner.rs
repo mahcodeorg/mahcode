@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use async_trait::async_trait;
+use mahcode_agent::summary_guard::COMBINE_SEED_PREFIX;
 use mahcode_core::{Message, SessionId, SystemEvent};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -16,13 +16,11 @@ use crate::combine_state::{
     register_combine_locks, release_combine_locks, update_combine_locks,
 };
 use crate::db_combine::{CombineItemStatus, CombineJobStatus, CombineJobWithItems};
-use crate::db_memories::MemoryScope;
 use crate::dispatch_handoff::{HANDOFF_MODEL_PREF_KEY, MIGRATION_SUMMARY_MODEL_PREF_KEY};
+use crate::combine_input::load_combine_source;
+use crate::combine_reduce::{retention_warning, summarize_source, synthesize};
+pub use crate::combine_summarizer::{CombineSummarizer, LlmCombineSummarizer};
 use crate::memory_settings::ReflectionSettings;
-use crate::reflection::call_reflection_llm;
-use crate::reflection::digest::{DEFAULT_DIGEST_MAX_CHARS, SessionDigest, build_session_digest};
-use crate::reflection::extract::extract_candidates;
-use crate::reflection::merge::{SessionCandidate, merge_scope_group};
 use crate::session_launch::{NewSession, create_session_in_project, create_session_in_workspace};
 use crate::{AppState, ServerError};
 
@@ -30,178 +28,6 @@ const MAP_CONCURRENCY: usize = 3;
 const MAX_ITEM_RETRIES: u32 = 2;
 const RETRY_BASE_BACKOFF: Duration = Duration::from_millis(250);
 const STARTUP_RESUME_DELAY: Duration = Duration::from_secs(3);
-
-const SUMMARIZE_SYSTEM_PROMPT: &str = "\
-You are summarizing one past coding session so it can be combined with other sessions \
-from the same project into a single Collective Knowledge briefing.
-Extract only durable, concrete facts in crisp markdown:
-- **What was built/changed & how** (decisions, architecture, fixes)
-- **Key files & commands** (exact paths, endpoints, scripts)
-- **User preferences & decisions** (style, conventions, constraints)
-- **Open threads & gotchas** (bugs, TODOs, caveats)
-Do not invent details. Be concise and dense.";
-
-const SYNTHESIZE_SYSTEM_PROMPT: &str = "\
-You are cross-referencing chronological summaries of multiple coding sessions from the \
-same project into one unified **Collective Knowledge** briefing for a fresh session.
-Rules:
-- Deduplicate overlapping work cleanly.
-- When two sessions disagree or changed an approach, prefer the newer session's date and \
-  note what superseded what.
-- Keep concrete file paths, commands, API shapes, conventions, and open threads.
-- End with a compact **Source Sessions Index** listing each session title and date.";
-
-/// Abstraction over LLM summarization, synthesis, and memory extraction so
-/// unit tests can run the full pipeline deterministically without live API calls.
-#[async_trait]
-pub trait CombineSummarizer: Send + Sync {
-    async fn summarize_session(
-        &self,
-        state: &AppState,
-        session_id: SessionId,
-        model: &str,
-        title: &str,
-        created_at: &str,
-        transcript: &str,
-    ) -> Result<String, ServerError>;
-
-    async fn synthesize_collective(
-        &self,
-        state: &AppState,
-        reference_session_id: SessionId,
-        model: &str,
-        ordered_summaries: &[(String, String, String)],
-    ) -> Result<String, ServerError>;
-
-    async fn extract_and_save_memory(
-        &self,
-        state: &AppState,
-        project_id: &str,
-        model: &str,
-        reference_session_id: SessionId,
-        synthesized_text: &str,
-    ) -> Result<(), ServerError>;
-}
-
-/// Default production implementation using the configured native utility model
-/// and the existing `reflection` extraction/merge utilities.
-pub struct LlmCombineSummarizer;
-
-#[async_trait]
-impl CombineSummarizer for LlmCombineSummarizer {
-    async fn summarize_session(
-        &self,
-        state: &AppState,
-        session_id: SessionId,
-        model: &str,
-        title: &str,
-        created_at: &str,
-        transcript: &str,
-    ) -> Result<String, ServerError> {
-        let user_prompt = format!(
-            "Session: {title}\nCreated: {created_at}\n\nTranscript:\n{transcript}"
-        );
-        let resp = call_reflection_llm(
-            state,
-            model,
-            session_id,
-            SUMMARIZE_SYSTEM_PROMPT,
-            &user_prompt,
-        )
-        .await?;
-        let trimmed = resp.text.trim();
-        if trimmed.is_empty() {
-            return Err(ServerError::BadRequest(
-                "combine summarizer returned empty summary".into(),
-            ));
-        }
-        Ok(trimmed.to_string())
-    }
-
-    async fn synthesize_collective(
-        &self,
-        state: &AppState,
-        reference_session_id: SessionId,
-        model: &str,
-        ordered_summaries: &[(String, String, String)],
-    ) -> Result<String, ServerError> {
-        let mut combined = String::new();
-        for (idx, (title, created_at, summary)) in ordered_summaries.iter().enumerate() {
-            if idx > 0 {
-                combined.push_str("\n\n---\n\n");
-            }
-            combined.push_str(&format!(
-                "### Session {}: {} ({})\n\n{}",
-                idx + 1,
-                title,
-                created_at,
-                summary
-            ));
-        }
-        let resp = call_reflection_llm(
-            state,
-            model,
-            reference_session_id,
-            SYNTHESIZE_SYSTEM_PROMPT,
-            &combined,
-        )
-        .await?;
-        let trimmed = resp.text.trim();
-        if trimmed.is_empty() {
-            return Err(ServerError::BadRequest(
-                "combine synthesizer returned empty briefing".into(),
-            ));
-        }
-        Ok(trimmed.to_string())
-    }
-
-    async fn extract_and_save_memory(
-        &self,
-        state: &AppState,
-        project_id: &str,
-        model: &str,
-        reference_session_id: SessionId,
-        synthesized_text: &str,
-    ) -> Result<(), ServerError> {
-        let project = state
-            .db
-            .get_project_by_id(project_id)?
-            .ok_or_else(|| ServerError::NotFoundProject(project_id.to_string()))?;
-        let digest = SessionDigest {
-            session_id: reference_session_id,
-            project_id: project.id.clone(),
-            project_path: project.path.clone(),
-            project_name: project.name.clone(),
-            title: Some("Combined Sessions Briefing".to_string()),
-            text: synthesized_text.to_string(),
-            user_message_count: 1,
-        };
-        let extracted = extract_candidates(state, model, &digest).await?;
-        if extracted.candidates.is_empty() {
-            return Ok(());
-        }
-        let mut project_cands = Vec::new();
-        let mut global_cands = Vec::new();
-        for cand in extracted.candidates {
-            let entry = SessionCandidate {
-                session_id: reference_session_id,
-                candidate: cand,
-            };
-            match entry.candidate.scope {
-                MemoryScope::Project => project_cands.push(entry),
-                MemoryScope::Global => global_cands.push(entry),
-            }
-        }
-        if !project_cands.is_empty() {
-            merge_scope_group(state, model, MemoryScope::Project, Some(project_id), &project_cands)
-                .await?;
-        }
-        if !global_cands.is_empty() {
-            merge_scope_group(state, model, MemoryScope::Global, None, &global_cands).await?;
-        }
-        Ok(())
-    }
-}
 
 /// Resolve the utility model used for combine summarization/synthesis.
 ///
@@ -414,12 +240,8 @@ pub async fn run_combine_job_with_backoff(
                         return Ok(None);
                     }
 
-                    let transcript = match build_session_digest(
-                        &state.db,
-                        item.session_id,
-                        DEFAULT_DIGEST_MAX_CHARS,
-                    ) {
-                        Ok(d) => d.text,
+                    let source = match load_combine_source(&state.db, item.session_id) {
+                        Ok(source) => source,
                         Err(err) => {
                             let msg = format!("failed to read session {}: {err}", item.session_id);
                             let _ = state.db.update_combine_item_checkpoint(
@@ -448,16 +270,16 @@ pub async fn run_combine_job_with_backoff(
                             }
                         }
                         attempts += 1;
-                        match summarizer
-                            .summarize_session(
-                                &state,
-                                item.session_id,
-                                &model,
-                                &item.session_title,
-                                &item.session_created_at,
-                                &transcript,
-                            )
-                            .await
+                        match summarize_source(
+                            summarizer.as_ref(),
+                            &state,
+                            item.session_id,
+                            &model,
+                            &item.session_title,
+                            &item.session_created_at,
+                            &source,
+                        )
+                        .await
                         {
                             Ok(text) => {
                                 summary = Some(text);
@@ -590,9 +412,14 @@ pub async fn run_combine_job_with_backoff(
                 )
             })
             .collect();
-        match summarizer
-            .synthesize_collective(&state, reference_session_id, &model, &ordered)
-            .await
+        match synthesize(
+            summarizer.as_ref(),
+            &state,
+            reference_session_id,
+            &model,
+            ordered,
+        )
+        .await
         {
             Ok(text) => {
                 state.db.set_combine_job_synthesized_text(&job_id, &text)?;
@@ -650,6 +477,10 @@ pub async fn run_combine_job_with_backoff(
         return state.db.get_combine_job(&job_id);
     }
 
+    // Recomputed from the persisted items, so it survives a restart.
+    let warning = retention_warning(&data.items, &synthesized_text);
+    let delete_sources = data.job.delete_sources && warning.is_none();
+
     // Stage 4: committing (idempotent)
     let target_session_id = if let Some(existing_target) = data.job.target_session_id {
         existing_target
@@ -697,9 +528,10 @@ pub async fn run_combine_job_with_backoff(
                 },
             )?
         };
-        let seed_prompt = format!(
-            "Combined Collective Knowledge briefing from {total} sessions:"
-        );
+        let mut seed_prompt = format!("{COMBINE_SEED_PREFIX}{total} sessions:");
+        if let Some(warning) = &warning {
+            seed_prompt.push_str(&format!("\n\n[mahcode: {warning}]"));
+        }
         state
             .db
             .insert_message(&Message::user(new_session.id, seed_prompt))?;
@@ -735,7 +567,7 @@ pub async fn run_combine_job_with_backoff(
         if *source_id == target_session_id {
             continue;
         }
-        if data.job.delete_sources {
+        if delete_sources {
             match crate::session_delete::delete_idle_session_tree(&state, *source_id).await {
                 Ok(_) | Err(ServerError::NotFoundSession(_)) => {}
                 Err(err) => {
@@ -768,6 +600,16 @@ pub async fn run_combine_job_with_backoff(
 
     // Stage 6: done (prune intermediate payloads + unlock)
     state.db.complete_and_prune_combine_job(&job_id)?;
+    if let Some(warning) = &warning {
+        warn!(job_id = %job_id, %warning, "combine kept its source sessions");
+        state
+            .db
+            .update_combine_job_status(&job_id, CombineJobStatus::Done, Some(warning))?;
+        let _ = state.event_bus.publish(SystemEvent::ErrorOccurred {
+            session_id: Some(target_session_id),
+            message: warning.clone(),
+        });
+    }
     release_combine_locks(&session_ids);
     emit_combine_updated(
         &state,
@@ -778,7 +620,7 @@ pub async fn run_combine_job_with_backoff(
         total,
         &session_ids,
         Some(target_session_id),
-        None,
+        warning,
     );
 
     state.db.get_combine_job(&job_id)

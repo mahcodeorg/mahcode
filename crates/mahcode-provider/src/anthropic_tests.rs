@@ -566,3 +566,11 @@ fn mock_sse_stream_full_conversation() {
         })
     );
 }
+
+#[test]
+fn parse_message_delta_reports_a_length_stop() {
+    let data = r#"{"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":9}}"#;
+    let chunks = parse_anthropic_sse("message_delta", data).expect("must parse");
+    assert_eq!(chunks.len(), 2);
+    assert!(chunks[1].is_truncation());
+}

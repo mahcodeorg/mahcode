@@ -51,6 +51,7 @@ pub(crate) fn portable_context(
 ) -> Option<PortableContext> {
     let messages = state.db.list_messages(&session_id).ok()?;
     let tool_calls = state.db.list_tool_calls(&session_id).unwrap_or_default();
+    let messages = crate::engine_checkpoint::with_bot_checkpoint(state, session_id, messages);
     portable_context_from_records(&messages, &tool_calls, current_prompt, max_chars)
 }
 
@@ -71,8 +72,7 @@ pub(crate) fn portable_context_from_records(
             let block = if body.is_empty() {
                 None
             } else {
-                let capped = truncate_from_start(body, max_chars / 2);
-                Some(format!("[Earlier conversation summary]\n{capped}\n\n"))
+                Some(crate::engine_checkpoint::summary_block(body, max_chars))
             };
             (block, &messages[idx + 1..])
         }
@@ -114,9 +114,20 @@ pub(crate) fn portable_context_from_records(
         return None;
     }
 
-    let summary_chars = summary_block.as_ref().map_or(0, |s| s.chars().count());
-    let remaining_chars = max_chars.saturating_sub(summary_chars);
-    let (start, omitted) = fit_newest(&kept, remaining_chars);
+    let mut summary_block = summary_block;
+    let fit = |block: &Option<String>| {
+        let used = block.as_ref().map_or(0, |s| s.chars().count());
+        fit_newest(&kept, max_chars.saturating_sub(used))
+    };
+    let (mut start, mut omitted) = fit(&summary_block);
+    // A handoff or combine briefing is already a summary: when it would fall
+    // off the replayed turns, carry it like a checkpoint.
+    if summary_block.is_none()
+        && let Some(briefing) = crate::engine_checkpoint::omitted_briefing(tail, &kept[start..])
+    {
+        summary_block = Some(crate::engine_checkpoint::summary_block(&briefing, max_chars));
+        (start, omitted) = fit(&summary_block);
+    }
     let included = kept.len() - start;
     let truncated = omitted > 0;
     let dropped = kept[..start].to_vec();
@@ -187,20 +198,6 @@ fn strip_checkpoint_markers(raw: &str) -> &str {
         .strip_suffix(CHECKPOINT_SUFFIX)
         .unwrap_or(stripped)
         .trim()
-}
-
-fn truncate_from_start(text: &str, max_chars: usize) -> String {
-    let count = text.chars().count();
-    if count <= max_chars {
-        return text.to_string();
-    }
-    if max_chars <= 3 {
-        return "...".chars().take(max_chars).collect();
-    }
-    let keep = max_chars - 3;
-    let skip = count - keep;
-    let tail: String = text.chars().skip(skip).collect();
-    format!("...{tail}")
 }
 
 fn summarize_tools(tools: &[ToolCallRecord]) -> Option<String> {

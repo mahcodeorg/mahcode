@@ -15,7 +15,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use mahcode_agent::summary_guard::with_summary_rules;
 use mahcode_agent::system_prompts::BRIDGE_SUMMARY_PROMPT;
+use mahcode_agent::summary_request::{
+    TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit_for,
+};
 use mahcode_core::{Message, SessionId};
 use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
 use tracing::warn;
@@ -96,10 +100,10 @@ where
         .map(|(_, slug)| slug.to_string())
         .unwrap_or_else(|| selected_model_id.clone());
 
-    let request = CompletionRequest::new(
+    let mut request = CompletionRequest::new(
         normalized_model,
         vec![
-            Message::system(session_id, BRIDGE_SUMMARY_PROMPT),
+            Message::system(session_id, with_summary_rules(BRIDGE_SUMMARY_PROMPT)),
             Message::user(
                 session_id,
                 format!(
@@ -108,6 +112,8 @@ where
             ),
         ],
     );
+
+    set_summary_output_limit_for(&mut request, &selected_model_id);
 
     let summary = match summarize(state, selected_model_id.clone(), request).await {
         Ok(text) => text,
@@ -139,6 +145,7 @@ pub(crate) fn render_dropped_for_summary(dropped: &[String], max_chars: usize) -
     }
     let mut out = String::new();
     if start > 0 {
+        warn!(omitted = start, "oldest dropped turns exceed the bridge summarizer cap");
         out.push_str("[earlier dropped messages omitted]\n\n");
     }
     for entry in &dropped[start..] {
@@ -222,17 +229,17 @@ pub(crate) fn rewrite_with_summary(
 /// Invoke `provider.stream` and collect the full text response under `timeout`.
 pub(crate) async fn collect_summary_with_timeout(
     provider: Arc<dyn LlmProvider>,
-    request: CompletionRequest,
+    mut request: CompletionRequest,
     timeout: Duration,
 ) -> Result<String, String> {
     tokio::time::timeout(timeout, async move {
-        let mut stream = provider
-            .stream(&request)
+        let mut stream = open_summary_stream(provider.as_ref(), &mut request)
             .await
             .map_err(|err| format!("bridge summary provider error: {err}"))?;
         let mut buf = String::new();
         while let Some(chunk) = stream.next().await {
             match chunk {
+                Ok(chunk) if chunk.is_truncation() => return Err(TRUNCATED_SUMMARY.to_string()),
                 Ok(StreamChunk::Content(delta)) => buf.push_str(&delta),
                 Ok(StreamChunk::Done(_)) => break,
                 Ok(_) => {}

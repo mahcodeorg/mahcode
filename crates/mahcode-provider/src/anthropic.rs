@@ -552,14 +552,19 @@ fn parse_message_delta(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
     #[derive(Deserialize)]
     struct Payload {
         usage: Option<Usage>,
+        delta: Option<Delta>,
     }
     #[derive(Deserialize)]
     struct Usage {
         output_tokens: u64,
     }
+    #[derive(Deserialize)]
+    struct Delta {
+        stop_reason: Option<String>,
+    }
 
     let payload: Payload = serde_json::from_str(data).map_err(ProviderError::Json)?;
-    Ok(payload
+    let mut chunks: Vec<StreamChunk> = payload
         .usage
         .map(|u| {
             StreamChunk::Usage(TokenUsage {
@@ -568,7 +573,14 @@ fn parse_message_delta(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
             })
         })
         .into_iter()
-        .collect())
+        .collect();
+    // Only a length stop is reported early; `message_stop` ends every stream.
+    if let Some(reason) = payload.delta.and_then(|d| d.stop_reason)
+        && crate::types::is_length_limit_reason(&reason)
+    {
+        chunks.push(StreamChunk::Done(Some(reason)));
+    }
+    Ok(chunks)
 }
 
 fn parse_error(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
