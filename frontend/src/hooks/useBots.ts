@@ -42,6 +42,7 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
   const aliveRef = useRef(true);
   const botSessionIdsRef = useRef<Set<string>>(new Set());
   const botsRef = useRef<BotView[]>([]);
+  const fetchSeqRef = useRef(0);
 
   useEffect(() => {
     botsRef.current = bots;
@@ -55,13 +56,15 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
   }, []);
 
   const refreshBots = useCallback(async () => {
+    // Only the newest request may apply: a slower, older response is stale.
+    const seq = ++fetchSeqRef.current;
     try {
       const next = await apiListBots(api.workspaceClient());
-      if (!aliveRef.current) return;
+      if (!aliveRef.current || seq !== fetchSeqRef.current) return;
       setBots(Array.isArray(next) ? next : []);
       setError(null);
     } catch (err) {
-      if (!aliveRef.current) return;
+      if (!aliveRef.current || seq !== fetchSeqRef.current) return;
       setError((err as Error).message || 'Could not load project bots');
     } finally {
       if (aliveRef.current) setLoading(false);

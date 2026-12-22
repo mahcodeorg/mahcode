@@ -389,3 +389,25 @@ fn session_migration_events_serde_roundtrip() {
     let decoded: SystemEvent = serde_json::from_value(encoded).expect("finished deserializes");
     assert_eq!(decoded, finished);
 }
+
+#[test]
+fn session_read_changed_matches_the_web_client_shape() {
+    let session_id = crate::SessionId::new();
+    let unread = SystemEvent::SessionReadChanged {
+        session_id,
+        last_read_at: None,
+        unread: true,
+    };
+    let json = serde_json::to_value(&unread).expect("serialize");
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "type": "session_read_changed",
+            "session_id": session_id.to_string(),
+            "last_read_at": null,
+            "unread": true,
+        })
+    );
+    let back: SystemEvent = serde_json::from_value(json).expect("deserialize");
+    assert_eq!(back, unread);
+}

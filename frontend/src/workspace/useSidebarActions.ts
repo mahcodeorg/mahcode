@@ -56,9 +56,9 @@ export function useSidebarActions(deps: Deps): SidebarActions {
         ...sessionActions,
         toggleRead: (s: SessionRecord) => {
           const makeUnread = !s.unread;
-          patchSession(s.id, { unread: makeUnread });
+          patchSession(s.id, { unread: makeUnread, marked_unread: makeUnread });
           (makeUnread ? markSessionUnread(client, s.id) : markSessionRead(client, s.id)).catch((error: unknown) => {
-            patchSession(s.id, { unread: !makeUnread });
+            patchSession(s.id, { unread: !makeUnread, marked_unread: !makeUnread });
             toast(`Could not update read state: ${describe(error)}`, 'error');
           });
         },

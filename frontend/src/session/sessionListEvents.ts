@@ -2,6 +2,7 @@
 // session list. Pure so it can be unit tested without a socket.
 
 import type { SessionRecord, SystemEvent } from '../api/types';
+import { UNREAD_ELIGIBLE_STATUSES } from '../api/workspaces';
 import { contextTokensOf } from './contextTokens';
 
 export interface SessionListUpdate {
@@ -58,8 +59,19 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
       return { sessions, refresh: true };
     case 'session_renamed':
       return patch(event.session_id, { title: event.title });
-    case 'session_status_changed':
-      return patch(event.session_id, { status: event.status, updated_at: nowIso, status_changed_at: nowIso });
+    case 'session_status_changed': {
+      // Mirrors the server: every terminal status write advances
+      // status_changed_at, so the session is unread again even if it already
+      // was in that status.
+      const finished = UNREAD_ELIGIBLE_STATUSES.includes(event.status);
+      return patch(event.session_id, {
+        status: event.status,
+        updated_at: nowIso,
+        status_changed_at: nowIso,
+        unread: finished,
+        ...(finished ? { marked_unread: false } : {}),
+      });
+    }
     case 'session_metadata_changed':
       return patch(event.session_id, { pinned_at: event.pinned_at, archived_at: event.archived_at });
     case 'session_model_changed':

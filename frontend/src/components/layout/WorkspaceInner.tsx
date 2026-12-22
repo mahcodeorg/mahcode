@@ -7,6 +7,7 @@ import { useWorkspaceData } from '../../session/useWorkspaceData';
 import type { ServerConfig, ServerDraft } from '../../store/servers';
 import { DESKTOP_QUERY, useMediaQuery } from '../../workspace/useMediaQuery';
 import { useSessionRoute } from '../../workspace/useSessionRoute';
+import { withSessionUnread } from '../../workspace/readState';
 import { useShellActions } from '../../workspace/useShellActions';
 import { useSidebarActions } from '../../workspace/useSidebarActions';
 import { useShellShortcuts } from '../../workspace/useShellShortcuts';
@@ -265,6 +266,11 @@ export function WorkspaceInner({
     [data.sessions, bots.botSessionIds],
   );
 
+  const botsByProject = useMemo(
+    () => withSessionUnread(bots.botsByProject, botSessionsById),
+    [bots.botsByProject, botSessionsById],
+  );
+
   const runningManagedByBot = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of data.sessions) {
@@ -439,7 +445,7 @@ export function WorkspaceInner({
         setCreating('project');
       }}
       onOpenSettings={desktop ? undefined : openSettings}
-      botsByProject={bots.botsByProject}
+      botsByProject={botsByProject}
       runningManagedByBot={runningManagedByBot}
       compactingSessionIds={bots.compactingSessionIds}
       botSessionIds={bots.botSessionIds}

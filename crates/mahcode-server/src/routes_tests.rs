@@ -27,6 +27,8 @@ mod model_metadata_tests;
 mod subagent_tests;
 #[path = "workspace_events_tests.rs"]
 mod workspace_events_tests;
+#[path = "routes_read_state_tests.rs"]
+mod read_state_tests;
 #[path = "routes_session_meta_tests.rs"]
 mod session_meta_tests;
 #[path = "routes_projects_tests.rs"]
