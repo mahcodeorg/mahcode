@@ -16,7 +16,13 @@ import type { ModelInfo, SessionRecord } from '../../../api/types';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BotAvatar } from '../../bots/BotAvatar';
 import { BotAvatarPickerModal } from '../../bots/BotAvatarPickerModal';
-import { botStatusLabel, formatTokenCount } from '../../bots/botVisuals';
+import {
+  botActivityBorderClass,
+  botActivityState,
+  botStatusLabel,
+  countRunningManagedSessions,
+  formatTokenCount,
+} from '../../bots/botVisuals';
 import { BotSchedulesCard } from './BotSchedulesCard';
 import { McpSection } from './McpSection';
 import type { OverviewData } from './OverviewCard';
@@ -90,6 +96,9 @@ export function BotOverview({
   const contextTokens = bot.context_tokens ?? 0;
   const threshold = bot.auto_compact_tokens ?? 0;
   const ratio = threshold > 0 ? Math.min(1, contextTokens / threshold) : 0;
+  const runningManagedCount = countRunningManagedSessions(managedSessions);
+  const activity = botActivityState(bot, runningManagedCount);
+  const avatarBorderClass = botActivityBorderClass(activity);
 
   const handleAvatarChange = async (icon: string) => {
     setSavingAvatar(true);
@@ -218,18 +227,30 @@ export function BotOverview({
               aria-expanded={avatarPickerOpen}
               aria-label="Change bot avatar"
               title="Change avatar"
+              data-bot-activity={activity}
               onClick={() => setAvatarPickerOpen((v) => !v)}
-              className="group relative shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))] disabled:opacity-60"
+              className="group relative h-14 w-14 shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))] disabled:opacity-60"
             >
-              <BotAvatar icon={bot.icon} sizeClass="h-14 w-14" />
-              <span className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-xl bg-black/60 py-0.5 text-center text-[9px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+              <span
+                className={clsx(
+                  'flex h-full w-full items-center justify-center rounded-xl',
+                  avatarBorderClass,
+                )}
+              >
+                <BotAvatar
+                  icon={bot.icon}
+                  sizeClass="h-full w-full"
+                  className={clsx(avatarBorderClass && 'border-transparent')}
+                />
+              </span>
+              <span className="pointer-events-none absolute inset-x-0 bottom-0 z-10 rounded-b-xl bg-black/60 py-0.5 text-center text-[9px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 Change
               </span>
             </button>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-semibold text-fg">{bot.name}</div>
               <div className="truncate text-[10px] text-faint">
-                {botStatusLabel(bot)}
+                {botStatusLabel(bot, runningManagedCount)}
                 {bot.selected_model ? ` · ${bot.selected_model}` : ''}
               </div>
             </div>

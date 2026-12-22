@@ -182,6 +182,7 @@ export function ProjectGroupSection({
             <div className="ml-3.5 mt-0.5">
               <ProjectBotStrip
                 bots={props.botsByProject?.get(projectId) ?? []}
+                runningManagedByBot={props.runningManagedByBot}
                 activeSessionId={props.activeSessionId}
                 projectLabel={group.label}
                 readOnly={props.readOnly}

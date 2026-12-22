@@ -645,3 +645,86 @@ body {
 /* Project accordion chevron: rotates 90deg when open. */
 .project-chevron { transition: transform 150ms ease; }
 @media (prefers-reduced-motion: reduce) { .project-chevron { transition: none; } }
+
+/* ------------------------------------------- Active / waiting bot borders */
+.bot-border-active,
+.bot-border-waiting {
+  position: relative;
+  overflow: hidden;
+  padding: 2px;
+  border-radius: 0.875rem;
+}
+.bot-border-active::before,
+.bot-border-waiting::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) rotate(0deg);
+  pointer-events: none;
+}
+.bot-border-active {
+  box-shadow: 0 0 14px -4px rgb(var(--progress) / 0.5);
+}
+.bot-border-active::before {
+  background: conic-gradient(
+    from 0deg,
+    rgb(var(--progress) / 0.14) 0deg 220deg,
+    rgb(var(--progress) / 0.6) 285deg,
+    rgb(var(--progress)) 342deg,
+    rgb(var(--progress) / 0.14) 360deg
+  );
+  animation: snake-spin 2.2s linear infinite;
+}
+.bot-border-waiting {
+  box-shadow: 0 0 10px -5px rgb(var(--progress) / 0.35);
+}
+.bot-border-waiting::before {
+  background: conic-gradient(
+    from 0deg,
+    rgb(var(--progress) / 0.1) 0deg 145deg,
+    rgb(var(--progress) / 0.5) 210deg,
+    rgb(var(--progress) / 0.1) 275deg,
+    rgb(var(--progress) / 0.5) 330deg,
+    rgb(var(--progress) / 0.1) 360deg
+  );
+  animation: snake-spin 4.2s linear infinite;
+}
+.bot-border-active > *,
+.bot-border-waiting > * {
+  position: relative;
+  z-index: 1;
+}
+
+.waiting-banner {
+  position: relative;
+  overflow: hidden;
+}
+.waiting-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(var(--progress) / 0.08), transparent);
+  transform: translateX(-100%);
+  animation: row-sweep 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-border-active::before,
+  .bot-border-waiting::before,
+  .waiting-banner::after {
+    animation: none;
+  }
+  .waiting-banner::after {
+    display: none;
+  }
+  .bot-border-active {
+    box-shadow: 0 0 0 2px rgb(var(--progress) / 0.65);
+  }
+  .bot-border-waiting {
+    box-shadow: 0 0 0 1.5px rgb(var(--progress) / 0.4);
+  }
+}
