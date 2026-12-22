@@ -83,8 +83,49 @@ if [[ $DO_APP == 1 ]]; then
     esac
 fi
 
+# adb: PATH first, then the SDK from ANDROID_HOME / ANDROID_SDK_ROOT,
+# frontend/android/local.properties (sdk.dir) or the usual install locations.
+find_adb() {
+    if command -v adb >/dev/null 2>&1; then command -v adb; return 0; fi
+    local sdk_dir=""
+    if [[ -f frontend/android/local.properties ]]; then
+        sdk_dir="$(sed -n 's/^sdk\.dir=//p' frontend/android/local.properties | tail -1)"
+    fi
+    local candidate
+    for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$sdk_dir" \
+        "$HOME/.local/share/android-sdk" "$HOME/Android/Sdk" "$HOME/Library/Android/sdk" \
+        "/opt/homebrew/share/android-commandlinetools" "/opt/android-sdk"; do
+        if [[ -n "$candidate" && -x "$candidate/platform-tools/adb" ]]; then
+            echo "$candidate/platform-tools/adb"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# JDK for Gradle: keep a working JAVA_HOME, else java on PATH, else the usual
+# install locations (local JDK, Android Studio's bundled JBR, Homebrew, /usr/lib/jvm).
+ensure_java_home() {
+    if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then return 0; fi
+    unset JAVA_HOME
+    if command -v java >/dev/null 2>&1; then return 0; fi
+    local candidate
+    for candidate in "$HOME/.local/share/jdk" "$HOME/.local/share/jdk"/*/ \
+        /opt/android-studio/jbr "$HOME/.local/share/JetBrains/Toolbox/apps/android-studio/jbr" \
+        "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+        /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home /usr/lib/jvm/*/; do
+        if [[ -x "${candidate%/}/bin/java" ]]; then
+            export JAVA_HOME="${candidate%/}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+ADB="$(find_adb || true)"
+
 has_adb_device() {
-    command -v adb >/dev/null 2>&1 && adb devices | awk 'NR>1 && $2=="device"' | grep -q .
+    [[ -n "$ADB" ]] && "$ADB" devices | awk 'NR>1 && $2=="device"' | grep -q .
 }
 
 if [[ $DO_PHONE == auto ]]; then
@@ -92,6 +133,11 @@ if [[ $DO_PHONE == auto ]]; then
         DO_PHONE=1
     else
         DO_PHONE=0
+        if [[ -z "$ADB" ]]; then
+            step "Android: skipped (adb not found; set ANDROID_HOME or add platform-tools to PATH)"
+        else
+            step "Android: skipped (no authorized adb device; enable USB debugging and accept the prompt)"
+        fi
     fi
 fi
 
@@ -100,13 +146,23 @@ if [[ $DO_PHONE == 1 ]]; then
     if ! has_adb_device; then
         echo "    skipped: no adb device connected"
     else
-        if [[ "$HOST_OS" == "Darwin" && -d "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home" ]]; then
-            export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
+        if ! ensure_java_home; then
+            echo "error: no JDK found for the Android build; set JAVA_HOME" >&2
+            exit 1
         fi
+        ok "adb: $ADB"
+        ok "java: ${JAVA_HOME:-$(command -v java)}"
+        APK=frontend/android/app/build/outputs/apk/debug/app-debug.apk
+        rm -f "$APK"
         (cd frontend && npm run build && npx cap sync android && cd android && ./gradlew assembleDebug)
-        adb install -r frontend/android/app/build/outputs/apk/debug/app-debug.apk
-        adb shell monkey -p dev.mahcode.app -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
-        ok "APK installed and launched"
+        if [[ ! -f "$APK" ]]; then
+            echo "error: Gradle finished but $APK was not produced" >&2
+            exit 1
+        fi
+        "$ADB" shell am force-stop dev.mahcode.app >/dev/null 2>&1 || true
+        "$ADB" install -r "$APK"
+        "$ADB" shell monkey -p dev.mahcode.app -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+        ok "APK installed and relaunched ($("$ADB" shell dumpsys package dev.mahcode.app | sed -n 's/.*lastUpdateTime=//p' | head -1))"
     fi
 fi
 

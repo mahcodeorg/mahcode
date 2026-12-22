@@ -10,6 +10,7 @@
 
 - Symptom: turns (Antigravity and Claude Code alike) finished in the daemon, but the web/phone UI kept "running" and showed no replies until Stop. Daemon logs and a recorded event stream were correct; the client socket had gone half-dead (sends still worked, nothing arrived). A wedged Vite proxy socket with ~180 KB unread was observed on the desktop.
 - `api/ws.ts`: any inbound frame marks the socket alive. No frame for `STALE_AFTER_MS` (60 s; pings every 25 s) drops and reconnects it, which re-subscribes and re-hydrates. `checkLiveness()` pings on focus/online and reconnects if nothing answers within 5 s (`useWorkspaceSocket.ts`).
+- `scripts/reload-all.sh` (Linux): finds `adb` via PATH / `ANDROID_HOME` / `local.properties` `sdk.dir` / `~/.local/share/android-sdk`, and a JDK via `JAVA_HOME` / PATH / `~/.local/share/jdk` / Android Studio JBR / `/usr/lib/jvm`. It no longer skips the phone silently, verifies the APK was produced, and force-stops and relaunches the app. Verified end-to-end on the connected phone.
 - Open: the daemon's per-client send queue is unbounded (`ws.rs`), so a stalled client grows daemon memory.
 - Gates: `tsc -b` clean, vitest 194 files / 1305 tests, `vite build` ok, naming clean. Frontend-only (no Rust changes).
 
