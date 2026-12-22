@@ -63,6 +63,15 @@ pub mod db_workspaces;
 #[cfg(test)]
 #[path = "db_workspaces_tests.rs"]
 mod db_workspaces_tests;
+pub mod db_migrations_bots;
+pub mod db_bots;
+#[cfg(test)]
+#[path = "db_bots_tests.rs"]
+mod db_bots_tests;
+pub mod routes_bots;
+#[cfg(test)]
+#[path = "routes_bots_tests.rs"]
+mod routes_bots_tests;
 pub mod db_migrations_review;
 pub mod db_review_notes;
 #[cfg(test)]

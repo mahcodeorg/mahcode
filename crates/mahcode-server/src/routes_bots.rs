@@ -1,0 +1,499 @@
+//! HTTP routes for Project Bots CRUD (`/api/bots` and
+//! `/api/projects/{project_id}/bots`).
+
+use axum::Json;
+use axum::Router;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use chrono::Utc;
+use mahcode_core::{SessionStatus, SystemEvent};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::db_bots::{
+    BotCheckpointRecord, BotPatch, BotRecord, DEFAULT_AUTO_COMPACT_TOKENS,
+    DEFAULT_KEEP_RECENT_TURNS, MAX_BOTS_PER_PROJECT,
+};
+use crate::error::ServerError;
+use crate::session_attention::{SessionAttention, session_attention_for};
+use crate::session_delete::delete_idle_session_tree;
+use crate::session_launch::{NewSession, create_session_in_project};
+
+const DEFAULT_BOT_ICON: &str = "bot";
+const DEFAULT_BOT_COLOR: &str = "purple";
+const MAX_BOT_NAME_CHARS: usize = 48;
+const MAX_BOT_BADGE_CHARS: usize = 32;
+const MAX_BOT_INSTRUCTIONS_CHARS: usize = 20_000;
+const MIN_KEEP_RECENT_TURNS: i64 = 1;
+const MAX_KEEP_RECENT_TURNS: i64 = 20;
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ListBotsQuery {
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateBotRequest {
+    pub name: String,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub instructions: Option<String>,
+    pub model: Option<String>,
+    pub compactor_model: Option<String>,
+    pub compactor_prompt: Option<String>,
+    pub auto_compact_tokens: Option<i64>,
+    pub keep_recent_turns: Option<i64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct UpdateBotRequest {
+    pub name: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub instructions: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub compactor_model: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub compactor_prompt: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub auto_compact_tokens: Option<Option<i64>>,
+    pub keep_recent_turns: Option<i64>,
+}
+
+/// Enriched bot representation returned by REST endpoints.
+#[derive(Debug, Clone, Serialize)]
+pub struct BotView {
+    #[serde(flatten)]
+    pub bot: BotRecord,
+    pub status: SessionStatus,
+    pub unread: bool,
+    pub attention: Option<SessionAttention>,
+    pub context_tokens: Option<u64>,
+    pub selected_model: Option<String>,
+    pub managed_session_count: usize,
+    pub schedule_count: usize,
+    pub latest_checkpoint: Option<BotCheckpointRecord>,
+}
+
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+fn err_resp(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
+    (
+        status,
+        Json(json!({ "error": code, "message": message.into() })),
+    )
+        .into_response()
+}
+
+fn validate_name(raw: &str) -> Result<String, (&'static str, String)> {
+    let trimmed = raw.trim();
+    let len = trimmed.chars().count();
+    if len == 0 || len > MAX_BOT_NAME_CHARS {
+        return Err((
+            "invalid_name",
+            format!("bot name must be between 1 and {MAX_BOT_NAME_CHARS} characters"),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_badge_field(
+    raw: &str,
+    field: &str,
+    code: &'static str,
+) -> Result<String, (&'static str, String)> {
+    let trimmed = raw.trim();
+    let len = trimmed.chars().count();
+    if len == 0 || len > MAX_BOT_BADGE_CHARS {
+        return Err((
+            code,
+            format!("bot {field} must be between 1 and {MAX_BOT_BADGE_CHARS} characters"),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_instructions(raw: &str) -> Result<String, (&'static str, String)> {
+    if raw.chars().count() > MAX_BOT_INSTRUCTIONS_CHARS {
+        return Err((
+            "invalid_instructions",
+            format!("bot instructions must be at most {MAX_BOT_INSTRUCTIONS_CHARS} characters"),
+        ));
+    }
+    Ok(raw.to_string())
+}
+
+fn normalize_optional_text(raw: Option<String>) -> Option<String> {
+    raw.and_then(|s| {
+        let trimmed = s.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    })
+}
+
+fn validate_keep_recent_turns(value: i64) -> Result<i64, (&'static str, String)> {
+    if !(MIN_KEEP_RECENT_TURNS..=MAX_KEEP_RECENT_TURNS).contains(&value) {
+        return Err((
+            "invalid_keep_recent_turns",
+            format!(
+                "keep_recent_turns must be between {MIN_KEEP_RECENT_TURNS} and {MAX_KEEP_RECENT_TURNS}"
+            ),
+        ));
+    }
+    Ok(value)
+}
+
+fn validate_auto_compact_tokens(value: i64) -> Result<Option<i64>, (&'static str, String)> {
+    if value < 0 {
+        return Err((
+            "invalid_auto_compact_tokens",
+            "auto_compact_tokens must be >= 0".to_string(),
+        ));
+    }
+    Ok((value > 0).then_some(value))
+}
+
+fn build_bot_view(
+    state: &AppState,
+    bot: BotRecord,
+    stats_map: &std::collections::HashMap<mahcode_core::SessionId, crate::SessionMessageStats>,
+) -> BotView {
+    let session = state.db.get_session(&bot.session_id).ok().flatten();
+    let status = session
+        .as_ref()
+        .map(|s| s.status)
+        .unwrap_or(SessionStatus::Idle);
+    let unread = session.as_ref().is_some_and(|s| s.unread);
+    let selected_model = session.as_ref().and_then(|s| s.selected_model.clone());
+    let attention = session_attention_for(state, bot.session_id);
+    let context_tokens = stats_map
+        .get(&bot.session_id)
+        .and_then(|s| s.context_tokens);
+    let managed_session_count = state
+        .db
+        .count_managed_sessions_for_bot(&bot.session_id)
+        .unwrap_or(0);
+    let schedule_count = state.db.count_schedules_for_bot(&bot.id).unwrap_or(0);
+    let latest_checkpoint = state
+        .db
+        .latest_bot_checkpoint(&bot.session_id)
+        .ok()
+        .flatten();
+    BotView {
+        bot,
+        status,
+        unread,
+        attention,
+        context_tokens,
+        selected_model,
+        managed_session_count,
+        schedule_count,
+        latest_checkpoint,
+    }
+}
+
+fn list_bots_response(state: &AppState, project_id: Option<&str>) -> Response {
+    let bots = match state.db.list_bots(project_id) {
+        Ok(rows) => rows,
+        Err(err) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string()),
+    };
+    let stats_map = state.db.session_message_stats().unwrap_or_default();
+    let views: Vec<BotView> = bots
+        .into_iter()
+        .map(|bot| build_bot_view(state, bot, &stats_map))
+        .collect();
+    (StatusCode::OK, Json(views)).into_response()
+}
+
+pub async fn list_bots(
+    State(state): State<AppState>,
+    Query(query): Query<ListBotsQuery>,
+) -> Response {
+    list_bots_response(&state, query.project_id.as_deref())
+}
+
+pub async fn list_project_bots(
+    State(state): State<AppState>,
+    Path(project_id): Path<String>,
+) -> Response {
+    match state.db.get_project_by_id(&project_id) {
+        Ok(Some(_)) => list_bots_response(&state, Some(&project_id)),
+        Ok(None) => err_resp(StatusCode::NOT_FOUND, "project_not_found", "project not found"),
+        Err(err) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string()),
+    }
+}
+
+pub async fn create_bot(
+    State(state): State<AppState>,
+    Path(project_id): Path<String>,
+    Json(req): Json<CreateBotRequest>,
+) -> Response {
+    let project = match state.db.get_project_by_id(&project_id) {
+        Ok(Some(p)) => p,
+        Ok(None) => return err_resp(StatusCode::NOT_FOUND, "project_not_found", "project not found"),
+        Err(err) => {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+        }
+    };
+
+    let name = match validate_name(&req.name) {
+        Ok(v) => v,
+        Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+    };
+    let icon = match req.icon.as_deref() {
+        Some(raw) => match validate_badge_field(raw, "icon", "invalid_icon") {
+            Ok(v) => v,
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => DEFAULT_BOT_ICON.to_string(),
+    };
+    let color = match req.color.as_deref() {
+        Some(raw) => match validate_badge_field(raw, "color", "invalid_color") {
+            Ok(v) => v,
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => DEFAULT_BOT_COLOR.to_string(),
+    };
+    let instructions = match req.instructions.as_deref() {
+        Some(raw) => match validate_instructions(raw) {
+            Ok(v) => v,
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => String::new(),
+    };
+    let keep_recent_turns = match req.keep_recent_turns {
+        Some(v) => match validate_keep_recent_turns(v) {
+            Ok(valid) => valid,
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => DEFAULT_KEEP_RECENT_TURNS,
+    };
+    let auto_compact_tokens = match req.auto_compact_tokens {
+        Some(v) => match validate_auto_compact_tokens(v) {
+            Ok(valid) => valid,
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => Some(DEFAULT_AUTO_COMPACT_TOKENS),
+    };
+
+    match state.db.count_bots_for_project(&project_id) {
+        Ok(count) if count >= MAX_BOTS_PER_PROJECT => {
+            return err_resp(
+                StatusCode::CONFLICT,
+                "bot_limit_reached",
+                format!("project already has the maximum of {MAX_BOTS_PER_PROJECT} bots"),
+            );
+        }
+        Ok(_) => {}
+        Err(err) => {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+        }
+    }
+
+    let session = match create_session_in_project(
+        &state,
+        NewSession {
+            project: &project,
+            agent: "Code",
+            title: Some(name.clone()),
+            model: req.model,
+            ttl_seconds: None,
+            automation_id: None,
+            owner_session_id: None,
+        },
+    ) {
+        Ok(session) => session,
+        Err(err) => {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+        }
+    };
+
+    let now = Utc::now().timestamp_millis();
+    let bot = BotRecord {
+        id: Uuid::new_v4().to_string(),
+        project_id,
+        session_id: session.id,
+        name,
+        icon,
+        color,
+        instructions,
+        compactor_model: normalize_optional_text(req.compactor_model),
+        compactor_prompt: normalize_optional_text(req.compactor_prompt),
+        auto_compact_tokens,
+        keep_recent_turns,
+        created_at: now,
+        updated_at: now,
+    };
+
+    match state.db.insert_bot_checked(&bot, MAX_BOTS_PER_PROJECT) {
+        Ok(true) => {}
+        Ok(false) => {
+            let _ = state.db.delete_session(&session.id);
+            let _ = state.event_bus.publish(SystemEvent::SessionDeleted {
+                session_id: session.id,
+            });
+            return err_resp(
+                StatusCode::CONFLICT,
+                "bot_limit_reached",
+                format!("project already has the maximum of {MAX_BOTS_PER_PROJECT} bots"),
+            );
+        }
+        Err(err) => {
+            let _ = state.db.delete_session(&session.id);
+            let _ = state.event_bus.publish(SystemEvent::SessionDeleted {
+                session_id: session.id,
+            });
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+        }
+    }
+
+    let stats_map = state.db.session_message_stats().unwrap_or_default();
+    let view = build_bot_view(&state, bot, &stats_map);
+    (StatusCode::CREATED, Json(view)).into_response()
+}
+
+pub async fn get_bot(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let bot = match state.db.get_bot(&id) {
+        Ok(Some(bot)) => bot,
+        Ok(None) => return err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found"),
+        Err(err) => {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+        }
+    };
+    let stats_map = state.db.session_message_stats().unwrap_or_default();
+    (StatusCode::OK, Json(build_bot_view(&state, bot, &stats_map))).into_response()
+}
+
+pub async fn update_bot(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<UpdateBotRequest>,
+) -> Response {
+    let name = match req.name {
+        Some(raw) => match validate_name(&raw) {
+            Ok(valid) => Some(valid),
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => None,
+    };
+    let icon = match req.icon {
+        Some(raw) => match validate_badge_field(&raw, "icon", "invalid_icon") {
+            Ok(valid) => Some(valid),
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => None,
+    };
+    let color = match req.color {
+        Some(raw) => match validate_badge_field(&raw, "color", "invalid_color") {
+            Ok(valid) => Some(valid),
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => None,
+    };
+    let instructions = match req.instructions {
+        Some(raw) => match validate_instructions(&raw) {
+            Ok(valid) => Some(valid),
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => None,
+    };
+    let keep_recent_turns = match req.keep_recent_turns {
+        Some(v) => match validate_keep_recent_turns(v) {
+            Ok(valid) => Some(valid),
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        None => None,
+    };
+    let auto_compact_tokens = match req.auto_compact_tokens {
+        Some(Some(v)) => match validate_auto_compact_tokens(v) {
+            Ok(valid) => Some(valid),
+            Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
+        },
+        other => other,
+    };
+
+    let patch = BotPatch {
+        name: name.clone(),
+        icon,
+        color,
+        instructions,
+        compactor_model: req.compactor_model.map(normalize_optional_text),
+        compactor_prompt: req.compactor_prompt.map(normalize_optional_text),
+        auto_compact_tokens,
+        keep_recent_turns,
+    };
+
+    let updated = match state.db.update_bot(&id, &patch) {
+        Ok(Some(bot)) => bot,
+        Ok(None) => return err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found"),
+        Err(err) => {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+        }
+    };
+
+    if let Some(new_name) = name {
+        let _ = state
+            .db
+            .update_session_title(&updated.session_id, Some(new_name));
+    }
+
+    let stats_map = state.db.session_message_stats().unwrap_or_default();
+    (
+        StatusCode::OK,
+        Json(build_bot_view(&state, updated, &stats_map)),
+    )
+        .into_response()
+}
+
+pub async fn delete_bot(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let bot = match state.db.get_bot(&id) {
+        Ok(Some(bot)) => bot,
+        Ok(None) => return err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found"),
+        Err(err) => {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+        }
+    };
+
+    match delete_idle_session_tree(&state, bot.session_id).await {
+        Ok(_) | Err(ServerError::NotFoundSession(_)) => {}
+        Err(ServerError::RunningSession(_)) => {
+            return err_resp(
+                StatusCode::CONFLICT,
+                "bot_running",
+                "cannot delete a bot while its session is running",
+            );
+        }
+        Err(err) => {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+        }
+    }
+
+    if let Err(err) = state.db.delete_schedules_for_bot(&id) {
+        tracing::warn!(bot_id = %id, error = %err, "failed to delete bot-targeted schedules");
+    }
+    let _ = state.db.delete_bot(&id);
+
+    (StatusCode::OK, Json(json!({ "deleted": true, "id": id }))).into_response()
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/bots", get(list_bots))
+        .route(
+            "/api/projects/{project_id}/bots",
+            get(list_project_bots).post(create_bot),
+        )
+        .route(
+            "/api/bots/{id}",
+            get(get_bot).patch(update_bot).delete(delete_bot),
+        )
+}

@@ -1,0 +1,221 @@
+//! Unit tests for [`crate::db_migrations_bots`] and [`crate::db_bots`].
+
+use chrono::Utc;
+use mahcode_core::{Session, SessionId, SessionStatus};
+use rusqlite::params;
+
+use crate::db::Database;
+use crate::db_bots::{
+    BotCheckpointRecord, BotPatch, BotRecord, DEFAULT_AUTO_COMPACT_TOKENS,
+    DEFAULT_KEEP_RECENT_TURNS,
+};
+use crate::db_migrations_bots::migrate_bots;
+use crate::ProjectRecord;
+
+fn open_test_db() -> Database {
+    Database::open_in_memory().expect("open in-memory db")
+}
+
+fn seed_project(db: &Database, id: &str) {
+    db.insert_project(&ProjectRecord {
+        id: id.to_string(),
+        path: format!("/tmp/{id}"),
+        name: id.to_string(),
+        created_at: Utc::now(),
+    })
+    .expect("insert project");
+}
+
+fn seed_session(db: &Database, project_id: &str, owner: Option<SessionId>) -> SessionId {
+    let mut session = Session::new("Code", project_id, None);
+    session.status = SessionStatus::Idle;
+    session.title = Some("bot-session".to_string());
+    db.insert_session(&session).expect("insert session");
+    if let Some(owner_id) = owner {
+        db.set_session_owner(&session.id, Some(&owner_id))
+            .expect("set owner");
+    }
+    session.id
+}
+
+fn sample_bot(id: &str, project_id: &str, session_id: SessionId, created_at: i64) -> BotRecord {
+    BotRecord {
+        id: id.to_string(),
+        project_id: project_id.to_string(),
+        session_id,
+        name: format!("Bot {id}"),
+        icon: "bot".to_string(),
+        color: "purple".to_string(),
+        instructions: "Manage tasks".to_string(),
+        compactor_model: None,
+        compactor_prompt: None,
+        auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
+        keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
+        created_at,
+        updated_at: created_at,
+    }
+}
+
+#[test]
+fn migrate_bots_is_idempotent_and_adds_target_bot_id() {
+    let db = open_test_db();
+    let conn = db.lock();
+    migrate_bots(&conn).expect("re-run migrate_bots");
+
+    let has_col = |table: &str, col: &str| -> bool {
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA table_info({table})"))
+            .expect("pragma");
+        stmt.query_map([], |row| row.get::<_, String>(1))
+            .expect("query")
+            .any(|name| name.expect("col") == col)
+    };
+    assert!(has_col("bots", "session_id"));
+    assert!(has_col("bot_checkpoints", "pending_external_seed"));
+    assert!(has_col("automations", "target_bot_id"));
+}
+
+#[test]
+fn bot_crud_and_lookup_by_session() {
+    let db = open_test_db();
+    seed_project(&db, "p1");
+    seed_project(&db, "p2");
+
+    let s1 = seed_session(&db, "p1", None);
+    let s2 = seed_session(&db, "p2", None);
+    let b1 = sample_bot("b1", "p1", s1, 100);
+    let b2 = sample_bot("b2", "p2", s2, 200);
+
+    db.insert_bot(&b1).expect("insert b1");
+    db.insert_bot(&b2).expect("insert b2");
+
+    assert_eq!(db.get_bot("b1").unwrap(), Some(b1.clone()));
+    assert_eq!(db.get_bot_by_session_id(&s1).unwrap(), Some(b1.clone()));
+    assert_eq!(db.get_bot_by_session_id(&SessionId::new()).unwrap(), None);
+
+    assert_eq!(db.list_bots(None).unwrap().len(), 2);
+    assert_eq!(db.list_bots(Some("p1")).unwrap(), vec![b1]);
+    assert_eq!(db.count_bots_for_project("p1").unwrap(), 1);
+    assert_eq!(db.count_bots_for_project("missing").unwrap(), 0);
+
+    let updated = db
+        .update_bot(
+            "b1",
+            &BotPatch {
+                name: Some("Renamed".to_string()),
+                instructions: Some("New charter".to_string()),
+                compactor_model: Some(Some("native-fast".to_string())),
+                auto_compact_tokens: Some(None),
+                keep_recent_turns: Some(8),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .expect("updated bot");
+    assert_eq!(updated.name, "Renamed");
+    assert_eq!(updated.instructions, "New charter");
+    assert_eq!(updated.compactor_model.as_deref(), Some("native-fast"));
+    assert_eq!(updated.auto_compact_tokens, None);
+    assert_eq!(updated.keep_recent_turns, 8);
+    assert!(updated.updated_at >= 100);
+
+    assert!(db.update_bot("missing", &BotPatch::default()).unwrap().is_none());
+    assert!(db.delete_bot("b1").unwrap());
+    assert!(!db.delete_bot("b1").unwrap());
+    assert_eq!(db.count_bots_for_project("p1").unwrap(), 0);
+}
+
+#[test]
+fn checkpoints_latest_and_clear_pending_external_seed() {
+    let db = open_test_db();
+    seed_project(&db, "p1");
+    let s1 = seed_session(&db, "p1", None);
+    let b1 = sample_bot("b1", "p1", s1, 100);
+    db.insert_bot(&b1).unwrap();
+
+    assert_eq!(db.latest_bot_checkpoint(&s1).unwrap(), None);
+
+    let cp1 = BotCheckpointRecord {
+        id: "cp1".to_string(),
+        bot_id: "b1".to_string(),
+        session_id: s1,
+        summary: "older summary".to_string(),
+        tail_start_message_id: Some("m1".to_string()),
+        divider_message_id: None,
+        compactor_model: "model-a".to_string(),
+        context_tokens_before: Some(150_000),
+        pending_external_seed: false,
+        created_at: 1000,
+    };
+    let cp2 = BotCheckpointRecord {
+        id: "cp2".to_string(),
+        bot_id: "b1".to_string(),
+        session_id: s1,
+        summary: "newer summary".to_string(),
+        tail_start_message_id: Some("m5".to_string()),
+        divider_message_id: Some("d1".to_string()),
+        compactor_model: "model-b".to_string(),
+        context_tokens_before: Some(210_000),
+        pending_external_seed: true,
+        created_at: 2000,
+    };
+    db.insert_bot_checkpoint(&cp1).unwrap();
+    db.insert_bot_checkpoint(&cp2).unwrap();
+
+    let latest = db.latest_bot_checkpoint(&s1).unwrap().expect("latest");
+    assert_eq!(latest.id, "cp2");
+    assert!(latest.pending_external_seed);
+
+    db.clear_pending_external_seed("cp2").unwrap();
+    let refreshed = db.latest_bot_checkpoint(&s1).unwrap().expect("refreshed");
+    assert!(!refreshed.pending_external_seed);
+}
+
+#[test]
+fn counts_schedules_and_managed_sessions() {
+    let db = open_test_db();
+    seed_project(&db, "p1");
+    let bot_session = seed_session(&db, "p1", None);
+    let _worker1 = seed_session(&db, "p1", Some(bot_session));
+    let _worker2 = seed_session(&db, "p1", Some(bot_session));
+    let _other = seed_session(&db, "p1", None);
+
+    db.insert_bot(&sample_bot("b1", "p1", bot_session, 100))
+        .unwrap();
+
+    {
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO automations (id, name, project_id, prompt, schedule_json, enabled, overlap, catch_up, target_bot_id, created_at, updated_at) \
+             VALUES ('a1', 'ping 1', 'p1', 'check in', '{}', 1, 'skip', 'skip', 'b1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            params![],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO automations (id, name, project_id, prompt, schedule_json, enabled, overlap, catch_up, target_bot_id, created_at, updated_at) \
+             VALUES ('a2', 'ping 2', 'p1', 'check in', '{}', 1, 'skip', 'skip', 'other', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            params![],
+        )
+        .unwrap();
+    }
+
+    assert_eq!(db.count_managed_sessions_for_bot(&bot_session).unwrap(), 2);
+    assert_eq!(db.count_schedules_for_bot("b1").unwrap(), 1);
+    assert_eq!(db.delete_schedules_for_bot("b1").unwrap(), 1);
+    assert_eq!(db.count_schedules_for_bot("b1").unwrap(), 0);
+}
+
+#[test]
+fn insert_bot_checked_enforces_limit_atomically() {
+    let db = open_test_db();
+    seed_project(&db, "p1");
+
+    let s1 = seed_session(&db, "p1", None);
+    let s2 = seed_session(&db, "p1", None);
+    let s3 = seed_session(&db, "p1", None);
+
+    assert!(db.insert_bot_checked(&sample_bot("b1", "p1", s1, 1), 2).unwrap());
+    assert!(db.insert_bot_checked(&sample_bot("b2", "p1", s2, 2), 2).unwrap());
+    assert!(!db.insert_bot_checked(&sample_bot("b3", "p1", s3, 3), 2).unwrap());
+    assert_eq!(db.count_bots_for_project("p1").unwrap(), 2);
+}

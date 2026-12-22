@@ -151,7 +151,7 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
     Ok(())
 }
 
-pub(super) fn table_column_exists(
+pub(crate) fn table_column_exists(
     conn: &Connection,
     table: &str,
     column: &str,

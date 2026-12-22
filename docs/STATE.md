@@ -1390,3 +1390,8 @@ non-empty content. Not yet fixed.
   - `frontend/android/variables.gradle`: pinned `androidxCameraCamera2Version`, `androidxCameraCoreVersion`, `androidxCameraLifecycleVersion`, and `androidxCameraViewVersion` to `1.4.2` (overriding `@capacitor-mlkit/barcode-scanning`'s `1.1.0` default, which shipped a 4 KB-aligned `libimage_processing_util_jni.so`).
   - `frontend/android/build.gradle`: substituted bundled `com.google.mlkit:barcode-scanning` (which shipped `libbarhopper_v3.so`, ~20 MB across 4 ABIs and failing Android's 16 KB ELF check) with Google's unbundled Play Services variant `com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1`.
 - Verification: `./gradlew assembleDebug` succeeded; all 64-bit `.so` files in `app-debug.apk` (`libimage_processing_util_jni.so`, `libsurface_util_jni.so` for `arm64-v8a` and `x86_64`) verified `Align 0x4000` (16 KB) via `readelf -lW` and 16 KB zip-aligned (`offset % 16384 == 0`), and `libbarhopper_v3.so` is no longer packaged (`lib/` reduced from ~20.3 MB to 152 KB); `./scripts/check-naming.sh` clean.
+
+### Project Bots — Unit 1: DB schema & REST CRUD (2026-12-22)
+- Added `db_migrations_bots.rs` (`bots`, `bot_checkpoints`, `automations.target_bot_id`), `db_bots.rs` (atomic `insert_bot_checked` enforcing max 4 bots per project, CRUD, checkpoint & count helpers), and `routes_bots.rs` (`GET /api/bots`, `GET/POST /api/projects/{project_id}/bots`, `GET/PATCH/DELETE /api/bots/{id}`) with full validation, session title sync on rename, and `409` delete guard while running.
+- Tests: `db_bots_tests.rs` (5/5), `routes_bots_tests.rs` (4/4).
+- Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` all clean; Helium review findings addressed.
