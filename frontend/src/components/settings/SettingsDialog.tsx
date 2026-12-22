@@ -7,7 +7,6 @@ import type { ModelInfo, ProjectRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import type { ServerConfig } from '../../store/servers';
 import { IconButton } from '../ui/primitives';
-import { MemoryTab } from './memory/MemoryTab';
 import { QuotaTab } from './quota/QuotaTab';
 import { AboutSection } from './sections/AboutSection';
 import { AppearanceSection } from './sections/AppearanceSection';
@@ -19,7 +18,6 @@ import { McpSection } from './sections/McpSection';
 import { ModelsSection } from './sections/ModelsSection';
 import { PermissionsSection } from './sections/PermissionsSection';
 import { ServerSection } from './sections/ServerSection';
-import { SectionHeader } from './SettingsParts';
 import { filterNav, stepSection, type SettingsSectionId } from './settingsNav';
 import type { UiPrefsAccess } from './settingsTypes';
 import { useSettingsSection } from './useSettingsSection';
@@ -44,7 +42,7 @@ export interface SettingsDialogProps {
 
 /** Full-window settings module: grouped left nav, one scrolling content column. */
 export function SettingsDialog(props: SettingsDialogProps) {
-  const { server, version, connection, onClose, onManageServers, api, socket, models, projects, ui } = props;
+  const { server, version, connection, onClose, onManageServers, api, models, ui } = props;
   const [section, setSection] = useSettingsSection(props.initialSection);
   const [query, setQuery] = useState('');
   const groups = useMemo(() => filterNav(query), [query]);
@@ -77,13 +75,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
         return <ModelsSection api={api} models={models} />;
       case 'permissions':
         return <PermissionsSection />;
-      case 'memory':
-        return (
-          <div className="space-y-6">
-            <SectionHeader title="Memory" description="Nightly self-reflection and the long-term memories agents carry across sessions." />
-            <MemoryTab api={api} socket={socket} models={models} projects={projects} />
-          </div>
-        );
       case 'automations':
         return <AutomationsSection onOpen={props.onOpenAutomations && (() => { onClose(); props.onOpenAutomations?.(); })} />;
       case 'mcp':

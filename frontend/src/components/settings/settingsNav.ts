@@ -6,7 +6,6 @@ export type SettingsSectionId =
   | 'keyboard'
   | 'models'
   | 'permissions'
-  | 'memory'
   | 'automations'
   | 'mcp'
   | 'server'
@@ -40,7 +39,6 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
     sections: [
       { id: 'models', label: 'Models & providers', keywords: 'llm provider api key context reasoning utility compact handoff summary' },
       { id: 'permissions', label: 'Permissions', keywords: 'approval access edits ask full' },
-      { id: 'memory', label: 'Memory', keywords: 'reflection remember preferences facts' },
       { id: 'automations', label: 'Automations', keywords: 'schedule cron prompts' },
       { id: 'mcp', label: 'MCP servers', keywords: 'tools model context protocol' },
     ],
@@ -82,7 +80,7 @@ export function filterNav(query: string, groups: SettingsNavGroup[] = SETTINGS_N
 
 const HASH_PREFIX = '#/settings';
 
-/** `#/settings/memory` -> `memory`; `#/settings` -> default section; anything else -> null. */
+/** `#/settings/quota` -> `quota`; `#/settings` -> default section; anything else -> null. */
 export function parseSettingsHash(hash: string): SettingsSectionId | null {
   if (hash !== HASH_PREFIX && !hash.startsWith(`${HASH_PREFIX}/`)) return null;
   const id = hash.slice(HASH_PREFIX.length + 1);

@@ -8,6 +8,7 @@ import { MahcodeSocket } from '../../api/ws';
 import type { AutomationRoute } from '../../lib/automations/route';
 import type { ServerConfig } from '../../store/servers';
 import { ShellSidebar } from './ShellSidebar';
+import { LeftNavRail } from './LeftNavRail';
 import { sessionCounts } from './ShellStatusBar';
 import { WorkspaceMain, type WorkspaceMainProps } from './WorkspaceMain';
 import { WorkspaceView } from './WorkspaceView';
@@ -121,6 +122,15 @@ function view(desktop: boolean, mainNode: React.ReactNode) {
       version="1.2.3"
       sessions={[session]}
       activeWorkspace={workspace}
+      rail={
+        desktop ? (
+          <LeftNavRail
+            onOpenAutomations={() => undefined}
+            onOpenMemories={() => undefined}
+            onOpenSettings={() => undefined}
+          />
+        ) : undefined
+      }
       sidebar={sidebar}
       main={mainNode}
       rightPanel={<div>review-slot</div>}
@@ -141,6 +151,8 @@ describe('WorkspaceView (live shell)', () => {
     expect(html).toContain('v1.2.3');
     expect(html).toContain('working');
     expect(html).toContain('Wire the shell');
+    expect(html).toContain('aria-label="Primary navigation"');
+    expect(html).toContain('aria-label="Memories"');
     expect(html).toContain('aria-label="Sidebar"');
   });
 

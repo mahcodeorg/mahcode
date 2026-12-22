@@ -7,8 +7,10 @@ import {
   cycleGroupOp,
   cycleTabOp,
   focusedSessionId,
+  focusedTabKind,
   openSessionOp,
   openTerminalOp,
+  openViewTabOp,
   replacePreviewSessionOp,
   splitFocusedOp,
   splitTabOp,
@@ -102,6 +104,24 @@ describe('replacePreviewSessionOp (single preview slot)', () => {
     expect(listLeafGroups(split.root)).toHaveLength(2);
     expect(focusedSessionId(split)).toBe('s2');
     expect(findTabByRef(split, 'session', 's1')?.groupId).toBe('g1');
+  });
+});
+
+describe('openViewTabOp', () => {
+  it('opens Memories and Automations as reusable tabs and reports focusedTabKind', () => {
+    const withMem = openViewTabOp('memories', ids())(base());
+    expect(focusedTabKind(withMem)).toBe('memories');
+    expect(focusedSessionId(withMem)).toBeNull();
+    const memTab = findTabByRef(withMem, 'memories', 'memories');
+    expect(memTab && withMem.tabs[memTab.tabId]?.title).toBe('Memories');
+
+    const withAuto = openViewTabOp('automations', ids())(withMem);
+    expect(focusedTabKind(withAuto)).toBe('automations');
+    expect(Object.keys(withAuto.tabs)).toHaveLength(3);
+
+    const backToMem = openViewTabOp('memories', ids())(withAuto);
+    expect(focusedTabKind(backToMem)).toBe('memories');
+    expect(Object.keys(backToMem.tabs)).toHaveLength(3);
   });
 });
 

@@ -28,6 +28,7 @@ import {
   focusedSessionId,
   openSessionOp,
   openTerminalOp,
+  openViewTabOp,
   replacePreviewSessionOp,
   splitFocusedOp,
   splitTabOp,
@@ -47,6 +48,8 @@ export interface WorkspaceLayoutApi {
   openSession: (sessionId: string, opts?: { split?: boolean; groupId?: string }) => void;
   /** Show a project terminal as a top-level tab. */
   openTerminal: (terminalId: string, opts?: { title?: string; groupId?: string }) => void;
+  /** Open or focus a built-in panel tab (`memories` or `automations`). */
+  openViewTab?: (kind: 'memories' | 'automations', opts?: { title?: string; groupId?: string }) => void;
   activateTab: (groupId: string, tabId: string) => void;
   focusGroup: (groupId: string) => void;
   closeTab: (tabId: string) => void;
@@ -171,6 +174,7 @@ export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId 
       openSession: (sessionId, opts) =>
         apply(opts?.split ? openSessionOp(sessionId, ids(), opts) : replacePreviewSessionOp(sessionId, ids(), opts)),
       openTerminal: (terminalId, opts) => apply(openTerminalOp(terminalId, ids(), opts)),
+      openViewTab: (kind, opts) => apply(openViewTabOp(kind, ids(), opts)),
       activateTab: (groupId, tabId) => apply((l) => activateTab(l, groupId, tabId)),
       focusGroup: (groupId) => apply((l) => focusGroup(l, groupId)),
       closeTab: (tabId) => {

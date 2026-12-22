@@ -51,6 +51,7 @@ export interface TabStripProps {
   onActivatePinnedTab?: (item: PinnedTabItem) => void;
   onUnpinTab?: (id: string) => void;
   onPinSession?: (sessionId: string, index?: number) => void;
+  onPinView?: (kind: 'memories' | 'automations', index?: number) => void;
   onReorderPinnedTab?: (id: string, targetIndex: number) => void;
 }
 
@@ -80,6 +81,7 @@ export function TabStrip({
   onActivatePinnedTab,
   onUnpinTab,
   onPinSession,
+  onPinView,
   onReorderPinnedTab,
 }: TabStripProps) {
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
@@ -99,6 +101,9 @@ export function TabStrip({
     ? group.tab_ids.filter((tabId) => {
         const tab = tabs[tabId];
         if (!tab) return false;
+        if (tab.kind === 'memories' || tab.kind === 'automations') {
+          return !isTabPinned(pinnedTabs, tab.kind, tab.ref);
+        }
         if (tab.kind !== 'session') return true;
         if (isTabPinned(pinnedTabs, 'session', tab.ref)) return false;
         return tabId === group.active_tab_id;
@@ -107,8 +112,8 @@ export function TabStrip({
 
   const menuTab = menu ? tabs[menu.tabId] : undefined;
   const menuPinnedItem =
-    menuTab?.kind === 'session'
-      ? pinnedTabs.find((p) => p.kind === 'session' && p.ref === menuTab.ref)
+    menuTab?.kind === 'session' || menuTab?.kind === 'memories' || menuTab?.kind === 'automations'
+      ? pinnedTabs.find((p) => p.kind === menuTab.kind && p.ref === menuTab.ref)
       : undefined;
 
   return (
@@ -169,11 +174,12 @@ export function TabStrip({
           const isActive =
             !draftTab &&
             (item.kind === 'session'
-              ? activeSessionId === item.ref ||
-                (activeSessionId === null &&
-                  group.active_tab_id !== null &&
-                  tabs[group.active_tab_id]?.kind === 'session' &&
-                  tabs[group.active_tab_id]?.ref === item.ref)
+              ? !activeViewKind &&
+                (activeSessionId === item.ref ||
+                  (activeSessionId === null &&
+                    group.active_tab_id !== null &&
+                    tabs[group.active_tab_id]?.kind === 'session' &&
+                    tabs[group.active_tab_id]?.ref === item.ref))
               : activeViewKind === item.kind);
           const label =
             (item.kind === 'session' ? tabTitles?.get(item.ref) : undefined) ||
@@ -265,7 +271,7 @@ export function TabStrip({
               }}
               onClick={() => onActivateTab(group.id, tabId)}
               onContextMenu={(e) => {
-                if (!onSplitTab && !onPinSession) return;
+                if (!onSplitTab && !onPinSession && !onPinView) return;
                 e.preventDefault();
                 setMenu({ tabId, x: e.clientX, y: e.clientY });
               }}
@@ -388,7 +394,7 @@ export function TabStrip({
           </Menu>
         ) : null}
 
-        {menu && (onSplitTab || onPinSession) ? (
+        {menu && (onSplitTab || onPinSession || onPinView) ? (
           <TabContextMenu
             x={menu.x}
             y={menu.y}
@@ -400,7 +406,13 @@ export function TabStrip({
                     if (menuPinnedItem) onUnpinTab?.(menuPinnedItem.id);
                     else onPinSession?.(menuTab.ref);
                   }
-                : undefined
+                : (menuTab?.kind === 'memories' || menuTab?.kind === 'automations') &&
+                    (onPinView || onUnpinTab)
+                  ? () => {
+                      if (menuPinnedItem) onUnpinTab?.(menuPinnedItem.id);
+                      else onPinView?.(menuTab.kind as 'memories' | 'automations');
+                    }
+                  : undefined
             }
             onSplit={(dir) => onSplitTab?.(menu.tabId, dir)}
             onClose={() => onCloseTab(menu.tabId)}

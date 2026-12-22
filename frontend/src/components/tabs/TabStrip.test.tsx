@@ -137,4 +137,37 @@ describe('TabStrip & SplitView (§5.3)', () => {
     expect(html).toContain('aria-label="Pin Active Preview"');
     expect(html).toContain('Active Preview · web / main');
   });
+
+  it('deduplicates pinned view tabs and highlights activeViewKind instead of session tabs', () => {
+    const viewGroup: TabGroup = {
+      id: 'g1',
+      tab_ids: ['t1', 't2'],
+      active_tab_id: 't2',
+      mru: ['t2', 't1'],
+    };
+    const viewTabs: Record<string, LayoutTab> = {
+      t1: { id: 't1', kind: 'session', ref: 's1', title: 'Pinned Session', created_at: 1 },
+      t2: { id: 't2', kind: 'memories', ref: 'memories', title: 'Memories', created_at: 2 },
+    };
+    const html = renderToStaticMarkup(
+      <TabStrip
+        group={viewGroup}
+        tabs={viewTabs}
+        previewSlot
+        pinnedTabs={[
+          { id: 'pin:session:s1', kind: 'session', ref: 's1', title: 'Pinned Session' },
+          { id: 'pin:memories:memories', kind: 'memories', ref: 'memories', title: 'Memories' },
+        ]}
+        activeSessionId="s1"
+        activeViewKind="memories"
+        onActivateTab={() => {}}
+        onCloseTab={() => {}}
+        onActivatePinnedTab={() => {}}
+      />,
+    );
+
+    expect(html.match(/role="tab"/g)).toHaveLength(2);
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-pinned-tab-id="pin:memories:memories"[^>]*aria-selected="true"|aria-selected="true"[^>]*data-pinned-tab-id="pin:memories:memories"/);
+  });
 });

@@ -16,9 +16,10 @@ describe('SettingsDialog', () => {
   it('renders the grouped nav with General active by default', () => {
     const html = render();
     for (const heading of ['App', 'Agents', 'Daemon', 'About']) expect(html).toContain(heading);
-    for (const label of ['General', 'Appearance', 'Keyboard', 'Models &amp; providers', 'Permissions', 'Memory', 'Automations', 'MCP servers', 'Server', 'Devices &amp; relay', 'Quota']) {
+    for (const label of ['General', 'Appearance', 'Keyboard', 'Models &amp; providers', 'Permissions', 'Automations', 'MCP servers', 'Server', 'Devices &amp; relay', 'Quota']) {
       expect(html).toContain(label);
     }
+    expect(html).not.toContain('>Memory</button>');
     expect(html).toContain('Input Box');
     expect(html).toContain('Send message');
     expect(html).toContain('Cmd+Enter');
@@ -37,12 +38,6 @@ describe('SettingsDialog', () => {
     expect(html).toContain('Command palette');
     expect(formatKeys('Mod+K', true)).toBe('Cmd+K');
     expect(formatKeys('Mod+K', false)).toBe('Ctrl+K');
-  });
-
-  it('renders the memory section with its sub-tabs', () => {
-    const html = render({ initialSection: 'memory' });
-    expect(html).toContain('Self-reflection');
-    expect(html).toContain('Memories');
   });
 
   it('renders the Utility Models card inside Models & providers', () => {

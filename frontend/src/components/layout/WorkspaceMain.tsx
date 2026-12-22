@@ -21,6 +21,7 @@ import { EmptyState } from './EmptyState';
 import { WorkspaceTabs } from './WorkspaceTabs';
 
 const AutomationsView = lazy(() => import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })));
+const MemoriesView = lazy(() => import('../memories/MemoriesView').then((m) => ({ default: m.MemoriesView })));
 
 export interface PinnedTabsShell {
   items: readonly PinnedTabItem[];
@@ -30,6 +31,7 @@ export interface PinnedTabsShell {
   onActivate: (item: PinnedTabItem) => void;
   onUnpin: (id: string) => void;
   onPinSession: (sessionId: string, index?: number) => void;
+  onPinView?: (kind: 'memories' | 'automations', index?: number) => void;
   onReorder: (id: string, targetIndex: number) => void;
 }
 
@@ -43,6 +45,10 @@ export interface WorkspaceMainProps {
   activeId: string | null;
   active: SessionRecord | null;
   autoRoute: AutomationRoute | null;
+  /** Route shown inside an `automations` panel tab (defaults to `{ kind: 'list' }`). */
+  automationTabRoute?: AutomationRoute;
+  /** Non-tabbed / mobile fallback for the Memories view. */
+  memoriesOpen?: boolean;
   automations: ReturnType<typeof useAutomations>;
   projects: ProjectRecord[];
   sessions: SessionRecord[];
@@ -98,6 +104,25 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
           models={p.models}
           navigate={p.openAutomations}
           onOpenSession={p.select}
+          onOpenMenu={p.onOpenMenu}
+        />
+      </Suspense>
+    );
+  }
+  if (p.memoriesOpen) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex flex-1 items-center justify-center text-muted">
+            <Spinner className="h-5 w-5" />
+          </div>
+        }
+      >
+        <MemoriesView
+          api={p.api}
+          socket={p.socket}
+          models={p.models}
+          projects={p.projects}
           onOpenMenu={p.onOpenMenu}
         />
       </Suspense>
