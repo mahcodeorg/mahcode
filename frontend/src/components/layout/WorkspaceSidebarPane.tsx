@@ -53,6 +53,7 @@ export interface WorkspaceSidebarPaneProps {
   runningManagedByBot?: ReadonlyMap<string, number>;
   compactingSessionIds?: ReadonlySet<string>;
   botSessionIds?: ReadonlySet<string>;
+  botSessionsById?: ReadonlyMap<string, SessionRecord>;
   combineJobs?: readonly CombineJobView[];
   lockedSessionIds?: ReadonlySet<string>;
   onCombineSessions?: (req: StartCombineRequest) => Promise<unknown>;
@@ -110,6 +111,7 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           runningManagedByBot: p.runningManagedByBot,
           compactingSessionIds: p.compactingSessionIds,
           botSessionIds: p.botSessionIds,
+          botSessionsById: p.botSessionsById,
           combineJobs: p.combineJobs,
           lockedSessionIds: p.lockedSessionIds,
           onCombineSessions: p.onCombineSessions,

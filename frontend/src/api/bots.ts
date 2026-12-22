@@ -22,6 +22,8 @@ export interface BotRecord {
   project_id: string;
   session_id: Uuid;
   name: string;
+  /** Short human-facing summary of what the bot is for. */
+  description?: string | null;
   icon: string;
   color: string;
   instructions: string;

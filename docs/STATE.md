@@ -6,6 +6,12 @@
 
 ---
 
+### Detailed bot list and leaner project groups in the sidebar (2026-12-22)
+
+- Each project now has a BOTS section with one detailed row per bot (`BotRow`: 52px live avatar, name + short status, `description` or first instruction line, context gauge, model, counts, last interaction) instead of the avatar strip; collapsing it (`bots:<projectId>` in the synced `collapsed` set) shows 28px faces. `ProjectBotStrip` and its add menu are removed.
+- BOTS / SESSIONS / WORKTREES headings replace the dashed + tile; project headers lost the tinted band and divider. `BotRecord` gained the optional `description` field (backend built separately).
+- Gates: `npm run typecheck` clean; `vitest --shard=1/2` 855 passed, `--shard=2/2` 598 passed / 2 failed in `store/platformVault.test.ts` (untouched) while all gates ran concurrently, then 6/6 alone and 600/600 on a shard rerun; `check-naming.sh` clean; `npm run build` ok. Checked in headless Chrome, dark and light, at 400px and 260px.
+
 ### Replace static bot avatars with animated robots (2026-12-22)
 
 - Deleted retired static sheets (`bot-avatars.webp`, `bot-avatars-cyber.webp`, ~1.06 MB) and removed sprite-sheet code (`BOT_AVATARS_PER_SHEET`, `BOT_AVATAR_COLS/ROWS`, `isAnimatedBotAvatar`, `getAnimatedBotAvatar`, `botAvatarStyle`, `BOT_AVATAR_COUNT`, static `BotAvatar` branch, and Robots/Cyber picker packs).

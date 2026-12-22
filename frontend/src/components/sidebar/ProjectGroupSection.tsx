@@ -3,8 +3,10 @@ import type { DragEvent } from "react";
 import { canNestInto } from "../../sidebar/projectReorder";
 import type { SidebarGroup } from "../../sidebar/workspaceTreeModel";
 import type { ProjectDropState, SidebarGroupsProps } from "./SidebarGroups";
-import { ProjectBotStrip } from "../bots/ProjectBotStrip";
+import { BotSection } from "../bots/BotSection";
+import { botsCollapsedKey } from "../bots/botRowModel";
 import { AgentStatusMark } from "../workspace/AgentStatusMark";
+import { SectionHeading } from "./SectionHeading";
 import { expandedKey, inlineWorkspace } from "./sessionListModel";
 import { WorkspaceCard, WorkspaceGitSummary } from "./WorkspaceCard";
 
@@ -55,12 +57,16 @@ export function ProjectGroupSection({
     ? inlineNode.workspace.display_name || inlineNode.workspace.name
     : "";
 
+  const canAddSession =
+    projectId != null && !props.readOnly && props.onNewSession != null;
+  const indent = depth * 12;
+
   return (
     <section
       aria-label={group.label}
       data-project-id={projectId}
       className={[
-        "group/section relative pb-1",
+        "group/section relative pb-3",
         dnd?.dragId === projectId ? "opacity-50" : "",
       ]
         .filter(Boolean)
@@ -79,14 +85,14 @@ export function ProjectGroupSection({
           draggable ? (e) => dnd.onDragOver(projectId, canNest, e) : undefined
         }
         onDrop={draggable ? (e) => dnd.onDrop(projectId, e) : undefined}
-        className={`group/header sticky top-0 z-10 flex -mx-2 h-7 items-center gap-1 border-t pr-3 transition-colors group-first/section:border-t-0 ${target === "nest" ? "border-unread bg-shell ring-1 ring-inset ring-unread" : "border-border/60 bg-[var(--panel-header)] hover:bg-[var(--panel-header-hover)]"}`}
-        style={{ paddingLeft: 12 + depth * 12 }}
+        className={`group/header sticky top-0 z-10 flex -mx-2 h-8 items-center gap-1 pr-4 transition-colors ${target === "nest" ? "bg-shell ring-1 ring-inset ring-unread" : "bg-shell hover:bg-[var(--panel-header)]"}`}
+        style={{ paddingLeft: 2 + indent }}
       >
         <button
           type="button"
           aria-expanded={!isCollapsed}
           onClick={() => props.onToggleCollapsed?.(group.key)}
-          className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60"
+          className="flex h-full min-w-0 flex-1 items-center gap-0.5 text-left transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60"
         >
           <ChevronRight
             size={12}
@@ -102,13 +108,13 @@ export function ProjectGroupSection({
             className="flex h-5 min-w-0 flex-1 flex-wrap items-center gap-x-2 overflow-hidden"
           >
             <span
-              className={`min-w-0 max-w-full truncate text-[12px] text-fg ${isProject ? "font-semibold" : "font-medium text-muted"}`}
+              className={`min-w-0 max-w-full truncate text-[13px] text-fg ${isProject ? "font-semibold" : "font-medium text-muted"}`}
               title={group.label}
             >
               {group.label}
             </span>
             <span
-              className="shrink-0 text-[11px] leading-[16px] tabular-nums text-muted"
+              className="shrink-0 text-[11px] leading-[16px] tabular-nums text-faint"
               title={`${count} sessions`}
             >
               {count}
@@ -116,7 +122,7 @@ export function ProjectGroupSection({
             {inlineNode?.workspace.git ? (
               <WorkspaceGitSummary
                 git={inlineNode.workspace.git}
-                className="max-w-full shrink-0 whitespace-nowrap text-[11px] text-muted"
+                className="max-w-full shrink-0 whitespace-nowrap text-[11px] !text-faint"
               />
             ) : null}
           </span>
@@ -127,7 +133,7 @@ export function ProjectGroupSection({
             <AgentStatusMark state={inlineNode.state} size={11} />
           ) : null}
         </button>
-        <span className="absolute inset-y-0 right-1 flex items-center bg-[var(--panel-header-hover)] pl-1 opacity-0 transition-opacity group-hover/header:opacity-100 group-focus-within/header:opacity-100">
+        <span className="absolute inset-y-0 right-2 flex items-center bg-[var(--panel-header)] pl-1 opacity-0 transition-opacity group-hover/header:opacity-100 group-focus-within/header:opacity-100">
           {inlineNode && props.onOpenWorkspaceMenu ? (
             <button
               type="button"
@@ -178,26 +184,44 @@ export function ProjectGroupSection({
 
       {!isCollapsed ? (
         <>
-          {isProject && projectId != null ? (
-            <div className="ml-3.5 mt-0.5">
-              <ProjectBotStrip
+          <div style={indent ? { marginLeft: indent } : undefined}>
+            {isProject && projectId != null ? (
+              <BotSection
                 bots={props.botsByProject?.get(projectId) ?? []}
+                sessionsById={props.botSessionsById}
                 runningManagedByBot={props.runningManagedByBot}
                 activeSessionId={props.activeSessionId}
                 compactingSessionIds={props.compactingSessionIds}
                 projectLabel={group.label}
+                showModels={props.showModels}
                 readOnly={props.readOnly}
+                collapsed={props.collapsed.has(botsCollapsedKey(projectId))}
+                onToggleCollapsed={() =>
+                  props.onToggleCollapsed?.(botsCollapsedKey(projectId))
+                }
                 onSelectBot={props.onSelectBot}
                 onCreateBot={
-                  props.onCreateBot ? () => props.onCreateBot?.(projectId) : undefined
-                }
-                onNewSession={
-                  props.onNewSession ? () => props.onNewSession?.(projectId) : undefined
+                  props.onCreateBot
+                    ? () => props.onCreateBot?.(projectId)
+                    : undefined
                 }
               />
-            </div>
-          ) : null}
-          <div className={isProject ? "ml-3.5 mt-0.5" : "mt-0.5"}>
+            ) : null}
+            {isProject && (canAddSession || group.workspaces.length > 0) ? (
+              <div className="mt-1">
+                <SectionHeading
+                  label="Sessions"
+                  add={
+                    canAddSession
+                      ? {
+                          label: `New session in ${group.label}`,
+                          onAdd: () => props.onNewSession?.(projectId!),
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            ) : null}
             <div className={inlineNode ? "" : "space-y-1.5"}>
               {group.workspaces.map((node) => {
                 const moreKey = expandedKey(node.workspace.id);

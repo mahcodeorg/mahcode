@@ -1,0 +1,128 @@
+import { clsx } from 'clsx';
+import type { BotView } from '../../api/bots';
+import type { SessionRecord } from '../../api/types';
+import { findModelInfo } from '../../lib/models';
+import { resolveContextWindow } from '../../session/contextTokens';
+import { GaugeBar, SessionCardGauge } from '../sidebar/SessionCardGauge';
+import { contextGauge, shortModelName } from '../sidebar/sessionCardStats';
+import { modelFamily } from '../sidebar/sessionCardStyle';
+import { formatAgo } from '../sidebar/SessionMiniRow';
+import { useSessionModels } from '../sidebar/SessionModelsContext';
+import { BotFace } from './BotFace';
+import { writeBotDragData } from './botDrag';
+import { botCountsText, botPresence, botRole, botRowStatus } from './botRowModel';
+import { botStatusLabel } from './botVisuals';
+import './BotRow.css';
+
+export interface BotRowProps {
+  bot: BotView;
+  /** The bot's own session, for its last interaction and context window. */
+  session?: SessionRecord;
+  selected?: boolean;
+  showModel?: boolean;
+  runningManagedCount?: number;
+  compactingSessionIds?: ReadonlySet<string>;
+  onSelect?: (bot: BotView) => void;
+  nowMs?: number;
+}
+
+/** One bot in the sidebar: live avatar, name and status, role, context and activity. */
+export function BotRow({
+  bot,
+  session,
+  selected = false,
+  showModel = true,
+  runningManagedCount = 0,
+  compactingSessionIds,
+  onSelect,
+  nowMs,
+}: BotRowProps) {
+  const models = useSessionModels();
+  const presence = botPresence(bot, runningManagedCount, compactingSessionIds);
+  const { compacting, activity, notice } = presence;
+  const statusText = botStatusLabel(bot, runningManagedCount, compacting);
+  const status = botRowStatus(bot, runningManagedCount, compacting);
+  const role = botRole(bot);
+  const counts = botCountsText(bot);
+  const modelId = bot.selected_model ?? session?.selected_model;
+  const model = showModel ? shortModelName(modelId) : null;
+  const gauge = contextGauge(
+    bot.context_tokens,
+    resolveContextWindow(session?.context_window, findModelInfo(models, modelId)?.contextWindowTokens),
+  );
+  const lastAt = session ? (session.last_message_at ?? session.updated_at) : null;
+  const ago = formatAgo(lastAt, nowMs);
+
+  return (
+    <button
+      type="button"
+      draggable
+      title={`${bot.name} (${statusText})`}
+      aria-label={`Open bot ${bot.name}, ${statusText}`}
+      aria-pressed={selected}
+      data-bot-id={bot.id}
+      data-bot-session-id={bot.session_id}
+      data-bot-activity={activity}
+      data-bot-state={activity}
+      data-bot-notice={notice ?? undefined}
+      onDragStart={(e) => writeBotDragData(e.dataTransfer, bot)}
+      onClick={() => onSelect?.(bot)}
+      className={clsx(
+        'bot-row bot-avatar-host relative flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-fg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60',
+        selected ? 'session-card-selected' : 'hover:bg-fg/[0.06]',
+      )}
+    >
+      <BotFace
+        bot={bot}
+        presence={presence}
+        runningManagedCount={runningManagedCount}
+        sizeClass="h-[52px] w-[52px]"
+      />
+      <span className="flex min-w-0 flex-1 flex-col justify-center">
+        <span className="flex h-[18px] min-w-0 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{bot.name}</span>
+          {status ? (
+            <span className={clsx('shrink-0 text-[11px]', status.className)} data-testid="bot-row-status">
+              {status.label}
+            </span>
+          ) : null}
+        </span>
+        {role ? (
+          <span className="truncate text-[12px] leading-4 text-muted" data-testid="bot-row-role" title={role.title}>
+            {role.text}
+          </span>
+        ) : null}
+        <span
+          data-testid="bot-row-meta"
+          className="mt-0.5 flex h-4 min-w-0 items-center gap-x-1.5 whitespace-nowrap text-[11px] leading-4 text-muted"
+        >
+          <GaugeBar gauge={gauge} live={bot.status === 'running'} className="bot-row-bar h-1 w-9" />
+          <SessionCardGauge gauge={gauge} />
+          {model ? (
+            <span
+              className="model-chip min-w-0 truncate rounded-full px-1.5 text-[10px] font-medium"
+              data-testid="bot-row-model"
+              data-family={modelFamily(modelId)}
+              title={model}
+            >
+              {model}
+            </span>
+          ) : null}
+          {/* Zero basis: the counts only take what is left, so they truncate first. */}
+          <span className="bot-row-counts min-w-0 flex-1 truncate text-faint" data-testid="bot-row-counts" title={counts || undefined}>
+            {counts}
+          </span>
+          {ago && lastAt ? (
+            <span
+              className="shrink-0 text-faint"
+              data-testid="bot-row-ago"
+              title={`Last interaction: ${new Date(lastAt).toLocaleString()}`}
+            >
+              {ago}
+            </span>
+          ) : null}
+        </span>
+      </span>
+    </button>
+  );
+}

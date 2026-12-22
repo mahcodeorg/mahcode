@@ -259,6 +259,12 @@ export function WorkspaceInner({
     [data.sessions, bots.botSessionIds],
   );
 
+  // Bot sessions are filtered out of the tree, but their rows show their activity.
+  const botSessionsById = useMemo(
+    () => new Map(data.sessions.filter((s) => bots.botSessionIds.has(s.id)).map((s) => [s.id, s])),
+    [data.sessions, bots.botSessionIds],
+  );
+
   const runningManagedByBot = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of data.sessions) {
@@ -437,6 +443,7 @@ export function WorkspaceInner({
       runningManagedByBot={runningManagedByBot}
       compactingSessionIds={bots.compactingSessionIds}
       botSessionIds={bots.botSessionIds}
+      botSessionsById={botSessionsById}
       combineJobs={combine.jobs}
       lockedSessionIds={combine.lockedSessionIds}
       onCombineSessions={combine.startCombine}

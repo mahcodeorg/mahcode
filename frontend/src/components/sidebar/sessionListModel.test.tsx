@@ -86,6 +86,38 @@ describe('project section layout', () => {
   });
 });
 
+describe('section headings', () => {
+  const g = group([node(ws('w1', 'primary', 'main'), [session('s1')])]);
+  const withActions = (readOnly: boolean, grp = g) =>
+    renderToStaticMarkup(
+      <ProjectGroupSection
+        group={grp}
+        depth={0}
+        sidebar={{ ...baseProps, readOnly, onCreateBot: () => undefined, onNewSession: () => undefined }}
+      />,
+    );
+
+  it('labels bots and sessions with their + actions', () => {
+    const html = withActions(false);
+    expect(html).toContain('aria-label="Add a bot to mahcode"');
+    expect(html).toContain('aria-label="New session in mahcode"');
+  });
+
+  it('drops bots and + when read-only but keeps the sessions label', () => {
+    const html = withActions(true);
+    expect(html).toContain('data-section-heading="Sessions"');
+    expect(html).not.toContain('data-section-heading="Bots"');
+    expect(html).not.toContain('New session in');
+  });
+
+  it('labels nested worktrees only under the inline workspace', () => {
+    const parent = { ...node(ws('w1', 'primary', 'main')), children: [node(ws('c1', 'managed', 'kid'))] };
+    expect(withActions(false, group([parent]))).toContain('data-section-heading="Worktrees"');
+    const several = group([parent, node(ws('w2', 'managed', 'feat'))]);
+    expect(withActions(false, several)).not.toContain('data-section-heading="Worktrees"');
+  });
+});
+
 describe('show more / show less', () => {
   it('caps at three and reports the hidden count', () => {
     const r = splitVisible([1, 2, 3, 4, 5, 6], false);
