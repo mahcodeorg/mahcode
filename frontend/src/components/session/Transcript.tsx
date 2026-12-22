@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, Pencil, RotateCw } 
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { splitAttachments } from '../../lib/attachments';
 import { formatDuration } from '../../lib/format';
+import { parseWorkerFeedback } from '../../lib/workerFeedback';
 import type { ActivitySource } from '../../session/activity';
 import type { SessionStore } from '../../session/sessionStore';
 import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
@@ -17,6 +18,7 @@ import { SessionStoreContext } from './sessionStoreContext';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
 import { TurnHeader } from './TurnHeader';
+import { WorkerFeedbackCard } from './WorkerFeedbackCard';
 import { OriginMessageRow } from './timeline/TimelineRow';
 import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
 import { MahcodeLogo } from '../ui/MahcodeLogo';
@@ -485,6 +487,17 @@ const Row = memo(function Row({
           body={item.text}
           time={time}
           onOpen={onOpenSession ? () => onOpenSession(originId) : undefined}
+        />
+      );
+    }
+    const workerFeedback = parseWorkerFeedback(item.text);
+    if (workerFeedback) {
+      const time = formatMessageTime(item.createdAt);
+      return (
+        <WorkerFeedbackCard
+          feedback={workerFeedback}
+          time={time}
+          onOpenSession={onOpenSession ? () => onOpenSession(workerFeedback.sessionId) : undefined}
         />
       );
     }
