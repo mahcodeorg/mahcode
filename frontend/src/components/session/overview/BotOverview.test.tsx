@@ -165,4 +165,48 @@ describe('BotOverview', () => {
     expect(html).toContain('h-full w-full');
     expect(html).toContain('#4 / 200');
   });
+
+  it('displays post-compaction context tokens when a latest checkpoint exists', () => {
+    const compactedBot: BotView = {
+      ...bot,
+      context_tokens: 24_000,
+      latest_checkpoint: {
+        id: 'cp-1',
+        bot_id: bot.id,
+        session_id: bot.session_id,
+        summary: 'Summary',
+        tail_start_message_id: 'u2',
+        divider_message_id: 'd1',
+        compactor_model: 'openai/test',
+        context_tokens_before: 208_029,
+        pending_external_seed: true,
+        created_at: 2,
+      },
+    };
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={compactedBot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        initialSchedules={[]}
+        actions={{
+          onUpdateBot: async () => compactedBot,
+          onCompactBot: async () => ({
+            checkpoint_id: 'cp-1',
+            summary: 'Summary',
+            compactor_model: 'openai/test',
+            kept_tail_messages: 4,
+            compacted_messages: 10,
+            noop: false,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+
+    expect(html).toContain('24k / 200k');
+    expect(html).not.toContain('208k / 200k');
+  });
 });

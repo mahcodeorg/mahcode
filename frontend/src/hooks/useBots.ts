@@ -79,11 +79,25 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
   useEffect(() => {
     const offMsg = socket.onMessage((msg) => {
       if (msg.kind !== 'event') return;
+      if (msg.type === 'compaction_completed') {
+        if (botSessionIdsRef.current.has(msg.session_id)) {
+          setBots((prev) =>
+            prev.map((b) =>
+              b.session_id === msg.session_id
+                ? { ...b, context_tokens: msg.tokens_after }
+                : b,
+            ),
+          );
+          void refreshBots();
+        }
+        return;
+      }
       if (
         msg.type === 'session_status_changed' ||
         msg.type === 'session_deleted' ||
         msg.type === 'session_attention_changed' ||
-        msg.type === 'session_read_changed'
+        msg.type === 'session_read_changed' ||
+        msg.type === 'session_history_changed'
       ) {
         if (botSessionIdsRef.current.has(msg.session_id)) {
           void refreshBots();

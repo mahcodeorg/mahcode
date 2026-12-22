@@ -217,6 +217,20 @@ pub fn build_native_checkpoint_history(
     out
 }
 
+/// Estimate prompt tokens after compaction: the `<compacted-history>` anchor
+/// plus all kept verbatim tail messages.
+pub fn estimate_post_compaction_tokens(summary: &str, tail: &[Message]) -> usize {
+    let anchor_tokens = format!(
+        "<compacted-history>\n{}\n</compacted-history>",
+        summary.trim()
+    )
+    .chars()
+    .count()
+        / 4;
+    let tail_tokens: usize = tail.iter().map(estimate_message_tokens).sum();
+    anchor_tokens.saturating_add(tail_tokens)
+}
+
 /// Format the one-time external CLI seed block carrying the compacted summary
 /// and the verbatim recent transcript.
 pub fn format_external_seed_block(summary: &str, tail_messages: &[Message]) -> String {

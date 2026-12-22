@@ -144,7 +144,7 @@ describe('streaming events', () => {
     ]);
     expect(s.usage.input_tokens).toBe(400);
     expect(s.usage.output_tokens).toBe(40);
-    expect(s.lastInputTokens).toBe(300);
+    expect(s.lastInputTokens).toBe(1200);
     expect(s.title).toBe('Fix the bug');
     expect(s.compacting).toBe(false);
     expect(s.items.map((i) => (i.kind === 'notice' ? i.tone : i.kind))).toEqual(['info', 'compaction', 'info']);

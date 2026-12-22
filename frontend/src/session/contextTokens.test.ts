@@ -58,6 +58,52 @@ describe('session meter', () => {
     );
     expect(state.lastInputTokens).toBe(150_000);
   });
+
+  it('hydrate resets lastInputTokens at bot checkpoint dividers without polluting usage', () => {
+    const session = { id: S, project_id: 'p', parent_session_id: null, agent: 'coder', title: null, status: 'idle', created_at: '', updated_at: '' } as const;
+    const legacyDivider: MessageRecord = {
+      id: 'd1',
+      session_id: S,
+      role: 'system',
+      content: '[mahcode:bot-checkpoint] Context compacted\n\nSummary',
+      thinking: null,
+      token_usage: null,
+      created_at: '2026-12-02T10:01:00Z',
+      tool_calls: [],
+    };
+    const afterLegacy = hydrateSession(
+      S,
+      [assistant('a1', usage({ context_tokens: 260_000 })), legacyDivider],
+      session,
+      initialSessionState(S),
+      0,
+    );
+    expect(afterLegacy.lastInputTokens).toBe(0);
+
+    const stampedDivider: MessageRecord = {
+      ...legacyDivider,
+      id: 'd2',
+      token_usage: usage({ input_tokens: 18_500, context_tokens: 18_500 }),
+    };
+    const afterStamped = hydrateSession(
+      S,
+      [assistant('a1', usage({ context_tokens: 260_000 })), stampedDivider],
+      session,
+      initialSessionState(S),
+      0,
+    );
+    expect(afterStamped.lastInputTokens).toBe(18_500);
+    expect(afterStamped.usage.input_tokens).toBe(8);
+
+    const afterNextTurn = hydrateSession(
+      S,
+      [assistant('a1', usage({ context_tokens: 260_000 })), stampedDivider, assistant('a2', usage({ context_tokens: 42_000 }))],
+      session,
+      initialSessionState(S),
+      0,
+    );
+    expect(afterNextTurn.lastInputTokens).toBe(42_000);
+  });
 });
 
 describe('resolveContextWindow', () => {

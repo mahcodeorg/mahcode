@@ -175,7 +175,7 @@ pub(crate) fn build_bot_view(
     let unread = session.as_ref().is_some_and(|s| s.unread);
     let selected_model = session.as_ref().and_then(|s| s.selected_model.clone());
     let attention = session_attention_for(state, bot.session_id);
-    let context_tokens = stats_map
+    let raw_context_tokens = stats_map
         .get(&bot.session_id)
         .and_then(|s| s.context_tokens);
     let managed_session_count = state
@@ -188,6 +188,15 @@ pub(crate) fn build_bot_view(
         .latest_bot_checkpoint(&bot.session_id)
         .ok()
         .flatten();
+    let context_tokens = latest_checkpoint
+        .as_ref()
+        .map_or(raw_context_tokens, |cp| {
+            crate::bot_compactor::effective_context_tokens_for_checkpoint(
+                state,
+                cp,
+                raw_context_tokens,
+            )
+        });
     BotView {
         bot,
         status,
