@@ -20,8 +20,8 @@ pub const DEFAULT_AUTO_COMPACT_TOKENS: i64 = 200_000;
 pub const DEFAULT_KEEP_RECENT_TURNS: i64 = 5;
 
 const BOT_COLUMNS: &str = "id, project_id, session_id, name, icon, color, instructions, \
-    compactor_model, compactor_prompt, auto_compact_tokens, keep_recent_turns, \
-    created_at, updated_at";
+    compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, \
+    keep_recent_turns, created_at, updated_at";
 
 const CHECKPOINT_COLUMNS: &str = "id, bot_id, session_id, summary, tail_start_message_id, \
     divider_message_id, compactor_model, context_tokens_before, pending_external_seed, \
@@ -40,6 +40,7 @@ pub struct BotRecord {
     pub compactor_model: Option<String>,
     pub compactor_prompt: Option<String>,
     pub auto_compact_tokens: Option<i64>,
+    pub auto_compact_on_idle: bool,
     pub keep_recent_turns: i64,
     pub created_at: i64,
     pub updated_at: i64,
@@ -70,11 +71,13 @@ pub struct BotPatch {
     pub compactor_model: Option<Option<String>>,
     pub compactor_prompt: Option<Option<String>>,
     pub auto_compact_tokens: Option<Option<i64>>,
+    pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
 }
 
 fn bot_from_row(row: &Row<'_>) -> rusqlite::Result<BotRecord> {
     let session_uuid: Uuid = row.get(2)?;
+    let auto_compact_on_idle: i64 = row.get(10)?;
     Ok(BotRecord {
         id: row.get(0)?,
         project_id: row.get(1)?,
@@ -86,9 +89,10 @@ fn bot_from_row(row: &Row<'_>) -> rusqlite::Result<BotRecord> {
         compactor_model: row.get(7)?,
         compactor_prompt: row.get(8)?,
         auto_compact_tokens: row.get(9)?,
-        keep_recent_turns: row.get(10)?,
-        created_at: row.get(11)?,
-        updated_at: row.get(12)?,
+        auto_compact_on_idle: auto_compact_on_idle != 0,
+        keep_recent_turns: row.get(11)?,
+        created_at: row.get(12)?,
+        updated_at: row.get(13)?,
     })
 }
 
@@ -141,7 +145,7 @@ impl Database {
         conn.execute(
             &format!(
                 "INSERT INTO bots ({BOT_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
             ),
             params![
                 bot.id,
@@ -154,6 +158,7 @@ impl Database {
                 bot.compactor_model,
                 bot.compactor_prompt,
                 bot.auto_compact_tokens,
+                i64::from(bot.auto_compact_on_idle),
                 bot.keep_recent_turns,
                 bot.created_at,
                 bot.updated_at,
@@ -260,6 +265,9 @@ impl Database {
         if let Some(auto_compact_tokens) = &patch.auto_compact_tokens {
             bot.auto_compact_tokens = *auto_compact_tokens;
         }
+        if let Some(auto_compact_on_idle) = patch.auto_compact_on_idle {
+            bot.auto_compact_on_idle = auto_compact_on_idle;
+        }
         if let Some(keep_recent_turns) = patch.keep_recent_turns {
             bot.keep_recent_turns = keep_recent_turns;
         }
@@ -268,7 +276,7 @@ impl Database {
         conn.execute(
             "UPDATE bots SET name = ?1, icon = ?2, color = ?3, instructions = ?4, \
              compactor_model = ?5, compactor_prompt = ?6, auto_compact_tokens = ?7, \
-             keep_recent_turns = ?8, updated_at = ?9 WHERE id = ?10",
+             auto_compact_on_idle = ?8, keep_recent_turns = ?9, updated_at = ?10 WHERE id = ?11",
             params![
                 bot.name,
                 bot.icon,
@@ -277,6 +285,7 @@ impl Database {
                 bot.compactor_model,
                 bot.compactor_prompt,
                 bot.auto_compact_tokens,
+                i64::from(bot.auto_compact_on_idle),
                 bot.keep_recent_turns,
                 bot.updated_at,
                 bot.id,

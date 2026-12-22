@@ -15,6 +15,7 @@ function makeBot(id: string, overrides: Partial<BotView> = {}): BotView {
     compactor_model: null,
     compactor_prompt: null,
     auto_compact_tokens: 200_000,
+    auto_compact_on_idle: false,
     keep_recent_turns: 5,
     created_at: 1,
     updated_at: 1,

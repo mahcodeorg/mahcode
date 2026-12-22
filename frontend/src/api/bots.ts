@@ -28,6 +28,7 @@ export interface BotRecord {
   compactor_model: string | null;
   compactor_prompt: string | null;
   auto_compact_tokens: number | null;
+  auto_compact_on_idle: boolean;
   keep_recent_turns: number;
   created_at: number;
   updated_at: number;
@@ -70,6 +71,7 @@ export interface CreateBotRequest {
   compactor_model?: string;
   compactor_prompt?: string;
   auto_compact_tokens?: number;
+  auto_compact_on_idle?: boolean;
   keep_recent_turns?: number;
 }
 
@@ -82,6 +84,7 @@ export interface PatchBotRequest {
   compactor_model?: string | null;
   compactor_prompt?: string | null;
   auto_compact_tokens?: number | null;
+  auto_compact_on_idle?: boolean;
   keep_recent_turns?: number;
 }
 

@@ -105,7 +105,7 @@ pub fn tools_catalog() -> Vec<Value> {
         ),
         tool(
             "bot_update",
-            "Update a Project Bot's settings (name, instructions, compactor_model, compactor_prompt, auto_compact_tokens, keep_recent_turns). Defaults to the caller session's bot when bot_id is omitted.",
+            "Update a Project Bot's settings (name, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns). Defaults to the caller session's bot when bot_id is omitted.",
             json!({
                 "bot_id": { "type": "string", "description": "Optional bot id (defaults to caller's bot)." },
                 "name": { "type": "string", "description": "Display name (1..=48 chars)." },
@@ -113,6 +113,7 @@ pub fn tools_catalog() -> Vec<Value> {
                 "compactor_model": { "type": ["string", "null"], "description": "Native model override for compaction; null resets to default." },
                 "compactor_prompt": { "type": ["string", "null"], "description": "Custom compaction prompt; null resets to default." },
                 "auto_compact_tokens": { "type": ["integer", "null"], "description": "Auto-compaction threshold in tokens (0 or null disables)." },
+                "auto_compact_on_idle": { "type": "boolean", "description": "Automatically compact once after 1 hour of inactivity when new messages exist since the last checkpoint." },
                 "keep_recent_turns": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Number of recent complete turns preserved verbatim during compaction (1..=20)." },
             }),
             &[],
@@ -466,6 +467,16 @@ fn handle_bot_update(
             ));
         }
     };
+    let auto_compact_on_idle = match arguments.get("auto_compact_on_idle") {
+        None => None,
+        Some(Value::Bool(v)) => Some(*v),
+        Some(_) => {
+            return Err(invalid(
+                "invalid_auto_compact_on_idle",
+                "auto_compact_on_idle must be a boolean",
+            ));
+        }
+    };
     let keep_recent_turns = match arguments.get("keep_recent_turns") {
         None => None,
         Some(Value::Number(n)) => {
@@ -490,6 +501,7 @@ fn handle_bot_update(
         compactor_model,
         compactor_prompt,
         auto_compact_tokens,
+        auto_compact_on_idle,
         keep_recent_turns,
     };
     let updated = state

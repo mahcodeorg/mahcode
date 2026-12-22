@@ -21,6 +21,7 @@ const bot: BotView = {
   compactor_model: null,
   compactor_prompt: null,
   auto_compact_tokens: 200_000,
+  auto_compact_on_idle: false,
   keep_recent_turns: 5,
   created_at: 1,
   updated_at: 1,
@@ -140,6 +141,7 @@ describe('BotOverview', () => {
     expect(html).toContain('whitespace-nowrap');
     expect(html).toContain('Global utility model');
     expect(html).toContain('Auto 200k · Keep 5 turns');
+    expect(html).not.toContain('1h idle');
     expect(html).toContain('Compactor settings');
     expect(html).not.toContain('id="bot-compactor-prompt"');
     expect(html).toContain('Delete bot');
@@ -574,5 +576,45 @@ describe('BotOverview', () => {
     expect(html).toContain('Save failed');
     expect(html).toContain('Save settings');
     expect(html).toContain('Cancel');
+    expect(html).toContain('id="bot-auto-compact-idle"');
+    expect(html).toContain('Auto-compact after 1 hour of inactivity');
+    expect(html).toContain('won&#x27;t re-compact until a new message arrives');
+  });
+
+  it('shows 1h idle tag in summary row and checks the checkbox when auto_compact_on_idle is enabled', () => {
+    const idleBot: BotView = { ...bot, auto_compact_on_idle: true };
+    const overviewHtml = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={idleBot}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        initialSchedules={[]}
+        actions={{
+          onUpdateBot: async () => idleBot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+        }}
+      />,
+    );
+    expect(overviewHtml).toContain('Auto 200k · 1h idle · Keep 5 turns');
+
+    const formHtml = renderToStaticMarkup(
+      <CompactorSettingsForm
+        bot={idleBot}
+        models={[]}
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(formHtml).toMatch(/id="bot-auto-compact-idle"[^>]*checked=""/);
   });
 });

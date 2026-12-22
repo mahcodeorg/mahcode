@@ -35,6 +35,13 @@ use crate::error::ServerError;
 
 const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
+/// Inactivity window after which a bot with `auto_compact_on_idle` enabled
+/// compacts once (1 hour, matching prompt cache expiry).
+pub const BOT_IDLE_COMPACT_AFTER_SECS: i64 = 3600;
+
+/// Interval between background idle-compaction sweeps (2 minutes).
+pub const BOT_IDLE_SWEEP_INTERVAL: Duration = Duration::from_secs(120);
+
 /// Process-wide registry of sessions currently running a bot compaction.
 static ACTIVE_COMPACTIONS: LazyLock<RwLock<HashSet<SessionId>>> =
     LazyLock::new(|| RwLock::new(HashSet::new()));
@@ -677,6 +684,158 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
                 }
                 task_in_flight.lock().await.remove(&session_id);
             });
+        }
+    })
+}
+
+/// Pure eligibility check for idle bot auto-compaction.
+///
+/// Returns `true` only when:
+/// - There is at least one non-divider `user` or `assistant` message;
+/// - Time since the last non-divider `user` or `assistant` message is
+///   `>= idle_after_secs`;
+/// - **Anti-loop guard**: there is at least one non-divider `user` or
+///   `assistant` message newer than `latest_checkpoint` (checked by divider
+///   position when found, falling back to `created_at` timestamp).
+pub(crate) fn bot_needs_idle_compaction(
+    messages: &[crate::db::MessageRecord],
+    latest_checkpoint: Option<&BotCheckpointRecord>,
+    now: chrono::DateTime<Utc>,
+    idle_after_secs: i64,
+) -> bool {
+    let Some(last_msg) = messages.iter().rev().find(|m| {
+        matches!(m.role, Role::User | Role::Assistant) && !is_bot_checkpoint_divider(&m.content)
+    }) else {
+        return false;
+    };
+
+    if now.signed_duration_since(last_msg.created_at).num_seconds() < idle_after_secs {
+        return false;
+    }
+
+    if let Some(cp) = latest_checkpoint {
+        let has_newer = match cp
+            .divider_message_id
+            .as_deref()
+            .and_then(|id| messages.iter().position(|m| m.id.to_string() == id))
+        {
+            Some(idx) => messages[idx + 1..].iter().any(|m| {
+                matches!(m.role, Role::User | Role::Assistant)
+                    && !is_bot_checkpoint_divider(&m.content)
+            }),
+            None => last_msg.created_at.timestamp_millis() > cp.created_at,
+        };
+        if !has_newer {
+            return false;
+        }
+    }
+
+    true
+}
+
+/// Run a single idle-compaction sweep over all bots with
+/// `auto_compact_on_idle` enabled.
+///
+/// Skips busy sessions, sessions already compacting, sessions idle for less
+/// than [`BOT_IDLE_COMPACT_AFTER_SECS`], sessions with no new non-divider
+/// messages since their latest checkpoint (anti-loop guard), and noop splits.
+/// Returns the number of non-noop compactions completed.
+pub(crate) async fn sweep_idle_bot_compactions(
+    state: &AppState,
+    now: chrono::DateTime<Utc>,
+) -> usize {
+    let bots = match state.db.list_bots(None) {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%error, "failed to list bots during idle compaction sweep");
+            return 0;
+        }
+    };
+
+    let mut compacted = 0usize;
+    for bot in bots {
+        if !bot.auto_compact_on_idle {
+            continue;
+        }
+        if is_compacting(&bot.session_id) {
+            continue;
+        }
+        let session = match state.db.get_session(&bot.session_id) {
+            Ok(Some(s)) => s,
+            Ok(None) => continue,
+            Err(error) => {
+                tracing::warn!(bot_id = %bot.id, %error, "failed to load bot session for idle sweep");
+                continue;
+            }
+        };
+        if session.status == SessionStatus::Running {
+            continue;
+        }
+        {
+            let lock = state.db.turn_lock(bot.session_id);
+            if lock.try_lock().is_err() {
+                continue;
+            }
+        }
+
+        let messages = match state.db.list_messages(&bot.session_id) {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::warn!(bot_id = %bot.id, %error, "failed to load messages for idle sweep");
+                continue;
+            }
+        };
+        let latest_cp = match state.db.latest_bot_checkpoint(&bot.session_id) {
+            Ok(cp) => cp,
+            Err(error) => {
+                tracing::warn!(bot_id = %bot.id, %error, "failed to load checkpoint for idle sweep");
+                continue;
+            }
+        };
+        if !bot_needs_idle_compaction(
+            &messages,
+            latest_cp.as_ref(),
+            now,
+            BOT_IDLE_COMPACT_AFTER_SECS,
+        ) {
+            continue;
+        }
+
+        match compact_bot_session(state, &bot.id).await {
+            Ok(outcome) if !outcome.noop => {
+                compacted += 1;
+                tracing::info!(
+                    session_id = %bot.session_id,
+                    bot_id = %bot.id,
+                    compacted = outcome.compacted_messages,
+                    kept_tail = outcome.kept_tail_messages,
+                    "bot idle auto-compaction completed"
+                );
+            }
+            Ok(_) => {}
+            Err(ServerError::RunningSession(_)) => {}
+            Err(error) => {
+                tracing::warn!(
+                    session_id = %bot.session_id,
+                    bot_id = %bot.id,
+                    %error,
+                    "bot idle auto-compaction failed"
+                );
+            }
+        }
+    }
+    compacted
+}
+
+/// Spawn the periodic background sweep for `auto_compact_on_idle` bots.
+pub(crate) fn spawn_bot_idle_compact(state: AppState) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(BOT_IDLE_SWEEP_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let _ = sweep_idle_bot_compactions(&state, Utc::now()).await;
         }
     })
 }
