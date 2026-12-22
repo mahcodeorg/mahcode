@@ -167,7 +167,7 @@ export class ApiClient {
 
   /** Delete a project registration and all of its sessions (409 while one is busy). */
   deleteProject(id: string): Promise<{ id: string; deleted_sessions: string[] }> {
-    return this.request('DELETE', `/api/projects/${encodeURIComponent(id)}`);
+    return this.request('DELETE', `/api/projects/${encodeURIComponent(id)}`, undefined, 120_000);
   }
 
   listSessions(): Promise<SessionRecord[]> {
