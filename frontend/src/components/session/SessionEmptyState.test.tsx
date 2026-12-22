@@ -50,7 +50,7 @@ describe('SessionEmptyState', () => {
     // Bot avatar, name, and instructions snippet
     expect(html).toContain('role="img"');
     expect(html).toContain('aria-label="Release Captain"');
-    expect(html).toContain('h-16 w-16');
+    expect(html).toContain('h-24 w-24');
     expect(html).toContain('Release Captain');
     expect(html).toContain('Ready when you are');
     expect(html).toContain('Coordinate releases, track notes, and spawn focused workers.');

@@ -212,7 +212,7 @@ describe('TabStrip & SplitView (§5.3)', () => {
     expect(html).toContain('aria-label="Claude Code"');
     expect(html).toContain('aria-label="Antigravity"');
     expect(html).toContain('aria-label="Codex"');
-    expect(html).toContain('background-size:1000% 1000%');
+    expect(html).toContain('background-size:600% 100%');
     // Compact tab bot avatar never renders the oversized compacting badge.
     expect(html).not.toContain('data-bot-compacting="true"');
 

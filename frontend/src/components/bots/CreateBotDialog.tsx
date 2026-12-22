@@ -10,7 +10,7 @@ import { ModelPicker } from '../session/ModelPicker';
 import { AutoCompactSlider } from './AutoCompactSlider';
 import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
-import { botColorStyle, isAnimatedBotAvatar } from './botVisuals';
+import { BOT_AVATAR_FIRST_ID, botColorStyle } from './botVisuals';
 
 export interface CreateBotDialogProps {
   open: boolean;
@@ -36,8 +36,9 @@ export function CreateBotDialog({
   onSubmit,
   onCancel,
 }: CreateBotDialogProps) {
+  const defaultIcon = `avatar:${BOT_AVATAR_FIRST_ID}`;
   const [name, setName] = useState('');
-  const [icon, setIcon] = useState<string>('avatar:0');
+  const [icon, setIcon] = useState<string>(defaultIcon);
   const [color, setColor] = useState<string>('purple');
   const [instructions, setInstructions] = useState('');
   const [model, setModel] = useState('');
@@ -47,7 +48,7 @@ export function CreateBotDialog({
   useEffect(() => {
     if (open) {
       setName('');
-      setIcon('avatar:0');
+      setIcon(defaultIcon);
       setColor('purple');
       setInstructions('');
       setModel('');
@@ -107,7 +108,7 @@ export function CreateBotDialog({
           <div className="flex items-end gap-3">
             <BotAvatar
               icon={icon}
-              sizeClass={isAnimatedBotAvatar(icon) ? 'h-16 w-16' : 'h-12 w-12'}
+              sizeClass="h-16 w-16"
               alt="Selected bot avatar"
             />
             <div className="min-w-0 flex-1">

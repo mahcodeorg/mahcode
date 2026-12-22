@@ -6,6 +6,13 @@
 
 ---
 
+### Replace static bot avatars with animated robots (2026-12-22)
+
+- Deleted retired static sheets (`bot-avatars.webp`, `bot-avatars-cyber.webp`, ~1.06 MB) and removed sprite-sheet code (`BOT_AVATARS_PER_SHEET`, `BOT_AVATAR_COLS/ROWS`, `isAnimatedBotAvatar`, `getAnimatedBotAvatar`, `botAvatarStyle`, `BOT_AVATAR_COUNT`, static `BotAvatar` branch, and Robots/Cyber picker packs).
+- Added single `resolveBotAvatar(icon)` resolver in `botAnimatedAvatars.ts`: `avatar:200..210` map by offset (`BOT_AVATAR_FIRST_ID = 200`), retired ids `0..199` (and bare ints) map deterministically via fixed `RETIRED_AVATAR_SPREAD = 11` so appending robots later never shifts existing bots, and legacy/empty/unknown/out-of-range values fall back to index 0 (Lavender Antenna). No backend change or data migration.
+- Simplified `BotAvatarPicker` (no pack tabs, 72px min tiles, robot name instead of `#n / total`, labels without `(animated)`, retired ids shown as resolved selection without mutating `icon`), `BotAvatarPickerModal`, `BotSettingsModal`, `BotOverview` (96px `rounded-2xl`), `SessionEmptyState` (96px), and `CreateBotDialog` (64px preview, default `avatar:200`).
+- Gates: `npm run typecheck` clean (`tsc -b`), `npm test` 217 files / 1,442 tests passed, `npm run build` ok (`built in 19.57s`), `./scripts/check-naming.sh` clean.
+
 ### Animated bot avatars with mood expressions (2026-12-22)
 
 - Added 11 opaque 1536×256 6-frame animated robot strips under `frontend/src/assets/bot-animated/` and append-only `botAnimatedAvatars.ts` (`avatar:200`..`avatar:210`, `BOT_STATIC_AVATAR_COUNT = 200`, `BOT_AVATAR_COUNT = 211`, `isAnimatedBotAvatar`, `botAvatarMood` precedence). Static indices `0..199`, legacy names, and fallback to `0` (`211+`) are unchanged; no Rust changes.

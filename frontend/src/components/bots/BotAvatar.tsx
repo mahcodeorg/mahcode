@@ -4,10 +4,7 @@ import type { CSSProperties } from 'react';
 import './BotAvatar.css';
 import {
   BOT_AVATAR_MOOD_FRAME,
-  BOT_STATIC_AVATAR_COUNT,
-  botAvatarStyle,
-  getAnimatedBotAvatar,
-  parseBotAvatarIndex,
+  resolveBotAvatar,
   type BotAvatarMood,
 } from './botVisuals';
 
@@ -19,15 +16,15 @@ export interface BotAvatarProps {
   alt?: string;
   /** Shows an animated compacting ring and corner spinner badge on the avatar. */
   compacting?: boolean;
-  /** Expression/motion mood for animated avatars (ignored for static tiles). */
+  /** Expression/motion mood for the animated robot avatar. */
   mood?: BotAvatarMood;
-  /** Enable CSS motion and blinking for animated avatars (default true). */
+  /** Enable CSS motion and blinking (default true). */
   animate?: boolean;
 }
 
 /**
- * Square robot avatar rendered from the static 10×10 sprite sheets (`0..199`)
- * or from an animated 6-frame strip (`200..`).
+ * Square animated robot avatar rendered from a 6-frame strip (`avatar:200..`).
+ * Retired static ids (`0..199`) and legacy/unknown values resolve automatically.
  */
 export function BotAvatar({
   icon,
@@ -39,10 +36,10 @@ export function BotAvatar({
   mood = 'idle',
   animate = true,
 }: BotAvatarProps) {
-  const animated = getAnimatedBotAvatar(icon);
+  const resolved = resolveBotAvatar(icon);
   const tileSizeClass = compacting ? 'h-full w-full' : sizeClass;
 
-  const avatar = animated ? (
+  const avatar = (
     <div
       role={alt ? 'img' : undefined}
       aria-label={alt}
@@ -65,11 +62,11 @@ export function BotAvatar({
         className="bot-avatar-sprite pointer-events-none absolute inset-0"
         style={
           {
-            backgroundImage: `url(${animated.src})`,
+            backgroundImage: `url(${resolved.src})`,
             backgroundSize: '600% 100%',
             backgroundPosition: `${BOT_AVATAR_MOOD_FRAME[mood] * 20}% 0%`,
             backgroundRepeat: 'no-repeat',
-            '--bot-anim-delay': `${-((parseBotAvatarIndex(icon) - BOT_STATIC_AVATAR_COUNT) * 0.47).toFixed(2)}s`,
+            '--bot-anim-delay': `${-(resolved.index * 0.47).toFixed(2)}s`,
           } as CSSProperties
         }
       />
@@ -77,30 +74,6 @@ export function BotAvatar({
         <span
           aria-hidden
           className="pointer-events-none absolute inset-0 z-10 animate-pulse bg-accent/20"
-        />
-      ) : null}
-    </div>
-  ) : (
-    <div
-      role={alt ? 'img' : undefined}
-      aria-label={alt}
-      aria-hidden={alt ? undefined : true}
-      data-compacting={compacting ? 'true' : undefined}
-      style={botAvatarStyle(icon)}
-      className={clsx(
-        'relative shrink-0 overflow-hidden border bg-surface transition-all',
-        roundedClass,
-        compacting
-          ? 'border-accent ring-2 ring-accent/70 ring-offset-1 ring-offset-[rgb(var(--panel))] bot-compacting-ring'
-          : 'border-border/60',
-        tileSizeClass,
-        className,
-      )}
-    >
-      {compacting ? (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 animate-pulse bg-accent/20"
         />
       ) : null}
     </div>

@@ -78,10 +78,12 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
       />,
     );
 
-    expect(html).toContain('Avatar #4 of 211');
+    expect(html).toContain('Sky Sphere');
     expect(html).toContain('role="radiogroup"');
     expect(html).toContain('aria-label="Bot avatar"');
-    expect(html).toContain('#4 / 211');
+    expect(html).toContain('h-24 w-24');
+    expect(html).toMatch(/aria-checked="true"[^>]*aria-label="Sky Sphere"/);
+    expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain('id="bot-settings-instructions"');
     expect(html).not.toContain('id="bot-keep-turns"');
     expect(html).not.toMatch(/charter/i);

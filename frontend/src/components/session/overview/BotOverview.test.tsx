@@ -133,7 +133,7 @@ describe('BotOverview', () => {
 
     expect(html).toContain('Release Manager');
     expect(html).toContain('Change bot avatar');
-    expect(html).toContain('h-16 w-16');
+    expect(html).toContain('h-24 w-24');
     expect(html).not.toContain('id="bot-charter-input"');
     expect(html).not.toMatch(/charter/i);
     expect(html).not.toContain('Track release readiness across every workspace.');
@@ -403,13 +403,13 @@ describe('BotOverview', () => {
     const html = renderToStaticMarkup(
       <BotAvatarPicker value="avatar:3" onChange={() => undefined} />,
     );
-    expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(48px,1fr))]');
+    expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(72px,1fr))]');
     expect(html).toContain('aspect-square w-full');
     expect(html).toContain('h-full w-full');
-    expect(html).toContain('#4 / 211');
+    expect(html).toContain('Sky Sphere');
   });
 
-  it('uses larger rounded profile avatar and mood for animated avatars than static ones', () => {
+  it('always uses the 96px rounded profile avatar and mood for retired and current ids', () => {
     const actions = {
       onUpdateBot: async () => bot,
       onCompactBot: async () => ({
@@ -423,7 +423,7 @@ describe('BotOverview', () => {
       onDeleteBot: async () => undefined,
     };
 
-    const staticHtml = renderToStaticMarkup(
+    const retiredHtml = renderToStaticMarkup(
       <BotOverview
         api={{} as ApiClient}
         bot={{ ...bot, icon: 'avatar:3' }}
@@ -433,11 +433,12 @@ describe('BotOverview', () => {
         actions={actions}
       />,
     );
-    expect(staticHtml).toContain('bot-avatar-host');
-    expect(staticHtml).toContain('h-16 w-16');
-    expect(staticHtml).not.toContain('h-24 w-24');
+    expect(retiredHtml).toContain('bot-avatar-host');
+    expect(retiredHtml).toContain('h-24 w-24');
+    expect(retiredHtml).toContain('rounded-2xl');
+    expect(retiredHtml).toContain('sky-sphere.webp');
 
-    const animatedHtml = renderToStaticMarkup(
+    const currentHtml = renderToStaticMarkup(
       <BotOverview
         api={{} as ApiClient}
         bot={{ ...bot, icon: 'avatar:201', status: 'running' }}
@@ -447,10 +448,10 @@ describe('BotOverview', () => {
         actions={actions}
       />,
     );
-    expect(animatedHtml).toContain('bot-avatar-host');
-    expect(animatedHtml).toContain('h-24 w-24');
-    expect(animatedHtml).toContain('rounded-2xl');
-    expect(animatedHtml).toContain('data-bot-mood="thinking"');
+    expect(currentHtml).toContain('bot-avatar-host');
+    expect(currentHtml).toContain('h-24 w-24');
+    expect(currentHtml).toContain('rounded-2xl');
+    expect(currentHtml).toContain('data-bot-mood="thinking"');
   });
 
   it('shows locked compacting status and disables Compact button while compacting', () => {

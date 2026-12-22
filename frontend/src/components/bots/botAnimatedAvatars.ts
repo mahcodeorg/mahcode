@@ -11,14 +11,31 @@ import tangerineTvSrc from '../../assets/bot-animated/tangerine-tv.webp';
 import tealAstronautSrc from '../../assets/bot-animated/teal-astronaut.webp';
 import type { BotView } from '../../api/bots';
 
-export interface AnimatedBotAvatar {
+export interface BotAvatarDefinition {
   slug: string;
   label: string;
   src: string;
 }
 
-/** Number of static avatars across the two 10×10 sprite sheets (`0..199`). */
-export const BOT_STATIC_AVATAR_COUNT = 200;
+export interface ResolvedBotAvatar extends BotAvatarDefinition {
+  /** Zero-based position in `BOT_ANIMATED_AVATARS`. */
+  index: number;
+  /** Canonical persisted icon id (`avatar:<200 + index>`). */
+  id: string;
+}
+
+/**
+ * First persisted numeric id for animated robot avatars (`avatar:200`..).
+ * Ids `0..199` belonged to the retired static sprite sheets.
+ */
+export const BOT_AVATAR_FIRST_ID = 200;
+
+/**
+ * Fixed modulus used to map retired static ids (`0..199`) onto the original
+ * 11 robots. Kept separate from `BOT_ANIMATED_AVATARS.length` so appending new
+ * robots later never changes which robot an existing bot resolves to.
+ */
+export const RETIRED_AVATAR_SPREAD = 11;
 
 /**
  * Ordered list of animated bot avatar strips (indices `200..`).
@@ -28,7 +45,7 @@ export const BOT_STATIC_AVATAR_COUNT = 200;
  * APPEND-ONLY: the array position is persisted in user data as `avatar:<200 + index>`.
  * Do not reorder or remove existing entries.
  */
-export const BOT_ANIMATED_AVATARS: readonly AnimatedBotAvatar[] = [
+export const BOT_ANIMATED_AVATARS: readonly BotAvatarDefinition[] = [
   { slug: 'lavender-antenna', label: 'Lavender Antenna', src: lavenderAntennaSrc },
   { slug: 'mint-cube', label: 'Mint Cube', src: mintCubeSrc },
   { slug: 'coral-cat', label: 'Coral Cat', src: coralCatSrc },
@@ -54,6 +71,39 @@ export const BOT_AVATAR_MOOD_FRAME: Readonly<Record<BotAvatarMood, number>> = {
   question: 4,
   sleepy: 5,
 };
+
+/**
+ * Resolve any persisted bot `icon` string to one of the animated robot avatars.
+ * - Current ids (`avatar:200..` or bare `200..`) map directly by offset.
+ * - Retired static ids (`0..199`, `avatar:<n>` or bare `<n>`) map deterministically
+ *   via `n % RETIRED_AVATAR_SPREAD`.
+ * - Legacy names, empty, unknown, and out-of-range values fall back to index 0
+ *   (Lavender Antenna).
+ */
+export function resolveBotAvatar(icon: string): ResolvedBotAvatar {
+  const trimmed = icon.trim();
+  const raw = trimmed.startsWith('avatar:') ? trimmed.slice('avatar:'.length) : trimmed;
+  let index = 0;
+
+  if (/^\d+$/.test(raw)) {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isInteger(parsed) && parsed >= 0) {
+      if (parsed >= BOT_AVATAR_FIRST_ID && parsed < BOT_AVATAR_FIRST_ID + BOT_ANIMATED_AVATARS.length) {
+        index = parsed - BOT_AVATAR_FIRST_ID;
+      } else if (parsed < BOT_AVATAR_FIRST_ID) {
+        index = parsed % RETIRED_AVATAR_SPREAD;
+      }
+    }
+  }
+
+  const avatar = BOT_ANIMATED_AVATARS[index] ?? BOT_ANIMATED_AVATARS[0]!;
+  const resolvedIndex = BOT_ANIMATED_AVATARS[index] ? index : 0;
+  return {
+    ...avatar,
+    index: resolvedIndex,
+    id: `avatar:${BOT_AVATAR_FIRST_ID + resolvedIndex}`,
+  };
+}
 
 /**
  * Resolve a bot's current visual mood for animated avatars.
