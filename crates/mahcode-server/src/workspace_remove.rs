@@ -6,6 +6,30 @@ use std::path::Path;
 use crate::git_runner::{GitRunOptions, run_git, run_git_raw};
 use crate::workspace_create::WorkspaceLifecycleError;
 
+/// Build the ordered list of refs to check when deciding whether a worktree
+/// branch has been merged and is safe to delete without `force`.
+///
+/// Includes `base_ref` (when non-empty), the local branch counterpart when
+/// `base_ref` is an `origin/<branch>` remote-tracking ref, and `"HEAD"` so
+/// merges into the currently checked-out local branch count even before push.
+fn merge_check_targets(base_ref: Option<&str>) -> Vec<String> {
+    let mut targets = Vec::new();
+    let mut push_unique = |candidate: &str| {
+        if !candidate.is_empty() && !targets.iter().any(|existing| existing == candidate) {
+            targets.push(candidate.to_string());
+        }
+    };
+
+    if let Some(base) = base_ref.map(str::trim).filter(|b| !b.is_empty()) {
+        push_unique(base);
+        if let Some(local) = base.strip_prefix("origin/") {
+            push_unique(local);
+        }
+    }
+    push_unique("HEAD");
+    targets
+}
+
 async fn is_branch_merged_into(repo: &Path, branch: &str, base_ref: &str) -> bool {
     if crate::workspace_create::validate_branch_name(branch).is_err()
         || crate::workspace_create::validate_branch_name(base_ref).is_err()
@@ -86,10 +110,15 @@ pub async fn remove_managed_worktree(
     if let Some(branch) = branch.filter(|b| !b.is_empty()) {
         let should_delete = if force {
             true
-        } else if let Some(base) = base_ref.filter(|b| !b.is_empty()) {
-            is_branch_merged_into(project_path, branch, base).await
         } else {
-            false
+            let mut merged = false;
+            for target in merge_check_targets(base_ref) {
+                if is_branch_merged_into(project_path, branch, &target).await {
+                    merged = true;
+                    break;
+                }
+            }
+            merged
         };
         if should_delete {
             let _ = run_git_raw(
@@ -102,3 +131,7 @@ pub async fn remove_managed_worktree(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "workspace_remove_tests.rs"]
+mod tests;
