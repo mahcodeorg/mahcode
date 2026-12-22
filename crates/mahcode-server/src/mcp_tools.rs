@@ -15,7 +15,7 @@ pub fn tools_catalog() -> Vec<Value> {
     vec![
         serde_json::json!({
             "name": "search_sessions",
-            "description": "Search and filter mahcode sessions with fuzzy query, directory filter, sorting, subagent filtering, and pagination.",
+            "description": "Search and filter mahcode sessions with fuzzy query, directory filter, sorting, subagent/bot filtering, and pagination. Each returned session includes `bot_id` (`string | null`).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -27,6 +27,8 @@ pub fn tools_catalog() -> Vec<Value> {
                     "subagents_only": { "type": "boolean", "description": "Filter strictly to child subagent sessions (defaults to false)." },
                     "parent_only": { "type": "boolean", "description": "Filter strictly to top-level/main chat sessions without parent_session_id (defaults to false)." },
                     "parent_session_id": { "type": "string", "description": "Filter to subagents belonging to a specific parent session UUID." },
+                    "bots_only": { "type": "boolean", "description": "Filter strictly to Project Bot sessions (defaults to false)." },
+                    "include_bots": { "type": "boolean", "description": "Include Project Bot sessions (defaults to true)." },
                     "include_attached": { "type": "boolean", "description": "Include sessions attached to an owner session via owner_session_id (defaults to true)." },
                     "owner_session_id": { "type": "string", "description": "Filter to sessions attached to a specific owner session UUID." },
                     "order_by": { "type": "string", "enum": ["created_at", "updated_at", "title"], "description": "Sort field (defaults to created_at)." },
@@ -174,6 +176,14 @@ pub fn handle_search_sessions(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let parent_session_id = arguments.get("parent_session_id").and_then(Value::as_str);
+    let bots_only = arguments
+        .get("bots_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let include_bots = arguments
+        .get("include_bots")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let include_attached = arguments
         .get("include_attached")
         .and_then(Value::as_bool)
@@ -191,14 +201,44 @@ pub fn handle_search_sessions(
         .and_then(Value::as_u64)
         .unwrap_or(0) as usize;
 
+    let bot_by_session: std::collections::HashMap<SessionId, String> = state
+        .db
+        .list_bots(None)
+        .map_err(|e| (ERR_INTERNAL_ERROR, format!("database error: {e}"), None))?
+        .into_iter()
+        .map(|bot| (bot.session_id, bot.id))
+        .collect();
+
+    if bots_only && bot_by_session.is_empty() {
+        return Ok(serde_json::json!({
+            "sessions": [],
+            "count": 0,
+            "offset": offset,
+            "limit": limit
+        }));
+    }
+
+    let fetch_limit = if bots_only {
+        i64::MAX as usize
+    } else {
+        (limit + offset) * 4 + 20 + if include_bots { 0 } else { bot_by_session.len() }
+    };
+
     let sessions = state
         .db
-        .search_sessions_ordered(query, directory, (limit + offset) * 4 + 20, 0, order_by, ascending)
+        .search_sessions_ordered(query, directory, fetch_limit, 0, order_by, ascending)
         .map_err(|e| (ERR_INTERNAL_ERROR, format!("database error: {e}"), None))?;
 
     let mut results = Vec::new();
     let mut skipped = 0;
     for mut s in sessions {
+        let bot_id = bot_by_session.get(&s.id).cloned();
+        if bots_only && bot_id.is_none() {
+            continue;
+        }
+        if !include_bots && bot_id.is_some() {
+            continue;
+        }
         if let Some(target_project) = project_id
             && s.project_id != target_project
         {
@@ -253,7 +293,15 @@ pub fn handle_search_sessions(
             continue;
         }
         crate::session_attention::attach_attention(state, &mut s);
-        results.push(s);
+        let mut val = serde_json::to_value(&s)
+            .map_err(|e| (ERR_INTERNAL_ERROR, format!("serialization error: {e}"), None))?;
+        if let Value::Object(ref mut map) = val {
+            map.insert(
+                "bot_id".to_string(),
+                bot_id.map(Value::String).unwrap_or(Value::Null),
+            );
+        }
+        results.push(val);
         if results.len() == limit {
             break;
         }

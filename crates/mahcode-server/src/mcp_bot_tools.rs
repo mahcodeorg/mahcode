@@ -1,7 +1,7 @@
 //! Embedded MCP tools for Project Bots, projects, workspaces, and session
 //! lifecycle (`list_projects`, `list_workspaces`, `create_workspace`,
-//! `delete_workspace`, `stop_session`, `delete_session`, `bot_get`,
-//! `bot_update`).
+//! `delete_workspace`, `stop_session`, `delete_session`, `list_bots`,
+//! `bot_get`, `bot_update`, `bot_compact`).
 
 use std::str::FromStr;
 
@@ -87,6 +87,14 @@ pub fn tools_catalog() -> Vec<Value> {
             &["session_id"],
         ),
         tool(
+            "list_bots",
+            "List Project Bots with live status, counts, and latest compaction checkpoint. Filter optionally by project_id.",
+            json!({
+                "project_id": { "type": "string", "description": "Optional project id filter." },
+            }),
+            &[],
+        ),
+        tool(
             "bot_get",
             "Get a Project Bot's settings, live status/counts, and latest compaction checkpoint. Defaults to the caller session's bot when neither bot_id nor session_id is provided.",
             json!({
@@ -134,6 +142,7 @@ pub async fn call(
         "delete_workspace" => handle_delete_workspace(state, arguments).await,
         "stop_session" => handle_stop_session(state, arguments).await,
         "delete_session" => handle_delete_session(state, arguments).await,
+        "list_bots" => handle_list_bots(state, arguments),
         "bot_get" => handle_bot_get(state, arguments, caller),
         "bot_update" => handle_bot_update(state, arguments, caller),
         "bot_compact" => handle_bot_compact(state, arguments, caller).await,
@@ -379,6 +388,26 @@ fn resolve_target_bot(
         .get_bot_by_session_id(&session_id)
         .map_err(db_err)?
         .ok_or_else(|| invalid("bot_not_found", format!("no bot found for session: {session_id}")))
+}
+
+fn handle_list_bots(
+    state: &AppState,
+    arguments: &Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let project_id = arguments
+        .get("project_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let bots = state.db.list_bots(project_id).map_err(db_err)?;
+    let stats_map = state.db.session_message_stats().unwrap_or_default();
+    let views: Vec<_> = bots
+        .into_iter()
+        .map(|bot| build_bot_view(state, bot, &stats_map))
+        .collect();
+    let count = views.len();
+    let bots_json =
+        serde_json::to_value(views).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?;
+    Ok(json!({ "bots": bots_json, "count": count }))
 }
 
 fn handle_bot_get(
