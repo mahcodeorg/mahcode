@@ -161,9 +161,11 @@ describe('OverviewCard', () => {
       }),
     );
     expect(html).toContain('bot-avatar-animated');
+    expect(html).toContain('h-24 w-24 shrink-0 rounded-2xl');
     expect(html).toContain('Managed by');
     expect(html).toContain('Manager');
-    expect(html).toContain('Back');
+    expect(html).toContain('Back to bot');
+    expect(html).toContain('bg-gradient-to-b from-accent/90 to-accent');
     expect(html).toContain('data-owner-bot="Manager"');
     expect(html).not.toContain('>Back to<');
     expect(html.indexOf('data-owner-bot="Manager"')).toBeLessThan(html.indexOf('Context'));
