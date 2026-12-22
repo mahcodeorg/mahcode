@@ -2,6 +2,7 @@ import { CalendarClock, GitBranch, NotebookPen } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { BotView } from '../../api/bots';
 import { BotAvatar } from '../bots/BotAvatar';
+import { isAnimatedBotAvatar } from '../bots/botVisuals';
 import { MahcodeLogo } from '../ui/MahcodeLogo';
 import {
   BotSetupSummaryCard,
@@ -89,7 +90,7 @@ export function SessionEmptyState({
           <BotAvatar
             icon={bot.icon}
             alt={bot.name}
-            sizeClass="h-16 w-16"
+            sizeClass={isAnimatedBotAvatar(bot.icon) ? 'h-24 w-24' : 'h-16 w-16'}
             roundedClass="rounded-2xl"
             className="relative shadow-sm ring-1 ring-accent/25"
           />

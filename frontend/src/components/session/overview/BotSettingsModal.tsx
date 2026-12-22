@@ -5,7 +5,7 @@ import type { ModelInfo } from '../../../api/types';
 import { AutoCompactSlider, snapAutoCompactTokens } from '../../bots/AutoCompactSlider';
 import { BotAvatar } from '../../bots/BotAvatar';
 import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
-import { BOT_AVATAR_COUNT, parseBotAvatarIndex } from '../../bots/botVisuals';
+import { BOT_AVATAR_COUNT, isAnimatedBotAvatar, parseBotAvatarIndex } from '../../bots/botVisuals';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings/SettingsParts';
 import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
 import { ModelPicker } from '../ModelPicker';
@@ -379,7 +379,7 @@ export function BotSettingsForm({
               <div className="flex items-center gap-4 px-4 py-4 sm:px-5">
                 <BotAvatar
                   icon={icon}
-                  sizeClass="h-16 w-16"
+                  sizeClass={isAnimatedBotAvatar(icon) ? 'h-24 w-24' : 'h-16 w-16'}
                   roundedClass="rounded-2xl"
                   alt={trimmedName || bot.name}
                   className="shadow-sm ring-1 ring-fg/[0.08]"

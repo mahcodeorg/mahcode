@@ -133,7 +133,7 @@ describe('BotOverview', () => {
 
     expect(html).toContain('Release Manager');
     expect(html).toContain('Change bot avatar');
-    expect(html).toContain('h-14 w-14');
+    expect(html).toContain('h-16 w-16');
     expect(html).not.toContain('id="bot-charter-input"');
     expect(html).not.toMatch(/charter/i);
     expect(html).not.toContain('Track release readiness across every workspace.');
@@ -406,7 +406,51 @@ describe('BotOverview', () => {
     expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(48px,1fr))]');
     expect(html).toContain('aspect-square w-full');
     expect(html).toContain('h-full w-full');
-    expect(html).toContain('#4 / 200');
+    expect(html).toContain('#4 / 211');
+  });
+
+  it('uses larger rounded profile avatar and mood for animated avatars than static ones', () => {
+    const actions = {
+      onUpdateBot: async () => bot,
+      onCompactBot: async () => ({
+        checkpoint_id: null,
+        summary: null,
+        compactor_model: null,
+        kept_tail_messages: 4,
+        compacted_messages: 0,
+        noop: true,
+      }),
+      onDeleteBot: async () => undefined,
+    };
+
+    const staticHtml = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={{ ...bot, icon: 'avatar:3' }}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        actions={actions}
+      />,
+    );
+    expect(staticHtml).toContain('bot-avatar-host');
+    expect(staticHtml).toContain('h-16 w-16');
+    expect(staticHtml).not.toContain('h-24 w-24');
+
+    const animatedHtml = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={{ ...bot, icon: 'avatar:201', status: 'running' }}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={[]}
+        actions={actions}
+      />,
+    );
+    expect(animatedHtml).toContain('bot-avatar-host');
+    expect(animatedHtml).toContain('h-24 w-24');
+    expect(animatedHtml).toContain('rounded-2xl');
+    expect(animatedHtml).toContain('data-bot-mood="thinking"');
   });
 
   it('shows locked compacting status and disables Compact button while compacting', () => {

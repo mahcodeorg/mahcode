@@ -1,0 +1,118 @@
+/* Animated bot avatar sprite strips (6 frames, 1536×256 on #12141a). */
+.bot-avatar-animated {
+  background-color: #12141a;
+}
+
+.bot-avatar-sprite {
+  background-repeat: no-repeat;
+  background-size: 600% 100%;
+  transform-origin: center 62%;
+  will-change: transform;
+}
+
+/* Idle: gentle breathe with ~130ms blink every ~5s, alternating with a double blink. */
+.bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite {
+  animation:
+    bot-idle-breathe 3.2s ease-in-out var(--bot-anim-delay, 0s) infinite,
+    bot-idle-blink 10s step-end var(--bot-anim-delay, 0s) infinite;
+}
+
+/* Thinking: sway with an occasional ~130ms blink. */
+.bot-avatar-animated[data-bot-animate='true'][data-bot-mood='thinking'] .bot-avatar-sprite {
+  animation:
+    bot-thinking-sway 2.1s ease-in-out var(--bot-anim-delay, 0s) infinite,
+    bot-thinking-blink 6.5s step-end var(--bot-anim-delay, 0s) infinite;
+}
+
+/* Question: hop burst in first ~1s of a 4.5s cycle, then rest gently. */
+.bot-avatar-animated[data-bot-animate='true'][data-bot-mood='question'] .bot-avatar-sprite {
+  animation: bot-question-hop 4.5s ease-in-out var(--bot-anim-delay, 0s) infinite;
+}
+
+/* Happy: bounce burst in first ~1s of a 4.5s cycle, then rest gently. */
+.bot-avatar-animated[data-bot-animate='true'][data-bot-mood='happy'] .bot-avatar-sprite {
+  animation: bot-happy-bounce 4.5s ease-in-out var(--bot-anim-delay, 0s) infinite;
+}
+
+/* Sleepy: slow drift with an occasional long blink. */
+.bot-avatar-animated[data-bot-animate='true'][data-bot-mood='sleepy'] .bot-avatar-sprite {
+  animation:
+    bot-sleepy-drift 3.8s ease-in-out var(--bot-anim-delay, 0s) infinite,
+    bot-sleepy-blink 7s step-end var(--bot-anim-delay, 0s) infinite;
+}
+
+/* Hover or keyboard-focus on an opted-in host button turns an idle robot happy. */
+.bot-avatar-host:hover .bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite,
+.bot-avatar-host:focus-visible .bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite {
+  background-position: 60% 0% !important;
+  animation: bot-happy-bounce 4.5s ease-in-out 0s infinite;
+}
+
+@keyframes bot-idle-breathe {
+  0%, 100% { transform: translateY(0%) scale(1, 1); }
+  50% { transform: translateY(-2.5%) scale(0.99, 1.02); }
+}
+
+@keyframes bot-idle-blink {
+  0% { background-position: 0% 0%; }
+  48% { background-position: 20% 0%; }
+  49.3% { background-position: 0% 0%; }
+  88% { background-position: 20% 0%; }
+  89.3% { background-position: 0% 0%; }
+  91% { background-position: 20% 0%; }
+  92.3% { background-position: 0% 0%; }
+  100% { background-position: 0% 0%; }
+}
+
+@keyframes bot-thinking-sway {
+  0%, 100% { transform: translateY(0%) rotate(-3.8deg); }
+  25% { transform: translateY(-2.5%) rotate(0deg); }
+  50% { transform: translateY(0%) rotate(3.8deg); }
+  75% { transform: translateY(-2.5%) rotate(0deg); }
+}
+
+@keyframes bot-thinking-blink {
+  0% { background-position: 40% 0%; }
+  84% { background-position: 20% 0%; }
+  86% { background-position: 40% 0%; }
+  100% { background-position: 40% 0%; }
+}
+
+@keyframes bot-question-hop {
+  0%, 100% { transform: translateY(0%) rotate(0deg) scale(1); }
+  5% { transform: translateY(-7%) rotate(-5deg) scale(1.03); }
+  10% { transform: translateY(0%) rotate(-4deg) scale(0.985, 1.015); }
+  18% { transform: translateY(-1.5%) rotate(-4deg) scale(1); }
+  26% { transform: translateY(0%) rotate(0deg) scale(1); }
+  62% { transform: translateY(-1.5%) rotate(-1deg) scale(1); }
+}
+
+@keyframes bot-happy-bounce {
+  0%, 100% { transform: translateY(0%) rotate(0deg) scale(1); }
+  4.5% { transform: translateY(-8%) rotate(-3deg) scale(0.98, 1.035); }
+  9% { transform: translateY(0%) rotate(0deg) scale(1.025, 0.97); }
+  13.5% { transform: translateY(-5%) rotate(3deg) scale(0.985, 1.025); }
+  18% { transform: translateY(0%) rotate(0deg) scale(1.01, 0.99); }
+  24% { transform: translateY(0%) rotate(0deg) scale(1); }
+  62% { transform: translateY(-1.5%) rotate(0deg) scale(1); }
+}
+
+@keyframes bot-sleepy-drift {
+  0%, 100% { transform: translateY(2%) rotate(0deg) scale(1, 0.985); }
+  50% { transform: translateY(5.5%) rotate(-3.5deg) scale(1.015, 0.965); }
+}
+
+@keyframes bot-sleepy-blink {
+  0% { background-position: 100% 0%; }
+  72% { background-position: 20% 0%; }
+  78% { background-position: 100% 0%; }
+  100% { background-position: 100% 0%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-avatar-animated[data-bot-animate='true'] .bot-avatar-sprite,
+  .bot-avatar-host:hover .bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite,
+  .bot-avatar-host:focus-visible .bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite {
+    animation: none;
+  }
+}

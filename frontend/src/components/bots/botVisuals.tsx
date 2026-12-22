@@ -4,9 +4,28 @@ import type { BotView } from '../../api/bots';
 import type { SessionRecord } from '../../api/types';
 import botAvatarsSprite from '../../assets/bot-avatars.webp';
 import botAvatarsCyberSprite from '../../assets/bot-avatars-cyber.webp';
+import {
+  BOT_ANIMATED_AVATARS,
+  BOT_ANIMATED_AVATAR_COUNT,
+  BOT_AVATAR_MOOD_FRAME,
+  BOT_STATIC_AVATAR_COUNT,
+  botAvatarMood,
+  type AnimatedBotAvatar,
+  type BotAvatarMood,
+} from './botAnimatedAvatars';
+
+export {
+  BOT_ANIMATED_AVATARS,
+  BOT_ANIMATED_AVATAR_COUNT,
+  BOT_AVATAR_MOOD_FRAME,
+  BOT_STATIC_AVATAR_COUNT,
+  botAvatarMood,
+  type AnimatedBotAvatar,
+  type BotAvatarMood,
+};
 
 export const BOT_AVATARS_PER_SHEET = 100;
-export const BOT_AVATAR_COUNT = 200;
+export const BOT_AVATAR_COUNT = BOT_STATIC_AVATAR_COUNT + BOT_ANIMATED_AVATARS.length;
 export const BOT_AVATAR_COLS = 10;
 export const BOT_AVATAR_ROWS = 10;
 
@@ -22,10 +41,10 @@ const LEGACY_ICON_TO_AVATAR: Record<string, number> = {
 };
 
 /**
- * Resolve a bot's `icon` string to a tile index `0..199` across the two 10×10
- * robot avatar sprite sheets (Robots `0..99`, Cyber `100..199`). Supports
- * `"avatar:<n>"`, bare integer `"<n>"`, and legacy icon names; falls back to
- * `0` for unknown or out-of-range values.
+ * Resolve a bot's `icon` string to a tile index `0..BOT_AVATAR_COUNT-1`:
+ * Robots (`0..99`), Cyber (`100..199`), and Animated (`200..`).
+ * Supports `"avatar:<n>"`, bare integer `"<n>"`, and legacy icon names; falls
+ * back to `0` for unknown or out-of-range values.
  */
 export function parseBotAvatarIndex(icon: string): number {
   const trimmed = icon.trim();
@@ -40,13 +59,36 @@ export function parseBotAvatarIndex(icon: string): number {
   return LEGACY_ICON_TO_AVATAR[trimmed] ?? 0;
 }
 
+/** Return the animated avatar metadata for `icon`, or `null` for static avatars. */
+export function getAnimatedBotAvatar(icon: string): AnimatedBotAvatar | null {
+  const idx = parseBotAvatarIndex(icon);
+  if (idx < BOT_STATIC_AVATAR_COUNT) return null;
+  return BOT_ANIMATED_AVATARS[idx - BOT_STATIC_AVATAR_COUNT] ?? null;
+}
+
+/** Return `true` when `icon` resolves to one of the animated avatar strips. */
+export function isAnimatedBotAvatar(icon: string): boolean {
+  return getAnimatedBotAvatar(icon) !== null;
+}
+
 /**
- * Inline CSS sprite styles selecting one tile from the 10×10 zero-gutter
- * robot avatar sprite sheets (`bot-avatars.webp` for `0..99`,
- * `bot-avatars-cyber.webp` for `100..199`).
+ * Inline CSS sprite styles selecting one tile from the static 10×10 sprite
+ * sheets (`0..99` Robots, `100..199` Cyber) or the idle frame of an animated
+ * 6-frame strip (`200..`).
  */
 export function botAvatarStyle(icon: string): CSSProperties {
   const idx = parseBotAvatarIndex(icon);
+  const animated = idx >= BOT_STATIC_AVATAR_COUNT
+    ? BOT_ANIMATED_AVATARS[idx - BOT_STATIC_AVATAR_COUNT]
+    : undefined;
+  if (animated) {
+    return {
+      backgroundImage: `url(${animated.src})`,
+      backgroundSize: '600% 100%',
+      backgroundPosition: '0% 0%',
+      backgroundRepeat: 'no-repeat',
+    };
+  }
   const sprite = idx >= BOT_AVATARS_PER_SHEET ? botAvatarsCyberSprite : botAvatarsSprite;
   const local = idx % BOT_AVATARS_PER_SHEET;
   const row = Math.floor(local / BOT_AVATAR_COLS);

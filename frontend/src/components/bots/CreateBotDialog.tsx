@@ -10,7 +10,7 @@ import { ModelPicker } from '../session/ModelPicker';
 import { AutoCompactSlider } from './AutoCompactSlider';
 import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
-import { botColorStyle } from './botVisuals';
+import { botColorStyle, isAnimatedBotAvatar } from './botVisuals';
 
 export interface CreateBotDialogProps {
   open: boolean;
@@ -105,7 +105,11 @@ export function CreateBotDialog({
 
         <form onSubmit={handleSubmit} className="space-y-3.5 p-4">
           <div className="flex items-end gap-3">
-            <BotAvatar icon={icon} sizeClass="h-12 w-12" alt="Selected bot avatar" />
+            <BotAvatar
+              icon={icon}
+              sizeClass={isAnimatedBotAvatar(icon) ? 'h-16 w-16' : 'h-12 w-12'}
+              alt="Selected bot avatar"
+            />
             <div className="min-w-0 flex-1">
               <label htmlFor="bot-name-input" className={LABEL_CLASS}>
                 Name
