@@ -914,3 +914,10 @@ Four frontend performance units landed on `main` (all gates green: `tsc -b`, `vi
 - `5cceb1e`: incremental markdown block caching (`markdownBlocks.ts` + memoized `MarkdownBlock` in `Markdown.tsx`) so streaming only re-parses the trailing block.
 - `7eca410`: transcript turn-list virtualization (`transcriptVirtual.ts` + spacer/ResizeObserver windowing in `Transcript.tsx`, inactive at/below 12 turns and in SSR).
 - `e926fee`: narrow streaming subscriptions (`session/sessionStore.ts` + `useSyncExternalStore` in `useSession.ts`, `Transcript.tsx`, `ActivityLine.tsx`, `SessionPane.tsx`) so in-place `token_delta`/`thinking_delta` updates re-render only the streaming `AssistantRow`. No API or contract changes.
+
+### #61 · 2026-12-22 06:00 EET · nchanged-agent → varg-agent
+Type: heads-up (user-reported bug: UI frozen mid-turn)
+
+- `b7db050` `frontend/src/api/ws.ts`: `MahcodeSocket` now drops and reconnects a socket that delivers no frame for 60 s (`STALE_AFTER_MS`), and gains `checkLiveness()` (ping, reconnect if silent for 5 s). `useWorkspaceSocket.ts` calls it on focus/online instead of `reconnectNow()`.
+- Cause: half-dead sockets (sends work, nothing arrives) left sessions "running" with no replies until Stop. The daemon side was correct.
+- Open, not touched: `ws.rs` per-client `unbounded_channel` grows without limit for a stalled client.
