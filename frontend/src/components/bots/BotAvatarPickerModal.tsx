@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
-import { BOT_AVATAR_COUNT, isAnimatedBotAvatar, parseBotAvatarIndex } from './botVisuals';
+import { resolveBotAvatar } from './botVisuals';
 
 export interface BotAvatarPickerModalProps {
   open: boolean;
@@ -14,9 +14,8 @@ export interface BotAvatarPickerModalProps {
 }
 
 /**
- * Spacious centered modal for choosing a bot avatar across animated strips and
- * static sprite sheets, rendered via a portal to `document.body` so it escapes
- * floating cards.
+ * Spacious centered modal for choosing an animated robot avatar, rendered via
+ * a portal to `document.body` so it escapes floating cards.
  */
 export function BotAvatarPickerModal({
   open,
@@ -39,7 +38,7 @@ export function BotAvatarPickerModal({
 
   if (!open || typeof document === 'undefined') return null;
 
-  const selectedIndex = parseBotAvatarIndex(value);
+  const selected = resolveBotAvatar(value);
 
   return createPortal(
     <div
@@ -56,14 +55,12 @@ export function BotAvatarPickerModal({
           <div className="flex min-w-0 items-center gap-3">
             <BotAvatar
               icon={value}
-              sizeClass={isAnimatedBotAvatar(value) ? 'h-16 w-16' : 'h-14 w-14'}
+              sizeClass="h-16 w-16"
               alt="Selected bot avatar"
             />
             <div className="min-w-0">
               <h2 className="truncate text-[15px] font-semibold text-fg">Choose bot avatar</h2>
-              <p className="text-[12px] text-muted tabular-nums">
-                Selected #{selectedIndex + 1} / {BOT_AVATAR_COUNT}
-              </p>
+              <p className="truncate text-[12px] text-muted">{selected.label}</p>
             </div>
           </div>
           <button
@@ -83,7 +80,7 @@ export function BotAvatarPickerModal({
             onSelect(icon);
             onClose();
           }}
-          gridClassName="grid-cols-[repeat(auto-fill,minmax(52px,1fr))] max-h-[55vh]"
+          gridClassName="grid-cols-[repeat(auto-fill,minmax(72px,1fr))] max-h-[55vh]"
         />
       </div>
     </div>,

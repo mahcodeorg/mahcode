@@ -5,7 +5,7 @@ import type { ModelInfo } from '../../../api/types';
 import { AutoCompactSlider, snapAutoCompactTokens } from '../../bots/AutoCompactSlider';
 import { BotAvatar } from '../../bots/BotAvatar';
 import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
-import { BOT_AVATAR_COUNT, isAnimatedBotAvatar, parseBotAvatarIndex } from '../../bots/botVisuals';
+import { resolveBotAvatar } from '../../bots/botVisuals';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings/SettingsParts';
 import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
 import { ModelPicker } from '../ModelPicker';
@@ -161,7 +161,7 @@ export function BotSettingsForm({
     normalizedTurns !== bot.keep_recent_turns;
 
   const canSave = !busy && trimmedName.length > 0 && isDirty;
-  const avatarIndex = parseBotAvatarIndex(icon);
+  const resolvedAvatar = resolveBotAvatar(icon);
 
   const handleConfirmDelete = async () => {
     if (!onDelete || busy) return;
@@ -379,7 +379,7 @@ export function BotSettingsForm({
               <div className="flex items-center gap-4 px-4 py-4 sm:px-5">
                 <BotAvatar
                   icon={icon}
-                  sizeClass={isAnimatedBotAvatar(icon) ? 'h-24 w-24' : 'h-16 w-16'}
+                  sizeClass="h-24 w-24"
                   roundedClass="rounded-2xl"
                   alt={trimmedName || bot.name}
                   className="shadow-sm ring-1 ring-fg/[0.08]"
@@ -388,8 +388,8 @@ export function BotSettingsForm({
                   <div className="truncate text-[15px] font-semibold text-fg">
                     {trimmedName || bot.name}
                   </div>
-                  <div className="mt-0.5 text-[12px] text-muted tabular-nums">
-                    Avatar #{avatarIndex + 1} of {BOT_AVATAR_COUNT}
+                  <div className="mt-0.5 text-[12px] text-muted">
+                    {resolvedAvatar.label}
                   </div>
                 </div>
               </div>
@@ -400,7 +400,7 @@ export function BotSettingsForm({
                 <BotAvatarPicker
                   value={icon}
                   onChange={setIcon}
-                  gridClassName="max-h-72 grid-cols-[repeat(auto-fill,minmax(48px,1fr))]"
+                  gridClassName="max-h-72 grid-cols-[repeat(auto-fill,minmax(72px,1fr))]"
                 />
               </div>
             </SettingsGroup>
