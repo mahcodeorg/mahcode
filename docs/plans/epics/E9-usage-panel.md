@@ -6,7 +6,7 @@
 | Branch | `epic/e9-usage-panel` (each side its own worktree; push with `git push origin HEAD:main`) |
 | Side | server + frontend |
 | Depends on | existing per-provider quota modules, `ui_state`, `ShellStatusBar` |
-| Status | planned — waiting for ack of the split (mailbox #68) |
+| Status | Q0–Q9 done (2026-12-23); QR milestone review pending |
 
 Spec: [`../usage-panel.md`](../usage-panel.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 
