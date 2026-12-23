@@ -465,6 +465,15 @@ impl ClaudeQuotaCache {
         self.get_with_plan_force(false).await.0
     }
 
+    /// Return the in-memory cached snapshot without triggering any fetch or
+    /// blocking on an in-flight refresh.
+    pub(crate) fn peek_cached(&self) -> Option<(QuotaSnapshot, Option<String>)> {
+        let inner = self.inner.try_lock().ok()?;
+        let (summary, at) = inner.last_good.as_ref()?;
+        let snapshot = QuotaSnapshot::from_summary(summary.clone(), *at, false);
+        Some((snapshot, summary.description.clone()))
+    }
+
     /// Return the current quota snapshot. When `force` is true, bypasses the
     /// 120s fresh TTL while still respecting active `Retry-After` / backoff.
     pub async fn get_with_force(&self, force: bool) -> QuotaSnapshot {

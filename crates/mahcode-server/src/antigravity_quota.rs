@@ -582,6 +582,15 @@ impl AntigravityQuotaCache {
         self.get_with_force(false).await
     }
 
+    /// Return the in-memory cached snapshot without triggering any fetch or
+    /// blocking on an in-flight refresh.
+    pub(crate) fn peek_cached(&self) -> Option<QuotaSnapshot> {
+        let inner = self.inner.try_lock().ok()?;
+        let summary = inner.last_good.as_ref()?;
+        let fetched_at = inner.fetched_at?;
+        Some(QuotaSnapshot::from_summary(summary.clone(), fetched_at, false))
+    }
+
     /// Return the current quota snapshot. When `force` is `true`, bypasses both
     /// the 60s fresh TTL and the 30s failed-discovery retry gate while keeping
     /// mutex serialization.

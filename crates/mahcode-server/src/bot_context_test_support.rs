@@ -280,6 +280,7 @@ impl Fixture {
             auto_compact_on_idle: false,
             keep_recent_turns: 1,
             context_enabled,
+            quota_resume_enabled: false,
             created_at: now.timestamp_millis(),
             updated_at: now.timestamp_millis(),
         };

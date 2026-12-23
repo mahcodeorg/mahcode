@@ -411,6 +411,7 @@ pub(crate) async fn dispatch_turn_locked(
         session_id,
         status: SessionStatus::Running,
     });
+    crate::bot_quota_resume::spawn_check_for_session(&state, session_id);
 
     // --- 6. Register cancellation & prepare migration -----------------------
     let Some(cancel_token) = crate::engine_migration::prepare_native_migration_or_cancel(
@@ -903,6 +904,7 @@ fn fault_turn(state: &AppState, session_id: SessionId, message: String) {
         session_id,
         status: SessionStatus::Faulted,
     });
+    crate::bot_quota_resume::spawn_check_for_session(state, session_id);
     publish_error(&state.event_bus, session_id, message);
 }
 

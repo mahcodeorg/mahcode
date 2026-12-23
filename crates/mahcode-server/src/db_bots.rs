@@ -21,7 +21,7 @@ pub const DEFAULT_KEEP_RECENT_TURNS: i64 = 3;
 
 const BOT_COLUMNS: &str = "id, project_id, session_id, name, icon, color, instructions, \
     compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, \
-    keep_recent_turns, created_at, updated_at, description, context_enabled";
+    keep_recent_turns, created_at, updated_at, description, context_enabled, quota_resume_enabled";
 
 const CHECKPOINT_COLUMNS: &str = "id, bot_id, session_id, summary, tail_start_message_id, \
     divider_message_id, compactor_model, context_tokens_before, pending_external_seed, \
@@ -45,6 +45,8 @@ pub struct BotRecord {
     pub keep_recent_turns: i64,
     /// Whether Bot Context is maintained and given to this bot.
     pub context_enabled: bool,
+    /// Whether proactive 5h quota-reset follow-up reminders are enabled.
+    pub quota_resume_enabled: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -78,6 +80,7 @@ pub struct BotPatch {
     pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
     pub context_enabled: Option<bool>,
+    pub quota_resume_enabled: Option<bool>,
 }
 
 fn bot_from_row(row: &Row<'_>) -> rusqlite::Result<BotRecord> {
@@ -100,6 +103,7 @@ fn bot_from_row(row: &Row<'_>) -> rusqlite::Result<BotRecord> {
         updated_at: row.get(13)?,
         description: row.get(14)?,
         context_enabled: row.get::<_, i64>(15)? != 0,
+        quota_resume_enabled: row.get::<_, i64>(16)? != 0,
     })
 }
 
@@ -152,7 +156,7 @@ impl Database {
         conn.execute(
             &format!(
                 "INSERT INTO bots ({BOT_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
             ),
             params![
                 bot.id,
@@ -171,6 +175,7 @@ impl Database {
                 bot.updated_at,
                 bot.description,
                 i64::from(bot.context_enabled),
+                i64::from(bot.quota_resume_enabled),
             ],
         )?;
         Ok(())
@@ -287,12 +292,16 @@ impl Database {
         if let Some(context_enabled) = patch.context_enabled {
             bot.context_enabled = context_enabled;
         }
+        if let Some(quota_resume_enabled) = patch.quota_resume_enabled {
+            bot.quota_resume_enabled = quota_resume_enabled;
+        }
         bot.updated_at = Utc::now().timestamp_millis();
 
         conn.execute(
             "UPDATE bots SET name = ?1, icon = ?2, color = ?3, instructions = ?4, \
              compactor_model = ?5, compactor_prompt = ?6, auto_compact_tokens = ?7, \
-             auto_compact_on_idle = ?8, keep_recent_turns = ?9, updated_at = ?10, description = ?11, context_enabled = ?13 WHERE id = ?12",
+             auto_compact_on_idle = ?8, keep_recent_turns = ?9, updated_at = ?10, \
+             description = ?11, context_enabled = ?13, quota_resume_enabled = ?14 WHERE id = ?12",
             params![
                 bot.name,
                 bot.icon,
@@ -307,6 +316,7 @@ impl Database {
                 bot.description,
                 bot.id,
                 i64::from(bot.context_enabled),
+                i64::from(bot.quota_resume_enabled),
             ],
         )?;
         if bot.context_enabled && !was_enabled {
@@ -437,5 +447,35 @@ impl Database {
             |row| row.get(0),
         )?;
         Ok(count.max(0) as usize)
+    }
+
+    /// Return the bot's own session, every session owned by it
+    /// (`owner_session_id = bot_session_id`), and every recursive descendant
+    /// reachable via `parent_session_id`.
+    pub(crate) fn list_bot_session_scope(
+        &self,
+        bot_session_id: &SessionId,
+    ) -> Result<Vec<crate::SessionRecord>, ServerError> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "WITH RECURSIVE tree(id, depth, path) AS (
+                SELECT id, 0, ',' || id || ',' FROM sessions
+                WHERE id = ?1 OR owner_session_id = ?1
+                UNION ALL
+                SELECT child.id, parent.depth + 1, parent.path || child.id || ','
+                FROM sessions child JOIN tree parent ON child.parent_session_id = parent.id
+                WHERE instr(parent.path, ',' || child.id || ',') = 0
+             )
+             SELECT DISTINCT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
+                    s.selected_model, s.model_selected_at, s.last_outcome, s.inference_session_id,
+                    s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at,
+                    s.ttl_seconds, s.automation_id, s.external_model, s.external_synced_at,
+                    s.working_dir, s.last_engine, s.migration_strategy, s.migration_summary_model,
+                    s.owner_session_id, s.permission_mode, s.workspace_id, s.last_read_at, s.hidden
+             FROM sessions s JOIN tree ON tree.id = s.id",
+        )?;
+        let rows = stmt.query_map(params![bot_session_id.0], crate::db::session_from_row)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }
