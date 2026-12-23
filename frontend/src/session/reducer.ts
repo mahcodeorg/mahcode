@@ -4,9 +4,10 @@
 import type { MessageRecord, ServerMessage, SessionRecord, SessionStatus, SystemEvent } from '../api/types';
 import { nextPhase } from './activity';
 import {
-  applyContextEvent,
-  endSummary,
-  isBotContextEvent,
+  applyContextJob,
+  completeSteps,
+  isContextJobEvent,
+  markSummaryReady,
   reconcileSteps,
   startSteps,
   type ContextStep,
@@ -202,13 +203,22 @@ function updateChild(state: SessionViewState, childId: string, fn: (card: ToolCa
  */
 function endCompaction(state: SessionViewState): SessionViewState {
   if (!state.compacting) return state;
-  return { ...state, compacting: false, compactingSince: null, summaryPreview: null };
+  // `compaction_completed` settles the steps itself; any other end drops them.
+  return { ...state, compacting: false, compactingSince: null, compactionSteps: null, summaryPreview: null };
+}
+
+/**
+ * An event only a running compaction sends. If this view missed the start
+ * (opened or reloaded midway), lock it now; requiring `running` keeps an idle
+ * session out and guarantees the lock ends with the turn.
+ */
+function joinCompaction(state: SessionViewState, now: number): SessionViewState {
+  if (!state.loaded || !state.running || state.compacting || state.handoff || state.migration) return state;
+  return { ...state, compacting: true, compactingSince: now, compactionSteps: startSteps() };
 }
 
 function stopRunning(state: SessionViewState, now: number): SessionViewState {
-  // Stopped without `compaction_completed`: the outcome is unknown.
-  const compactionSteps = state.compacting ? endSummary(state.compactionSteps, 'unknown') : state.compactionSteps;
-  return { ...endCompaction(finalizePending(state, now)), compactionSteps, running: false, turnStartedAt: null, retry: null };
+  return { ...endCompaction(finalizePending(state, now)), running: false, turnStartedAt: null, retry: null };
 }
 
 /**
@@ -255,11 +265,14 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
     return applyChildStatus(state, event.session_id, event.status, now);
   }
   if (!state.sessionId || eventSessionId(event) !== state.sessionId) return state;
-  // Context jobs run beside the turn: they never make the session look busy.
-  if (isBotContextEvent(event)) {
-    const compactionSteps = applyContextEvent(state.compactionSteps, state.compacting, event);
-    return compactionSteps === state.compactionSteps ? state : { ...state, compactionSteps };
+  // Hourly and manual context jobs never touch the session view.
+  if (isContextJobEvent(event)) {
+    if (event.trigger !== 'compaction') return state;
+    const joined = joinCompaction(state, now);
+    if (!joined.compacting) return state;
+    return { ...joined, compactionSteps: applyContextJob(joined.compactionSteps, event) };
   }
+  if (event.type === 'bot_context_changed') return state;
   const next = applyRoutedEvent(state, event, now);
   return { ...next, lastEventAt: now, phase: nextPhase(next.phase, event, next.running, now) };
 }
@@ -323,15 +336,10 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
         return { ...state, running: true, turnStartedAt: state.turnStartedAt ?? now };
       }
       return stopRunning(state, now);
-    case 'turn_completed': {
-      const compactionSteps = state.compacting ? endSummary(state.compactionSteps, 'unknown') : state.compactionSteps;
-      return { ...endCompaction(finalizePending(state, now)), compactionSteps, retry: null };
-    }
-    case 'error_occurred': {
-      const stopped = stopRunning(state, now);
-      const compactionSteps = state.compacting ? endSummary(state.compactionSteps, 'failed') : stopped.compactionSteps;
-      return pushNotice({ ...stopped, compactionSteps }, { tone: 'error', text: event.message });
-    }
+    case 'turn_completed':
+      return { ...endCompaction(finalizePending(state, now)), retry: null };
+    case 'error_occurred':
+      return pushNotice(stopRunning(state, now), { tone: 'error', text: event.message });
     case 'question_requested':
       return {
         ...stopRunning(state, now),
@@ -379,16 +387,20 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
           ...state,
           compacting: true,
           compactingSince: now,
-          compactionSteps: startSteps(state.compactionSteps),
+          compactionSteps: startSteps(),
           summaryPreview: { text: '', thinking: '' },
         },
         { tone: 'info', text: 'Compacting context…' },
       );
+    case 'compaction_summary_ready': {
+      const joined = joinCompaction(state, now);
+      return joined.compacting ? { ...joined, compactionSteps: markSummaryReady(joined.compactionSteps) } : state;
+    }
     case 'compaction_completed': {
       let next: SessionViewState = {
         ...endCompaction(state),
         lastInputTokens: event.tokens_after,
-        compactionSteps: endSummary(state.compactionSteps, 'done'),
+        compactionSteps: completeSteps(state.compactionSteps),
       };
       if (event.summary?.trim()) {
         next = pushNotice(next, { tone: 'compaction', label: 'Compaction', text: event.summary, markdown: true });
@@ -435,8 +447,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       // this view missed (opened or reloaded midway). Requiring `running` keeps
       // an idle session's handoff out, and guarantees the lock ends with the turn.
       if (state.loaded && state.running && !state.compacting && !state.handoff && !state.migration) {
-        const compactionSteps = startSteps(state.compactionSteps);
-        return { ...state, compacting: true, compactingSince: now, compactionSteps, summaryPreview };
+        return { ...state, compacting: true, compactingSince: now, compactionSteps: startSteps(), summaryPreview };
       }
       return { ...state, summaryPreview };
     }

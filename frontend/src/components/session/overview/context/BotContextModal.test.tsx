@@ -219,7 +219,7 @@ describe('Bot Context viewer', () => {
     server = context({ updating: true });
     await tap(button('Update now'));
     expect(calls).toContainEqual({ method: 'POST', path: '/api/bots/b1/context/update', body: undefined });
-    await emit({ type: 'bot_context_progress', stage: 'verifying', chunk: 1, chunks: 3 });
+    await emit({ type: 'bot_context_progress', trigger: 'manual', stage: 'verifying', chunk: 1, chunks: 3 });
     expect(text()).toContain('Verifying · part 1 of 3');
     expect(button('Update now').disabled).toBe(true);
     server = context({ updating: false, last_error: 'model refused' });

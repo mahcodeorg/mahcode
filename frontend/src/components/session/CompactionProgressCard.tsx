@@ -12,7 +12,7 @@ export interface CompactionProgressCardProps {
   preview: SummaryPreview | null;
   /** When the compaction started (ms since epoch). */
   startedAt: number | null;
-  /** False once the compaction is over and only the context step is left. */
+  /** False once the compaction is over and a failed context step is shown. */
   compacting?: boolean;
   steps?: CompactionSteps | null;
   /** The bot keeps a Bot Context, so the card shows two steps. */
@@ -108,20 +108,17 @@ function TwoStepCard({
   onDismiss?: () => void;
 }) {
   const now = useNow(compacting);
-  const summary: StepStatus = compacting ? 'running' : (steps?.summary ?? 'done');
+  const summary: StepStatus = steps?.summary ?? 'running';
   const context = steps?.context ?? null;
   const contextStatus = context?.status ?? 'running';
-  const working = summary === 'running' || contextStatus === 'running';
 
   const contextDetail =
     contextStatus === 'done'
       ? 'The page is up to date.'
       : contextStatus === 'failed'
-        ? summary === 'done'
-          ? 'Update failed. The compaction still completed with the previous page.'
-          : summary === 'failed'
-            ? 'Update failed. The previous page is kept.'
-            : 'Update failed. The compaction continues with the previous page.'
+        ? compacting
+          ? 'Update failed. The compaction continues with the previous page.'
+          : 'Update failed. The compaction still completed with the previous page.'
         : progressText(context, context ? 'Starting…' : 'Waiting to start…');
 
   return (
@@ -132,14 +129,14 @@ function TwoStepCard({
         data-testid="compaction-progress-card"
         className={clsx(
           'mx-auto w-full max-w-3xl rounded-xl border border-border shadow-sm',
-          working && 'snake-border snake-border-glow',
+          compacting && 'snake-border snake-border-glow',
         )}
       >
         <div className="relative max-h-[55dvh] overflow-y-auto rounded-[10.5px] bg-panel px-5 py-4">
           <div className="mb-3 flex items-center justify-between gap-3">
             <p className="min-w-0 text-[15px] font-medium leading-snug text-fg">
               <span className={clsx(compacting && 'shimmer-progress')}>
-                {compacting ? 'Compacting session…' : summary === 'failed' ? 'Compaction failed' : 'Session compacted'}
+                {compacting ? 'Compacting session…' : 'Session compacted'}
               </span>
               {compacting && startedAt !== null ? (
                 <span className="ml-2 text-xs font-normal tabular-nums text-faint">
@@ -161,9 +158,7 @@ function TwoStepCard({
               detail={
                 summary === 'done'
                   ? 'Older turns are summarized.'
-                  : summary === 'failed'
-                    ? 'The summary could not be written.'
-                    : 'Summarizing older turns while keeping recent messages verbatim.'
+                  : 'Summarizing older turns while keeping recent messages verbatim.'
               }
             >
               {summary === 'running' ? (

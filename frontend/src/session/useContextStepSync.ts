@@ -1,6 +1,6 @@
-// Settles a compaction's Bot Context step when its events may have been missed:
-// asks `GET .../context` when the card appears, the compaction ends, the socket
-// reconnects or the app resumes. No polling.
+// Settles a compaction's running Bot Context step when its end may have been
+// missed: asks `GET .../context` when the step appears, the compaction ends, the
+// socket reconnects or the app resumes. No polling.
 
 import { useEffect } from 'react';
 import { getBotContext } from '../api/botContext';
@@ -21,15 +21,14 @@ export function useContextStepSync(
     if (!botId) return;
     let active = true;
     const check = () => {
-      const { compacting: busy, compactionSteps } = store.getState();
-      const seen = compactionSteps?.context ?? null;
-      if (!busy && seen?.status !== 'running') return;
+      const seen = store.getState().compactionSteps?.context;
+      if (seen?.status !== 'running') return;
       getBotContext(api.workspaceClient(), botId)
         .then((context) => {
           if (!active) return;
           store.dispatch({ type: 'context_status', updating: context.updating, lastError: context.last_error, seen });
         })
-        // The next reconnect or resume asks again; the card can be dismissed.
+        // The next reconnect or resume asks again.
         .catch(() => undefined);
     };
     check();

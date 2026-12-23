@@ -1,6 +1,6 @@
 // The two steps of a bot compaction with Bot Context on: writing the summary,
-// and updating the context page. Either can finish first, and events can be
-// missed, so `GET .../context` (`updating`) settles anything left running.
+// and updating the context page. `compaction_completed` follows both. Events can
+// be missed, so `GET .../context` (`updating`) settles a step left running.
 
 import type { BotContextStage } from '../api/botContext';
 import type { SystemEvent } from '../api/types';
@@ -16,83 +16,72 @@ export interface ContextStep {
 }
 
 export interface CompactionSteps {
-  summary: StepStatus;
-  /** Null until a context job for this compaction is seen. */
+  summary: 'running' | 'done';
+  /** Null until this compaction's context job is announced. */
   context: ContextStep | null;
-  /** An hourly or manual job is running: its progress is not this compaction's. */
-  otherJob: boolean;
 }
 
-export type BotContextEvent = Extract<SystemEvent, { type: `bot_context_${string}` }>;
+export type ContextJobEvent = Extract<
+  SystemEvent,
+  { type: 'bot_context_update_started' | 'bot_context_progress' | 'bot_context_update_finished' }
+>;
 
 const RUNNING: ContextStep = { status: 'running', stage: null, chunk: 0, chunks: 0 };
 
-export function isBotContextEvent(event: SystemEvent): event is BotContextEvent {
-  return event.type.startsWith('bot_context_');
+export function isContextJobEvent(event: SystemEvent): event is ContextJobEvent {
+  return (
+    event.type === 'bot_context_update_started' ||
+    event.type === 'bot_context_progress' ||
+    event.type === 'bot_context_update_finished'
+  );
 }
 
-/** A compaction began. A context job already announced for it is kept. */
-export function startSteps(steps: CompactionSteps | null): CompactionSteps {
-  return {
-    summary: 'running',
-    context: steps?.context?.status === 'running' ? steps.context : null,
-    otherJob: steps?.otherJob ?? false,
-  };
+export function startSteps(): CompactionSteps {
+  return { summary: 'running', context: null };
 }
 
-/** The summary step ended. `unknown` (stopped without a result) drops the card. */
-export function endSummary(
-  steps: CompactionSteps | null,
-  outcome: 'done' | 'failed' | 'unknown',
-): CompactionSteps | null {
-  if (!steps || outcome === 'unknown') return null;
-  return { ...steps, summary: outcome };
+export function markSummaryReady(steps: CompactionSteps | null): CompactionSteps {
+  return { context: null, ...steps, summary: 'done' };
 }
 
-export function applyContextEvent(
-  steps: CompactionSteps | null,
-  compacting: boolean,
-  event: BotContextEvent,
-): CompactionSteps | null {
-  // A compaction whose context job we have not seen yet may adopt one mid-way.
-  const adoptable = compacting && !steps?.context && !steps?.otherJob;
-  const current: CompactionSteps = steps ?? { summary: compacting ? 'running' : 'done', context: null, otherJob: false };
+/** Only for events whose `trigger` is `compaction`. */
+export function applyContextJob(steps: CompactionSteps | null, event: ContextJobEvent): CompactionSteps {
+  const current = steps ?? startSteps();
   switch (event.type) {
     case 'bot_context_update_started':
-      if (event.trigger === 'compaction') return { ...current, context: RUNNING, otherJob: false };
-      return steps || compacting ? { ...current, otherJob: true } : steps;
+      return { ...current, context: RUNNING };
     case 'bot_context_progress':
-      if (current.context?.status !== 'running' && !adoptable) return steps;
       return {
         ...current,
         context: { status: 'running', stage: event.stage, chunk: event.chunk, chunks: event.chunks },
       };
     case 'bot_context_update_finished':
-      if (current.context?.status !== 'running' && !adoptable) {
-        return steps?.otherJob ? { ...steps, otherJob: false } : steps;
-      }
       return { ...current, context: { ...(current.context ?? RUNNING), status: event.ok ? 'done' : 'failed' } };
-    default:
-      return steps;
   }
 }
 
-/** Settle the context step against what the daemon reports right now. */
+/**
+ * The compaction completed. Only a failure is still worth showing; a step still
+ * `running` here missed its end and is kept, unseen, for the status check.
+ */
+export function completeSteps(steps: CompactionSteps | null): CompactionSteps | null {
+  if (!steps?.context || steps.context.status === 'done') return null;
+  return { ...steps, summary: 'done' };
+}
+
+/** Settle a running context step against what the daemon reports right now. */
 export function reconcileSteps(
   steps: CompactionSteps | null,
   compacting: boolean,
   status: { updating: boolean; last_error: string | null },
 ): CompactionSteps | null {
-  if (status.updating) {
-    if (!compacting || steps?.context || steps?.otherJob) return steps;
-    return { summary: 'running', otherJob: false, ...steps, context: RUNNING };
-  }
   if (steps?.context?.status !== 'running') return steps;
+  // Once the compaction is over, a running job is a later one.
+  if (status.updating) return compacting ? steps : null;
   return { ...steps, context: { ...steps.context, status: status.last_error ? 'failed' : 'done' } };
 }
 
-/** Whether the card stays up after the compaction itself has ended. */
+/** Whether the card stays up after the compaction has ended. */
 export function stepsLinger(steps: CompactionSteps | null): boolean {
-  if (!steps?.context) return false;
-  return steps.context.status !== 'done' || steps.summary === 'failed';
+  return steps?.context?.status === 'failed';
 }

@@ -33,7 +33,7 @@ describe('CompactionProgressCard with Bot Context', () => {
       <CompactionProgressCard
         preview={preview}
         startedAt={null}
-        steps={{ summary: 'running', context: null, otherJob: false }}
+        steps={{ summary: 'running', context: null }}
       />,
     );
     expect(withSteps).toBe(plain);
@@ -41,7 +41,7 @@ describe('CompactionProgressCard with Bot Context', () => {
   });
 
   it('shows both steps, with the stage and part of the context job', () => {
-    const html = card({ steps: { summary: 'running', context, otherJob: false } });
+    const html = card({ steps: { summary: 'running', context } });
     expect(html).toContain('Writing summary');
     expect(html).toContain('checkpoint so far');
     expect(html).toContain('Updating Bot Context');
@@ -50,17 +50,27 @@ describe('CompactionProgressCard with Bot Context', () => {
   });
 
   it('omits the part when there is one chunk and waits before the job is seen', () => {
-    expect(card({ steps: { summary: 'running', context: { ...context, chunks: 1 }, otherJob: false } })).not.toContain(
+    expect(card({ steps: { summary: 'running', context: { ...context, chunks: 1 } } })).not.toContain(
       'part 2',
     );
     expect(card({ steps: null })).toContain('Waiting to start…');
+  });
+
+  it('shows the summary done while the compaction waits for the context step', () => {
+    const html = card({ steps: { summary: 'done', context } });
+    expect(html).toContain('data-testid="compaction-step-summary" data-status="done"');
+    expect(html).toContain('data-testid="compaction-step-context" data-status="running"');
+    expect(html).toContain('Compacting session…');
+    expect(html).toContain('The chat is locked');
+    expect(html).not.toContain('checkpoint so far');
+    expect(html).not.toContain('Dismiss');
   });
 
   it('says a failed context step left the previous page', () => {
     const html = card({
       compacting: false,
       onDismiss: () => undefined,
-      steps: { summary: 'done', context: { ...context, status: 'failed' }, otherJob: false },
+      steps: { summary: 'done', context: { ...context, status: 'failed' } },
     });
     expect(html).toContain('The compaction still completed with the previous page.');
     expect(html).toContain('Dismiss');
