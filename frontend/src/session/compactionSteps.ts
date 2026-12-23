@@ -5,7 +5,7 @@
 import type { BotContextStage } from '../api/botContext';
 import type { SystemEvent } from '../api/types';
 
-export type StepStatus = 'running' | 'done' | 'failed';
+export type StepStatus = 'running' | 'done' | 'failed' | 'skipped';
 
 export interface ContextStep {
   status: StepStatus;
@@ -16,7 +16,7 @@ export interface ContextStep {
 }
 
 export interface CompactionSteps {
-  summary: 'running' | 'done';
+  summary: 'running' | 'done' | 'skipped';
   /** Null until this compaction's context job is announced. */
   context: ContextStep | null;
 }
@@ -40,13 +40,23 @@ export function startSteps(): CompactionSteps {
   return { summary: 'running', context: null };
 }
 
+export function startSkippedSummarySteps(): CompactionSteps {
+  return { summary: 'skipped', context: RUNNING };
+}
+
 export function markSummaryReady(steps: CompactionSteps | null): CompactionSteps {
   return { context: null, ...steps, summary: 'done' };
 }
 
 /** Only for events whose `trigger` is `compaction`. */
 export function applyContextJob(steps: CompactionSteps | null, event: ContextJobEvent): CompactionSteps {
-  const current = steps ?? startSteps();
+  const current =
+    steps ??
+    (event.trigger === 'compaction' &&
+    !event.holds_chat &&
+    (event.type === 'bot_context_update_started' || event.type === 'bot_context_progress')
+      ? startSkippedSummarySteps()
+      : startSteps());
   switch (event.type) {
     case 'bot_context_update_started':
       return { ...current, context: RUNNING };
@@ -83,5 +93,5 @@ export function reconcileSteps(
 
 /** Whether the card stays up after the compaction has ended. */
 export function stepsLinger(steps: CompactionSteps | null): boolean {
-  return steps?.context?.status === 'failed';
+  return steps?.context?.status === 'failed' || (steps?.summary === 'skipped' && steps.context !== null);
 }

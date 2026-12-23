@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, SkipForward, TriangleAlert } from 'lucide-react';
 import { formatDuration } from '../../lib/format';
 import { stepsLinger, type CompactionSteps, type StepStatus } from '../../session/compactionSteps';
 import { Button, Spinner } from '../ui/primitives';
@@ -64,10 +64,16 @@ export function CompactionProgressCard({
 function StepIcon({ status }: { status: StepStatus }) {
   if (status === 'done') return <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />;
   if (status === 'failed') return <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />;
+  if (status === 'skipped') return <SkipForward className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden />;
   return <Spinner className="mt-0.5 h-4 w-4 shrink-0 text-progress" />;
 }
 
-const STATUS_WORD: Record<StepStatus, string> = { running: 'Running', done: 'Done', failed: 'Failed' };
+const STATUS_WORD: Record<StepStatus, string> = {
+  running: 'Running',
+  done: 'Done',
+  failed: 'Failed',
+  skipped: 'Skipped',
+};
 
 function Step({
   id,
@@ -91,7 +97,13 @@ function Step({
           <span
             className={clsx(
               'shrink-0 text-[11px]',
-              status === 'done' ? 'text-success' : status === 'failed' ? 'text-danger' : 'text-progress',
+              status === 'done'
+                ? 'text-success'
+                : status === 'failed'
+                  ? 'text-danger'
+                  : status === 'skipped'
+                    ? 'text-muted'
+                    : 'text-progress',
             )}
           >
             {STATUS_WORD[status]}
@@ -121,19 +133,46 @@ function TwoStepCard({
 }) {
   const now = useNow(compacting);
   const summary: StepStatus = steps?.summary ?? 'running';
+  const isSkipped = summary === 'skipped';
   const context = steps?.context ?? null;
   const contextStatus = context?.status ?? 'running';
+
+  const headline = compacting
+    ? 'Compacting session…'
+    : isSkipped
+      ? contextStatus === 'running'
+        ? 'Updating Bot Context…'
+        : contextStatus === 'failed'
+          ? 'Bot Context update failed'
+          : 'Bot Context updated'
+      : 'Session compacted';
+  const shimmer = compacting || (isSkipped && contextStatus === 'running');
+
+  const summaryDetail =
+    summary === 'done'
+      ? 'Older turns are summarized.'
+      : summary === 'skipped'
+        ? 'No older turns to summarize yet (recent turns are kept verbatim).'
+        : 'Summarizing older turns while keeping recent messages verbatim.';
 
   const contextDetail =
     building && contextStatus === 'running'
       ? 'Still reading this bot’s history in the background. The chat does not wait for it.'
       : contextStatus === 'done'
-      ? 'The page is up to date.'
-      : contextStatus === 'failed'
-        ? compacting
-          ? 'Update failed. The compaction continues with the previous page.'
-          : 'Update failed. The compaction still completed with the previous page.'
-        : progressText(context, context ? 'Starting…' : 'Waiting to start…');
+        ? 'The page is up to date.'
+        : contextStatus === 'failed'
+          ? compacting
+            ? 'Update failed. The compaction continues with the previous page.'
+            : isSkipped
+              ? 'Update failed. Your existing Bot Context page is unchanged.'
+              : 'Update failed. The compaction still completed with the previous page.'
+          : progressText(context, context ? 'Starting…' : 'Waiting to start…');
+
+  const footnote = compacting
+    ? 'The chat is locked until compaction finishes.'
+    : isSkipped && contextStatus === 'running'
+      ? 'Updating in the background — you can keep chatting.'
+      : 'You can keep chatting.';
 
   return (
     <div className="shrink-0 px-4 pt-2 sm:px-8">
@@ -149,8 +188,8 @@ function TwoStepCard({
         <div className="relative max-h-[55dvh] overflow-y-auto rounded-[10.5px] bg-panel px-5 py-4">
           <div className="mb-3 flex items-center justify-between gap-3">
             <p className="min-w-0 text-[15px] font-medium leading-snug text-fg">
-              <span className={clsx(compacting && 'shimmer-progress')}>
-                {compacting ? 'Compacting session…' : 'Session compacted'}
+              <span className={clsx(shimmer && 'shimmer-progress')}>
+                {headline}
               </span>
               {compacting && startedAt !== null ? (
                 <span className="ml-2 text-xs font-normal tabular-nums text-faint">
@@ -158,7 +197,7 @@ function TwoStepCard({
                 </span>
               ) : null}
             </p>
-            {!compacting && onDismiss ? (
+            {!compacting && contextStatus !== 'running' && onDismiss ? (
               <Button variant="secondary" onClick={onDismiss} className="min-h-[34px] shrink-0 px-3 text-xs text-muted hover:text-fg">
                 Dismiss
               </Button>
@@ -169,11 +208,7 @@ function TwoStepCard({
               id="compaction-step-summary"
               title="Writing summary"
               status={summary}
-              detail={
-                summary === 'done'
-                  ? 'Older turns are summarized.'
-                  : 'Summarizing older turns while keeping recent messages verbatim.'
-              }
+              detail={summaryDetail}
             >
               {summary === 'running' ? (
                 <SummaryPreviewBox preview={preview ?? { text: '', thinking: '' }} testId="compaction-progress-card-preview" />
@@ -182,7 +217,7 @@ function TwoStepCard({
             <Step id="compaction-step-context" title="Updating Bot Context" status={contextStatus} detail={contextDetail} />
           </ul>
           <p className="mt-3 text-[11px] text-faint">
-            {compacting ? 'The chat is locked until compaction finishes.' : 'You can keep chatting.'}
+            {footnote}
           </p>
         </div>
       </div>

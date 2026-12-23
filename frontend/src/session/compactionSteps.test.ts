@@ -190,4 +190,65 @@ describe('compaction steps', () => {
       expect(hydrate(run([compaction, started()]), [], idle).compactionSteps).toBeNull();
     });
   });
+
+  describe('skipped summary (no-op /compact with Bot Context)', () => {
+    const bgProgress = (chunk = 1, chunks = 3): SystemEvent => ({
+      type: 'bot_context_progress',
+      trigger: 'compaction',
+      holds_chat: false,
+      stage: 'extracting',
+      chunk,
+      chunks,
+      ...ids,
+    });
+    const bgFinished = (ok = true): SystemEvent => ({
+      type: 'bot_context_update_finished',
+      trigger: 'compaction',
+      holds_chat: false,
+      ok,
+      added: 1,
+      updated: 0,
+      archived: 0,
+      version: 2,
+      error: ok ? null : 'boom',
+      ...ids,
+    });
+
+    it('creates skipped-summary steps without locking the chat', () => {
+      let state = run([started('compaction', false), bgProgress(1, 3)], loaded(false));
+      expect(state.compacting).toBe(false);
+      expect(state.compactionSteps).toEqual({
+        summary: 'skipped',
+        context: { status: 'running', stage: 'extracting', chunk: 1, chunks: 3 },
+      });
+      expect(stepsLinger(state.compactionSteps)).toBe(true);
+
+      state = run([bgFinished(true)], state);
+      expect(state.compacting).toBe(false);
+      expect(state.compactionSteps?.summary).toBe('skipped');
+      expect(state.compactionSteps?.context?.status).toBe('done');
+      expect(stepsLinger(state.compactionSteps)).toBe(true);
+    });
+
+    it('clears a finished skipped-summary card on local_send, but keeps a running one', () => {
+      const running = run([started('compaction', false)], loaded(false));
+      const afterSendRunning = sessionReducer(running, {
+        type: 'local_send',
+        messageId: 'm-new',
+        text: 'keep going',
+        now: 2000,
+      });
+      expect(afterSendRunning.compactionSteps?.summary).toBe('skipped');
+      expect(afterSendRunning.compactionSteps?.context?.status).toBe('running');
+
+      const done = run([bgFinished(true)], running);
+      const afterSendDone = sessionReducer(done, {
+        type: 'local_send',
+        messageId: 'm-new-2',
+        text: 'next message',
+        now: 3000,
+      });
+      expect(afterSendDone.compactionSteps).toBeNull();
+    });
+  });
 });

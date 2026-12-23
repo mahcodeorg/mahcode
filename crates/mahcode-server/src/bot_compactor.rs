@@ -193,6 +193,7 @@ pub struct BotCompactOutcome {
     pub kept_tail_messages: usize,
     pub compacted_messages: usize,
     pub noop: bool,
+    pub context_refresh_started: bool,
 }
 
 fn is_external_cli_model(model: Option<&str>) -> bool {
@@ -343,8 +344,10 @@ async fn compact_session_inner(
     let context_bot = bot.filter(|b| b.context_enabled);
     if split.older.is_empty() {
         // Nothing to summarize, but an explicit request still refreshes the page.
+        let mut context_refresh_started = false;
         if explicit && let Some(bot) = context_bot {
             drop(crate::bot_context_update::spawn_update(state, &bot.id, "compaction"));
+            context_refresh_started = true;
         }
         return Ok(BotCompactOutcome {
             checkpoint_id: prev_checkpoint.as_ref().map(|cp| cp.id.clone()),
@@ -353,6 +356,7 @@ async fn compact_session_inner(
             kept_tail_messages: split.tail.len(),
             compacted_messages: 0,
             noop: true,
+            context_refresh_started,
         });
     }
 
@@ -490,6 +494,7 @@ async fn compact_session_inner(
         kept_tail_messages: split.tail.len(),
         compacted_messages: split.older.len(),
         noop: false,
+        context_refresh_started: false,
     })
 }
 
