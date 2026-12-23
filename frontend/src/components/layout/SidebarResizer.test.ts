@@ -14,6 +14,7 @@ function memoryStore(initial: Record<string, string> = {}) {
   return {
     getItem: (k: string) => data.get(k) ?? null,
     setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
     data,
   };
 }
@@ -36,10 +37,10 @@ describe('clampSidebarWidth', () => {
 });
 
 describe('sidebar width persistence', () => {
-  it('reads the default when nothing is stored or the value is junk', () => {
-    expect(readSidebarWidth(memoryStore())).toBe(SIDEBAR_DEFAULT);
-    expect(readSidebarWidth(memoryStore({ [SIDEBAR_WIDTH_KEY]: 'wide' }))).toBe(SIDEBAR_DEFAULT);
-    expect(readSidebarWidth(null)).toBe(SIDEBAR_DEFAULT);
+  it('has no preference when nothing is stored or the value is junk', () => {
+    expect(readSidebarWidth(memoryStore())).toBeNull();
+    expect(readSidebarWidth(memoryStore({ [SIDEBAR_WIDTH_KEY]: 'wide' }))).toBeNull();
+    expect(readSidebarWidth(null)).toBeNull();
   });
 
   it('round-trips and clamps stored widths', () => {

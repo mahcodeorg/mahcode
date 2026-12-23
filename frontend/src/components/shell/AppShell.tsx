@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { SIDEBAR_DEFAULT } from '../layout/SidebarResizer';
 
 export interface AppShellProps {
   header?: ReactNode;
@@ -26,7 +27,7 @@ export function AppShell({
   rightPanel,
   statusBar,
   sidebarOpen = true,
-  sidebarWidth = 280,
+  sidebarWidth = SIDEBAR_DEFAULT,
   rightPanelOpen = false,
   rightPanelWidth = 420,
 }: AppShellProps) {
