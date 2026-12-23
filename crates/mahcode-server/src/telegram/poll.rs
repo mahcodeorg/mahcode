@@ -7,7 +7,8 @@ use super::api::{ApiError, Message, TelegramApi, Update};
 use super::store::Link;
 use super::{Problem, TelegramHandle, Timing};
 
-const HELP: &str = "This bot connects you to your mahcode Project Bots. Talking to them here is coming next.";
+const HELP: &str =
+    "This bot connects you to your mahcode Project Bots. Talking to them here is coming next.";
 const LINKED: &str = "Linked. This account is now connected to mahcode.";
 const COMING_NEXT: &str = "Talking to bots from Telegram is coming next.";
 const BAD_CODE: &str = "This link is not valid or has expired. Create a new one in mahcode: Settings, Integrations, Telegram.";
@@ -37,12 +38,7 @@ fn retry_after(secs: u64) -> Duration {
     Duration::from_secs(secs.min(MAX_RETRY_AFTER))
 }
 
-pub(super) async fn run(
-    handle: TelegramHandle,
-    api: TelegramApi,
-    timing: Timing,
-    generation: u64,
-) {
+pub(super) async fn run(handle: TelegramHandle, api: TelegramApi, timing: Timing, generation: u64) {
     let mut backoff = timing.backoff_start;
     let mut limit = ReplyLimit::default();
     let mut confirmed = false;

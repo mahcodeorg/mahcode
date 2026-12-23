@@ -155,7 +155,10 @@ async fn routes_require_the_api_token_and_never_return_the_bot_token() {
     assert_eq!(f.fake.count("getMe"), 0);
 
     // Wrong types and unknown tokens answer without echoing the input.
-    for bad in [json!({ "token": 5 }), json!({ "token": "1:SECRET-fake_token" })] {
+    for bad in [
+        json!({ "token": 5 }),
+        json!({ "token": "1:SECRET-fake_token" }),
+    ] {
         let (code, text) = call(&router, Method::POST, connect, Some(bad), true).await;
         assert_eq!(code, StatusCode::BAD_REQUEST);
         assert!(!text.contains(SECRET_PART), "{text}");

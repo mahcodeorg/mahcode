@@ -85,7 +85,10 @@ async fn connect(handle: Handle, caller: Caller, Json(body): Json<Value>) -> Res
     }
     match required(handle) {
         Ok(handle) => {
-            let token = body.get("token").and_then(Value::as_str).unwrap_or_default();
+            let token = body
+                .get("token")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let result = handle.connect(token).await;
             reply(&handle, &caller, result)
         }

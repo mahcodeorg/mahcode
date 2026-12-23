@@ -194,12 +194,9 @@ impl TelegramApi {
             403 => ApiError::Blocked,
             409 if envelope.description.contains("webhook") => ApiError::Webhook,
             409 => ApiError::OtherPoller,
-            429 => ApiError::RateLimited(
-                envelope
-                    .parameters
-                    .and_then(|p| p.retry_after)
-                    .unwrap_or(5),
-            ),
+            429 => {
+                ApiError::RateLimited(envelope.parameters.and_then(|p| p.retry_after).unwrap_or(5))
+            }
             code => ApiError::Failed(format!(
                 "Telegram error {code}: {}",
                 self.scrub(&envelope.description)
@@ -221,12 +218,8 @@ impl TelegramApi {
         if offset > 0 {
             body["offset"] = offset.into();
         }
-        self.call(
-            "getUpdates",
-            body,
-            Duration::from_secs(timeout_secs + 20),
-        )
-        .await
+        self.call("getUpdates", body, Duration::from_secs(timeout_secs + 20))
+            .await
     }
 
     /// Returns the id of the sent message (step 2 routes swipe replies by it).

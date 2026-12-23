@@ -312,7 +312,10 @@ async fn a_revoked_token_stops_polling_until_replaced() {
 #[tokio::test]
 async fn conflicts_are_explained_and_the_webhook_is_left_alone() {
     for (description, expected) in [
-        ("Conflict: terminated by other getUpdates request", "conflict"),
+        (
+            "Conflict: terminated by other getUpdates request",
+            "conflict",
+        ),
         (
             "Conflict: can't use getUpdates method while webhook is active",
             "webhook",
