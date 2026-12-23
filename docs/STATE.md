@@ -6,6 +6,12 @@
 
 ---
 
+### Telegram step 1: settings, connection, linking (2026-12-23)
+
+- Settings → Integrations → Telegram; `mahcode-server/src/telegram/` long-polls the user's own bot, links accounts with a one-time code. Token in `<data_dir>/telegram/token` (0600). Nothing from Telegram reaches a session. See `docs/plans/telegram.md`.
+- Gates (after merging `main` 4f52fe6): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,928 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,755 passed, `tsc -b`, production build.
+- Checked with a throwaway daemon and a fake Bot API: connect, QR/deep link, linking, desktop and phone widths. Not checked: the real Telegram API or app.
+
 ### Built-in mahcode tools and a short shared bot charter (2026-12-23)
 
 - API-provider sessions have the `/api/mcp` tools built in as `mcp__local-mahcode__*` (`native_mcp.rs`); imported entries for this daemon are ignored. `automations` retired, `memory` keeps `list` / `forget`. Outside `ask` mode, automation changes no longer prompt. Subagents get the tools only with a configured entry, as before. Tool definitions on a fresh install: 25,138 -> 52,080 chars (with an imported entry: 58,539 -> 52,080).
