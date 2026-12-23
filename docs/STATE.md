@@ -12,6 +12,7 @@
 - Checked with 1, 5 and 20 bots on a throwaway daemon (desktop dark, 390 px): everything lists and scrolls, the BOTS section collapses to faces, a 21st was created through "+".
 - Left as is: the idle sweep reads each bot's history several times every 2 minutes; bot lists read compacted bots' histories on every refresh; quota reminders for many bots share one reset time; the expanded BOTS section pushes Sessions below the fold.
 - Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest`, `tsc -b`, production build.
+
 ### Telegram step 2: chatting with Project Bots (2026-12-24)
 
 - The linked owner talks to bots from Telegram (replies, routing, `/bots`, buttons); answers come back; bots have `send_telegram`. Per-bot switches and "via Telegram" marker. See `docs/plans/telegram.md`.
