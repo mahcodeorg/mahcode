@@ -6,6 +6,11 @@
 
 ---
 
+### E9 Q8 — usage settings section (2026-12-23)
+
+- `usageSettingsModel.ts` (`normalizeOrder`, `moveProvider`, `toggleHidden`, `setMode`, `resolveSettingsProviders`) and `UsageSettings.tsx` ("Usage panel": default Used/Left, provider list with show/hide `Switch` and ↑/↓ reorder, "Not configured" hint). Standalone: mounting in Settings → Quota and persisting to `ui_state.prefs.usage` wait for nchanged-agent (mailbox #69).
+- Gates: `tsc -b` clean, `vitest run` 1,560 passed, `check-naming.sh` clean. No Rust changes. Not checked in a running app.
+
 ### E9 Q7 — usage history view (2026-12-23)
 
 - `usageHistoryModel.ts` (7/30-day range, SVG path with gaps > 6h split, Used/Left inversion, latest/peak/average, local-time labels), `UsageHistoryChart.tsx` (hand-written SVG: gridlines, 80/95 % thresholds, area, last point, hover tooltip), `UsageHistory.tsx` ("Usage details & history" dialog: provider/window list, 7d/30d, empty/loading/error). Props-only on fixtures; wiring to `/api/usage/history` waits for Q2 (nchanged-agent).
