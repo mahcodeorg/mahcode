@@ -56,7 +56,7 @@ pub(super) async fn wait_state(handle: &TelegramHandle, state: &str) {
     eventually(state, || status(handle)["state"] == state).await;
 }
 
-fn code(handle: &TelegramHandle) -> String {
+pub(super) fn code(handle: &TelegramHandle) -> String {
     let status = status(handle);
     let url = status["link"]["url"].as_str().expect("a linking code");
     url.split_once("?start=").unwrap().1.to_string()
@@ -69,7 +69,7 @@ pub(super) async fn connected() -> Fixture {
     f
 }
 
-async fn linked() -> Fixture {
+pub(super) async fn linked() -> Fixture {
     let f = connected().await;
     f.fake
         .message(7, "private", &format!("/start {}", code(&f.handle)));
@@ -184,20 +184,6 @@ async fn unlinked_senders_and_groups_are_ignored() {
     f.fake.drained().await;
     assert!(f.fake.sent().is_empty());
     assert_eq!(status(&f.handle)["state"], "connected");
-}
-
-#[tokio::test]
-async fn a_linked_account_gets_short_answers() {
-    let f = linked().await;
-    f.fake.message(7, "private", "/help");
-    f.fake.message(7, "private", "/start@mahcode_test_bot");
-    f.fake.message(7, "private", "please deploy");
-    f.fake.message(7, "group", "please deploy");
-    f.fake.drained().await;
-    let sent = f.fake.sent();
-    assert_eq!(sent.len(), 4, "{sent:?}");
-    assert_eq!(sent[1].1, sent[2].1);
-    assert!(sent[3].1.contains("coming next"));
 }
 
 #[tokio::test]

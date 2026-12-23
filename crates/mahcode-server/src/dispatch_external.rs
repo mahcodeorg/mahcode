@@ -710,6 +710,8 @@ pub(crate) async fn run_external_turn(
                 if let Some(task) = &stderr_task { task.abort(); }
                 turn.accum.flush(&state, session_id);
                 crate::bot_context_inject::settle(&state, note, false);
+                let dropped: Vec<_> = deferred_steers.iter().map(|steer| steer.id).collect();
+                crate::telegram::answers::resume(&dropped);
                 turn.finish_children(&state, false, Some("Stopped: the parent session was cancelled."));
                 let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
                 set_status(&state, session_id, SessionStatus::Idle, Some("cancelled"));

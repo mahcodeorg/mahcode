@@ -104,6 +104,23 @@ impl TelegramHandle {
         if persisted(&state.db, message.message_id) {
             return;
         }
+        // The bot may be gone or switched off since the message was stored;
+        // dispatching to a deleted session would create a new one.
+        let bot = state.db.get_bot(&target.bot_id).ok().flatten();
+        let usable = bot.is_some_and(|bot| {
+            bot.session_id == target.session_id
+                && state.db.bot_telegram(&bot.id).is_ok_and(|s| s.enabled)
+        });
+        if !usable {
+            self.drop_inbound(&[message.message_id]);
+            self.say(
+                message.chat_id,
+                "Your message was not delivered: that bot is gone or has Telegram switched off.",
+                &[],
+            )
+            .await;
+            return;
+        }
         let outcome = put_into_session(
             &state,
             target.session_id,

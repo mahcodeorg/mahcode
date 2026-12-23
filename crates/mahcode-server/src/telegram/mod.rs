@@ -239,8 +239,8 @@ struct Inner {
 }
 
 /// Which handle serves which daemon (by its database).
-static HANDLES: LazyLock<Mutex<Vec<(Weak<Database>, TelegramHandle)>>> =
-    LazyLock::new(Mutex::default);
+type Handles = Vec<(Weak<Database>, TelegramHandle)>;
+static HANDLES: LazyLock<Mutex<Handles>> = LazyLock::new(Mutex::default);
 
 /// Cheap-to-clone handle to the integration; reaches routes as an `Extension`.
 #[derive(Clone, Default)]
@@ -495,6 +495,8 @@ impl TelegramHandle {
         shared.save()?;
         if enabled {
             self.start_locked(&mut shared);
+            drop(shared);
+            self.redeliver();
         } else {
             shared.stop_task();
             shared.problem = None;
