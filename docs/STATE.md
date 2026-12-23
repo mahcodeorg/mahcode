@@ -26,6 +26,12 @@
 - Trial: throwaway daemon, `wirellm/main`, 3 runs: each created a worker, ended its turn without waiting or polling, and was woken.
 - Not covered: a running worker deleted while the bot is stopped or asking loses that notice; a wake queued behind a turn is lost if the daemon restarts before it runs.
 
+### Tool calls without an index (2026-12-24)
+
+- Gemini behind an OpenAI-compatible gateway streams tool calls with no `index`; the parser failed the turn (`missing field index`). `index` is now optional and unnumbered fragments are matched by call id.
+- On-demand tools checked against real models through a local WireLLM gateway: `wirellm/main` (NVIDIA Nemotron), `claude-haiku-5-5` and `gemini-2.5-flash` (with many upstream 502s) each ran deferred and core tools, with later requests carrying the calls to tools not in the tools array.
+- Gates (after merging `main` 265dde3): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,992 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines.
+
 ### No limit on bots per project (2026-12-24)
 
 - Removed `MAX_BOTS_PER_PROJECT`, both create checks, `insert_bot_checked` (its only job was the limit), `409 bot_limit_reached`, the sidebar's 4-row cut and the disabled "+".
