@@ -211,9 +211,15 @@ export function ModelPicker({
   // Effort of the selected model: shown in the trigger and adjusted with the slider in the picker footer.
   const efforts = getAvailableEfforts(value, visible);
   const parsedEffort = parseModelEffort(value).effort;
-  const currentEffort = parsedEffort && efforts.includes(parsedEffort) ? parsedEffort : (efforts[0] ?? null);
+  // null = no effort in the model id: the provider's default applies.
+  const currentEffort = parsedEffort && efforts.includes(parsedEffort) ? parsedEffort : null;
+  const effortText = parsedEffort
+    ? effortLabel(parsedEffort, value, visible)
+    : efforts.length > 0
+      ? 'Default'
+      : null;
   const effortFooter =
-    currentEffort && efforts.length > 1 ? (
+    efforts.length > 1 ? (
       <div className="flex shrink-0 items-center gap-3 border-t border-border/60 px-3.5 py-2.5">
         <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-faint">Effort</span>
         <EffortSlider
@@ -246,7 +252,7 @@ export function ModelPicker({
           <Cpu className="h-3.5 w-3.5 shrink-0" />
         )}
         <span className="truncate">{shortModelName(value, models)}</span>
-        {currentEffort && <span className="shrink-0 text-faint">· {effortLabel(currentEffort, value, visible)}</span>}
+        {effortText && <span className="shrink-0 text-faint">· {effortText}</span>}
         <ChevronDown className="h-3.5 w-3.5 shrink-0" />
       </button>
       {open && (

@@ -29,7 +29,7 @@ pub fn input_properties() -> Value {
         "prompt": { "type": "string", "description": "User message sent to each new session when the automation fires." },
         "schedule": { "type": "object", "description": SCHEDULE_HELP },
         "enabled": { "type": "boolean", "description": "Defaults to true." },
-        "model": { "type": ["string", "null"], "description": "Model id (provider/model); null uses the default model." },
+        "model": { "type": ["string", "null"], "description": "Model id (provider/model), with any effort after `#` (provider/model#medium); null uses the default model." },
         "agent": { "type": ["string", "null"], "description": "Agent profile for the session (defaults to Code)." },
         "session_ttl_seconds": { "type": ["integer", "null"], "minimum": 300, "maximum": 7776000, "description": "Delete each produced session after this many seconds of inactivity (300..7776000); null keeps sessions." },
         "overlap": { "type": "string", "enum": ["skip", "allow"], "description": "skip (default): do not start a run while the previous run's session is still busy; allow: always start." },

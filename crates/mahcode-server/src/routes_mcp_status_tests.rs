@@ -17,7 +17,12 @@ async fn get_statuses(router: &axum::Router, uri: &str) -> Vec<McpServerStatus> 
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
-    serde_json::from_slice(&bytes).unwrap()
+    let mut statuses: Vec<McpServerStatus> = serde_json::from_slice(&bytes).unwrap();
+    // Every read starts with the built-in server, configured or not.
+    let builtin = statuses.remove(0);
+    assert_eq!((builtin.name.as_str(), builtin.source.as_str()), ("local-mahcode", "built in"));
+    assert!(builtin.status.starts_with("connected; discovered "), "{}", builtin.status);
+    statuses
 }
 
 #[tokio::test]
@@ -70,4 +75,21 @@ async fn auto_read_serves_a_fresh_cache_without_discovering() {
 
     let uri = format!("/api/sessions/{}/mcp?auto=1", session.id);
     assert_eq!(get_statuses(&router, &uri).await, recorded);
+}
+
+#[tokio::test]
+async fn subagent_sessions_show_no_built_in_server_without_a_configured_entry() {
+    let h = harness();
+    let parent = Session::new("main", PROJECT, None);
+    h.state.db.insert_session(&parent).unwrap();
+    let child = Session::new("main", PROJECT, Some(parent.id));
+    h.state.db.insert_session(&child).unwrap();
+    let router = build_unprotected_router(h.state.clone(), false);
+    let response = router
+        .oneshot(Request::builder().uri(format!("/api/sessions/{}/mcp", child.id)).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let statuses: Vec<McpServerStatus> = serde_json::from_slice(&bytes).unwrap();
+    assert!(statuses.iter().all(|s| s.name != "local-mahcode"));
 }

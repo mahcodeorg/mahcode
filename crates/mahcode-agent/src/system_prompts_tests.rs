@@ -193,7 +193,7 @@ fn built_in_prompt_catalog_contains_compaction_modes() {
 fn manager_prompt_mentions_automations_skill_briefly() {
     let prompt = manager_system_prompt();
     let line = prompt.lines().find(|line| line.contains("Automations")).expect("automations line");
-    assert!(line.contains("`automations` skill") && line.contains("`automations` tool"));
+    assert!(line.contains("`automations` skill") && line.contains("`mcp__local-mahcode__*_automation` tools"));
     assert!(line.len() < 200, "keep the prompt line short");
 }
 
@@ -202,4 +202,15 @@ fn manager_prompt_tells_agents_to_embed_images_as_markdown() {
     let prompt = manager_system_prompt();
     assert!(prompt.contains(IMAGE_DISPLAY_NOTE));
     assert!(IMAGE_DISPLAY_NOTE.contains("![short caption](/absolute/path.png)"));
+}
+
+#[test]
+fn bot_manager_prompt_drops_what_contradicts_the_bot_charter() {
+    let prompt = crate::system_prompts::bot_manager_system_prompt();
+    for absent in ["spawn_agent", "agent profile", "fresh, isolated", "automation", "child_session", "named agent"] {
+        assert!(!prompt.to_lowercase().contains(absent), "{absent}: {prompt}");
+    }
+    for kept in ["File changes:", "Temporary files", "Web research:", "Showing images", "Skills:"] {
+        assert!(prompt.contains(kept), "{kept}");
+    }
 }

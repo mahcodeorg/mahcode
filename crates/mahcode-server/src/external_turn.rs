@@ -300,7 +300,17 @@ pub fn engine_model_args(engine: ExternalEngineKind, model: Option<&str>) -> Vec
     match engine {
         ExternalEngineKind::Antigravity => {
             if !name.is_empty() && name != "default" {
-                let value = effort.map_or_else(|| name.to_string(), |e| format!("{name}-{e}"));
+                // `agy` model ids end in the effort; an explicit one replaces it.
+                let value = effort.filter(|e| !e.is_empty()).map_or_else(
+                    || name.to_string(),
+                    |e| {
+                        let base = ["-low", "-medium", "-high"]
+                            .iter()
+                            .find_map(|level| name.strip_suffix(level))
+                            .unwrap_or(name);
+                        format!("{base}-{e}")
+                    },
+                );
                 args.extend(["--model".to_string(), value]);
             }
         }
