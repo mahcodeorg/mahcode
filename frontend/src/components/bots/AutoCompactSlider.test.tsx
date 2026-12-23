@@ -9,7 +9,7 @@ import {
 } from './AutoCompactSlider';
 
 describe('AutoCompactSlider', () => {
-  it('renders a range input from 100k to 900k with step 100k and labels', () => {
+  it('renders a range input from 100k to 900k with step 50k and labels', () => {
     const html = renderToStaticMarkup(
       <AutoCompactSlider id="test-slider" value={300_000} onChange={vi.fn()} />,
     );
@@ -26,12 +26,21 @@ describe('AutoCompactSlider', () => {
   });
 
   it('snaps and clamps out-of-range and off-grid values safely', () => {
-    expect(snapAutoCompactTokens(null)).toBe(200_000);
-    expect(snapAutoCompactTokens(0)).toBe(200_000);
+    expect(snapAutoCompactTokens(null)).toBe(300_000);
+    expect(snapAutoCompactTokens(0)).toBe(300_000);
     expect(snapAutoCompactTokens(50_000)).toBe(100_000);
     expect(snapAutoCompactTokens(1_500_000)).toBe(900_000);
-    expect(snapAutoCompactTokens(260_000)).toBe(300_000);
-    expect(snapAutoCompactTokens(240_000)).toBe(200_000);
+    expect(snapAutoCompactTokens(280_000)).toBe(300_000);
+    expect(snapAutoCompactTokens(260_000)).toBe(250_000);
+  });
+
+  it.each([150_000, 250_000])('selects and displays %i exactly', (tokens) => {
+    expect(AUTO_COMPACT_STEP).toBe(50_000);
+    expect(snapAutoCompactTokens(tokens)).toBe(tokens);
+    const html = renderToStaticMarkup(<AutoCompactSlider value={tokens} onChange={vi.fn()} />);
+    expect(html).toContain(`value="${tokens}"`);
+    expect(html).toContain(`${tokens / 1000}k tokens`);
+    expect(html).not.toContain('slider:');
   });
 
   it('displays raw off-grid values alongside the clamped slider position without crashing', () => {

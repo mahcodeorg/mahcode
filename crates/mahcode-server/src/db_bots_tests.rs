@@ -79,6 +79,22 @@ fn migrate_bots_is_idempotent_and_adds_target_bot_id() {
 }
 
 #[test]
+fn migrate_bots_leaves_saved_compaction_settings_alone() {
+    let db = open_test_db();
+    seed_project(&db, "p1");
+    let s1 = seed_session(&db, "p1", None);
+    let mut saved = sample_bot("b1", "p1", s1, 100);
+    saved.auto_compact_tokens = Some(200_000);
+    saved.keep_recent_turns = 5;
+    db.insert_bot(&saved).unwrap();
+    migrate_bots(&db.lock()).expect("migrate again");
+
+    let bot = db.get_bot("b1").unwrap().expect("row survives");
+    assert_eq!(bot.auto_compact_tokens, Some(200_000));
+    assert_eq!(bot.keep_recent_turns, 5);
+}
+
+#[test]
 fn migrate_bots_adds_description_to_old_table_and_keeps_rows() {
     let db = open_test_db();
     seed_project(&db, "p1");

@@ -62,7 +62,7 @@ async fn manual_dispatch_compact_persists_summary_and_stops_without_resuming_gen
     let mut rx = bus.subscribe();
 
     // Seed 6 older turns so the 7th turn below creates compactable older history
-    // while keeping the most recent 5 turns verbatim.
+    // while keeping the most recent 3 turns verbatim.
     for i in 1..=6 {
         let mut u = Message::user(session_id, format!("earlier question {i}"));
         u.created_at = Utc::now() - chrono::Duration::seconds(100 - i * 10);
@@ -111,7 +111,7 @@ async fn manual_dispatch_compact_persists_summary_and_stops_without_resuming_gen
         SystemEvent::CompactionCompleted {
             session_id: event_session,
             original_message_count: 14,
-            compacted_message_count: 11,
+            compacted_message_count: 7,
             ..
         } if *event_session == session_id
     )));

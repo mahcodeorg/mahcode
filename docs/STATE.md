@@ -12,6 +12,12 @@
 - Phone drawer 92vw (was 80vw), still capped at 480 px.
 - Gates: `vitest run` 1,737 passed, `tsc -b`, production build, `check-naming.sh`, `cargo check` / `clippy -D warnings` / `test -p mahcode-server` clean. Checked in headless Chrome (1280, 1920, 920; drawer at 360/390/430) against a throwaway daemon; not on a real phone.
 
+### New Project Bots compact at 300k and keep 3 turns (2026-12-23)
+
+- Defaults are 300k tokens (was 200k) and 3 recent turns (was 5), including manual compaction of non-bot sessions. The threshold slider steps by 50k (100k–900k).
+- Saved bot settings are not migrated. Existing databases keep their old column defaults; bot creation always passes explicit values.
+- Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` 2,883 passed, 1 ignored, `vitest run` 1,735 passed, `tsc -b`, production build ok, `check-naming.sh` clean, largest `.rs` 1,000 lines.
+
 ### Utility model calls are limited and queued (2026-12-23)
 
 - `mahcode-agent/src/utility_queue.rs`: one process-wide limit (default 3, Settings → Models & providers, `PUT /api/utility/concurrency`, live). A slot is taken per attempt; queue time is outside the timeouts, but inside `COMPACTION_WAIT`. Chat turns are not limited.

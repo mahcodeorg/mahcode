@@ -4,7 +4,7 @@ import { formatTokenCount } from './botVisuals';
 
 export const AUTO_COMPACT_MIN = 100_000;
 export const AUTO_COMPACT_MAX = 900_000;
-export const AUTO_COMPACT_STEP = 100_000;
+export const AUTO_COMPACT_STEP = 50_000;
 
 /** Clamp and snap an auto-compact token threshold to the 100k–900k slider grid. */
 export function snapAutoCompactTokens(value: number | null | undefined): number {
@@ -26,7 +26,7 @@ export interface AutoCompactSliderProps {
 
 /**
  * Stepped range slider for choosing a bot's auto-compact token threshold
- * between 100k and 900k tokens in 100k increments.
+ * between 100k and 900k tokens in 50k increments.
  */
 export function AutoCompactSlider({
   id = 'auto-compact-slider',

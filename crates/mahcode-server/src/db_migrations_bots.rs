@@ -21,9 +21,9 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
             instructions TEXT NOT NULL DEFAULT '',
             compactor_model TEXT,
             compactor_prompt TEXT,
-            auto_compact_tokens INTEGER DEFAULT 200000,
+            auto_compact_tokens INTEGER DEFAULT 300000,
             auto_compact_on_idle INTEGER NOT NULL DEFAULT 0,
-            keep_recent_turns INTEGER NOT NULL DEFAULT 5,
+            keep_recent_turns INTEGER NOT NULL DEFAULT 3,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
         );

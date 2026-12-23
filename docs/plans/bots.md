@@ -33,8 +33,8 @@ CREATE TABLE IF NOT EXISTS bots (
     instructions        TEXT NOT NULL DEFAULT '',  -- short charter / purpose
     compactor_model     TEXT,                      -- optional native model override (fallback: handoff_model)
     compactor_prompt    TEXT,                      -- optional override (fallback: DEFAULT_BOT_COMPACTION_PROMPT)
-    auto_compact_tokens INTEGER DEFAULT 200000,    -- NULL or 0 disables auto-compaction
-    keep_recent_turns   INTEGER NOT NULL DEFAULT 5,-- lossless tail size (1..=20)
+    auto_compact_tokens INTEGER DEFAULT 300000,    -- NULL or 0 disables auto-compaction
+    keep_recent_turns   INTEGER NOT NULL DEFAULT 3,-- lossless tail size (1..=20)
     created_at          INTEGER NOT NULL,
     updated_at          INTEGER NOT NULL
 );
@@ -135,7 +135,7 @@ Designed as a clean, provider-agnostic module (scoped to bots in v1, reusable fo
 
 1. **Tail Protection (Lossless Recent Activity):**
    - Load messages for `bot.session_id` since the previous checkpoint's `tail_start_message_id` (or session start), excluding visual compaction divider rows.
-   - Walk backward from the end to keep the last `keep_recent_turns` (default `5`, clamped `1..=20`) complete user->assistant turns verbatim, cutting strictly on a **user message boundary** so tool calls and results are never split.
+   - Walk backward from the end to keep the last `keep_recent_turns` (default `3`, clamped `1..=20`) complete user->assistant turns verbatim, cutting strictly on a **user message boundary** so tool calls and results are never split.
    - Enforce a safety token ceiling on the protected tail (default `30_000` estimated tokens, always keeping at least the very last complete turn verbatim).
    - If there are no older messages before `tail_start`, return early (nothing to compact).
 2. **Summarization (Native Model + Editable Prompt):**
@@ -193,7 +193,7 @@ Add to `local-mahcode`:
    - Bot sessions are filtered out of normal workspace session lists so they don't appear twice.
 2. **Custom Bot Overview Tab (`BotOverview.tsx`):**
    - Rendered in the right-hand Overview panel whenever the active session is a Bot session:
-     - **Bot Profile & Charter:** Name, icon, editable instructions, model/engine badge, context meter (`142k / 200k`) + **"Compact now"** button + collapsible **Compactor Settings** (model, threshold, keep recent turns, editable prompt).
+     - **Bot Profile & Charter:** Name, icon, editable instructions, model/engine badge, context meter (`142k / 300k`) + **"Compact now"** button + collapsible **Compactor Settings** (model, threshold, keep recent turns, editable prompt).
      - **Schedules (Auto-pings):** Bot-scoped automations showing schedule, next run, last run status, enable toggle, `Run now`, and `+ Add schedule`.
      - **Managed Sessions:** Live list of sessions with `owner_session_id == bot.session_id`, grouped/tagged by workspace, with status/attention badges and quick open/stop/delete actions.
      - **MCP & Memory:** Existing compact `McpSection` + info rows.

@@ -375,3 +375,61 @@ async fn refuses_delete_while_bot_session_is_running() {
     assert_eq!(body["error"], "bot_running");
     assert!(state.db.get_bot(&bot_id).unwrap().is_some());
 }
+
+/// Calls an MCP tool and returns its structured result.
+async fn mcp_call(state: &AppState, name: &str, arguments: Value) -> Value {
+    let request = crate::mcp::JsonRpcRequest {
+        jsonrpc: "2.0".into(),
+        id: Some(json!(1)),
+        method: "tools/call".into(),
+        params: Some(json!({ "name": name, "arguments": arguments })),
+    };
+    let response = crate::mcp::handle_mcp_request_scoped(state, request, None, None).await;
+    response.result.expect("tool result")["structuredContent"].clone()
+}
+
+#[tokio::test]
+async fn new_bot_gets_compaction_defaults_over_http_and_mcp() {
+    let (state, router, _dir) = fixture(&["proj-a"]);
+    let (st, created) = send_json(
+        &router,
+        Method::POST,
+        "/api/projects/proj-a/bots",
+        Some(json!({ "name": "Fresh" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(created["auto_compact_tokens"], 300_000);
+    assert_eq!(created["keep_recent_turns"], 3);
+
+    let got = mcp_call(&state, "bot_get", json!({ "bot_id": created["id"] })).await;
+    assert_eq!(got["auto_compact_tokens"], 300_000);
+    assert_eq!(got["keep_recent_turns"], 3);
+}
+
+#[tokio::test]
+async fn saved_compaction_values_survive_unrelated_updates() {
+    let (state, router, _dir) = fixture(&["proj-a"]);
+    for (name, tokens, turns) in [("Old", 200_000, 5), ("Low", 150_000, 4), ("Mid", 250_000, 3)] {
+        let (st, created) = send_json(
+            &router,
+            Method::POST,
+            "/api/projects/proj-a/bots",
+            Some(json!({ "name": name, "auto_compact_tokens": tokens, "keep_recent_turns": turns })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        let id = created["id"].as_str().unwrap().to_string();
+        let uri = format!("/api/bots/{id}");
+
+        let patch = json!({ "instructions": "Changed over HTTP" });
+        let (st, _) = send_json(&router, Method::PATCH, &uri, Some(patch)).await;
+        assert_eq!(st, StatusCode::OK);
+        mcp_call(&state, "bot_update", json!({ "bot_id": id, "description": "Via MCP" })).await;
+
+        let (_, fetched) = send_json(&router, Method::GET, &uri, None).await;
+        assert_eq!(fetched["description"], "Via MCP", "{name}");
+        assert_eq!(fetched["auto_compact_tokens"], tokens, "{name}");
+        assert_eq!(fetched["keep_recent_turns"], turns, "{name}");
+    }
+}
