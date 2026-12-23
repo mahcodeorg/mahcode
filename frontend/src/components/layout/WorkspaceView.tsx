@@ -12,7 +12,7 @@ export interface WorkspaceViewProps {
   desktop: boolean;
   sidebarOpen: boolean;
   sidebarWidth: number;
-  onResizeSidebar: (width: number, persist?: boolean) => void;
+  onResizeSidebar: (width: number | null, persist?: boolean) => void;
   drawerOpen: boolean;
   onCloseDrawer: () => void;
   rightPanelOpen: boolean;
@@ -59,7 +59,7 @@ export function WorkspaceView(p: WorkspaceViewProps) {
           />
           <aside
             className={clsx(
-              'absolute inset-y-0 left-0 flex w-[80vw] max-w-[480px] border-r border-border/60 bg-panel shadow-floating transition-transform duration-200',
+              'absolute inset-y-0 left-0 flex w-[92vw] max-w-[480px] border-r border-border/60 bg-panel shadow-floating transition-transform duration-200',
               p.drawerOpen ? 'translate-x-0' : '-translate-x-full',
             )}
             style={{ paddingLeft: 'var(--safe-left)' }}

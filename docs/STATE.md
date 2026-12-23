@@ -6,6 +6,12 @@
 
 ---
 
+### Wider sidebar by default (2026-12-23)
+
+- Desktop default 420 px (was 250; the unused `sidebar_width` defaults now agree), min 220 / max 560 unchanged. The preferred width is kept apart from the viewport-limited one, so it returns when the window grows again. Double-click / Home resets and clears `mahcode.sidebar.width`. Width stays per device.
+- Phone drawer 92vw (was 80vw), still capped at 480 px.
+- Gates: `vitest run` 1,737 passed, `tsc -b`, production build, `check-naming.sh`, `cargo check` / `clippy -D warnings` / `test -p mahcode-server` clean. Checked in headless Chrome (1280, 1920, 920; drawer at 360/390/430) against a throwaway daemon; not on a real phone.
+
 ### Utility model calls are limited and queued (2026-12-23)
 
 - `mahcode-agent/src/utility_queue.rs`: one process-wide limit (default 3, Settings → Models & providers, `PUT /api/utility/concurrency`, live). A slot is taken per attempt; queue time is outside the timeouts, but inside `COMPACTION_WAIT`. Chat turns are not limited.

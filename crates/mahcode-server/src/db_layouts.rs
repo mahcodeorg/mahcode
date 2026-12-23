@@ -88,7 +88,7 @@ pub fn default_ui_prefs() -> Value {
         },
         "panels": {
             "sidebar_open": true,
-            "sidebar_width": 280,
+            "sidebar_width": 420,
             "right_panel_open": false,
             "right_panel_tab": "changes",
             "right_panel_width": 420,
