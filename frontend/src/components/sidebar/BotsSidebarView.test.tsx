@@ -10,10 +10,10 @@ import { IDLE_HOST } from '../../store/hosts';
 import { hostInfo, project as hostProject, session as hostSession, workspace as hostWorkspace } from '../../testutil/hostFixtures';
 import {
   BotsSidebarView,
-  MANAGED_SESSIONS_LIMIT,
   botSortRank,
   botsTabIndicator,
 } from './BotsSidebarView';
+import { MANAGED_SESSIONS_LIMIT, botSessionRows, shortAgo } from './botSessionRows';
 
 const NOW = Date.parse('2026-12-20T20:00:00Z');
 
@@ -294,71 +294,138 @@ describe('BotsSidebarView', () => {
       };
     }
 
-    it('renders slim managed sessions only under bots that own them', () => {
-      const botsByProject = new Map<string, BotView[]>([
-        [
-          'p1',
-          [
-            makeBot('with-tasks', 'p1', { name: 'Worker Bot' }),
-            makeBot('empty-bot', 'p1', { name: 'Quiet Bot' }),
-          ],
-        ],
-      ]);
-      const managedSessionsByBot = new Map<string, readonly SessionRecord[]>([
-        [
-          'sess-with-tasks',
-          [
-            makeManaged('m-idle', 'sess-with-tasks', {
-              status: 'idle',
-              updated_at: '2026-12-20T19:05:00Z',
-            }),
-            makeManaged('m-run', 'sess-with-tasks', {
-              status: 'running',
-              updated_at: '2026-12-20T19:00:00Z',
-            }),
-            makeManaged('m-fault', 'sess-with-tasks', {
-              status: 'faulted',
-              updated_at: '2026-12-20T19:10:00Z',
-            }),
-          ],
-        ],
-      ]);
-
-      const el = mount(
+    // Hand-made open/close choices outlive a mount, so every test uses its own bot id.
+    function view(
+      botId: string,
+      sessions: readonly SessionRecord[],
+      activeSessionId: string | null = null,
+    ) {
+      return (
         <BotsSidebarView
           projects={[projA]}
-          botsByProject={botsByProject}
-          managedSessionsByBot={managedSessionsByBot}
-          activeSessionId="m-idle"
+          botsByProject={new Map([['p1', [makeBot(botId, 'p1', { name: 'Worker Bot' })]]])}
+          managedSessionsByBot={new Map([[`sess-${botId}`, sessions]])}
+          activeSessionId={activeSessionId}
           nowMs={NOW}
-        />,
+        />
       );
+    }
 
-      const lists = el.querySelectorAll('[data-testid="bot-managed-sessions"]');
-      expect(lists).toHaveLength(1);
-      expect(lists[0]?.getAttribute('data-managed-for')).toBe('with-tasks');
+    const shown = (el: HTMLElement) =>
+      [...el.querySelectorAll('[data-testid="bot-managed-session-row"]')].map((r) =>
+        r.getAttribute('data-session-id'),
+      );
+    const toggleOf = (el: HTMLElement) =>
+      el.querySelector<HTMLButtonElement>('[data-testid="bot-sessions-toggle"]');
+    const click = (node: Element | null | undefined) =>
+      act(() => (node as HTMLButtonElement).click());
 
-      const rows = [...el.querySelectorAll('[data-testid="bot-managed-session-row"]')];
-      // Running sorts first, then most recently updated.
-      expect(rows.map((r) => r.getAttribute('data-session-id'))).toEqual([
-        'm-run',
-        'm-fault',
-        'm-idle',
-      ]);
-      expect(rows[0]?.textContent).toContain('running');
-      expect(rows[1]?.textContent).toContain('faulted');
-      expect(rows[2]?.textContent).toContain('idle');
-      expect(rows[0]?.querySelector('.shimmer-text')).not.toBeNull();
-      expect(rows[1]?.querySelector('.text-danger')).not.toBeNull();
-      expect(rows[2]?.getAttribute('aria-current')).toBe('true');
-      expect(rows[0]?.getAttribute('aria-current')).toBeNull();
+    const mixed = (owner: string) => [
+      makeManaged('m-idle', owner),
+      makeManaged('m-run', owner, { status: 'running' }),
+      makeManaged('m-fault', owner, { status: 'faulted' }),
+      makeManaged('m-ask', owner, { attention: 'permission' }),
+    ];
+
+    it('folds idle sessions away and keeps running, failed and waiting ones', () => {
+      const el = mount(view('fold', mixed('sess-fold')));
+      expect(shown(el)).toEqual(['m-run', 'm-fault', 'm-ask']);
+
+      const toggle = toggleOf(el)!;
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle.getAttribute('aria-label')).toBe('Worker Bot sessions (4)');
+      expect(toggle.parentElement?.closest('button')).toBeNull();
+      // The control carries the count, so the row's text does not repeat it.
+      expect(el.textContent).not.toContain('4 sessions');
+
+      click(toggle);
+      expect(shown(el)).toEqual(['m-run', 'm-idle', 'm-fault', 'm-ask']);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(el.querySelector('ul')?.id).toBe(toggle.getAttribute('aria-controls'));
+    });
+
+    it('marks each state and shows the time since last activity, not the raw status', () => {
+      const el = mount(view('marks', mixed('sess-marks'), 'm-idle'));
+      const row = (id: string) => el.querySelector(`[data-session-id="${id}"]`)!;
+      expect(row('m-idle').getAttribute('data-state')).toBe('idle');
+      expect(row('m-idle').getAttribute('aria-current')).toBe('true');
+      expect(row('m-idle').textContent).toBe('Task m-idle1h');
+      expect(row('m-run').querySelector('.spinner-ring')).not.toBeNull();
+      expect(row('m-run').querySelector('.shimmer-text')).not.toBeNull();
+      expect(row('m-fault').querySelector('.text-danger')).not.toBeNull();
+      expect(row('m-ask').textContent).toContain('permission');
+    });
+
+    it('opens the selected bot and always shows the open session', () => {
+      const sessions = [makeManaged('a', 'sess-auto'), makeManaged('b', 'sess-auto')];
+      const el = mount(view('auto', sessions));
+      expect(shown(el)).toEqual([]);
+
+      act(() => root!.render(view('auto', sessions, 'sess-auto')));
+      expect(shown(el)).toEqual(['a', 'b']);
+
+      // Closing by hand wins over selection, but the open session stays listed.
+      click(toggleOf(el));
+      expect(shown(el)).toEqual([]);
+      act(() => root!.render(view('auto', sessions, 'b')));
+      expect(shown(el)).toEqual(['b']);
+      expect(toggleOf(el)?.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('remembers a hand-opened list after the sidebar remounts', () => {
+      const sessions = [makeManaged('a', 'sess-keep')];
+      const el = mount(view('keep', sessions));
+      click(toggleOf(el));
+      act(() => root!.render(<div />));
+      act(() => root!.render(view('keep', sessions)));
+      expect(shown(el)).toEqual(['a']);
+    });
+
+    it('offers no expand control when there is nothing to fold', () => {
+      const el = mount(view('none', []));
+      expect(toggleOf(el)).toBeNull();
+      expect(el.querySelector('[data-testid="bot-managed-sessions"]')).toBeNull();
+
+      act(() =>
+        root!.render(view('none', [makeManaged('a', 'sess-none', { status: 'running' })])),
+      );
+      expect(toggleOf(el)).toBeNull();
+      expect(shown(el)).toEqual(['a']);
+    });
+
+    it('keeps a finished session in place while the pointer is over the list', () => {
+      const running = makeManaged('a', 'sess-hold', { status: 'running' });
+      const el = mount(view('hold', [running]));
+      const list = el.querySelector('ul')!;
+      act(() => {
+        list.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
+      act(() => root!.render(view('hold', [{ ...running, status: 'idle' }])));
+      expect(shown(el)).toEqual(['a']);
+      act(() => {
+        list.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+      });
+      expect(shown(el)).toEqual([]);
+    });
+
+    it('never limits live sessions and fills the rest with idle ones', () => {
+      const sessions = Array.from({ length: 8 }, (_, i) =>
+        makeManaged(`s${i}`, 'o', i > 5 ? { status: 'running' } : {}),
+      );
+      const rows = botSessionRows(sessions, { expanded: true });
+      expect(rows.rows.map((s) => s.id)).toEqual(['s0', 's1', 's2', 's6', 's7']);
+      expect(rows.hiddenByLimit).toBe(3);
+      expect(shortAgo('just now')).toBe('now');
+      expect(shortAgo('2 days ago')).toBe('2d');
+      expect(shortAgo('13h ago')).toBe('13h');
+      expect(shortAgo('1 month ago')).toBe('1mo');
     });
 
     it('invokes onSelectManagedSession when clicking a managed session row', () => {
       const onSelectManagedSession = vi.fn();
       const target = makeManaged('click-me', 'sess-b1', {
         title: 'Build feature',
-        status: 'idle',
+        status: 'running',
       });
       const el = mount(
         <BotsSidebarView
@@ -385,17 +452,10 @@ describe('BotsSidebarView', () => {
           updated_at: `2026-12-20T19:0${i}:00Z`,
         }),
       );
-      const el = mount(
-        <BotsSidebarView
-          projects={[projA]}
-          botsByProject={new Map([['p1', [makeBot('b1', 'p1', { name: 'Busy Bot' })]]])}
-          managedSessionsByBot={new Map([['sess-b1', seven]])}
-          nowMs={NOW}
-        />,
-      );
+      const el = mount(view('b1', seven, 'sess-b1'));
 
       expect(el.querySelectorAll('[data-testid="bot-managed-session-row"]')).toHaveLength(5);
-      const toggle = el.querySelector('[data-testid="bot-managed-sessions-toggle"]') as HTMLButtonElement;
+      const toggle = el.querySelector('[data-testid="bot-managed-sessions-more"]') as HTMLButtonElement;
       expect(toggle).not.toBeNull();
       expect(toggle.textContent).toBe('Show more (+2)');
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
