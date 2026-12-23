@@ -1,0 +1,62 @@
+{
+  "providers": [
+    {
+      "id": "claude",
+      "label": "Claude",
+      "plan": "Max",
+      "status": "stale",
+      "message": "Last refresh timed out; showing cached usage.",
+      "fetched_at": "2026-12-23T01:20:00Z",
+      "can_refresh": true,
+      "groups": [
+        {
+          "label": "System default",
+          "windows": [
+            {
+              "id": "5h",
+              "label": "5h",
+              "used_fraction": 0.72,
+              "resets_at": "2026-12-23T04:00:00Z"
+            },
+            {
+              "id": "weekly",
+              "label": "Weekly",
+              "used_fraction": 0.45,
+              "resets_at": "2026-12-27T00:00:00Z"
+            }
+          ]
+        }
+      ],
+      "headline": {
+        "group": "System default",
+        "window_id": "5h"
+      }
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "plan": "Plus",
+      "status": "ok",
+      "message": null,
+      "fetched_at": "2026-12-23T01:50:00Z",
+      "can_refresh": true,
+      "groups": [
+        {
+          "label": "System default",
+          "windows": [
+            {
+              "id": "5h",
+              "label": "5h",
+              "used_fraction": 0.12,
+              "resets_at": "2026-12-23T06:00:00Z"
+            }
+          ]
+        }
+      ],
+      "headline": {
+        "group": "System default",
+        "window_id": "5h"
+      }
+    }
+  ]
+}

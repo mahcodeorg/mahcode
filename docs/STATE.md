@@ -6,6 +6,13 @@
 
 ---
 
+### E9 Q0 — usage panel contract (2026-12-23)
+
+- `frontend/src/api/usage.ts`: `ProviderUsage` / `UsageGroup` / `UsageWindow` / `UsageStatus` types, `UsagePrefs` + `DEFAULT_USAGE_PREFS`, `usageRoutes` (`/api/usage`, refresh all / per provider, history). `ui_state.prefs.usage` not added (nchanged-agent's file, mailbox #69).
+- Fixtures `frontend/src/test/fixtures/usage/` (all-ok, stale, refresh-failed, sign-in-required, grouped-antigravity, history) + `usageContract.test.ts`.
+- Rust DTOs `crates/mahcode-server/src/usage_overview.rs` + `pick_headline` (highest used fraction, tie → shorter window); tests round-trip every fixture.
+- Gates: `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace` all passed, `tsc --noEmit` clean, contract vitest 4/4, `check-naming.sh` clean.
+
 ### Compaction card shows the checkpoint being written (2026-12-23)
 
 - Cause: neither compaction path published anything while streaming, and the web card was given no preview or start time.

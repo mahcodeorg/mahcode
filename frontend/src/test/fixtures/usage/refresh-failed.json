@@ -1,0 +1,26 @@
+{
+  "providers": [
+    {
+      "id": "codex",
+      "label": "Codex",
+      "plan": "Plus",
+      "status": "refresh_failed",
+      "message": "Refresh failed: upstream returned 503.",
+      "fetched_at": null,
+      "can_refresh": true,
+      "groups": [],
+      "headline": null
+    },
+    {
+      "id": "opencode-go",
+      "label": "OpenCode Go",
+      "plan": null,
+      "status": "not_configured",
+      "message": "Provider is not configured.",
+      "fetched_at": null,
+      "can_refresh": false,
+      "groups": [],
+      "headline": null
+    }
+  ]
+}

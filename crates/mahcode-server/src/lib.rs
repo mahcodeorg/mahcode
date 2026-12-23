@@ -179,6 +179,7 @@ pub mod antigravity_quota;
 pub mod antigravity_quota_warmup;
 pub(crate) mod antigravity_quota_cli;
 pub mod opencode_quota;
+pub mod usage_overview;
 pub mod antigravity_tasks;
 pub mod antigravity_followup;
 pub mod claude_quota;

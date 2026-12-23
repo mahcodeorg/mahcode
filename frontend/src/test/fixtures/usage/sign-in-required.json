@@ -1,0 +1,26 @@
+{
+  "providers": [
+    {
+      "id": "claude",
+      "label": "Claude",
+      "plan": "Max",
+      "status": "sign_in_required",
+      "message": "Sign-in expired. Re-authenticate to view usage.",
+      "fetched_at": null,
+      "can_refresh": false,
+      "groups": [],
+      "headline": null
+    },
+    {
+      "id": "antigravity",
+      "label": "Antigravity",
+      "plan": null,
+      "status": "sign_in_required",
+      "message": "Authentication required (401).",
+      "fetched_at": null,
+      "can_refresh": true,
+      "groups": [],
+      "headline": null
+    }
+  ]
+}

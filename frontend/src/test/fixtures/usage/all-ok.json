@@ -1,0 +1,156 @@
+{
+  "providers": [
+    {
+      "id": "claude",
+      "label": "Claude",
+      "plan": "Max",
+      "status": "ok",
+      "message": null,
+      "fetched_at": "2026-12-23T01:50:00Z",
+      "can_refresh": true,
+      "groups": [
+        {
+          "label": "System default",
+          "windows": [
+            {
+              "id": "5h",
+              "label": "5h",
+              "used_fraction": 0.42,
+              "resets_at": "2026-12-23T05:27:00Z"
+            },
+            {
+              "id": "weekly",
+              "label": "Weekly",
+              "used_fraction": 0.18,
+              "resets_at": "2026-12-26T21:50:00Z"
+            }
+          ]
+        }
+      ],
+      "headline": {
+        "group": "System default",
+        "window_id": "5h"
+      }
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "plan": "Plus",
+      "status": "ok",
+      "message": null,
+      "fetched_at": "2026-12-23T01:50:00Z",
+      "can_refresh": true,
+      "groups": [
+        {
+          "label": "System default",
+          "windows": [
+            {
+              "id": "5h",
+              "label": "5h",
+              "used_fraction": 0.03,
+              "resets_at": "2026-12-23T06:10:00Z"
+            },
+            {
+              "id": "weekly",
+              "label": "Weekly",
+              "used_fraction": 0.25,
+              "resets_at": "2026-12-28T12:00:00Z"
+            }
+          ]
+        }
+      ],
+      "headline": {
+        "group": "System default",
+        "window_id": "weekly"
+      }
+    },
+    {
+      "id": "antigravity",
+      "label": "Antigravity",
+      "plan": null,
+      "status": "ok",
+      "message": null,
+      "fetched_at": "2026-12-23T01:50:00Z",
+      "can_refresh": true,
+      "groups": [
+        {
+          "label": "Claude/GPT",
+          "windows": [
+            {
+              "id": "5h",
+              "label": "5h",
+              "used_fraction": 0.85,
+              "resets_at": "2026-12-23T04:15:00Z"
+            },
+            {
+              "id": "weekly",
+              "label": "Weekly",
+              "used_fraction": 0.4,
+              "resets_at": "2026-12-27T00:00:00Z"
+            }
+          ]
+        },
+        {
+          "label": "Gemini",
+          "windows": [
+            {
+              "id": "5h",
+              "label": "5h",
+              "used_fraction": 0.22,
+              "resets_at": "2026-12-23T04:15:00Z"
+            },
+            {
+              "id": "weekly",
+              "label": "Weekly",
+              "used_fraction": 0.1,
+              "resets_at": "2026-12-27T00:00:00Z"
+            }
+          ]
+        }
+      ],
+      "headline": {
+        "group": "Claude/GPT",
+        "window_id": "5h"
+      }
+    },
+    {
+      "id": "opencode-go",
+      "label": "OpenCode Go",
+      "plan": "Go",
+      "status": "ok",
+      "message": null,
+      "fetched_at": "2026-12-23T01:50:00Z",
+      "can_refresh": true,
+      "groups": [
+        {
+          "label": "System default",
+          "windows": [
+            {
+              "id": "5h",
+              "label": "5h",
+              "used_fraction": 0.6,
+              "resets_at": "2026-12-23T05:00:00Z",
+              "multiplier": "1x"
+            },
+            {
+              "id": "weekly",
+              "label": "Weekly",
+              "used_fraction": 0.6,
+              "resets_at": "2026-12-29T00:00:00Z"
+            },
+            {
+              "id": "monthly",
+              "label": "Monthly",
+              "used_fraction": 0.3,
+              "resets_at": "2027-01-01T00:00:00Z"
+            }
+          ]
+        }
+      ],
+      "headline": {
+        "group": "System default",
+        "window_id": "5h"
+      }
+    }
+  ]
+}
