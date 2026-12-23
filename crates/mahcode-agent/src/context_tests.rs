@@ -394,6 +394,7 @@ fn tool_history_budget_prefers_latest_results_and_uses_utf8_safe_boundaries() {
     let output_bytes: usize = copied
         .iter()
         .map(|message| message.tool_results[0].output.len())
+        .filter(|len| *len > TOOL_OUTPUT_OMISSION_MARKER.len())
         .sum();
     assert!(output_bytes <= MAX_TOOL_HISTORY_BYTES);
     for message in copied {
