@@ -6,6 +6,12 @@
 
 ---
 
+### Telegram step 2: chatting with Project Bots (2026-12-24)
+
+- The linked owner talks to bots from Telegram (replies, routing, `/bots`, buttons); answers come back; bots have `send_telegram`. Per-bot switches and "via Telegram" marker. See `docs/plans/telegram.md`.
+- Gates: GATES
+- Checked with a throwaway daemon and a fake Bot API: linking, `/bots`, a message, the answer. Not checked: the real Telegram API or app, the CLI engines.
+
 ### Bot Context is updated before idle compaction, not by it (2026-12-23)
 
 - The sweep reads a quiet chat into Bot Context after 30 minutes (hourly while busy, 10 minutes after a failure). Idle compaction (60 minutes) waits for it, at most until 75.
