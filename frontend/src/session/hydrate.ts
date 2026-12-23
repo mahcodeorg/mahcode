@@ -16,6 +16,7 @@ import {
   type TranscriptItem,
   type UserItem,
 } from './state';
+import { settleSteered } from './steering';
 
 const CHECKPOINT_OPEN = '<conversation-checkpoint>';
 const CHECKPOINT_CLOSE = '</conversation-checkpoint>';
@@ -223,7 +224,7 @@ export function hydrateSession(
         card.isError = call.is_error || status === 'failed';
         subagents[childId] = link;
       }
-      return card;
+      return settleSteered(card);
     });
     const thinking = message.thinking?.trim() ? message.thinking : null;
     if (message.content.trim() || thinking || tools.length) {

@@ -118,7 +118,7 @@ export function sessionChanges(items: TranscriptItem[]): SessionChanges {
   for (const item of items) {
     if (item.kind !== 'assistant') continue;
     for (const card of item.tools) {
-      if (!card.completed || card.isError) continue;
+      if (!card.completed || card.isError || card.steered) continue;
       const diff = cardDiff(card);
       if (!diff) continue;
       out.added += diff.stats.added;
@@ -136,7 +136,7 @@ export function sessionFileChanges(items: TranscriptItem[]): FileChangeEntry[] {
   for (const item of items) {
     if (item.kind !== 'assistant') continue;
     for (const card of item.tools) {
-      if (!card.completed || card.isError) continue;
+      if (!card.completed || card.isError || card.steered) continue;
       const diff = cardDiff(card);
       if (!diff) continue;
       for (const file of diff.files) {

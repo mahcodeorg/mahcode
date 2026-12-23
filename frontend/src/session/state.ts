@@ -36,6 +36,9 @@ export interface ToolCard {
   /** Closed by the end of its turn while still running, so it never reported
    * a result. Rendered as "interrupted", neither success nor failure. */
   interrupted?: boolean;
+  /** Set with `interrupted` when the user's steer ended the call (`steering.ts`):
+   * `skipped` never ran, `interrupted` was cancelled while running. */
+  steered?: 'skipped' | 'interrupted';
   child?: ChildLink;
   /** Wall-clock time the call started executing, when seen live (ms). */
   startedAt?: number;

@@ -20,6 +20,7 @@ import {
   type TranscriptItem,
   type UserItem,
 } from './state';
+import { settleSteered } from './steering';
 
 export type SessionAction =
   | { type: 'reset'; sessionId: string | null }
@@ -293,7 +294,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
           const child: ChildLink = card.child ?? { sessionId: childId, status: 'running' };
           return { ...card, output, child: { ...child, sessionId: childId } };
         }
-        return { ...card, output, isError: event.is_error, completed: true };
+        return settleSteered({ ...card, output, isError: event.is_error, completed: true });
       });
     case 'provider_retry': {
       let next = state;

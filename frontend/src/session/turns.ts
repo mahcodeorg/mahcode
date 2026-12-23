@@ -7,11 +7,18 @@
 //   or any `ToolCard` with `completed === false`.
 // - `failed`: any `NoticeItem` with `tone === 'error'` (emitted by `error_occurred` or
 //   `local_notice`), or a turn with no `finalAssistantItem` whose last `ToolCard` has
-//   `isError === true`.
+//   `isError === true` and that no later user message cut short. A queued message has
+//   not been sent yet, so it cuts nothing short.
 // - `interrupted`: any `ToolCard` with `interrupted === true` (set by `finalizeAssistant`
 //   on turn end/abort or `hydrateSession` when `result == null && !is_error`) when the turn
-//   did not end with a subsequent non-interrupted `finalAssistantItem`.
+//   did not end with a subsequent non-interrupted `finalAssistantItem`. Calls ended by a
+//   steer (`ToolCard.steered`, see `steering.ts`) do not count: the work went on in the
+//   next turn.
 // - `completed`: any other finished turn.
+//
+// Error notices are not persisted. After a reload, a faulted turn that the user has
+// since replied to is stored exactly like one they steered after a failed tool, so
+// both read as `completed`; the failed tool card itself stays red.
 
 import type { AssistantItem, ToolCard, TranscriptItem, UserItem } from './state';
 
@@ -153,6 +160,10 @@ export function projectTurns(
 ): Turn[] {
   const now = options.now ?? Date.now();
   const groups = groupRawTurns(transcriptItems);
+  const lastSentIdx = groups.reduce(
+    (last, group, idx) => (group.userItem && group.userItem.delivery !== 'queued' ? idx : last),
+    -1,
+  );
 
   return groups.map((group, idx) => {
     const isLast = idx === groups.length - 1;
@@ -173,11 +184,13 @@ export function projectTurns(
       (item) => item.kind === 'notice' && item.tone === 'error',
     );
     const lastTool = tools[tools.length - 1];
-    const endedOnFailedTool = !finalAssistantItem && Boolean(lastTool?.isError);
-    const hasInterruptedTool = tools.some((tool) => tool.interrupted === true);
+    const cutShort = idx < lastSentIdx;
+    const endedOnFailedTool = !cutShort && !finalAssistantItem && Boolean(lastTool?.isError);
+    const wasInterrupted = (tool: ToolCard) => tool.interrupted === true && !tool.steered;
+    const hasInterruptedTool = tools.some(wasInterrupted);
     const lastItem = group.rawItems[group.rawItems.length - 1];
     const lastItemInterrupted =
-      lastItem?.kind === 'assistant' && lastItem.tools.some((tool) => tool.interrupted === true);
+      lastItem?.kind === 'assistant' && lastItem.tools.some(wasInterrupted);
 
     let status: TurnStatus;
     if (isRunning) {

@@ -6,6 +6,13 @@
 
 ---
 
+### No false "Failed" label on turns cut short by a steer (2026-12-24)
+
+- A turn followed by a sent user message is no longer `failed` for ending on an errored tool; error notices and a last turn that ended on a failed tool still are.
+- The two stored steering results ("skipped"/"interrupted") show as neutral "Skipped"/"Interrupted" lines (`session/steering.ts`), not as failed or applied edits. Stored data and model input are unchanged.
+- Limit: error notices are not persisted, so after a reload a faulted turn the user replied to reads "Worked"; its failed tool card stays red.
+- Gates: `vitest` 1,750 passed, `tsc -b`, production build, `check-naming.sh` clean.
+
 ### Bot Context is updated before idle compaction, not by it (2026-12-23)
 
 - The sweep reads a quiet chat into Bot Context after 30 minutes (hourly while busy, 10 minutes after a failure). Idle compaction (60 minutes) waits for it, at most until 75.

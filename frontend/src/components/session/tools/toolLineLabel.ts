@@ -201,8 +201,15 @@ function pickVerb(verbs: PhaseVerbs, phase: ToolPhase): string {
 }
 
 export function toolLineLabel(
-  card: Pick<ToolCard, 'name' | 'args' | 'completed' | 'isError'>,
+  card: Pick<ToolCard, 'name' | 'args' | 'completed' | 'isError' | 'steered'>,
 ): ToolLineLabel {
+  const label = phaseLabel(card);
+  // "Ran" or "Edited" would claim a steered call happened.
+  if (!card.steered) return label;
+  return { ...label, verb: card.steered === 'skipped' ? 'Skipped' : 'Interrupted' };
+}
+
+function phaseLabel(card: Pick<ToolCard, 'name' | 'args' | 'completed' | 'isError'>): ToolLineLabel {
   const phase = toolPhase(card);
 
   if (SUBAGENT_TOOLS.has(card.name)) {
