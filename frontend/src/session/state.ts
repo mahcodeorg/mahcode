@@ -147,6 +147,8 @@ export interface SessionViewState {
   oldestMessageId: string | null;
   /** Messages hidden by `/clear`: a later re-fetch must not bring them back. */
   clearedIds?: string[];
+  /** Newest compaction row seen in fetched history: a later one means a compaction finished. */
+  compactionMarker?: string;
   /** Active cross-engine migration on the daemon, if one is in flight. */
   migration: ActiveMigration | null;
   /** Active session handoff on the daemon, if one is in flight. */

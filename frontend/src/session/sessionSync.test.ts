@@ -212,6 +212,28 @@ describe('resume', () => {
     expect(h.text()).toEqual(['m1', 'Hello world']);
   });
 
+  it('appends summary progress held during the re-fetch exactly once', async () => {
+    const h = await loaded();
+    h.db.status = 'running';
+    const progress = (delta: string): ServerMessage => ({
+      kind: 'event',
+      type: 'session_summary_progress',
+      session_id: 's1',
+      delta,
+      thinking: false,
+    });
+    h.emit({ kind: 'event', type: 'session_status_changed', session_id: 's1', status: 'running' });
+    h.emit({ kind: 'event', type: 'compaction_started', session_id: 's1' });
+    h.emit(progress('Sum'));
+    h.resume();
+    h.emit(progress('ma'));
+    h.emit(ack);
+    h.emit(progress('ry'));
+    await tick();
+    expect(h.store.getState().compacting).toBe(true);
+    expect(h.store.getState().summaryPreview?.text).toBe('Summary');
+  });
+
   it('does not bring back a cleared transcript', async () => {
     const h = await loaded();
     h.store.dispatch({ type: 'local_clear' });

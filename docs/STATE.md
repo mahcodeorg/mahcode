@@ -15,6 +15,7 @@
 
 - `session/sessionSync.ts` (out of `useSession`): bounded retry (1–30 s) that keeps buffered events, 4 s ack timeout, re-fetch on resume and `pageshow`, late/replayed events already in history are dropped, one more fetch at turn end after streaming across a resync.
 - `session/resync.ts`: a re-fetch merges into the loaded transcript (scrolled-back pages, row keys, local error notices, `/clear`), paging back up to 5 pages to close a gap.
+- A re-fetch keeps live-only state: compaction card and lock (until history shows a new checkpoint row, the session stops or the turn ends), handoff/migration preview, usage totals, context gauge, a pending retry notice.
 - Socket: 20 s connect timeout, silent relay channel is reset, `subscribe` no longer drops other watched panes. Server: a lagged WS client gets prompts plus `session_history_changed`.
 - Gates: `tsc -b` clean, `vitest run` passed, `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace --no-fail-fast` 2,773 passed (`routes_git_pr_tests::checks_mapping_and_error_codes_412` failed once in a first run, passed on rerun), `check-naming.sh` clean. Not checked on a phone.
 

@@ -475,6 +475,7 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
         hydrateSession(state.sessionId, action.messages, action.session, state, action.now, action.hasMore ?? false),
         action.messages,
         action.keepPrompts ?? false,
+        action.now,
       );
     case 'prepend_history':
       return prependHistory(state, action.messages, action.hasMore, action.now);
