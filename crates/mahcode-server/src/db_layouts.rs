@@ -77,7 +77,7 @@ pub fn default_ui_prefs() -> Value {
         "sidebar": {
             "view": "projects",
             "group_by": "project",
-            "sort": "smart",
+            "sort": "manual",
             "filter": "all",
             "show_archived": false,
             "show_external_worktrees": false,
@@ -155,7 +155,7 @@ fn ui_pref_schema(section: &str, key: &str) -> Option<UiPref> {
     Some(match (section, key) {
         ("sidebar", "view") => Enum(&["projects", "bots"]),
         ("sidebar", "group_by") => Enum(&["project", "status", "none"]),
-        ("sidebar", "sort") => Enum(&["smart", "recent", "name", "manual"]),
+        ("sidebar", "sort") => Enum(&["recent", "name", "manual"]),
         ("sidebar", "filter") => Enum(&["all", "active", "unread"]),
         (
             "sidebar",
@@ -293,6 +293,13 @@ fn validate_bot_order(value: &Value) -> Result<Vec<String>, String> {
         .collect()
 }
 
+/// The removed `smart` sort, from stored state or an older client, is `manual`.
+fn retire_smart_sort(sort: &mut Value) {
+    if sort == "smart" {
+        *sort = json!("manual");
+    }
+}
+
 pub(crate) fn apply_ui_state_patch(
     doc: &mut UiStateDocument,
     patch: &Value,
@@ -319,10 +326,16 @@ pub(crate) fn apply_ui_state_patch(
             if section != "sidebar" && section != "panels" && section != "usage" {
                 return Err(format!("unknown prefs section: {section}"));
             }
-            let Some(section_map) = section_patch.as_object() else {
+            if !section_patch.is_object() {
                 return Err(format!("patch.prefs.{section}: expected object"));
             };
-            for (key, value) in section_map {
+            let mut section_patch = section_patch.clone();
+            if section == "sidebar"
+                && let Some(sort) = section_patch.get_mut("sort")
+            {
+                retire_smart_sort(sort);
+            }
+            for (key, value) in section_patch.as_object().into_iter().flatten() {
                 validate_ui_pref(section, key, value)?;
             }
             let target = doc
@@ -331,7 +344,7 @@ pub(crate) fn apply_ui_state_patch(
                 .expect("prefs object")
                 .entry(section.clone())
                 .or_insert_with(|| json!({}));
-            merge_object_level(target, section_patch)
+            merge_object_level(target, &section_patch)
                 .map_err(|e| format!("patch.prefs.{section}: {e}"))?;
         }
     }
@@ -451,7 +464,11 @@ fn read_ui_state_locked(conn: &Connection) -> Result<UiStateDocument, ServerErro
     let Some(raw) = raw else {
         return Ok(UiStateDocument::default());
     };
-    Ok(serde_json::from_str(&raw).unwrap_or_default())
+    let mut doc: UiStateDocument = serde_json::from_str(&raw).unwrap_or_default();
+    if let Some(sort) = doc.prefs.pointer_mut("/sidebar/sort") {
+        retire_smart_sort(sort);
+    }
+    Ok(doc)
 }
 
 fn read_layout_locked(

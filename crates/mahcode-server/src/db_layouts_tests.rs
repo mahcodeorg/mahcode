@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::db::Database;
-use crate::db_layouts::{LAYOUT_MAX_BYTES, validate_layout_json};
+use crate::db_layouts::{LAYOUT_MAX_BYTES, UI_STATE_PREF_KEY, validate_layout_json};
 
 fn sample_layout() -> serde_json::Value {
     json!({
@@ -340,4 +340,22 @@ fn bot_order_persists_and_rejects_bad_lists() {
         .unwrap()
         .unwrap();
     assert_eq!(next.bot_order, ["b", "a"]);
+}
+
+#[test]
+fn stored_and_sent_smart_sort_becomes_manual() {
+    let db = Database::open_in_memory().expect("db");
+    assert_eq!(db.get_ui_state().expect("state").prefs["sidebar"]["sort"], "manual");
+
+    let sent = db
+        .put_ui_state(0, &json!({"prefs": {"sidebar": {"sort": "smart"}}}))
+        .expect("put")
+        .expect("saved");
+    assert_eq!(sent.prefs["sidebar"]["sort"], "manual");
+
+    let mut old = sent;
+    old.prefs["sidebar"]["sort"] = json!("smart");
+    db.set_preference(UI_STATE_PREF_KEY, &serde_json::to_string(&old).expect("json"))
+        .expect("store");
+    assert_eq!(db.get_ui_state().expect("state").prefs["sidebar"]["sort"], "manual");
 }

@@ -3,7 +3,10 @@ import { useMemo, useState } from 'react';
 import type { SessionRecord } from '../../api/types';
 import type { SessionUiState, WorkspaceRecord } from '../../api/workspaces';
 import type { WorkspaceNode } from '../../sidebar/workspaceTreeModel';
+import { WORKSPACE_DRAG_TYPE } from '../../sidebar/workspaceOrder';
 import { mostRecentSession } from '../../workspace/sessionPicking';
+import { sessionUiState } from '../../workspace/status';
+import { ReorderItem, workspaceDragHandle, type DragReorder } from './ReorderItem';
 import { AgentStatusMark } from '../workspace/AgentStatusMark';
 import { SectionHeading } from './SectionHeading';
 import { SessionMiniRow, type ClickModifiers } from './SessionMiniRow';
@@ -35,6 +38,8 @@ export interface WorkspaceCardProps {
   onDropSession?: (sessionId: string, targetWorkspaceId: string) => void;
   onOpenInSplit?: (sessionId: string) => void;
   nowMs?: number;
+  /** Manual sort: drag to reorder this workspace and its worktrees. */
+  reorder?: DragReorder;
 }
 
 function gitSummaryTitle(git: NonNullable<WorkspaceRecord['git']>): string {
@@ -90,6 +95,7 @@ export function WorkspaceCard({
   onDropSession,
   onOpenInSplit,
   nowMs,
+  reorder,
 }: WorkspaceCardProps) {
   const [localExpanded, setLocalExpanded] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -99,7 +105,11 @@ export function WorkspaceCard({
   const label = workspace.display_name || workspace.name;
   // Pinned sessions first; the rest keep their recency order.
   const ordered = useMemo(() => pinnedFirst(sessions), [sessions]);
-  const { visible, hiddenCount, canCollapse } = splitVisible(ordered, expanded);
+  // What is open or needs a look is never folded away.
+  const { visible, hiddenCount, canCollapse } = splitVisible(ordered, expanded, (s) => {
+    const rowState = sessionUiState(s);
+    return s.id === activeSessionId || (rowState !== 'idle' && rowState !== 'done');
+  });
   const git = workspace.git;
   const inline = variant === 'inline';
 
@@ -109,7 +119,7 @@ export function WorkspaceCard({
       aria-label={label}
       data-variant={variant}
       onDragOver={(e) => {
-        if (!onDropSession) return;
+        if (!onDropSession || e.dataTransfer.types?.includes(WORKSPACE_DRAG_TYPE)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         if (!dragOver) setDragOver(true);
@@ -136,6 +146,7 @@ export function WorkspaceCard({
     >
       {inline ? null : (
         <div
+          {...workspaceDragHandle(reorder, workspace.id)}
           className={[
             'group/card relative flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 transition-colors',
             selected ? 'bg-fg/[0.07]' : 'hover:bg-fg/[0.05]',
@@ -162,7 +173,7 @@ export function WorkspaceCard({
                 const rect = e.currentTarget.getBoundingClientRect();
                 onOpenWorkspaceMenu(workspace, { x: rect.left, y: rect.bottom + 2 });
               }}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:bg-fg/10 hover:text-fg group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100"
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:bg-fg/10 hover:text-fg group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100 touch:opacity-100"
             >
               <MoreHorizontal size={13} />
             </button>
@@ -206,14 +217,16 @@ export function WorkspaceCard({
         <div className={['mt-1 flex flex-col gap-0.5', inline ? '' : 'pl-3'].join(' ')}>
           {inline ? <SectionHeading label="Worktrees" /> : null}
           {childWorkspaces.map((child) => (
-            <ChildWorkspaceCard
-              key={child.workspace.id}
-              child={child}
-              selected={child.workspace.id === activeWorkspaceId}
-              onSelectWorkspace={onSelectWorkspace}
-              onOpenWorkspaceMenu={onOpenWorkspaceMenu}
-              onOpenInSplit={onOpenInSplit}
-            />
+            <ReorderItem key={child.workspace.id} drag={reorder} id={child.workspace.id}>
+              <ChildWorkspaceCard
+                child={child}
+                selected={child.workspace.id === activeWorkspaceId}
+                onSelectWorkspace={onSelectWorkspace}
+                onOpenWorkspaceMenu={onOpenWorkspaceMenu}
+                onOpenInSplit={onOpenInSplit}
+                reorder={reorder}
+              />
+            </ReorderItem>
           ))}
         </div>
       ) : null}
@@ -227,6 +240,7 @@ export interface ChildWorkspaceCardProps {
   onSelectWorkspace?: (workspaceId: string) => void;
   onOpenWorkspaceMenu?: (workspace: WorkspaceRecord, at: MenuPoint) => void;
   onOpenInSplit?: (sessionId: string) => void;
+  reorder?: DragReorder;
 }
 
 /** Compact nested worker workspace card rendered under its parent (§4.8, §5.2). */
@@ -236,12 +250,14 @@ export function ChildWorkspaceCard({
   onSelectWorkspace,
   onOpenWorkspaceMenu,
   onOpenInSplit,
+  reorder,
 }: ChildWorkspaceCardProps) {
   const splitSession = onOpenInSplit ? mostRecentSession(child.sessions, child.workspace.id) : null;
   return (
     <div
       role="group"
       aria-label={child.label}
+      {...workspaceDragHandle(reorder, child.workspace.id)}
       onClick={(e) => {
         e.stopPropagation();
         onSelectWorkspace?.(child.workspace.id);
@@ -262,6 +278,21 @@ export function ChildWorkspaceCard({
         <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-fg">
           {child.label}
         </span>
+        {reorder && onOpenWorkspaceMenu ? (
+          <button
+            type="button"
+            aria-label={`Actions for ${child.label}`}
+            title="Workspace actions"
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              onOpenWorkspaceMenu(child.workspace, { x: rect.left, y: rect.bottom + 2 });
+            }}
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:bg-fg/10 hover:text-fg group-hover/child:opacity-100 group-focus-within/child:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+          >
+            <MoreHorizontal size={13} />
+          </button>
+        ) : null}
         {splitSession && onOpenInSplit ? (
           <button
             type="button"

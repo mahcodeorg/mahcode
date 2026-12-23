@@ -13,7 +13,9 @@ import { BotsSidebarView, botsTabIndicator } from './BotsSidebarView';
 import { CombineJobsBanner } from './CombineJobsBanner';
 import type { ClickModifiers } from './SessionMiniRow';
 import { applyRowClickSelection, EMPTY_SELECTION, type SelectionState } from './selection';
-import type { OrderMove } from '../../sidebar/order';
+import { stepMove, type OrderMove } from '../../sidebar/order';
+import { planWorkspaceMove } from '../../sidebar/workspaceOrder';
+import { workspaceSiblings } from './workspaceSiblings';
 import { pinnedFirst } from './sessionOrder';
 import { SidebarOverlays } from './SidebarOverlays';
 import type { ProjectOrderChange, SidebarActions, SidebarOverlay } from './sidebarActions';
@@ -192,6 +194,15 @@ export function WorkspaceSidebar({
     [selection.selected.size, selectedSessions, sessions, botSessionIds, lockedSessionIds],
   );
 
+  // Workspaces can be arranged within their project under the manual sort.
+  const arrangeable = actions != null && prefs.group_by === 'project' && prefs.sort === 'manual';
+  const moveWorkspace = arrangeable
+    ? (move: OrderMove) => {
+        const projectId = workspaces.find((w) => w.id === move.id)?.project_id;
+        const own = workspaces.filter((w) => w.project_id === projectId);
+        actions.workspace.reorder(planWorkspaceMove(own, move));
+      }
+    : undefined;
   const reorderProjects = actions
     ? (changes: readonly ProjectOrderChange[]) => {
         if (prefs.sort !== 'manual') onChangePrefs?.({ sort: 'manual' });
@@ -421,6 +432,7 @@ export function WorkspaceSidebar({
                         onNewWorkspace,
                         onOpenInSplit,
                         onReorderProjects: reorderProjects,
+                        onMoveWorkspace: moveWorkspace,
                         botsByProject,
                         runningManagedByBot,
                         compactingSessionIds,
@@ -456,6 +468,7 @@ export function WorkspaceSidebar({
             onNewWorkspace={onNewWorkspace}
             onOpenInSplit={onOpenInSplit}
             onReorderProjects={reorderProjects}
+            onMoveWorkspace={moveWorkspace}
             botsByProject={botsByProject}
             runningManagedByBot={runningManagedByBot}
             compactingSessionIds={compactingSessionIds}
@@ -471,6 +484,22 @@ export function WorkspaceSidebar({
       {actions ? (
         <SidebarOverlays
           overlay={overlay}
+          workspaceMoves={(id) => {
+            if (!moveWorkspace) return undefined;
+            // Up and down stay within the pinned or unpinned block, past what is shown.
+            const siblings = workspaceSiblings(groups);
+            const list = siblings.find((ids) => ids.includes(id)) ?? [];
+            const step = (delta: -1 | 1) => {
+              const move = stepMove(list, id, delta);
+              return move
+                ? () => {
+                    setOverlay(null);
+                    moveWorkspace(move);
+                  }
+                : undefined;
+            };
+            return { onUp: step(-1), onDown: step(1) };
+          }}
           actions={actions}
           workspaces={workspaces}
           selectedSessions={selectedSessions}

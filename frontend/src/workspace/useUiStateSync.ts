@@ -14,6 +14,7 @@ import {
   applyUiStateRemotePreservingViewport,
   buildUiStatePatch,
   defaultUiStateDocument,
+  normalizeUiState,
 } from '../store/sidebarPrefs';
 import { isUnsupportedError, writeUiStatePatch } from './uiStateWrite';
 import { applyUiStatePatch, mergeUiStatePatches, type UiStatePatch } from './uiStatePatch';
@@ -117,7 +118,8 @@ export function useUiStateSync(api: ApiClient, socket: MahcodeSocket): UiStateSy
     )
       .then((saved) => {
         // Keep optimistic edits made while the write was in flight.
-        const base = pending.current ? applyUiStatePatch(saved, pending.current) : saved;
+        const synced = normalizeUiState(saved);
+        const base = pending.current ? applyUiStatePatch(synced, pending.current) : synced;
         if (saved.revision >= docRef.current.revision) commit(base);
         inFlight.current = false;
         if (pending.current) flush();

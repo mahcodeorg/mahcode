@@ -7,6 +7,9 @@ import type { ClickModifiers } from './SessionMiniRow';
 import type { MenuPoint } from './sidebarActions';
 import { PROJECT_DRAG_TYPE, dropModeFromOffset, planProjectDrop, type ProjectDropMode } from '../../sidebar/projectReorder';
 import { ProjectGroupSection } from './ProjectGroupSection';
+import type { OrderMove } from '../../sidebar/order';
+import { useDragReorder } from './useDragReorder';
+import { workspaceSiblings } from './workspaceSiblings';
 import type { ProjectOrderChange } from './sidebarActions';
 
 export interface SidebarGroupsProps {
@@ -27,6 +30,8 @@ export interface SidebarGroupsProps {
   /** Persist a drag-and-drop reorder / nesting of project groups. */
   onReorderProjects?: (changes: readonly ProjectOrderChange[]) => void;
   onOpenInSplit?: (sessionId: string) => void;
+  /** Persist a workspace move; present only under the manual sort. */
+  onMoveWorkspace?: (move: OrderMove) => void;
   /** Another host's tree: no "new workspace" affordance. */
   readOnly?: boolean;
   /** Project Bots grouped by project id. */
@@ -51,6 +56,12 @@ export function SidebarGroups(props: SidebarGroupsProps) {
   const { groups, onReorderProjects } = props;
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<ProjectDropState | null>(null);
+  const siblings = workspaceSiblings(groups);
+  const workspaceDrag = useDragReorder({
+    ids: siblings.flat(),
+    onMove: (move) => props.onMoveWorkspace?.(move),
+    canDrop: (dragged, target) => siblings.some((ids) => ids.includes(dragged) && ids.includes(target)),
+  });
   const reorderable = onReorderProjects != null && !props.readOnly && groups.some((g) => g.project);
 
   const dnd = reorderable
@@ -102,6 +113,7 @@ export function SidebarGroups(props: SidebarGroupsProps) {
           alternate={index % 2 === 1}
           sidebar={props}
           dnd={dnd}
+          workspaceDrag={props.onMoveWorkspace && !props.readOnly ? workspaceDrag : undefined}
         />
       ))}
     </div>

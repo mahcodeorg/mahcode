@@ -40,7 +40,7 @@ describe('SidebarOptionsMenu (§5.2)', () => {
     expect(html).toContain('None');
 
     // Sort options
-    expect(html).toContain('Smart');
+    expect(html).toContain('Recent (rows move)');
     expect(html).toContain('Recent');
     expect(html).toContain('Name');
     expect(html).toContain('Manual');
@@ -61,7 +61,7 @@ describe('SidebarOptionsMenu (§5.2)', () => {
     const checkedMatches = html.match(/aria-checked="true"/g) ?? [];
     expect(checkedMatches).toHaveLength(5);
     const uncheckedMatches = html.match(/aria-checked="false"/g) ?? [];
-    expect(uncheckedMatches).toHaveLength(9);
+    expect(uncheckedMatches).toHaveLength(8);
   });
 
   it('omits close button when onClose is not provided', () => {

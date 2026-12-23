@@ -6,6 +6,12 @@
 
 ---
 
+### Projects view: rows hold still (2026-12-23)
+
+- `Smart` sort removed; stored or sent `smart` becomes `manual` (daemon and client), now the default. Only `Recent (rows move)` follows activity.
+- Manual: pinned, then never-arranged workspaces newest first, then `sort_order`. Sessions are newest-created first except under Recent. "+N more" keeps running, failed, waiting, unread and open sessions visible in place.
+- Workspaces (and worktrees under one parent) reorder by drag or Move up / Move down, under Manual grouped by project.
+
 ### Bots view: user-defined bot order (2026-12-23)
 
 - Bots no longer sort by status, unread or activity. Order: the user's (`bot_order`, a list of bot ids in the daemon's synced UI state), then creation order; Projects view bots stay in creation order.

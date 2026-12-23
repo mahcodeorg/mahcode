@@ -12,7 +12,7 @@ import { DEFAULT_USAGE_PREFS, type UsagePrefs } from './usage';
 
 export type SidebarView = 'projects' | 'bots';
 export type SidebarGroupBy = 'project' | 'status' | 'none';
-export type SidebarSort = 'smart' | 'recent' | 'name' | 'manual';
+export type SidebarSort = 'recent' | 'name' | 'manual';
 export type SidebarSessionFilter = 'all' | 'active' | 'unread';
 export type RightPanelTab = 'changes' | 'checks' | 'notes';
 
@@ -89,7 +89,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   sidebar: {
     view: 'projects',
     group_by: 'project',
-    sort: 'smart',
+    sort: 'manual',
     filter: 'all',
     show_archived: false,
     show_external_worktrees: false,

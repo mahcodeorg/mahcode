@@ -81,7 +81,7 @@ describe('store/sidebarPrefs (UiPrefs helpers)', () => {
     const current: UiStateDocument = {
       revision: 4,
       prefs: {
-        sidebar: { ...DEFAULT_UI_PREFS.sidebar, sort: 'smart', view: 'projects' },
+        sidebar: { ...DEFAULT_UI_PREFS.sidebar, sort: 'name', view: 'projects' },
         panels: {
           sidebar_open: false,
           sidebar_width: 310,

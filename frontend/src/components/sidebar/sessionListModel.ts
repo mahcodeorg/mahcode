@@ -22,9 +22,16 @@ export interface VisibleSessions<T> {
   canCollapse: boolean;
 }
 
-export function splitVisible<T>(ordered: readonly T[], expanded: boolean, limit = DEFAULT_VISIBLE_SESSIONS): VisibleSessions<T> {
-  const visible = expanded ? ordered : ordered.slice(0, limit);
-  return { visible, hiddenCount: Math.max(0, ordered.length - visible.length), canCollapse: expanded && ordered.length > limit };
+/** The first `limit` items, plus any later one `keep` insists on, in list order. */
+export function splitVisible<T>(
+  ordered: readonly T[],
+  expanded: boolean,
+  keep?: (item: T) => boolean,
+  limit = DEFAULT_VISIBLE_SESSIONS,
+): VisibleSessions<T> {
+  const collapsed = ordered.filter((item, index) => index < limit || keep?.(item));
+  const visible = expanded ? ordered : collapsed;
+  return { visible, hiddenCount: ordered.length - visible.length, canCollapse: expanded && collapsed.length < ordered.length };
 }
 
 /**

@@ -24,6 +24,7 @@ export function SidebarOverlays({
   onCombineSessions,
   onOpen,
   onClose,
+  workspaceMoves,
 }: {
   overlay: SidebarOverlay | null;
   actions: SidebarActions;
@@ -34,6 +35,8 @@ export function SidebarOverlays({
   lockedSessionIds?: ReadonlySet<string>;
   onCombineSessions?: (req: StartCombineRequest) => Promise<unknown>;
   onOpen: (overlay: SidebarOverlay) => void;
+  /** Move up / down for a workspace; absent unless the sort is manual. */
+  workspaceMoves?: (workspaceId: string) => { onUp?: () => void; onDown?: () => void } | undefined;
   onClose: () => void;
 }) {
   const [combinePending, setCombinePending] = useState(false);
@@ -66,7 +69,14 @@ export function SidebarOverlays({
       );
     }
     case 'workspace-menu':
-      return <WorkspaceContextMenu {...menu} at={overlay.at} workspace={overlay.workspace} />;
+      return (
+        <WorkspaceContextMenu
+          {...menu}
+          at={overlay.at}
+          workspace={overlay.workspace}
+          moves={workspaceMoves?.(overlay.workspace.id)}
+        />
+      );
     case 'project-menu':
       return <ProjectContextMenu {...menu} at={overlay.at} project={overlay.project} />;
     case 'rename-session':

@@ -46,6 +46,7 @@ export function useDragReorder({
         setDrop(move);
         if (!move) return;
         event.preventDefault();
+        event.stopPropagation();
         event.dataTransfer.dropEffect = 'move';
       },
       onDragLeave: (event: DragEvent<HTMLElement>) => {
@@ -58,6 +59,7 @@ export function useDragReorder({
         reset();
         if (!move) return;
         event.preventDefault();
+        event.stopPropagation();
         onMove(move);
       },
     }),

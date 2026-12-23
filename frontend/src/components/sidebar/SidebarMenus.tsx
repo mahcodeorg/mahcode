@@ -22,6 +22,7 @@ import type { WorkspaceRecord } from '../../api/workspaces';
 import { sessionTitle } from '../../lib/sessionLabels';
 import { MenuItem, MenuSeparator } from '../ui/Menu';
 import { PointMenu } from './PointMenu';
+import { ReorderItems } from './ReorderMenu';
 import type { MenuPoint, SidebarActions, SidebarOverlay } from './sidebarActions';
 
 const ICON = 'h-4 w-4';
@@ -107,7 +108,11 @@ export function SessionContextMenu({
   );
 }
 
-export function WorkspaceContextMenu({ workspace, ...p }: MenuProps & { workspace: WorkspaceRecord }) {
+export function WorkspaceContextMenu({
+  workspace,
+  moves,
+  ...p
+}: MenuProps & { workspace: WorkspaceRecord; moves?: { onUp?: () => void; onDown?: () => void } }) {
   const run = runner(p.onClose);
   const { workspace: a } = p.actions;
   const pinned = !!workspace.pinned_at;
@@ -131,6 +136,12 @@ export function WorkspaceContextMenu({ workspace, ...p }: MenuProps & { workspac
       <MenuItem icon={pinned ? <PinOff className={ICON} /> : <Pin className={ICON} />} onSelect={run(() => a.update(workspace, { pinned: !pinned }))}>
         {pinned ? 'Unpin' : 'Pin'}
       </MenuItem>
+      {moves ? (
+        <>
+          <MenuSeparator />
+          <ReorderItems {...moves} />
+        </>
+      ) : null}
       <MenuSeparator />
       <MenuItem icon={<Copy className={ICON} />} onSelect={run(() => a.copyPath(workspace))}>
         Copy path
