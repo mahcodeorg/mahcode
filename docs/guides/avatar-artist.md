@@ -17,6 +17,12 @@ Each animated bot avatar in mahcode is a single horizontal **1536×256 WebP stri
 
 Rather than generating six separate images that drift in shape or style, the workflow generates **one static 3×2 sprite sheet** (3 columns × 2 rows) and then runs [`align.py`](avatar-artist/align.py) to detect each head, fine-align all frames against `idle`, normalize the background to `#12141A`, and export the 1536×256 strip plus a review image.
 
+## Required model
+
+Run the Avatar Artist bot on **Gemini Helium** (`antigravity/gemini-helium-medium`, or another model that has the built-in image generator enabled).
+
+Text-only models (such as Claude) cannot generate these 3×2 raster sprite sheets directly — use Gemini Helium for the Avatar Artist bot, or delegate image generation to a Gemini Helium session.
+
 ## Working folder layout
 
 Because `align.py` writes `strips/` and `review/` relative to the directory where `align.py` lives, **copy** `docs/guides/avatar-artist/align.py` into a scratch working folder (for example `.tmp/avatar-studio/`) before running it:
@@ -58,7 +64,7 @@ Work inside your own `.tmp/avatar-studio/` folder.
 
 ## Each run
 1. Read `queue.json`. Take entries with status `pending`, in order, alternating animal and robot.
-2. For each entry, generate ONE 3x2 sheet with your built-in image generator (aspect ratio 3:2) using the prompt template below.
+2. For each entry, generate ONE 3x2 sheet with your built-in image generator on Gemini Helium (aspect ratio 3:2) using the prompt template below.
    Save it to `sheets/<slug>-<attempt>.jpg`.
 3. Look at the generated sheet yourself before keeping it. Reject it if:
    - the head changes shape, size, angle or colour between cells;
