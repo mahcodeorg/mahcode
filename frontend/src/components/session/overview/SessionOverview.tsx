@@ -23,7 +23,9 @@ import { useSessionMcp } from '../../../session/useSessionMcp';
 import { Popover } from '../../ui/Popover';
 import { Spinner } from '../../ui/primitives';
 import type { ChildRef } from '../tools/subagent';
+import type { BotSettingsTab } from './BotSettingsModal';
 import { OverviewCard, type OverviewData } from './OverviewCard';
+import { OverviewDialogs, useOverviewDialog, type OverviewDialog } from './OverviewDialogs';
 
 function storage(): Storage | null {
   try {
@@ -78,6 +80,7 @@ export function useSessionOverview({
   info,
   bot,
   botActions,
+  onOpenBotSettings,
   models,
   compacting = false,
 }: {
@@ -98,6 +101,7 @@ export function useSessionOverview({
   /** When set, renders the custom `BotOverview` instead of the generic `OverviewCard`. */
   bot?: BotView | null;
   botActions?: BotOverviewActions;
+  onOpenBotSettings?: (tab: BotSettingsTab) => void;
   models?: readonly ModelInfo[];
   compacting?: boolean;
 }) {
@@ -173,6 +177,19 @@ export function useSessionOverview({
     () => (attachedSessions && bot ? attachedSessions.filter((s) => s.owner_session_id === bot.session_id) : []),
     [attachedSessions, bot],
   );
+  const { dialog, setDialog, closeDialog } = useOverviewDialog(sessionId);
+  /** Opening a dialog dismisses the popover, which would otherwise cover it. */
+  const openDialog = useCallback(
+    (next: OverviewDialog) => {
+      setPopoverOpen(false);
+      setDialog(next);
+    },
+    [setDialog],
+  );
+  const openSettings = (tab: BotSettingsTab) => {
+    setPopoverOpen(false);
+    onOpenBotSettings?.(tab);
+  };
   const renderCard = (cardMode: 'floating' | 'popover', onCollapse?: () => void) =>
     bot && botActions ? (
       <BotOverview
@@ -185,6 +202,9 @@ export function useSessionOverview({
         managedSessions={managedSessions}
         models={models}
         actions={botActions}
+        onOpenSettings={openSettings}
+        onShowAllSessions={() => openDialog({ kind: 'sessions' })}
+        onOpenSchedule={(editing, onSaved) => openDialog({ kind: 'schedule', editing, onSaved })}
         isCompacting={compacting}
         compacting={compacting}
         onCollapse={onCollapse}
@@ -196,6 +216,7 @@ export function useSessionOverview({
         onJumpToChange={jump}
         onOpenChild={openChild}
         onOpenAttachedSession={openAttached}
+        onOpenFile={(file) => openDialog({ kind: 'file', file })}
         onCollapse={onCollapse}
       />
     );
@@ -258,5 +279,17 @@ export function useSessionOverview({
       </>
     ) : null;
 
-  return { floating, headerButton, inset };
+  const dialogs = (
+    <OverviewDialogs
+      dialog={dialog}
+      onClose={closeDialog}
+      api={api}
+      bot={bot ?? null}
+      botActions={botActions}
+      managedSessions={managedSessions}
+      onJumpToChange={jump}
+    />
+  );
+
+  return { floating, headerButton, dialogs, inset };
 }

@@ -6,6 +6,11 @@
 
 ---
 
+### Fix: overview dialogs unreachable on phones (2026-12-23)
+
+- The overview popover covered dialogs opened inside it and unmounted them on the first tap. Dialog state now lives above the popover (`OverviewDialogs.tsx`: managed sessions, schedule, file diff); bot settings use `SessionPane`'s existing modal. Opening any of them closes the popover.
+- Gates: `tsc -b` clean, `vitest run` 1,587 passed, production build ok, `check-naming.sh` clean. No Rust changed, cargo gates skipped. Checked at 390x844 in headless Chrome with a stub-API harness, not on a phone or the full app.
+
 ### E9 QR — milestone review fixes (2026-12-23)
 
 - Server: background usage poller 60 s with WS clients / 5 min without, skips not-configured and failed-without-data providers for 10 min (no `ps`/`agy` spawn every minute); auth errors matched by HTTP 401/403 word boundaries and explicit phrases (no false hits on ports/PIDs/paths); `usage_updated` only after a real forced refresh; history takes an optional `group` (default = headline group); `sampled_at` index for prune; Claude plan from the already-loaded credentials (`subscriptionType` → "Max"/"Pro"). DB calls stay direct, as in the other routes.

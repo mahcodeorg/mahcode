@@ -299,6 +299,11 @@ export function SessionPane({
     setCompactorOpen(false);
     setCompactorError(null);
   }, [sessionId]);
+  const openBotSettings = useCallback((tab: BotSettingsTab) => {
+    setBotSettingsTab(tab);
+    setCompactorError(null);
+    setCompactorOpen(true);
+  }, []);
   const panel = useTelemetryPanel();
   const chipRef = useRef<HTMLButtonElement>(null);
   const modelInfo = findModelInfo(models, model);
@@ -343,6 +348,7 @@ export function SessionPane({
     quota: quotaData,
     bot,
     botActions,
+    onOpenBotSettings: openBotSettings,
     models,
     compacting: isCompacting,
     info: desktopTabs
@@ -687,7 +693,7 @@ export function SessionPane({
             onOpenSession={onSelectSession ? showAttachedSession : undefined}
             bot={bot}
             model={model}
-            onOpenCompactorSettings={bot && botActions ? () => { setBotSettingsTab('compaction'); setCompactorOpen(true); } : undefined}
+            onOpenCompactorSettings={bot && botActions ? () => openBotSettings('compaction') : undefined}
           />
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
@@ -847,6 +853,7 @@ export function SessionPane({
           onConfirm={startHandoff}
         />
       )}
+      {overview.dialogs}
       {bot && botActions && (
         <BotSettingsModal
           open={compactorOpen}

@@ -3,12 +3,12 @@ import { CalendarClock, Loader2, Pencil, Play, Plus, Trash2 } from 'lucide-react
 import { useCallback, useEffect, useState } from 'react';
 import type { Automation, Schedule } from '../../../api/automationTypes';
 import type { ApiClient } from '../../../api/http';
-import { BotScheduleModal } from './BotScheduleModal';
 
 export interface BotSchedulesCardProps {
   api: ApiClient;
   botId: string;
-  projectId: string;
+  /** Opens the create (`null`) or edit dialog, rendered by the overview's host. */
+  onOpenSchedule?: (editing: Automation | null, onSaved: (saved: Automation, isEdit: boolean) => void) => void;
   /** Optional preloaded schedules (primarily for tests / instant render). */
   initialSchedules?: readonly Automation[];
 }
@@ -37,13 +37,11 @@ export function formatScheduleDetail(schedule: Schedule): string {
 }
 
 /** Bot-scoped auto-ping schedules card backed by `/api/automations?target_bot_id=...`. */
-export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: BotSchedulesCardProps) {
+export function BotSchedulesCard({ api, botId, onOpenSchedule, initialSchedules }: BotSchedulesCardProps) {
   const [schedules, setSchedules] = useState<Automation[]>(() => (initialSchedules ? [...initialSchedules] : []));
   const [loading, setLoading] = useState(initialSchedules == null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<Automation | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -79,20 +77,13 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
     };
   }, [api, botId, initialSchedules]);
 
-  const openCreate = () => {
-    setEditing(null);
-    setModalOpen(true);
-  };
-
-  const openEdit = (auto: Automation) => {
-    setEditing(auto);
-    setModalOpen(true);
-  };
-
   const handleSaved = (saved: Automation, isEdit: boolean) => {
     setSchedules((prev) => (isEdit ? prev.map((a) => (a.id === saved.id ? saved : a)) : [...prev, saved]));
     setError(null);
   };
+
+  const openCreate = () => onOpenSchedule?.(null, handleSaved);
+  const openEdit = (auto: Automation) => onOpenSchedule?.(auto, handleSaved);
 
   const toggleEnabled = async (auto: Automation) => {
     setBusyId(auto.id);
@@ -268,16 +259,6 @@ export function BotSchedulesCard({ api, botId, projectId, initialSchedules }: Bo
           })}
         </ul>
       )}
-
-      <BotScheduleModal
-        open={modalOpen}
-        api={api}
-        botId={botId}
-        projectId={projectId}
-        editing={editing}
-        onSaved={handleSaved}
-        onClose={() => setModalOpen(false)}
-      />
     </section>
   );
 }
