@@ -385,6 +385,14 @@ impl OpenCodeQuotaCache {
         }
     }
 
+    /// Return the in-memory cached snapshot without triggering any fetch or
+    /// blocking on an in-flight refresh.
+    pub(crate) fn peek_cached(&self) -> Option<QuotaSnapshot> {
+        let inner = self.inner.try_lock().ok()?;
+        let (summary, at) = inner.last_good.as_ref()?;
+        Some(QuotaSnapshot::from_summary(summary.clone(), *at, false))
+    }
+
     /// Return the current quota snapshot, refreshing when stale or empty.
     /// `model` may be full (`opencode-go/x#high`) or bare (`x`); `config` is
     /// the resolved provider config (`None` when OpenCode Go is not set up).

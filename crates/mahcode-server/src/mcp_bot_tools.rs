@@ -106,7 +106,7 @@ pub fn tools_catalog() -> Vec<Value> {
         ),
         tool(
             "bot_update",
-            "Update a Project Bot's settings (name, description, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns, context_enabled). Defaults to the caller session's bot when bot_id is omitted.",
+            "Update a Project Bot's settings (name, description, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns, context_enabled, quota_resume_enabled). Defaults to the caller session's bot when bot_id is omitted.",
             json!({
                 "bot_id": { "type": "string", "description": "Optional bot id (defaults to caller's bot)." },
                 "name": { "type": "string", "description": "Display name (1..=48 chars)." },
@@ -118,6 +118,7 @@ pub fn tools_catalog() -> Vec<Value> {
                 "auto_compact_on_idle": { "type": "boolean", "description": "Automatically compact once after 1 hour of inactivity when new messages exist since the last checkpoint." },
                 "keep_recent_turns": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Number of recent complete turns preserved verbatim during compaction (1..=20)." },
                 "context_enabled": { "type": "boolean", "description": "Maintain a Bot Context page of current facts and give it to the bot." },
+                "quota_resume_enabled": { "type": "boolean", "description": "Automatically schedule a one-time follow-up after the 5h CLI quota resets when usage reaches 90% while the bot is running or waiting on active/failed work." },
             }),
             &[],
         ),
@@ -521,6 +522,17 @@ fn handle_bot_update(
         }
     };
 
+    let quota_resume_enabled = match arguments.get("quota_resume_enabled") {
+        None => None,
+        Some(Value::Bool(v)) => Some(*v),
+        Some(_) => {
+            return Err(invalid(
+                "invalid_quota_resume_enabled",
+                "quota_resume_enabled must be a boolean",
+            ));
+        }
+    };
+
     let patch = BotPatch {
         name: name.clone(),
         description,
@@ -533,6 +545,7 @@ fn handle_bot_update(
         auto_compact_on_idle,
         keep_recent_turns,
         context_enabled,
+        quota_resume_enabled,
     };
     let updated = state
         .db

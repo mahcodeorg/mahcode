@@ -428,6 +428,7 @@ async fn noop_compact_with_context_enabled_sets_flag_and_skips_token_delta() {
         auto_compact_on_idle: false,
         keep_recent_turns: crate::db_bots::DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: true,
+        quota_resume_enabled: false,
         created_at: now,
         updated_at: now,
     };

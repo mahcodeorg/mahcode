@@ -60,6 +60,7 @@ fn seed_bot(state: &crate::AppState, bot_id: &str, status: SessionStatus) -> Bot
         auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: false,
+        quota_resume_enabled: false,
         created_at: now,
         updated_at: now,
     };

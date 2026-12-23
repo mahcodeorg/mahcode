@@ -63,4 +63,19 @@ describe('CreateBotDialog', () => {
     expect(render(false)).not.toContain('Keep Bot Context');
   });
 
+  it('offers Proactive quota-reset reminder unless the daemon does not support it', () => {
+    const render = (quotaResumeSupported: boolean) =>
+      renderToStaticMarkup(
+        <CreateBotDialog
+          open
+          quotaResumeSupported={quotaResumeSupported}
+          onSubmit={() => undefined}
+          onCancel={() => undefined}
+        />,
+      );
+    expect(render(true)).toContain('Proactive quota-reset reminder');
+    expect(render(true)).toContain('id="bot-create-quota-resume"');
+    expect(render(false)).not.toContain('Proactive quota-reset reminder');
+  });
+
 });
