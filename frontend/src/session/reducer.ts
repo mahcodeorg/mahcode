@@ -9,6 +9,7 @@ import {
   isContextJobEvent,
   markSummaryReady,
   reconcileSteps,
+  startSkippedSummarySteps,
   startSteps,
   type ContextStep,
 } from './compactionSteps';
@@ -270,8 +271,20 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
     if (event.trigger !== 'compaction') return state;
     // A run the compaction does not wait for can outlive it: it must not lock the chat.
     const joined = event.holds_chat ? joinCompaction(state, now) : state;
-    if (!joined.compacting) return state;
-    return { ...joined, compactionSteps: applyContextJob(joined.compactionSteps, event) };
+    if (joined.compacting) {
+      return { ...joined, compactionSteps: applyContextJob(joined.compactionSteps, event) };
+    }
+    if (
+      state.compactionSteps?.summary === 'skipped' ||
+      (!event.holds_chat &&
+        (event.type === 'bot_context_update_started' || event.type === 'bot_context_progress'))
+    ) {
+      return {
+        ...state,
+        compactionSteps: applyContextJob(state.compactionSteps ?? startSkippedSummarySteps(), event),
+      };
+    }
+    return state;
   }
   if (event.type === 'bot_context_changed') return state;
   const next = applyRoutedEvent(state, event, now);
@@ -406,6 +419,12 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       if (event.summary?.trim()) {
         next = pushNotice(next, { tone: 'compaction', label: 'Compaction', text: event.summary, markdown: true });
       }
+      if (event.compacted_message_count === 0 && !event.summary?.trim()) {
+        return pushNotice(next, {
+          tone: 'info',
+          text: 'No older conversation history to compact yet (recent turns are kept verbatim).',
+        });
+      }
       return pushNotice(next, { tone: 'info', text: `Context compacted (${event.tokens_before} → ${event.tokens_after} tokens)` });
     }
     case 'session_renamed':
@@ -528,15 +547,23 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
       return applyEvent(state, action.event, action.now);
     case 'server':
       return applyServerMessage(state, action.message, action.now);
-    case 'local_send':
+    case 'local_send': {
+      const compactionSteps =
+        state.compactionSteps?.summary === 'skipped' &&
+        state.compactionSteps.context !== null &&
+        state.compactionSteps.context.status !== 'running'
+          ? null
+          : state.compactionSteps;
       return {
         ...finalizePending(state, action.now),
         items: [...state.items, { kind: 'user', key: action.messageId, text: action.text, delivery: 'sending' }],
         running: true,
         turnStartedAt: action.now,
         question: null,
+        compactionSteps,
         ...awaitingModel(action.now),
       };
+    }
     case 'local_steer':
       return { ...state, items: [...state.items, { kind: 'user', key: action.steerId, text: action.text, delivery: 'steering' }] };
     case 'dequeue': {

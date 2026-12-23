@@ -24,6 +24,8 @@ export interface Turn {
   items: TranscriptItem[];
   /** Last assistant text in the turn, shown unfolded. */
   finalAssistantItem: AssistantItem | null;
+  /** Trailing notices after `finalAssistantItem`, kept visible below it. */
+  trailingItems: TranscriptItem[];
   status: TurnStatus;
   startedAt: number | null;
   endedAt: number | null;
@@ -82,21 +84,29 @@ function collectTools(items: TranscriptItem[]): ToolCard[] {
 function extractFinalAssistant(rawItems: TranscriptItem[]): {
   items: TranscriptItem[];
   finalAssistantItem: AssistantItem | null;
+  trailingItems: TranscriptItem[];
 } {
-  const last = rawItems[rawItems.length - 1];
+  let endIdx = rawItems.length - 1;
+  while (endIdx >= 0 && rawItems[endIdx]?.kind === 'notice') {
+    endIdx -= 1;
+  }
+  const last = endIdx >= 0 ? rawItems[endIdx] : undefined;
   if (last?.kind === 'assistant' && last.content.trim().length > 0) {
+    const trailingItems = rawItems.slice(endIdx + 1);
     if (last.tools.length === 0 && !last.thinking) {
       return {
-        items: rawItems.slice(0, -1),
+        items: rawItems.slice(0, endIdx),
         finalAssistantItem: last,
+        trailingItems,
       };
     }
     return {
-      items: [...rawItems.slice(0, -1), { ...last, content: '' }],
+      items: [...rawItems.slice(0, endIdx), { ...last, content: '' }],
       finalAssistantItem: { ...last, thinking: null, tools: [] },
+      trailingItems,
     };
   }
-  return { items: rawItems, finalAssistantItem: null };
+  return { items: rawItems, finalAssistantItem: null, trailingItems: [] };
 }
 
 function firstStartTimestamp(
@@ -157,7 +167,7 @@ export function projectTurns(
       !isQueuedOnly &&
       (hasStreamingAssistant || hasIncompleteTool || (isLast && Boolean(options.running)));
 
-    const { items, finalAssistantItem } = extractFinalAssistant(group.rawItems);
+    const { items, finalAssistantItem, trailingItems } = extractFinalAssistant(group.rawItems);
 
     const hasErrorNotice = group.rawItems.some(
       (item) => item.kind === 'notice' && item.tone === 'error',
@@ -204,6 +214,7 @@ export function projectTurns(
       userItem: group.userItem,
       items,
       finalAssistantItem,
+      trailingItems,
       status,
       startedAt,
       endedAt,

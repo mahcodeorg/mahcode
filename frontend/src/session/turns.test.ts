@@ -313,4 +313,45 @@ describe('projectTurns', () => {
     expect(turns[0]!.status).toBe('completed');
     expect(turns[0]!.durationMs).toBeNull();
   });
+
+  it('keeps the last assistant reply unfolded when trailing notices follow it', () => {
+    const items: TranscriptItem[] = [
+      user('u1', 'Summarize status'),
+      assistant('a1', {
+        thinking: 'Checking logs',
+        tools: [{ callId: 'c1', name: 'read', args: {}, output: 'ok', isError: false, completed: true }],
+      }),
+      assistant('a2', { content: 'All services are healthy.' }),
+      { kind: 'notice', key: 'n1', tone: 'info', text: 'No older conversation history to compact yet.' },
+      { kind: 'notice', key: 'n2', tone: 'compaction', label: 'Compaction', text: 'Checkpoint summary' },
+    ];
+
+    const turns = projectTurns(items);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.items.map((i) => i.key)).toEqual(['a1']);
+    expect(turns[0]!.finalAssistantItem?.key).toBe('a2');
+    expect(turns[0]!.finalAssistantItem?.content).toBe('All services are healthy.');
+    expect(turns[0]!.trailingItems.map((i) => i.key)).toEqual(['n1', 'n2']);
+    expect(turns[0]!.status).toBe('completed');
+  });
+
+  it('splits thinking/tools while preserving trailing notices when the reply also carries them', () => {
+    const items: TranscriptItem[] = [
+      user('u1', 'Check'),
+      assistant('a1', {
+        thinking: 'Inspecting',
+        tools: [{ callId: 'c1', name: 'read', args: {}, output: 'ok', isError: false, completed: true }],
+        content: 'Looks good.',
+      }),
+      { kind: 'notice', key: 'n-err', tone: 'error', text: 'Later notice' },
+    ];
+
+    const turns = projectTurns(items);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.items).toHaveLength(1);
+    expect((turns[0]!.items[0] as AssistantItem).content).toBe('');
+    expect(turns[0]!.finalAssistantItem?.content).toBe('Looks good.');
+    expect(turns[0]!.trailingItems.map((i) => i.key)).toEqual(['n-err']);
+    expect(turns[0]!.status).toBe('failed');
+  });
 });

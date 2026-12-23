@@ -348,3 +348,129 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
     );
     assert_eq!(provider.0.lock().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn noop_compact_without_context_emits_compaction_completed_and_no_token_delta() {
+    let h = crate::automation_test_support::harness();
+    let mut session = Session::new("Code", crate::automation_test_support::PROJECT, None);
+    session.status = mahcode_core::SessionStatus::Idle;
+    let session_id = session.id;
+    h.state.db.insert_session(&session).unwrap();
+    h.state
+        .db
+        .insert_message(&Message::user(session_id, "hello"))
+        .unwrap();
+    h.state
+        .db
+        .insert_message(&Message::assistant(session_id, "hi there"))
+        .unwrap();
+
+    let mut events = h.state.event_bus.subscribe();
+    super::dispatch_compact(h.state.clone(), session_id, None).await;
+
+    let mut seen = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        seen.push(event);
+    }
+    assert!(
+        !seen
+            .iter()
+            .any(|event| matches!(event, SystemEvent::TokenDelta { .. })),
+        "no-op /compact must not emit a fake assistant TokenDelta"
+    );
+    assert!(
+        seen.iter().any(|event| matches!(
+            event,
+            SystemEvent::CompactionCompleted {
+                session_id: sid,
+                compacted_message_count: 0,
+                original_message_count: 2,
+                tokens_before: 0,
+                tokens_after: 0,
+                summary: None,
+            } if *sid == session_id
+        )),
+        "expected zero-compacted CompactionCompleted notice, got {seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|event| matches!(event, SystemEvent::TurnCompleted { session_id: sid, .. } if *sid == session_id))
+    );
+    assert!(seen.iter().any(|event| matches!(
+        event,
+        SystemEvent::SessionStatusChanged {
+            session_id: sid,
+            status: mahcode_core::SessionStatus::Idle,
+        } if *sid == session_id
+    )));
+}
+
+#[tokio::test]
+async fn noop_compact_with_context_enabled_sets_flag_and_skips_token_delta() {
+    let h = crate::automation_test_support::harness();
+    let mut session = Session::new("Code", crate::automation_test_support::PROJECT, None);
+    session.status = mahcode_core::SessionStatus::Idle;
+    let session_id = session.id;
+    h.state.db.insert_session(&session).unwrap();
+    let now = Utc::now().timestamp_millis();
+    let bot = crate::db_bots::BotRecord {
+        id: "bot-noop-ctx".into(),
+        project_id: crate::automation_test_support::PROJECT.into(),
+        session_id,
+        name: "Context Bot".into(),
+        description: String::new(),
+        icon: "bot".into(),
+        color: "purple".into(),
+        instructions: "Help.".into(),
+        compactor_model: None,
+        compactor_prompt: None,
+        auto_compact_tokens: Some(crate::db_bots::DEFAULT_AUTO_COMPACT_TOKENS),
+        auto_compact_on_idle: false,
+        keep_recent_turns: crate::db_bots::DEFAULT_KEEP_RECENT_TURNS,
+        context_enabled: true,
+        created_at: now,
+        updated_at: now,
+    };
+    h.state.db.insert_bot(&bot).unwrap();
+    h.state
+        .db
+        .insert_message(&Message::user(session_id, "hello"))
+        .unwrap();
+    h.state
+        .db
+        .insert_message(&Message::assistant(session_id, "hi there"))
+        .unwrap();
+
+    let outcome = crate::bot_compactor::compact_session(&h.state, session_id, None)
+        .await
+        .unwrap();
+    assert!(outcome.noop);
+    assert!(outcome.context_refresh_started);
+
+    let mut events = h.state.event_bus.subscribe();
+    super::dispatch_compact(h.state.clone(), session_id, None).await;
+
+    let mut seen = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        seen.push(event);
+    }
+    assert!(
+        !seen
+            .iter()
+            .any(|event| matches!(event, SystemEvent::TokenDelta { .. })),
+        "no-op /compact with context must not emit a fake assistant TokenDelta"
+    );
+    assert!(
+        !seen
+            .iter()
+            .any(|event| matches!(event, SystemEvent::CompactionCompleted { .. })),
+        "no-op /compact with context refresh should rely on bot_context_update events instead"
+    );
+    assert!(seen.iter().any(|event| matches!(
+        event,
+        SystemEvent::SessionStatusChanged {
+            session_id: sid,
+            status: mahcode_core::SessionStatus::Idle,
+        } if *sid == session_id
+    )));
+}

@@ -76,4 +76,39 @@ describe('CompactionProgressCard with Bot Context', () => {
     expect(html).toContain('Dismiss');
     expect(html).toContain('You can keep chatting.');
   });
+
+  it('renders skipped summary with running Bot Context update unlocked', () => {
+    const html = card({
+      compacting: false,
+      onDismiss: () => undefined,
+      steps: { summary: 'skipped', context },
+    });
+    expect(html).toContain('data-testid="compaction-step-summary" data-status="skipped"');
+    expect(html).toContain('Skipped');
+    expect(html).toContain('No older turns to summarize yet (recent turns are kept verbatim).');
+    expect(html).toContain('Updating Bot Context…');
+    expect(html).toContain('Updating in the background — you can keep chatting.');
+    expect(html).not.toContain('snake-border');
+    expect(html).not.toContain('Dismiss');
+  });
+
+  it('renders skipped summary with finished Bot Context update and Dismiss button', () => {
+    const doneHtml = card({
+      compacting: false,
+      onDismiss: () => undefined,
+      steps: { summary: 'skipped', context: { ...context, status: 'done' } },
+    });
+    expect(doneHtml).toContain('Bot Context updated');
+    expect(doneHtml).toContain('Dismiss');
+    expect(doneHtml).toContain('You can keep chatting.');
+
+    const failedHtml = card({
+      compacting: false,
+      onDismiss: () => undefined,
+      steps: { summary: 'skipped', context: { ...context, status: 'failed' } },
+    });
+    expect(failedHtml).toContain('Bot Context update failed');
+    expect(failedHtml).toContain('Update failed. Your existing Bot Context page is unchanged.');
+    expect(failedHtml).toContain('Dismiss');
+  });
 });

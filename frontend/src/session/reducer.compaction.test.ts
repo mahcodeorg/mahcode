@@ -145,4 +145,21 @@ describe('sessionReducer compaction preview', () => {
     expect(state.compacting).toBe(false);
     expect(state.summaryPreview?.text).toBe('doc');
   });
+
+  it('shows an info notice for zero-compacted compaction_completed instead of 0 → 0 tokens', () => {
+    const state = apply(loaded(), {
+      type: 'compaction_completed',
+      session_id: 's1',
+      original_message_count: 2,
+      compacted_message_count: 0,
+      tokens_before: 0,
+      tokens_after: 0,
+    });
+    const last = state.items[state.items.length - 1];
+    expect(last).toMatchObject({
+      kind: 'notice',
+      tone: 'info',
+      text: 'No older conversation history to compact yet (recent turns are kept verbatim).',
+    });
+  });
 });
