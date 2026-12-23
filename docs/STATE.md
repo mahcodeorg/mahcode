@@ -6,6 +6,14 @@
 
 ---
 
+### Bot Context — backend (2026-12-23)
+
+- Per-bot page of current facts (`context_enabled`, default off), stored as items with a change log: `bot_context*.rs`, `db_bot_context.rs`, API `/api/bots/{id}/context…`, MCP `bot_context_get` / `bot_context_save`, events `bot_context_*` and `compaction_summary_ready`.
+- Updated on every compaction (beside the unchanged summarizer), hourly by the idle sweep and on request; bookmark per committed chunk; edits need a verbatim quote and pass a second judge call.
+- The page is frozen on the checkpoint (`bot_checkpoints.context_snapshot`) ahead of `<compacted-history>`; API edits reach the bot as a one-time note on the next user turn. Feature off: prompts unchanged.
+- No frontend or TUI UI in this unit.
+- Gates: `cargo check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, `check-naming.sh` clean, no `.rs` over 1,000 lines. Live smoke with `wirellm/main` on a throwaway daemon (empty data dir).
+
 ### Fix: overview dialogs unreachable on phones (2026-12-23)
 
 - The overview popover covered dialogs opened inside it and unmounted them on the first tap. Dialog state now lives above the popover (`OverviewDialogs.tsx`: managed sessions, schedule, file diff); bot settings use `SessionPane`'s existing modal. Opening any of them closes the popover.
