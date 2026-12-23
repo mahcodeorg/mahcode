@@ -106,8 +106,8 @@ async fn an_idle_compaction_waits_until_someone_waits_for_it() {
         let later = chrono::Utc::now() + chrono::Duration::hours(2);
         sweep_idle_bot_compactions(&state, later).await
     });
-    // The summary and the context update both wait.
-    until_queued(&fx, 2).await;
+    // Only the summary waits; Bot Context runs in the background after compaction finishes.
+    until_queued(&fx, 1).await;
     wait_for(&mut events, |e| {
         matches!(e, SystemEvent::UtilityQueued { waiting: true, .. })
     })

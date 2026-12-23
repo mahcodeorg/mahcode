@@ -276,6 +276,11 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
     if (joined.compacting) {
       return { ...joined, compactionSteps: applyContextJob(joined.compactionSteps, event) };
     }
+    if (state.ignoringCompactionContext) {
+      return event.type === 'bot_context_update_finished'
+        ? { ...state, ignoringCompactionContext: false }
+        : state;
+    }
     if (
       state.compactionSteps?.summary === 'skipped' ||
       (!event.holds_chat &&
@@ -404,6 +409,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
           compacting: true,
           compactingSince: now,
           compactionSteps: startSteps(),
+          ignoringCompactionContext: false,
           summaryPreview: { text: '', thinking: '' },
         },
         { tone: 'info', text: 'Compacting context…' },
@@ -417,6 +423,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
         ...endCompaction(state),
         lastInputTokens: event.tokens_after,
         compactionSteps: completeSteps(state.compactionSteps),
+        ignoringCompactionContext: event.summary !== null,
       };
       if (event.summary?.trim()) {
         next = pushNotice(next, { tone: 'compaction', label: 'Compaction', text: event.summary, markdown: true });

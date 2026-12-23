@@ -50,7 +50,6 @@ pub(crate) fn hurry(session_id: &SessionId) {
         .and_then(|map| map.get(session_id).cloned());
     if let Some(urgency) = urgency {
         urgency.raise();
-        crate::bot_context_update::hurry_session(session_id);
     }
 }
 
@@ -402,26 +401,9 @@ async fn compact_session_inner(
 
     let run_guard = CompactionRunGuard::start(state, session_id, previous_status, urgency.clone());
 
-    // Summary and context update run side by side; a failed or slow update
-    // never fails the compaction, and committed context edits always stay.
-    let context_started = tokio::time::Instant::now();
-    // A session stop also ends the wait for the context update, which then
-    // carries on in the background.
-    let stop_scope = crate::utility_model::CancelScope::register(session_id);
-    let stop = stop_scope.token();
-    // The first reading of a long history takes too long to hold the chat for.
-    let context_task = context_bot.and_then(|b| {
-        if state.db.context_state(&b.id).is_ok_and(|s| s.built) {
-            Some(crate::bot_context_update::spawn_held_update(state, &b.id, &urgency))
-        } else {
-            drop(crate::bot_context_update::spawn_update(
-                state,
-                &b.id,
-                "compaction",
-            ));
-            None
-        }
-    });
+    // Compaction only holds the chat while writing the summary and persisting
+    // the checkpoint. Bot Context runs in the background afterwards so it never
+    // blocks the user or competes with summarization for a utility-model slot.
     let summarized = urgency
         .clone()
         .scope(crate::bot_compactor_summary::summarize_older(
@@ -433,20 +415,6 @@ async fn compact_session_inner(
             &split.older,
         ))
         .await;
-    if summarized.is_ok() && context_task.as_ref().is_some_and(|task| !task.is_finished()) {
-        let _ = state
-            .event_bus
-            .publish(SystemEvent::CompactionSummaryReady { session_id });
-    }
-    // The wait is bounded from the start, not from when the summary is ready.
-    let wait = crate::bot_context_update::COMPACTION_WAIT.saturating_sub(context_started.elapsed());
-    if let Some(task) = context_task {
-        tokio::select! {
-            () = task.wait(wait) => {}
-            () = stop.cancelled() => {}
-        }
-    }
-    drop(stop_scope);
     let summary = match summarized {
         Ok(summary) => summary,
         Err(err) => {
@@ -513,6 +481,17 @@ async fn compact_session_inner(
         summary.clone(),
     );
 
+    let context_refresh_started = if let Some(b) = context_bot {
+        drop(crate::bot_context_update::spawn_update(
+            state,
+            &b.id,
+            "compaction",
+        ));
+        true
+    } else {
+        false
+    };
+
     Ok(BotCompactOutcome {
         checkpoint_id: Some(cp_id),
         summary: Some(summary),
@@ -520,7 +499,7 @@ async fn compact_session_inner(
         kept_tail_messages: split.tail.len(),
         compacted_messages: split.older.len(),
         noop: false,
-        context_refresh_started: false,
+        context_refresh_started,
     })
 }
 

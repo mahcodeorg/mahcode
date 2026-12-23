@@ -139,6 +139,8 @@ export interface SessionViewState {
   compactingSince: number | null;
   /** Summary and Bot Context steps of the latest compaction. */
   compactionSteps: CompactionSteps | null;
+  /** Suppresses the skipped-summary card for the background Bot Context update spawned right after a normal compaction. */
+  ignoringCompactionContext: boolean;
   /** Current stream phase while a turn runs (see `session/activity.ts`). */
   phase: StreamPhase | null;
   /** Time of the latest event routed to this session (ms), for quiet detection. */
@@ -192,6 +194,7 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     compacting: false,
     compactingSince: null,
     compactionSteps: null,
+    ignoringCompactionContext: false,
     phase: null,
     lastEventAt: null,
     seq: 0,

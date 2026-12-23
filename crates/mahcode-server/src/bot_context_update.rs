@@ -3,7 +3,6 @@
 //! the bookmark, so a failure resumes where it stopped.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -26,8 +25,6 @@ use crate::utility_model;
 const HOURLY_AFTER_MS: i64 = 3_600_000;
 /// The same while the first reading of the history is unfinished.
 const BUILD_RETRY_AFTER_MS: i64 = 600_000;
-/// How long a compaction waits for the update before finishing without it.
-pub(crate) const COMPACTION_WAIT: Duration = Duration::from_secs(120);
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 /// Upper bound on one attempt of a model request. Reasoning models stream for
 /// minutes, so only silence (the idle timeout) means a call is stuck.
@@ -38,8 +35,7 @@ type Locks = Mutex<HashMap<Key, Arc<tokio::sync::Mutex<()>>>>;
 
 static LOCKS: LazyLock<Locks> = LazyLock::new(Mutex::default);
 /// Bots with a run between its start and its `finished` event.
-static UPDATING: LazyLock<Mutex<HashMap<Key, (SessionId, Urgency)>>> =
-    LazyLock::new(Mutex::default);
+static UPDATING: LazyLock<Mutex<HashMap<Key, Urgency>>> = LazyLock::new(Mutex::default);
 
 fn key(state: &AppState, bot_id: &str) -> Key {
     (Arc::as_ptr(&state.db) as usize, bot_id.to_string())
@@ -76,16 +72,10 @@ impl Slot {
         urgency: &Urgency,
     ) -> Self {
         let key = key(state, bot_id);
-        let session_id = state
-            .db
-            .get_bot(bot_id)
-            .ok()
-            .flatten()
-            .map_or_else(SessionId::new, |bot| bot.session_id);
         UPDATING
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(key.clone(), (session_id, urgency.clone()));
+            .insert(key.clone(), urgency.clone());
         Self { key, _lock: lock }
     }
 
@@ -105,26 +95,13 @@ impl Drop for Slot {
     }
 }
 
-/// Whether a compaction is holding the chat for this run; sent with its events.
-type ChatHold = Arc<AtomicBool>;
-
 /// The urgency of the bot's run that is going.
 fn running(state: &AppState, bot_id: &str) -> Option<Urgency> {
     UPDATING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&key(state, bot_id))
-        .map(|(_, urgency)| urgency.clone())
-}
-
-/// Someone now waits for the compaction of this chat.
-pub(crate) fn hurry_session(session_id: &SessionId) {
-    let updating = UPDATING.lock().unwrap_or_else(|e| e.into_inner());
-    for (session, urgency) in updating.values() {
-        if session == session_id {
-            urgency.raise();
-        }
-    }
+        .cloned()
 }
 
 /// Only a person pressing the button waits for a run of its own. A stop leaves
@@ -139,82 +116,19 @@ fn urgency_of(trigger: &str) -> Urgency {
 }
 
 /// Start an update, waiting for a running one first, then processing whatever
-/// that one left.
+/// that one left. Always runs in the background without holding the chat.
 pub(crate) fn spawn_update(
     state: &AppState,
     bot_id: &str,
     trigger: &'static str,
 ) -> JoinHandle<()> {
-    spawn_queued(state, bot_id, trigger, ChatHold::default(), urgency_of(trigger))
-}
-
-fn spawn_queued(
-    state: &AppState,
-    bot_id: &str,
-    trigger: &'static str,
-    hold: ChatHold,
-    urgency: Urgency,
-) -> JoinHandle<()> {
+    let urgency = urgency_of(trigger);
     let (state, bot_id) = (state.clone(), bot_id.to_string());
     tokio::spawn(async move {
         let lock = lock_for(&state, &bot_id).lock_owned().await;
         let slot = Slot::claim(&state, &bot_id, lock, &urgency);
-        urgency
-            .scope(run(&state, &bot_id, trigger, slot, hold))
-            .await;
+        urgency.scope(run(&state, &bot_id, trigger, slot)).await;
     })
-}
-
-/// A compaction's update that the compaction waits for.
-pub(crate) struct HeldUpdate {
-    task: JoinHandle<()>,
-    hold: ChatHold,
-    /// What the compaction moved up, to move back when it stops waiting.
-    raised: Vec<Urgency>,
-}
-
-/// `compaction` is the urgency of the compaction that waits.
-pub(crate) fn spawn_held_update(
-    state: &AppState,
-    bot_id: &str,
-    compaction: &Urgency,
-) -> HeldUpdate {
-    let hold = ChatHold::new(AtomicBool::new(true));
-    // Sharing the compaction's urgency: moving that up moves this up too.
-    let own = compaction.clone().outliving_stop();
-    let mut raised = vec![own.clone()];
-    // The run it waits behind has to finish first, so it is waited for too.
-    if compaction.is_waiting()
-        && let Some(ahead) = running(state, bot_id)
-    {
-        ahead.raise();
-        raised.push(ahead);
-    }
-    let task = spawn_queued(state, bot_id, "compaction", hold.clone(), own);
-    HeldUpdate { task, hold, raised }
-}
-
-impl HeldUpdate {
-    pub(crate) fn is_finished(&self) -> bool {
-        self.task.is_finished()
-    }
-
-    /// Wait up to `limit`; past it the update keeps running on its own and the
-    /// compaction uses what is committed.
-    pub(crate) async fn wait(mut self, limit: Duration) {
-        if tokio::time::timeout(limit, &mut self.task).await.is_err() {
-            tracing::info!("bot context update still running; compaction continues without it");
-        }
-    }
-}
-
-impl Drop for HeldUpdate {
-    fn drop(&mut self) {
-        self.hold.store(false, Ordering::SeqCst);
-        for urgency in &self.raised {
-            urgency.lower();
-        }
-    }
 }
 
 /// Start an update unless one is running; `false` when it is.
@@ -232,9 +146,7 @@ pub(crate) fn try_spawn_update(state: &AppState, bot_id: &str, trigger: &'static
     let slot = Slot::claim(state, bot_id, lock, &urgency);
     let (state, bot_id) = (state.clone(), bot_id.to_string());
     tokio::spawn(async move {
-        urgency
-            .scope(run(&state, &bot_id, trigger, slot, ChatHold::default()))
-            .await;
+        urgency.scope(run(&state, &bot_id, trigger, slot)).await;
     });
     true
 }
@@ -297,6 +209,10 @@ fn is_running(state: &AppState, session_id: &SessionId) -> bool {
         .is_some_and(|s| s.status == SessionStatus::Running)
 }
 
+fn is_turn_busy(state: &AppState, session_id: &SessionId) -> bool {
+    is_running(state, session_id) || state.db.turn_lock(*session_id).try_lock().is_err()
+}
+
 type Row = (String, Role, bool, i64);
 
 /// The stored conversation as rows, with the current bookmark.
@@ -336,7 +252,7 @@ pub(crate) fn pending_messages(state: &AppState, bot: &BotRecord) -> usize {
         return 0;
     };
     let (start, mut end) = unprocessed(&rows, &at);
-    if is_running(state, &bot.session_id) {
+    if is_turn_busy(state, &bot.session_id) {
         end = running_turn_start(&rows);
     }
     count_messages(rows.get(start..end.max(start)).unwrap_or_default())
@@ -394,7 +310,6 @@ struct RunGuard {
     session_id: SessionId,
     trigger: &'static str,
     slot: Slot,
-    hold: ChatHold,
     stats: Stats,
     finished: bool,
 }
@@ -405,7 +320,6 @@ impl RunGuard {
         bot: &BotRecord,
         trigger: &'static str,
         slot: Slot,
-        hold: ChatHold,
     ) -> Self {
         let _ = state
             .db
@@ -416,7 +330,7 @@ impl RunGuard {
                 session_id: bot.session_id,
                 bot_id: bot.id.clone(),
                 trigger: trigger.to_string(),
-                holds_chat: hold.load(Ordering::SeqCst),
+                holds_chat: false,
             });
         Self {
             state: state.clone(),
@@ -424,7 +338,6 @@ impl RunGuard {
             session_id: bot.session_id,
             trigger,
             slot,
-            hold,
             stats: Stats::default(),
             finished: false,
         }
@@ -447,7 +360,7 @@ impl RunGuard {
                 session_id: self.session_id,
                 bot_id: self.bot_id.clone(),
                 trigger: self.trigger.to_string(),
-                holds_chat: self.hold.load(Ordering::SeqCst),
+                holds_chat: false,
                 stage: stage.to_string(),
                 chunk,
                 chunks,
@@ -477,7 +390,7 @@ impl RunGuard {
                 session_id: self.session_id,
                 bot_id: self.bot_id.clone(),
                 trigger: self.trigger.to_string(),
-                holds_chat: self.hold.load(Ordering::SeqCst),
+                holds_chat: false,
                 ok: error.is_none(),
                 added: self.stats.added,
                 updated: self.stats.updated,
@@ -496,20 +409,14 @@ impl Drop for RunGuard {
     }
 }
 
-async fn run(
-    state: &AppState,
-    bot_id: &str,
-    trigger: &'static str,
-    slot: Slot,
-    hold: ChatHold,
-) {
+async fn run(state: &AppState, bot_id: &str, trigger: &'static str, slot: Slot) {
     let Ok(Some(bot)) = state.db.get_bot(bot_id) else {
         return;
     };
     if !bot.context_enabled {
         return;
     }
-    let mut guard = RunGuard::start(state, &bot, trigger, slot, hold);
+    let mut guard = RunGuard::start(state, &bot, trigger, slot);
     let result = update(state, &bot, trigger, &mut guard).await;
     if let Err(error) = &result {
         tracing::warn!(bot_id, %error, "bot context update failed");
@@ -527,9 +434,11 @@ async fn update(
     let rows = history_rows(&history);
     let at = state.db.context_state(&bot.id)?;
     let (start, mut end) = unprocessed(&rows, &at);
-    // While a compaction holds the turn lock every message is complete; an
-    // update it left running can meet a later turn.
-    if !crate::bot_compactor::is_compacting(&bot.session_id) && is_running(state, &bot.session_id) {
+    // Check after loading history so an incoming turn that already inserted its
+    // user message (even before marking the session Running) is excluded.
+    if !crate::bot_compactor::is_compacting(&bot.session_id)
+        && is_turn_busy(state, &bot.session_id)
+    {
         end = running_turn_start(&rows);
     }
     if start >= end {

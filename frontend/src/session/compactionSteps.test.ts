@@ -77,7 +77,37 @@ describe('compaction steps', () => {
   it('never locks the chat for a run no compaction waits for', () => {
     const late = run([compaction, completed, started('compaction', false)]);
     expect(late.compacting).toBe(false);
-    expect(run([started('compaction', false)]).compacting).toBe(false);
+    expect(late.compactionSteps).toBeNull();
+    expect(late.ignoringCompactionContext).toBe(true);
+    const mid = run([
+      {
+        type: 'bot_context_progress',
+        trigger: 'compaction',
+        holds_chat: false,
+        stage: 'extracting',
+        chunk: 1,
+        chunks: 2,
+        ...ids,
+      },
+    ], late);
+    expect(mid.compacting).toBe(false);
+    expect(mid.compactionSteps).toBeNull();
+    const after = run([
+      {
+        type: 'bot_context_update_finished',
+        trigger: 'compaction',
+        holds_chat: false,
+        ok: true,
+        added: 1,
+        updated: 0,
+        archived: 0,
+        version: 2,
+        error: null,
+        ...ids,
+      },
+    ], mid);
+    expect(after.ignoringCompactionContext).toBe(false);
+    expect(after.compactionSteps).toBeNull();
     // While the chat is compacting anyway, its step is still shown.
     expect(run([compaction, started('compaction', false)]).compactionSteps?.context?.status).toBe('running');
   });

@@ -49,11 +49,19 @@ describe('CompactionProgressCard with Bot Context', () => {
     expect(html).toContain('The chat is locked');
   });
 
-  it('omits the part when there is one chunk and waits before the job is seen', () => {
+  it('omits the part when there is one chunk', () => {
     expect(card({ steps: { summary: 'running', context: { ...context, chunks: 1 } } })).not.toContain(
       'part 2',
     );
-    expect(card({ steps: null })).toContain('Waiting to start…');
+  });
+
+  it('shows the summary card without Waiting to start during normal compaction', () => {
+    const html = card({ steps: null });
+    expect(html).toContain('Compacting session…');
+    expect(html).toContain('checkpoint so far');
+    expect(html).toContain('The chat is locked until compaction finishes.');
+    expect(html).not.toContain('Updating Bot Context');
+    expect(html).not.toContain('Waiting to start…');
   });
 
   it('shows the summary done while the compaction waits for the context step', () => {

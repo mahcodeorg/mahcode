@@ -41,16 +41,39 @@ fn triggers(events: &[SystemEvent]) -> Vec<(&'static str, String)> {
 }
 
 #[tokio::test]
-async fn compaction_updates_context_and_freezes_it_on_the_checkpoint() {
+async fn compaction_spawns_background_context_update_and_keeps_checkpoint_snapshot_frozen() {
     let fx = fixture();
     let bot = fx.bot("b1", true);
+    add_user_item(&fx, &bot, "key_facts", "Initial frozen fact");
     with_facts(&fx, &bot);
     let mut events = fx.state.event_bus.subscribe();
 
     let outcome = compact_bot_session(&fx.state, &bot.id).await.unwrap();
     assert!(!outcome.noop);
-    assert_eq!(fx.texts(&bot), ["Deploy from branch release/7"]);
-    let seen = drain(&mut events);
+    assert!(outcome.context_refresh_started);
+    // Compaction already unlocked the session before the background update ran.
+    assert!(!crate::bot_compactor::is_compacting(&bot.id.parse().unwrap_or(bot.session_id)));
+    assert_eq!(
+        fx.state.db.get_session(&bot.session_id).unwrap().unwrap().status,
+        SessionStatus::Idle
+    );
+
+    let mut seen = drain(&mut events);
+    if !seen.iter().any(finished) {
+        seen.extend(wait_for(&mut events, finished).await);
+    }
+    let compaction_pos = seen
+        .iter()
+        .position(|e| matches!(e, SystemEvent::CompactionCompleted { .. }))
+        .unwrap();
+    let ctx_started_pos = seen
+        .iter()
+        .position(|e| matches!(e, SystemEvent::BotContextUpdateStarted { .. }))
+        .unwrap();
+    assert!(
+        compaction_pos < ctx_started_pos,
+        "Bot Context must start after compaction finishes"
+    );
     assert_eq!(
         triggers(&seen),
         [
@@ -58,34 +81,52 @@ async fn compaction_updates_context_and_freezes_it_on_the_checkpoint() {
             ("finished", "compaction".into())
         ]
     );
-    for stage in ["reading", "extracting", "verifying", "saving"] {
-        assert!(seen.iter().any(|e| matches!(e,
-            SystemEvent::BotContextProgress { stage: s, trigger, chunk: 1, chunks: 1, .. }
-                if s == stage && trigger == "compaction")));
-    }
     for event in &seen {
         assert_eq!(
             crate::ws::event_session_id(event),
             Some(bot.session_id),
             "{event:?}"
         );
+        if let SystemEvent::BotContextUpdateStarted { holds_chat, .. }
+        | SystemEvent::BotContextProgress { holds_chat, .. }
+        | SystemEvent::BotContextUpdateFinished { holds_chat, .. } = event
+        {
+            assert!(!holds_chat, "background update must never hold the chat");
+        }
     }
+    for stage in ["reading", "extracting", "verifying", "saving"] {
+        assert!(seen.iter().any(|e| matches!(e,
+            SystemEvent::BotContextProgress { stage: s, trigger, chunk: 1, chunks: 1, .. }
+                if s == stage && trigger == "compaction")));
+    }
+    assert!(
+        fx.texts(&bot)
+            .contains(&"Deploy from branch release/7".to_string()),
+        "background update committed new facts to live Bot Context"
+    );
 
-    // Native: block, then summary, then tail; identical on every later turn.
+    // Checkpoint snapshot stays frozen at the pre-update page so the prompt
+    // prefix is stable across subsequent turns.
     let first = fx.native(&bot);
     let anchor = &first[0].1;
     assert!(anchor.starts_with("<bot-context>"), "{anchor}");
-    assert!(anchor.find("release/7").unwrap() < anchor.find("<compacted-history>").unwrap());
+    assert!(anchor.contains("Initial frozen fact"), "{anchor}");
+    assert!(
+        !anchor.contains("release/7"),
+        "background update must not mutate the frozen checkpoint snapshot"
+    );
+    assert!(anchor.find("</bot-context>").unwrap() < anchor.find("<compacted-history>").unwrap());
     fx.turn(&bot, "and then?", "ship");
     assert_eq!(fx.native(&bot)[..first.len()], first[..]);
 
     // External: same order, and the incoming prompt is not repeated.
     let (_, seed) = build_external_checkpoint_seed(&fx.state, bot.session_id, "and then?").unwrap();
     assert!(seed.starts_with("<bot-context>"));
+    assert!(seed.contains("Initial frozen fact"));
+    assert!(!seed.contains("release/7"));
     assert!(seed.find("</bot-context>").unwrap() < seed.find("<compacted-history>").unwrap());
     let view = crate::bot_context_edit::view(&fx.state, &bot).unwrap();
     let view = serde_json::to_value(view).unwrap();
-    assert!(seed.starts_with(view["rendered"].as_str().unwrap()));
     assert_eq!(view["pending_messages"], 2);
 
     // The estimate includes the block.
@@ -95,7 +136,15 @@ async fn compaction_updates_context_and_freezes_it_on_the_checkpoint() {
         .latest_bot_checkpoint(&bot.session_id)
         .unwrap()
         .unwrap();
-    let block_tokens = view["rendered"].as_str().unwrap().chars().count() / 4;
+    let block_tokens = fx
+        .state
+        .db
+        .checkpoint_context_snapshot(&cp.id)
+        .unwrap()
+        .unwrap()
+        .chars()
+        .count()
+        / 4;
     let tokens =
         crate::bot_compactor::effective_context_tokens_for_checkpoint(&fx.state, &cp, None);
     assert!(tokens.unwrap() as usize > block_tokens);
@@ -192,9 +241,14 @@ async fn context_and_summary_failures_do_not_take_each_other_down() {
     let bot = fx.bot("b1", true);
     add_user_item(&fx, &bot, "key_facts", "Previous page fact");
     with_facts(&fx, &bot);
+    let mut events = fx.state.event_bus.subscribe();
     fx.model.fail_extract.store(true, Ordering::SeqCst);
     let outcome = compact_bot_session(&fx.state, &bot.id).await.unwrap();
     assert!(!outcome.noop);
+    let mut seen = drain(&mut events);
+    if !seen.iter().any(finished) {
+        seen.extend(wait_for(&mut events, finished).await);
+    }
     let at = fx.state.db.context_state(&bot.id).unwrap();
     assert!(at.last_error.unwrap().contains("scripted"));
     assert!(at.bookmark_message_id.is_none());
@@ -205,16 +259,10 @@ async fn context_and_summary_failures_do_not_take_each_other_down() {
     fx.turn(&bot, "more", "yes");
     assert!(compact_bot_session(&fx.state, &bot.id).await.is_err());
     assert!(
-        fx.texts(&bot)
-            .contains(&"Deploy from branch release/7".to_string())
-    );
-    assert!(
-        fx.state
-            .db
-            .context_state(&bot.id)
-            .unwrap()
-            .last_error
-            .is_none()
+        drain(&mut events)
+            .iter()
+            .all(|e| !matches!(e, SystemEvent::BotContextUpdateStarted { .. })),
+        "failed compaction does not spawn context update"
     );
 }
 
@@ -233,24 +281,62 @@ async fn noop_manual_compaction_still_updates_and_session_compaction_counts() {
         .await
         .unwrap();
     assert!(!outcome.noop);
+    assert!(outcome.context_refresh_started);
+    let seen = drain(&mut events);
+    if !seen.iter().any(finished) {
+        wait_for(&mut events, finished).await;
+    }
     assert_eq!(fx.texts(&bot).len(), 2);
 }
 
 #[tokio::test]
-async fn summary_ready_is_sent_only_while_the_update_is_still_running() {
+async fn compaction_unlocks_immediately_without_waiting_for_built_context_update() {
     let fx = fixture();
     let bot = fx.bot("b1", true);
     with_facts(&fx, &bot);
-    fx.model.extract_delay_ms.store(200, Ordering::SeqCst);
+    let gate = Arc::new(Semaphore::new(0));
+    *fx.model.gate.lock().unwrap() = Some(gate.clone());
     let mut events = fx.state.event_bus.subscribe();
-    compact_bot_session(&fx.state, &bot.id).await.unwrap();
-    let seen = drain(&mut events);
-    let position = |f: fn(&SystemEvent) -> bool| seen.iter().position(f).unwrap();
-    let ready = position(|e| matches!(e, SystemEvent::CompactionSummaryReady { .. }));
-    assert!(ready < position(finished));
-    assert!(
-        position(finished) < position(|e| matches!(e, SystemEvent::CompactionCompleted { .. }))
+
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        compact_bot_session(&fx.state, &bot.id),
+    )
+    .await
+    .expect("compaction must not wait for a blocked Bot Context update")
+    .unwrap();
+    assert!(!outcome.noop);
+    assert!(outcome.context_refresh_started);
+    assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
+    assert!(fx.state.db.turn_lock(bot.session_id).try_lock().is_ok());
+    assert_eq!(
+        fx.state.db.get_session(&bot.session_id).unwrap().unwrap().status,
+        SessionStatus::Idle
     );
+
+    let seen = drain(&mut events);
+    assert!(
+        !seen
+            .iter()
+            .any(|e| matches!(e, SystemEvent::CompactionSummaryReady { .. })),
+        "compaction no longer waits after summary"
+    );
+
+    // The background update is still running and finishes cleanly once unblocked.
+    gate.add_permits(10);
+    let mut rest = seen;
+    if !rest.iter().any(finished) {
+        rest.extend(wait_for(&mut events, finished).await);
+    }
+    assert!(matches!(
+        rest.iter().find(|e| finished(e)),
+        Some(SystemEvent::BotContextUpdateFinished {
+            ok: true,
+            holds_chat: false,
+            ..
+        })
+    ));
+    assert_eq!(fx.texts(&bot), ["Deploy from branch release/7"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -262,8 +348,7 @@ async fn a_long_backfill_stops_holding_up_compaction() {
     let mut events = fx.state.event_bus.subscribe();
     let started = tokio::time::Instant::now();
     compact_bot_session(&fx.state, &bot.id).await.unwrap();
-    assert!(started.elapsed() < std::time::Duration::from_secs(150));
-    assert!(crate::bot_context_update::is_updating(&fx.state, &bot.id));
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
     let seen = wait_for(&mut events, finished).await;
     assert!(matches!(
         seen.last(),
@@ -277,7 +362,7 @@ async fn a_long_backfill_stops_holding_up_compaction() {
 }
 
 #[tokio::test]
-async fn compaction_waits_for_a_running_update_then_reports_its_own_run() {
+async fn compaction_does_not_wait_for_a_running_update_and_queues_its_own_run() {
     let fx = fixture();
     let bot = fx.bot("b1", true);
     with_facts(&fx, &bot);
@@ -297,14 +382,23 @@ async fn compaction_waits_for_a_running_update_then_reports_its_own_run() {
     let session = fx.state.db.get_session(&bot.session_id).unwrap().unwrap();
     assert_eq!(session.status, SessionStatus::Idle);
 
-    let compaction = {
-        let (state, id) = (fx.state.clone(), bot.id.clone());
-        tokio::spawn(async move { compact_bot_session(&state, &id).await })
-    };
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    // Compaction completes immediately even while the manual update is blocked.
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        compact_bot_session(&fx.state, &bot.id),
+    )
+    .await
+    .expect("compaction must not wait behind a running manual update")
+    .unwrap();
+    assert!(!outcome.noop);
+    assert!(outcome.context_refresh_started);
+    assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
+
     gate.add_permits(10);
-    compaction.await.unwrap().unwrap();
-    let seen = drain(&mut events);
+    let mut seen = drain(&mut events);
+    while triggers(&seen).iter().filter(|(k, _)| *k == "finished").count() < 2 {
+        seen.extend(wait_for(&mut events, finished).await);
+    }
     assert_eq!(
         triggers(&seen),
         [
@@ -367,7 +461,10 @@ async fn idle_compaction_updates_once_and_a_slow_update_does_not_stall_the_sweep
     let mut events = fx.state.event_bus.subscribe();
     let later = Utc::now() + ChronoDuration::hours(2);
     assert_eq!(sweep_idle_bot_compactions(&fx.state, later).await, 1);
-    let seen = drain(&mut events);
+    let mut seen = drain(&mut events);
+    if !seen.iter().any(finished) {
+        seen.extend(wait_for(&mut events, finished).await);
+    }
     assert_eq!(
         triggers(&seen),
         [
@@ -746,25 +843,95 @@ async fn used_up_retries_are_not_repeated_by_the_json_re_ask() {
     assert_eq!(fx.calls(Kind::Extract).len(), 3);
 }
 
+#[tokio::test]
+async fn concurrent_messages_during_background_context_update_stay_consistent() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    add_user_item(&fx, &bot, "key_facts", "Frozen before compaction");
+    with_facts(&fx, &bot);
+
+    // Block the background Bot Context update before it starts extracting.
+    let gate = Arc::new(Semaphore::new(0));
+    *fx.model.gate.lock().unwrap() = Some(gate.clone());
+    let mut events = fx.state.event_bus.subscribe();
+
+    let outcome = compact_bot_session(&fx.state, &bot.id).await.unwrap();
+    let cp_id = outcome.checkpoint_id.unwrap();
+    let snapshot_before = fx.state.db.checkpoint_context_snapshot(&cp_id).unwrap();
+
+    // User immediately sends a message and runs a new turn while the background
+    // Bot Context update is in flight.
+    send(&fx, &bot, "FACT: decisions | Post-compaction turn").await;
+    // Also simulate a turn currently holding the turn lock right after
+    // inserting its user message (even before marking the session Running).
+    let in_flight_lock = fx.state.db.turn_lock(bot.session_id);
+    let _in_flight_guard = in_flight_lock.try_lock().unwrap();
+    fx.state
+        .db
+        .insert_message(&Message::user(
+            bot.session_id,
+            "FACT: decisions | In-flight unanswered turn",
+        ))
+        .unwrap();
+
+    // Unblock the background update and wait for it to finish.
+    gate.add_permits(10);
+    let mut seen = drain(&mut events);
+    if !seen.iter().any(finished) {
+        seen.extend(wait_for(&mut events, finished).await);
+    }
+    assert!(matches!(
+        seen.iter().find(|e| finished(e)),
+        Some(SystemEvent::BotContextUpdateFinished {
+            ok: true,
+            holds_chat: false,
+            ..
+        })
+    ));
+
+    // Completed pre-compaction turns were processed, the in-flight turn was excluded.
+    let texts = fx.texts(&bot);
+    assert!(texts.contains(&"Deploy from branch release/7".to_string()), "{texts:?}");
+    assert!(
+        !texts.contains(&"In-flight unanswered turn".to_string()),
+        "in-flight turn must be excluded from bookmark: {texts:?}"
+    );
+
+    // The bookmark must not have advanced past the in-flight user message.
+    let last_msg = fx.state.db.list_messages(&bot.session_id).unwrap().pop().unwrap();
+    let bookmark = fx.state.db.context_state(&bot.id).unwrap().bookmark_message_id;
+    assert_ne!(
+        bookmark.as_deref(),
+        Some(last_msg.id.to_string().as_str()),
+        "bookmark must not advance to an in-flight user message"
+    );
+
+    // The checkpoint snapshot remains frozen/immutable.
+    let snapshot_after = fx.state.db.checkpoint_context_snapshot(&cp_id).unwrap();
+    assert_eq!(snapshot_after, snapshot_before);
+}
+
 #[tokio::test(start_paused = true)]
-async fn stopping_the_session_ends_the_wait_for_the_context_update() {
+async fn stopping_the_session_does_not_cancel_the_background_context_update() {
     let fx = fixture();
     let bot = fx.bot("b1", true);
     with_facts(&fx, &bot);
-    *fx.model.gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));
+    let gate = Arc::new(Semaphore::new(0));
+    *fx.model.gate.lock().unwrap() = Some(gate.clone());
     let mut events = fx.state.event_bus.subscribe();
-    let started = tokio::time::Instant::now();
-    let compaction = {
-        let (state, id) = (fx.state.clone(), bot.id.clone());
-        tokio::spawn(async move { compact_bot_session(&state, &id).await })
-    };
+
+    compact_bot_session(&fx.state, &bot.id).await.unwrap();
     wait_for(&mut events, |e| {
-        matches!(e, SystemEvent::CompactionSummaryReady { .. })
+        matches!(e, SystemEvent::BotContextUpdateStarted { .. })
     })
     .await;
     crate::utility_model::stop_session_calls(&fx.state, bot.session_id);
-    compaction.await.unwrap().unwrap();
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    gate.add_permits(10);
+    let seen = wait_for(&mut events, finished).await;
+    assert!(matches!(
+        seen.last(),
+        Some(SystemEvent::BotContextUpdateFinished { ok: true, holds_chat: false, .. })
+    ));
     assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
 }
 

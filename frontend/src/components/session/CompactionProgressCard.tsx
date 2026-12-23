@@ -33,11 +33,10 @@ export function CompactionProgressCard({
   startedAt,
   compacting = true,
   steps = null,
-  contextEnabled = false,
   contextBuilding = false,
   onDismiss,
 }: CompactionProgressCardProps) {
-  if (compacting && !contextEnabled && !steps?.context) {
+  if (compacting && !steps?.context) {
     return (
       <SummaryProgressCard
         testId="compaction-progress-card"

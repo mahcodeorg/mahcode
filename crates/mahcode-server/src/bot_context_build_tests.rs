@@ -207,6 +207,7 @@ async fn switching_back_on_after_much_history_builds_again_from_the_bookmark() {
     let fx = fixture();
     let bot = fx.bot("b1", true);
     fx.turn(&bot, "FACT: decisions | Use SQLite", "ok");
+    fx.update(&bot).await;
     fx.turn(&bot, "next", "ok");
     compact_bot_session(&fx.state, &bot.id).await.unwrap();
     assert!(snapshot(&fx, &bot).is_some());
