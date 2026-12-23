@@ -13,6 +13,7 @@ export type Uuid = string;
 /** RFC 3339 timestamp produced by chrono's `DateTime<Utc>`. */
 export type Timestamp = string;
 
+import type { BotContextStage, BotContextTrigger } from './botContext';
 import type { ActiveCombine, CombineEvent } from './combine';
 import type { ProjectWorkspaceFields, SessionWorkspaceFields, WatchCommand, WatchingMessage, WorkspaceEvent } from './workspaces';
 import type { UiStateEvent } from './uiState';
@@ -464,6 +465,27 @@ export type SystemEvent =
       superseded: number;
       sessions_seen: number;
     }
+  | { type: 'bot_context_update_started'; session_id: Uuid; bot_id: string; trigger: BotContextTrigger }
+  | {
+      type: 'bot_context_progress';
+      session_id: Uuid;
+      bot_id: string;
+      stage: BotContextStage;
+      chunk: number;
+      chunks: number;
+    }
+  | {
+      type: 'bot_context_update_finished';
+      session_id: Uuid;
+      bot_id: string;
+      ok: boolean;
+      added: number;
+      updated: number;
+      archived: number;
+      version: number;
+      error: string | null;
+    }
+  | { type: 'bot_context_changed'; session_id: Uuid; bot_id: string; version: number }
   | CombineEvent
   | WorkspaceEvent
   | UiStateEvent

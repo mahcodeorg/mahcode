@@ -31,6 +31,8 @@ export interface BotRecord {
   compactor_prompt: string | null;
   auto_compact_tokens: number | null;
   auto_compact_on_idle: boolean;
+  /** Keep a Bot Context page. Missing on daemons that do not support it. */
+  context_enabled?: boolean;
   keep_recent_turns: number;
   created_at: number;
   updated_at: number;
@@ -75,6 +77,7 @@ export interface CreateBotRequest {
   compactor_prompt?: string;
   auto_compact_tokens?: number;
   auto_compact_on_idle?: boolean;
+  context_enabled?: boolean;
   keep_recent_turns?: number;
 }
 
@@ -89,6 +92,7 @@ export interface PatchBotRequest {
   compactor_prompt?: string | null;
   auto_compact_tokens?: number | null;
   auto_compact_on_idle?: boolean;
+  context_enabled?: boolean;
   keep_recent_turns?: number;
 }
 

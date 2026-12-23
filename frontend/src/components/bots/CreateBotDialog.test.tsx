@@ -49,4 +49,18 @@ describe('CreateBotDialog', () => {
     );
     expect(html).toBe('');
   });
+  it('offers Keep Bot Context unless the daemon does not support it', () => {
+    const render = (contextSupported: boolean) =>
+      renderToStaticMarkup(
+        <CreateBotDialog
+          open
+          contextSupported={contextSupported}
+          onSubmit={() => undefined}
+          onCancel={() => undefined}
+        />,
+      );
+    expect(render(true)).toContain('Keep Bot Context');
+    expect(render(false)).not.toContain('Keep Bot Context');
+  });
+
 });

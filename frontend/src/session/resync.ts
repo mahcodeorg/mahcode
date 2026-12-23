@@ -3,6 +3,7 @@
 // scrolled back to, row keys and local-only rows survive the re-fetch.
 
 import type { MessageRecord } from '../api/types';
+import { endSummary } from './compactionSteps';
 import { isCompactionMarker } from './hydrate';
 import type { SessionViewState, TranscriptItem } from './state';
 
@@ -46,7 +47,13 @@ function liveState(
   messages: MessageRecord[],
   now: number,
 ): Partial<SessionViewState> {
-  const compacting = previous.compacting && next.running && !compactionFinished(previous, messages);
+  const finished = compactionFinished(previous, messages);
+  const compacting = previous.compacting && next.running && !finished;
+  // Kept whatever the fetch says: a context job can outlive the compaction.
+  const compactionSteps =
+    previous.compacting && !compacting
+      ? endSummary(previous.compactionSteps, finished ? 'done' : 'unknown')
+      : previous.compactionSteps;
   const sameHandoff =
     previous.handoff && next.handoff && previous.handoff.model === next.handoff.model &&
     previous.handoff.override_current === next.handoff.override_current;
@@ -69,6 +76,7 @@ function liveState(
     ...gauge,
     usage,
     compacting,
+    compactionSteps,
     compactingSince: compacting ? previous.compactingSince : null,
     summaryPreview: compacting || sameHandoff || sameMigration ? previous.summaryPreview : null,
     retry: next.running && retry && now < retry.at + retry.retryInSeconds * 1000 ? retry : null,

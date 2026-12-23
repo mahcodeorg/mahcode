@@ -20,3 +20,50 @@ describe('CompactionProgressCard', () => {
     expect(html).toContain('weighing the history');
   });
 });
+
+describe('CompactionProgressCard with Bot Context', () => {
+  const preview = { text: 'checkpoint so far', thinking: '' };
+  const context = { status: 'running' as const, stage: 'extracting' as const, chunk: 2, chunks: 5 };
+  const card = (props: Partial<Parameters<typeof CompactionProgressCard>[0]>) =>
+    renderToStaticMarkup(<CompactionProgressCard preview={preview} startedAt={null} contextEnabled {...props} />);
+
+  it('is unchanged with the feature off', () => {
+    const plain = renderToStaticMarkup(<CompactionProgressCard preview={preview} startedAt={null} />);
+    const withSteps = renderToStaticMarkup(
+      <CompactionProgressCard
+        preview={preview}
+        startedAt={null}
+        steps={{ summary: 'running', context: null, otherJob: false }}
+      />,
+    );
+    expect(withSteps).toBe(plain);
+    expect(plain).not.toContain('Updating Bot Context');
+  });
+
+  it('shows both steps, with the stage and part of the context job', () => {
+    const html = card({ steps: { summary: 'running', context, otherJob: false } });
+    expect(html).toContain('Writing summary');
+    expect(html).toContain('checkpoint so far');
+    expect(html).toContain('Updating Bot Context');
+    expect(html).toContain('Extracting facts · part 2 of 5');
+    expect(html).toContain('The chat is locked');
+  });
+
+  it('omits the part when there is one chunk and waits before the job is seen', () => {
+    expect(card({ steps: { summary: 'running', context: { ...context, chunks: 1 }, otherJob: false } })).not.toContain(
+      'part 2',
+    );
+    expect(card({ steps: null })).toContain('Waiting to start…');
+  });
+
+  it('says a failed context step left the previous page', () => {
+    const html = card({
+      compacting: false,
+      onDismiss: () => undefined,
+      steps: { summary: 'done', context: { ...context, status: 'failed' }, otherJob: false },
+    });
+    expect(html).toContain('The compaction still completed with the previous page.');
+    expect(html).toContain('Dismiss');
+    expect(html).toContain('You can keep chatting.');
+  });
+});

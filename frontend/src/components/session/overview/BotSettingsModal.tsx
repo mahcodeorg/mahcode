@@ -9,6 +9,7 @@ import { resolveBotAvatar } from '../../bots/botVisuals';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings/SettingsParts';
 import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
 import { ModelPicker } from '../ModelPicker';
+import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from './context/contextText';
 
 export type BotSettingsTab = 'general' | 'avatar' | 'compaction';
 
@@ -21,6 +22,7 @@ export type BotSettingsPatch = Pick<
   | 'compactor_model'
   | 'auto_compact_tokens'
   | 'auto_compact_on_idle'
+  | 'context_enabled'
   | 'keep_recent_turns'
 >;
 
@@ -33,6 +35,7 @@ export type BotSettingsBot = Pick<
   | 'compactor_model'
   | 'auto_compact_tokens'
   | 'auto_compact_on_idle'
+  | 'context_enabled'
   | 'keep_recent_turns'
 >;
 
@@ -117,6 +120,9 @@ export function BotSettingsForm({
     initialThreshold(bot.auto_compact_tokens),
   );
   const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(Boolean(bot.auto_compact_on_idle));
+  const [keepContext, setKeepContext] = useState(Boolean(bot.context_enabled));
+  /** Absent on daemons that predate Bot Context: hide the setting. */
+  const contextSupported = bot.context_enabled !== undefined;
   const [keepRecentTurns, setKeepRecentTurns] = useState(String(bot.keep_recent_turns));
   const [confirmDelete, setConfirmDelete] = useState(defaultConfirmDelete);
   const [deleting, setDeleting] = useState(false);
@@ -135,11 +141,13 @@ export function BotSettingsForm({
     setCompactorModel(bot.compactor_model ?? '');
     setAutoCompactTokens(initialThreshold(bot.auto_compact_tokens));
     setAutoCompactOnIdle(Boolean(bot.auto_compact_on_idle));
+    setKeepContext(Boolean(bot.context_enabled));
     setKeepRecentTurns(String(bot.keep_recent_turns));
   }, [
     bot.auto_compact_on_idle,
     bot.auto_compact_tokens,
     bot.compactor_model,
+    bot.context_enabled,
     bot.description,
     bot.icon,
     bot.instructions,
@@ -165,6 +173,7 @@ export function BotSettingsForm({
     normalizedCompactorModel !== (bot.compactor_model ?? null) ||
     normalizedThreshold !== (bot.auto_compact_tokens ?? null) ||
     autoCompactOnIdle !== Boolean(bot.auto_compact_on_idle) ||
+    keepContext !== Boolean(bot.context_enabled) ||
     normalizedTurns !== bot.keep_recent_turns;
 
   const canSave = !busy && trimmedName.length > 0 && isDirty;
@@ -194,6 +203,7 @@ export function BotSettingsForm({
       compactor_model: normalizedCompactorModel,
       auto_compact_tokens: normalizedThreshold,
       auto_compact_on_idle: autoCompactOnIdle,
+      ...(contextSupported ? { context_enabled: keepContext } : {}),
       keep_recent_turns: normalizedTurns,
     });
   };
@@ -521,6 +531,26 @@ export function BotSettingsForm({
                   </span>
                 </span>
               </label>
+
+              {contextSupported ? (
+                <label
+                  htmlFor="bot-keep-context"
+                  className="flex cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:px-5"
+                >
+                  <input
+                    id="bot-keep-context"
+                    type="checkbox"
+                    checked={keepContext}
+                    disabled={saving}
+                    onChange={(event) => setKeepContext(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
+                  />
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block text-[13.5px] font-medium text-fg">{CONTEXT_SETTING_TITLE}</span>
+                    <span className="block text-[12.5px] leading-snug text-muted">{CONTEXT_SETTING_HELP}</span>
+                  </span>
+                </label>
+              ) : null}
             </SettingsGroup>
           </>
         ) : null}

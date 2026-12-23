@@ -21,6 +21,7 @@ const bot = {
   auto_compact_tokens: 200_000,
   auto_compact_on_idle: false,
   keep_recent_turns: 5,
+  context_enabled: true,
   status: 'idle',
   context_tokens: 1000,
   selected_model: null,
@@ -38,6 +39,22 @@ const api = {
   listSessionMcp: () => Promise.resolve([]),
   getHandoffModel: () => Promise.resolve({ model: null }),
   listAutomations: () => Promise.resolve([]),
+  workspaceClient: () => ({
+    request: () =>
+      Promise.resolve({
+        enabled: true,
+        version: 1,
+        updated_at: null,
+        last_attempt_at: null,
+        last_error: null,
+        updating: false,
+        pending_messages: 0,
+        rendered: '',
+        rendered_chars: 0,
+        budget_chars: 4000,
+        items: [],
+      }),
+  }),
 } as unknown as ApiClient;
 
 const actions = {
@@ -133,6 +150,7 @@ describe('dialogs opened from the overview popover', () => {
     ['Change bot avatar', 'Bot settings'],
     ['Show all (7)', 'Release Manager managed sessions'],
     ['Add schedule', 'New schedule'],
+    ['Open Bot Context', 'Bot Context'],
   ])('%s closes the popover and keeps its dialog through taps inside it', async (trigger, label) => {
     await openOverview();
     await tap(button(trigger));

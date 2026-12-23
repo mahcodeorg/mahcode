@@ -6,6 +6,12 @@
 
 ---
 
+### Bot Context — web frontend (2026-12-23)
+
+- Setting "Keep Bot Context" (bot settings, create dialog; hidden on daemons without `context_enabled`), two-step compaction card, overview row, viewer (items, exact rendered text, history with Undo).
+- `session/compactionSteps.ts` tracks the two steps and survives re-fetch; `GET .../context` settles missed events. Hourly/manual updates never lock the chat.
+- Gates: `tsc -b`, `vitest run`, production build, `check-naming.sh` clean. No Rust changed. Built against the contract with mocks, not against the backend or on a real phone.
+
 ### Fix: overview dialogs unreachable on phones (2026-12-23)
 
 - The overview popover covered dialogs opened inside it and unmounted them on the first tap. Dialog state now lives above the popover (`OverviewDialogs.tsx`: managed sessions, schedule, file diff); bot settings use `SessionPane`'s existing modal. Opening any of them closes the popover.

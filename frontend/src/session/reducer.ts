@@ -3,6 +3,14 @@
 
 import type { MessageRecord, ServerMessage, SessionRecord, SessionStatus, SystemEvent } from '../api/types';
 import { nextPhase } from './activity';
+import {
+  applyContextEvent,
+  endSummary,
+  isBotContextEvent,
+  reconcileSteps,
+  startSteps,
+  type ContextStep,
+} from './compactionSteps';
 import { contextTokensOf } from './contextTokens';
 import { hydrateSession, prependHistory, trimHistory } from './hydrate';
 import { mergeResync } from './resync';
@@ -47,7 +55,10 @@ export type SessionAction =
   /** `/clear`: wipe the visible transcript locally (history stays on the daemon). */
   | { type: 'local_clear' }
   /** `/compact` was sent: show the run indicator until the daemon reports idle. */
-  | { type: 'local_compact'; now: number };
+  | { type: 'local_compact'; now: number }
+  /** `GET .../context` answered; `seen` is the step as it was when asked. */
+  | { type: 'context_status'; updating: boolean; lastError: string | null; seen: ContextStep | null }
+  | { type: 'dismiss_compaction_steps' };
 
 /** Session an event belongs to for routing (subagent events route to the parent). */
 export function eventSessionId(event: SystemEvent): string | null {
@@ -195,7 +206,9 @@ function endCompaction(state: SessionViewState): SessionViewState {
 }
 
 function stopRunning(state: SessionViewState, now: number): SessionViewState {
-  return { ...endCompaction(finalizePending(state, now)), running: false, turnStartedAt: null, retry: null };
+  // Stopped without `compaction_completed`: the outcome is unknown.
+  const compactionSteps = state.compacting ? endSummary(state.compactionSteps, 'unknown') : state.compactionSteps;
+  return { ...endCompaction(finalizePending(state, now)), compactionSteps, running: false, turnStartedAt: null, retry: null };
 }
 
 /**
@@ -242,6 +255,11 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
     return applyChildStatus(state, event.session_id, event.status, now);
   }
   if (!state.sessionId || eventSessionId(event) !== state.sessionId) return state;
+  // Context jobs run beside the turn: they never make the session look busy.
+  if (isBotContextEvent(event)) {
+    const compactionSteps = applyContextEvent(state.compactionSteps, state.compacting, event);
+    return compactionSteps === state.compactionSteps ? state : { ...state, compactionSteps };
+  }
   const next = applyRoutedEvent(state, event, now);
   return { ...next, lastEventAt: now, phase: nextPhase(next.phase, event, next.running, now) };
 }
@@ -305,10 +323,15 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
         return { ...state, running: true, turnStartedAt: state.turnStartedAt ?? now };
       }
       return stopRunning(state, now);
-    case 'turn_completed':
-      return { ...endCompaction(finalizePending(state, now)), retry: null };
-    case 'error_occurred':
-      return pushNotice(stopRunning(state, now), { tone: 'error', text: event.message });
+    case 'turn_completed': {
+      const compactionSteps = state.compacting ? endSummary(state.compactionSteps, 'unknown') : state.compactionSteps;
+      return { ...endCompaction(finalizePending(state, now)), compactionSteps, retry: null };
+    }
+    case 'error_occurred': {
+      const stopped = stopRunning(state, now);
+      const compactionSteps = state.compacting ? endSummary(state.compactionSteps, 'failed') : stopped.compactionSteps;
+      return pushNotice({ ...stopped, compactionSteps }, { tone: 'error', text: event.message });
+    }
     case 'question_requested':
       return {
         ...stopRunning(state, now),
@@ -352,13 +375,20 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       return { ...state, usage: addUsage(state.usage, event.token_usage), lastInputTokens: contextTokensOf(event.token_usage), lastContextWindow: event.token_usage.context_window || null };
     case 'compaction_started':
       return pushNotice(
-        { ...state, compacting: true, compactingSince: now, summaryPreview: { text: '', thinking: '' } },
+        {
+          ...state,
+          compacting: true,
+          compactingSince: now,
+          compactionSteps: startSteps(state.compactionSteps),
+          summaryPreview: { text: '', thinking: '' },
+        },
         { tone: 'info', text: 'Compacting context…' },
       );
     case 'compaction_completed': {
       let next: SessionViewState = {
         ...endCompaction(state),
         lastInputTokens: event.tokens_after,
+        compactionSteps: endSummary(state.compactionSteps, 'done'),
       };
       if (event.summary?.trim()) {
         next = pushNotice(next, { tone: 'compaction', label: 'Compaction', text: event.summary, markdown: true });
@@ -405,7 +435,8 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       // this view missed (opened or reloaded midway). Requiring `running` keeps
       // an idle session's handoff out, and guarantees the lock ends with the turn.
       if (state.loaded && state.running && !state.compacting && !state.handoff && !state.migration) {
-        return { ...state, compacting: true, compactingSince: now, summaryPreview };
+        const compactionSteps = startSteps(state.compactionSteps);
+        return { ...state, compacting: true, compactingSince: now, compactionSteps, summaryPreview };
       }
       return { ...state, summaryPreview };
     }
@@ -529,6 +560,16 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
           ),
         ],
       };
+    case 'context_status': {
+      if ((state.compactionSteps?.context ?? null) !== action.seen) return state;
+      const compactionSteps = reconcileSteps(state.compactionSteps, state.compacting, {
+        updating: action.updating,
+        last_error: action.lastError,
+      });
+      return compactionSteps === state.compactionSteps ? state : { ...state, compactionSteps };
+    }
+    case 'dismiss_compaction_steps':
+      return { ...state, compactionSteps: null };
     case 'local_compact':
       return { ...state, running: true, turnStartedAt: state.turnStartedAt ?? action.now, ...awaitingModel(action.now) };
     default:
