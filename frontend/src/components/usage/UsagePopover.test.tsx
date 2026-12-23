@@ -293,4 +293,90 @@ describe('UsagePopover', () => {
     (menuitem!.props.onClick as () => void)();
     expect(onOpenDetails).toHaveBeenCalledWith('codex');
   });
+
+  it('keeps provider names unclipped and uses short group labels / headline layout for real-shaped groups', () => {
+    const realOverview: UsageOverview = {
+      providers: [
+        {
+          id: 'claude',
+          label: 'Claude',
+          plan: 'Max',
+          status: 'ok',
+          message: null,
+          fetched_at: '2026-12-23T01:50:00Z',
+          can_refresh: true,
+          groups: [
+            {
+              label: 'All models',
+              windows: [
+                {
+                  id: 'weekly',
+                  label: 'Weekly',
+                  used_fraction: 0.4,
+                  resets_at: '2026-12-26T21:50:00Z',
+                },
+              ],
+            },
+            {
+              label: 'Fable only',
+              windows: [
+                {
+                  id: 'weekly',
+                  label: 'Weekly',
+                  used_fraction: 0,
+                  resets_at: '2026-12-26T21:50:00Z',
+                },
+              ],
+            },
+          ],
+          headline: { group: 'All models', window_id: 'weekly' },
+        },
+        {
+          id: 'antigravity',
+          label: 'Antigravity',
+          plan: null,
+          status: 'ok',
+          message: null,
+          fetched_at: '2026-12-23T01:50:00Z',
+          can_refresh: true,
+          groups: [
+            {
+              label: 'Gemini Models',
+              windows: [
+                { id: 'weekly', label: 'Weekly', used_fraction: 0.28, resets_at: null },
+              ],
+            },
+            {
+              label: 'Claude and GPT models',
+              windows: [
+                { id: 'weekly', label: 'Weekly', used_fraction: 1, resets_at: null },
+              ],
+            },
+          ],
+          headline: { group: 'Claude and GPT models', window_id: 'weekly' },
+        },
+      ],
+    };
+
+    const html = renderToStaticMarkup(
+      <UsagePopover
+        overview={realOverview}
+        prefs={DEFAULT_USAGE_PREFS}
+        nowMs={NOW_MS}
+        {...noopHandlers()}
+      />,
+    );
+
+    expect(html).toContain('Claude');
+    expect(html).toContain('3d 20h');
+    expect(html).toContain('40%');
+    expect(html).not.toContain('Fable only');
+
+    expect(html).toContain('Antigravity');
+    expect(html).toContain('Gemini');
+    expect(html).toContain('Claude/GPT');
+    expect(html).not.toContain('Gemini Models');
+    expect(html).not.toContain('Claude and GPT models');
+    expect(html).toContain('flex shrink-0 items-center gap-2');
+  });
 });

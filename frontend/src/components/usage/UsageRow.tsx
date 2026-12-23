@@ -118,9 +118,9 @@ export function UsageRow({
           variant === 'sheet' && 'min-h-[44px]',
         )}
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <UsageProviderMark id={provider.id} />
-          <span className="truncate font-medium text-fg">{provider.label}</span>
+          <span className="whitespace-nowrap font-medium text-fg">{provider.label}</span>
           {provider.plan && (
             <span className="shrink-0 text-xs text-muted">· {provider.plan}</span>
           )}
@@ -135,7 +135,7 @@ export function UsageRow({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center justify-end gap-2.5">
           {!hasData ? (
             <span
               className={clsx(
@@ -146,11 +146,11 @@ export function UsageRow({
               {emptyStatusLabel}
             </span>
           ) : groups.length > 1 ? (
-            <span className="flex items-center gap-1.5 text-xs tabular-nums text-fg">
+            <span className="flex min-w-0 items-center gap-1.5 text-xs tabular-nums text-fg">
               {groups.map((g, idx) => (
-                <span key={g.label} className="inline-flex items-center gap-1.5">
-                  {idx > 0 && <span className="text-muted">·</span>}
-                  <span className="text-muted">{g.label}</span>
+                <span key={g.label} className="inline-flex min-w-0 items-center gap-1.5">
+                  {idx > 0 && <span className="shrink-0 text-muted">·</span>}
+                  <span className="max-w-[96px] truncate text-muted">{g.label}</span>
                   {idx === groups.length - 1 && (
                     <ThinBar
                       usedFraction={g.usedFraction}
@@ -158,12 +158,12 @@ export function UsageRow({
                       label={`${provider.label} ${g.label}`}
                     />
                   )}
-                  <span className="font-medium text-fg">{g.percent}</span>
+                  <span className="shrink-0 font-medium text-fg">{g.percent}</span>
                 </span>
               ))}
             </span>
           ) : (
-            <span className="flex items-center gap-2.5 text-xs tabular-nums">
+            <span className="flex shrink-0 items-center gap-2.5 text-xs tabular-nums">
               {reset && <span className="text-muted">{reset}</span>}
               <ThinBar
                 usedFraction={headline.used_fraction}

@@ -97,11 +97,24 @@ export function statusText(status: UsageStatus): string {
 }
 
 /**
+ * Shorten verbose group labels for compact inline row summaries
+ * (e.g. `"Claude and GPT models"` -> `"Claude/GPT"`, `"Gemini Models"` -> `"Gemini"`).
+ */
+export function shortGroupLabel(label: string): string {
+  const trimmed = label.trim().replace(/\s+models$/i, '');
+  if (trimmed.toLowerCase() === 'claude and gpt') return 'Claude/GPT';
+  return trimmed;
+}
+
+/**
  * Summarize each group of a grouped provider using its most constrained window.
- * Returns an empty array when the provider has 1 or fewer groups.
+ * Returns an empty array when the provider has 1 or fewer groups, or when any
+ * group is named `"All models"` (case-insensitive), so those providers use the
+ * standard headline row layout.
  */
 export function groupSummary(provider: ProviderUsage, mode: UsageMode): UsageGroupSummaryItem[] {
   if (provider.groups.length <= 1) return [];
+  if (provider.groups.some((g) => g.label.trim().toLowerCase() === 'all models')) return [];
 
   const items: UsageGroupSummaryItem[] = [];
   for (const group of provider.groups) {
@@ -112,7 +125,7 @@ export function groupSummary(provider: ProviderUsage, mode: UsageMode): UsageGro
     const worstUsed = clampUsed(worst.used_fraction);
     const shown = displayFraction(worstUsed, mode);
     items.push({
-      label: group.label,
+      label: shortGroupLabel(group.label),
       usedFraction: worstUsed,
       displayFraction: shown,
       percent: formatPercent(shown),

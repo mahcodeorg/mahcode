@@ -11,6 +11,7 @@ import {
   orderedProviders,
   resetIn,
   rowTone,
+  shortGroupLabel,
   statusText,
   worstProvider,
 } from './usageModel';
@@ -138,6 +139,45 @@ describe('usageModel', () => {
       },
     ]);
     expect(groupSummary(antigravity, 'left').map((g) => g.percent)).toEqual(['15%', '78%']);
+  });
+
+  it('shortens group labels and skips inline summary when an All models group exists', () => {
+    expect(shortGroupLabel('Claude and GPT models')).toBe('Claude/GPT');
+    expect(shortGroupLabel('Gemini Models')).toBe('Gemini');
+    expect(shortGroupLabel('Custom models')).toBe('Custom');
+
+    const realAntigravity = {
+      ...allOk.providers.find((p) => p.id === 'antigravity')!,
+      groups: [
+        {
+          label: 'Gemini Models',
+          windows: [{ id: 'weekly', label: 'Weekly', used_fraction: 0.28, resets_at: null }],
+        },
+        {
+          label: 'Claude and GPT models',
+          windows: [{ id: 'weekly', label: 'Weekly', used_fraction: 1, resets_at: null }],
+        },
+      ],
+    };
+    expect(groupSummary(realAntigravity, 'used').map((g) => g.label)).toEqual([
+      'Gemini',
+      'Claude/GPT',
+    ]);
+
+    const realClaude = {
+      ...allOk.providers.find((p) => p.id === 'claude')!,
+      groups: [
+        {
+          label: 'All models',
+          windows: [{ id: 'weekly', label: 'Weekly', used_fraction: 0.4, resets_at: null }],
+        },
+        {
+          label: 'Fable only',
+          windows: [{ id: 'weekly', label: 'Weekly', used_fraction: 0, resets_at: null }],
+        },
+      ],
+    };
+    expect(groupSummary(realClaude, 'used')).toEqual([]);
   });
 
   it('maps rowTone thresholds at 0.79, 0.8, and 0.95', () => {
