@@ -26,6 +26,7 @@ export type BotSettingsPatch = Pick<
   | 'auto_compact_tokens'
   | 'auto_compact_on_idle'
   | 'context_enabled'
+  | 'quota_resume_enabled'
   | 'keep_recent_turns'
 >;
 
@@ -39,6 +40,7 @@ export type BotSettingsBot = Pick<
   | 'auto_compact_tokens'
   | 'auto_compact_on_idle'
   | 'context_enabled'
+  | 'quota_resume_enabled'
   | 'keep_recent_turns'
 >;
 
@@ -147,6 +149,9 @@ export function BotSettingsForm({
   const [keepContext, setKeepContext] = useState(Boolean(bot.context_enabled));
   /** Absent on daemons that predate Bot Context: hide the setting. */
   const contextSupported = bot.context_enabled !== undefined;
+  const [quotaResumeEnabled, setQuotaResumeEnabled] = useState(Boolean(bot.quota_resume_enabled));
+  /** Absent on daemons that predate proactive quota-reset reminders: hide the setting. */
+  const quotaResumeSupported = bot.quota_resume_enabled !== undefined;
   const [keepRecentTurns, setKeepRecentTurns] = useState(String(bot.keep_recent_turns));
   const [confirmDelete, setConfirmDelete] = useState(defaultConfirmDelete);
   const [deleting, setDeleting] = useState(false);
@@ -166,6 +171,7 @@ export function BotSettingsForm({
     setAutoCompactTokens(initialThreshold(bot.auto_compact_tokens));
     setAutoCompactOnIdle(Boolean(bot.auto_compact_on_idle));
     setKeepContext(Boolean(bot.context_enabled));
+    setQuotaResumeEnabled(Boolean(bot.quota_resume_enabled));
     setKeepRecentTurns(String(bot.keep_recent_turns));
   }, [
     bot.auto_compact_on_idle,
@@ -177,6 +183,7 @@ export function BotSettingsForm({
     bot.instructions,
     bot.keep_recent_turns,
     bot.name,
+    bot.quota_resume_enabled,
   ]);
 
   const parsedTurns = Number.parseInt(keepRecentTurns, 10);
@@ -198,6 +205,7 @@ export function BotSettingsForm({
     normalizedThreshold !== (bot.auto_compact_tokens ?? null) ||
     autoCompactOnIdle !== Boolean(bot.auto_compact_on_idle) ||
     keepContext !== Boolean(bot.context_enabled) ||
+    quotaResumeEnabled !== Boolean(bot.quota_resume_enabled) ||
     normalizedTurns !== bot.keep_recent_turns;
 
   const canSave = !busy && trimmedName.length > 0 && isDirty;
@@ -228,6 +236,7 @@ export function BotSettingsForm({
       auto_compact_tokens: normalizedThreshold,
       auto_compact_on_idle: autoCompactOnIdle,
       ...(contextSupported ? { context_enabled: keepContext } : {}),
+      ...(quotaResumeSupported ? { quota_resume_enabled: quotaResumeEnabled } : {}),
       keep_recent_turns: normalizedTurns,
     });
   };
@@ -368,6 +377,32 @@ export function BotSettingsForm({
                 </p>
               </div>
             </SettingsGroup>
+
+            {quotaResumeSupported ? (
+              <SettingsGroup title="Quota">
+                <label
+                  htmlFor="bot-quota-resume"
+                  className="flex cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:px-5"
+                >
+                  <input
+                    id="bot-quota-resume"
+                    type="checkbox"
+                    checked={quotaResumeEnabled}
+                    disabled={saving}
+                    onChange={(event) => setQuotaResumeEnabled(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
+                  />
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block text-[13.5px] font-medium text-fg">
+                      Proactive quota-reset reminder
+                    </span>
+                    <span className="block text-[12.5px] leading-snug text-muted">
+                      When 5h quota reaches 90% while this bot is running or waiting on active sessions or subagents, automatically schedule a one-time follow-up after the reset.
+                    </span>
+                  </span>
+                </label>
+              </SettingsGroup>
+            ) : null}
 
             {onDelete ? (
               <SettingsGroup title="Danger zone">

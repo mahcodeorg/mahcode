@@ -73,6 +73,7 @@ pub mod bot_mcp_setup;
 pub mod bot_compactor_split;
 pub mod bot_compactor;
 pub(crate) mod bot_compactor_summary;
+pub mod bot_quota_resume;
 #[cfg(test)]
 #[path = "bot_compactor_tests.rs"]
 mod bot_compactor_tests;

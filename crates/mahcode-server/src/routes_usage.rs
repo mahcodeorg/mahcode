@@ -214,6 +214,7 @@ fn emit_usage_updated(state: &AppState, id: UsageProviderId) {
     let _ = state.event_bus.publish(SystemEvent::UsageUpdated {
         provider: id.as_str().to_string(),
     });
+    crate::bot_quota_resume::spawn_check_for_provider(state, id);
 }
 
 async fn fetch_provider(

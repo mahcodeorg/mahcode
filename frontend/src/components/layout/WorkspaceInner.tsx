@@ -767,6 +767,7 @@ export function WorkspaceInner({
         models={data.models}
         // Unknown with no bots yet; an older daemon lists them without the field.
         contextSupported={bots.bots.length === 0 || bots.bots.some((b) => b.context_enabled !== undefined)}
+        quotaResumeSupported={bots.bots.length === 0 || bots.bots.some((b) => b.quota_resume_enabled !== undefined)}
         pending={creatingBot}
         error={createBotError}
         onSubmit={handleCreateBotSubmit}

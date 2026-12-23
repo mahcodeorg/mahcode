@@ -249,7 +249,7 @@ pub struct ProjectRecord {
 #[path = "db_session_record.rs"]
 mod session_record;
 pub use session_record::SessionRecord;
-use session_record::session_from_row;
+pub(crate) use session_record::session_from_row;
 
 /// A persisted message record.
 #[derive(Clone, Debug, Serialize, Deserialize)]

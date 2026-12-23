@@ -51,6 +51,7 @@ pub struct CreateBotRequest {
     pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
     pub context_enabled: Option<bool>,
+    pub quota_resume_enabled: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -69,6 +70,7 @@ pub struct UpdateBotRequest {
     pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
     pub context_enabled: Option<bool>,
+    pub quota_resume_enabled: Option<bool>,
 }
 
 /// Enriched bot representation returned by REST endpoints.
@@ -382,6 +384,7 @@ pub async fn create_bot(
         auto_compact_on_idle: req.auto_compact_on_idle.unwrap_or(false),
         keep_recent_turns,
         context_enabled: req.context_enabled.unwrap_or(false),
+        quota_resume_enabled: req.quota_resume_enabled.unwrap_or(false),
         created_at: now,
         updated_at: now,
     };
@@ -500,6 +503,7 @@ pub async fn update_bot(
         auto_compact_on_idle: req.auto_compact_on_idle,
         keep_recent_turns,
         context_enabled: req.context_enabled,
+        quota_resume_enabled: req.quota_resume_enabled,
     };
 
     let updated = match state.db.update_bot(&id, &patch) {

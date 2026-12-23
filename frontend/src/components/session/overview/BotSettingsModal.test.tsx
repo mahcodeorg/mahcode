@@ -229,6 +229,23 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(render(undefined)).not.toContain('Keep Bot Context');
   });
 
+  it('offers Proactive quota-reset reminder on General only when the daemon reports the field', () => {
+    const render = (quota_resume_enabled: boolean | undefined) =>
+      renderToStaticMarkup(
+        <BotSettingsForm
+          bot={{ ...baseBot, quota_resume_enabled }}
+          models={testModels}
+          initialTab="general"
+          onSave={() => undefined}
+          onClose={() => undefined}
+        />,
+      );
+    expect(render(true)).toMatch(/id="bot-quota-resume"[^>]*checked=""/);
+    expect(render(false)).toContain('Proactive quota-reset reminder');
+    expect(render(false)).not.toMatch(/id="bot-quota-resume"[^>]*checked/);
+    expect(render(undefined)).not.toContain('Proactive quota-reset reminder');
+  });
+
   it('opens directly on the Schedules tab with Done footer when clean', () => {
     const dummyApi = {
       listAutomations: async () => [],
