@@ -16,14 +16,17 @@ use crate::db_bots::BotRecord;
 pub(super) const HELP: &str = "This chat talks to your mahcode Project Bots.\n\n\
 • Reply to a bot's message to answer that bot.\n\
 • Just type to talk to the bot you last talked to.\n\
-• /bots chooses a bot.\n\n\
+• /bots chooses a bot.\n\
+• /stop stops what the current bot is doing (or reply /stop to its message).\n\
+• Send photos and files, with or without a caption.\n\
+• A bot's question or permission request comes with buttons.\n\
+• Voice messages are not supported.\n\n\
 Bots appear here when Telegram is switched on in their settings.";
 const NO_BOTS: &str = "No bot has Telegram switched on. Turn it on in a bot's settings in mahcode.";
 const UNKNOWN_REPLY: &str =
     "I no longer know which bot wrote that message, so nothing was sent. Choose a bot with /bots.";
 const DELETED_BOT: &str = "That bot no longer exists, so nothing was sent.";
 const OFF_BOT: &str = "That bot has Telegram switched off, so nothing was sent.";
-const TEXT_ONLY: &str = "Only text messages work here for now.";
 /// Characters of the replied-to message quoted to the bot.
 const QUOTE_CHARS: usize = 200;
 
@@ -40,9 +43,25 @@ pub(super) enum Action {
         text: &'static str,
     },
     Deliver(MessageId),
+    /// Stop the bot's running turn.
+    Stop {
+        chat_id: i64,
+        bot_id: String,
+    },
+    /// Carry out a claimed answer or decision.
+    Respond {
+        prompt_id: String,
+        callback_id: Option<String>,
+    },
+    /// Redraw the choices of a multiple-choice question.
+    Buttons {
+        chat_id: i64,
+        message_id: i64,
+        rows: Vec<Vec<Button>>,
+    },
 }
 
-fn say(chat_id: i64, text: impl Into<String>) -> Vec<Action> {
+pub(super) fn say(chat_id: i64, text: impl Into<String>) -> Vec<Action> {
     vec![Action::Say {
         chat_id,
         text: text.into(),
@@ -119,7 +138,7 @@ fn quoted(replied: Option<&Message>, text: &str) -> String {
 
 impl Shared {
     /// Accept `content` for `bot` and remember it as the current one.
-    fn accept(&mut self, chat_id: i64, bot: &BotRecord, content: String) -> Vec<Action> {
+    pub(super) fn accept(&mut self, chat_id: i64, bot: &BotRecord, content: String) -> Vec<Action> {
         let message_id = MessageId::new();
         self.chat.chats.entry(chat_id).or_default().current_bot = Some(bot.id.clone());
         self.chat.inbox.push(Inbound {
@@ -131,16 +150,23 @@ impl Shared {
             }),
             content,
             choice: None,
-            told_to_open: false,
+            files: Vec::new(),
+            album: None,
         });
         vec![Action::Deliver(message_id)]
     }
 
-    fn on_text(&mut self, db: &Database, timing: Timing, message: &Message) -> Vec<Action> {
+    /// Route `text` (the message's text or caption) to a bot. With `files`
+    /// it is never a command or the answer to a question.
+    pub(super) fn route(
+        &mut self,
+        db: &Database,
+        timing: Timing,
+        message: &Message,
+        text: &str,
+        files: bool,
+    ) -> Vec<Action> {
         let chat_id = message.chat.id;
-        let Some(text) = message.text.as_deref() else {
-            return say(chat_id, TEXT_ONLY);
-        };
         let current = self
             .chat
             .chats
@@ -148,9 +174,11 @@ impl Shared {
             .and_then(|c| c.current_bot.clone());
         let command = text.split_whitespace().next().unwrap_or_default();
         // `/bots@name_bot` is the same command.
-        match command.split_once('@').map_or(command, |(c, _)| c) {
+        let command = command.split_once('@').map_or(command, |(c, _)| c);
+        match if files { "" } else { command } {
             "/start" | "/help" => return say(chat_id, HELP),
             "/bots" => return bot_list(db, chat_id, current.as_deref(), "Choose a bot:"),
+            "/stop" => return self.stop_command(db, message, current),
             _ => {}
         }
         let state = self.chat.chats.entry(chat_id).or_default();
@@ -158,6 +186,11 @@ impl Shared {
         state.last_user_message_id = since.max(message.message_id);
 
         if let Some(replied) = message.reply_to_message.as_deref() {
+            if !files
+                && let Some(actions) = self.on_prompt_reply(db, chat_id, replied.message_id, text)
+            {
+                return actions;
+            }
             let Some(bot_id) = self.chat.sender(chat_id, replied.message_id) else {
                 return say(chat_id, UNKNOWN_REPLY);
             };
@@ -175,7 +208,7 @@ impl Shared {
             .collect();
         match writers.as_slice() {
             [] => match current.map(|id| usable_bot(db, &id)) {
-                Some(Ok(bot)) => self.accept(chat_id, &bot, text.to_string()),
+                Some(Ok(bot)) => self.plain(chat_id, &bot, text, files),
                 Some(Err(why)) => bot_list(db, chat_id, None, &format!("{why} Choose a bot:")),
                 None => bot_list(
                     db,
@@ -184,8 +217,42 @@ impl Shared {
                     "Choose a bot first, then send your message:",
                 ),
             },
-            [bot] => self.accept(chat_id, bot, text.to_string()),
+            [bot] => self.plain(chat_id, bot, text, files),
             several => self.ask_who(db, timing, chat_id, several, text),
+        }
+    }
+
+    fn stop_command(
+        &mut self,
+        db: &Database,
+        message: &Message,
+        current: Option<String>,
+    ) -> Vec<Action> {
+        let chat_id = message.chat.id;
+        let target = match message.reply_to_message.as_deref() {
+            Some(replied) => match self.chat.sender(chat_id, replied.message_id) {
+                Some(bot_id) => Some(bot_id.to_string()),
+                None => return say(chat_id, UNKNOWN_REPLY),
+            },
+            None => current,
+        };
+        let Some(target) = target else {
+            return bot_list(db, chat_id, None, "Choose a bot first, then send /stop:");
+        };
+        match usable_bot(db, &target) {
+            Ok(bot) => vec![Action::Stop {
+                chat_id,
+                bot_id: bot.id,
+            }],
+            Err(why) => say(chat_id, why),
+        }
+    }
+
+    fn plain(&mut self, chat_id: i64, bot: &BotRecord, text: &str, files: bool) -> Vec<Action> {
+        if files {
+            self.accept(chat_id, bot, text.to_string())
+        } else {
+            self.answer_or_accept(chat_id, bot, text)
         }
     }
 
@@ -223,7 +290,8 @@ impl Shared {
                 id,
                 expires_at: chrono::Utc::now().timestamp() + timing.choice_ttl.as_secs() as i64,
             }),
-            told_to_open: false,
+            files: Vec::new(),
+            album: None,
         });
         vec![Action::Say {
             chat_id,
@@ -238,6 +306,9 @@ impl Shared {
             text,
         };
         let data = query.data.as_deref().unwrap_or_default();
+        if let Some(press) = data.strip_prefix("r:") {
+            return self.on_press(db, query, chat_id, press);
+        }
         if let Some(bot_id) = data.strip_prefix("b:") {
             return match usable_bot(db, bot_id) {
                 Ok(bot) => {
@@ -320,7 +391,7 @@ impl TelegramHandle {
         let actions = match (&update.message, &update.callback_query) {
             (Some(message), _) => match message.from.as_ref() {
                 Some(from) if shared.owner_of(from.id, &message.chat) => {
-                    shared.on_text(&db, timing, message)
+                    shared.on_message(&db, timing, message)
                 }
                 _ => return Some(Vec::new()),
             },
@@ -368,6 +439,22 @@ impl TelegramHandle {
                 }
             }
             Action::Deliver(message_id) => self.deliver(message_id),
+            Action::Stop { chat_id, bot_id } => self.stop_bot(chat_id, &bot_id).await,
+            Action::Respond {
+                prompt_id,
+                callback_id,
+            } => self.respond(prompt_id, callback_id).await,
+            Action::Buttons {
+                chat_id,
+                message_id,
+                rows,
+            } => {
+                if let Some(api) = self.api()
+                    && let Err(error) = api.edit_keyboard(chat_id, message_id, &rows).await
+                {
+                    tracing::debug!(%error, "telegram: could not redraw buttons");
+                }
+            }
         }
     }
 }

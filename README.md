@@ -107,7 +107,7 @@ Full design: [`docs/plans/bots.md`](docs/plans/bots.md).
 
 Connect a single `@BotFather` bot from **Settings → Integrations → Telegram** (`frontend/src/components/settings/sections/TelegramSection.tsx`). The daemon long-polls `getUpdates` directly, so no public address or webhook is needed. Account linking uses a single-use, 10-minute code in private chats (single-owner), with live status, enable/disable toggle, unlink, and test message controls.
 
-Bots send you messages on Telegram with the `send_telegram` tool — the daemon prefixes each message with the bot's emoji and bold name and routes your replies back to the bot that sent it.
+Bots send you messages and project files on Telegram with the `send_telegram` tool — the daemon prefixes each message with the bot's emoji and bold name and routes your replies back to the bot that sent it. You can send photos and files, answer a bot's questions, allow or deny its permission requests once, and `/stop` its running turn. Voice messages, groups and several users are not supported.
 
 Design reference: [`docs/plans/telegram.md`](docs/plans/telegram.md).
 

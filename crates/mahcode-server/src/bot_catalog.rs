@@ -58,6 +58,11 @@ pub(crate) fn adapt(name: &str, description: &mut String, parameters: &mut Value
 /// `tools/list` for `caller`.
 pub(crate) fn tools_list_for(state: &AppState, caller: Option<SessionId>) -> Value {
     let mut list = crate::mcp::handle_tools_list(state);
+    if !crate::telegram::tool::listed_for(state, caller)
+        && let Some(tools) = list["tools"].as_array_mut()
+    {
+        tools.retain(|tool| tool["name"] != crate::telegram::tool::NAME);
+    }
     if crate::bot_wait::bot_caller(state, caller).is_none() {
         return list;
     }

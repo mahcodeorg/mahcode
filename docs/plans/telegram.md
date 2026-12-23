@@ -80,13 +80,12 @@ the linking code), send a test message, unlink and switch the bot off. They get
   `setMyCommands`.
 - A message enters the session like one from the app: it steers a running turn,
   else starts or queues one (behind compaction too). The transcript marks it
-  `messages.via = 'telegram'` and the app shows "via Telegram". While a
-  structured question is pending, or the session is being combined, it is
-  refused with a reason.
+  `messages.via = 'telegram'` and the app shows "via Telegram". While the
+  session is being combined, or a question is pending that the message does not
+  answer, it is refused with a reason.
 - The final assistant text of that turn is sent back, with "typing" shown
   meanwhile. Tool steps, thinking and turns without a Telegram message are not
-  sent. A failed or stopped turn sends one short line. A question or permission
-  prompt sends "open mahcode" once; answering from Telegram is step 3.
+  sent. A failed or stopped turn sends one short line.
 - `send_telegram` (`text`, plus `bot_id` / `session_id` when the caller is
   unknown) is in the shared MCP catalog. A known caller sends only as its own
   bot; workers are refused. 10 messages a minute and 60 an hour per bot
@@ -128,4 +127,75 @@ was off are handled when it starts (Telegram keeps them for 24 hours).
 (table `bot_telegram`). Tests: `tests_chat.rs`, `tests_chat_tools.rs`,
 `format_tests.rs`.
 
-Not yet: photos, files, voice, approval buttons, several people.
+## Step 3 (built): questions, approvals, files, stop
+
+### Questions and permission requests
+
+- Sent for the bot's own session and, for permissions, its direct subagents
+  (named): what the app shows on the bot. Requests of worker sessions the bot
+  created are not sent, because the app does not show them on the bot.
+- Sent when the turn came from Telegram; otherwise only with "Also message me
+  about important events". Each request is sent once per chat.
+- Questions: a button per option; multiple choice toggles, then **Done**. A
+  reply to the message answers with typed text, and so does just typing when
+  that bot is the one the message goes to. More than 12 options have no
+  buttons. The only answerable questions are those of the `question` tool; the
+  CLI engines' own question tools are not answerable in the app either.
+- Permissions: **Allow once** and **Deny** only; never a directory grant or a
+  mode change. The command or path is cut after 12 lines or 700 characters,
+  and the message says so. Control and direction characters are shown as
+  escapes. Typed text never approves.
+- Answers go the app's way (turn lock, then the same dispatch or
+  `PermissionCoordinator::resolve`), and the continued turn's final answer is
+  sent back.
+- Button data is `r:<128 random bits>:<choice>`. A press is saved in
+  `chat.json` before the offset moves and carried out once.
+- When a request ends elsewhere (answered or decided in the app, turn stopped,
+  daemon restarted, bot switched off or deleted, Telegram switched off or
+  unlinked) the message is edited to say so and loses its buttons. A question
+  survives a restart; a permission request does not. A request closed by a
+  switch is not sent again when it is switched back on.
+
+### Files from the user
+
+- Photos and documents, with or without captions; an album is one message (it
+  waits 1.5 s for the next part). At most 8 files, 20 MB each (the Bot API's
+  download limit).
+- Stored in the session's attachment directory, where app uploads live, and
+  removed with the session. Images up to 10 MB are handed over like app
+  attachments (the path on its own line); other files as a named path with a
+  note that they are data. Telegram's file path is never used as a path.
+- Voice, video, video notes, audio, stickers, locations, contacts and anything
+  else get a one-line answer. There is no speech-to-text on the server
+  (dictation runs in the client).
+
+### Files from a bot
+
+- `send_telegram` takes `files` (at most 10, 50 MB each; images up to 10 MB go
+  as photos, the rest as documents). Each file counts against the rate limit.
+- Only regular files inside the bot's project, its workspaces or mahcode's
+  attachment directory, judged after resolving symlinks. Refused: the data
+  directory outside those, `.env*`, keys, credential and database files and
+  directories, files holding a private key or the bot token, and files with
+  several hard links. One refusal sends nothing.
+- In `ask` permission mode the user approves the files first (once).
+- The name and content rules catch mistakes. They are not a sandbox: a bot with
+  shell access can rename or encode a secret.
+
+### `/stop` and the tool list
+
+- `/stop` stops the current bot (or the one replied to) like the app's Stop,
+  and only when something is running or on its way.
+- `send_telegram` is listed for bots with Telegram on and for callers that
+  cannot be identified. API-provider bots get its schema directly.
+
+### Code
+
+`telegram/`: `prompts.rs`, `requests.rs`, `files_in.rs`, `files_out.rs`,
+`stop.rs`. Tests: `tests_prompts.rs`, `tests_permissions.rs`,
+`tests_files_in.rs`, `tests_files_out.rs`, `tests_stop.rs`.
+
+### Left out
+
+Several people, groups, voice (and the other media above), "always allow" or
+mode changes from Telegram, requests of worker sessions.

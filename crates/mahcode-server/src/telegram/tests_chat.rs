@@ -1,8 +1,9 @@
 //! The linked owner's chat with Project Bots, against [`super::fake`] and a
 //! scripted model.
 
-use std::sync::Arc;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -10,7 +11,7 @@ use chrono::Utc;
 use futures_util::stream;
 use mahcode_core::{Role, Session, SessionStatus, SystemEvent};
 use mahcode_provider::{
-    BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
+    BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -25,6 +26,16 @@ use crate::db::{Database, ProjectRecord};
 use crate::db_bots::BotRecord;
 use crate::{AppState, TranscriptManager};
 
+#[path = "tests_files_in.rs"]
+mod files_in;
+#[path = "tests_files_out.rs"]
+mod files_out;
+#[path = "tests_permissions.rs"]
+mod permissions;
+#[path = "tests_prompts.rs"]
+mod prompts;
+#[path = "tests_stop.rs"]
+mod stop;
 #[path = "tests_chat_tools.rs"]
 mod tools;
 
@@ -35,6 +46,10 @@ pub(super) struct Model {
     calls: AtomicUsize,
     gate: Arc<Semaphore>,
     gated: std::sync::atomic::AtomicBool,
+    /// Tool calls to make, one per request, before answering with text.
+    pub tools: Mutex<VecDeque<(&'static str, Value)>>,
+    /// Names of the tools offered in the latest request.
+    pub offered: Mutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -43,15 +58,23 @@ impl LlmProvider for Model {
         "telegram-test"
     }
 
-    async fn stream(&self, _: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+    async fn stream(&self, request: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+        *self.offered.lock().unwrap() = request.tools.iter().map(|t| t.name.clone()).collect();
         let index = self.calls.fetch_add(1, Ordering::SeqCst);
         if self.gated.load(Ordering::SeqCst) {
             self.gate.acquire().await.unwrap().forget();
         }
-        let chunks = [
-            StreamChunk::Content(format!("**reply** {index}")),
-            StreamChunk::Done(None),
-        ];
+        let call = self.tools.lock().unwrap().pop_front();
+        let chunk = match call {
+            Some((name, arguments)) => StreamChunk::ToolCall(ToolCallDelta {
+                index: 0,
+                id: Some(format!("call-{index}")),
+                name: Some(name.to_string()),
+                arguments_delta: arguments.to_string(),
+            }),
+            None => StreamChunk::Content(format!("**reply** {index}")),
+        };
+        let chunks = [chunk, StreamChunk::Done(None)];
         Ok(Box::pin(stream::iter(chunks.map(Ok))))
     }
 }
@@ -66,9 +89,12 @@ pub(super) struct Chat {
 
 fn app_state(dir: &TempDir, model: Arc<Model>) -> AppState {
     let db = Arc::new(Database::open_in_memory().unwrap());
+    // The test directory is the data directory; the project is beside it.
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
     db.insert_project(&ProjectRecord {
         id: "p".into(),
-        path: dir.path().to_string_lossy().into_owned(),
+        path: project.to_string_lossy().into_owned(),
         name: "proj".into(),
         created_at: Utc::now(),
     })
@@ -117,6 +143,8 @@ impl Chat {
             calls: AtomicUsize::new(0),
             gate: Arc::new(Semaphore::new(0)),
             gated: Default::default(),
+            tools: Default::default(),
+            offered: Default::default(),
         });
         let state = app_state(&dir, model.clone());
         let handle = handle_at(dir.path(), &fake.url, timing);
@@ -490,35 +518,13 @@ async fn turns_not_started_from_telegram_send_nothing() {
 }
 
 #[tokio::test]
-async fn failures_and_questions_are_told_briefly() {
+async fn a_failure_waits_for_the_turn_to_end() {
     let chat = Chat::start().await;
     let fox = chat.bot("Fox");
     chat.bot_says(&fox, "hi").await;
     chat.shut_gate();
     chat.say("go");
     chat.running(&fox).await;
-    for _ in 0..2 {
-        let _ = chat
-            .state
-            .event_bus
-            .publish(SystemEvent::QuestionRequested {
-                session_id: fox.session_id,
-                message_id: mahcode_core::MessageId::new(),
-                call_id: "c".into(),
-                question: "secret question".into(),
-                options: Vec::new(),
-                multi: false,
-            });
-    }
-    chat.reply_containing("Open mahcode to answer").await;
-    tokio::time::sleep(Duration::from_millis(60)).await;
-    let told = chat
-        .replies()
-        .iter()
-        .filter(|r| r.contains("Open mahcode"))
-        .count();
-    assert_eq!(told, 1);
-
     chat.state
         .db
         .finish_session_run_with_error(

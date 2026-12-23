@@ -14,6 +14,7 @@ mod security;
 
 pub(super) fn timing() -> Timing {
     Timing {
+        album_wait: Duration::from_millis(250),
         poll_secs: 0,
         backoff_start: Duration::from_millis(20),
         backoff_max: Duration::from_millis(40),

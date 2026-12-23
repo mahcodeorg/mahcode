@@ -139,7 +139,7 @@ pub(crate) fn apply(mut registry: ToolRegistry) -> (ToolRegistry, Option<OnDeman
     let deferrable: Vec<ToolDefinition> = registry
         .definitions()
         .into_iter()
-        .filter(|d| !ALWAYS_LOADED.contains(&d.name.as_str()))
+        .filter(|d| !ALWAYS_LOADED.contains(&d.name.as_str()) && !settings.pinned.contains(&d.name))
         .collect();
     let total: usize = deferrable.iter().map(size).sum();
     let candidates: Vec<String> = deferrable.into_iter().map(|d| d.name).collect();

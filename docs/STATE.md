@@ -18,6 +18,12 @@
 - Limit: error notices are not persisted, so after a reload a faulted turn the user replied to reads "Worked"; its failed tool card stays red.
 - Gates: `vitest` 1,750 passed, `tsc -b`, production build, `check-naming.sh` clean.
 
+### Telegram step 3: questions, approvals, files, /stop (2026-12-24)
+
+- Bot questions and permission requests (Allow once / Deny only) are answered from Telegram; photos, documents and albums reach the bot; `send_telegram` takes project files; `/stop` stops the current bot. `send_telegram` is listed only for bots with Telegram on and unidentified callers. See `docs/plans/telegram.md`.
+- Gates (with `origin/main` 09f4be7 merged): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 3,034 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,745 passed, `tsc -b`, production build.
+- Checked with a throwaway daemon, fake Bot API and fake model: linking, a question, a permission, an incoming document, outgoing file approval, voice, `/stop`, `/help`; no token in the trace log. Not checked: the real Telegram API or app, a real model, the CLI engines.
+
 ### Project Bots never block on a session (2026-12-24)
 
 - A bot's tool list has no `wait_for_session` / `wait_idle` and no wait options on `send_message`; built-in agent tools are not registered for it. Other callers keep the wait tools, with neutral wording.
