@@ -1,17 +1,16 @@
-import { clsx } from 'clsx';
 import { Bot, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { BotView } from '../../api/bots';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { HostSection } from '../../sidebar/hostSections';
 import { BotRow } from '../bots/BotRow';
-import {
-  managedSessionDotClass,
-  managedSessionLabel,
-  sortManagedSessions,
-} from '../session/overview/ManagedSessionsModal';
+import { sortManagedSessions } from '../session/overview/ManagedSessionsModal';
+import { BotSessionList } from './BotSessionList';
+import { canFoldSessions } from './botSessionRows';
 
-export const MANAGED_SESSIONS_LIMIT = 5;
+// Bots the user opened or closed by hand. Module-level because the sidebar
+// unmounts with the phone drawer and when switching to Workspaces.
+const manualOpenByBot = new Map<string, boolean>();
 
 export interface BotsSidebarViewProps {
   projects: readonly ProjectRecord[];
@@ -102,14 +101,12 @@ export function BotsSidebarView({
   onCreateBot,
   nowMs,
 }: BotsSidebarViewProps) {
-  const [expandedBotIds, setExpandedBotIds] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleBotExpanded = (botId: string) => {
-    setExpandedBotIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(botId)) next.delete(botId);
-      else next.add(botId);
-      return next;
-    });
+  const [manualOpen, setManualOpen] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map(manualOpenByBot),
+  );
+  const setBotOpen = (botId: string, open: boolean) => {
+    manualOpenByBot.set(botId, open);
+    setManualOpen(new Map(manualOpenByBot));
   };
   const visibleProjects = useMemo(
     () =>
@@ -231,15 +228,12 @@ export function BotsSidebarView({
   return (
     <div className="flex flex-col gap-px pt-0.5" data-testid="bots-sidebar-list">
       {entries.map(({ bot, projectLabel, session, runningManagedCount }) => {
-        const rawManaged = managedSessionsByBot?.get(bot.session_id) ?? [];
-        const sortedManaged = rawManaged.length > 0 ? sortManagedSessions(rawManaged) : [];
-        const isExpanded = expandedBotIds.has(bot.id);
-        const hasMore = sortedManaged.length > MANAGED_SESSIONS_LIMIT;
-        const visibleManaged =
-          hasMore && !isExpanded
-            ? sortedManaged.slice(0, MANAGED_SESSIONS_LIMIT)
-            : sortedManaged;
-        const remaining = sortedManaged.length - MANAGED_SESSIONS_LIMIT;
+        const managed = sortManagedSessions(managedSessionsByBot?.get(bot.session_id) ?? []);
+        const selected = bot.session_id === activeSessionId;
+        // The bot in use opens by itself; a choice made by hand wins.
+        const expanded =
+          manualOpen.get(bot.id) ?? (selected || managed.some((m) => m.id === activeSessionId));
+        const listId = `bot-sessions-${bot.id}`;
 
         return (
           <div key={bot.id} className="flex flex-col">
@@ -247,87 +241,35 @@ export function BotsSidebarView({
               bot={bot}
               session={session}
               projectLabel={projectLabel}
-              selected={bot.session_id === activeSessionId}
+              selected={selected}
               showModel={showModels}
               runningManagedCount={runningManagedCount}
               compactingSessionIds={compactingSessionIds}
               onSelect={onSelectBot}
               nowMs={nowMs}
+              sessionsToggle={
+                canFoldSessions(managed, activeSessionId, compactingSessionIds)
+                  ? {
+                      count: managed.length,
+                      expanded,
+                      controlsId: listId,
+                      onToggle: () => setBotOpen(bot.id, !expanded),
+                    }
+                  : undefined
+              }
+              hideSessionCount={managed.length > 0}
             />
-            {sortedManaged.length > 0 ? (
-              <ul
-                aria-label={`${bot.name} managed sessions`}
-                data-testid="bot-managed-sessions"
-                data-managed-for={bot.id}
-                className="ml-4 space-y-px border-l border-border/60 py-0.5 pl-2"
-              >
-                {visibleManaged.map((managed) => {
-                  const running = managed.status === 'running';
-                  const faulted = managed.status === 'faulted';
-                  const selected = managed.id === activeSessionId;
-                  const label = managedSessionLabel(managed);
-                  return (
-                    <li key={managed.id}>
-                      <button
-                        type="button"
-                        data-testid="bot-managed-session-row"
-                        data-session-id={managed.id}
-                        aria-current={selected ? 'true' : undefined}
-                        onClick={() => onSelectManagedSession?.(managed)}
-                        className={clsx(
-                          'flex h-6 touch:h-8 w-full items-center gap-1.5 rounded px-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
-                          selected ? 'bg-accent/15 text-fg' : 'hover:bg-fg/[0.05]',
-                        )}
-                      >
-                        <span
-                          className={clsx(
-                            'h-1.5 w-1.5 shrink-0 rounded-full',
-                            managedSessionDotClass(managed),
-                          )}
-                          aria-hidden
-                        />
-                        <span
-                          className={clsx(
-                            'min-w-0 flex-1 truncate text-[11.5px]',
-                            running
-                              ? 'shimmer-text font-medium'
-                              : faulted
-                                ? 'text-danger'
-                                : selected
-                                  ? 'font-medium text-fg'
-                                  : 'text-fg/85',
-                          )}
-                        >
-                          {label}
-                        </span>
-                        {managed.attention ? (
-                          <span className="shrink-0 rounded bg-warn/15 px-1 text-[10px] font-medium leading-[15px] text-warn">
-                            {managed.attention}
-                          </span>
-                        ) : (
-                          <span className="shrink-0 text-[10.5px] text-faint">
-                            {managed.status}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-                {hasMore ? (
-                  <li>
-                    <button
-                      type="button"
-                      data-testid="bot-managed-sessions-toggle"
-                      aria-expanded={isExpanded}
-                      onClick={() => toggleBotExpanded(bot.id)}
-                      className="flex h-6 touch:h-8 w-full items-center rounded px-1.5 text-left text-[11px] text-muted transition-colors hover:bg-fg/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-                    >
-                      {isExpanded ? 'Show less' : `Show more (+${remaining})`}
-                    </button>
-                  </li>
-                ) : null}
-              </ul>
-            ) : null}
+            <BotSessionList
+              id={listId}
+              botId={bot.id}
+              botName={bot.name}
+              sessions={managed}
+              expanded={expanded}
+              activeSessionId={activeSessionId}
+              compactingSessionIds={compactingSessionIds}
+              onSelect={onSelectManagedSession}
+              nowMs={nowMs}
+            />
           </div>
         );
       })}

@@ -1,4 +1,5 @@
 import { clsx } from 'clsx';
+import { ChevronRight } from 'lucide-react';
 import type { BotView } from '../../api/bots';
 import type { SessionRecord } from '../../api/types';
 import { findModelInfo } from '../../lib/models';
@@ -26,6 +27,15 @@ export interface BotRowProps {
   compactingSessionIds?: ReadonlySet<string>;
   onSelect?: (bot: BotView) => void;
   nowMs?: number;
+  /** Expand control for the bot's session list, shown at the end of the last line. */
+  sessionsToggle?: {
+    count: number;
+    expanded: boolean;
+    controlsId: string;
+    onToggle: () => void;
+  };
+  /** Leave the session count out of the counts text (the sessions are listed). */
+  hideSessionCount?: boolean;
 }
 
 /** One bot in the sidebar: live avatar, name and status, role, context and activity. */
@@ -39,6 +49,8 @@ export function BotRow({
   compactingSessionIds,
   onSelect,
   nowMs,
+  sessionsToggle,
+  hideSessionCount = false,
 }: BotRowProps) {
   const models = useSessionModels();
   const presence = botPresence(bot, runningManagedCount, compactingSessionIds);
@@ -46,7 +58,9 @@ export function BotRow({
   const statusText = botStatusLabel(bot, runningManagedCount, compacting);
   const status = botRowStatus(bot, runningManagedCount, compacting);
   const role = botRole(bot);
-  const counts = botCountsText(bot);
+  const counts = botCountsText(
+    hideSessionCount ? { ...bot, managed_session_count: 0 } : bot,
+  );
   const modelId = bot.selected_model ?? session?.selected_model;
   const model = showModel ? shortModelName(modelId) : null;
   const gauge = contextGauge(
@@ -56,7 +70,7 @@ export function BotRow({
   const lastAt = session ? (session.last_message_at ?? session.updated_at) : null;
   const ago = formatAgo(lastAt, nowMs);
 
-  return (
+  const row = (
     <button
       type="button"
       draggable
@@ -128,15 +142,51 @@ export function BotRow({
           </span>
           {ago && lastAt ? (
             <span
-              className="shrink-0 text-faint"
+              className={clsx('shrink-0 text-faint', sessionsToggle && 'bot-row-ago-yields')}
               data-testid="bot-row-ago"
               title={`Last interaction: ${new Date(lastAt).toLocaleString()}`}
             >
               {ago}
             </span>
           ) : null}
+          {/* Room for the expand control, which cannot sit inside this button. */}
+          {sessionsToggle ? <span className="w-8 shrink-0" aria-hidden /> : null}
         </span>
       </span>
     </button>
+  );
+
+  return (
+    <div className="relative">
+      {row}
+      {sessionsToggle ? (
+        <button
+          type="button"
+          data-testid="bot-sessions-toggle"
+          aria-expanded={sessionsToggle.expanded}
+          aria-controls={sessionsToggle.controlsId}
+          aria-label={`${bot.name} sessions (${sessionsToggle.count})`}
+          title={sessionsToggle.expanded ? 'Hide idle sessions' : 'Show all sessions'}
+          onClick={sessionsToggle.onToggle}
+          className={clsx(
+            'absolute right-2 flex h-5 w-8 items-center justify-center gap-px rounded-md bg-fg/[0.06] text-[11px] leading-none tabular-nums text-muted outline-none transition-colors hover:bg-fg/[0.12] hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60',
+            // A larger hit area for fingers than the visible chip.
+            'touch:after:absolute touch:after:-inset-x-1.5 touch:after:-bottom-1 touch:after:-top-5',
+            // The last line sits higher on a row without a role line.
+            role ? 'bottom-1' : 'bottom-3',
+          )}
+        >
+          <ChevronRight
+            size={11}
+            aria-hidden
+            className={clsx(
+              'transition-transform motion-reduce:transition-none',
+              sessionsToggle.expanded && 'rotate-90',
+            )}
+          />
+          {sessionsToggle.count}
+        </button>
+      ) : null}
+    </div>
   );
 }

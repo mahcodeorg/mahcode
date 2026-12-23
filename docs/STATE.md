@@ -6,6 +6,12 @@
 
 ---
 
+### Bots sidebar: foldable managed sessions (2026-12-23)
+
+- A bot shows its running, compacting, failed, waiting-on-you and currently open sessions; idle ones fold behind a count/chevron control at the end of the bot row. The bot in use opens by itself; a choice made by hand wins (kept in memory until reload).
+- Rows align with the bot's text column, use `AgentStatusMark`, and show time since last activity. Rows stay put while the pointer or focus is inside the list. New: `sidebar/BotSessionList.tsx`, `sidebar/botSessionRows.ts`.
+- Gates: `tsc -b` clean, full `vitest run` and production build passed, `check-naming.sh` clean. No Rust changed, cargo gates skipped. Checked in headless Chrome with mock data (desktop, 240 px, emulated phone, light), not on a device or the live app.
+
 ### Fix: overview dialogs unreachable on phones (2026-12-23)
 
 - The overview popover covered dialogs opened inside it and unmounted them on the first tap. Dialog state now lives above the popover (`OverviewDialogs.tsx`: managed sessions, schedule, file diff); bot settings use `SessionPane`'s existing modal. Opening any of them closes the popover.
