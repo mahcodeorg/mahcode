@@ -63,9 +63,12 @@ pub fn ensure_inside_managed_root(
         (Ok(root), Ok(path)) => path != root && path.starts_with(&root),
         // A vanished worktree directory has nothing to remove; allow only a
         // lexical match under the root so stale rows can still be cleaned up.
-        (Ok(root), Err(_)) => {
+        // Compare against the raw root too: `ws_path` cannot be canonicalized,
+        // so a symlinked data dir (macOS `/var` → `/private/var`) must still match.
+        (Ok(canonical_root), Err(_)) => {
             !ws_path.components().any(|c| matches!(c, std::path::Component::ParentDir))
-                && ws_path.starts_with(&root)
+                && ((ws_path != canonical_root && ws_path.starts_with(&canonical_root))
+                    || (ws_path != root && ws_path.starts_with(&root)))
         }
         _ => false,
     };
