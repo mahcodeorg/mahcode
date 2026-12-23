@@ -6,6 +6,14 @@
 
 ---
 
+### Prompt cache kept in long API-provider chats (2026-12-23)
+
+- The 256 KiB tool-output window slid on every request, rewriting an early result each step. `tool_history.rs` now trims in batches down to 128 KiB and derives the cut from the history alone, so it is stable across turns and restarts. Every omitted result carries the omission marker.
+- Tool definitions are sent in name order. The registry is a `HashMap` rebuilt each turn, so their order (and the cached prefix) changed with every turn.
+- Simulated 150-step chat: 124 prefix rewrites, 13.7% of bytes reused -> 9 rewrites, 91.4%.
+- Still breaks the prefix, not changed: `$skill` text appended to the system prompt; OpenAI-compatible requests attach image files to the latest user message only; tool-result images are not stored, so they vanish on the next turn; the Anthropic provider sends no `cache_control`.
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace`, `check-naming.sh` clean, no `.rs` over 1,000 lines. Not checked against a real provider.
+
 ### Built-in mahcode tools and a short shared bot charter (2026-12-23)
 
 - API-provider sessions have the `/api/mcp` tools built in as `mcp__local-mahcode__*` (`native_mcp.rs`); imported entries for this daemon are ignored. `automations` retired, `memory` keeps `list` / `forget`. Outside `ask` mode, automation changes no longer prompt. Subagents get the tools only with a configured entry, as before. Tool definitions on a fresh install: 25,138 -> 52,080 chars (with an imported entry: 58,539 -> 52,080).

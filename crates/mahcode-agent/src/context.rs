@@ -18,6 +18,9 @@ use mahcode_provider::CompletionRequest;
 /// source messages remain untouched so the transcript can still show the
 /// complete result when the user inspects it.
 pub(super) const MAX_TOOL_HISTORY_BYTES: usize = 256 * 1024;
+/// What a trim cuts down to. The gap to [`MAX_TOOL_HISTORY_BYTES`] is how
+/// much new output arrives before the request prefix changes again.
+pub(super) const TRIMMED_TOOL_HISTORY_BYTES: usize = MAX_TOOL_HISTORY_BYTES / 2;
 pub(super) const MAX_TOOL_RESULT_BYTES: usize = 32 * 1024;
 pub(super) const TOOL_OUTPUT_TRUNCATION_MARKER: &str =
     "\n[Tool output truncated; rerun with a narrower query.]";
@@ -225,62 +228,13 @@ impl ContextAssembler {
         total
     }
 
-    /// Bound old tool output in a copied request history, retaining the
-    /// newest output first. A single result is capped as well as the total
-    /// history so minified files and broad searches cannot dominate every
-    /// later request. This intentionally does not edit `self.messages`.
+    /// Bound old tool output in a copied request history: each result is
+    /// capped, and the oldest results are omitted in large batches so the
+    /// request prefix stays byte-identical between trims (provider prompt
+    /// caches match on the prefix). See [`crate::tool_history`]. This
+    /// intentionally does not edit `self.messages`.
     pub fn bound_tool_history(messages: &mut [Message]) {
-        // Reserve enough room for one explicit marker when the total budget
-        // is exhausted by older results.
-        let mut remaining = MAX_TOOL_HISTORY_BYTES - TOOL_OUTPUT_OMISSION_MARKER.len();
-        let mut omission_marker_added = false;
-        for message in messages.iter_mut().rev() {
-            if message.role != mahcode_core::Role::Tool {
-                continue;
-            }
-
-            let original_content = message.content.clone();
-            let mut sanitized_results: Vec<(String, String)> = Vec::new();
-            for result in message.tool_results.iter_mut().rev() {
-                let original = result.output.clone();
-                let max_bytes = remaining.min(MAX_TOOL_RESULT_BYTES);
-                if max_bytes == 0 {
-                    if !original.is_empty() && !omission_marker_added {
-                        result.output = TOOL_OUTPUT_OMISSION_MARKER.to_string();
-                        omission_marker_added = true;
-                    } else {
-                        result.output.clear();
-                    }
-                } else {
-                    result.output = truncate_tool_output(&original, max_bytes);
-                    remaining -= result.output.len();
-                }
-                sanitized_results.push((original, result.output.clone()));
-            }
-            sanitized_results.reverse();
-
-            if let Some((_, sanitized)) = sanitized_results
-                .iter()
-                .find(|(original, _)| *original == original_content)
-            {
-                // Keep the duplicate representation in sync for providers
-                // that read `content` rather than `tool_results`.
-                message.content.clone_from(sanitized);
-            } else if !original_content.is_empty() {
-                let max_bytes = remaining.min(MAX_TOOL_RESULT_BYTES);
-                if max_bytes == 0 {
-                    if !omission_marker_added {
-                        message.content = TOOL_OUTPUT_OMISSION_MARKER.to_string();
-                        omission_marker_added = true;
-                    } else {
-                        message.content.clear();
-                    }
-                } else {
-                    message.content = truncate_tool_output(&original_content, max_bytes);
-                    remaining -= message.content.len();
-                }
-            }
-        }
+        crate::tool_history::bound(messages);
     }
 
     /// Remove the persisted compaction handoff after it has been copied into
@@ -322,8 +276,8 @@ impl ContextAssembler {
     ///
     /// The system instruction (base prompt plus discovered instruction
     /// files) is emitted as the first system message, followed by the
-    /// staged session messages in order. Tool definitions are passed
-    /// through unchanged. Returns [`AgentError::ContextTooLarge`] when
+    /// staged session messages in order. Tool definitions are sent in name
+    /// order. Returns [`AgentError::ContextTooLarge`] when
     /// the estimated token count exceeds `max_context_tokens`.
     pub fn assemble(
         &self,
@@ -354,7 +308,11 @@ impl ContextAssembler {
         Self::bound_tool_history(&mut messages);
 
         let model = self.config.model.clone().ok_or(AgentError::MissingModel)?;
-        let mut request = CompletionRequest::new(model, messages).with_tools(tools.to_vec());
+        // Providers cache the request prefix, which lists the tools; the
+        // registry's own order differs for every instance.
+        let mut tools = tools.to_vec();
+        tools.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut request = CompletionRequest::new(model, messages).with_tools(tools);
         request.thinking = self.config.thinking.clone();
         request.inference_session_id = self.config.inference_session_id.clone();
         request.supports_images = self.supports_images;
@@ -374,29 +332,4 @@ impl ContextAssembler {
 
         Ok(())
     }
-}
-
-/// Truncate at a UTF-8 boundary to no more than `max_bytes` bytes.
-fn truncate_utf8(value: &str, max_bytes: usize) -> String {
-    if value.len() <= max_bytes {
-        return value.to_string();
-    }
-    let end = value
-        .char_indices()
-        .map(|(index, _)| index)
-        .take_while(|index| *index <= max_bytes)
-        .last()
-        .unwrap_or(0);
-    value[..end].to_string()
-}
-
-/// Truncate an output while keeping the explanatory marker within the byte
-/// budget. Tiny budgets receive a UTF-8-safe prefix of the marker itself.
-fn truncate_tool_output(value: &str, max_bytes: usize) -> String {
-    if value.len() <= max_bytes {
-        return value.to_string();
-    }
-    let marker = truncate_utf8(TOOL_OUTPUT_TRUNCATION_MARKER, max_bytes);
-    let prefix = truncate_utf8(value, max_bytes.saturating_sub(marker.len()));
-    format!("{prefix}{marker}")
 }
