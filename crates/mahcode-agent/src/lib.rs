@@ -19,6 +19,7 @@ pub mod context;
 pub mod discovery;
 pub mod error;
 pub mod handoff_config;
+pub mod on_demand;
 pub mod quota_window;
 pub mod retry;
 pub mod runner;

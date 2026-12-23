@@ -18,6 +18,9 @@ use crate::AppState;
 use crate::mcp::{ERR_INTERNAL_ERROR, MethodError};
 use crate::mcp_client::McpServerStatus;
 
+#[path = "native_mcp_brief.rs"]
+mod brief;
+
 /// Server name the tools are exposed under.
 pub(crate) const SERVER: &str = "local-mahcode";
 /// Prefix of every built-in tool name.
@@ -46,13 +49,15 @@ pub(crate) fn tools(state: &AppState) -> Vec<Arc<dyn AsyncTool>> {
         .filter_map(|entry| {
             let remote = entry["name"].as_str().filter(|n| !excluded(n))?.to_string();
             let mut parameters = entry["inputSchema"].clone();
+            let mut description = entry["description"].as_str().unwrap_or_default().to_string();
+            brief::shorten(&remote, &mut description, &mut parameters);
             if remote == "create_automation" {
                 optional_project(&mut parameters);
             }
             Some(Arc::new(NativeTool {
                 state: state.clone(),
                 name: format!("{PREFIX}{remote}"),
-                description: entry["description"].as_str().unwrap_or_default().to_string(),
+                description,
                 parameters,
                 remote,
             }) as Arc<dyn AsyncTool>)

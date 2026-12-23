@@ -265,7 +265,7 @@ fn best_term_match(query: &str, candidates: &[String]) -> Option<usize> {
         .min()
 }
 
-fn levenshtein(left: &[char], right: &[char]) -> usize {
+pub(crate) fn levenshtein(left: &[char], right: &[char]) -> usize {
     let mut previous: Vec<usize> = (0..=right.len()).collect();
     let mut current = vec![0; right.len() + 1];
     for (left_index, left_char) in left.iter().enumerate() {
