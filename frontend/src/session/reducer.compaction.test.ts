@@ -179,7 +179,6 @@ describe('sessionReducer utility retry', () => {
   it('discards only the preview and shows the wait until output resumes', () => {
     let state = apply(compacting(), retry(true));
     expect(state.summaryPreview).toMatchObject({ text: '', thinking: '', retry: { attempt: 3 } });
-    expect(state.compactionSteps).toEqual(compacting().compactionSteps);
     expect(state.retry).toBeNull();
     state = apply(state, progress('new'));
     expect(state.summaryPreview).toEqual({ text: 'new', thinking: '' });

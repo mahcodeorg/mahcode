@@ -432,6 +432,20 @@ body {
   box-shadow: 0 0 28px -8px rgb(var(--progress) / 0.55);
 }
 
+/* The Bot Context update card: a stage name easing in as it changes. */
+@keyframes stage-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+.stage-in { animation: stage-in 0.3s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .stage-in { animation: none; }
+}
+
+/* A tighter glow for the narrow overview, where the wide one would be clipped. */
+.snake-border-glow.context-card-glow {
+  box-shadow: 0 0 10px -4px rgb(var(--progress) / 0.6);
+}
+
 /* Shimmer in the progress colour (headlines of the summary/handoff card). */
 .shimmer-progress {
   color: rgb(var(--fg));

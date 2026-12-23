@@ -27,6 +27,7 @@ import {
 import { shortModelName } from '../ModelPicker';
 import type { BotContextHandle } from '../../../session/useBotContext';
 import { BotContextRow } from './context/BotContextRow';
+import { BotContextUpdateCard } from './context/BotContextUpdateCard';
 import { BotSchedulesCard, type BotSchedulesCardProps } from './BotSchedulesCard';
 import type { BotSettingsTab } from './BotSettingsModal';
 import {
@@ -152,7 +153,7 @@ export function BotOverview({
     try {
       const outcome = await actions.onCompactBot(bot.id);
       if (outcome.noop) {
-        setCompactMsg('Nothing older to compact yet.');
+        setCompactMsg('Nothing to compact yet. Recent messages are kept as they are.');
       } else {
         setCompactMsg(`Compacted ${outcome.compacted_messages} msgs (kept ${outcome.kept_tail_messages}).`);
       }
@@ -255,6 +256,10 @@ export function BotOverview({
             </div>
           </div>
 
+          {bot.context_enabled && botContext ? (
+            <BotContextUpdateCard context={botContext} onOpen={onOpenContext} />
+          ) : null}
+
           {/* Context Meter + Compact now */}
           <div className="space-y-1.5 border-t border-border/50 pt-2">
             <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -290,7 +295,7 @@ export function BotOverview({
                 <span>Compacting session… chat is locked.</span>
               </div>
             ) : null}
-            {compactMsg ? <p className="text-[11px] text-muted">{compactMsg}</p> : null}
+            {compactMsg ? <p role="status" className="text-[11px] text-muted">{compactMsg}</p> : null}
           </div>
 
           {/* Compaction Summary & Bot Settings */}

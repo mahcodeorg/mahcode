@@ -1,4 +1,4 @@
-// Wording shared by the Bot Context views and the compaction card.
+// Wording shared by the Bot Context views.
 
 import type {
   BotContextAction,
@@ -38,6 +38,7 @@ export const ACTION_LABELS: Record<BotContextAction, string> = {
 
 export const TRIGGER_LABELS: Record<BotContextTrigger, string> = {
   compaction: 'compaction',
+  idle: 'background update',
   hourly: 'hourly update',
   manual: 'manual update',
   user: 'hand edit',
@@ -45,7 +46,7 @@ export const TRIGGER_LABELS: Record<BotContextTrigger, string> = {
 
 export const CONTEXT_SETTING_TITLE = 'Keep Bot Context';
 export const CONTEXT_SETTING_HELP =
-  'Keeps a short page of lasting facts for this bot. It is updated on every compaction, and hourly when there is something new.';
+  'Keeps a short page of lasting facts for this bot. It is updated in the background once the chat has been quiet for 30 minutes, and hourly while it stays busy.';
 
 /** "Extracting facts · part 2 of 5". */
 export function progressText(

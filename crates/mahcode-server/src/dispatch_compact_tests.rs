@@ -446,7 +446,6 @@ async fn noop_compact_with_context_enabled_sets_flag_and_skips_token_delta() {
         .await
         .unwrap();
     assert!(outcome.noop);
-    assert!(outcome.context_refresh_started);
 
     let mut events = h.state.event_bus.subscribe();
     super::dispatch_compact(h.state.clone(), session_id, None).await;
@@ -462,10 +461,15 @@ async fn noop_compact_with_context_enabled_sets_flag_and_skips_token_delta() {
         "no-op /compact with context must not emit a fake assistant TokenDelta"
     );
     assert!(
+        seen.iter()
+            .any(|event| matches!(event, SystemEvent::CompactionCompleted { .. })),
+        "no-op /compact reports itself like any other"
+    );
+    assert!(
         !seen
             .iter()
-            .any(|event| matches!(event, SystemEvent::CompactionCompleted { .. })),
-        "no-op /compact with context refresh should rely on bot_context_update events instead"
+            .any(|event| matches!(event, SystemEvent::BotContextUpdateStarted { .. })),
+        "compaction starts no Bot Context update"
     );
     assert!(seen.iter().any(|event| matches!(
         event,

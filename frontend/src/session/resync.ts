@@ -3,7 +3,6 @@
 // scrolled back to, row keys and local-only rows survive the re-fetch.
 
 import type { MessageRecord } from '../api/types';
-import { completeSteps } from './compactionSteps';
 import { isCompactionMarker } from './hydrate';
 import type { SessionViewState, TranscriptItem } from './state';
 
@@ -54,11 +53,6 @@ function liveState(
   const compactingSince = compacting
     ? ((sameRun ? previous.compactingSince : null) ?? next.compactingSince)
     : null;
-  let compactionSteps = previous.compactionSteps;
-  // Another run's steps say nothing about this one.
-  if (compacting && !sameRun) compactionSteps = null;
-  // Ended during the gap: as `compaction_completed` if history shows it did.
-  else if (previous.compacting && !compacting) compactionSteps = finished ? completeSteps(compactionSteps) : null;
   const sameHandoff =
     previous.handoff && next.handoff && previous.handoff.model === next.handoff.model &&
     previous.handoff.override_current === next.handoff.override_current;
@@ -81,7 +75,6 @@ function liveState(
     ...gauge,
     usage,
     compacting,
-    compactionSteps,
     compactingSince,
     phase: compacting ? { kind: 'compacting', since: compactingSince ?? now } : next.phase,
     summaryPreview: compacting || sameHandoff || sameMigration ? previous.summaryPreview : null,
