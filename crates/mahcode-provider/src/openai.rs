@@ -604,7 +604,7 @@ pub(crate) fn parse_chat_completion_chunk(data: &str) -> Vec<Result<StreamChunk,
             for tc in tool_calls {
                 let function = tc.function;
                 events.push(Ok(StreamChunk::ToolCall(ToolCallDelta {
-                    index: tc.index,
+                    index: tc.index.unwrap_or(ToolCallDelta::UNNUMBERED),
                     id: tc.id,
                     name: function.as_ref().and_then(|f| f.name.clone()),
                     arguments_delta: function
@@ -686,7 +686,9 @@ struct Delta {
 
 #[derive(Deserialize, Default)]
 struct ToolCallChunk {
-    index: usize,
+    /// Left out by some OpenAI-compatible endpoints (Gemini among them).
+    #[serde(default)]
+    index: Option<usize>,
     id: Option<String>,
     #[serde(default, rename = "function")]
     function: Option<ToolFunctionChunk>,
