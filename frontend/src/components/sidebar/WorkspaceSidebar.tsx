@@ -54,6 +54,7 @@ export interface WorkspaceSidebarProps {
   /** Project Bots grouped by project id. */
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   runningManagedByBot?: ReadonlyMap<string, number>;
+  managedSessionsByBot?: ReadonlyMap<string, readonly SessionRecord[]>;
   compactingSessionIds?: ReadonlySet<string>;
   botSessionIds?: ReadonlySet<string>;
   botSessionsById?: ReadonlyMap<string, SessionRecord>;
@@ -63,6 +64,7 @@ export interface WorkspaceSidebarProps {
   onResumeCombine?: (jobId: string) => void;
   onCancelCombine?: (jobId: string) => void;
   onSelectBot?: (bot: BotView) => void;
+  onSelectManagedSession?: (session: SessionRecord) => void;
   onCreateBot?: (projectId: string) => void;
   onNewSession?: (projectId: string) => void;
 }
@@ -94,6 +96,7 @@ export function WorkspaceSidebar({
   onChangePrefs,
   botsByProject,
   runningManagedByBot,
+  managedSessionsByBot,
   compactingSessionIds,
   botSessionIds,
   botSessionsById,
@@ -103,6 +106,7 @@ export function WorkspaceSidebar({
   onResumeCombine,
   onCancelCombine,
   onSelectBot,
+  onSelectManagedSession,
   onCreateBot,
   onNewSession,
 }: WorkspaceSidebarProps) {
@@ -338,10 +342,17 @@ export function WorkspaceSidebar({
             hostFilter={prefs.host_filter}
             botSessionsById={botSessionsById}
             runningManagedByBot={runningManagedByBot}
+            managedSessionsByBot={managedSessionsByBot}
             compactingSessionIds={compactingSessionIds}
             activeSessionId={activeSessionId}
             showModels={prefs.show_models}
             onSelectBot={onSelectBot}
+            onSelectManagedSession={
+              onSelectManagedSession ??
+              (onSelectSession
+                ? (session) => onSelectSession(session.workspace_id ?? '', session.id)
+                : undefined)
+            }
             onCreateBot={onCreateBot}
           />
         ) : (
