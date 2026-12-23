@@ -603,18 +603,6 @@ export function WorkspaceInner({
         rail={
           desktop ? (
             <LeftNavRail
-              connections={
-                onSelectServer !== undefined
-                  ? {
-                      tabs: serverTabs.tabs,
-                      mac: serverTabs.mac,
-                      onSelect: selectServer,
-                      onAddServer: () => setAddingServer(true),
-                      onPair: onPair ?? onSwitchServer,
-                      onManage: onSwitchServer,
-                    }
-                  : undefined
-              }
               automationsActive={automationsActive}
               memoriesActive={memoriesActive}
               settingsActive={settingsOpen}

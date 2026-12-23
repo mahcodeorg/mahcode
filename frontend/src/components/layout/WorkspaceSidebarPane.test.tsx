@@ -102,10 +102,10 @@ const baseProps = {
 };
 
 describe('WorkspaceSidebarPane', () => {
-  it('renders only the active server tree on desktop with no ServerTabs, HostAddRow, or stacked hostSections', () => {
+  it('renders ServerTabs on desktop with no HostAddRow or stacked hostSections', () => {
     const html = renderToStaticMarkup(<WorkspaceSidebarPane {...baseProps} desktop />);
 
-    expect(html).not.toContain('aria-label="All servers · Laptop"');
+    expect(html).toContain('aria-label="All servers · Laptop"');
     expect(html).not.toContain('data-host-id=');
     expect(html).not.toContain('Remote session');
     expect(html).not.toContain('Add server…');
@@ -113,11 +113,12 @@ describe('WorkspaceSidebarPane', () => {
     expect(html).toContain('Active session');
   });
 
-  it('defaults to desktop single-server mode when desktop prop is omitted', () => {
+  it('renders ServerTabs when desktop prop is omitted', () => {
     const html = renderToStaticMarkup(<WorkspaceSidebarPane {...baseProps} />);
 
-    expect(html).not.toContain('aria-label="All servers · Laptop"');
+    expect(html).toContain('aria-label="All servers · Laptop"');
     expect(html).not.toContain('data-host-id=');
+    expect(html).not.toContain('Remote session');
     expect(html).toContain('Active session');
   });
 
@@ -127,6 +128,15 @@ describe('WorkspaceSidebarPane', () => {
     expect(html).toContain('aria-label="All servers · Laptop"');
     expect(html).not.toContain('data-host-id=');
     expect(html).not.toContain('Remote session');
+    expect(html).not.toContain('Add server…');
+    expect(html).toContain('Active session');
+  });
+
+  it('omits ServerTabs when not switchable', () => {
+    const html = renderToStaticMarkup(<WorkspaceSidebarPane {...baseProps} switchable={false} />);
+
+    expect(html).not.toContain('aria-label="All servers · Laptop"');
+    expect(html).not.toContain('data-host-id=');
     expect(html).toContain('Active session');
   });
 });

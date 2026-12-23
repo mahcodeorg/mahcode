@@ -66,15 +66,14 @@ export interface WorkspaceSidebarPaneProps {
 
 const NO_MODELS: ModelInfo[] = [];
 
-/** Sidebar content of the live workspace: mobile host switcher, active server tree, footer. */
+/** Sidebar content of the live workspace: server switcher, active server tree, footer. */
 export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
-  const desktop = p.desktop ?? true;
   const prefs: UiPrefs = p.ui.prefs;
   return (
     <SessionModelsContext.Provider value={p.models ?? NO_MODELS}>
       <ShellSidebar
         serverTabs={
-          !desktop && p.switchable ? (
+          p.switchable ? (
             <ServerTabs
               tabs={p.serverTabs.tabs}
               mac={p.serverTabs.mac}
