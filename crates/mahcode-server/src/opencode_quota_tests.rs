@@ -233,3 +233,26 @@ async fn model_cap_group_sums_window_charges_for_full_id() {
         assert_eq!(bucket.description.as_deref(), Some("$1.25 of $60.00 this month"), "{model}");
     }
 }
+
+#[tokio::test]
+async fn get_with_model_force_refetches_inside_ttl() {
+    let (cache, _now, calls) = cache_with(vec![
+        Ok((sample_usage(), sample_models())),
+        Ok((sample_usage(), sample_models())),
+    ]);
+    let db = crate::db::Database::open_in_memory().expect("db");
+
+    let first = cache.get_with_model_force(&db, None, Some(test_config()), false).await;
+    assert!(first.available);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Within TTL and force=false -> cached, no fetch.
+    let cached = cache.get_with_model_force(&db, None, Some(test_config()), false).await;
+    assert!(cached.available);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Within TTL and force=true -> bypasses TTL and refetches.
+    let forced = cache.get_with_model_force(&db, None, Some(test_config()), true).await;
+    assert!(forced.available);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}

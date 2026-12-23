@@ -179,6 +179,7 @@ pub mod antigravity_quota;
 pub mod antigravity_quota_warmup;
 pub(crate) mod antigravity_quota_cli;
 pub mod opencode_quota;
+pub mod usage_map;
 pub mod usage_overview;
 pub mod antigravity_tasks;
 pub mod antigravity_followup;
@@ -269,6 +270,7 @@ mod routes_automations;
 mod routes_memory;
 pub(crate) mod routes_combine;
 pub(crate) mod routes_quota_warmup;
+pub(crate) mod routes_usage;
 mod model_favorites;
 #[cfg(test)]
 mod model_favorites_tests;

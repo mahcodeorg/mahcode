@@ -468,3 +468,52 @@ async fn discover_from_daemon_dir_skips_stale_and_picks_live_pid() {
     let none_alive = discover_from_daemon_dir(dir.path(), |_| async { false }).await;
     assert_eq!(none_alive, None);
 }
+
+#[tokio::test]
+async fn get_with_force_refetches_inside_ttl() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountingSource(AtomicUsize);
+
+    impl QuotaSource for CountingSource {
+        fn discover(&self) -> BoxFuture<'_, Option<DiscoveredServer>> {
+            Box::pin(async { Some((12345, "csrf".to_string())) })
+        }
+
+        fn fetch<'a>(
+            &'a self,
+            _port: u16,
+            _csrf: &'a str,
+        ) -> BoxFuture<'a, Result<QuotaSummary, QuotaError>> {
+            Box::pin(async {
+                let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(QuotaSummary {
+                    groups: vec![QuotaGroup {
+                        display_name: format!("fetch-{n}"),
+                        description: None,
+                        buckets: Vec::new(),
+                    }],
+                    description: None,
+                    notes: Vec::new(),
+                })
+            })
+        }
+    }
+
+    let base = utc(2026, 11, 15, 12, 0, 0);
+    let cache = AntigravityQuotaCache::with_clock_and_source(
+        FakeClock(base),
+        CountingSource(AtomicUsize::new(0)),
+    );
+
+    let first = cache.get_with_force(false).await;
+    assert_eq!(first.groups[0].display_name, "fetch-1");
+
+    // Within TTL and force=false -> serves cached fetch-1.
+    let cached = cache.get_with_force(false).await;
+    assert_eq!(cached.groups[0].display_name, "fetch-1");
+
+    // Within TTL and force=true -> refetches fetch-2.
+    let forced = cache.get_with_force(true).await;
+    assert_eq!(forced.groups[0].display_name, "fetch-2");
+}

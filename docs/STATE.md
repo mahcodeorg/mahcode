@@ -6,6 +6,12 @@
 
 ---
 
+### E9 Q1 — `/api/usage` aggregator (2026-12-23, taken over from nchanged-agent, mailbox #72)
+
+- `usage_map.rs`: maps the four quota snapshots to `ProviderUsage` — used = 1 − remaining (non-finite skipped), window ids `5h`/`daily`/`weekly`/`monthly`, status (`not_configured` from each module's "no credentials / no process / no provider" signal; auth errors → `sign_in_required`; error with data → `stale`, without → `refresh_failed`), sanitised messages (no `Bearer …`, ≤ 200 chars), plan labels (Codex `plan_type`, OpenCode Go plan), headline via `pick_headline`.
+- `routes_usage.rs`: `GET /api/usage`, `POST /api/usage/refresh`, `POST /api/usage/{provider}/refresh` (404 for unknown); forced refresh at most once per 30 s per provider (`UsageRefreshLimiter`, cached value inside the window). New `get_with_force` paths in the Antigravity / Codex / OpenCode caches; existing methods unchanged. Codex cache also returns `plan_type`.
+- Gates: `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace` all passed (server 1,186), `check-naming.sh` clean. Not run against live providers yet.
+
 ### E9 review fixes — usage frontend (2026-12-23)
 
 - Independent review of Q0–Q9: outside click closes popover + flyout together; selection resets on close; NaN-safe fractions; flyout clamped by its measured height; first row focused on open, Esc no longer double-fires; valid menu DOM (refresh button beside the menuitem, `R` shortcut); history dialog takes and returns focus; "No data", "resetting now", "Min left"; popover 420px; Used/Left toggle moved top-right like the reference.

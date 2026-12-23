@@ -56,3 +56,31 @@ fn scan_reads_newest_rollout() {
     assert!(snap.available);
     assert!((snap.groups[0].buckets[0].remaining_fraction - 0.75).abs() < 1e-9);
 }
+
+#[tokio::test]
+async fn get_with_plan_force_refetches_inside_ttl() {
+    let dir = TempDir::new().unwrap();
+    let day = dir.path().join("2026/11/22");
+    fs::create_dir_all(&day).unwrap();
+    let file = day.join("rollout-x-t1.jsonl");
+    let line1 = r#"{"timestamp":"2026-11-22T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"plan_type":"plus","primary":{"used_percent":20.0,"window_minutes":300,"resets_at":1763830000}}}}"#;
+    fs::write(&file, format!("{line1}\n")).unwrap();
+
+    let cache = CodexQuotaCache::with_sessions(Some(dir.path().to_path_buf()));
+    let (snap1, plan1) = cache.get_with_plan_force(false).await;
+    assert_eq!(plan1.as_deref(), Some("plus"));
+    assert!((snap1.groups[0].buckets[0].remaining_fraction - 0.80).abs() < 1e-9);
+
+    let line2 = r#"{"timestamp":"2026-11-22T10:05:00Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"plan_type":"pro","primary":{"used_percent":60.0,"window_minutes":300,"resets_at":1763830000}}}}"#;
+    fs::write(&file, format!("{line1}\n{line2}\n")).unwrap();
+
+    // Within TTL and force=false -> serves cached 0.80 / plus.
+    let (cached, cached_plan) = cache.get_with_plan_force(false).await;
+    assert_eq!(cached_plan.as_deref(), Some("plus"));
+    assert!((cached.groups[0].buckets[0].remaining_fraction - 0.80).abs() < 1e-9);
+
+    // Within TTL and force=true -> rescans and returns 0.40 / pro.
+    let (forced, forced_plan) = cache.get_with_plan_force(true).await;
+    assert_eq!(forced_plan.as_deref(), Some("pro"));
+    assert!((forced.groups[0].buckets[0].remaining_fraction - 0.40).abs() < 1e-9);
+}

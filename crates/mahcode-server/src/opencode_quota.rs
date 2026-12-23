@@ -394,11 +394,23 @@ impl OpenCodeQuotaCache {
         model: Option<&str>,
         config: Option<OpenCodeGoConfig>,
     ) -> QuotaSnapshot {
+        self.get_with_model_force(db, model, config, false).await
+    }
+
+    /// Return the current quota snapshot. When `force` is `true`, bypasses the
+    /// 120s fresh TTL and active failure backoff while keeping mutex serialization.
+    pub(crate) async fn get_with_model_force(
+        &self,
+        db: &crate::db::Database,
+        model: Option<&str>,
+        config: Option<OpenCodeGoConfig>,
+        force: bool,
+    ) -> QuotaSnapshot {
         let mut inner = self.inner.lock().await;
         let now = self.clock.now();
         let plan = config.as_ref().map_or(DEFAULT_PLAN, |c| c.plan.as_str()).to_string();
-        let fresh = inner.last_good.as_ref().is_some_and(|(_, at)| now < *at + QUOTA_TTL);
-        let backing_off = inner.next_attempt.is_some_and(|next| now < next);
+        let fresh = !force && inner.last_good.as_ref().is_some_and(|(_, at)| now < *at + QUOTA_TTL);
+        let backing_off = !force && inner.next_attempt.is_some_and(|next| now < next);
         let Some(config) = config.filter(|_| !fresh && !backing_off) else {
             return match &inner.last_good {
                 Some((summary, at)) => {

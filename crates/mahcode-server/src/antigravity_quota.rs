@@ -579,17 +579,24 @@ impl AntigravityQuotaCache {
     /// (or `agy usage --json` fallback) when the cache is stale or empty. Only
     /// one discovery+fetch runs at a time (the mutex serializes the fetch path).
     pub async fn get(&self) -> QuotaSnapshot {
+        self.get_with_force(false).await
+    }
+
+    /// Return the current quota snapshot. When `force` is `true`, bypasses both
+    /// the 60s fresh TTL and the 30s failed-discovery retry gate while keeping
+    /// mutex serialization.
+    pub async fn get_with_force(&self, force: bool) -> QuotaSnapshot {
         let mut inner = self.inner.lock().await;
         let now = self.clock.now();
 
         // Fresh cache hit.
-        if inner.is_fresh(now) {
+        if !force && inner.is_fresh(now) {
             let summary = inner.last_good.clone().expect("fresh implies last_good");
             return QuotaSnapshot::from_summary(summary, inner.fetched_at.expect("fresh"), false);
         }
 
         // Rate-limit failed discovery when there is no last-known-good to fall back to.
-        if inner.last_good.is_none() {
+        if !force && inner.last_good.is_none() {
             if let Some(last_attempt) = inner.last_discovery_attempt {
                 if now.signed_duration_since(last_attempt)
                     < chrono::TimeDelta::from_std(DISCOVERY_FAILED_RETRY)
