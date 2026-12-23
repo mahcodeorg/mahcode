@@ -19,6 +19,7 @@ use thiserror::Error;
 
 use crate::model::{MessageId, SessionId, ToolCall, ToolResult};
 use crate::process::ProcessHost;
+use crate::tool_deferral::OnDemandSettings;
 
 // ---------------------------------------------------------------------------
 // ToolError
@@ -351,6 +352,7 @@ pub trait AsyncTool: Send + Sync {
 /// In-memory registry of tools keyed by name.
 pub struct ToolRegistry {
     tools: HashMap<String, Arc<dyn AsyncTool>>,
+    on_demand: Option<OnDemandSettings>,
 }
 
 impl ToolRegistry {
@@ -358,7 +360,23 @@ impl ToolRegistry {
     pub fn new() -> Self {
         Self {
             tools: HashMap::new(),
+            on_demand: None,
         }
+    }
+
+    /// Load less used tools on demand when a runner takes this registry.
+    pub fn set_on_demand(&mut self, settings: OnDemandSettings) {
+        self.on_demand = Some(settings);
+    }
+
+    /// The on-demand settings, when enabled.
+    pub fn on_demand(&self) -> Option<&OnDemandSettings> {
+        self.on_demand.as_ref()
+    }
+
+    /// Remove and return a tool.
+    pub fn remove(&mut self, name: &str) -> Option<Arc<dyn AsyncTool>> {
+        self.tools.remove(name)
     }
 
     /// Register a tool, keyed by its [`AsyncTool::name`].

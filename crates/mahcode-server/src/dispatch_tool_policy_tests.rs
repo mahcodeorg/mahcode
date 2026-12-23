@@ -49,6 +49,20 @@ fn advertised_tools(provider: &ScriptedProvider) -> BTreeSet<String> {
         .collect()
 }
 
+/// Advertised tools plus the ones listed for on-demand loading.
+fn reachable_tools(provider: &ScriptedProvider) -> BTreeSet<String> {
+    let mut tools = advertised_tools(provider);
+    let requests = provider.requests();
+    let system = &requests[0].messages[0].content;
+    if let Some((_, index)) = system.split_once("# More tools\n") {
+        for line in index.lines().skip(1).map_while(|line| line.split_once(": ")) {
+            let prefix = if line.0 == "built-in" { "" } else { line.0 };
+            tools.extend(line.1.split(", ").map(|name| format!("{prefix}{name}")));
+        }
+    }
+    tools
+}
+
 async fn dispatch_and_collect_tools(frontmatter: Option<&str>) -> BTreeSet<String> {
     let workspace = workspace(frontmatter);
     let (mut state, _) = test_state();
@@ -58,7 +72,7 @@ async fn dispatch_and_collect_tools(frontmatter: Option<&str>) -> BTreeSet<Strin
 
     dispatch_turn(state, session_id, "Score this posting".into(), None).await;
 
-    advertised_tools(&provider)
+    reachable_tools(&provider)
 }
 
 #[tokio::test]
@@ -190,7 +204,7 @@ async fn subagent_sessions_gain_no_built_in_tools() {
 
     dispatch_turn(state, child.id, "Work".into(), None).await;
 
-    let tools = advertised_tools(&provider);
+    let tools = reachable_tools(&provider);
     assert!(!tools.iter().any(|t| t.starts_with("mcp__local-mahcode__")), "{tools:?}");
     assert!(tools.contains("memory"), "as before");
 }

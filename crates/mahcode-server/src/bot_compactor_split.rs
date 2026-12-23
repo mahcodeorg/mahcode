@@ -1,6 +1,7 @@
 //! Pure split-tail, token-estimation, and formatting helpers for the generic
 //! bot rolling compactor.
 
+use mahcode_core::tool_deferral::strip_tool_schemas;
 use mahcode_core::{Message, MessageId, Role, SessionId};
 
 /// Prefix marking visual compaction divider rows persisted to `messages`.
@@ -181,7 +182,8 @@ pub fn format_transcript_for_prompt(messages: &[Message]) -> String {
             Role::Tool => "Tool",
         };
         let mut parts = Vec::new();
-        let trimmed = msg.content.trim();
+        let content = strip_tool_schemas(&msg.content);
+        let trimmed = content.trim();
         let has_tool_results = msg.role == Role::Tool && !msg.tool_results.is_empty();
         if !trimmed.is_empty() && !has_tool_results {
             parts.push(format!("{role}: {trimmed}"));
@@ -193,7 +195,7 @@ pub fn format_transcript_for_prompt(messages: &[Message]) -> String {
         }
         for res in &msg.tool_results {
             let status = if res.is_error { "error" } else { "ok" };
-            parts.push(format!("[tool result ({status}): {}]", res.output.trim()));
+            parts.push(format!("[tool result ({status}): {}]", strip_tool_schemas(&res.output).trim()));
         }
         if !parts.is_empty() {
             blocks.push(parts.join("\n"));
