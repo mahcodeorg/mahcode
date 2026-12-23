@@ -1,6 +1,8 @@
-import { FileText, Loader2, Palette, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { CalendarClock, FileText, Loader2, Palette, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import type { Automation } from '../../../api/automationTypes';
 import type { BotView, PatchBotRequest } from '../../../api/bots';
+import type { ApiClient } from '../../../api/http';
 import type { ModelInfo } from '../../../api/types';
 import { AutoCompactSlider, snapAutoCompactTokens } from '../../bots/AutoCompactSlider';
 import { BotAvatar } from '../../bots/BotAvatar';
@@ -9,8 +11,9 @@ import { resolveBotAvatar } from '../../bots/botVisuals';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings/SettingsParts';
 import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
 import { ModelPicker } from '../ModelPicker';
+import { BotSchedulesTab } from './BotSchedulesTab';
 
-export type BotSettingsTab = 'general' | 'avatar' | 'compaction';
+export type BotSettingsTab = 'general' | 'avatar' | 'compaction' | 'schedules';
 
 export type BotSettingsPatch = Pick<
   PatchBotRequest,
@@ -40,7 +43,12 @@ export interface BotSettingsModalProps {
   open: boolean;
   bot: BotSettingsBot;
   models: readonly ModelInfo[];
+  api?: ApiClient;
+  botId?: string;
+  projectId?: string;
   initialTab?: BotSettingsTab;
+  initialSchedules?: readonly Automation[];
+  onSchedulesChanged?: (count: number) => void;
   saving?: boolean;
   error?: string | null;
   onSave: (patch: BotSettingsPatch) => void | Promise<void>;
@@ -51,7 +59,12 @@ export interface BotSettingsModalProps {
 export interface BotSettingsFormProps {
   bot: BotSettingsBot;
   models: readonly ModelInfo[];
+  api?: ApiClient;
+  botId?: string;
+  projectId?: string;
   initialTab?: BotSettingsTab;
+  initialSchedules?: readonly Automation[];
+  onSchedulesChanged?: (count: number) => void;
   saving?: boolean;
   error?: string | null;
   defaultConfirmDelete?: boolean;
@@ -84,6 +97,12 @@ const BOT_NAV_GROUPS: SettingsNavGroup<BotSettingsTab>[] = [
         icon: SlidersHorizontal,
         iconClass: 'bg-amber-500/15 text-amber-600 ring-amber-500/25 dark:text-amber-300',
       },
+      {
+        id: 'schedules',
+        label: 'Schedules',
+        icon: CalendarClock,
+        iconClass: 'bg-emerald-500/15 text-emerald-600 ring-emerald-500/25 dark:text-emerald-300',
+      },
     ],
   },
 ];
@@ -99,7 +118,12 @@ function initialThreshold(value: number | null | undefined): number {
 export function BotSettingsForm({
   bot,
   models,
+  api,
+  botId,
+  projectId,
   initialTab = 'general',
+  initialSchedules,
+  onSchedulesChanged,
   saving = false,
   error = null,
   defaultConfirmDelete = false,
@@ -202,7 +226,7 @@ export function BotSettingsForm({
     <SettingsShell
       ariaLabel="Bot settings"
       navAriaLabel="Bot settings sections"
-      size="compact"
+      size="default"
       sidebarWidth="sm"
       groups={BOT_NAV_GROUPS}
       activeId={activeTab}
@@ -228,24 +252,35 @@ export function BotSettingsForm({
         </div>
       }
       footer={
-        <>
+        activeTab === 'schedules' && !isDirty ? (
           <button
             type="button"
             onClick={onClose}
             disabled={busy}
-            className="rounded-xl bg-fg/[0.05] px-3.5 py-2 text-[12.5px] font-medium text-muted transition-colors hover:bg-fg/[0.09] hover:text-fg disabled:opacity-50"
+            className="rounded-xl bg-fg/[0.06] px-4 py-2 text-[12.5px] font-medium text-fg ring-1 ring-fg/[0.08] transition-colors hover:bg-fg/[0.1] disabled:opacity-50"
           >
-            Cancel
+            Done
           </button>
-          <button
-            type="submit"
-            disabled={!canSave}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-[12.5px] font-medium text-accent-fg shadow-xs transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
-            Save settings
-          </button>
-        </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className="rounded-xl bg-fg/[0.05] px-3.5 py-2 text-[12.5px] font-medium text-muted transition-colors hover:bg-fg/[0.09] hover:text-fg disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!canSave}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-[12.5px] font-medium text-accent-fg shadow-xs transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+              Save settings
+            </button>
+          </>
+        )
       }
     >
       <div className="space-y-6">
@@ -523,6 +558,26 @@ export function BotSettingsForm({
               </label>
             </SettingsGroup>
           </>
+        ) : null}
+
+        {activeTab === 'schedules' ? (
+          api && botId ? (
+            <BotSchedulesTab
+              api={api}
+              botId={botId}
+              projectId={projectId ?? ''}
+              initialSchedules={initialSchedules}
+              onSchedulesChanged={onSchedulesChanged}
+            />
+          ) : (
+            <>
+              <SectionHeader
+                title="Schedules"
+                description="Recurring prompts and one-off runs triggered automatically for this bot."
+              />
+              <Notice>Schedules are unavailable in this context.</Notice>
+            </>
+          )
         ) : null}
       </div>
     </SettingsShell>

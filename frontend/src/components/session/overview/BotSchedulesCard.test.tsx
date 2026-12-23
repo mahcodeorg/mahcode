@@ -63,11 +63,11 @@ const cronSchedule: Automation = {
 };
 
 describe('formatScheduleDetail', () => {
-  it('formats cron, interval with anchor, interval without anchor, and once schedules', () => {
+  it('formats cron, interval with human start date, interval without anchor, and once schedules', () => {
     expect(formatScheduleDetail(cronSchedule.schedule)).toBe('0 9 * * 1-5 · Europe/Athens');
-    expect(formatScheduleDetail(multiDaySchedule.schedule)).toBe(
-      'every 3d · anchor 2026-12-26T05:00:00+02:00',
-    );
+    const multiDayDetail = formatScheduleDetail(multiDaySchedule.schedule);
+    expect(multiDayDetail).toContain('every 3d · starts ');
+    expect(multiDayDetail).not.toContain('2026-12-26T05:00:00+02:00');
     expect(formatScheduleDetail({ type: 'interval', every_seconds: 7200 })).toBe('every 2h');
     expect(formatScheduleDetail({ type: 'interval', every_seconds: 900 })).toBe('every 15m');
     expect(formatScheduleDetail({ type: 'once', at: '2026-12-30T10:00:00Z' })).toContain('at ');
@@ -75,7 +75,7 @@ describe('formatScheduleDetail', () => {
 });
 
 describe('BotSchedulesCard', () => {
-  it('renders elaborate schedule cards with Edit, Run, Delete buttons, exact details, and prompt preview', () => {
+  it('renders a compact single-row badge with emerald styling when count > 0 and no inline schedule cards', () => {
     const html = renderToStaticMarkup(
       <BotSchedulesCard
         api={dummyApi}
@@ -84,22 +84,33 @@ describe('BotSchedulesCard', () => {
       />,
     );
 
-    expect(html).toContain('Release audit');
-    expect(html).toContain('aria-label="Edit Release audit"');
-    expect(html).toContain('aria-label="Run Release audit now"');
-    expect(html).toContain('aria-label="Delete Release audit"');
-    expect(html).toContain('Every 3 days, starting 2026-12-26T05:00:00+02:00');
-    expect(html).toContain('every 3d · anchor 2026-12-26T05:00:00+02:00');
-    expect(html).toContain('last succeeded');
-    expect(html).toContain('Check every open PR and summarize release blockers in full detail.');
+    expect(html).toContain('Schedules');
+    expect(html).toContain('bg-emerald-500/15');
+    expect(html).toContain('>2<');
+    expect(html).toContain('>Add<');
+    expect(html).toContain('title="Manage schedules in Bot settings"');
 
-    expect(html).toContain('Weekday digest');
-    expect(html).toContain('aria-label="Edit Weekday digest"');
-    expect(html).toContain('0 9 * * 1-5 · Europe/Athens');
-    expect(html).toContain('last failed');
-    expect(html).toContain('Post a concise weekday engineering digest.');
-    expect(html).toContain('line-clamp-2');
-    expect(html).toContain('title="Click to view and edit full prompt"');
+    // Verbose inline details must not appear in BotOverview
+    expect(html).not.toContain('Release audit');
+    expect(html).not.toContain('Weekday digest');
+    expect(html).not.toContain('2026-12-26T05:00:00+02:00');
+    expect(html).not.toContain('Check every open PR');
+  });
+
+  it('renders a muted count badge when there are no schedules', () => {
+    const html = renderToStaticMarkup(
+      <BotSchedulesCard
+        api={dummyApi}
+        botId="bot-1"
+        initialSchedules={[]}
+      />,
+    );
+
+    expect(html).toContain('Schedules');
+    expect(html).toContain('bg-fg/10');
+    expect(html).not.toContain('bg-emerald-500/15');
+    expect(html).toContain('>0<');
+    expect(html).toContain('>Add<');
   });
 });
 

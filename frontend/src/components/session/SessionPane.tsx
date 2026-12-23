@@ -293,6 +293,7 @@ export function SessionPane({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [compactorOpen, setCompactorOpen] = useState(false);
   const [botSettingsTab, setBotSettingsTab] = useState<BotSettingsTab>('general');
+  const [schedulesRefreshKey, setSchedulesRefreshKey] = useState(0);
   const [savingCompactor, setSavingCompactor] = useState(false);
   const [compactorError, setCompactorError] = useState<string | null>(null);
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
@@ -350,6 +351,7 @@ export function SessionPane({
     bot,
     botActions,
     onOpenBotSettings: openBotSettings,
+    schedulesRefreshKey,
     models,
     compacting: isCompacting,
     info: desktopTabs
@@ -866,13 +868,18 @@ export function SessionPane({
           open={compactorOpen}
           bot={bot}
           models={models}
+          api={api}
+          botId={bot.id}
+          projectId={bot.project_id}
           initialTab={botSettingsTab}
+          onSchedulesChanged={() => setSchedulesRefreshKey((k) => k + 1)}
           saving={savingCompactor}
           error={compactorError}
           onClose={() => {
             if (!savingCompactor) {
               setCompactorError(null);
               setCompactorOpen(false);
+              setSchedulesRefreshKey((k) => k + 1);
             }
           }}
           onSave={async (patch) => {
