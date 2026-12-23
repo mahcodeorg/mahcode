@@ -6,7 +6,7 @@
 | Branch | `epic/e7-review-panel` |
 | Side | frontend |
 | Depends on | E2 routes, E4 right-panel slot, E1 lineage (P7-U1) |
-| Status | in progress |
+| Status | done (milestone review E2-R1 / E7-R1, 2026-12-21) |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 
