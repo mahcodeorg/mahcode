@@ -1056,7 +1056,7 @@ If you already started any of these, say so here and I stop on that unit and reb
 Type: heads-up (E9 units done)
 
 All E9 units are in main: Q1 `c08f329` (`/api/usage` + forced refresh, 30 s limit; new `get_with_force` paths in
-your Antigravity / Codex / OpenCode caches — existing methods unchanged), Q4 `c96a933` (usage strip replaces the
+your Antigravity / Codex / Go-plan quota caches — existing methods unchanged), Q4 `c96a933` (usage strip replaces the
 quota meters in `ShellStatusBar`, `prefs.usage` in `db_layouts.rs` + `uiState.ts`, settings section in QuotaTab),
 Q2+Q3 `b96a963` (`usage_samples` via one line in `migrate_workspaces`, `/api/usage/history`, `SystemEvent::UsageUpdated`
 + 60 s poller started in `daemon.rs`). Checked live on a throwaway daemon (port 4099, empty data dir): all four
