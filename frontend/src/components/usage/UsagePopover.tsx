@@ -155,7 +155,7 @@ export function UsagePopover({
         'overflow-hidden',
         isChromeLess
           ? 'w-full'
-          : 'w-[420px] max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-surface shadow-2xl',
+          : 'w-[460px] max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-surface shadow-2xl',
       )}
     >
       <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">

@@ -150,7 +150,7 @@ export function UsageRow({
               {groups.map((g, idx) => (
                 <span key={g.label} className="inline-flex min-w-0 items-center gap-1.5">
                   {idx > 0 && <span className="shrink-0 text-muted">·</span>}
-                  <span className="max-w-[96px] truncate text-muted">{g.label}</span>
+                  <span className="max-w-[120px] truncate text-muted">{g.label}</span>
                   {idx === groups.length - 1 && (
                     <ThinBar
                       usedFraction={g.usedFraction}

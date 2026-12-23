@@ -11,7 +11,7 @@ import { UsagePopover, type UsagePopoverProps } from './UsagePopover';
 const FLYOUT_WIDTH = 300;
 const FLYOUT_GAP = 8;
 const VIEWPORT_PAD = 8;
-const DEFAULT_POPOVER_WIDTH = 420;
+const DEFAULT_POPOVER_WIDTH = 460;
 
 export interface UsageSurfaceAnchor {
   ref: RefObject<HTMLElement | null>;
