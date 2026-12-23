@@ -1,11 +1,19 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BotView } from '../../api/bots';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import { buildHostSections } from '../../sidebar/hostSections';
 import { IDLE_HOST } from '../../store/hosts';
 import { hostInfo, project as hostProject, session as hostSession, workspace as hostWorkspace } from '../../testutil/hostFixtures';
-import { BotsSidebarView, botSortRank, botsTabIndicator } from './BotsSidebarView';
+import {
+  BotsSidebarView,
+  MANAGED_SESSIONS_LIMIT,
+  botSortRank,
+  botsTabIndicator,
+} from './BotsSidebarView';
 
 const NOW = Date.parse('2026-12-20T20:00:00Z');
 
@@ -248,5 +256,159 @@ describe('BotsSidebarView', () => {
         ]),
       ),
     ).toBe('attention');
+  });
+
+  describe('managed sessions', () => {
+    let container: HTMLDivElement | null = null;
+    let root: Root | null = null;
+
+    afterEach(() => {
+      if (root) {
+        act(() => root!.unmount());
+        root = null;
+      }
+      if (container) {
+        container.remove();
+        container = null;
+      }
+    });
+
+    function mount(element: React.ReactElement) {
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      act(() => root!.render(element));
+      return container;
+    }
+
+    function makeManaged(
+      id: string,
+      ownerSessionId: string,
+      overrides: Partial<SessionRecord> = {},
+    ): SessionRecord {
+      return {
+        ...makeSession(id, 'p1', '2026-12-20T19:00:00Z'),
+        owner_session_id: ownerSessionId,
+        title: `Task ${id}`,
+        ...overrides,
+      };
+    }
+
+    it('renders slim managed sessions only under bots that own them', () => {
+      const botsByProject = new Map<string, BotView[]>([
+        [
+          'p1',
+          [
+            makeBot('with-tasks', 'p1', { name: 'Worker Bot' }),
+            makeBot('empty-bot', 'p1', { name: 'Quiet Bot' }),
+          ],
+        ],
+      ]);
+      const managedSessionsByBot = new Map<string, readonly SessionRecord[]>([
+        [
+          'sess-with-tasks',
+          [
+            makeManaged('m-idle', 'sess-with-tasks', {
+              status: 'idle',
+              updated_at: '2026-12-20T19:05:00Z',
+            }),
+            makeManaged('m-run', 'sess-with-tasks', {
+              status: 'running',
+              updated_at: '2026-12-20T19:00:00Z',
+            }),
+            makeManaged('m-fault', 'sess-with-tasks', {
+              status: 'faulted',
+              updated_at: '2026-12-20T19:10:00Z',
+            }),
+          ],
+        ],
+      ]);
+
+      const el = mount(
+        <BotsSidebarView
+          projects={[projA]}
+          botsByProject={botsByProject}
+          managedSessionsByBot={managedSessionsByBot}
+          activeSessionId="m-idle"
+          nowMs={NOW}
+        />,
+      );
+
+      const lists = el.querySelectorAll('[data-testid="bot-managed-sessions"]');
+      expect(lists).toHaveLength(1);
+      expect(lists[0]?.getAttribute('data-managed-for')).toBe('with-tasks');
+
+      const rows = [...el.querySelectorAll('[data-testid="bot-managed-session-row"]')];
+      // Running sorts first, then most recently updated.
+      expect(rows.map((r) => r.getAttribute('data-session-id'))).toEqual([
+        'm-run',
+        'm-fault',
+        'm-idle',
+      ]);
+      expect(rows[0]?.textContent).toContain('running');
+      expect(rows[1]?.textContent).toContain('faulted');
+      expect(rows[2]?.textContent).toContain('idle');
+      expect(rows[0]?.querySelector('.shimmer-text')).not.toBeNull();
+      expect(rows[1]?.querySelector('.text-danger')).not.toBeNull();
+      expect(rows[2]?.getAttribute('aria-current')).toBe('true');
+      expect(rows[0]?.getAttribute('aria-current')).toBeNull();
+    });
+
+    it('invokes onSelectManagedSession when clicking a managed session row', () => {
+      const onSelectManagedSession = vi.fn();
+      const target = makeManaged('click-me', 'sess-b1', {
+        title: 'Build feature',
+        status: 'idle',
+      });
+      const el = mount(
+        <BotsSidebarView
+          projects={[projA]}
+          botsByProject={new Map([['p1', [makeBot('b1', 'p1', { name: 'Builder' })]]])}
+          managedSessionsByBot={new Map([['sess-b1', [target]]])}
+          onSelectManagedSession={onSelectManagedSession}
+          nowMs={NOW}
+        />,
+      );
+
+      const row = el.querySelector('[data-testid="bot-managed-session-row"]') as HTMLButtonElement;
+      expect(row).not.toBeNull();
+      act(() => row.click());
+      expect(onSelectManagedSession).toHaveBeenCalledTimes(1);
+      expect(onSelectManagedSession).toHaveBeenCalledWith(target);
+    });
+
+    it('limits managed sessions to 5 and toggles Show more / Show less', () => {
+      expect(MANAGED_SESSIONS_LIMIT).toBe(5);
+      const seven = Array.from({ length: 7 }, (_, i) =>
+        makeManaged(`s-${i}`, 'sess-b1', {
+          title: `Worker ${i}`,
+          updated_at: `2026-12-20T19:0${i}:00Z`,
+        }),
+      );
+      const el = mount(
+        <BotsSidebarView
+          projects={[projA]}
+          botsByProject={new Map([['p1', [makeBot('b1', 'p1', { name: 'Busy Bot' })]]])}
+          managedSessionsByBot={new Map([['sess-b1', seven]])}
+          nowMs={NOW}
+        />,
+      );
+
+      expect(el.querySelectorAll('[data-testid="bot-managed-session-row"]')).toHaveLength(5);
+      const toggle = el.querySelector('[data-testid="bot-managed-sessions-toggle"]') as HTMLButtonElement;
+      expect(toggle).not.toBeNull();
+      expect(toggle.textContent).toBe('Show more (+2)');
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+      act(() => toggle.click());
+      expect(el.querySelectorAll('[data-testid="bot-managed-session-row"]')).toHaveLength(7);
+      expect(toggle.textContent).toBe('Show less');
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+      act(() => toggle.click());
+      expect(el.querySelectorAll('[data-testid="bot-managed-session-row"]')).toHaveLength(5);
+      expect(toggle.textContent).toBe('Show more (+2)');
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    });
   });
 });
