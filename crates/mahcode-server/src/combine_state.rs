@@ -74,6 +74,19 @@ pub fn active_combine(session_id: &SessionId) -> Option<ActiveCombine> {
         .and_then(|map| map.get(session_id).cloned())
 }
 
+/// Every session currently locked by `job_id`.
+pub(crate) fn sessions_of_job(job_id: &str) -> Vec<SessionId> {
+    ACTIVE_COMBINES
+        .read()
+        .map(|map| {
+            map.iter()
+                .filter(|(_, info)| info.job_id == job_id)
+                .map(|(id, _)| *id)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Lock all `session_ids` with `info`.
 pub fn register_combine_locks(session_ids: &[SessionId], info: ActiveCombine) {
     if let Ok(mut map) = ACTIVE_COMBINES.write() {

@@ -968,7 +968,9 @@ impl IntoResponse for ServerError {
             ServerError::SessionStartFailed(_) => {
                 (StatusCode::SERVICE_UNAVAILABLE, self.to_string())
             }
-            ServerError::BadRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
+            ServerError::BadRequest(_) | ServerError::UtilityModel(_) => {
+                (StatusCode::BAD_REQUEST, self.to_string())
+            }
             ServerError::UnsupportedPermissionMode => (StatusCode::UNPROCESSABLE_ENTITY, self.to_string()),
             ServerError::AlreadyRunning(_) => (StatusCode::CONFLICT, self.to_string()),
             _ => (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()),

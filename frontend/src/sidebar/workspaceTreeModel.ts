@@ -6,6 +6,7 @@ import type { SidebarPrefs } from '../api/uiState';
 import type { SessionUiState, WorkspaceRecord } from '../api/workspaces';
 import { SESSION_UI_STATE_PRIORITY } from '../api/workspaces';
 import { rollupSessionsState } from '../workspace/status';
+import { compareArranged, comparePinned, newestFirst } from './workspaceOrder';
 
 export interface WorkspaceNode {
   workspace: WorkspaceRecord;
@@ -25,15 +26,6 @@ export interface SidebarGroup {
   /** Nested sub-project groups (project grouping only, one level). */
   children?: SidebarGroup[];
 }
-
-const SMART_STATE_ORDER: Record<SessionUiState, number> = {
-  'needs-you': 0,
-  working: 1,
-  failed: 2,
-  'done-unread': 3,
-  done: 4,
-  idle: 5,
-};
 
 function matchesSessionFilter(
   node: WorkspaceNode,
@@ -81,27 +73,17 @@ function findTopLevelParent(
   return topParent;
 }
 
+/** Only `recent` moves rows with activity; every other order holds still. */
 function compareNodes(a: WorkspaceNode, b: WorkspaceNode, sort: SidebarPrefs['sort']): number {
-  const aPinned = a.workspace.pinned_at != null ? 0 : 1;
-  const bPinned = b.workspace.pinned_at != null ? 0 : 1;
-  if (aPinned !== bPinned) return aPinned - bPinned;
-
-  if (sort === 'smart') {
-    const diff = SMART_STATE_ORDER[a.state] - SMART_STATE_ORDER[b.state];
-    if (diff !== 0) return diff;
-    return b.workspace.last_activity_at.localeCompare(a.workspace.last_activity_at);
-  }
+  const pinned = comparePinned(a.workspace, b.workspace);
+  if (pinned !== 0) return pinned;
   if (sort === 'recent') {
-    return b.workspace.last_activity_at.localeCompare(a.workspace.last_activity_at);
+    return b.workspace.last_activity_at.localeCompare(a.workspace.last_activity_at) || newestFirst(a.workspace, b.workspace);
   }
   if (sort === 'name') {
-    return a.label.localeCompare(b.label);
+    return a.label.localeCompare(b.label) || newestFirst(a.workspace, b.workspace);
   }
-  // manual
-  const ao = a.workspace.sort_order ?? Number.MAX_SAFE_INTEGER;
-  const bo = b.workspace.sort_order ?? Number.MAX_SAFE_INTEGER;
-  if (ao !== bo) return ao - bo;
-  return a.label.localeCompare(b.label);
+  return compareArranged(a.workspace, b.workspace);
 }
 
 /**
@@ -140,7 +122,7 @@ export function buildSidebarTree(
     if (!prefs.show_external_worktrees && workspace.kind === 'external') continue;
 
     const wsSessions = (sessionsByWorkspace.get(workspace.id) ?? []).slice().sort((a, b) =>
-      b.updated_at.localeCompare(a.updated_at),
+      prefs.sort === 'recent' ? b.updated_at.localeCompare(a.updated_at) || newestFirst(a, b) : newestFirst(a, b),
     );
     if (!prefs.show_empty_primary && workspace.kind === 'primary' && wsSessions.length === 0) {
       continue;

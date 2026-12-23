@@ -47,7 +47,7 @@ pub(crate) struct Model {
     pub fail_on: Mutex<Option<String>>,
     /// Extraction waits for one permit each time this is set.
     pub gate: Mutex<Option<Arc<Semaphore>>>,
-    /// Extraction stalls this many times for 60 s between stream chunks.
+    /// Extraction reasons for this many 60 s steps before answering.
     pub slow_steps: AtomicUsize,
     pub extract_delay_ms: AtomicU64,
     /// Raw replies for the next extraction calls.
@@ -187,7 +187,7 @@ impl LlmProvider for Model {
                 return None;
             }
             tokio::time::sleep(Duration::from_secs(60)).await;
-            Some((Ok(StreamChunk::Content(String::new())), n + 1))
+            Some((Ok(StreamChunk::Thinking("hmm ".into())), n + 1))
         });
         Ok(Box::pin(futures_util::StreamExt::chain(
             stalls,
@@ -227,6 +227,8 @@ pub(crate) fn fixture() -> Fixture {
     });
     let mut state = crate::automation_test_support::harness().state;
     state.db = db;
+    // Scripted failures fail at once; retry tests raise this.
+    state.max_provider_retries = 0;
     state.provider = Some(model.clone());
     state.models = BTreeMap::from([(
         "mock/model".into(),

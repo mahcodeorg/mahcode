@@ -84,10 +84,13 @@ export function useBotContext(api: ApiClient, socket: MahcodeSocket | undefined,
       if (message.kind !== 'event' || !('bot_id' in message) || message.bot_id !== botId) return;
       switch (message.type) {
         case 'bot_context_progress': {
-          const progress = { stage: message.stage, chunk: message.chunk, chunks: message.chunks };
+          const { stage, chunk, chunks, retry } = message;
+          const progress = { stage, chunk, chunks, retry };
           setState((prev) =>
             prev.botId === botId && prev.data ? { ...prev, progress, data: { ...prev.data, updating: true } } : prev,
           );
+          // The previous part is committed: the history read so far moved on.
+          if (stage === 'reading' && chunk > 1) refresh();
           break;
         }
         case 'bot_context_update_started':

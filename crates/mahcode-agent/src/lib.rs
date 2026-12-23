@@ -20,8 +20,8 @@ pub mod discovery;
 pub mod error;
 pub mod handoff_config;
 pub mod quota_window;
+pub mod retry;
 pub mod runner;
-mod runner_retry;
 pub mod skill_tool;
 pub mod subagent;
 mod subagent_args;
@@ -32,6 +32,7 @@ pub mod subagent_tool_policy;
 pub mod summary_guard;
 pub mod summary_request;
 pub mod system_prompts;
+pub mod utility;
 pub mod watchdog;
 pub mod watchdog_config;
 
@@ -46,6 +47,7 @@ pub use compactor::{CompactionResult, CompactionTrigger, CompactorConfig, Contex
 pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
 pub use handoff_config::{HandoffSettings, HandoffSettingsError};
+pub use retry::RetryPolicy;
 pub use runner::{
     CancellationToken, MessageObserver, PreparedSteerInput, RunnerConfig, SessionRunner,
     SteerInput, TurnResult,

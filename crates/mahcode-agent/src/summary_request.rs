@@ -1,6 +1,7 @@
 //! Output room for summarizer requests. Chat turns are not affected.
 
 use mahcode_core::{EventBus, SessionId, SystemEvent};
+use crate::utility::RetryNotice;
 use mahcode_provider::{
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, lookup_model_metadata,
 };
@@ -72,22 +73,47 @@ fn rejects_output_cap(error: &ProviderError) -> bool {
     .any(|marker| message.contains(marker))
 }
 
-/// Open a summary stream. When the endpoint rejects the output cap (an unknown
-/// lower limit, or a model that wants another parameter name), retry with a
-/// smaller cap and then without one.
-pub async fn open_summary_stream(
+/// Publish that a summary request failed and will be repeated, so progress
+/// cards can say so. `preview` is whether the card shows this request's text.
+pub fn publish_summary_retry(
+    bus: &EventBus,
+    session_id: SessionId,
+    notice: &RetryNotice,
+    preview: bool,
+) {
+    let _ = bus.publish(SystemEvent::UtilityRetry {
+        session_id,
+        attempt: notice.attempt,
+        max_retries: notice.max_retries,
+        retry_in_seconds: notice.retry_in_seconds,
+        error: notice.error.clone(),
+        discard_preview: preview && notice.discard,
+    });
+}
+
+/// When the endpoint rejected the output cap (an unknown lower limit, or a
+/// model that wants another parameter name), lower it and then drop it.
+/// Returns whether the request changed and is worth sending again.
+pub(crate) fn lower_output_cap(request: &mut CompletionRequest, error: &ProviderError) -> bool {
+    if request.max_tokens.is_none() || !rejects_output_cap(error) {
+        return false;
+    }
+    request.max_tokens = request
+        .max_tokens
+        .filter(|&cap| cap > FALLBACK_MAX_OUTPUT_TOKENS)
+        .map(|_| FALLBACK_MAX_OUTPUT_TOKENS);
+    tracing::warn!(%error, cap = ?request.max_tokens, "summary output cap rejected");
+    true
+}
+
+/// Open a stream, applying [`lower_output_cap`] until it is accepted.
+pub(crate) async fn open_summary_stream(
     provider: &dyn LlmProvider,
     request: &mut CompletionRequest,
 ) -> Result<BoxStreamChunk, ProviderError> {
     loop {
         match provider.stream(request).await {
-            Err(error) if request.max_tokens.is_some() && rejects_output_cap(&error) => {
-                request.max_tokens = request
-                    .max_tokens
-                    .filter(|&cap| cap > FALLBACK_MAX_OUTPUT_TOKENS)
-                    .map(|_| FALLBACK_MAX_OUTPUT_TOKENS);
-                tracing::warn!(%error, cap = ?request.max_tokens, "summary output cap rejected");
-            }
+            Err(error) if lower_output_cap(request, &error) => {}
             result => return result,
         }
     }

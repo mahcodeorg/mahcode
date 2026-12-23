@@ -27,6 +27,7 @@ pub use crate::bot_compactor_split::{
 use crate::db_bots::{BotCheckpointRecord, BotRecord, DEFAULT_KEEP_RECENT_TURNS};
 use crate::dispatch::{load_session_history, resolve_configured_model};
 use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
+use crate::utility_model::is_cli_model;
 use crate::error::ServerError;
 
 /// Inactivity window after which a bot with `auto_compact_on_idle` enabled
@@ -196,10 +197,6 @@ pub struct BotCompactOutcome {
     pub context_refresh_started: bool,
 }
 
-fn is_external_cli_model(model: Option<&str>) -> bool {
-    crate::dispatch_external::detect_external_engine(model, "coder", None).is_some()
-}
-
 pub(crate) fn resolve_compactor_model(
     state: &AppState,
     bot_override: Option<&str>,
@@ -215,13 +212,13 @@ pub(crate) fn resolve_compactor_model(
     let bot_candidate = bot_override.map(str::trim).filter(|s| !s.is_empty());
     let caller_candidate = caller_override
         .map(str::trim)
-        .filter(|s| !s.is_empty() && !is_external_cli_model(Some(s)));
+        .filter(|s| !s.is_empty() && !is_cli_model(s));
 
     let candidate = bot_candidate
         .or(caller_candidate)
         .or(handoff_pref.as_deref());
 
-    if is_external_cli_model(candidate) {
+    if candidate.is_some_and(is_cli_model) {
         return Err(ServerError::BadRequest(
             "Compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
         ));
@@ -230,7 +227,7 @@ pub(crate) fn resolve_compactor_model(
     let selected = resolve_configured_model(state, candidate)
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
 
-    if is_external_cli_model(Some(&selected)) {
+    if is_cli_model(&selected) {
         return Err(ServerError::BadRequest(
             "Compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
         ));
@@ -389,6 +386,10 @@ async fn compact_session_inner(
     // Summary and context update run side by side; a failed or slow update
     // never fails the compaction, and committed context edits always stay.
     let context_started = tokio::time::Instant::now();
+    // A session stop also ends the wait for the context update, which then
+    // carries on in the background.
+    let stop_scope = crate::utility_model::CancelScope::register(session_id);
+    let stop = stop_scope.token();
     // The first reading of a long history takes too long to hold the chat for.
     let context_task = context_bot.and_then(|b| {
         if state.db.context_state(&b.id).is_ok_and(|s| s.built) {
@@ -419,8 +420,12 @@ async fn compact_session_inner(
     // The wait is bounded from the start, not from when the summary is ready.
     let wait = crate::bot_context_update::COMPACTION_WAIT.saturating_sub(context_started.elapsed());
     if let Some(task) = context_task {
-        task.wait(wait).await;
+        tokio::select! {
+            () = task.wait(wait) => {}
+            () = stop.cancelled() => {}
+        }
     }
+    drop(stop_scope);
     let summary = match summarized {
         Ok(summary) => summary,
         Err(err) => {

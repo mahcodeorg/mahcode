@@ -3,22 +3,22 @@
 
 use std::time::Duration;
 
-use futures_util::StreamExt;
 use mahcode_agent::summary_guard::{
     Baseline, CHECKPOINT_BUDGET_CHARS, baseline_from_messages, checkpoint_body, guarded_summary,
     with_carry_over, with_checkpoint_rules,
 };
 use mahcode_agent::summary_request::{
-    TRUNCATED_SUMMARY, open_summary_stream, publish_summary_progress, set_summary_output_limit_for,
+    TRUNCATED_SUMMARY, publish_summary_progress,
 };
+use mahcode_agent::CancellationToken;
+use mahcode_agent::utility::UtilityEvent;
 use mahcode_core::{Message, SessionId};
-use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
 
 use crate::AppState;
 use crate::bot_compactor_split::format_transcript_for_prompt;
 use crate::db_bots::BotCheckpointRecord;
-use crate::dispatch::resolve_provider_for_model;
 use crate::error::ServerError;
+use crate::utility_model::{CancelScope, base_model_id, failure, publish_retry, utility_call};
 
 const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -47,77 +47,34 @@ async fn request_summary(
     system_prompt: &str,
     user_prompt: String,
     preview: bool,
+    cancel: CancellationToken,
 ) -> Result<String, ServerError> {
-    let (base_model_id, effort) =
-        crate::dispatch_provider::parse_model_and_effort(selected_model_id);
-    let api_model = base_model_id
-        .split_once('/')
-        .map_or(base_model_id.as_str(), |(_, slug)| slug)
-        .to_string();
-    let provider = resolve_provider_for_model(state, &base_model_id);
-
-    let request_messages = vec![
+    let messages = vec![
         Message::system(session_id, system_prompt),
         Message::user(session_id, user_prompt),
     ];
-    let mut request = CompletionRequest::new(api_model, request_messages);
-    request.supports_images = state.model_supports_images(&base_model_id);
-    request.thinking = effort.map(ThinkingConfig::for_effort);
-
-    set_summary_output_limit_for(&mut request, &base_model_id);
-    let mut stream = tokio::time::timeout(
-        COMPACTION_STREAM_IDLE_TIMEOUT,
-        open_summary_stream(provider.as_ref(), &mut request),
-    )
-    .await
-    .map_err(|_| {
-        ServerError::BadRequest(format!(
-            "bot compactor did not open a response stream within {} seconds",
-            COMPACTION_STREAM_IDLE_TIMEOUT.as_secs()
-        ))
-    })?
-    .map_err(|err| ServerError::BadRequest(format!("bot compactor provider error: {err}")))?;
-
-    let mut summary_buf = String::new();
-    while let Some(chunk) = tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, stream.next())
-        .await
-        .map_err(|_| {
-            ServerError::BadRequest(format!(
-                "bot compactor stream stalled for {} seconds",
-                COMPACTION_STREAM_IDLE_TIMEOUT.as_secs()
-            ))
-        })?
-    {
-        match chunk {
-            Ok(chunk) if chunk.is_truncation() => {
-                return Err(ServerError::BadRequest(TRUNCATED_SUMMARY.into()));
-            }
-            Ok(StreamChunk::Content(delta)) => {
-                summary_buf.push_str(&delta);
-                if preview {
-                    publish_summary_progress(&state.event_bus, session_id, &delta, false);
+    let reply = utility_call(state, selected_model_id, messages)?
+        .output_limit(base_model_id(state, selected_model_id))
+        .idle_timeout(COMPACTION_STREAM_IDLE_TIMEOUT)
+        .cancel(cancel)
+        .run(|event| {
+            publish_retry(state, session_id, &event, preview);
+            match event {
+                UtilityEvent::Content(delta) if preview => {
+                    publish_summary_progress(&state.event_bus, session_id, delta, false);
                 }
+                UtilityEvent::Thinking(delta) if preview => {
+                    publish_summary_progress(&state.event_bus, session_id, delta, true);
+                }
+                _ => {}
             }
-            Ok(StreamChunk::Thinking(delta)) if preview => {
-                publish_summary_progress(&state.event_bus, session_id, &delta, true);
-            }
-            Ok(StreamChunk::Done(_)) => break,
-            Ok(_) => {}
-            Err(err) => {
-                return Err(ServerError::BadRequest(format!(
-                    "bot compactor stream failed: {err}"
-                )));
-            }
-        }
+        })
+        .await
+        .map_err(|error| failure("bot compactor", error))?;
+    if reply.truncated {
+        return Err(ServerError::BadRequest(TRUNCATED_SUMMARY.into()));
     }
-
-    let trimmed = summary_buf.trim().to_string();
-    if trimmed.is_empty() {
-        return Err(ServerError::BadRequest(
-            "bot compactor returned an empty summary".into(),
-        ));
-    }
-    Ok(trimmed)
+    Ok(reply.text().trim().to_string())
 }
 
 /// Produce the next checkpoint from the `previous` one and the `older` turns.
@@ -151,6 +108,7 @@ pub(crate) async fn summarize_older(
     );
     let user_prompt = content_parts.join("\n\n");
     let system_prompt = with_checkpoint_rules(prompt);
+    let stop = CancelScope::register(session_id);
 
     let baseline = baseline(previous, older);
     let baselines: Vec<Baseline> = baseline
@@ -172,9 +130,14 @@ pub(crate) async fn summarize_older(
             &system_prompt,
             user_prompt,
             preview,
+            stop.token(),
         )
     })
     .await?;
+    // A stop during the quality retry must not commit the first attempt.
+    if stop.token().is_cancelled() {
+        return Err(ServerError::UtilityModel("compaction was stopped".into()));
+    }
     Ok(match (&baseline, &guarded.loss) {
         (Some(baseline), Some(_)) => {
             with_carry_over(&guarded.text, baseline, CHECKPOINT_BUDGET_CHARS)

@@ -79,11 +79,7 @@ pub(crate) fn apply_migration_patch(
                 "migration_summary_model is not configured: {model}"
             )));
         }
-        if detect_external_engine(Some(model), &session.agent, None).is_some() {
-            return Err(ServerError::BadRequest(format!(
-                "migration_summary_model must be a native model, not an external engine model: {model}"
-            )));
-        }
+        crate::utility_model::require_api_model(model, "migration_summary_model")?;
         state.db.set_preference(MIGRATION_SUMMARY_MODEL_PREF_KEY, model)?;
         state
             .db

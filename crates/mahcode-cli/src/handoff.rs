@@ -24,6 +24,12 @@ enum HandoffWireEvent {
     Delta {
         delta: String,
     },
+    Retry {
+        attempt: usize,
+        max_retries: usize,
+        retry_in_seconds: u64,
+        discard: bool,
+    },
     Done {
         session: HandoffApiSession,
     },
@@ -35,6 +41,8 @@ enum HandoffWireEvent {
 pub(super) enum HandoffStreamUpdate {
     Stage(String),
     Delta(String),
+    /// Drop the text streamed by a failed attempt.
+    Discard,
     Done(HandoffApiSession),
     Error(String),
 }
@@ -59,7 +67,7 @@ pub(super) fn dispatch_pending_handoff(
                 "model": model,
                 "override_current": override_current,
             }))
-            .timeout(std::time::Duration::from_secs(180))
+            .timeout(std::time::Duration::from_secs(3600))
             .send()
             .await;
         let mut response = match res {
@@ -103,6 +111,19 @@ pub(super) fn dispatch_pending_handoff(
                         HandoffWireEvent::Delta { delta } => {
                             let _ = tx.send(HandoffStreamUpdate::Delta(delta));
                         }
+                        HandoffWireEvent::Retry {
+                            attempt,
+                            max_retries,
+                            retry_in_seconds,
+                            discard,
+                        } => {
+                            if discard {
+                                let _ = tx.send(HandoffStreamUpdate::Discard);
+                            }
+                            let _ = tx.send(HandoffStreamUpdate::Stage(format!(
+                                "Retrying {attempt} of {max_retries} in {retry_in_seconds}s..."
+                            )));
+                        }
                         HandoffWireEvent::Done { session } => {
                             saw_done = true;
                             let _ = tx.send(HandoffStreamUpdate::Done(session));
@@ -134,6 +155,11 @@ pub(super) fn apply_handoff_update(app: &mut App, update: HandoffStreamUpdate) {
         HandoffStreamUpdate::Delta(delta) => {
             if let Some(TuiModal::Handoff(state)) = &mut app.active_modal {
                 state.streamed_text.push_str(&delta);
+            }
+        }
+        HandoffStreamUpdate::Discard => {
+            if let Some(TuiModal::Handoff(state)) = &mut app.active_modal {
+                state.streamed_text.clear();
             }
         }
         HandoffStreamUpdate::Done(session) => {

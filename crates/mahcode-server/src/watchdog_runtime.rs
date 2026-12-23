@@ -580,6 +580,8 @@ async fn evaluate_once(state: AppState, job: EvaluationJob) -> Result<(), String
         .transpose()
         .map_err(|error| error.to_string())?
         .unwrap_or_else(|| model_id.clone());
+    crate::utility_model::require_api_model(&watchdog_model_id, "The watchdog")
+        .map_err(|error| error.to_string())?;
     let provider = resolve_provider_for_model(&state, &watchdog_model_id);
     let provider_model = watchdog_model_id.split_once('/')
         .map(|(_, model)| model)
@@ -599,7 +601,8 @@ async fn evaluate_once(state: AppState, job: EvaluationJob) -> Result<(), String
     if !question_pending {
         for tool in watchdog_action_tools(action_queue.clone(), user_epoch) { tools.register(tool); }
     }
-    let evaluator = WatchdogEvaluator::new(provider, tools, &workspace_root);
+    let evaluator = WatchdogEvaluator::new(provider, tools, &workspace_root)
+        .with_retry_policy(crate::utility_model::retry_policy(&state));
     let eval_cancellation = CancellationToken::new();
     let temporary_registration = runner_cancellation.is_none();
     let _active_guard = if temporary_registration {

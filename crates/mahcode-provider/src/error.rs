@@ -94,3 +94,63 @@ fn extract_error_message_from_bytes(bytes: &[u8]) -> String {
     }
     String::from_utf8_lossy(bytes).to_string()
 }
+
+/// Classify an error object that arrived inside a successful (HTTP 200) event
+/// stream, as OpenAI-compatible proxies and Messages / Responses APIs send it.
+///
+/// Permanent failures (credentials, malformed request) stay permanent; rate
+/// limits, overload, upstream and unrecognized failures are temporary.
+pub(crate) fn stream_error(error: &serde_json::Value) -> ProviderError {
+    let text = |key: &str| {
+        error
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+    };
+    let message = match error.get("message").and_then(serde_json::Value::as_str) {
+        Some(message) => message.to_string(),
+        None => error
+            .as_str()
+            .map_or_else(|| error.to_string(), str::to_string),
+    };
+    let status = ["code", "status"].iter().find_map(|key| {
+        let value = error.get(*key)?;
+        let number = value
+            .as_u64()
+            .or_else(|| value.as_str().and_then(|s| s.parse().ok()))?;
+        u16::try_from(number).ok().filter(|n| (400..600).contains(n))
+    });
+    let kind = format!("{} {} {}", text("type"), text("code"), text("status")).to_ascii_lowercase();
+    let is = |markers: &[&str]| markers.iter().any(|marker| kind.contains(marker));
+    match status {
+        Some(401) => ProviderError::Authentication(message),
+        Some(429) => ProviderError::RateLimit(message),
+        Some(408) => ProviderError::Stream(message),
+        Some(status) => ProviderError::ApiError { status, message },
+        None if is(&["authentication", "invalid_api_key", "unauthenticated"]) => {
+            ProviderError::Authentication(message)
+        }
+        None if is(&["insufficient_quota", "billing", "credit"]) => ProviderError::ApiError {
+            status: 402,
+            message,
+        },
+        None if is(&["permission"]) => ProviderError::ApiError {
+            status: 403,
+            message,
+        },
+        None if is(&["rate_limit", "resource_exhausted"]) => ProviderError::RateLimit(message),
+        None if is(&[
+            "invalid_request",
+            "invalid_argument",
+            "invalid_prompt",
+            "context_length",
+            "not_found",
+            "request_too_large",
+            "content_policy",
+        ]) =>
+        {
+            ProviderError::InvalidRequest(message)
+        }
+        None => ProviderError::Stream(message),
+    }
+}

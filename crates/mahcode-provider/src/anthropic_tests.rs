@@ -400,13 +400,11 @@ fn parse_message_stop_emits_done() {
 }
 
 #[test]
-fn parse_error_event_returns_api_error() {
+fn parse_error_event_keeps_an_auth_failure_permanent() {
     let data =
         r#"{"type":"error","error":{"type":"authentication_error","message":"invalid API key"}}"#;
     let err = parse_anthropic_sse("error", data).expect_err("error event must fail");
-    assert!(
-        matches!(err, ProviderError::ApiError { status: 0, message } if message == "invalid API key")
-    );
+    assert!(matches!(err, ProviderError::Authentication(message) if message == "invalid API key"));
 }
 
 #[test]

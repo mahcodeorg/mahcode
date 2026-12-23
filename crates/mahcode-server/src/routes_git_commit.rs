@@ -15,8 +15,9 @@ use mahcode_provider::CompletionRequest;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-use crate::dispatch::resolve_provider_for_model;
-use crate::engine_bridge_summary::{collect_summary_with_timeout, resolve_bridge_model};
+use crate::engine_bridge_summary::{
+    call_for_request, collect_summary_with_timeout, resolve_bridge_model,
+};
 use crate::git_runner::{GitError, GitRunOptions, git_status, run_git, run_git_raw, run_git_with};
 use crate::routes_git_review::{ApiError, GitStatusResponse, fetch_status, load_workspace};
 
@@ -125,12 +126,8 @@ pub async fn draft_workspace_commit_message(
     Path(workspace_id): Path<String>,
 ) -> Result<Json<GitCommitMessageResponse>, ApiError> {
     draft_workspace_commit_message_with(&state, &workspace_id, |state, model_id, req| {
-        let provider = resolve_provider_for_model(state, &model_id);
-        Box::pin(collect_summary_with_timeout(
-            provider,
-            req,
-            COMMIT_MESSAGE_TIMEOUT,
-        ))
+        let call = call_for_request(state, &model_id, req);
+        Box::pin(async move { collect_summary_with_timeout(call?, COMMIT_MESSAGE_TIMEOUT, |_| {}).await })
     })
     .await
     .map(Json)

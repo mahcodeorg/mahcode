@@ -30,6 +30,9 @@ const item = (over: Partial<BotContextItem>): BotContextItem => ({
 const context = (over: Partial<BotContext> = {}): BotContext => ({
   enabled: true,
   building: false,
+  last_failed_at: null,
+  read_messages: null,
+  total_messages: null,
   version: 1,
   updated_at: Date.now() - 60_000,
   last_attempt_at: null,
@@ -235,6 +238,32 @@ describe('Bot Context viewer', () => {
     await emit({ type: 'bot_context_update_finished', ok: false });
     expect(text()).not.toContain('Verifying');
     expect(text()).toContain('model refused');
+  });
+
+  it('shows the time of the failure, not of the latest attempt', async () => {
+    await mount(context({ last_error: 'model refused', last_failed_at: Date.now() - 7 * 3_600_000, last_attempt_at: Date.now() }));
+    expect(text()).toContain('Last update failed 7h');
+  });
+
+  it('shows an old failure quietly while the next attempt runs', async () => {
+    await mount(context({ updating: true, last_error: 'model refused', last_failed_at: Date.now() - 60_000 }));
+    expect(text()).toContain('Previous attempt failed, trying again');
+    expect(text()).not.toContain('Last update failed');
+    expect(text()).not.toContain('model refused');
+  });
+
+  it('says how much of the history the first reading covered, and shows its retries', async () => {
+    await mount(context({ building: true, updating: true, read_messages: 40, total_messages: 120 }));
+    expect(text()).toContain('Read 40 of 120 messages (33%)');
+    await emit({
+      type: 'bot_context_progress',
+      trigger: 'manual',
+      stage: 'extracting',
+      chunk: 1,
+      chunks: 1,
+      retry: { attempt: 3, max_retries: 10, retry_in_seconds: 5, error: 'overloaded' },
+    });
+    expect(text()).toContain('Retrying 3 of 10 in 5s');
   });
 
   it('ignores another bot and does not poll', async () => {

@@ -60,3 +60,5 @@ mod traits_tests;
 mod types_tests;
 #[cfg(test)]
 mod vision_tests;
+#[cfg(test)]
+mod stream_error_tests;

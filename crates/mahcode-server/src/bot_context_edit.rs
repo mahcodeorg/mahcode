@@ -54,6 +54,10 @@ pub(crate) struct ContextView {
     updated_at: Option<i64>,
     last_attempt_at: Option<i64>,
     last_error: Option<String>,
+    last_failed_at: Option<i64>,
+    /// Messages read so far and in all, while the first reading runs.
+    read_messages: Option<usize>,
+    total_messages: Option<usize>,
     updating: bool,
     pending_messages: usize,
     rendered: String,
@@ -70,13 +74,18 @@ pub(crate) fn view(state: &AppState, bot: &BotRecord) -> Result<ContextView, Ser
     } else {
         String::new()
     };
+    let building = bot.context_enabled && !at.built;
+    let history = building.then(|| crate::bot_context_update::history_read(state, bot));
     Ok(ContextView {
         enabled: bot.context_enabled,
-        building: bot.context_enabled && !at.built,
+        building,
         version: at.version,
         updated_at: at.updated_at,
         last_attempt_at: at.last_attempt_at,
         last_error: at.last_error,
+        last_failed_at: at.failed_at,
+        read_messages: history.map(|(read, _)| read),
+        total_messages: history.map(|(_, total)| total),
         updating: crate::bot_context_update::is_updating(state, &bot.id),
         pending_messages: crate::bot_context_update::pending_messages(state, bot),
         rendered_chars: rendered.chars().count(),

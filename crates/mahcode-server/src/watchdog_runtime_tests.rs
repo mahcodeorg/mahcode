@@ -22,7 +22,8 @@ impl LlmProvider for CountingProvider {
 
     async fn stream(&self, _: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(Box::pin(stream::iter([Ok(StreamChunk::Done(None))])))
+        let reply = StreamChunk::Content("Nothing to do.".into());
+        Ok(Box::pin(stream::iter([Ok(reply), Ok(StreamChunk::Done(None))])))
     }
 }
 

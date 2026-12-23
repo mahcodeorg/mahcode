@@ -76,12 +76,18 @@ export function buildUiStatePatch(
   return { base_revision: baseRevision, patch };
 }
 
+/** `smart` (removed) from stored state or an older daemon means `manual`. */
+export function normalizeUiState(doc: UiStateDocument): UiStateDocument {
+  if ((doc.prefs.sidebar.sort as string) !== 'smart') return doc;
+  return { ...doc, prefs: { ...doc.prefs, sidebar: { ...doc.prefs.sidebar, sort: 'manual' } } };
+}
+
 /** Apply an incoming `UiStateDocument` only if its revision is strictly newer. */
 export function applyUiStateRemote(
   current: UiStateDocument,
   incoming: UiStateDocument,
 ): UiStateDocument {
-  return incoming.revision > current.revision ? incoming : current;
+  return incoming.revision > current.revision ? normalizeUiState(incoming) : current;
 }
 
 /**
@@ -96,7 +102,7 @@ export function applyUiStateRemotePreservingViewport(
 ): UiStateDocument {
   if (incoming.revision <= current.revision) return current;
   const usage = incoming.prefs.usage ?? current.prefs.usage;
-  return {
+  return normalizeUiState({
     ...incoming,
     prefs: {
       sidebar: incoming.prefs.sidebar,
@@ -105,7 +111,8 @@ export function applyUiStateRemotePreservingViewport(
     },
     active_workspace_id: current.active_workspace_id,
     pinned_tabs: incoming.pinned_tabs ?? current.pinned_tabs ?? [],
-  };
+    bot_order: incoming.bot_order ?? current.bot_order ?? [],
+  });
 }
 
 /** Return the initial default `UiStateDocument` before any server state is saved. */
@@ -127,5 +134,6 @@ export function defaultUiStateDocument(): UiStateDocument {
     },
     active_workspace_id: null,
     pinned_tabs: [],
+    bot_order: [],
   };
 }

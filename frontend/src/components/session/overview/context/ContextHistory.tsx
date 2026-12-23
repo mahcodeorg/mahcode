@@ -1,3 +1,4 @@
+import { useNow } from '../../../../lib/useNow';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listContextChanges, undoContextChange, type BotContextChange, type BotContextItem } from '../../../../api/botContext';
 import { ApiError } from '../../../../api/errors';
@@ -35,6 +36,7 @@ export function ContextHistory({
   revision: number;
   onUndone: () => void;
 }) {
+  const now = useNow();
   const [changes, setChanges] = useState<BotContextChange[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [undoError, setUndoError] = useState<{ id: string; message: string } | null>(null);
@@ -93,7 +95,7 @@ export function ContextHistory({
               <p className="min-w-0 text-xs text-fg">
                 <span className="font-medium">{ACTION_LABELS[change.action] ?? change.action}</span>
                 <span className="text-faint">
-                  {` by ${change.actor === 'user' ? 'you' : 'the bot'} · ${TRIGGER_LABELS[change.trigger] ?? change.trigger} · ${timeAgo(change.created_at)}`}
+                  {` by ${change.actor === 'user' ? 'you' : 'the bot'} · ${TRIGGER_LABELS[change.trigger] ?? change.trigger} · ${timeAgo(change.created_at, now)}`}
                 </span>
               </p>
               {change.undone ? (

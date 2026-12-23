@@ -26,6 +26,12 @@ import type {
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
+/**
+ * For requests that wait on a utility model: the daemon retries a failing
+ * provider for minutes before it answers.
+ */
+export const MODEL_ACTION_TIMEOUT_MS = 20 * 60_000;
+
 export interface WorkspaceHttpClient {
   request<T>(method: HttpMethod, path: string, body?: unknown, timeoutMs?: number): Promise<T>;
 }

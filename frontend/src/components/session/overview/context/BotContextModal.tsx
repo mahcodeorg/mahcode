@@ -1,3 +1,4 @@
+import { useNow } from '../../../../lib/useNow';
 import { clsx } from 'clsx';
 import { useState } from 'react';
 import {
@@ -18,7 +19,7 @@ import { Button, Spinner } from '../../../ui/primitives';
 import { ContextHistory } from './ContextHistory';
 import { ContextItemEditor, draftDirty, type ItemDraft } from './ContextItemEditor';
 import { ContextItems } from './ContextItems';
-import { plural, progressText, timeAgo } from './contextText';
+import { historyText, plural, progressText, timeAgo } from './contextText';
 
 type Tab = 'items' | 'rendered' | 'history';
 
@@ -68,6 +69,7 @@ export function BotContextModal({
   context: BotContextHandle;
   onClose: () => void;
 }) {
+  const now = useNow();
   const { data, error, progress, refresh, revision } = context;
   const botId = context.botId as string;
   const [tab, setTab] = useState<Tab>('items');
@@ -185,7 +187,7 @@ export function BotContextModal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="min-w-0 text-xs text-muted">
                 <span className="font-medium text-fg">{botName}</span>
-                {data.updated_at === null ? ' · never updated' : ` · updated ${timeAgo(data.updated_at)}`}
+                {data.updated_at === null ? ' · never updated' : ` · updated ${timeAgo(data.updated_at, now)}`}
                 {` · ${plural(data.items.filter((item) => item.status === 'active').length, 'active item')}`}
               </p>
               <Button disabled={starting || data.updating || !data.enabled} onClick={() => void updateNow()}>
@@ -196,12 +198,15 @@ export function BotContextModal({
               <p className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-fg">
                 Reading this bot’s history for the first time. The bot gets the page when that is done, from its next
                 compaction.
+                {historyText(data.read_messages, data.total_messages) ? (
+                  <span className="mt-1 block tabular-nums">{historyText(data.read_messages, data.total_messages)}.</span>
+                ) : null}
               </p>
             ) : null}
             {data.updating ? (
               <p role="status" className="flex items-center gap-2 text-xs text-accent">
                 <Spinner className="h-3.5 w-3.5" />
-                Updating · {progressText(progress)}
+                {progress?.stage ? `Updating · ${progressText(progress)}` : 'Updating…'}
               </p>
             ) : null}
             {data.pending_messages > 0 && !data.updating ? (
@@ -209,9 +214,11 @@ export function BotContextModal({
                 {plural(data.pending_messages, 'new message')} not processed yet
               </p>
             ) : null}
-            {data.last_error ? (
+            {data.last_error && data.updating ? (
+              <p className="text-xs text-muted">Previous attempt failed, trying again.</p>
+            ) : data.last_error ? (
               <p role="alert" className="break-words rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-                Last update failed{data.last_attempt_at === null ? '' : ` ${timeAgo(data.last_attempt_at)}`}: {data.last_error}
+                Last update failed{data.last_failed_at === null ? '' : ` ${timeAgo(data.last_failed_at, now)}`}: {data.last_error}
               </p>
             ) : null}
             {error ? (

@@ -55,6 +55,8 @@ const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve, 0));
 function makeSocket() {
   const listeners = new Set<MessageListener>();
   const socket = {
+    connectionState: 'open',
+    onState: () => () => undefined,
     onMessage: (fn: MessageListener) => {
       listeners.add(fn);
       return () => listeners.delete(fn);

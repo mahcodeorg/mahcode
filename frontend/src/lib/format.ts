@@ -89,3 +89,8 @@ export function prettyJson(value: unknown): string {
     return String(value);
   }
 }
+
+/** "Retrying 3 of 10 in 5s", for a failed model request that is being repeated. */
+export function retryText(retry: { attempt: number; max_retries: number; retry_in_seconds: number }): string {
+  return `Retrying ${retry.attempt} of ${retry.max_retries} in ${retry.retry_in_seconds}s`;
+}

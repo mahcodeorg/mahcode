@@ -6,7 +6,8 @@ import type {
   BotContextStage,
   BotContextTrigger,
 } from '../../../../api/botContext';
-import { relativeTime } from '../../../../lib/format';
+import type { ModelRetry } from '../../../../api/types';
+import { relativeTime, retryText } from '../../../../lib/format';
 
 export const SECTION_LABELS: Record<BotContextSection, string> = {
   focus: 'Focus',
@@ -48,18 +49,25 @@ export const CONTEXT_SETTING_HELP =
 
 /** "Extracting facts · part 2 of 5". */
 export function progressText(
-  progress: { stage: BotContextStage | null; chunk: number; chunks: number } | null,
+  progress: { stage: BotContextStage | null; chunk: number; chunks: number; retry?: ModelRetry } | null,
   fallback = 'Starting…',
 ): string {
   if (!progress?.stage) return fallback;
   const part = progress.chunks > 1 ? ` · part ${progress.chunk} of ${progress.chunks}` : '';
-  return `${STAGE_LABELS[progress.stage]}${part}`;
+  const retry = progress.retry ? ` · ${retryText(progress.retry)}` : '';
+  return `${STAGE_LABELS[progress.stage]}${part}${retry}`;
 }
 
-export function timeAgo(ms: number | null): string {
-  return ms === null ? 'never' : relativeTime(new Date(ms).toISOString());
+export function timeAgo(ms: number | null, now?: number): string {
+  return ms === null ? 'never' : relativeTime(new Date(ms).toISOString(), now);
 }
 
 export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** "Read 40 of 120 messages (33%)", during the first reading. */
+export function historyText(read: number | null, total: number | null): string | null {
+  if (read === null || total === null || total === 0) return null;
+  return `Read ${read} of ${plural(total, 'message')} (${Math.floor((read / total) * 100)}%)`;
 }

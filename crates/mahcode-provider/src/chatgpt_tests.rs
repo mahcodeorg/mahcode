@@ -125,7 +125,7 @@ fn only_completed_event_is_successful_terminal() {
     );
     assert!(!terminal);
     assert!(
-        matches!(&failed[0], Err(ProviderError::Other(message)) if message == "plan usage unavailable")
+        matches!(&failed[0], Err(ProviderError::Stream(message)) if message == "plan usage unavailable")
     );
 }
 

@@ -103,7 +103,7 @@ const sessions: SessionRecord[] = [
 ];
 
 describe('buildSidebarTree (§5.2)', () => {
-  it('groups by project, hides archived/external by default, nests child under parent, and sorts smart', () => {
+  it('groups by project, hides archived/external by default, nests child under parent, and keeps the arranged order', () => {
     const groups = buildSidebarTree(projects, workspaces, sessions, DEFAULT_UI_PREFS.sidebar);
     expect(groups).toHaveLength(1);
     expect(groups[0]!.label).toBe('mahcode');

@@ -5,6 +5,7 @@ import {
   type ActiveCombine,
   type CombineJobView,
 } from '../../api/combine';
+import { retryText } from '../../lib/format';
 import { Button, Spinner } from '../ui/primitives';
 
 export interface CombineProgressBannerProps {
@@ -24,6 +25,7 @@ export function CombineProgressBanner({
 }: CombineProgressBannerProps) {
   const pausedOrFailed = isCombinePausedOrFailed(job.status);
   const stage = combineStageLabel(job.status, job.completed, job.total);
+  const retry = 'retry' in job ? job.retry : null;
   const pct =
     job.total > 0 ? Math.min(100, Math.round((job.completed / job.total) * 100)) : 0;
 
@@ -102,6 +104,11 @@ export function CombineProgressBanner({
                 <span className="text-[11.5px] tabular-nums text-faint">{pct}%</span>
               ) : null}
             </div>
+            {retry ? (
+              <p title={retry.error} className="mt-1 text-xs text-warn">
+                {retryText(retry)}
+              </p>
+            ) : null}
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-fg/[0.07]">
               <div
                 className="h-full rounded-full bg-progress transition-all duration-300"

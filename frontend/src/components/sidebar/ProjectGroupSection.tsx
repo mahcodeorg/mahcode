@@ -8,6 +8,7 @@ import { botsCollapsedKey } from "../bots/botRowModel";
 import { AgentStatusMark } from "../workspace/AgentStatusMark";
 import { SectionHeading } from "./SectionHeading";
 import { expandedKey, inlineWorkspace } from "./sessionListModel";
+import { ReorderItem, type DragReorder } from './ReorderItem';
 import { WorkspaceCard, WorkspaceGitSummary } from "./WorkspaceCard";
 
 const HOVER_BTN =
@@ -35,6 +36,7 @@ export function ProjectGroupSection({
   alternate = false,
   sidebar: props,
   dnd,
+  workspaceDrag,
 }: {
   group: SidebarGroup;
   depth: number;
@@ -42,6 +44,7 @@ export function ProjectGroupSection({
   alternate?: boolean;
   sidebar: SidebarGroupsProps;
   dnd?: ProjectDnd;
+  workspaceDrag?: DragReorder;
 }) {
   const isTopLevel = depth === 0;
   const isOddTop = isTopLevel && alternate;
@@ -212,6 +215,7 @@ export function ProjectGroupSection({
           <div style={indent ? { marginLeft: indent } : undefined}>
             {isProject && projectId != null ? (
               <BotSection
+                nowMs={props.nowMs}
                 bots={props.botsByProject?.get(projectId) ?? []}
                 sessionsById={props.botSessionsById}
                 runningManagedByBot={props.runningManagedByBot}
@@ -251,8 +255,10 @@ export function ProjectGroupSection({
               {group.workspaces.map((node) => {
                 const moreKey = expandedKey(node.workspace.id);
                 return (
+                  <ReorderItem key={node.workspace.id} drag={workspaceDrag} id={node.workspace.id}>
                   <WorkspaceCard
-                    key={node.workspace.id}
+                    reorder={workspaceDrag}
+                    nowMs={props.nowMs}
                     workspace={node.workspace}
                     sessions={node.sessions}
                     state={node.state}
@@ -272,6 +278,7 @@ export function ProjectGroupSection({
                     onDropSession={props.onDropSession}
                     onOpenInSplit={props.onOpenInSplit}
                   />
+                  </ReorderItem>
                 );
               })}
             </div>
@@ -283,6 +290,7 @@ export function ProjectGroupSection({
               depth={depth + 1}
               sidebar={props}
               dnd={dnd}
+              workspaceDrag={workspaceDrag}
             />
           ))}
         </>

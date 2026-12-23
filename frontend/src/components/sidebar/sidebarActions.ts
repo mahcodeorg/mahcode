@@ -39,6 +39,8 @@ export interface SidebarActions {
     open: (workspaceId: string) => void;
     newSession: (workspaceId: string) => void;
     update: (workspace: WorkspaceRecord, patch: UpdateWorkspaceRequest) => void;
+    /** Optimistically apply and persist the manual order. */
+    reorder: (changes: readonly { id: string; sort_order: number }[]) => void;
     copyPath: (workspace: WorkspaceRecord) => void;
     copyBranch: (workspace: WorkspaceRecord) => void;
     /** Resolves to a server error message/failure, or `null` once deleted. */

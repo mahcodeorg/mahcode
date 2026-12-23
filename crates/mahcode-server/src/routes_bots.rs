@@ -161,6 +161,15 @@ pub(crate) fn normalize_optional_text(raw: Option<String>) -> Option<String> {
     })
 }
 
+/// A bot's compactor model is a utility model: never a CLI engine.
+pub(crate) fn validate_compactor_model(model: Option<&str>) -> Result<(), (&'static str, String)> {
+    match model.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(model) => crate::utility_model::require_api_model(model, "Compaction")
+            .map_err(|error| ("invalid_compactor_model", error.to_string())),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn validate_keep_recent_turns(value: i64) -> Result<i64, (&'static str, String)> {
     if !(MIN_KEEP_RECENT_TURNS..=MAX_KEEP_RECENT_TURNS).contains(&value) {
         return Err((
@@ -277,6 +286,9 @@ pub async fn create_bot(
         }
     };
 
+    if let Err((code, msg)) = validate_compactor_model(req.compactor_model.as_deref()) {
+        return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg);
+    }
     let name = match validate_name(&req.name) {
         Ok(v) => v,
         Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
@@ -418,6 +430,14 @@ pub async fn update_bot(
     Path(id): Path<String>,
     Json(req): Json<UpdateBotRequest>,
 ) -> Response {
+    // An unchanged stored value is left alone, so other settings stay editable.
+    let stored = state.db.get_bot(&id).ok().flatten().and_then(|bot| bot.compactor_model);
+    let compactor = req.compactor_model.as_ref().and_then(|m| m.as_deref());
+    if compactor != stored.as_deref()
+        && let Err((code, msg)) = validate_compactor_model(compactor)
+    {
+        return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg);
+    }
     let name = match req.name {
         Some(raw) => match validate_name(&raw) {
             Ok(valid) => Some(valid),
@@ -552,7 +572,7 @@ pub async fn compact_bot(State(state): State<AppState>, Path(id): Path<String>) 
             "bot_running",
             "cannot compact a bot while its session is running",
         ),
-        Err(ServerError::BadRequest(msg)) => {
+        Err(ServerError::BadRequest(msg) | ServerError::UtilityModel(msg)) => {
             err_resp(StatusCode::BAD_REQUEST, "compaction_failed", msg)
         }
         Err(err) => err_resp(

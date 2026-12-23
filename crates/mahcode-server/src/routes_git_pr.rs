@@ -12,8 +12,9 @@ use mahcode_provider::CompletionRequest;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-use crate::dispatch::resolve_provider_for_model;
-use crate::engine_bridge_summary::{collect_summary_with_timeout, resolve_bridge_model};
+use crate::engine_bridge_summary::{
+    call_for_request, collect_summary_with_timeout, resolve_bridge_model,
+};
 use crate::gh_runner::{
     GhError, GhRunOptions, is_unauthenticated_stderr, run_gh_raw, run_gh_with,
 };
@@ -401,12 +402,8 @@ pub async fn create_workspace_git_pr(
         req,
         &GhRunOptions::default(),
         |state, model_id, comp_req| {
-            let provider = resolve_provider_for_model(state, &model_id);
-            Box::pin(collect_summary_with_timeout(
-                provider,
-                comp_req,
-                PR_DRAFT_TIMEOUT,
-            ))
+            let call = call_for_request(state, &model_id, comp_req);
+            Box::pin(async move { collect_summary_with_timeout(call?, PR_DRAFT_TIMEOUT, |_| {}).await })
         },
     )
     .await

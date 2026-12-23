@@ -1,3 +1,4 @@
+import { useNow } from '../../lib/useNow';
 import { clsx } from 'clsx';
 import { Merge, Plus, Search, Server, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -13,6 +14,9 @@ import { BotsSidebarView, botsTabIndicator } from './BotsSidebarView';
 import { CombineJobsBanner } from './CombineJobsBanner';
 import type { ClickModifiers } from './SessionMiniRow';
 import { applyRowClickSelection, EMPTY_SELECTION, type SelectionState } from './selection';
+import { stepMove, type OrderMove } from '../../sidebar/order';
+import { planWorkspaceMove } from '../../sidebar/workspaceOrder';
+import { workspaceSiblings } from './workspaceSiblings';
 import { pinnedFirst } from './sessionOrder';
 import { SidebarOverlays } from './SidebarOverlays';
 import type { ProjectOrderChange, SidebarActions, SidebarOverlay } from './sidebarActions';
@@ -54,6 +58,9 @@ export interface WorkspaceSidebarProps {
   /** Project Bots grouped by project id. */
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   runningManagedByBot?: ReadonlyMap<string, number>;
+  /** The Bots view's user-defined order and how to change it. */
+  botOrder?: readonly string[];
+  onMoveBot?: (move: OrderMove, known: string[]) => void;
   managedSessionsByBot?: ReadonlyMap<string, readonly SessionRecord[]>;
   compactingSessionIds?: ReadonlySet<string>;
   botSessionIds?: ReadonlySet<string>;
@@ -96,6 +103,8 @@ export function WorkspaceSidebar({
   onChangePrefs,
   botsByProject,
   runningManagedByBot,
+  botOrder,
+  onMoveBot,
   managedSessionsByBot,
   compactingSessionIds,
   botSessionIds,
@@ -133,6 +142,8 @@ export function WorkspaceSidebar({
     [sidebarView, botsByProject, runningManagedByBot, compactingSessionIds],
   );
 
+  // One clock for every row's "5m ago"; display only, never ordering.
+  const nowMs = useNow();
   const [overlay, setOverlay] = useState<SidebarOverlay | null>(null);
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION);
 
@@ -186,6 +197,15 @@ export function WorkspaceSidebar({
     [selection.selected.size, selectedSessions, sessions, botSessionIds, lockedSessionIds],
   );
 
+  // Workspaces can be arranged within their project under the manual sort.
+  const arrangeable = actions != null && prefs.group_by === 'project' && prefs.sort === 'manual';
+  const moveWorkspace = arrangeable
+    ? (move: OrderMove) => {
+        const projectId = workspaces.find((w) => w.id === move.id)?.project_id;
+        const own = workspaces.filter((w) => w.project_id === projectId);
+        actions.workspace.reorder(planWorkspaceMove(own, move));
+      }
+    : undefined;
   const reorderProjects = actions
     ? (changes: readonly ProjectOrderChange[]) => {
         if (prefs.sort !== 'manual') onChangePrefs?.({ sort: 'manual' });
@@ -346,6 +366,8 @@ export function WorkspaceSidebar({
             compactingSessionIds={compactingSessionIds}
             activeSessionId={activeSessionId}
             showModels={prefs.show_models}
+            botOrder={botOrder}
+            onMoveBot={onMoveBot}
             onSelectBot={onSelectBot}
             onSelectManagedSession={
               onSelectManagedSession ??
@@ -354,6 +376,7 @@ export function WorkspaceSidebar({
                 : undefined)
             }
             onCreateBot={onCreateBot}
+            nowMs={nowMs}
           />
         ) : (
           <>
@@ -394,6 +417,7 @@ export function WorkspaceSidebar({
                 activeWorkspaceId={activeWorkspaceId}
                 activeSessionId={activeSessionId}
                 onToggleCollapsed={onToggleCollapsed}
+                nowMs={nowMs}
                 onSelectHostWorkspace={onSelectHostWorkspace}
                 onSelectHostSession={onSelectHostSession}
                 activeProps={
@@ -413,6 +437,7 @@ export function WorkspaceSidebar({
                         onNewWorkspace,
                         onOpenInSplit,
                         onReorderProjects: reorderProjects,
+                        onMoveWorkspace: moveWorkspace,
                         botsByProject,
                         runningManagedByBot,
                         compactingSessionIds,
@@ -434,6 +459,7 @@ export function WorkspaceSidebar({
           <SidebarGroups
             groups={groups}
             collapsed={collapsedSet}
+            nowMs={nowMs}
             showModels={prefs.show_models}
             activeWorkspaceId={activeWorkspaceId}
             activeSessionId={activeSessionId}
@@ -448,6 +474,7 @@ export function WorkspaceSidebar({
             onNewWorkspace={onNewWorkspace}
             onOpenInSplit={onOpenInSplit}
             onReorderProjects={reorderProjects}
+            onMoveWorkspace={moveWorkspace}
             botsByProject={botsByProject}
             runningManagedByBot={runningManagedByBot}
             compactingSessionIds={compactingSessionIds}
@@ -463,6 +490,22 @@ export function WorkspaceSidebar({
       {actions ? (
         <SidebarOverlays
           overlay={overlay}
+          workspaceMoves={(id) => {
+            if (!moveWorkspace) return undefined;
+            // Up and down stay within the pinned or unpinned block, past what is shown.
+            const siblings = workspaceSiblings(groups);
+            const list = siblings.find((ids) => ids.includes(id)) ?? [];
+            const step = (delta: -1 | 1) => {
+              const move = stepMove(list, id, delta);
+              return move
+                ? () => {
+                    setOverlay(null);
+                    moveWorkspace(move);
+                  }
+                : undefined;
+            };
+            return { onUp: step(-1), onDown: step(1) };
+          }}
           actions={actions}
           workspaces={workspaces}
           selectedSessions={selectedSessions}

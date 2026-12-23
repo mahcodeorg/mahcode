@@ -1,3 +1,4 @@
+import { clsx } from 'clsx';
 import { Bot, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { BotView } from '../../api/bots';
@@ -5,8 +6,14 @@ import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { HostSection } from '../../sidebar/hostSections';
 import { BotRow } from '../bots/BotRow';
 import { sortManagedSessions } from '../session/overview/ManagedSessionsModal';
+import { sortByOrder, stepMove, type OrderMove } from '../../sidebar/order';
+import { byCreation } from './botOrder';
 import { BotSessionList } from './BotSessionList';
 import { canFoldSessions } from './botSessionRows';
+import { ReorderDropLine } from './DropLine';
+import { ReorderMenu } from './ReorderMenu';
+import type { MenuPoint } from './sidebarActions';
+import { useDragReorder } from './useDragReorder';
 
 // Bots the user opened or closed by hand. Module-level because the sidebar
 // unmounts with the phone drawer and when switching to Workspaces.
@@ -24,6 +31,10 @@ export interface BotsSidebarViewProps {
   compactingSessionIds?: ReadonlySet<string>;
   activeSessionId?: string | null;
   showModels?: boolean;
+  /** Bot ids in the user's order; unlisted bots follow in creation order. */
+  botOrder?: readonly string[];
+  /** Reorder; `known` is every bot id in creation order. Absent = not reorderable. */
+  onMoveBot?: (move: OrderMove, known: string[]) => void;
   onSelectBot?: (bot: BotView) => void;
   onSelectManagedSession?: (session: SessionRecord) => void;
   onCreateBot?: (projectId: string) => void;
@@ -35,31 +46,6 @@ export interface FlattenedBotEntry {
   projectLabel?: string;
   session?: SessionRecord;
   runningManagedCount: number;
-}
-
-function botLastActivityMs(bot: BotView, session?: SessionRecord): number {
-  const iso = session ? (session.last_message_at ?? session.updated_at) : null;
-  if (iso) {
-    const parsed = Date.parse(iso);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
-  const raw = bot.updated_at;
-  if (!Number.isFinite(raw) || raw <= 0) return 0;
-  return raw < 1e12 ? raw * 1000 : raw;
-}
-
-/** Lower rank sorts first: attention -> unread -> working/waiting/compacting -> failed -> idle. */
-export function botSortRank(
-  bot: BotView,
-  runningManagedCount: number,
-  compactingSessionIds?: ReadonlySet<string>,
-): number {
-  if (bot.attention) return 0;
-  if (bot.unread) return 1;
-  const compacting = Boolean(bot.compacting) || (compactingSessionIds?.has(bot.session_id) ?? false);
-  if (bot.status === 'running' || runningManagedCount > 0 || compacting) return 2;
-  if (bot.status === 'faulted') return 3;
-  return 4;
 }
 
 /** Summary indicator for the inactive `Bots` tab dot. */
@@ -84,7 +70,9 @@ export function botsTabIndicator(
   return hasWorking ? 'working' : null;
 }
 
-/** Flat, priority-sorted list of all bots across visible projects. */
+const NO_ORDER: readonly string[] = [];
+
+/** Flat, user-ordered list of all bots across visible projects. */
 export function BotsSidebarView({
   projects,
   botsByProject,
@@ -96,6 +84,8 @@ export function BotsSidebarView({
   compactingSessionIds,
   activeSessionId = null,
   showModels = true,
+  botOrder = NO_ORDER,
+  onMoveBot,
   onSelectBot,
   onSelectManagedSession,
   onCreateBot,
@@ -147,29 +137,30 @@ export function BotsSidebarView({
       }
     }
 
-    collected.sort((a, b) => {
-      const rankDiff =
-        botSortRank(a.bot, a.runningManagedCount, compactingSessionIds) -
-        botSortRank(b.bot, b.runningManagedCount, compactingSessionIds);
-      if (rankDiff !== 0) return rankDiff;
+    collected.sort((a, b) => byCreation(a.bot, b.bot));
+    return sortByOrder(collected, botOrder, (entry) => entry.bot.id);
+  }, [visibleProjects, botsByProject, botSessionsById, runningManagedByBot, botOrder]);
 
-      const timeDiff = botLastActivityMs(b.bot, b.session) - botLastActivityMs(a.bot, a.session);
-      if (timeDiff !== 0) return timeDiff;
-
-      const nameDiff = a.bot.name.localeCompare(b.bot.name);
-      if (nameDiff !== 0) return nameDiff;
-
-      return a.bot.id.localeCompare(b.bot.id);
-    });
-
-    return collected;
-  }, [
-    visibleProjects,
-    botsByProject,
-    botSessionsById,
-    runningManagedByBot,
-    compactingSessionIds,
-  ]);
+  const visibleIds = entries.map((entry) => entry.bot.id);
+  const move = (change: OrderMove) => {
+    // Every bot, filtered-out ones too, so they keep their places.
+    const known = [...(botsByProject?.values() ?? [])].flat().sort(byCreation);
+    onMoveBot?.(change, known.map((bot) => bot.id));
+  };
+  const drag = useDragReorder({ ids: visibleIds, onMove: move });
+  const [menu, setMenu] = useState<{ id: string; name: string; at: MenuPoint } | null>(null);
+  const step = (id: string, delta: -1 | 1) => {
+    const change = stepMove(visibleIds, id, delta);
+    if (!change) return undefined;
+    return () => {
+      setMenu(null);
+      move(change);
+      // The row moves in the DOM; keep the keyboard on it.
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>(`[data-bot-menu="${CSS.escape(id)}"]`)?.focus(),
+      );
+    };
+  };
 
   if (entries.length === 0) {
     const canCreate = onCreateBot != null && visibleProjects.length > 0;
@@ -230,13 +221,19 @@ export function BotsSidebarView({
       {entries.map(({ bot, projectLabel, session, runningManagedCount }) => {
         const managed = sortManagedSessions(managedSessionsByBot?.get(bot.session_id) ?? []);
         const selected = bot.session_id === activeSessionId;
-        // The bot in use opens by itself; a choice made by hand wins.
-        const expanded =
-          manualOpen.get(bot.id) ?? (selected || managed.some((m) => m.id === activeSessionId));
+        // Only the user opens a list: opening a bot must not move the rows.
+        const expanded = manualOpen.get(bot.id) ?? false;
         const listId = `bot-sessions-${bot.id}`;
+        const dropPlace = drag.dropPlace(bot.id);
 
         return (
-          <div key={bot.id} className="flex flex-col">
+          <div
+            key={bot.id}
+            data-testid="bot-item"
+            className={clsx('relative flex flex-col', drag.dragId === bot.id && 'opacity-50')}
+            {...(onMoveBot ? drag.itemProps(bot.id) : {})}
+          >
+            {dropPlace ? <ReorderDropLine place={dropPlace} /> : null}
             <BotRow
               bot={bot}
               session={session}
@@ -247,6 +244,7 @@ export function BotsSidebarView({
               compactingSessionIds={compactingSessionIds}
               onSelect={onSelectBot}
               nowMs={nowMs}
+              onMenu={onMoveBot ? (at) => setMenu({ id: bot.id, name: bot.name, at }) : undefined}
               sessionsToggle={
                 canFoldSessions(managed, activeSessionId, compactingSessionIds)
                   ? {
@@ -273,6 +271,15 @@ export function BotsSidebarView({
           </div>
         );
       })}
+      {menu ? (
+        <ReorderMenu
+          at={menu.at}
+          label={`Actions for ${menu.name}`}
+          onClose={() => setMenu(null)}
+          onUp={step(menu.id, -1)}
+          onDown={step(menu.id, 1)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -12,22 +12,21 @@
 
 use std::sync::Arc;
 
-use futures_util::stream::StreamExt;
 use tracing::{debug, info};
 
 use crate::attribution::Senders;
 use crate::error::AgentError;
-use crate::runner::{CancellationToken, PROVIDER_STREAM_IDLE_TIMEOUT};
+use crate::retry::RetryPolicy;
+use crate::runner::CancellationToken;
 use crate::summary_guard::{
     Baseline, CHECKPOINT_BUDGET_CHARS, baseline_from_messages, guarded_summary, with_carry_over,
     with_checkpoint_rules,
 };
-use crate::summary_request::{
-    TRUNCATED_SUMMARY, open_summary_stream, publish_summary_progress, set_summary_output_limit,
-};
+use crate::summary_request::{TRUNCATED_SUMMARY, publish_summary_progress, publish_summary_retry};
 pub use crate::system_prompts::DEFAULT_COMPACTION_PROMPT;
 use mahcode_core::{EventBus, Message, Session, SessionId, SystemEvent};
-use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
+use crate::utility::{UtilityCall, UtilityError, UtilityEvent};
+use mahcode_provider::{CompletionRequest, LlmProvider};
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -95,74 +94,50 @@ impl std::fmt::Display for CompactionTrigger {
 
 /// Stream one synthesis and return the checkpoint body without its wrappers.
 ///
-/// Content and thinking deltas are published to `progress` when given.
-/// Cancellation is polled between chunks. The session is not touched here, so
-/// a cancelled compaction leaves the history unchanged.
+/// Content and thinking deltas are published to `bus` when `preview` is set;
+/// retries are published either way. The session is not touched here, so a
+/// cancelled compaction leaves the history unchanged.
 async fn synthesize(
     provider: &Arc<dyn LlmProvider>,
-    mut request: CompletionRequest,
+    request: CompletionRequest,
     session_id: SessionId,
     cancel_token: &CancellationToken,
-    progress: Option<&EventBus>,
+    retry: RetryPolicy,
+    bus: Option<&EventBus>,
+    preview: bool,
 ) -> Result<String, AgentError> {
-    set_summary_output_limit(&mut request);
-    let stream_result = tokio::select! {
-        result = tokio::time::timeout(PROVIDER_STREAM_IDLE_TIMEOUT, open_summary_stream(provider.as_ref(), &mut request)) => {
-            match result {
-                Ok(result) => result,
-                Err(_) => return Err(AgentError::from(mahcode_provider::ProviderError::Stream(format!(
-                    "compaction provider did not open a response stream within {} seconds",
-                    PROVIDER_STREAM_IDLE_TIMEOUT.as_secs(),
-                )))),
-            }
-        },
-        () = cancel_token.cancelled() => return Err(AgentError::Cancelled),
-    };
-    let mut stream = stream_result.map_err(AgentError::from)?;
-    let mut summary = String::new();
-    loop {
-        let next = tokio::select! {
-            item = tokio::time::timeout(PROVIDER_STREAM_IDLE_TIMEOUT, stream.next()) => {
-                match item {
-                    Ok(item) => item,
-                    Err(_) => return Err(AgentError::from(mahcode_provider::ProviderError::Stream(format!(
-                        "compaction provider stream sent no event for {} seconds",
-                        PROVIDER_STREAM_IDLE_TIMEOUT.as_secs(),
-                    )))),
+    let model = request.model.clone();
+    let reply = UtilityCall::from_request(Arc::clone(provider), request)
+        .output_limit(model)
+        .retry(retry)
+        .cancel(cancel_token.clone())
+        .run(|event| {
+            let Some(bus) = bus else { return };
+            match event {
+                UtilityEvent::Content(delta) if preview => {
+                    publish_summary_progress(bus, session_id, delta, false);
                 }
-            },
-            () = cancel_token.cancelled() => return Err(AgentError::Cancelled),
-        };
-        let Some(chunk) = next else { break };
-        let chunk = chunk.map_err(AgentError::from)?;
-        if cancel_token.is_cancelled() {
-            debug!(%session_id, "compaction cancelled mid-stream");
-            return Err(AgentError::Cancelled);
-        }
-        if chunk.is_truncation() {
-            return Err(AgentError::CompactionFailed(TRUNCATED_SUMMARY.into()));
-        }
-        match chunk {
-            StreamChunk::Content(delta) => {
-                summary.push_str(&delta);
-                if let Some(bus) = progress {
-                    publish_summary_progress(bus, session_id, &delta, false);
+                UtilityEvent::Thinking(delta) if preview => {
+                    publish_summary_progress(bus, session_id, delta, true);
                 }
-            }
-            StreamChunk::Thinking(delta) => {
-                if let Some(bus) = progress {
-                    publish_summary_progress(bus, session_id, &delta, true);
+                UtilityEvent::Retrying(notice) => {
+                    publish_summary_retry(bus, session_id, notice, preview);
                 }
+                UtilityEvent::Content(_) | UtilityEvent::Thinking(_) => {}
             }
-            _ => {}
-        }
+        })
+        .await
+        .map_err(|error| match error {
+            UtilityError::Cancelled => AgentError::Cancelled,
+            UtilityError::Empty => {
+                AgentError::CompactionFailed("provider returned an empty checkpoint".into())
+            }
+            UtilityError::Provider(error) => AgentError::from(error),
+        })?;
+    if reply.truncated {
+        return Err(AgentError::CompactionFailed(TRUNCATED_SUMMARY.into()));
     }
-
-    if summary.trim().is_empty() {
-        return Err(AgentError::CompactionFailed(
-            "provider returned an empty checkpoint".into(),
-        ));
-    }
+    let summary = reply.message.content;
 
     Ok(summary
         .trim()
@@ -189,6 +164,7 @@ pub struct ContextCompactor {
     event_bus: Option<EventBus>,
     /// Optional event bus that receives only live summary progress.
     progress_bus: Option<EventBus>,
+    retry: RetryPolicy,
     /// Who sent the session's messages, to label the summarized ones.
     senders: Senders,
 }
@@ -217,6 +193,12 @@ impl ContextCompactor {
     /// Tell the summarizer which messages other sessions sent.
     pub fn with_senders(mut self, senders: Senders) -> Self {
         self.senders = senders;
+        self
+    }
+
+    /// Retry failed summary requests as often as the caller's sessions do.
+    pub fn with_retry_policy(mut self, retry: RetryPolicy) -> Self {
+        self.retry = retry;
         self
     }
 
@@ -367,16 +349,28 @@ impl ContextCompactor {
         let progress = self.progress_bus.as_ref().or(self.event_bus.as_ref());
         let guarded = guarded_summary(&baselines, budget_chars, |feedback| {
             // A retry must not append a second document to the live preview.
-            let progress = progress.filter(|_| feedback.is_none());
+            let preview = feedback.is_none();
             let mut messages = request_messages.clone();
             if let Some(feedback) = feedback {
                 messages.push(Message::user(session_id, feedback));
             }
             let request =
                 CompletionRequest::new(model.unwrap_or("mahcode-compactor"), messages);
-            synthesize(&provider, request, session_id, &cancel_token, progress)
+            synthesize(
+                &provider,
+                request,
+                session_id,
+                &cancel_token,
+                self.retry,
+                progress,
+                preview,
+            )
         })
         .await?;
+        // A stop during the quality retry must not commit the first attempt.
+        if cancel_token.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
         let clean_summary = match (&baseline, &guarded.loss) {
             (Some(baseline), Some(_)) => with_carry_over(&guarded.text, baseline, budget_chars),
             _ => guarded.text,

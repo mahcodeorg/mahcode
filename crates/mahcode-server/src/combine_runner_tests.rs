@@ -112,6 +112,8 @@ struct FakeSummarizer {
     fail_session: Option<SessionId>,
     should_fail: AtomicBool,
     fail_memory: bool,
+    /// Report the failure as a model call that already used up its retries.
+    retries_used_up: bool,
     summarize_calls: Mutex<Vec<SessionId>>,
     synth_calls: AtomicUsize,
     memory_calls: AtomicUsize,
@@ -123,6 +125,7 @@ impl FakeSummarizer {
             fail_session: None,
             should_fail: AtomicBool::new(false),
             fail_memory: false,
+            retries_used_up: false,
             summarize_calls: Mutex::new(Vec::new()),
             synth_calls: AtomicUsize::new(0),
             memory_calls: AtomicUsize::new(0),
@@ -143,7 +146,11 @@ impl CombineSummarizer for FakeSummarizer {
     ) -> Result<String, ServerError> {
         self.summarize_calls.lock().await.push(session_id);
         if self.fail_session == Some(session_id) && self.should_fail.load(Ordering::SeqCst) {
-            return Err(ServerError::BadRequest("transient failure".into()));
+            return Err(if self.retries_used_up {
+                ServerError::UtilityModel("provider down".into())
+            } else {
+                ServerError::BadRequest("transient failure".into())
+            });
         }
         Ok(format!("Summary of {title}"))
     }
@@ -334,4 +341,52 @@ async fn resume_skips_completed_items_and_archives_when_requested() {
     assert!(rec2.archived_at.is_some());
     assert!(active_combine(&s1).is_none());
     assert!(active_combine(&s2).is_none());
+}
+
+#[tokio::test]
+async fn a_model_failure_that_used_up_its_retries_is_not_restarted() {
+    let fx = TestFixture::new();
+    let s1 = fx.create_session("Alpha", "Built auth");
+    let s2 = fx.create_session("Beta", "Built billing");
+    let job_id = Uuid::new_v4().to_string();
+    let item = |position, session_id, title: &str| crate::db_combine::NewCombineJobItem {
+        position,
+        session_id,
+        session_title: title.into(),
+        session_created_at: Utc::now().to_rfc3339(),
+    };
+    fx.state
+        .db
+        .create_combine_job(
+            &NewCombineJob {
+                id: job_id.clone(),
+                project_id: fx.project.id.clone(),
+                workspace_id: None,
+                title: None,
+                model: Some("test/utility-model".into()),
+                delete_sources: false,
+                save_memory: false,
+            },
+            &[item(0, s1, "Alpha"), item(1, s2, "Beta")],
+        )
+        .expect("create job");
+    let mut fake = FakeSummarizer::new();
+    fake.fail_session = Some(s1);
+    fake.should_fail = AtomicBool::new(true);
+    fake.retries_used_up = true;
+    let fake = Arc::new(fake);
+
+    let paused = run_combine_job(
+        fx.state.clone(),
+        job_id,
+        fake.clone(),
+        CancelToken::new(),
+    )
+    .await
+    .expect("job runs")
+    .expect("job exists");
+
+    assert_eq!(paused.job.status, CombineJobStatus::Paused);
+    let calls = fake.summarize_calls.lock().await;
+    assert_eq!(calls.iter().filter(|id| **id == s1).count(), 1);
 }

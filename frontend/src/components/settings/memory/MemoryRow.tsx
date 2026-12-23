@@ -1,3 +1,4 @@
+import { useNow } from '../../../lib/useNow';
 import { clsx } from 'clsx';
 import { Ban, Check, Pencil, Pin, Trash2 } from 'lucide-react';
 import { useState } from 'react';
@@ -16,6 +17,7 @@ export interface MemoryRowProps {
 
 /** One memory with view / edit / pin / reject / delete (delete confirms inline). */
 export function MemoryRow({ memory, onTogglePin, onEditContent, onReject, onDelete }: MemoryRowProps) {
+  const now = useNow();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -124,7 +126,7 @@ export function MemoryRow({ memory, onTogglePin, onEditContent, onReject, onDele
         <span>{Math.round(memory.confidence * 100)}%</span>
         <span>· {memory.confirm_count}×</span>
         <span className="capitalize">· {memory.source}</span>
-        <span title={memory.last_confirmed_at}>· {relativeTime(memory.last_confirmed_at)}</span>
+        <span title={memory.last_confirmed_at}>· {relativeTime(memory.last_confirmed_at, now)}</span>
       </div>
     </div>
   );

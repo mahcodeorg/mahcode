@@ -26,6 +26,7 @@ import type {
   SendReviewNotesResponse,
   UpdateReviewNoteRequest,
 } from './gitReview';
+import { MODEL_ACTION_TIMEOUT_MS } from './workspacesHttp';
 import type { HttpMethod, WorkspaceHttpClient } from './workspacesHttp';
 
 export class GitReviewError extends ApiError {
@@ -146,9 +147,10 @@ async function call<T>(
   method: HttpMethod,
   path: string,
   body?: unknown,
+  timeoutMs?: number,
 ): Promise<T> {
   try {
-    return await client.request<T>(method, path, body);
+    return await client.request<T>(method, path, body, timeoutMs);
   } catch (err) {
     throw toGitReviewError(err);
   }
@@ -209,7 +211,7 @@ export function draftCommitMessage(
   client: WorkspaceHttpClient,
   workspaceId: string,
 ): Promise<GitCommitMessageResponse> {
-  return call<GitCommitMessageResponse>(client, 'POST', gitReviewRoutes.commitMessage(workspaceId));
+  return call<GitCommitMessageResponse>(client, 'POST', gitReviewRoutes.commitMessage(workspaceId), undefined, MODEL_ACTION_TIMEOUT_MS);
 }
 
 /** `POST /api/workspaces/{id}/git/push` */
@@ -232,7 +234,7 @@ export function createPr(
   workspaceId: string,
   body: CreatePrRequest = {},
 ): Promise<PrInfo> {
-  return call<PrInfo>(client, 'POST', gitReviewRoutes.pr(workspaceId), body);
+  return call<PrInfo>(client, 'POST', gitReviewRoutes.pr(workspaceId), body, MODEL_ACTION_TIMEOUT_MS);
 }
 
 /** `GET /api/workspaces/{id}/git/checks` */

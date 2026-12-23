@@ -725,7 +725,9 @@ pub(crate) async fn dispatch_turn_locked(
         Arc::new(move |model_id| {
             state
                 .model_is_available(model_id)
-                .then(|| resolve_provider_for_model(&state, model_id))
+                .then_some(model_id)
+                .filter(|model_id| !crate::utility_model::is_cli_model(model_id))
+                .map(|model_id| resolve_provider_for_model(&state, model_id))
         })
     });
 

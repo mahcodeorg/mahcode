@@ -11,31 +11,30 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::StreamExt;
 use mahcode_agent::summary_guard::with_summary_rules;
 use mahcode_agent::system_prompts::BRIDGE_SUMMARY_PROMPT;
 use mahcode_agent::summary_request::{
-    TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit_for,
+    TRUNCATED_SUMMARY, set_summary_output_limit_for,
 };
+use mahcode_agent::utility::{UtilityCall, UtilityEvent};
 use mahcode_core::{Message, SessionId};
-use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
+use mahcode_provider::CompletionRequest;
 use tracing::warn;
 
 use crate::AppState;
 use crate::db::SessionRecord;
-use crate::dispatch::{resolve_configured_model, resolve_provider_for_model};
-use crate::dispatch_external::detect_external_engine;
+use crate::dispatch::resolve_configured_model;
 use crate::dispatch_handoff::{HANDOFF_MODEL_PREF_KEY, MIGRATION_SUMMARY_MODEL_PREF_KEY};
 use crate::engine_migration::{OMITTED, PortableContext, fit_newest};
 use crate::engine_prompt::model_display_label;
+use crate::utility_model::{base_model_id, failure, is_cli_model, publish_retry, utility_call};
 
 /// Maximum characters of dropped transcript sent to the bridge summarizer.
 pub(crate) const BRIDGE_DROPPED_MAX_CHARS: usize = 120_000;
 
-/// Hard timeout for the bridge summary provider call.
+/// Hard timeout for one attempt of the bridge summary call.
 pub(crate) const BRIDGE_SUMMARY_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// How a migrated transcript was carried across.
@@ -58,13 +57,15 @@ pub(crate) async fn bridge_if_truncated(
     session_id: SessionId,
     ctx: PortableContext,
 ) -> (PortableContext, MigrationMethod) {
-    bridge_if_truncated_with(state, session_id, ctx, |state, model_id, req| {
-        let provider = resolve_provider_for_model(state, &model_id);
-        Box::pin(collect_summary_with_timeout(
-            provider,
-            req,
-            BRIDGE_SUMMARY_TIMEOUT,
-        ))
+    bridge_if_truncated_with(state, session_id, ctx, move |state, model_id, req| {
+        let call = call_for_request(state, &model_id, req);
+        let state = state.clone();
+        Box::pin(async move {
+            collect_summary_with_timeout(call?, BRIDGE_SUMMARY_TIMEOUT, |event| {
+                publish_retry(&state, session_id, event, false);
+            })
+            .await
+        })
     })
     .await
 }
@@ -156,11 +157,11 @@ pub(crate) fn render_dropped_for_summary(dropped: &[String], max_chars: usize) -
 
 fn validate_native_summary_model(state: &AppState, candidate: &str) -> Option<String> {
     let trimmed = candidate.trim();
-    if trimmed.is_empty() || is_external_model(trimmed) {
+    if trimmed.is_empty() || is_cli_model(trimmed) {
         return None;
     }
     let resolved = resolve_configured_model(state, Some(trimmed)).ok()?;
-    if is_external_model(&resolved) {
+    if is_cli_model(&resolved) {
         return None;
     }
     Some(resolved)
@@ -203,7 +204,7 @@ pub(crate) fn resolve_bridge_model(
     }
 
     let default_id = resolve_configured_model(state, None).ok()?;
-    if is_external_model(&default_id) {
+    if is_cli_model(&default_id) {
         return None;
     }
     Some(default_id)
@@ -226,38 +227,38 @@ pub(crate) fn rewrite_with_summary(
     Some(text.replacen(OMITTED, &block, 1))
 }
 
-/// Invoke `provider.stream` and collect the full text response under `timeout`.
-pub(crate) async fn collect_summary_with_timeout(
-    provider: Arc<dyn LlmProvider>,
-    mut request: CompletionRequest,
-    timeout: Duration,
-) -> Result<String, String> {
-    tokio::time::timeout(timeout, async move {
-        let mut stream = open_summary_stream(provider.as_ref(), &mut request)
-            .await
-            .map_err(|err| format!("bridge summary provider error: {err}"))?;
-        let mut buf = String::new();
-        while let Some(chunk) = stream.next().await {
-            match chunk {
-                Ok(chunk) if chunk.is_truncation() => return Err(TRUNCATED_SUMMARY.to_string()),
-                Ok(StreamChunk::Content(delta)) => buf.push_str(&delta),
-                Ok(StreamChunk::Done(_)) => break,
-                Ok(_) => {}
-                Err(err) => return Err(format!("bridge summary stream failed: {err}")),
-            }
-        }
-        let trimmed = buf.trim().to_string();
-        if trimmed.is_empty() {
-            return Err("bridge summary provider returned an empty response".to_string());
-        }
-        Ok(trimmed)
+/// The utility call for a prepared summary request to `model_id`. A request
+/// that asks for output room gets the model's summary cap.
+pub(crate) fn call_for_request(
+    state: &AppState,
+    model_id: &str,
+    request: CompletionRequest,
+) -> Result<UtilityCall, String> {
+    let call = utility_call(state, model_id, request.messages).map_err(|err| err.to_string())?;
+    Ok(match request.max_tokens {
+        Some(_) => call.output_limit(base_model_id(state, model_id)),
+        None => call,
     })
-    .await
-    .map_err(|_| format!("bridge summary provider timed out after {}s", timeout.as_secs()))?
 }
 
-fn is_external_model(model_id: &str) -> bool {
-    detect_external_engine(Some(model_id), "coder", None).is_some()
+/// Run `call`, giving each attempt `timeout`, and return its full text.
+/// `on_retry` sees the call's events so progress can report retries.
+pub(crate) async fn collect_summary_with_timeout(
+    call: UtilityCall,
+    timeout: Duration,
+    on_retry: impl FnMut(&UtilityEvent<'_>) + Send,
+) -> Result<String, String> {
+    let mut on_retry = on_retry;
+    let reply = call
+        .idle_timeout(timeout)
+        .attempt_timeout(timeout)
+        .run(|event| on_retry(&event))
+        .await
+        .map_err(|err| failure("summary", err).to_string())?;
+    if reply.truncated {
+        return Err(TRUNCATED_SUMMARY.to_string());
+    }
+    Ok(reply.text().trim().to_string())
 }
 
 #[cfg(test)]

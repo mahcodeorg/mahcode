@@ -22,7 +22,8 @@ use tracing::trace;
 use crate::compaction_config::CompactionSettings;
 use crate::context::ContextAssembler;
 use crate::error::AgentError;
-use crate::runner_retry::is_retryable_provider_error;
+pub(crate) use crate::retry::PROVIDER_STREAM_IDLE_TIMEOUT;
+use crate::retry::RetryPolicy;
 use mahcode_core::{
     EventBus, Message, MessageId, ProcessHost, Session, SystemEvent, TokenUsage, ToolCall,
     ToolDefinition, ToolResult,
@@ -38,11 +39,6 @@ pub use compaction::EPHEMERAL_CONTINUATION;
 #[path = "runner_token.rs"]
 mod token;
 pub use token::CancellationToken;
-
-/// Maximum time to wait for the provider to open a stream or send its next
-/// event. A stalled stream becomes a retryable provider error instead of
-/// leaving the session in `thinking` forever.
-pub(crate) const PROVIDER_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Callback invoked when a message is committed to a runner's transcript.
 pub type MessageObserver = Arc<dyn Fn(&Message) + Send + Sync>;
@@ -869,27 +865,24 @@ impl SessionRunner {
         if cancel_token.is_cancelled() {
             return Err(AgentError::Cancelled);
         }
-        if let Some(error) = crate::quota_window::long_window_error(&error) {
-            return Err(AgentError::Provider(error));
-        }
-        if !is_retryable_provider_error(&error) || *retry_count >= self.config.max_provider_retries
-        {
-            return Err(AgentError::Provider(error));
-        }
+        let policy = RetryPolicy::new(self.config.max_provider_retries);
+        let retry = policy
+            .next(*retry_count, error)
+            .map_err(AgentError::Provider)?;
 
-        *retry_count += 1;
-        let delay_seconds = (*retry_count + 2) as u64;
+        *retry_count = retry.attempt;
+        let delay_seconds = retry.delay.as_secs();
         let _ = self.event_bus.publish(SystemEvent::ProviderRetry {
             session_id: self.session.id,
             message_id,
             attempt: *retry_count,
             max_retries: self.config.max_provider_retries,
-            error: error.to_string(),
+            error: retry.error.to_string(),
             retry_in_seconds: delay_seconds,
         });
 
         tokio::select! {
-            () = tokio::time::sleep(Duration::from_secs(delay_seconds)) => {}
+            () = tokio::time::sleep(retry.delay) => {}
             () = wait_until_cancelled(cancel_token) => return Err(AgentError::Cancelled),
         }
         if cancel_token.is_cancelled() {

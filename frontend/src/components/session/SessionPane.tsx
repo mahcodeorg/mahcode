@@ -6,7 +6,7 @@ import { searchWorkspaceFiles } from '../../api/filesHttp';
 import type { SessionPermissionInfo } from '../../api/permissions';
 import { updateSessionPermission } from '../../api/permissionsHttp';
 import { transportFor } from '../../api/transportFor';
-import type { MigrationPreviewResponse, ModelInfo, SessionRecord } from '../../api/types';
+import type { MigrationPreviewResponse, ModelInfo, SessionRecord, ModelRetry } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { queuedMessages } from '../../session/reducer';
 import { contextView } from '../../session/telemetry';
@@ -76,6 +76,8 @@ interface HandoffRun {
   thinking: string;
   /** Failure message, when the run failed. */
   error: string | null;
+  /** Set while the request waits to be repeated. */
+  retry?: ModelRetry | null;
 }
 
 export interface SessionPaneProps {
@@ -509,9 +511,19 @@ export function SessionPane({
               );
             }
           } else if (event.type === 'thinking') {
-            setHandoffRun((prev) => (prev ? { ...prev, thinking: prev.thinking + event.delta } : prev));
+            setHandoffRun((prev) => (prev ? { ...prev, thinking: prev.thinking + event.delta, retry: null } : prev));
           } else if (event.type === 'delta') {
-            setHandoffRun((prev) => (prev ? { ...prev, text: prev.text + event.delta } : prev));
+            setHandoffRun((prev) => (prev ? { ...prev, text: prev.text + event.delta, retry: null } : prev));
+          } else if (event.type === 'retry') {
+            setHandoffRun((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    ...(event.discard ? { text: '', thinking: '' } : {}),
+                    retry: event,
+                  }
+                : prev,
+            );
           }
         })
         .then(() => {
@@ -553,7 +565,7 @@ export function SessionPane({
     const modelLabel = run?.model ?? state.handoff?.model ?? '';
     const stage = run?.stage ?? `Summarizing with ${modelLabel}…`;
     const preview = run
-      ? { text: run.text, thinking: run.thinking }
+      ? { text: run.text, thinking: run.thinking, retry: run.retry }
       : (state.summaryPreview ?? { text: '', thinking: '' });
     return (
       <SummaryProgressCard

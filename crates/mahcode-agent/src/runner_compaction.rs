@@ -10,6 +10,7 @@ use crate::compaction_config::CompactionSettings;
 use crate::compactor::{CompactionTrigger, CompactorConfig, ContextCompactor};
 use crate::context::ContextAssembler;
 use crate::error::AgentError;
+use crate::retry::RetryPolicy;
 
 /// The synthetic user turn that resumes a task after compaction.
 pub const EPHEMERAL_CONTINUATION: &str = "Continue the active task from the compacted checkpoint. Rehydrate relevant details and resume the recent work.";
@@ -86,6 +87,7 @@ impl SessionRunner {
         let senders = self.sender_lookup.as_ref().map(|lookup| lookup());
         let compactor = ContextCompactor::new()
             .with_progress_bus(self.event_bus.clone())
+            .with_retry_policy(RetryPolicy::new(self.config.max_provider_retries))
             .with_senders(senders.unwrap_or_default());
         let compactor_config = CompactorConfig {
             token_threshold: threshold,
