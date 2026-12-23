@@ -20,11 +20,13 @@ import './styles/infographics.css';
 import './styles/components.css';
 import './styles/topology.css';
 import './styles/mocks/shared.css';
-import './styles/mocks/workspace.css';
-import './styles/mocks/engine-switch.css';
 import './styles/mocks/automations.css';
 import './styles/mocks/mcp.css';
 import './styles/mocks/phone.css';
+import './styles/bots.css';
+import './styles/bots-workspace.css';
+import './styles/bots-components.css';
+import './styles/bots-extras.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(

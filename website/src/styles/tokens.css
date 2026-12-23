@@ -1,66 +1,82 @@
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
- * route: custom (tuned) · genre: modern-minimal · macrostructure: Split Studio · nav: N5 Floating pill · footer: Ft5 Statement
- * axes: dark / geometric-sans / warm-copper · contrast: pass (40–41) · honest: pass (46) · chrome: pass (47) · tokens: pass (48) · responsive: pass (34, 49–53)
- */
+/* ----------------------------------------------------------------------------
+ * mahcode · warm charcoal + copper + violet (derived from the real app UI)
+ * canvas #12141a · panel #1a1d26 · hairline #2a2e3a
+ * accent copper #d26f42 → #f08a52 · violet #8b5cf6 · emerald ok
+ * ------------------------------------------------------------------------- */
 
 :root {
-  /* Deep obsidian carbon paper & neutral hairlines */
-  --color-paper: oklch(8.5% 0.004 42);
-  --color-paper-2: oklch(12.2% 0.005 42);
-  --color-paper-3: oklch(16.2% 0.007 42);
-  --color-paper-elevated: oklch(14.5% 0.006 42);
+  /* Layers: deep charcoal canvas, lifted panels, raised chips */
+  --color-paper: #12141a;
+  --color-paper-2: #1a1d26;
+  --color-paper-3: #232735;
+  --color-paper-elevated: #1d212b;
 
-  --color-ink: oklch(96% 0.004 60);
-  --color-ink-2: oklch(84% 0.006 52);
-  --color-muted: oklch(68% 0.007 46);
-  --color-faint: oklch(52% 0.006 44);
+  /* Ink */
+  --color-ink: #f3f1ee;
+  --color-ink-2: #d8d5d0;
+  --color-muted: #9a9aa8;
+  --color-faint: #6d6f80;
 
-  --color-rule: oklch(21.5% 0.006 42);
-  --color-rule-2: oklch(30% 0.009 42);
-  --color-grid-line: oklch(100% 0 0 / 0.035);
+  /* Hairlines */
+  --color-rule: #252936;
+  --color-rule-2: #333849;
+  --color-grid-line: rgb(255 255 255 / 0.035);
+  --color-grid-line-warm: rgb(210 111 66 / 0.07);
 
-  /* Signal copper accent (≤ 5% viewport footprint) */
-  --color-accent: oklch(72% 0.17 44);
-  --color-accent-hover: oklch(78% 0.17 44);
-  --color-accent-ink: oklch(11% 0.010 42);
-  --color-accent-tint: oklch(20% 0.038 44);
-  --color-accent-glow: oklch(72% 0.17 44 / 0.14);
-  --color-focus: oklch(74% 0.19 44);
+  /* Copper accent */
+  --color-accent: #e07a48;
+  --color-accent-hover: #f08a52;
+  --color-accent-ink: #1a0e08;
+  --color-accent-tint: rgb(210 111 66 / 0.14);
+  --color-accent-glow: rgb(240 138 82 / 0.28);
+  --color-focus: #f08a52;
+
+  /* Violet companion accent */
+  --color-violet: #8b5cf6;
+  --color-violet-soft: #b9a3ff;
+  --color-violet-tint: rgb(139 92 246 / 0.15);
+  --color-violet-glow: rgb(139 92 246 / 0.32);
+
+  /* Sky (Telegram / remote) */
+  --color-sky: #5aa9f8;
 
   /* Semantic status tokens */
-  --color-ok: oklch(74% 0.14 152);
-  --color-ok-tint: oklch(21% 0.045 152);
-  --color-warn: oklch(78% 0.14 78);
-  --color-warn-tint: oklch(22% 0.045 78);
-  --color-err: oklch(68% 0.17 22);
-  --color-err-tint: oklch(21% 0.05 22);
+  --color-ok: #4ade9a;
+  --color-ok-tint: rgb(74 222 154 / 0.13);
+  --color-warn: #f5c261;
+  --color-warn-tint: rgb(245 194 97 / 0.14);
+  --color-err: #f26662;
+  --color-err-tint: rgb(242 102 98 / 0.14);
 
-  /* Product mock tokens (mirrors real mahcode dark-mode app surface) */
-  --mock-bg: oklch(9.5% 0.005 265);
-  --mock-surface: oklch(13.2% 0.007 265);
-  --mock-raised: oklch(18.5% 0.009 265);
-  --mock-border: oklch(24.5% 0.009 265);
-  --mock-fg: oklch(96% 0.004 260);
-  --mock-muted: oklch(71% 0.009 262);
-  --mock-faint: oklch(53% 0.008 262);
-  --mock-accent: oklch(72% 0.17 44);
-  --mock-accent-tint: oklch(20% 0.038 44);
-  --mock-violet: oklch(68% 0.15 280);
-  --mock-violet-tint: oklch(22% 0.04 280);
-  --mock-diff-panel: oklch(11.8% 0.004 260);
-  --mock-diff-add-bg: oklch(21% 0.055 148);
-  --mock-diff-add-gutter: oklch(18% 0.045 148);
-  --mock-diff-add-fg: oklch(78% 0.12 145);
-  --mock-diff-del-bg: oklch(20% 0.055 20);
-  --mock-diff-del-gutter: oklch(17% 0.045 20);
-  --mock-diff-del-fg: oklch(74% 0.12 20);
+  /* Product mock tokens (mirrors real mahcode app surface) */
+  --mock-bg: #12141a;
+  --mock-surface: #171a22;
+  --mock-raised: #1f2330;
+  --mock-border: #2a2e3a;
+  --mock-fg: #f3f1ee;
+  --mock-muted: #9a9aa8;
+  --mock-faint: #6d6f80;
+  --mock-accent: #e07a48;
+  --mock-accent-tint: rgb(210 111 66 / 0.14);
+  --mock-violet: #8b5cf6;
+  --mock-violet-tint: rgb(139 92 246 / 0.16);
+  --mock-diff-panel: #141720;
+  --mock-diff-add-bg: rgb(74 222 154 / 0.12);
+  --mock-diff-add-gutter: rgb(74 222 154 / 0.2);
+  --mock-diff-add-fg: #86efb9;
+  --mock-diff-del-bg: rgb(242 102 98 / 0.12);
+  --mock-diff-del-gutter: rgb(242 102 98 / 0.2);
+  --mock-diff-del-fg: #ff9d99;
 
-  /* 2+1 typography ceiling */
+  /* Warm ambient glow layers */
+  --glow-warm: radial-gradient(60% 42% at 12% 4%, rgb(210 111 66 / 0.13), transparent 68%);
+  --glow-violet: radial-gradient(52% 44% at 88% 12%, rgb(139 92 246 / 0.13), transparent 70%);
+  --glow-violet-low: radial-gradient(50% 40% at 80% 78%, rgb(139 92 246 / 0.08), transparent 70%);
+
+  /* Typography */
   --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-
-  /* Type scale (1.25 major third) */
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
@@ -68,13 +84,12 @@
   --text-lg: 1.5625rem;
   --text-xl: 1.953rem;
   --text-2xl: 2.441rem;
-  --text-display: clamp(2.2rem, 4.4vw + 0.85rem, 4.25rem);
-
+  --text-display: clamp(2.3rem, 4.4vw + 0.85rem, 4.35rem);
   --lh-tight: 1.04;
   --lh-snug: 1.22;
   --lh-body: 1.62;
 
-  /* 4-pt spacing scale */
+  /* Spacing */
   --space-3xs: 0.25rem;
   --space-2xs: 0.5rem;
   --space-xs: 0.75rem;
@@ -86,15 +101,15 @@
   --space-3xl: 6.5rem;
 
   /* Layout & radii */
-  --container-max: 76rem;
+  --container-max: 77rem;
   --measure: 62ch;
-  --radius-sm: 6px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
   --radius-pill: 999px;
   --banner-height: 4.5rem;
 
-  /* Z-index layers */
+  /* Z-index */
   --z-sticky: 200;
   --z-sticky-nav: 300;
   --z-modal: 400;
