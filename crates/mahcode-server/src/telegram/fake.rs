@@ -17,6 +17,11 @@ pub(crate) const BOT_USERNAME: &str = "mahcode_test_bot";
 pub(crate) struct Recorded {
     pub updates: Vec<Value>,
     next_update_id: i64,
+    /// One sequence per chat for both sides, as in Telegram.
+    next_message_id: i64,
+    /// Accepted `sendMessage` bodies, with the id each got.
+    pub bodies: Vec<Value>,
+    pub toasts: Vec<String>,
     pub sent: Vec<(i64, String)>,
     pub offsets: Vec<i64>,
     pub calls: Vec<(String, Instant)>,
@@ -36,6 +41,10 @@ pub(crate) fn error(code: u16, description: &str) -> (u16, Value) {
         code,
         json!({ "ok": false, "error_code": code, "description": description }),
     )
+}
+
+fn user(id: i64) -> Value {
+    json!({ "id": id, "is_bot": false, "first_name": format!("User{id}"), "username": format!("user{id}") })
 }
 
 async fn method(
@@ -69,7 +78,17 @@ async fn method(
                 body["chat_id"].as_i64().unwrap(),
                 body["text"].as_str().unwrap().to_string(),
             ));
-            json!({ "message_id": data.sent.len() })
+            data.next_message_id += 1;
+            let id = data.next_message_id;
+            let mut recorded = body.clone();
+            recorded["message_id"] = id.into();
+            data.bodies.push(recorded);
+            json!({ "message_id": id })
+        }
+        "answerCallbackQuery" => {
+            let text = body["text"].as_str().unwrap_or_default().to_string();
+            data.lock().unwrap().toasts.push(text);
+            json!(true)
         }
         "getUpdates" => {
             let offset = body["offset"].as_i64().unwrap_or(0);
@@ -106,19 +125,66 @@ impl FakeTelegram {
 
     /// Queue a text message from user `from` in a chat of the given type.
     pub fn message(&self, from: i64, kind: &str, text: &str) {
+        self.text(from, kind, text, None);
+    }
+
+    /// Like [`Self::message`], as a swipe reply to `(message_id, text)`.
+    pub fn text(&self, from: i64, kind: &str, text: &str, reply: Option<(i64, &str)>) {
         let mut data = self.data.lock().unwrap();
         data.next_update_id += 1;
+        data.next_message_id += 1;
         let chat = if kind == "private" { from } else { -from };
-        let update = json!({
+        let mut update = json!({
             "update_id": data.next_update_id,
             "message": {
-                "message_id": data.next_update_id,
+                "message_id": data.next_message_id,
                 "chat": { "id": chat, "type": kind },
-                "from": { "id": from, "is_bot": false, "first_name": format!("User{from}"), "username": format!("user{from}") },
+                "from": user(from),
                 "text": text,
             }
         });
+        if let Some((message_id, original)) = reply {
+            update["message"]["reply_to_message"] = json!({
+                "message_id": message_id,
+                "chat": { "id": chat, "type": kind },
+                "text": original,
+            });
+        }
         data.updates.push(update);
+    }
+
+    /// Queue a press of an inline button by `from` in the chat of user `chat`.
+    pub fn press(&self, from: i64, chat: i64, data_string: &str) {
+        let mut data = self.data.lock().unwrap();
+        data.next_update_id += 1;
+        let update = json!({
+            "update_id": data.next_update_id,
+            "callback_query": {
+                "id": format!("cb{}", data.next_update_id),
+                "from": user(from),
+                "message": { "message_id": data.next_message_id, "chat": { "id": chat, "type": "private" } },
+                "data": data_string,
+            }
+        });
+        data.updates.push(update);
+    }
+
+    /// Callback data of the buttons under the last message that had any.
+    pub fn buttons(&self) -> Vec<(String, String)> {
+        let data = self.data.lock().unwrap();
+        let keyboard = data
+            .bodies
+            .iter()
+            .rev()
+            .find_map(|b| b["reply_markup"]["inline_keyboard"].as_array());
+        keyboard
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                let field = |k: &str| row[0][k].as_str().unwrap().to_string();
+                (field("text"), field("callback_data"))
+            })
+            .collect()
     }
 
     pub fn sent(&self) -> Vec<(i64, String)> {

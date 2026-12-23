@@ -34,6 +34,8 @@ pub struct BotPromptContext {
     pub git: bool,
     /// Whether long-term memory is exposed to agents.
     pub memory_enabled: bool,
+    /// `Some(report_important_events)` when the bot can message over Telegram.
+    pub telegram: Option<bool>,
     /// How an engine CLI would reach this daemon's MCP server.
     pub mcp: McpLaunch,
 }
@@ -52,6 +54,7 @@ pub fn bot_prompt_context(
     let project_name = project
         .map(|project| project.name)
         .unwrap_or_else(|| bot.project_id.clone());
+    let telegram = crate::telegram::TelegramHandle::charter(state, &bot.id);
     Some(BotPromptContext {
         bot_id: bot.id,
         name: bot.name,
@@ -60,6 +63,7 @@ pub fn bot_prompt_context(
         instructions: bot.instructions,
         git,
         memory_enabled: crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents,
+        telegram,
         mcp: McpLaunch::current(),
     })
 }
@@ -116,6 +120,16 @@ pub fn format_bot_prompt_note_for(
          - Always pass `model`, with any effort after `#`, like `provider/model#medium`; `get_models` lists the ids. If neither the user nor memory names a model, ask once and remember it.\n\
          - Schedules: you have your own, separate from other bots' and project automations. For anything repeated or later, use `create_automation` with `target_bot_id: {bot_id}`, not cron or any other scheduler. It messages you in this chat; that message isn't the user talking. Ask first only if the schedule is your own idea.\n"
     ));
+    if let Some(important) = bot.telegram {
+        let important = if important {
+            ", or for something important while they're away"
+        } else {
+            ""
+        };
+        note.push_str(&format!(
+            "- Telegram: use `send_telegram` when the user asks to be told there{important}. They can reply to it.\n"
+        ));
+    }
     if let BotPromptTarget::External(engine) = target {
         let setup = bot.mcp.setup_instruction(engine);
         let appear = match engine {

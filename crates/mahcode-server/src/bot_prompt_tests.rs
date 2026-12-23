@@ -22,6 +22,7 @@ use crate::external_turn::{
 
 fn sample_bot(instructions: &str) -> BotPromptContext {
     BotPromptContext {
+        telegram: None,
         bot_id: "bot-123".into(),
         name: "Release Lead".into(),
         project_id: PROJECT.into(),

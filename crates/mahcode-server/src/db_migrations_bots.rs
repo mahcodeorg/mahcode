@@ -108,6 +108,8 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
         )?;
     }
 
+    crate::telegram::bot_settings::migrate(conn)?;
+
     // Must stay after the rebuild above, which copies a fixed column list.
     migrate_bot_context(conn)
 }

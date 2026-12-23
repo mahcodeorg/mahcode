@@ -431,6 +431,7 @@ pub(crate) fn handle_tools_list(state: &AppState) -> Value {
     tools.extend(crate::mcp_relay_tools::tools_catalog());
     tools.extend(crate::mcp_automation_tools::tools_catalog());
     tools.extend(crate::mcp_bot_tools::tools_catalog());
+    tools.extend(crate::telegram::tool::tools_catalog());
     tools.extend(crate::mcp_memory_tools::tools_catalog(state));
     tools.extend(crate::mcp_permission_prompt::tools_catalog());
 
@@ -477,6 +478,9 @@ async fn handle_tools_call(
         }
         "get_session_status" => crate::bot_wait::handle_status(state, &arguments, session_id),
         "get_models" => crate::mcp_tools::handle_get_models(state, &arguments),
+        crate::telegram::tool::NAME => crate::telegram::tool::call(state, &arguments, session_id)
+            .await
+            .map_err(|message| (ERR_INVALID_PARAMS, message, None)),
         "register_model" => crate::mcp_tools::handle_register_model(state, &arguments),
         "permission_prompt" => {
             crate::mcp_permission_prompt::handle_permission_prompt(state, session_id, &arguments)

@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, Pencil, RotateCw } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, Pencil, RotateCw, Send } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { BotView } from '../../api/bots';
 import { splitAttachments } from '../../lib/attachments';
@@ -559,6 +559,12 @@ const Row = memo(function Row({
             )}
             {time && <span className="tabular-nums">{time}</span>}
           </div>
+        )}
+        {item.via === 'telegram' && (
+          <span className="mt-1 flex items-center gap-1 text-[11px] text-faint">
+            <Send className="h-3 w-3" aria-hidden />
+            via Telegram
+          </span>
         )}
         {item.delivery && (
           <span className="mt-1 flex items-center gap-1 text-xs text-faint">
