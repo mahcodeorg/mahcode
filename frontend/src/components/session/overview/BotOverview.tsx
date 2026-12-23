@@ -25,15 +25,10 @@ import {
   formatTokenCount,
 } from '../../bots/botVisuals';
 import { shortModelName } from '../ModelPicker';
-import { BotSchedulesCard } from './BotSchedulesCard';
-import {
-  BotSettingsModal,
-  type BotSettingsPatch,
-  type BotSettingsTab,
-} from './BotSettingsModal';
+import { BotSchedulesCard, type BotSchedulesCardProps } from './BotSchedulesCard';
+import type { BotSettingsTab } from './BotSettingsModal';
 import {
   MANAGED_SESSIONS_PREVIEW_LIMIT,
-  ManagedSessionsModal,
   managedSessionDotClass,
   managedSessionLabel,
   sortManagedSessions,
@@ -60,14 +55,16 @@ export interface BotOverviewProps {
   managedSessions: readonly SessionRecord[];
   models?: readonly ModelInfo[];
   actions: BotOverviewActions;
+  /** Dialogs are owned by the host so they outlive the overview popover. */
+  onOpenSettings?: (tab: BotSettingsTab) => void;
+  onShowAllSessions?: () => void;
+  onOpenSchedule?: BotSchedulesCardProps['onOpenSchedule'];
   onCollapse?: () => void;
   initialSchedules?: readonly Automation[];
   /** Live compaction state from the parent session stream (WS events). */
   isCompacting?: boolean;
   /** Live compaction state alias from the bot's active session. */
   compacting?: boolean;
-  /** Optional initial expanded state for compactor settings. */
-  defaultSettingsOpen?: boolean;
 }
 
 const headerButton =
@@ -86,23 +83,19 @@ export function BotOverview({
   managedSessions,
   models = [],
   actions,
+  onOpenSettings,
+  onShowAllSessions,
+  onOpenSchedule,
   onCollapse,
   initialSchedules,
   isCompacting: compactingProp = false,
   compacting: sessionCompacting = false,
-  defaultSettingsOpen = false,
 }: BotOverviewProps) {
   const floating = mode === 'floating';
 
   const [localCompacting, setLocalCompacting] = useState(false);
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
-  const [allSessionsOpen, setAllSessionsOpen] = useState(false);
   const [defaultUtilityModel, setDefaultUtilityModel] = useState<string | null>(null);
-
-  const [settingsOpen, setSettingsOpen] = useState(defaultSettingsOpen);
-  const [settingsTab, setSettingsTab] = useState<BotSettingsTab>('general');
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
 
@@ -142,12 +135,6 @@ export function BotOverview({
   const threshold = bot.auto_compact_tokens ?? 0;
   const ratio = threshold > 0 ? Math.min(1, contextTokens / threshold) : 0;
 
-  const openBotSettings = (tab: BotSettingsTab) => {
-    setSettingsError(null);
-    setSettingsTab(tab);
-    setSettingsOpen(true);
-  };
-
   const handleCompact = async () => {
     setLocalCompacting(true);
     setError(null);
@@ -164,26 +151,6 @@ export function BotOverview({
     } finally {
       setLocalCompacting(false);
     }
-  };
-
-  const saveBotSettings = async (patch: BotSettingsPatch) => {
-    setSavingSettings(true);
-    setSettingsError(null);
-    setError(null);
-    try {
-      await actions.onUpdateBot(bot.id, patch);
-      setCompactMsg('Bot settings saved.');
-      setSettingsOpen(false);
-    } catch (err) {
-      setSettingsError((err as Error).message || 'Could not save bot settings');
-    } finally {
-      setSavingSettings(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    setError(null);
-    await actions.onDeleteBot(bot.id);
   };
 
   return (
@@ -234,7 +201,7 @@ export function BotOverview({
               aria-label="Change bot avatar"
               title={isCompacting ? 'Compacting…' : 'Change avatar'}
               data-bot-activity={activity}
-              onClick={() => openBotSettings('avatar')}
+              onClick={() => onOpenSettings?.('avatar')}
               className="bot-avatar-host group relative h-24 w-24 shrink-0 rounded-2xl transition-transform hover:ring-2 hover:ring-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]"
             >
               <span
@@ -320,7 +287,7 @@ export function BotOverview({
           <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2">
             <button
               type="button"
-              onClick={() => openBotSettings('compaction')}
+              onClick={() => onOpenSettings?.('compaction')}
               title="Edit compaction settings"
               className="group min-w-0 flex-1 space-y-0.5 rounded-md px-1 py-0.5 text-left text-[10px] leading-4 text-faint transition-colors hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]"
             >
@@ -339,7 +306,7 @@ export function BotOverview({
             </button>
             <button
               type="button"
-              onClick={() => openBotSettings('general')}
+              onClick={() => onOpenSettings?.('general')}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-fg/5 hover:text-fg"
             >
               <Settings2 className="h-3 w-3" aria-hidden />
@@ -351,7 +318,7 @@ export function BotOverview({
         <div className="mx-2.5 my-1 h-px bg-border/60" />
 
         {/* Schedules (Auto-pings) */}
-        <BotSchedulesCard api={api} botId={bot.id} projectId={bot.project_id} initialSchedules={initialSchedules} />
+        <BotSchedulesCard api={api} botId={bot.id} onOpenSchedule={onOpenSchedule} initialSchedules={initialSchedules} />
 
         <div className="mx-2.5 my-1 h-px bg-border/60" />
 
@@ -422,7 +389,7 @@ export function BotOverview({
                 <li>
                   <button
                     type="button"
-                    onClick={() => setAllSessionsOpen(true)}
+                    onClick={onShowAllSessions}
                     className="flex h-7 touch:h-9 w-full items-center rounded-md pl-7 pr-2 text-left text-xs text-muted transition-colors hover:bg-fg/[0.05] hover:text-fg"
                   >
                     Show all ({sortedSessions.length})
@@ -454,30 +421,6 @@ export function BotOverview({
           />
         )}
       </div>
-
-      <ManagedSessionsModal
-        open={allSessionsOpen}
-        sessions={managedSessions}
-        botName={bot.name}
-        onOpenSession={actions.onOpenSession}
-        onStopSession={actions.onStopSession}
-        onClose={() => setAllSessionsOpen(false)}
-      />
-
-      <BotSettingsModal
-        open={settingsOpen}
-        bot={bot}
-        models={models}
-        initialTab={settingsTab}
-        saving={savingSettings}
-        error={settingsError}
-        onSave={saveBotSettings}
-        onDelete={handleDelete}
-        onClose={() => {
-          setSettingsError(null);
-          setSettingsOpen(false);
-        }}
-      />
     </section>
   );
 }

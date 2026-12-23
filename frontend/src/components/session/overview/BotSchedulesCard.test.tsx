@@ -80,7 +80,6 @@ describe('BotSchedulesCard', () => {
       <BotSchedulesCard
         api={dummyApi}
         botId="bot-1"
-        projectId="p1"
         initialSchedules={[multiDaySchedule, cronSchedule]}
       />,
     );

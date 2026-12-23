@@ -91,7 +91,7 @@ function FileChangesList({
   );
 }
 
-function FileDiffModal({
+export function FileDiffModal({
   file,
   onClose,
   onJumpToChange,
@@ -248,6 +248,7 @@ export function OverviewCard({
   onJumpToChange,
   onOpenChild,
   onOpenAttachedSession,
+  onOpenFile,
   onCollapse,
   defaultChangesOpen = false,
 }: {
@@ -256,12 +257,13 @@ export function OverviewCard({
   onJumpToChange: (callId: string) => void;
   onOpenChild: (ref: ChildRef) => void;
   onOpenAttachedSession?: (sessionId: string) => void;
+  /** Shows a file's diff; the host renders `FileDiffModal` outside this card. */
+  onOpenFile?: (file: FileChangeEntry) => void;
   onCollapse?: () => void;
   defaultChangesOpen?: boolean;
 }) {
   const { changes, fileChanges = [], subagents, attachedSessions = [], mcp } = data;
   const [changesOpen, setChangesOpen] = useState(defaultChangesOpen);
-  const [selectedFile, setSelectedFile] = useState<FileChangeEntry | null>(null);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -328,7 +330,7 @@ export function OverviewCard({
           }
         />
         {changesOpen && fileChanges.length > 0 && (
-          <FileChangesList files={fileChanges} onSelect={setSelectedFile} onJumpToChange={onJumpToChange} />
+          <FileChangesList files={fileChanges} onSelect={(file) => onOpenFile?.(file)} onJumpToChange={onJumpToChange} />
         )}
         <OverviewRow
           icon={running > 0 ? <Spinner className="h-3.5 w-3.5 text-accent" /> : <Bot className="h-4 w-4" />}
@@ -387,13 +389,6 @@ export function OverviewCard({
             Refresh
           </MenuItem>
         </Menu>
-      )}
-      {selectedFile && (
-        <FileDiffModal
-          file={selectedFile}
-          onClose={() => setSelectedFile(null)}
-          onJumpToChange={onJumpToChange}
-        />
       )}
     </section>
   );
