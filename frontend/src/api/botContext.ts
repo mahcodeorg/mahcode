@@ -39,6 +39,11 @@ export interface BotContext {
   updated_at: number | null;
   last_attempt_at: number | null;
   last_error: string | null;
+  /** When the update that left `last_error` failed. */
+  last_failed_at: number | null;
+  /** How far the first reading got; null once it is finished. */
+  read_messages: number | null;
+  total_messages: number | null;
   updating: boolean;
   pending_messages: number;
   /** Exactly what the bot would be given now. */

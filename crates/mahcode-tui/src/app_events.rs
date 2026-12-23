@@ -74,6 +74,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionMigrationStarted { session_id, .. }
         | SystemEvent::SessionMigrationFinished { session_id, .. }
         | SystemEvent::SessionSummaryProgress { session_id, .. }
+        | SystemEvent::UtilityRetry { session_id, .. }
         | SystemEvent::SessionHandoffStarted { session_id, .. }
         | SystemEvent::SessionHandoffFinished { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned {
@@ -88,6 +89,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::ReflectionStarted { .. }
         | SystemEvent::SessionCombineUpdated { .. }
         | SystemEvent::SessionCombineRemoved { .. }
+        | SystemEvent::SessionCombineRetry { .. }
         | SystemEvent::WorkspaceCreated { .. }
         | SystemEvent::WorkspaceUpdated { .. }
         | SystemEvent::WorkspaceDeleted { .. }
@@ -511,6 +513,17 @@ impl App {
                             .session_token_usage
                             .cache_write_tokens
                             .saturating_add(token_usage.cache_write_tokens);
+                    }
+                    SystemEvent::UtilityRetry {
+                        attempt,
+                        max_retries,
+                        retry_in_seconds,
+                        ..
+                    } => {
+                        self.status_hint = Some(format!(
+                            "Summary request failed · retrying {attempt} of {max_retries} in {retry_in_seconds}s"
+                        ));
+                        self.status_hint_ttl = 90;
                     }
                     SystemEvent::CompactionStarted { session_id } => {
                         self.append_compaction_divider(session_id, "--- Compaction Started ---");

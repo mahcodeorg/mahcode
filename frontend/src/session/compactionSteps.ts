@@ -3,7 +3,7 @@
 // be missed, so `GET .../context` (`updating`) settles a step left running.
 
 import type { BotContextStage } from '../api/botContext';
-import type { SystemEvent } from '../api/types';
+import type { ModelRetry, SystemEvent } from '../api/types';
 
 export type StepStatus = 'running' | 'done' | 'failed' | 'skipped';
 
@@ -13,6 +13,8 @@ export interface ContextStep {
   stage: BotContextStage | null;
   chunk: number;
   chunks: number;
+  /** Set while the stage's model request waits to be repeated. */
+  retry?: ModelRetry;
 }
 
 export interface CompactionSteps {
@@ -63,7 +65,13 @@ export function applyContextJob(steps: CompactionSteps | null, event: ContextJob
     case 'bot_context_progress':
       return {
         ...current,
-        context: { status: 'running', stage: event.stage, chunk: event.chunk, chunks: event.chunks },
+        context: {
+          status: 'running',
+          stage: event.stage,
+          chunk: event.chunk,
+          chunks: event.chunks,
+          retry: event.retry,
+        },
       };
     case 'bot_context_update_finished':
       return { ...current, context: { ...(current.context ?? RUNNING), status: event.ok ? 'done' : 'failed' } };

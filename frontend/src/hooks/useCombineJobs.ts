@@ -106,6 +106,7 @@ export function useCombineJobs(
                 target_session_id: msg.target_session_id ?? existing.target_session_id,
                 error: msg.error ?? null,
                 updated_at: nowIso,
+                retry: null,
               }
             : {
                 job_id: msg.job_id,
@@ -126,6 +127,12 @@ export function useCombineJobs(
               };
           return [...prev.filter((j) => j.job_id !== msg.job_id), updated];
         });
+        return;
+      }
+      if (msg.type === 'session_combine_retry') {
+        const { attempt, max_retries, retry_in_seconds, error } = msg;
+        const retry = { attempt, max_retries, retry_in_seconds, error };
+        setJobs((prev) => prev.map((j) => (j.job_id === msg.job_id ? { ...j, retry } : j)));
         return;
       }
       if (msg.type === 'session_combine_removed') {

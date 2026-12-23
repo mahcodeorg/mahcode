@@ -1,6 +1,7 @@
 // Transcript view-model for one session, shared by the reducer, hydration,
 // and the React components that render it.
 
+import type { ModelRetry } from '../api/types';
 import type { CompactionSteps } from './compactionSteps';
 import {
   EMPTY_USAGE,
@@ -166,6 +167,8 @@ export interface SummaryPreview {
   text: string;
   /** The model's reasoning about the summary. */
   thinking: string;
+  /** Set while the request behind the preview waits to be repeated. */
+  retry?: ModelRetry | null;
 }
 
 export function initialSessionState(sessionId: string | null = null): SessionViewState {

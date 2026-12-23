@@ -20,6 +20,7 @@ use crate::combine_input::load_combine_source;
 use crate::combine_reduce::{retention_warning, summarize_source, synthesize};
 pub use crate::combine_summarizer::{CombineSummarizer, LlmCombineSummarizer};
 use crate::memory_settings::ReflectionSettings;
+use crate::utility_model::is_cli_model;
 use crate::session_launch::{NewSession, create_session_in_project, create_session_in_workspace};
 use crate::{AppState, ServerError};
 
@@ -47,11 +48,8 @@ pub fn resolve_combine_model(state: &AppState) -> Option<String> {
         .flatten()
         .map(|m| m.trim().to_string())
         .find(|m| {
-            !m.is_empty()
-                && crate::dispatch_external::detect_external_engine(Some(m), "coder", None)
-                    .is_none()
+            !m.is_empty() && !is_cli_model(m)
         })
-        .or_else(|| state.default_model.clone())
 }
 
 fn lock_snapshot(
@@ -192,6 +190,19 @@ pub async fn run_combine_job_with_backoff(
         return state.db.get_combine_job(&job_id);
     }
 
+    // A job stored with a CLI model (older data) picks a usable one instead.
+    let model = if is_cli_model(&model) {
+        match resolve_combine_model(&state) {
+            Some(usable) => {
+                let _ = state.db.set_combine_job_model(&job_id, &usable);
+                usable
+            }
+            None => model,
+        }
+    } else {
+        model
+    };
+
     // Stage 1: summarizing (Map, bounded concurrency = 3)
     if data.job.synthesized_text.is_none() && data.job.target_session_id.is_none() {
         let completed_before = data.completed_count();
@@ -269,23 +280,29 @@ pub async fn run_combine_job_with_backoff(
                             }
                         }
                         attempts += 1;
-                        match summarize_source(
-                            summarizer.as_ref(),
-                            &state,
-                            item.session_id,
-                            &model,
-                            &item.session_title,
-                            &item.session_created_at,
-                            &source,
-                        )
-                        .await
-                        {
+                        let summarized = tokio::select! {
+                            _ = cancel.cancelled() => return Ok(None),
+                            summarized = summarize_source(
+                                summarizer.as_ref(),
+                                &state,
+                                item.session_id,
+                                &model,
+                                &item.session_title,
+                                &item.session_created_at,
+                                &source,
+                            ) => summarized,
+                        };
+                        match summarized {
                             Ok(text) => {
                                 summary = Some(text);
                                 break;
                             }
                             Err(err) => {
                                 last_err = err.to_string();
+                                // Its transport retries are already used up.
+                                if matches!(err, ServerError::UtilityModel(_)) {
+                                    break;
+                                }
                             }
                         }
                     }
@@ -411,15 +428,17 @@ pub async fn run_combine_job_with_backoff(
                 )
             })
             .collect();
-        match synthesize(
-            summarizer.as_ref(),
-            &state,
-            reference_session_id,
-            &model,
-            ordered,
-        )
-        .await
-        {
+        let synthesized = tokio::select! {
+            _ = cancel.cancelled() => return state.db.get_combine_job(&job_id),
+            synthesized = synthesize(
+                summarizer.as_ref(),
+                &state,
+                reference_session_id,
+                &model,
+                ordered,
+            ) => synthesized,
+        };
+        match synthesized {
             Ok(text) => {
                 state.db.set_combine_job_synthesized_text(&job_id, &text)?;
                 text
@@ -458,16 +477,17 @@ pub async fn run_combine_job_with_backoff(
             None,
             None,
         )?;
-        if let Err(err) = summarizer
-            .extract_and_save_memory(
+        let saved = tokio::select! {
+            _ = cancel.cancelled() => return state.db.get_combine_job(&job_id),
+            saved = summarizer.extract_and_save_memory(
                 &state,
                 &project_id,
                 &model,
                 reference_session_id,
                 &synthesized_text,
-            )
-            .await
-        {
+            ) => saved,
+        };
+        if let Err(err) = saved {
             warn!(job_id = %job_id, %err, "combine memory extraction failed; continuing");
         }
     }

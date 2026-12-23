@@ -1,14 +1,15 @@
 import { useNow } from '../../../../lib/useNow';
 import { BookText, ChevronRight, Loader2 } from 'lucide-react';
 import type { BotContextHandle } from '../../../../session/useBotContext';
-import { plural, progressText, timeAgo } from './contextText';
+import { historyText, plural, progressText, timeAgo } from './contextText';
 
 /** The Overview's entry to a bot's Context page. */
 export function BotContextRow({ context, onOpen }: { context: BotContextHandle; onOpen?: () => void }) {
   const now = useNow();
   const { data, error, progress } = context;
   const active = data?.items.filter((item) => item.status === 'active').length ?? 0;
-  const failure = data?.last_error ?? error;
+  const retrying = Boolean(data?.updating && data.last_error);
+  const failure = retrying ? error : (data?.last_error ?? error);
   return (
     <section aria-label="Bot context" className="px-2 py-1">
       <button
@@ -32,6 +33,9 @@ export function BotContextRow({ context, onOpen }: { context: BotContextHandle; 
         {data?.building ? (
           <span className="mt-0.5 block text-[11px] text-accent">
             Reading history for the first time. The bot gets the page when done.
+            {historyText(data.read_messages, data.total_messages)
+              ? ` ${historyText(data.read_messages, data.total_messages)}.`
+              : ''}
           </span>
         ) : null}
         {data?.updating ? (
@@ -43,6 +47,9 @@ export function BotContextRow({ context, onOpen }: { context: BotContextHandle; 
           <span className="mt-0.5 block text-[11px] text-faint">
             {plural(data.pending_messages, 'new message')} not processed yet
           </span>
+        ) : null}
+        {retrying ? (
+          <span className="mt-0.5 block text-[11px] text-faint">Previous attempt failed, trying again.</span>
         ) : null}
         {failure ? <span className="mt-0.5 line-clamp-2 break-words text-[11px] text-danger">{failure}</span> : null}
       </button>

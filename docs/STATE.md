@@ -1620,3 +1620,12 @@ non-empty content. Not yet fixed.
 - Added `BotAvatar` (`parseBotAvatarIndex` + `botAvatarStyle` CSS sprite slicing for `avatar:0`..`avatar:99` and legacy icon fallbacks) and `BotAvatarPicker` (100-tile scrollable grid with `#1..#100` tooltips + Random button).
 - Upgraded sidebar bot avatars in `ProjectBotStrip.tsx` to `48×48` (`h-12 w-12 rounded-xl`), updated `CreateBotDialog.tsx`, and made the `56×56` (`h-14 w-14`) avatar in `BotOverview.tsx` clickable to switch faces inline.
 - Gates: `tsc -b`, full `vitest run`, `npm run build`, `./scripts/check-naming.sh` clean.
+
+### One utility model call module (2026-12-23)
+
+- `mahcode-agent/src/utility.rs` is the only way to make a utility model call (guard test `tests/utility_guard.rs`); it retries with the session runner's policy (`retry.rs`), tells the caller to discard a half-streamed reply, and ends a waiting retry on stop. Callers: compaction, bot compaction, Bot Context update, handoff, watchdog, bridge summary, commit message, PR draft, titles, reflection, combine.
+- CLI engine models are rejected for every utility setting (`mahcode-server/src/utility_model.rs`). The CLI title paths stay.
+- Temporary errors sent inside a 200 stream are now retryable for all four provider clients.
+- Bot Context requests: a stuck call is detected by the 90 s idle limit, one attempt is capped at 10 minutes (was 240 s, which cut off calls that were still reasoning); `COMPACTION_WAIT` unchanged. The page shows the true failure time and the progress of the first reading.
+- No effort change for the two Bot Context JSON calls: there is no provider-neutral "low" that every provider accepts or ignores.
+- Gates: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines, `tsc -b`, `vitest run` 1701 passed, production build. Not run against a live daemon or a real provider.

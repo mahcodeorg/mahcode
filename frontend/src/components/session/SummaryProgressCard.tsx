@@ -7,7 +7,8 @@
 import { clsx } from 'clsx';
 import { Brain, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { formatDuration } from '../../lib/format';
+import type { ModelRetry } from '../../api/types';
+import { formatDuration, retryText } from '../../lib/format';
 import { Button, Spinner } from '../ui/primitives';
 import { useNow } from './tools/SubagentRow';
 
@@ -16,6 +17,8 @@ export interface SummaryPreview {
   text: string;
   /** The model's reasoning about the summary, shown until the text arrives. */
   thinking: string;
+  /** Set while the request behind the preview waits to be repeated. */
+  retry?: ModelRetry | null;
 }
 
 export interface SummaryProgressCardProps {
@@ -52,6 +55,15 @@ export function SummaryPreviewBox({ preview, testId }: { preview: SummaryPreview
 
   return (
     <div className="mt-3 overflow-hidden rounded-lg border border-border bg-bg/60">
+      {preview.retry ? (
+        <p
+          data-testid={`${testId}-retry`}
+          title={preview.retry.error}
+          className="border-b border-border px-3.5 py-1.5 text-xs text-warn"
+        >
+          {retryText(preview.retry)}
+        </p>
+      ) : null}
       <pre
         ref={ref}
         data-testid={testId}

@@ -73,6 +73,7 @@ export function eventSessionId(event: SystemEvent): string | null {
     case 'reflection_started':
     case 'reflection_finished':
     case 'session_combine_updated':
+    case 'session_combine_retry':
     case 'session_combine_removed':
     case 'workspace_created':
     case 'workspace_updated':
@@ -459,7 +460,8 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
     case 'session_handoff_finished':
       return { ...endCompaction(state), handoff: null, summaryPreview: null };
     case 'session_summary_progress': {
-      const current = state.summaryPreview ?? { text: '', thinking: '' };
+      // Fresh output ends any retry notice.
+      const { retry: _retry, ...current } = state.summaryPreview ?? { text: '', thinking: '' };
       const summaryPreview = event.thinking
         ? { ...current, thinking: current.thinking + event.delta }
         : { ...current, text: current.text + event.delta };
@@ -470,6 +472,20 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
         return { ...state, compacting: true, compactingSince: now, compactionSteps: startSteps(), summaryPreview };
       }
       return { ...state, summaryPreview };
+    }
+    case 'utility_retry': {
+      // Only a card shows it. It never locks the chat: a commit message or a
+      // bridge summary can retry while no card is open.
+      if (!state.compacting && !state.handoff && !state.migration) return state;
+      const current = state.summaryPreview ?? { text: '', thinking: '' };
+      const { attempt, max_retries, retry_in_seconds, error } = event;
+      return {
+        ...state,
+        summaryPreview: {
+          ...(event.discard_preview ? { text: '', thinking: '' } : current),
+          retry: { attempt, max_retries, retry_in_seconds, error },
+        },
+      };
     }
     case 'user_message_added': {
       const existingIdx = state.items.findIndex((item) => item.kind === 'user' && item.key === event.message_id);

@@ -261,11 +261,20 @@ export interface HandoffResponse {
   model: string;
 }
 
+/** A utility model request that failed and is about to be repeated. */
+export interface ModelRetry {
+  attempt: number;
+  max_retries: number;
+  retry_in_seconds: number;
+  error: string;
+}
+
 export type HandoffStreamEvent =
   | { type: 'status'; stage: string; model?: string }
   | { type: 'thinking'; delta: string }
   | { type: 'delta'; delta: string }
   | ({ type: 'done' } & HandoffResponse)
+  | ({ type: 'retry'; discard: boolean } & ModelRetry)
   | { type: 'error'; message: string };
 
 export interface HandoffModelPreference {
@@ -449,6 +458,7 @@ export type SystemEvent =
       method: string;
     }
   | { type: 'session_summary_progress'; session_id: Uuid; delta: string; thinking?: boolean }
+  | ({ type: 'utility_retry'; session_id: Uuid; discard_preview: boolean } & ModelRetry)
   | { type: 'session_handoff_started'; session_id: Uuid; model: string; override_current?: boolean }
   | {
       type: 'session_handoff_finished';
@@ -485,6 +495,7 @@ export type SystemEvent =
       stage: BotContextStage;
       chunk: number;
       chunks: number;
+      retry?: ModelRetry;
     }
   | {
       type: 'bot_context_update_finished';

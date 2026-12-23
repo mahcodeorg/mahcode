@@ -569,7 +569,14 @@ pub(crate) fn parse_chat_completion_chunk(data: &str) -> Vec<Result<StreamChunk,
         return vec![Ok(StreamChunk::Done(None))];
     }
 
-    let chunk: ChatCompletionChunk = match serde_json::from_str(trimmed) {
+    let value: serde_json::Value = match serde_json::from_str(trimmed) {
+        Ok(value) => value,
+        Err(e) => return vec![Err(ProviderError::Json(e))],
+    };
+    if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
+        return vec![Err(crate::error::stream_error(error))];
+    }
+    let chunk: ChatCompletionChunk = match serde_json::from_value(value) {
         Ok(c) => c,
         Err(e) => return vec![Err(ProviderError::Json(e))],
     };

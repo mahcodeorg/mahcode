@@ -15,20 +15,15 @@ mod merge_tests;
 #[cfg(test)]
 mod run_tests;
 
-use std::future::Future;
-use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::StreamExt;
-use mahcode_agent::summary_request::{
-    TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit_for,
-};
+use mahcode_agent::summary_request::TRUNCATED_SUMMARY;
+use mahcode_agent::utility::{UtilityCall, UtilityEvent};
 use mahcode_core::{Message, SessionId};
-use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
 
 use crate::AppState;
 use crate::error::ServerError;
-use crate::session_titler::resolve_title_provider_and_model;
+use crate::utility_model::{base_model_id, failure, publish_combine_retry, utility_call};
 
 pub use run::{is_reflection_running, run_reflection};
 
@@ -44,25 +39,21 @@ pub(crate) struct LlmResponse {
 
 /// Longest silence tolerated from the model during a combine call.
 const COMBINE_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
-/// Upper bound on one combine call, however steadily it streams.
-const COMBINE_TOTAL_TIMEOUT: Duration = Duration::from_secs(1800);
+/// Upper bound on one combine attempt, however steadily it streams.
+const COMBINE_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(1800);
 
-fn llm_request(
+fn llm_call(
     state: &AppState,
     model: &str,
     session_id: SessionId,
     system_prompt: &str,
     user_prompt: &str,
-) -> (Arc<dyn LlmProvider>, CompletionRequest) {
-    let (provider, api_model) = resolve_title_provider_and_model(state, Some(model));
-    let request = CompletionRequest::new(
-        &api_model,
-        vec![
-            Message::system(session_id, system_prompt),
-            Message::user(session_id, user_prompt),
-        ],
-    );
-    (provider, request)
+) -> Result<UtilityCall, ServerError> {
+    let messages = vec![
+        Message::system(session_id, system_prompt),
+        Message::user(session_id, user_prompt),
+    ];
+    utility_call(state, model, messages)
 }
 
 /// Invoke the configured reflection model with a system + user message and collect
@@ -74,14 +65,24 @@ pub(crate) async fn call_reflection_llm(
     system_prompt: &str,
     user_prompt: &str,
 ) -> Result<LlmResponse, ServerError> {
-    let (provider, request) = llm_request(state, model, session_id, system_prompt, user_prompt);
-    let call = collect_llm(provider.as_ref(), request, None);
-    match tokio::time::timeout(REFLECTION_LLM_TIMEOUT, call).await {
-        Ok(result) => result.map(|(response, _)| response),
-        Err(_) => Err(ServerError::BadRequest(
-            "reflection LLM request timed out".into(),
-        )),
-    }
+    let reply = llm_call(state, model, session_id, system_prompt, user_prompt)?
+        .idle_timeout(REFLECTION_LLM_TIMEOUT)
+        .attempt_timeout(REFLECTION_LLM_TIMEOUT)
+        // Extraction and merging may legitimately find nothing to say.
+        .run(|event| {
+            // Combine saves memory through this path too.
+            if let UtilityEvent::Retrying(notice) = event {
+                publish_combine_retry(state, session_id, notice);
+            }
+        })
+        .await
+        .map_err(|error| failure("reflection LLM", error))?;
+    let usage = reply.usage().cloned();
+    Ok(LlmResponse {
+        text: reply.message.content,
+        input_tokens: usage.as_ref().map(|u| u.input_tokens as i64),
+        output_tokens: usage.as_ref().map(|u| u.output_tokens as i64),
+    })
 }
 
 /// A summarizer call for session combine: long output is expected, so it times
@@ -93,71 +94,19 @@ pub(crate) async fn call_combine_llm(
     system_prompt: &str,
     user_prompt: &str,
 ) -> Result<String, ServerError> {
-    let (provider, mut request) =
-        llm_request(state, model, session_id, system_prompt, user_prompt);
-    set_summary_output_limit_for(&mut request, model);
-    let call = collect_llm(provider.as_ref(), request, Some(COMBINE_IDLE_TIMEOUT));
-    let (response, truncated) = tokio::time::timeout(COMBINE_TOTAL_TIMEOUT, call)
+    let reply = llm_call(state, model, session_id, system_prompt, user_prompt)?
+        .output_limit(base_model_id(state, model))
+        .idle_timeout(COMBINE_IDLE_TIMEOUT)
+        .attempt_timeout(COMBINE_ATTEMPT_TIMEOUT)
+        .run(|event| {
+            if let UtilityEvent::Retrying(notice) = event {
+                publish_combine_retry(state, session_id, notice);
+            }
+        })
         .await
-        .map_err(|_| ServerError::BadRequest("combine LLM request timed out".into()))??;
-    if truncated {
+        .map_err(|error| failure("combine LLM", error))?;
+    if reply.truncated {
         return Err(ServerError::BadRequest(TRUNCATED_SUMMARY.into()));
     }
-    Ok(response.text)
-}
-
-async fn within<T>(
-    idle: Option<Duration>,
-    future: impl Future<Output = T>,
-) -> Result<T, ServerError> {
-    match idle {
-        Some(idle) => tokio::time::timeout(idle, future).await.map_err(|_| {
-            ServerError::BadRequest(format!(
-                "LLM stream sent nothing for {} seconds",
-                idle.as_secs()
-            ))
-        }),
-        None => Ok(future.await),
-    }
-}
-
-/// Stream `request` to completion. The flag is set when the provider reports
-/// that the output stopped at the length limit.
-pub(crate) async fn collect_llm(
-    provider: &dyn LlmProvider,
-    mut request: CompletionRequest,
-    idle: Option<Duration>,
-) -> Result<(LlmResponse, bool), ServerError> {
-    let mut stream = within(idle, open_summary_stream(provider, &mut request))
-        .await?
-        .map_err(|e| ServerError::BadRequest(format!("reflection LLM stream failed: {e}")))?;
-    let mut text = String::new();
-    let mut input_tokens: Option<i64> = None;
-    let mut output_tokens: Option<i64> = None;
-    let mut truncated = false;
-
-    while let Some(chunk) = within(idle, stream.next()).await? {
-        match chunk {
-            // Usage may still follow a length stop, so keep reading.
-            Ok(chunk) if chunk.is_truncation() => truncated = true,
-            Ok(StreamChunk::Content(delta)) => text.push_str(&delta),
-            Ok(StreamChunk::Usage(usage)) => {
-                input_tokens = Some(usage.input_tokens as i64);
-                output_tokens = Some(usage.output_tokens as i64);
-            }
-            Ok(StreamChunk::Done(_)) => break,
-            Ok(_) => {}
-            Err(err) => {
-                return Err(ServerError::BadRequest(format!(
-                    "reflection LLM chunk error: {err}"
-                )));
-            }
-        }
-    }
-    let response = LlmResponse {
-        text,
-        input_tokens,
-        output_tokens,
-    };
-    Ok((response, truncated))
+    Ok(reply.message.content)
 }

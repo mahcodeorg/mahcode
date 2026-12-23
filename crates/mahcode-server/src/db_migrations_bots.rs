@@ -172,5 +172,9 @@ fn migrate_bot_context(conn: &Connection) -> Result<(), ServerError> {
         CREATE INDEX IF NOT EXISTS idx_bot_context_notes_bot ON bot_context_notes(bot_id);",
     )?;
 
+    // When the last update failed; a new attempt leaves it alone.
+    if !table_column_exists(conn, "bot_context_state", "failed_at")? {
+        conn.execute("ALTER TABLE bot_context_state ADD COLUMN failed_at INTEGER", [])?;
+    }
     Ok(())
 }

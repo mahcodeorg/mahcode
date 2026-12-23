@@ -256,3 +256,17 @@ async fn the_judge_sees_the_reply_to_a_quoted_request() {
     assert!(judged.contains("reply: "), "{judged}");
     assert!(judged.contains("Taking it on now."), "{judged}");
 }
+
+#[tokio::test]
+async fn the_first_reading_reports_how_far_it_got() {
+    let fx = fixture();
+    let bot = fx.unbuilt_bot("b1");
+    long_history(&fx, &bot);
+    assert_eq!(view(&fx, &bot)["read_messages"], 0);
+    *fx.model.fail_on.lock().unwrap() = Some("marker-3".into());
+    fx.update(&bot).await;
+    let shown = view(&fx, &bot);
+    assert_eq!(shown["total_messages"], 6);
+    let read = shown["read_messages"].as_u64().unwrap();
+    assert!((1..6).contains(&read), "{shown}");
+}

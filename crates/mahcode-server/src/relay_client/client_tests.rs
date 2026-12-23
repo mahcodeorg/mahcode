@@ -58,6 +58,8 @@ fn header_allow_list() {
 fn wait_paths_get_long_timeout() {
     assert_eq!(timeout_for("/api/v1/sessions/x/wait?t=1").as_secs(), 600);
     assert_eq!(timeout_for("/api/v1/sessions").as_secs(), 120);
+    assert_eq!(timeout_for("/api/bots/b1/compact").as_secs(), 1200);
+    assert_eq!(timeout_for("/api/workspaces/w/git/pr").as_secs(), 1200);
 }
 
 #[test]

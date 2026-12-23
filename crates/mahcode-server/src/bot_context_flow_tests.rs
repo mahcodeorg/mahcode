@@ -702,3 +702,129 @@ async fn an_unsupported_edit_cannot_ride_along_on_a_later_one() {
     assert_eq!(item.text, "Migrating the database");
     assert_eq!(item.status, "active");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_temporary_model_failure_is_retried_and_shown_on_the_context_step() {
+    let mut fx = fixture();
+    fx.state.max_provider_retries = 10;
+    let bot = fx.bot("b1", true);
+    with_facts(&fx, &bot);
+    fx.model.fail_extract.store(true, Ordering::SeqCst);
+    let mut events = fx.state.event_bus.subscribe();
+    let update = crate::bot_context_update::spawn_update(&fx.state, &bot.id, "manual");
+    let seen = wait_for(&mut events, |e| {
+        matches!(e, SystemEvent::BotContextProgress { retry: Some(_), .. })
+    })
+    .await;
+    assert!(
+        !seen
+            .iter()
+            .any(|e| matches!(e, SystemEvent::UtilityRetry { .. })),
+        "a context retry must not clear the summary preview"
+    );
+    fx.model.fail_extract.store(false, Ordering::SeqCst);
+    update.await.unwrap();
+    assert!(
+        fx.state
+            .db
+            .context_state(&bot.id)
+            .unwrap()
+            .last_error
+            .is_none()
+    );
+    assert!(!fx.texts(&bot).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn used_up_retries_are_not_repeated_by_the_json_re_ask() {
+    let mut fx = fixture();
+    fx.state.max_provider_retries = 2;
+    let bot = fx.bot("b1", true);
+    with_facts(&fx, &bot);
+    fx.model.fail_extract.store(true, Ordering::SeqCst);
+    fx.update(&bot).await;
+    assert_eq!(fx.calls(Kind::Extract).len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn stopping_the_session_ends_the_wait_for_the_context_update() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    with_facts(&fx, &bot);
+    *fx.model.gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));
+    let mut events = fx.state.event_bus.subscribe();
+    let started = tokio::time::Instant::now();
+    let compaction = {
+        let (state, id) = (fx.state.clone(), bot.id.clone());
+        tokio::spawn(async move { compact_bot_session(&state, &id).await })
+    };
+    wait_for(&mut events, |e| {
+        matches!(e, SystemEvent::CompactionSummaryReady { .. })
+    })
+    .await;
+    crate::utility_model::stop_session_calls(bot.session_id);
+    compaction.await.unwrap().unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_that_keeps_reasoning_is_not_cut_off() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    with_facts(&fx, &bot);
+    // Eight minutes of reasoning, never silent for long.
+    fx.model.slow_steps.store(8, Ordering::SeqCst);
+    fx.update(&bot).await;
+    assert_eq!(fx.calls(Kind::Extract).len(), 1);
+    assert!(!fx.texts(&bot).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_endless_reply_is_cut_off_at_the_attempt_cap() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    with_facts(&fx, &bot);
+    fx.model.slow_steps.store(1_000, Ordering::SeqCst);
+    let started = tokio::time::Instant::now();
+    fx.update(&bot).await;
+    assert_eq!(started.elapsed().as_secs(), 600);
+    let error = fx.state.db.context_state(&bot.id).unwrap().last_error;
+    assert!(error.unwrap().contains("600 seconds"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_verification_is_retried_without_extracting_again() {
+    let mut fx = fixture();
+    fx.state.max_provider_retries = 10;
+    let bot = fx.bot("b1", true);
+    with_facts(&fx, &bot);
+    fx.model.fail_verify.store(true, Ordering::SeqCst);
+    let mut events = fx.state.event_bus.subscribe();
+    let update = crate::bot_context_update::spawn_update(&fx.state, &bot.id, "manual");
+    wait_for(&mut events, |e| {
+        matches!(e, SystemEvent::BotContextProgress { stage, retry: Some(_), .. } if stage == "verifying")
+    })
+    .await;
+    fx.model.fail_verify.store(false, Ordering::SeqCst);
+    update.await.unwrap();
+    assert_eq!(fx.calls(Kind::Extract).len(), 1);
+    assert_eq!(fx.calls(Kind::Verify).len(), 2);
+    assert!(!fx.texts(&bot).is_empty());
+}
+
+#[tokio::test]
+async fn a_new_attempt_keeps_the_time_of_the_last_failure() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    fx.state.db.context_attempt_finished(&bot.id, 1_000, Some("boom")).unwrap();
+    fx.state.db.context_attempt_started(&bot.id, 9_000).unwrap();
+    assert_eq!(context_view(&fx, &bot)["last_failed_at"], 1_000);
+    fx.state.db.context_attempt_finished(&bot.id, 10_000, None).unwrap();
+    assert!(context_view(&fx, &bot)["last_failed_at"].is_null());
+}
+
+fn context_view(fx: &Fixture, bot: &BotRecord) -> serde_json::Value {
+    let bot = fx.state.db.get_bot(&bot.id).unwrap().unwrap();
+    serde_json::to_value(crate::bot_context_edit::view(&fx.state, &bot).unwrap()).unwrap()
+}

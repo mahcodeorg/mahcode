@@ -19,6 +19,8 @@ pub struct ContextState {
     pub updated_at: Option<i64>,
     pub last_attempt_at: Option<i64>,
     pub last_error: Option<String>,
+    /// When the update that left `last_error` failed.
+    pub failed_at: Option<i64>,
     /// The first reading of the history has finished; until then the page is
     /// never given to the bot.
     pub built: bool,
@@ -303,7 +305,7 @@ impl Database {
         let conn = self.lock();
         let found = conn
             .query_row(
-                "SELECT bookmark_message_id, bookmark_at, version, updated_at, last_attempt_at, last_error, built
+                "SELECT bookmark_message_id, bookmark_at, version, updated_at, last_attempt_at, last_error, built, failed_at
                  FROM bot_context_state WHERE bot_id = ?1",
                 params![bot_id],
                 |row| {
@@ -315,6 +317,7 @@ impl Database {
                         last_attempt_at: row.get(4)?,
                         last_error: row.get(5)?,
                         built: row.get(6)?,
+                        failed_at: row.get(7)?,
                     })
                 },
             )
@@ -343,9 +346,10 @@ impl Database {
     ) -> Result<(), ServerError> {
         let conn = self.lock();
         conn.execute(
-            "INSERT INTO bot_context_state (bot_id, last_attempt_at, last_error)
-             SELECT id, ?2, ?3 FROM bots WHERE id = ?1
-             ON CONFLICT(bot_id) DO UPDATE SET last_attempt_at = ?2, last_error = ?3",
+            "INSERT INTO bot_context_state (bot_id, last_attempt_at, last_error, failed_at)
+             SELECT id, ?2, ?3, CASE WHEN ?3 IS NULL THEN NULL ELSE ?2 END FROM bots WHERE id = ?1
+             ON CONFLICT(bot_id) DO UPDATE SET last_attempt_at = ?2, last_error = ?3,
+                 failed_at = CASE WHEN ?3 IS NULL THEN NULL ELSE ?2 END",
             params![bot_id, at, error],
         )?;
         Ok(())

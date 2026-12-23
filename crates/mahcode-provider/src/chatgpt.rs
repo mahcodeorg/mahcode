@@ -253,12 +253,19 @@ pub fn parse_response_event(data: &str) -> (Vec<Result<StreamChunk, ProviderErro
             (chunks, true)
         }
         "response.failed" | "error" => {
-            let message = value
-                .pointer("/response/error/message")
-                .or_else(|| value.pointer("/error/message"))
-                .and_then(Value::as_str)
-                .unwrap_or("Responses API request failed");
-            (vec![Err(ProviderError::Other(message.to_string()))], false)
+            let error = value
+                .pointer("/response/error")
+                .or_else(|| value.get("error"))
+                .filter(|error| !error.is_null())
+                .cloned()
+                .unwrap_or_else(|| {
+                    serde_json::json!({
+                        "code": value.get("code"),
+                        "message": value.get("message").and_then(Value::as_str)
+                            .unwrap_or("Responses API request failed"),
+                    })
+                });
+            (vec![Err(crate::error::stream_error(&error))], false)
         }
         "response.incomplete" => {
             let reason = value

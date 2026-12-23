@@ -8,10 +8,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use futures_util::StreamExt;
-use mahcode_agent::summary_request::{open_summary_stream, set_summary_output_limit_for};
-use mahcode_core::{Message, Role, SessionId, SessionStatus, SystemEvent};
-use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
+use mahcode_agent::utility::UtilityEvent;
+use mahcode_core::{Message, ModelRetry, Role, SessionId, SessionStatus, SystemEvent};
 use tokio::sync::OwnedMutexGuard;
 use tokio::task::JoinHandle;
 
@@ -19,8 +17,9 @@ use crate::AppState;
 use crate::bot_context_extract as extract;
 use crate::db_bot_context::{ContextState, WriteMeta};
 use crate::db_bots::BotRecord;
-use crate::dispatch::{load_full_history, resolve_provider_for_model};
+use crate::dispatch::load_full_history;
 use crate::error::ServerError;
+use crate::utility_model;
 
 /// Minimum time between background update attempts.
 const HOURLY_AFTER_MS: i64 = 3_600_000;
@@ -29,7 +28,9 @@ const BUILD_RETRY_AFTER_MS: i64 = 600_000;
 /// How long a compaction waits for the update before finishing without it.
 pub(crate) const COMPACTION_WAIT: Duration = Duration::from_secs(120);
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
-const CALL_TIMEOUT: Duration = Duration::from_secs(240);
+/// Upper bound on one attempt of a model request. Reasoning models stream for
+/// minutes, so only silence (the idle timeout) means a call is stuck.
+const CALL_TIMEOUT: Duration = Duration::from_secs(600);
 
 type Key = (usize, String);
 type Locks = Mutex<HashMap<Key, Arc<tokio::sync::Mutex<()>>>>;
@@ -220,15 +221,17 @@ fn is_running(state: &AppState, session_id: &SessionId) -> bool {
         .is_some_and(|s| s.status == SessionStatus::Running)
 }
 
-/// User and assistant messages of completed turns not yet processed.
-pub(crate) fn pending_messages(state: &AppState, bot: &BotRecord) -> usize {
+type Row = (String, Role, bool, i64);
+
+/// The stored conversation as rows, with the current bookmark.
+fn stored_rows(state: &AppState, bot: &BotRecord) -> Option<(Vec<Row>, ContextState)> {
     let (Ok(records), Ok(at)) = (
         state.db.list_messages(&bot.session_id),
         state.db.context_state(&bot.id),
     ) else {
-        return 0;
+        return None;
     };
-    let rows: Vec<_> = records
+    let rows = records
         .iter()
         .filter(|m| m.role != Role::Tool && extract::is_conversation(m.role, &m.content))
         .map(|m| {
@@ -242,15 +245,35 @@ pub(crate) fn pending_messages(state: &AppState, bot: &BotRecord) -> usize {
             )
         })
         .collect();
+    Some((rows, at))
+}
+
+fn count_messages(rows: &[Row]) -> usize {
+    rows.iter()
+        .filter(|r| matches!(r.1, Role::User | Role::Assistant))
+        .count()
+}
+
+/// User and assistant messages of completed turns not yet processed.
+pub(crate) fn pending_messages(state: &AppState, bot: &BotRecord) -> usize {
+    let Some((rows, at)) = stored_rows(state, bot) else {
+        return 0;
+    };
     let (start, mut end) = unprocessed(&rows, &at);
     if is_running(state, &bot.session_id) {
         end = running_turn_start(&rows);
     }
-    rows.get(start..end.max(start))
-        .unwrap_or_default()
-        .iter()
-        .filter(|r| matches!(r.1, Role::User | Role::Assistant))
-        .count()
+    count_messages(rows.get(start..end.max(start)).unwrap_or_default())
+}
+
+/// `(read, total)` messages of the history, from the bookmark.
+pub(crate) fn history_read(state: &AppState, bot: &BotRecord) -> (usize, usize) {
+    let Some((rows, at)) = stored_rows(state, bot) else {
+        return (0, 0);
+    };
+    let (start, _) = unprocessed(&rows, &at);
+    let read = rows.get(..start).unwrap_or_default();
+    (count_messages(read), count_messages(&rows))
 }
 
 /// Whether the background sweep should update this bot at `now`.
@@ -324,6 +347,10 @@ impl RunGuard {
     }
 
     fn progress(&self, stage: &str, chunk: usize, chunks: usize) {
+        self.publish_progress(stage, chunk, chunks, None);
+    }
+
+    fn publish_progress(&self, stage: &str, chunk: usize, chunks: usize, retry: Option<ModelRetry>) {
         let _ = self
             .state
             .event_bus
@@ -335,6 +362,7 @@ impl RunGuard {
                 stage: stage.to_string(),
                 chunk,
                 chunks,
+                retry,
             });
     }
 
@@ -474,6 +502,7 @@ async fn update(
             extract::EXTRACT_PROMPT,
             &input,
             extract::parse_edits,
+            |retry| guard.publish_progress("extracting", number, total, retry),
         )
         .await?;
         let mut edits =
@@ -487,6 +516,7 @@ async fn update(
                 extract::VERIFY_PROMPT,
                 &extract::verify_input(&edits),
                 extract::parse_supported,
+                |retry| guard.publish_progress("verifying", number, total, retry),
             )
             .await?;
             let mut n = 0;
@@ -560,7 +590,9 @@ fn commit(
     Ok(())
 }
 
-/// One narrow model request, retried once when the reply does not parse.
+/// One narrow model request, asked once more when the reply does not parse.
+/// A request whose transport retries are used up is not asked again.
+/// `on_retry` gets each wait, then `None` once the repeated request answers.
 async fn ask<T>(
     state: &AppState,
     session_id: SessionId,
@@ -568,6 +600,7 @@ async fn ask<T>(
     system: &str,
     input: &str,
     parse: impl Fn(&str) -> Option<T>,
+    mut on_retry: impl FnMut(Option<ModelRetry>) + Send,
 ) -> Result<T, ServerError> {
     for attempt in 0..2 {
         let input = if attempt == 0 {
@@ -577,12 +610,7 @@ async fn ask<T>(
                 "{input}\n\nYour previous reply was not valid JSON. Reply with the JSON object only."
             )
         };
-        let reply = tokio::time::timeout(
-            CALL_TIMEOUT,
-            complete(state, session_id, model, system, input),
-        )
-        .await
-        .map_err(|_| ServerError::BadRequest("context model call timed out".into()))??;
+        let reply = complete(state, session_id, model, system, input, &mut on_retry).await?;
         if let Some(parsed) = parse(&reply) {
             return Ok(parsed);
         }
@@ -598,43 +626,40 @@ async fn complete(
     model: &str,
     system: &str,
     input: String,
+    on_retry: &mut (impl FnMut(Option<ModelRetry>) + Send),
 ) -> Result<String, ServerError> {
-    let fail = |message: String| ServerError::BadRequest(format!("context model error: {message}"));
-    let (base, effort) = crate::dispatch_provider::parse_model_and_effort(model);
-    let api_model = base
-        .split_once('/')
-        .map_or(base.as_str(), |(_, m)| m)
-        .to_string();
-    let provider = resolve_provider_for_model(state, &base);
-    let mut request = CompletionRequest::new(
-        api_model,
-        vec![
-            Message::system(session_id, system),
-            Message::user(session_id, input),
-        ],
-    );
-    request.supports_images = state.model_supports_images(&base);
-    request.thinking = effort.map(ThinkingConfig::for_effort);
-    set_summary_output_limit_for(&mut request, &base);
-    let mut stream = tokio::time::timeout(
-        STREAM_IDLE_TIMEOUT,
-        open_summary_stream(provider.as_ref(), &mut request),
-    )
-    .await
-    .map_err(|_| fail("no response stream".into()))?
-    .map_err(|err| fail(err.to_string()))?;
-    let mut reply = String::new();
-    while let Some(chunk) = tokio::time::timeout(STREAM_IDLE_TIMEOUT, stream.next())
+    let messages = vec![
+        Message::system(session_id, system),
+        Message::user(session_id, input),
+    ];
+    let call = utility_model::utility_call(state, model, messages)?
+        .output_limit(utility_model::base_model_id(state, model))
+        .idle_timeout(STREAM_IDLE_TIMEOUT)
+        .attempt_timeout(CALL_TIMEOUT);
+    let mut waiting = false;
+    let reply = call
+        .run(|event| match event {
+            UtilityEvent::Retrying(notice) => {
+                waiting = true;
+                on_retry(Some(ModelRetry {
+                    attempt: notice.attempt,
+                    max_retries: notice.max_retries,
+                    retry_in_seconds: notice.retry_in_seconds,
+                    error: notice.error.clone(),
+                }));
+            }
+            _ if waiting => {
+                waiting = false;
+                on_retry(None);
+            }
+            _ => {}
+        })
         .await
-        .map_err(|_| fail("response stream stalled".into()))?
-    {
-        match chunk {
-            Ok(chunk) if chunk.is_truncation() => return Err(fail("reply was truncated".into())),
-            Ok(StreamChunk::Content(delta)) => reply.push_str(&delta),
-            Ok(StreamChunk::Done(_)) => break,
-            Ok(_) => {}
-            Err(err) => return Err(fail(err.to_string())),
-        }
+        .map_err(|error| utility_model::failure("context model", error))?;
+    if reply.truncated {
+        return Err(ServerError::UtilityModel(
+            "context model error: reply was truncated".into(),
+        ));
     }
-    Ok(reply)
+    Ok(reply.message.content)
 }
