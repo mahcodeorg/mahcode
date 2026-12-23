@@ -24,13 +24,13 @@ Ask the agent, for example:
 - "every 30 minutes during work hours, check CI on main and summarize failures; delete those sessions after a day"
 - "pause the nightly report automation" / "run it now"
 
-The agent uses the `automations` tool, and loads the built-in `automations` skill for the schedule syntax. Before anything is created, changed, deleted or run, you get an approval prompt showing the full automation: name, project, schedule in plain English, next run, TTL, model and the complete prompt. Each approval covers exactly one change. Listing and previewing need no approval.
+The agent uses the built-in `mcp__local-mahcode__*_automation` tools, and loads the `automations` skill for the schedule syntax. In the `ask` permission mode, before anything is created, changed, deleted or run, you get an approval prompt showing the full automation: name, project, schedule in plain English, next run, TTL, model and the complete prompt. Each approval covers exactly one change. In `accept-edits` and `full-access` there is no prompt. Listing and previewing never need one.
 
-Sessions started by an automation cannot create or change automations. A prompt cannot schedule copies of itself.
+Sessions started by an automation cannot create or change automations, so a prompt cannot schedule copies of itself.
 
 ## From MCP clients
 
-The daemon's MCP endpoint (`/api/mcp`) offers `list_automations`, `get_automation`, `create_automation`, `update_automation`, `delete_automation`, `run_automation` and `preview_schedule`. See the [tool table](../mcp-interoperability.md). These calls are operator-level and do not prompt.
+The daemon's MCP endpoint (`/api/mcp`) offers `list_automations`, `get_automation`, `create_automation`, `update_automation`, `delete_automation`, `run_automation` and `preview_schedule`. See the [tool table](../mcp-interoperability.md). From external CLIs and clients these calls are operator-level and do not prompt. Sessions on an API provider have them built in as `mcp__local-mahcode__*`: in the `ask` permission mode each change asks for approval, and automation-produced sessions and subagents cannot change automations.
 
 ## Schedule examples
 

@@ -868,9 +868,10 @@ async fn list_session_mcp_returns_statuses_for_session_or_fallback() {
     )
     .await;
     let statuses = mcp.as_array().expect("mcp response is an array");
-    assert!(!statuses.is_empty());
-    assert_eq!(statuses[0]["name"], "<discovery>");
-    assert_eq!(statuses[0]["source"], "test build");
+    assert_eq!(statuses[0]["name"], "local-mahcode");
+    assert_eq!(statuses[0]["source"], "built in");
+    assert_eq!(statuses[1]["name"], "<discovery>");
+    assert_eq!(statuses[1]["source"], "test build");
 
     let fallback = response_json(
         &harness.router,

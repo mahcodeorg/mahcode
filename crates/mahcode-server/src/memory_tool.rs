@@ -15,6 +15,10 @@ use crate::error::ServerError;
 const DESCRIPTION: &str = "Long-term memory about the user and their projects (preferences, coding style, project facts, past corrections), built from earlier sessions. Search it at the start of non-trivial tasks or before choosing conventions; remember durable preferences the user states explicitly.";
 
 const ACTIONS: [&str; 4] = ["search", "list", "remember", "forget"];
+/// What the tool keeps when the built-in `memory_search` / `memory_remember`
+/// tools cover the rest.
+const MANAGE_ACTIONS: [&str; 2] = ["list", "forget"];
+const MANAGE_DESCRIPTION: &str = "List or forget long-term memories about the user and their projects. Search and save them with `mcp__local-mahcode__memory_search` and `mcp__local-mahcode__memory_remember`.";
 const MAX_CONTENT_CHARS: usize = 500;
 
 /// Format a memory record into a compact single line for agent consumption.
@@ -117,11 +121,21 @@ fn map_server_err(err: ServerError) -> ToolError {
 /// Native `memory` tool bound to daemon state.
 pub(crate) struct MemoryTool {
     state: AppState,
+    manage_only: bool,
 }
 
 impl MemoryTool {
     pub(crate) fn new(state: AppState) -> Self {
-        Self { state }
+        Self { state, manage_only: false }
+    }
+
+    /// Only the `list` and `forget` actions.
+    pub(crate) fn manage_only(state: AppState) -> Self {
+        Self { state, manage_only: true }
+    }
+
+    fn actions(&self) -> &'static [&'static str] {
+        if self.manage_only { &MANAGE_ACTIONS } else { &ACTIONS }
     }
 
     fn session_context(&self, ctx: &ToolContext) -> Result<(Option<String>, bool), ToolError> {
@@ -144,10 +158,10 @@ impl MemoryTool {
             .get("action")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        if !ACTIONS.contains(&action) {
+        if !self.actions().contains(&action) {
             return Err(ToolError::InvalidArguments(format!(
                 "action must be one of {}",
-                ACTIONS.join(", ")
+                self.actions().join(", ")
             )));
         }
 
@@ -319,16 +333,16 @@ impl AsyncTool for MemoryTool {
     }
 
     fn description(&self) -> &str {
-        DESCRIPTION
+        if self.manage_only { MANAGE_DESCRIPTION } else { DESCRIPTION }
     }
 
     fn parameters_schema(&self) -> Value {
-        json!({
+        let mut schema = json!({
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ACTIONS,
+                    "enum": self.actions(),
                     "description": "Operation to perform: search, list, remember, or forget."
                 },
                 "query": {
@@ -359,7 +373,16 @@ impl AsyncTool for MemoryTool {
                 }
             },
             "required": ["action"]
-        })
+        });
+        if self.manage_only {
+            schema["properties"] = json!({
+                "action": { "type": "string", "enum": MANAGE_ACTIONS, "description": "Operation to perform." },
+                "kind": schema["properties"]["kind"].take(),
+                "limit": { "type": "integer", "description": "Max results for list (default 20, max 50)." },
+                "id": { "type": "string", "description": "Memory id (required for forget)." }
+            });
+        }
+        schema
     }
 
     fn execute<'a>(

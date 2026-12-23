@@ -67,7 +67,7 @@ pub fn tools_catalog() -> Vec<Value> {
                 "properties": {
                     "directory": { "type": "string", "description": "Workspace root directory for the session (defaults to current working directory)." },
                     "title": { "type": "string", "description": "Optional title for the session." },
-                    "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main)." },
+                    "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main). Append an effort with `#`, e.g. `claude-code/sonnet#medium`; `get_models` lists the ids." },
                     "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." },
                     "prompt": { "type": "string", "description": "Optional initial task. Delivered as the session's first user message; when you call this from a session, it is labelled as a task from your session in the UI." },
                     "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (the 'mahcode session id' from your instructions). Attaches the new session to that session, shown in that session's overview where the user can open it. Defaults hidden to true and ttl_seconds to 86400 (24 hours) unless overridden. The new session stays a normal session you can message, wait for and give a TTL." },
@@ -552,8 +552,8 @@ pub(crate) async fn handle_create_session_in(
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_else(|_| d.to_string())
         }
-        // A workspace request without a directory targets the caller's project.
-        _ if workspace_target.is_some() && owner_project_path.is_some() => {
+        // Without a directory, an attached session targets its owner's project.
+        _ if owner_project_path.is_some() => {
             owner_project_path.clone().unwrap_or_default()
         }
         _ => std::env::current_dir()

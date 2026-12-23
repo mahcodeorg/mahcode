@@ -7,16 +7,16 @@ description: Create, inspect, change, run and schedule automations (scheduled pr
 
 An automation is a named, scheduled prompt bound to a project. Each time it fires, the daemon creates a new, normal session in that project (all tools, subagents, MCP servers and agent profiles) and sends the prompt as the user message. Produced sessions are titled `<automation name> · <date time>` and are tagged with the automation id.
 
-## Tool
+## Tools
 
-Use the native `automations` tool:
+Use the built-in `mcp__local-mahcode__*` tools:
 
-- `{"action":"list"}` (optional `project_id`) and `{"action":"get","id":"..."}` (includes recent runs) are free.
-- `{"action":"preview","schedule":{...}}` validates a schedule and returns its English description and next 5 runs. Always preview before creating when the user describes a schedule in words, and show the description back.
-- `create`, `update`, `delete` and `run` show the user an approval prompt with the full automation. If the user denies, do not retry unless asked. `create` defaults `project_id` to the current project.
-- Sessions started by an automation cannot change automations; say so if asked from such a session.
+- `list_automations` (optional `project_id`, `target_bot_id`) and `get_automation` (`id`; includes recent runs) only read.
+- `preview_schedule` (`schedule`) validates a schedule and returns its English description and next 5 runs. Always preview before creating when the user describes a schedule in words, and show the description back.
+- `create_automation`, `update_automation`, `delete_automation` and `run_automation` change things. In the `ask` permission mode the user approves each change; if they deny, do not retry unless asked. `create_automation` defaults `project_id` to the current project.
+- Sessions started by an automation, and subagents, cannot change automations; say so if asked from such a session.
 
-Create fields: `name` (≤80 chars), `prompt`, `schedule`, optional `project_id`, `enabled` (default true), `model` (null = default), `agent` (null = Code), `session_ttl_seconds`, `overlap`, `catch_up`. `update` takes `id` plus only the fields to change; `null` clears `model`, `agent` or `session_ttl_seconds`.
+Create fields: `name` (≤80 chars), `prompt`, `schedule`, optional `project_id`, `target_bot_id` (message a Project Bot instead of starting a session), `enabled` (default true), `model` (null = default), `agent` (null = Code), `session_ttl_seconds`, `overlap`, `catch_up`. `update_automation` takes `id` plus only the fields to change; `null` clears `model`, `agent` or `session_ttl_seconds`.
 
 Write the prompt so it is self-contained: the new session has no memory of this conversation.
 
@@ -53,5 +53,5 @@ Notes:
 ## Other interfaces
 
 - UI: Automations page per project (create, edit, enable/disable, run now, run history).
-- MCP (daemon `/api/mcp`): `list_automations`, `get_automation`, `create_automation`, `update_automation`, `delete_automation`, `run_automation`, `preview_schedule`. These are operator-level and do not prompt.
+- MCP (daemon `/api/mcp`, external CLIs and clients): the same tools. These are operator-level and do not prompt.
 - HTTP: `/api/automations` (see docs/guides/automations.md).

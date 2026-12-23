@@ -32,7 +32,7 @@ pub(crate) fn input_schema() -> Value {
         "properties": {
             "session_id": { "type": "string", "description": "Session UUID to send the prompt to." },
             "content": { "type": "string", "description": "User prompt or instruction content." },
-            "model": { "type": "string", "description": "Optional model override for a newly started turn (ignored when the message steers a running turn)." },
+            "model": { "type": "string", "description": "Optional model override for a newly started turn (ignored when the message steers a running turn). Append an effort with `#`, e.g. `provider/model#medium`." },
             "mode": {
                 "type": "string",
                 "enum": ["auto", "steer", "queue"],
@@ -209,7 +209,25 @@ pub(crate) async fn create_session_with_prompt(
     arguments: &serde_json::Map<String, Value>,
     caller: Option<SessionId>,
 ) -> Result<Value, MethodError> {
+    create_session_configured(state, arguments, caller, |_| Ok(())).await
+}
+
+/// [`create_session_with_prompt`], running `configure` on the new session
+/// before its prompt is delivered.
+pub(crate) async fn create_session_configured(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+    caller: Option<SessionId>,
+    configure: impl FnOnce(SessionId) -> Result<(), MethodError> + Send,
+) -> Result<Value, MethodError> {
     let mut created = crate::mcp_tools::handle_create_session(state, arguments).await?;
+    if let Some(new_id) = created
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|raw| SessionId::from_str(raw).ok())
+    {
+        configure(new_id)?;
+    }
     let prompt = arguments
         .get("prompt")
         .and_then(Value::as_str)
