@@ -245,7 +245,8 @@ export function SessionPane({
   const isCombining = activeCombine !== null;
   const isMigrating = state.migration !== null;
   const isHandingOff = handoffRun !== null || state.handoff !== null;
-  const isCompacting = state.compacting;
+  const isCompacting = state.compacting || Boolean(record?.compacting) || Boolean(bot?.compacting);
+  const compactingSince = state.compactingSince ?? (isCompacting ? state.turnStartedAt : null);
   const isBusy = isCombining || isMigrating || isHandingOff || isCompacting;
 
   // Descendant events are routed to this subscription; keep them so a child
@@ -561,7 +562,7 @@ export function SessionPane({
     agent: record?.agent ?? null,
     projectPath,
     running: state.running,
-    compacting: state.compacting,
+    compacting: isCompacting,
     turnStartedAt: state.turnStartedAt,
     createdAt: record?.created_at ?? null,
     subagents: { total: subagentList.length, running: activeSubagents },
@@ -606,6 +607,8 @@ export function SessionPane({
         title={title}
         agent={record?.agent}
         running={state.running}
+        compacting={isCompacting}
+        compactingSince={compactingSince}
         turnStartedAt={state.turnStartedAt}
         activeSubagents={activeSubagents}
         overview={overview.headerButton}
@@ -614,7 +617,7 @@ export function SessionPane({
             ref={chipRef}
             view={view}
             watchdog={live.watchdog}
-            compacting={state.compacting}
+            compacting={isCompacting}
             open={panel.open || panel.docked}
             onClick={panel.toggle}
           />
@@ -683,7 +686,11 @@ export function SessionPane({
             loaded={state.loaded}
             footer={hasPrompts ? prompts : undefined}
             insetRight={overview.inset}
-            activity={processes.list.length > 0 ? { ...state, processes: processes.list } : state}
+            activity={
+              processes.list.length > 0
+                ? { ...state, compacting: isCompacting, processes: processes.list }
+                : { ...state, compacting: isCompacting }
+            }
             hasMoreHistory={state.hasMoreHistory}
             loadingOlder={session.loadingOlder}
             onLoadMore={session.loadOlderHistory}
@@ -740,7 +747,7 @@ export function SessionPane({
             />
           )}
           {isCompacting ? (
-            <CompactionProgressCard preview={state.summaryPreview} startedAt={state.compactingSince} />
+            <CompactionProgressCard preview={state.summaryPreview} startedAt={compactingSince} />
           ) : null}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {

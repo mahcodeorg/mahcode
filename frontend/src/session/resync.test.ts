@@ -64,6 +64,37 @@ describe('compaction across a re-fetch', () => {
     const ended = run(...compacting, hydrate(), event({ type: 'turn_completed', duration_ms: 1 }));
     expect(ended).toMatchObject({ compacting: false, summaryPreview: null });
   });
+
+  it('hydrates and resyncs compacting state directly from session.compacting', () => {
+    const changedAt = '2026-12-23T00:01:00Z';
+    const expectedSince = Date.parse(changedAt);
+    const hydrated = run(hydrate(history, record('running', { compacting: true, status_changed_at: changedAt }), 500));
+    expect(hydrated).toMatchObject({
+      compacting: true,
+      compactingSince: expectedSince,
+      phase: { kind: 'compacting', since: expectedSince },
+    });
+
+    // Re-fetch when daemon still reports compacting keeps compacting true even without a WS event.
+    const resynced = run(
+      hydrate(history, record('running'), 100),
+      hydrate(history, record('running', { compacting: true, status_changed_at: changedAt }), 500),
+    );
+    expect(resynced).toMatchObject({
+      compacting: true,
+      compactingSince: expectedSince,
+      phase: { kind: 'compacting', since: expectedSince },
+    });
+
+    // Preserves previous.compactingSince across subsequent resyncs.
+    const kept = run(
+      hydrate(history, record('running', { compacting: true, status_changed_at: changedAt }), 500),
+      hydrate(history, record('running', { compacting: true, status_changed_at: '2026-12-23T00:02:00Z' }), 900),
+    );
+    expect(kept.compacting).toBe(true);
+    expect(kept.compactingSince).toBe(expectedSince);
+    expect(kept.phase).toEqual({ kind: 'compacting', since: expectedSince });
+  });
 });
 
 describe('handoff and migration previews across a re-fetch', () => {

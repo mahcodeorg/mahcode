@@ -46,7 +46,9 @@ function liveState(
   messages: MessageRecord[],
   now: number,
 ): Partial<SessionViewState> {
-  const compacting = previous.compacting && next.running && !compactionFinished(previous, messages);
+  const compacting =
+    next.compacting || (previous.compacting && next.running && !compactionFinished(previous, messages));
+  const compactingSince = compacting ? (previous.compactingSince ?? next.compactingSince) : null;
   const sameHandoff =
     previous.handoff && next.handoff && previous.handoff.model === next.handoff.model &&
     previous.handoff.override_current === next.handoff.override_current;
@@ -69,7 +71,8 @@ function liveState(
     ...gauge,
     usage,
     compacting,
-    compactingSince: compacting ? previous.compactingSince : null,
+    compactingSince,
+    phase: compacting ? { kind: 'compacting', since: compactingSince ?? now } : next.phase,
     summaryPreview: compacting || sameHandoff || sameMigration ? previous.summaryPreview : null,
     retry: next.running && retry && now < retry.at + retry.retryInSeconds * 1000 ? retry : null,
   };

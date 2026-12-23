@@ -261,6 +261,10 @@ export function hydrateSession(
   seq = Math.max(items.length, previous.seq);
 
   const changedAt = session?.status_changed_at ? Date.parse(session.status_changed_at) : NaN;
+  const compacting = Boolean(session?.compacting);
+  const compactingSince = compacting
+    ? (previous.compactingSince ?? (Number.isNaN(changedAt) ? now : changedAt))
+    : null;
   return {
     ...state,
     loaded: true,
@@ -269,8 +273,14 @@ export function hydrateSession(
     pendingIndex,
     subagents: { ...previous.subagents, ...subagents },
     running,
+    compacting,
+    compactingSince,
     turnStartedAt: running ? (Number.isNaN(changedAt) ? now : changedAt) : null,
-    phase: running ? (previous.phase ?? { kind: 'model', since: now }) : null,
+    phase: compacting
+      ? { kind: 'compacting', since: compactingSince ?? now }
+      : running
+        ? (previous.phase ?? { kind: 'model', since: now })
+        : null,
     lastEventAt: running ? (previous.lastEventAt ?? now) : null,
     title: session?.title ?? previous.title,
     parentSessionId: session?.parent_session_id ?? previous.parentSessionId,

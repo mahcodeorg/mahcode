@@ -192,3 +192,56 @@ async fn get_session_and_status_snapshot_expose_active_migration() {
     guard.finish(10, 0, "direct");
     assert!(status_snapshot(&state, session_id).unwrap().migration.is_none());
 }
+
+#[test]
+fn session_with_migration_and_list_entry_report_active_compaction() {
+    let (dir, state) = test_state();
+    state
+        .db
+        .insert_project(&ProjectRecord {
+            id: "p1".to_string(),
+            path: dir.path().to_string_lossy().to_string(),
+            name: "proj".to_string(),
+            created_at: chrono::Utc::now(),
+        })
+        .expect("project");
+    let session = Session::new("native", "p1", None);
+    let session_id = session.id;
+    state.db.insert_session(&session).expect("session");
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+
+    // Idle session: not compacting.
+    let detail = crate::migration_state::SessionWithMigration::for_session(&state, record.clone());
+    let entry = crate::migration_state::SessionListEntry::for_session(
+        &state,
+        record.clone(),
+        crate::SessionMessageStats::default(),
+    );
+    assert!(!detail.compacting);
+    assert_eq!(entry.activity, None);
+
+    // Active compaction guard: both endpoints report compacting.
+    {
+        let _guard =
+            crate::bot_compactor::CompactionRunGuard::start(&state, session_id, SessionStatus::Idle);
+        let detail =
+            crate::migration_state::SessionWithMigration::for_session(&state, record.clone());
+        let entry = crate::migration_state::SessionListEntry::for_session(
+            &state,
+            record.clone(),
+            crate::SessionMessageStats::default(),
+        );
+        assert!(detail.compacting);
+        assert_eq!(entry.activity, Some("compacting"));
+    }
+
+    // After guard drops: cleared again.
+    let detail = crate::migration_state::SessionWithMigration::for_session(&state, record.clone());
+    let entry = crate::migration_state::SessionListEntry::for_session(
+        &state,
+        record,
+        crate::SessionMessageStats::default(),
+    );
+    assert!(!detail.compacting);
+    assert_eq!(entry.activity, None);
+}
