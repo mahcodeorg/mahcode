@@ -689,8 +689,9 @@ export function BotSettingsForm({
                 <span className="min-w-0 space-y-0.5">
                   <span className="block text-[13.5px] font-medium text-fg">Telegram</span>
                   <span className="block text-[12.5px] leading-snug text-muted">
-                    List this bot in Telegram and let it send and receive messages. Connect the
-                    Telegram bot in Settings, Integrations.
+                    List this bot in Telegram and let it send and receive messages and files. Its
+                    questions and permission requests can be answered there. Connect the Telegram bot
+                    in Settings, Integrations.
                   </span>
                 </span>
               </label>
@@ -712,7 +713,8 @@ export function BotSettingsForm({
                     Also message me about important events
                   </span>
                   <span className="block text-[12.5px] leading-snug text-muted">
-                    The bot may write on its own when something matters while you are away.
+                    The bot may write on its own when something matters while you are away, and its
+                    questions and permission requests are sent even when you started the work here.
                   </span>
                 </span>
               </label>
