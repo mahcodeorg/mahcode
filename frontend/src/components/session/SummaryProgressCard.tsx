@@ -42,6 +42,33 @@ export interface SummaryProgressCardProps {
 
 const EMPTY_PREVIEW: SummaryPreview = { text: '', thinking: '' };
 
+/** The live summary text (or the model's reasoning until it arrives). */
+export function SummaryPreviewBox({ preview, testId }: { preview: SummaryPreview; testId: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  // Follow the stream as it grows.
+  useEffect(() => {
+    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [preview.text, preview.thinking]);
+
+  return (
+    <div className="mt-3 overflow-hidden rounded-lg border border-border bg-bg/60">
+      <pre
+        ref={ref}
+        data-testid={testId}
+        className="scroll-thin max-h-56 min-h-[6rem] overflow-y-auto whitespace-pre-wrap px-3.5 py-3 font-mono text-xs leading-relaxed text-fg"
+      >
+        {!preview.text && preview.thinking ? (
+          <span className="italic text-muted">{preview.thinking}</span>
+        ) : preview.text ? (
+          preview.text
+        ) : (
+          <span className="text-muted">Waiting for model response…</span>
+        )}
+      </pre>
+    </div>
+  );
+}
+
 /**
  * The shared "the model is working on your context" card.
  *
@@ -64,14 +91,6 @@ export function SummaryProgressCard({
   const now = useNow(!error);
   const elapsed = startedAt !== undefined ? formatDuration(Math.max(0, now - startedAt)) : null;
   const body = preview ?? EMPTY_PREVIEW;
-  const previewRef = useRef<HTMLPreElement>(null);
-
-  // Follow the stream as it grows.
-  useEffect(() => {
-    if (previewRef.current) {
-      previewRef.current.scrollTop = previewRef.current.scrollHeight;
-    }
-  }, [body.text, body.thinking]);
 
   if (error) {
     return (
@@ -138,21 +157,7 @@ export function SummaryProgressCard({
             ) : null}
           </div>
 
-          <div className="mt-3 overflow-hidden rounded-lg border border-border bg-bg/60">
-            <pre
-              ref={previewRef}
-              data-testid={`${testId}-preview`}
-              className="scroll-thin max-h-56 min-h-[6rem] overflow-y-auto whitespace-pre-wrap px-3.5 py-3 font-mono text-xs leading-relaxed text-fg"
-            >
-              {showThinking ? (
-                <span className="italic text-muted">{body.thinking}</span>
-              ) : body.text ? (
-                body.text
-              ) : (
-                <span className="text-muted">Waiting for model response…</span>
-              )}
-            </pre>
-          </div>
+          <SummaryPreviewBox preview={body} testId={`${testId}-preview`} />
 
           <div className="mt-2 flex items-center justify-between gap-3 text-[11px] text-faint">
             <span className="min-w-0 truncate">

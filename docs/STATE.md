@@ -14,6 +14,12 @@
 - No frontend or TUI UI in this unit.
 - Gates: `cargo check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, `check-naming.sh` clean, no `.rs` over 1,000 lines. Live smoke with `wirellm/main` on a throwaway daemon (empty data dir).
 
+### Bot Context — web frontend (2026-12-23)
+
+- Setting "Keep Bot Context" (bot settings, create dialog; hidden on daemons without `context_enabled`), two-step compaction card, overview row, viewer (items, exact rendered text, history with Undo).
+- `session/compactionSteps.ts` tracks the two steps and survives re-fetch: `compaction_summary_ready` marks the summary done, only `trigger: compaction` jobs drive the card, `compaction_completed` follows both, `GET .../context` settles a missed finish. The card lingers only for a failed context step.
+- Gates: `tsc -b`, `vitest run`, production build, `check-naming.sh` clean. No Rust changed. Built against the contract with mocks, not against the backend or on a real phone.
+
 ### Fix: overview dialogs unreachable on phones (2026-12-23)
 
 - The overview popover covered dialogs opened inside it and unmounted them on the first tap. Dialog state now lives above the popover (`OverviewDialogs.tsx`: managed sessions, schedule, file diff); bot settings use `SessionPane`'s existing modal. Opening any of them closes the popover.

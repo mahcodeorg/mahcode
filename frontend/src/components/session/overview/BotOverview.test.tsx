@@ -582,6 +582,33 @@ describe('BotOverview', () => {
     expect(html).not.toContain('208k / 200k');
   });
 
+  it('shows the Bot Context row only while the bot keeps a context', () => {
+    const botContext = {
+      botId: bot.id,
+      data: null,
+      loading: true,
+      error: null,
+      progress: null,
+      revision: 0,
+      refresh: () => undefined,
+      markUpdating: () => undefined,
+    };
+    const render = (context_enabled: boolean) =>
+      renderToStaticMarkup(
+        <BotOverview
+          api={{} as ApiClient}
+          bot={{ ...bot, context_enabled }}
+          mcp={mcp}
+          mode="floating"
+          managedSessions={[]}
+          actions={{ onUpdateBot: async () => bot, onCompactBot: async () => { throw new Error("unused"); }, onDeleteBot: async () => undefined }}
+          botContext={botContext}
+        />,
+      );
+    expect(render(true)).toContain('Open Bot Context');
+    expect(render(false)).not.toContain('Bot Context');
+  });
+
   it('shows 1h idle tag in summary row when auto_compact_on_idle is enabled', () => {
     const idleBot: BotView = { ...bot, auto_compact_on_idle: true };
     const overviewHtml = renderToStaticMarkup(
