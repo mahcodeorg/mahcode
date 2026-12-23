@@ -71,6 +71,7 @@ pub(crate) async fn delete_session_no_cleanup(
     state
         .db
         .set_stop_latch(&root, crate::db::SessionStopSource::ManualUser)?;
+    crate::session_wake::announce_deletion(state, &tree).await;
     cancel_tree(state, root, &tree).await;
     let (tree, _guards) = wait_until_quiescent(state, root, id).await?;
     let ids = tree.iter().map(|session| session.id).collect::<Vec<_>>();

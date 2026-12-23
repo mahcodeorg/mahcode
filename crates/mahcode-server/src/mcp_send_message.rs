@@ -23,7 +23,7 @@ use crate::session_steer::{SteerOutcome, SteerStart, begin_steer};
 use crate::turn_queue::QueuedTurn;
 
 /// Tool description shown to MCP clients.
-pub(crate) const DESCRIPTION: &str = "Send a user message or prompt to a session. If the session is idle this starts an agent turn. If the session is busy (mid-turn), the message is by default injected into the RUNNING turn: the agent sees it at its next step (after the current model response / tool calls), so corrections take effect immediately instead of being queued as a separate turn that runs afterwards. If the turn ends before it can take the message, a new turn is started with it (same message_id) so the message is never lost; a stop issued meanwhile discards it. The response's `delivery` says what happened: \"steered\" (injected into the running turn), \"started\" (new turn started) or \"queued\" (new turn waiting for another turn to release the session). Set wait=true to block until the session is idle again, or call wait_for_session afterwards; do not poll get_session_status. Set stream=true with wait=true (over a streaming transport) to receive incremental notifications/session_stream updates before the final result.";
+pub(crate) const DESCRIPTION: &str = "Send a user message or prompt to a session. If the session is idle this starts an agent turn. If the session is busy (mid-turn), the message is by default injected into the RUNNING turn: the agent sees it at its next step (after the current model response / tool calls), so corrections apply at once. If the turn ends before it can take the message, a new turn is started with it (same message_id) so the message is never lost; a stop issued meanwhile discards it. The response's `delivery` says what happened: \"steered\" (injected into the running turn), \"started\" (new turn started) or \"queued\" (new turn waiting for another turn to release the session). wait=true (or wait_for_session afterwards) blocks until the session is idle again; do not poll get_session_status. Set stream=true with wait=true (over a streaming transport) to receive incremental notifications/session_stream updates before the final result.";
 
 /// JSON schema for the tool's arguments.
 pub(crate) fn input_schema() -> Value {
@@ -127,6 +127,9 @@ pub(crate) async fn handle_send_message(
         .min(600_000);
 
     // Subscribe before delivering the message so early deltas are never missed.
+    // A Project Bot never blocks: it is woken when the session ends.
+    let bot = crate::bot_wait::bot_caller(state, caller).filter(|_| wait);
+    let wait = wait && bot.is_none();
     let active_stream = if wait && stream { stream_sink } else { None };
     let stream_guard = active_stream.as_ref().map(|sink| {
         spawn_stream_listener(
@@ -142,17 +145,32 @@ pub(crate) async fn handle_send_message(
         register_pending_origin(message_id, origin);
     }
     let started = Instant::now();
-    let wait_budget = wait.then(|| Duration::from_millis(timeout_ms));
-    let delivery = deliver(
-        state,
-        session_id,
-        message_id,
-        content,
-        model,
-        mode,
-        wait_budget,
-    )
-    .await?;
+    // Watch before delivering, so even a very short turn is reported.
+    let note = bot
+        .map(|bot| crate::bot_wait::arrange_wake(state, bot, session_id))
+        .transpose()?;
+    let after = match (bot, note) {
+        (Some(bot), Some((_, true))) => After::Rewatch(bot),
+        _ if wait => After::Wait(Duration::from_millis(timeout_ms)),
+        _ => After::Return,
+    };
+    let delivery = deliver(state, session_id, message_id, content, model, mode, after).await;
+    if delivery.is_err()
+        && let Some(bot) = bot
+    {
+        let _ = state.db.take_bot_wake(bot, session_id);
+    }
+    let delivery = delivery?;
+    if let Some((note, _)) = note {
+        return Ok(serde_json::json!({
+            "session_id": session_id,
+            "message_id": message_id,
+            "status": "running",
+            "processing": true,
+            "delivery": delivery,
+            "note": note,
+        }));
+    }
 
     if wait {
         if delivery != "steered" {
@@ -228,6 +246,7 @@ pub(crate) async fn create_session_configured(
     {
         configure(new_id)?;
     }
+    crate::bot_wait::adopt(state, caller, arguments, &mut created)?;
     let prompt = arguments
         .get("prompt")
         .and_then(Value::as_str)
@@ -260,7 +279,7 @@ pub(crate) async fn create_session_configured(
         prompt.to_string(),
         model,
         Mode::Queue,
-        None,
+        After::Return,
     )
     .await?;
     if let Some(object) = created.as_object_mut() {
@@ -270,8 +289,18 @@ pub(crate) async fn create_session_configured(
     Ok(created)
 }
 
+/// What the caller does after handing over a message.
+#[derive(Clone, Copy)]
+enum After {
+    Return,
+    /// The caller waits this long at most.
+    Wait(Duration),
+    /// A bot's watch, renewed if a steer ends up as a turn of its own (the
+    /// running turn's end has used it up by then).
+    Rewatch(SessionId),
+}
+
 /// Deliver the message per `mode`; returns `steered`, `started` or `queued`.
-/// `wait` is the caller's wait budget, if it waits.
 ///
 /// A steer handed to the running turn is settled in a background task: the
 /// runner only takes it at its next step boundary, which can be minutes away
@@ -286,7 +315,7 @@ async fn deliver(
     content: String,
     model: Option<String>,
     mode: Mode,
-    wait: Option<Duration>,
+    after: After,
 ) -> Result<&'static str, MethodError> {
     let ticket = QueuedTurn::enter(&state.db, session_id);
     if mode != Mode::Queue {
@@ -308,11 +337,14 @@ async fn deliver(
                     match pending.finish().await {
                         SteerOutcome::Accepted => "steered",
                         SteerOutcome::NoActiveTurn | SteerOutcome::Rejected(_) => {
+                            if let After::Rewatch(bot) = after {
+                                let _ = state.db.watch_session(bot, session_id);
+                            }
                             start_turn(&state, session_id, message_id, content, model, ticket)
                         }
                     }
                 });
-                let Some(budget) = wait else {
+                let After::Wait(budget) = after else {
                     return Ok("steered");
                 };
                 // Learn the real delivery when the caller waits; past the
@@ -349,7 +381,7 @@ pub(crate) async fn deliver_auto(
         content,
         None,
         Mode::Auto,
-        None,
+        After::Return,
     )
     .await
     .map_err(|(_, message, _)| message)

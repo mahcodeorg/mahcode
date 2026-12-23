@@ -97,6 +97,12 @@ pub fn build_command_with_permissions_and_bot(
 ) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.current_dir(workspace_root);
+    // `mahcode mcp serve`, started by the CLI, names the calling bot with this.
+    // Removed for others so an outer bot's id is never inherited.
+    match bot {
+        Some(_) => cmd.env(mahcode_core::env_scrub::CALLER_SESSION_ENV, session_id.to_string()),
+        None => cmd.env_remove(mahcode_core::env_scrub::CALLER_SESSION_ENV),
+    };
     if engine == ExternalEngineKind::Codex {
         codex_args(&mut cmd, conversation_id, model, permission_mode);
         return finish_command(cmd);

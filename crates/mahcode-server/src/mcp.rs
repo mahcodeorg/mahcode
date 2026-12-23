@@ -242,7 +242,7 @@ async fn handle_mcp_request_streaming_with_session(
                     );
                 }
             },
-            "tools/list" => Ok(handle_tools_list(state)),
+            "tools/list" => Ok(crate::bot_catalog::tools_list_for(state, effective_session_id)),
             "tools/call" => match request.params.as_ref() {
                 Some(params) => {
                     handle_tools_call(state, params, stream_sink, effective_session_id).await
@@ -474,9 +474,9 @@ async fn handle_tools_call(
                 .await
         }
         "wait_for_session" | "wait_idle" => {
-            crate::mcp_tools::handle_wait_for_session(state, &arguments).await
+            crate::bot_wait::handle_wait(state, &arguments, session_id).await
         }
-        "get_session_status" => crate::mcp_tools::handle_get_session_status(state, &arguments),
+        "get_session_status" => crate::bot_wait::handle_status(state, &arguments, session_id),
         "get_models" => crate::mcp_tools::handle_get_models(state, &arguments),
         crate::telegram::tool::NAME => crate::telegram::tool::call(state, &arguments, session_id)
             .await

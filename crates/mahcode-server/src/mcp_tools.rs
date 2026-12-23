@@ -70,7 +70,7 @@ pub fn tools_catalog() -> Vec<Value> {
                     "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main). Append an effort with `#`, e.g. `claude-code/sonnet#medium`; `get_models` lists the ids." },
                     "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." },
                     "prompt": { "type": "string", "description": "Optional initial task. Delivered as the session's first user message; when you call this from a session, it is labelled as a task from your session in the UI." },
-                    "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (the 'mahcode session id' from your instructions). Attaches the new session to that session, shown in that session's overview where the user can open it. Defaults hidden to true and ttl_seconds to 86400 (24 hours) unless overridden. The new session stays a normal session you can message, wait for and give a TTL." },
+                    "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (from your instructions). Lists the new session in your overview. Defaults hidden to true, ttl_seconds to 86400." },
                     "hidden": { "type": "boolean", "description": "When true, hides the session from the main sidebar and workspace/worktree lists (defaults to true when parent_session_id is provided, false otherwise). Pass hidden: false on attached sessions so they stay visible inside their worktree row while still appearing in the parent's Managed Sessions card." },
                     "workspace": {
                         "description": "Where the session runs: \"current\" (default; the project directory as given), \"new\" (a fresh managed git worktree workspace in your project, named after the title, recorded as a child of your own workspace when parent_session_id is given) or {\"id\": \"<workspace id>\"} (an existing workspace of the same project).",
@@ -92,7 +92,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "wait_for_session",
-            "description": "Block until the session's agent stops working, then return. This is the correct way to wait for a turn: make ONE call with a long timeout (e.g. timeout_seconds=600) instead of polling get_session_status in a loop. The call returns immediately once the session is idle/completed/failed or the agent asks a question (see `question`), with the final status, latest assistant result (`latest_result`), failure message (`error`, populated when `status == \"failed\"`), and agents. Server-side it is event-driven, so a long wait costs nothing. If `timed_out` is true the agent is still working: call wait_for_session again. Timeout defaults to 60s, max 600s.",
+            "description": "Block until the session's agent finishes, fails or asks a question, then return. Make ONE long call (e.g. timeout_seconds=600) instead of polling get_session_status in a loop. Returns status, `latest_result`, `error` (when failed), `question` and agents. If `timed_out` is true it is still working: call again. Timeout defaults to 60s, max 600s.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -105,7 +105,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "wait_idle",
-            "description": "Alias for wait_for_session. Blocks until the session is idle/completed, asks a question, or the timeout expires (re-call if `timed_out` is true). Use instead of polling get_session_status.",
+            "description": "Alias for wait_for_session (re-call if `timed_out`).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -118,7 +118,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "get_session_status",
-            "description": "One-shot snapshot of a session's execution status, active subagents, and result summary. Do NOT call this repeatedly to wait for a turn to finish; use wait_for_session (or send_message with wait=true), which blocks until the agent is idle.",
+            "description": "One-shot snapshot of a session's status, active subagents and result. Do not poll it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
