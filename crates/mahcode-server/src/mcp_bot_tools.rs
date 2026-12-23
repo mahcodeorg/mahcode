@@ -106,7 +106,7 @@ pub fn tools_catalog() -> Vec<Value> {
         ),
         tool(
             "bot_update",
-            "Update a Project Bot's settings (name, description, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns). Defaults to the caller session's bot when bot_id is omitted.",
+            "Update a Project Bot's settings (name, description, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns, context_enabled). Defaults to the caller session's bot when bot_id is omitted.",
             json!({
                 "bot_id": { "type": "string", "description": "Optional bot id (defaults to caller's bot)." },
                 "name": { "type": "string", "description": "Display name (1..=48 chars)." },
@@ -117,6 +117,7 @@ pub fn tools_catalog() -> Vec<Value> {
                 "auto_compact_tokens": { "type": ["integer", "null"], "description": "Auto-compaction threshold in tokens (0 or null disables)." },
                 "auto_compact_on_idle": { "type": "boolean", "description": "Automatically compact once after 1 hour of inactivity when new messages exist since the last checkpoint." },
                 "keep_recent_turns": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Number of recent complete turns preserved verbatim during compaction (1..=20)." },
+                "context_enabled": { "type": "boolean", "description": "Maintain a Bot Context page of current facts and give it to the bot." },
             }),
             &[],
         ),
@@ -129,6 +130,9 @@ pub fn tools_catalog() -> Vec<Value> {
             &[],
         ),
     ]
+    .into_iter()
+    .chain(crate::mcp_bot_context_tools::tools_catalog())
+    .collect()
 }
 
 /// Dispatch a bot/workspace/session-lifecycle tool call; `None` if unhandled.
@@ -149,6 +153,8 @@ pub async fn call(
         "bot_get" => handle_bot_get(state, arguments, caller),
         "bot_update" => handle_bot_update(state, arguments, caller),
         "bot_compact" => handle_bot_compact(state, arguments, caller).await,
+        "bot_context_get" | "bot_context_save" => resolve_target_bot(state, arguments, caller)
+            .and_then(|bot| crate::mcp_bot_context_tools::call(state, name, arguments, &bot)),
         _ => return None,
     };
     Some(result)
@@ -507,6 +513,14 @@ fn handle_bot_update(
         }
     };
 
+    let context_enabled = match arguments.get("context_enabled") {
+        None => None,
+        Some(Value::Bool(v)) => Some(*v),
+        Some(_) => {
+            return Err(invalid("invalid_context_enabled", "context_enabled must be a boolean"));
+        }
+    };
+
     let patch = BotPatch {
         name: name.clone(),
         description,
@@ -518,6 +532,7 @@ fn handle_bot_update(
         auto_compact_tokens,
         auto_compact_on_idle,
         keep_recent_turns,
+        context_enabled,
     };
     let updated = state
         .db

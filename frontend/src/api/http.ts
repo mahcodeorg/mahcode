@@ -11,7 +11,7 @@ import {
 } from '../store/authState';
 import { ApiError, authBlockedError } from './errors';
 import { DirectTransport, type Transport } from './transport';
-import type { HttpMethod, WorkspaceHttpClient } from './workspacesHttp';
+import { MODEL_ACTION_TIMEOUT_MS, type HttpMethod, type WorkspaceHttpClient } from './workspacesHttp';
 import type {
   Automation,
   AutomationInput,
@@ -146,7 +146,10 @@ export class ApiClient {
 
   /** Adapter for the typed workspace / git-review helpers (`workspacesHttp`, `gitReviewHttp`). */
   workspaceClient(): WorkspaceHttpClient {
-    return { request: <T,>(method: HttpMethod, path: string, body?: unknown) => this.request<T>(method, path, body) };
+    return {
+      request: <T,>(method: HttpMethod, path: string, body?: unknown, timeoutMs?: number) =>
+        this.request<T>(method, path, body, timeoutMs),
+    };
   }
 
   private async request<T>(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
@@ -291,7 +294,7 @@ export class ApiClient {
       'POST',
       `/api/sessions/${encodeURIComponent(id)}/handoff`,
       body,
-      120_000,
+      MODEL_ACTION_TIMEOUT_MS,
     );
   }
 
@@ -308,7 +311,7 @@ export class ApiClient {
       'POST',
       `/api/sessions/${encodeURIComponent(id)}/handoff/stream`,
       body,
-      180_000,
+      MODEL_ACTION_TIMEOUT_MS,
       'application/x-ndjson',
     );
     let done: import('./types').HandoffResponse | null = null;

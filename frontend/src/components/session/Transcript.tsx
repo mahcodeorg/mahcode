@@ -429,6 +429,9 @@ export function Transcript({
                     {turn.finalAssistantItem && (
                       <Row item={turn.finalAssistantItem} liveSlice={turn.items.some((i) => i.key === turn.finalAssistantItem!.key) ? 'content-only' : 'full'} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />
                     )}
+                    {turn.trailingItems.map((item) => (
+                      <Row key={item.key} item={item} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />
+                    ))}
                   </div>
                 );
               })}

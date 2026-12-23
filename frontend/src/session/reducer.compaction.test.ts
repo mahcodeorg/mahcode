@@ -145,4 +145,53 @@ describe('sessionReducer compaction preview', () => {
     expect(state.compacting).toBe(false);
     expect(state.summaryPreview?.text).toBe('doc');
   });
+
+  it('shows an info notice for zero-compacted compaction_completed instead of 0 → 0 tokens', () => {
+    const state = apply(loaded(), {
+      type: 'compaction_completed',
+      session_id: 's1',
+      original_message_count: 2,
+      compacted_message_count: 0,
+      tokens_before: 0,
+      tokens_after: 0,
+    });
+    const last = state.items[state.items.length - 1];
+    expect(last).toMatchObject({
+      kind: 'notice',
+      tone: 'info',
+      text: 'No older conversation history to compact yet (recent turns are kept verbatim).',
+    });
+  });
+});
+
+describe('sessionReducer utility retry', () => {
+  const retry = (discard_preview: boolean): SystemEvent => ({
+    type: 'utility_retry',
+    session_id: 's1',
+    attempt: 3,
+    max_retries: 10,
+    retry_in_seconds: 5,
+    error: 'overloaded',
+    discard_preview,
+  });
+  const compacting = () => apply(apply(loaded(), started), progress('half a doc'));
+
+  it('discards only the preview and shows the wait until output resumes', () => {
+    let state = apply(compacting(), retry(true));
+    expect(state.summaryPreview).toMatchObject({ text: '', thinking: '', retry: { attempt: 3 } });
+    expect(state.compactionSteps).toEqual(compacting().compactionSteps);
+    expect(state.retry).toBeNull();
+    state = apply(state, progress('new'));
+    expect(state.summaryPreview).toEqual({ text: 'new', thinking: '' });
+  });
+
+  it('keeps the preview when nothing of the failed attempt was shown', () => {
+    expect(apply(compacting(), retry(false)).summaryPreview?.text).toBe('half a doc');
+  });
+
+  it('never locks a view with no card', () => {
+    const state = apply({ ...loaded(), running: true }, retry(true));
+    expect(state.compacting).toBe(false);
+    expect(state.summaryPreview).toBeNull();
+  });
 });

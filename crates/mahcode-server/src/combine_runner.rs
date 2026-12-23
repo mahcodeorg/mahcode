@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use mahcode_agent::summary_guard::COMBINE_SEED_PREFIX;
 use mahcode_core::{Message, SessionId, SystemEvent};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -548,10 +547,7 @@ pub async fn run_combine_job_with_backoff(
                 },
             )?
         };
-        let mut seed_prompt = format!("{COMBINE_SEED_PREFIX}{total} sessions:");
-        if let Some(warning) = &warning {
-            seed_prompt.push_str(&format!("\n\n[mahcode: {warning}]"));
-        }
+        let seed_prompt = crate::automated_messages::combine_seed(total, warning.as_deref());
         state
             .db
             .insert_message(&Message::user(new_session.id, seed_prompt))?;

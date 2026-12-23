@@ -6,6 +6,36 @@
 
 ---
 
+### Bot Context — backend (2026-12-23)
+
+- Per-bot page of current facts (`context_enabled`, default off), stored as items with a change log: `bot_context*.rs`, `db_bot_context.rs`, API `/api/bots/{id}/context…`, MCP `bot_context_get` / `bot_context_save`, events `bot_context_*` and `compaction_summary_ready`.
+- Updated on every compaction (beside the unchanged summarizer), hourly by the idle sweep and on request; bookmark per committed chunk; edits need a verbatim quote and pass a second judge call.
+- The page is frozen on the checkpoint (`bot_checkpoints.context_snapshot`) ahead of `<compacted-history>`; API edits reach the bot as a one-time note on the next user turn. Feature off: prompts unchanged.
+- No frontend or TUI UI in this unit.
+- Gates: `cargo check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, `check-naming.sh` clean, no `.rs` over 1,000 lines. Live smoke with `wirellm/main` on a throwaway daemon (empty data dir).
+
+### Bot Context — web frontend (2026-12-23)
+
+- Setting "Keep Bot Context" (bot settings, create dialog; hidden on daemons without `context_enabled`), two-step compaction card, overview row, viewer (items, exact rendered text, history with Undo).
+- `session/compactionSteps.ts` tracks the two steps and survives re-fetch: `compaction_summary_ready` marks the summary done, only `trigger: compaction` jobs drive the card, `compaction_completed` follows both, `GET .../context` settles a missed finish. The card lingers only for a failed context step.
+- Gates: `tsc -b`, `vitest run`, production build, `check-naming.sh` clean. No Rust changed. Built against the contract with mocks, not against the backend or on a real phone.
+
+### Bot Context — first build, worker reports, end-to-end check (2026-12-23)
+
+- Automated user-role messages (worker wakes, process wakes, scheduled pings, handoff/combine seeds, continuations) are built and recognised in one place (`automated_messages.rs`), so they never count as the user's words.
+- Until the first reading of a history completes (`built`, set with the last chunk's bookmark) the bot gets nothing: no snapshot, no notes; `GET .../context` says `building`. Compaction does not wait for it, chunks are 60k characters, a failed build retries after 10 minutes. Re-enabling with more than 48k characters missed builds again.
+- Context events carry `holds_chat`, so a run that outlives its compaction cannot lock the chat.
+- `POST /api/bots/{id}/compact` runs in its own task and the UI waits 10 min: the 15 s client timeout used to abandon a long compaction halfway.
+- Gates: `cargo check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` 2814 passed / 0 failed / 1 ignored (one `mahcode-cli` lib test failed once in a first run, not reproduced in 3 full runs), naming clean, no `.rs` over 1,000 lines, `tsc -b`, `vitest run` 1652 passed, production build.
+- E2E on a throwaway daemon, headless Chrome, `wirellm/main`; Claude Code only against a stub Anthropic endpoint. Not checked on a real phone.
+- Open: the compaction summarizer (unchanged) can write a worker's suggestion down as a user instruction.
+
+### Bot Context — merged with main's compaction lock, settings tabs and sidebar (2026-12-23)
+
+- The session view's `compacting` (hydrated from a fresh fetch, then kept by events) is the one source of truth; record and bot flags apply only before the first load, and session-list flags are cleared when a compaction ends.
+- "Keep Bot Context" stays on the Compaction tab of the tabbed settings modal; the sidebar files are main's.
+- Known limit: a view reloaded after the summary finished shows "Writing summary" as running until the compaction ends.
+
 ### Bots sidebar: foldable managed sessions (2026-12-23)
 
 - A bot shows its running, compacting, failed, waiting-on-you and currently open sessions; idle ones fold behind a count/chevron control at the end of the bot row. The bot in use opens by itself; a choice made by hand wins (kept in memory until reload).
@@ -380,7 +410,6 @@
 - **`CommandPalette`** (`frontend/src/components/palette/CommandPalette.tsx`, `CommandPalette.test.tsx`): zero-dependency fuzzy matcher, sectioned ⌘K modal (Workspaces / Sessions / Projects / Actions), `>` prefix for actions only, Cmd/Ctrl+Enter split support (§5.4). Gates: `tsc -b --noEmit` clean, `vitest` 3/3, `check-naming.sh` clean.
 - **`multiHost.ts`** (via Gemini Helium (Medium) subagent): added `frontend/src/sidebar/multiHost.ts` (+ `multiHost.test.ts`) with `formatHostLabel` (loopback → `Local <Platform>`, remote → configured name + muted hostname detail), `shouldShowHostHeaders` (`>= 2`), and `filterHosts` (§3.1, §5.2). Gates: `tsc -b --noEmit` clean, `vitest` 4/4, `check-naming.sh` clean.
 - **`buildPaletteItems.ts`** (via Gemini Helium (Medium) subagent): added `frontend/src/components/palette/buildPaletteItems.ts` (+ `buildPaletteItems.test.ts`) producing recent-first `PaletteItem[]` for Workspaces, Sessions, visible Projects, and optional Actions with `openInSplit` routing (§5.4). Gates: `tsc -b --noEmit` clean, `vitest src/components/palette/` 2/2 files (7/7), `check-naming.sh` clean.
-
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)
 
@@ -1573,3 +1602,12 @@ non-empty content. Not yet fixed.
 - Added `BotAvatar` (`parseBotAvatarIndex` + `botAvatarStyle` CSS sprite slicing for `avatar:0`..`avatar:99` and legacy icon fallbacks) and `BotAvatarPicker` (100-tile scrollable grid with `#1..#100` tooltips + Random button).
 - Upgraded sidebar bot avatars in `ProjectBotStrip.tsx` to `48×48` (`h-12 w-12 rounded-xl`), updated `CreateBotDialog.tsx`, and made the `56×56` (`h-14 w-14`) avatar in `BotOverview.tsx` clickable to switch faces inline.
 - Gates: `tsc -b`, full `vitest run`, `npm run build`, `./scripts/check-naming.sh` clean.
+
+### One utility model call module (2026-12-23)
+
+- `mahcode-agent/src/utility.rs` is the only way to make a utility model call (guard test `tests/utility_guard.rs`); it retries with the session runner's policy (`retry.rs`), tells the caller to discard a half-streamed reply, and ends a waiting retry on stop. Callers: compaction, bot compaction, Bot Context update, handoff, watchdog, bridge summary, commit message, PR draft, titles, reflection, combine.
+- CLI engine models are rejected for every utility setting (`mahcode-server/src/utility_model.rs`). The CLI title paths stay.
+- Temporary errors sent inside a 200 stream are now retryable for all four provider clients.
+- Bot Context requests: a stuck call is detected by the 90 s idle limit, one attempt is capped at 10 minutes (was 240 s, which cut off calls that were still reasoning); `COMPACTION_WAIT` unchanged. The page shows the true failure time and the progress of the first reading.
+- No effort change for the two Bot Context JSON calls: there is no provider-neutral "low" that every provider accepts or ignores.
+- Gates: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines, `tsc -b`, `vitest run` 1701 passed, production build. Not run against a live daemon or a real provider.

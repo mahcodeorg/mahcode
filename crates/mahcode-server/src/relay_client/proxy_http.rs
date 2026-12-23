@@ -110,10 +110,20 @@ fn json_response(id: u32, status: u16, error: &str) -> Inner {
     }
 }
 
-/// Request timeout: 600 s for `/wait` and `/wait_idle`, else 120 s.
+/// Request timeout: 600 s for `/wait` and `/wait_idle`, 20 min for requests
+/// that wait on a utility model (it retries a failing provider), else 120 s.
 pub fn timeout_for(path: &str) -> Duration {
+    const MODEL_ACTIONS: [&str; 5] = [
+        "/compact",
+        "/git/commit-message",
+        "/git/pr",
+        "/handoff",
+        "/handoff/stream",
+    ];
     let route = path.split('?').next().unwrap_or_default();
-    if route.ends_with("/wait") || route.ends_with("/wait_idle") {
+    if MODEL_ACTIONS.iter().any(|action| route.ends_with(action)) {
+        Duration::from_secs(1200)
+    } else if route.ends_with("/wait") || route.ends_with("/wait_idle") {
         Duration::from_secs(600)
     } else {
         Duration::from_secs(120)

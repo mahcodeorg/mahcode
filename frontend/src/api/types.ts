@@ -13,6 +13,7 @@ export type Uuid = string;
 /** RFC 3339 timestamp produced by chrono's `DateTime<Utc>`. */
 export type Timestamp = string;
 
+import type { BotContextStage, BotContextTrigger } from './botContext';
 import type { ActiveCombine, CombineEvent } from './combine';
 import type { ProjectWorkspaceFields, SessionWorkspaceFields, WatchCommand, WatchingMessage, WorkspaceEvent } from './workspaces';
 import type { UiStateEvent } from './uiState';
@@ -260,11 +261,20 @@ export interface HandoffResponse {
   model: string;
 }
 
+/** A utility model request that failed and is about to be repeated. */
+export interface ModelRetry {
+  attempt: number;
+  max_retries: number;
+  retry_in_seconds: number;
+  error: string;
+}
+
 export type HandoffStreamEvent =
   | { type: 'status'; stage: string; model?: string }
   | { type: 'thinking'; delta: string }
   | { type: 'delta'; delta: string }
   | ({ type: 'done' } & HandoffResponse)
+  | ({ type: 'retry'; discard: boolean } & ModelRetry)
   | { type: 'error'; message: string };
 
 export interface HandoffModelPreference {
@@ -397,6 +407,8 @@ export type SystemEvent =
       duration_ms: number;
     }
   | { type: 'compaction_started'; session_id: Uuid }
+  /** The summary is final; the Bot Context update of this compaction is not. */
+  | { type: 'compaction_summary_ready'; session_id: Uuid }
   | {
       type: 'compaction_completed';
       session_id: Uuid;
@@ -446,6 +458,7 @@ export type SystemEvent =
       method: string;
     }
   | { type: 'session_summary_progress'; session_id: Uuid; delta: string; thinking?: boolean }
+  | ({ type: 'utility_retry'; session_id: Uuid; discard_preview: boolean } & ModelRetry)
   | { type: 'session_handoff_started'; session_id: Uuid; model: string; override_current?: boolean }
   | {
       type: 'session_handoff_finished';
@@ -466,6 +479,38 @@ export type SystemEvent =
       superseded: number;
       sessions_seen: number;
     }
+  | {
+      type: 'bot_context_update_started';
+      session_id: Uuid;
+      bot_id: string;
+      trigger: BotContextTrigger;
+      holds_chat: boolean;
+    }
+  | {
+      type: 'bot_context_progress';
+      session_id: Uuid;
+      bot_id: string;
+      trigger: BotContextTrigger;
+      holds_chat: boolean;
+      stage: BotContextStage;
+      chunk: number;
+      chunks: number;
+      retry?: ModelRetry;
+    }
+  | {
+      type: 'bot_context_update_finished';
+      session_id: Uuid;
+      bot_id: string;
+      trigger: BotContextTrigger;
+      holds_chat: boolean;
+      ok: boolean;
+      added: number;
+      updated: number;
+      archived: number;
+      version: number;
+      error: string | null;
+    }
+  | { type: 'bot_context_changed'; session_id: Uuid; bot_id: string; version: number }
   | CombineEvent
   | WorkspaceEvent
   | UiStateEvent

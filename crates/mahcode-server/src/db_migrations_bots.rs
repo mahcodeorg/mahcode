@@ -106,5 +106,75 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
         )?;
     }
 
+    // Must stay after the rebuild above, which copies a fixed column list.
+    migrate_bot_context(conn)
+}
+
+/// Schema for Bot Context: the per-bot flag, the checkpoint snapshot and the
+/// item, change-log, bookmark and pending-note tables. Additive and idempotent.
+fn migrate_bot_context(conn: &Connection) -> Result<(), ServerError> {
+    if !table_column_exists(conn, "bots", "context_enabled")? {
+        conn.execute(
+            "ALTER TABLE bots ADD COLUMN context_enabled INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if !table_column_exists(conn, "bot_checkpoints", "context_snapshot")? {
+        conn.execute("ALTER TABLE bot_checkpoints ADD COLUMN context_snapshot TEXT", [])?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS bot_context_items (
+            id TEXT PRIMARY KEY,
+            bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+            section TEXT NOT NULL,
+            text TEXT NOT NULL,
+            status TEXT NOT NULL,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            edited_by TEXT NOT NULL,
+            source_message_id TEXT,
+            source_quote TEXT,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            confirmed_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_bot_context_items_bot ON bot_context_items(bot_id);
+        CREATE TABLE IF NOT EXISTS bot_context_changes (
+            id TEXT PRIMARY KEY,
+            bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+            item_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            trigger_kind TEXT NOT NULL,
+            before_json TEXT,
+            after_json TEXT,
+            quote TEXT,
+            created_at INTEGER NOT NULL,
+            undone INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_bot_context_changes_bot ON bot_context_changes(bot_id);
+        CREATE TABLE IF NOT EXISTS bot_context_state (
+            bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+            bookmark_message_id TEXT,
+            bookmark_at INTEGER,
+            version INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER,
+            last_attempt_at INTEGER,
+            last_error TEXT,
+            built INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS bot_context_notes (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+            line TEXT NOT NULL,
+            message_id TEXT,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_bot_context_notes_bot ON bot_context_notes(bot_id);",
+    )?;
+
+    // When the last update failed; a new attempt leaves it alone.
+    if !table_column_exists(conn, "bot_context_state", "failed_at")? {
+        conn.execute("ALTER TABLE bot_context_state ADD COLUMN failed_at INTEGER", [])?;
+    }
     Ok(())
 }

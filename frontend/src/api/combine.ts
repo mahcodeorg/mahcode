@@ -2,7 +2,7 @@
 // Mirrors crates/mahcode-server/src/routes_combine.rs and combine_state.rs.
 
 import type { ApiClient } from './http';
-import type { Timestamp, Uuid } from './types';
+import type { Timestamp, Uuid, ModelRetry } from './types';
 
 export type CombineJobStatus =
   | 'summarizing'
@@ -28,6 +28,8 @@ export interface CombineJobView {
   session_ids: Uuid[];
   target_session_id: Uuid | null;
   error: string | null;
+  /** Live only: a model request of this job waits to be repeated. */
+  retry?: ModelRetry | null;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -66,6 +68,15 @@ export type CombineEvent =
       session_ids: Uuid[];
       target_session_id?: Uuid | null;
       error?: string | null;
+    }
+  | {
+      type: 'session_combine_retry';
+      job_id: string;
+      session_ids: Uuid[];
+      attempt: number;
+      max_retries: number;
+      retry_in_seconds: number;
+      error: string;
     }
   | {
       type: 'session_combine_removed';

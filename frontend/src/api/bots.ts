@@ -5,6 +5,7 @@
 import type { SessionStatus, Uuid } from './types';
 import type { SessionAttention } from './workspaces';
 import type { WorkspaceHttpClient } from './workspacesHttp';
+import { MODEL_ACTION_TIMEOUT_MS } from './workspacesHttp';
 
 export const MAX_BOTS_PER_PROJECT = 4;
 export const DEFAULT_AUTO_COMPACT_TOKENS = 200_000;
@@ -31,6 +32,8 @@ export interface BotRecord {
   compactor_prompt: string | null;
   auto_compact_tokens: number | null;
   auto_compact_on_idle: boolean;
+  /** Keep a Bot Context page. Missing on daemons that do not support it. */
+  context_enabled?: boolean;
   keep_recent_turns: number;
   created_at: number;
   updated_at: number;
@@ -75,6 +78,7 @@ export interface CreateBotRequest {
   compactor_prompt?: string;
   auto_compact_tokens?: number;
   auto_compact_on_idle?: boolean;
+  context_enabled?: boolean;
   keep_recent_turns?: number;
 }
 
@@ -89,6 +93,7 @@ export interface PatchBotRequest {
   compactor_prompt?: string | null;
   auto_compact_tokens?: number | null;
   auto_compact_on_idle?: boolean;
+  context_enabled?: boolean;
   keep_recent_turns?: number;
 }
 
@@ -158,5 +163,5 @@ export function compactBot(
   client: WorkspaceHttpClient,
   botId: string,
 ): Promise<BotCompactOutcome> {
-  return client.request<BotCompactOutcome>('POST', botRoutes.compact(botId));
+  return client.request<BotCompactOutcome>('POST', botRoutes.compact(botId), undefined, MODEL_ACTION_TIMEOUT_MS);
 }

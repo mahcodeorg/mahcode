@@ -4,14 +4,17 @@ import type { BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
 import type { SessionRecord } from '../../../api/types';
 import type { FileChangeEntry } from '../../../session/overviewModel';
+import type { BotContextHandle } from '../../../session/useBotContext';
 import type { BotOverviewActions } from './BotOverview';
 import { BotScheduleModal } from './BotScheduleModal';
+import { BotContextModal } from './context/BotContextModal';
 import { ManagedSessionsModal } from './ManagedSessionsModal';
 import { FileDiffModal } from './OverviewCard';
 
 /** A dialog opened from inside the Session Overview. */
 export type OverviewDialog =
   | { kind: 'sessions' }
+  | { kind: 'context' }
   | { kind: 'schedule'; editing: Automation | null; onSaved: (saved: Automation, isEdit: boolean) => void }
   | { kind: 'file'; file: FileChangeEntry };
 
@@ -34,6 +37,7 @@ export function OverviewDialogs({
   bot,
   botActions,
   managedSessions,
+  botContext,
   onJumpToChange,
 }: {
   dialog: OverviewDialog | null;
@@ -42,6 +46,7 @@ export function OverviewDialogs({
   bot: BotView | null;
   botActions?: BotOverviewActions;
   managedSessions: readonly SessionRecord[];
+  botContext: BotContextHandle;
   onJumpToChange: (callId: string) => void;
 }) {
   if (!dialog) return null;
@@ -49,6 +54,10 @@ export function OverviewDialogs({
     return <FileDiffModal file={dialog.file} onClose={onClose} onJumpToChange={onJumpToChange} />;
   }
   if (!bot) return null;
+  if (dialog.kind === 'context') {
+    if (!botContext.botId) return null;
+    return <BotContextModal api={api} botName={bot.name} context={botContext} onClose={onClose} />;
+  }
   if (dialog.kind === 'sessions') {
     return (
       <ManagedSessionsModal

@@ -48,6 +48,16 @@ pub struct QuestionOption {
 // SystemEvent
 // ---------------------------------------------------------------------------
 
+/// A model request that failed and is about to be repeated.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelRetry {
+    /// One-based retry number.
+    pub attempt: usize,
+    pub max_retries: usize,
+    pub retry_in_seconds: u64,
+    pub error: String,
+}
+
 /// Lifecycle, streaming, and subagent notifications emitted by the harness.
 ///
 /// Events are immutable value objects; every variant carries the identifiers
@@ -331,6 +341,75 @@ pub enum SystemEvent {
         /// Optional clean markdown summary text synthesized during compaction.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary: Option<String>,
+    },
+    /// A compaction's summary is final while its Bot Context update is still
+    /// pending or running; `compaction_completed` follows later.
+    CompactionSummaryReady {
+        /// Session being compacted.
+        session_id: SessionId,
+    },
+    /// A Bot Context update began.
+    BotContextUpdateStarted {
+        /// Backing session of the bot.
+        session_id: SessionId,
+        /// Bot whose context is updating.
+        bot_id: String,
+        /// `compaction`, `hourly` or `manual`.
+        trigger: String,
+        /// Whether a compaction is holding the chat for this run.
+        holds_chat: bool,
+    },
+    /// Progress of a running Bot Context update.
+    BotContextProgress {
+        /// Backing session of the bot.
+        session_id: SessionId,
+        /// Bot whose context is updating.
+        bot_id: String,
+        /// `compaction`, `hourly` or `manual`.
+        trigger: String,
+        /// Whether a compaction is holding the chat for this run.
+        holds_chat: bool,
+        /// `reading`, `extracting`, `verifying` or `saving`.
+        stage: String,
+        /// One-based transcript chunk being processed.
+        chunk: usize,
+        /// Number of chunks in this run.
+        chunks: usize,
+        /// Set while this stage's model request waits to be repeated.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retry: Option<ModelRetry>,
+    },
+    /// A Bot Context update ended; always follows its started event.
+    BotContextUpdateFinished {
+        /// Backing session of the bot.
+        session_id: SessionId,
+        /// Bot whose context updated.
+        bot_id: String,
+        /// `compaction`, `hourly` or `manual`.
+        trigger: String,
+        /// Whether a compaction is holding the chat for this run.
+        holds_chat: bool,
+        /// Whether the whole run succeeded.
+        ok: bool,
+        /// Items added.
+        added: usize,
+        /// Items updated or closed.
+        updated: usize,
+        /// Items archived to stay within budget.
+        archived: usize,
+        /// Context version after the run.
+        version: i64,
+        /// Failure reason, if any.
+        error: Option<String>,
+    },
+    /// Bot Context items changed outside an update run.
+    BotContextChanged {
+        /// Backing session of the bot.
+        session_id: SessionId,
+        /// Bot whose context changed.
+        bot_id: String,
+        /// Context version after the change.
+        version: i64,
     },
     /// A runner turn completed for a session; the TUI finalizes its animation.
     TurnCompleted {

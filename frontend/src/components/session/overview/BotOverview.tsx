@@ -25,6 +25,8 @@ import {
   formatTokenCount,
 } from '../../bots/botVisuals';
 import { shortModelName } from '../ModelPicker';
+import type { BotContextHandle } from '../../../session/useBotContext';
+import { BotContextRow } from './context/BotContextRow';
 import { BotSchedulesCard, type BotSchedulesCardProps } from './BotSchedulesCard';
 import type { BotSettingsTab } from './BotSettingsModal';
 import {
@@ -59,6 +61,9 @@ export interface BotOverviewProps {
   onOpenSettings?: (tab: BotSettingsTab) => void;
   onShowAllSessions?: () => void;
   onOpenSchedule?: BotSchedulesCardProps['onOpenSchedule'];
+  /** Set by the host; the row shows only while the bot keeps a context. */
+  botContext?: BotContextHandle;
+  onOpenContext?: () => void;
   onCollapse?: () => void;
   initialSchedules?: readonly Automation[];
   /** Increment to refresh the schedule count badge. */
@@ -88,6 +93,8 @@ export function BotOverview({
   onOpenSettings,
   onShowAllSessions,
   onOpenSchedule,
+  botContext,
+  onOpenContext,
   onCollapse,
   initialSchedules,
   schedulesRefreshKey,
@@ -304,6 +311,7 @@ export function BotOverview({
               <div className="truncate tabular-nums group-hover:text-muted">
                 {threshold > 0 ? `Auto ${formatTokenCount(threshold)}` : 'Auto off'}
                 {bot.auto_compact_on_idle ? ' · 1h idle' : ''}
+                {bot.context_enabled ? ' · Context' : ''}
                 {` · Keep ${bot.keep_recent_turns} turns`}
               </div>
             </button>
@@ -319,6 +327,13 @@ export function BotOverview({
         </section>
 
         <div className="mx-2.5 my-1 h-px bg-border/60" />
+
+        {bot.context_enabled && botContext ? (
+          <>
+            <BotContextRow context={botContext} onOpen={onOpenContext} />
+            <div className="mx-2.5 my-1 h-px bg-border/60" />
+          </>
+        ) : null}
 
         {/* Schedules (Auto-pings) */}
         <BotSchedulesCard

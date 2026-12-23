@@ -21,6 +21,23 @@ function session(id: string, extra: Partial<SessionRecord> = {}): SessionRecord 
 describe('applySessionListEvent', () => {
   const list = [session('a'), session('b'), session('c', { parent_session_id: 'a' }), session('d', { parent_session_id: 'c' })];
 
+  it('drops a fetched compacting flag when the compaction ends either way', () => {
+    const busy = [session('a', { status: 'running', compacting: true, activity: 'compacting' })];
+    const completed = {
+      type: 'compaction_completed' as const,
+      session_id: 'a',
+      tokens_before: 10,
+      tokens_after: 1,
+      original_message_count: 2,
+      compacted_message_count: 1,
+      summary: 'sum',
+    };
+    for (const event of [completed, { type: 'session_status_changed' as const, session_id: 'a', status: 'idle' as const }]) {
+      const [after] = applySessionListEvent(busy, event, NOW).sessions;
+      expect(after).toMatchObject({ compacting: false, activity: null });
+    }
+  });
+
   it('applies pin/archive metadata changes', () => {
     const { sessions, refresh } = applySessionListEvent(
       list,

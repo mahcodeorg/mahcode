@@ -14,6 +14,7 @@
 //!   wakes the bot at most once.
 //! - Delivers via [`crate::mcp_send_message::deliver_auto`].
 
+use crate::automated_messages::WORKER_WAKE_PREFIX;
 use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
@@ -291,7 +292,7 @@ pub(crate) fn format_terminal_wake(
     excerpt: &str,
 ) -> String {
     let header = format!(
-        "[worker \"{title}\" ({worker_id}, workspace: {workspace_name}) finished: {status}]"
+        "{WORKER_WAKE_PREFIX}{title}\" ({worker_id}, workspace: {workspace_name}) finished: {status}]"
     );
     if excerpt.trim().is_empty() {
         format!("{header}\n(no assistant output)")
@@ -310,7 +311,7 @@ pub(crate) fn format_attention_wake(
     summary: &str,
 ) -> String {
     format!(
-        "[worker \"{title}\" ({worker_id}) needs input ({reason}): {}]",
+        "{WORKER_WAKE_PREFIX}{title}\" ({worker_id}) needs input ({reason}): {}]",
         truncate_utf8(summary.trim(), ATTENTION_SUMMARY_MAX_CHARS)
     )
 }
