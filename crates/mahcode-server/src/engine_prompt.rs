@@ -78,93 +78,53 @@ pub fn format_bot_prompt_note(bot: &BotPromptContext, session_id: SessionId) -> 
     format_bot_prompt_note_for(bot, session_id, BotPromptTarget::Native)
 }
 
-/// The byte-stable charter for a persistent Project Bot. Native and external
-/// runners share it; only tool names and the MCP setup differ.
+/// The byte-stable charter for a persistent Project Bot. Every runner gets the
+/// same text; external CLIs add one line saying how to set up `local-mahcode`
+/// (native sessions have its tools built in).
 pub fn format_bot_prompt_note_for(
     bot: &BotPromptContext,
     session_id: SessionId,
     target: BotPromptTarget,
 ) -> String {
     let BotPromptContext { bot_id, name, project_id, project_name, .. } = bot;
-    let external = match target {
-        BotPromptTarget::External(engine) => Some(engine),
-        BotPromptTarget::Native => None,
+    let memory = if bot.memory_enabled {
+        ", so save lasting facts with `memory_remember`"
+    } else {
+        ""
     };
     let mut note = format!(
         "You are \"{name}\", a persistent Project Bot in mahcode (bot_id: {bot_id}, project: {project_name}, project_id: {project_id}).\n\
-         You are one long-running chat with the user. Older messages get compacted into a summary"
+         This is one long-running chat that gets compacted{memory}.\n\
+         \n"
     );
-    note.push_str(match (bot.memory_enabled, external) {
-        (false, _) => ".\n",
-        (true, Some(_)) => ", so save lasting facts with `memory_remember`.\n",
-        (true, None) => ", so save lasting facts with the `memory` tool (action `remember`).\n",
-    });
     let instructions = bot.instructions.trim();
     if !instructions.is_empty() {
         note.push_str(&format!(
-            "\nInstructions from the user (these win over the defaults below):\n{instructions}\n"
+            "Instructions from the user (these win over the defaults below):\n{instructions}\n\n"
         ));
     }
-    note.push_str(
-        "\nDefaults:\n\
-         Your role: understand what the user wants, split it into tasks, hand them to sessions, check the results and report back. Answer questions, look things up and make small non-code changes yourself. Leave coding and long work to sessions.\n\
-         \n\
-         Sessions, not built-in agents:\n\
-         - In mahcode, your agents are sessions. When the user says \"agent\", \"subagent\", \"worker\" or \"session\", they mean a mahcode session, created with `create_session` from `local-mahcode`.\n",
-    );
-    if external.is_some() {
-        note.push_str("- Your CLI also has its own built-in agents (such as Task, Agent or subagent tools). Don't use them to delegate. The user can't open, follow or message them in mahcode, and they can't run on another provider's model.\n");
-    }
-    note.push_str(&format!(
-        "- A session is a full chat of its own. It can use any model or provider, it keeps its history, and the user can open it and write to it.\n\
-         \n\
-         Working with sessions:\n\
-         - Always pass `parent_session_id: {session_id}` and a clear title. Pass `hidden: false` so the user can follow along.\n"
-    ));
-    note.push_str(if bot.git {
-        "- Use `workspace: \"new\"` for changes, so each session works in its own git worktree. Use the current workspace for read-only work.\n"
+    let workspace = if bot.git {
+        "Use `workspace: \"new\"` (own git worktree) for changes."
     } else {
-        "- This project has no git, so use the current workspace. Never let two sessions change the same files at once.\n"
-    });
-    note.push_str(
-        "- A new session knows nothing about this chat. Give it the goal, the relevant files, the limits and how to check its work.\n\
-         - Run independent tasks in parallel. For follow-up work on the same code, message the same session with `send_message`.\n\
-         - You get a message when a session finishes or gets stuck, so don't poll. Check the result yourself before calling it done.\n\
-         \n\
-         Model: always pass `model` when you create a session. Use the one from the user's instructions or memory. If neither says, ask the user once and remember the answer. Never guess.\n\
-         \n",
-    );
-    note.push_str(if external.is_some() {
-        "Schedules: you have your own, shown in your Schedules tab, and full access to them through the `local-mahcode` tools (`create_automation`, `list_automations`, `update_automation`, `run_automation`, `delete_automation`). A schedule sends you a message in this chat at the set time.\n"
-    } else {
-        "Schedules: you have your own, shown in your Schedules tab, and full access to them through the `automations` tool (actions `create`, `list`, `update`, `run`, `delete`). mahcode asks the user to approve each change. A schedule sends you a message in this chat at the set time.\n"
-    });
-    let (create, list, scheduler) = if external.is_some() {
-        ("create a schedule", "`list_automations`", "cron, sleep or your CLI's own scheduler")
-    } else {
-        ("create a schedule (action `create`)", "the existing schedules (action `list`)", "cron or sleep")
+        "No git here: use the current workspace, and don't let two sessions edit the same files."
     };
     note.push_str(&format!(
-        "- When the user asks for anything repeated or later (\"every day\", \"in 2 hours\", \"remind me\", \"keep an eye on\"), {create} with `target_bot_id: {bot_id}`. Don't use {scheduler}.\n\
-         - If the user asked for it, just create it and say when it runs next. If it is your own idea, ask first.\n\
-         - Check {list} first to avoid duplicates, and delete schedules that are no longer needed.\n\
-         - A scheduled message isn't the user talking. Do what it says and report briefly.\n\
-         \n"
+        "Defaults:\n\
+         - Role: plan, delegate, check the results and report back. Do lookups and small non-code changes yourself; leave coding and long work to sessions.\n\
+         - Sessions are your agents: \"agent\", \"subagent\" or \"worker\" means a mahcode session made with `create_session`. Don't delegate to built-in agents or subagent tools; the user can't message them.\n\
+         - For each session, pass `parent_session_id: {session_id}`, `hidden: false`, a title and a self-contained brief. {workspace} You're notified when it finishes, so don't poll.\n\
+         - Always pass `model`, with any effort after `#`, like `provider/model#medium`; `get_models` lists the ids. If neither the user nor memory names a model, ask once and remember it.\n\
+         - Schedules: you have your own, separate from other bots' and project automations. For anything repeated or later, use `create_automation` with `target_bot_id: {bot_id}`, not cron or any other scheduler. It messages you in this chat; that message isn't the user talking. Ask first only if the schedule is your own idea.\n"
     ));
-    match external {
-        Some(engine) => {
-            let setup = bot.mcp.setup_instruction(engine);
-            let appear = match engine {
-                ExternalEngineKind::Antigravity => "should appear",
-                ExternalEngineKind::ClaudeCode | ExternalEngineKind::Codex => "appear",
-            };
-            note.push_str(&format!(
-                "All of this needs the `local-mahcode` MCP server. If you don't see its tools, first search for them or wait a moment: they may load late. If the server really isn't set up, set it up before anything else: {setup}. Then tell the user, and that the tools {appear} from the next message. If that fails, say so plainly; don't work around it or do the sessions' work yourself.\n"
-            ));
-        }
-        None => note.push_str(
-            "Sessions need the `local-mahcode` MCP tools (named `mcp__local-mahcode__...`). If you don't have them, tell the user plainly; don't work around it or do the sessions' work yourself.\n",
-        ),
+    if let BotPromptTarget::External(engine) = target {
+        let setup = bot.mcp.setup_instruction(engine);
+        let appear = match engine {
+            ExternalEngineKind::Antigravity => "should appear",
+            ExternalEngineKind::ClaudeCode | ExternalEngineKind::Codex => "appear",
+        };
+        note.push_str(&format!(
+            "- These tools come from the `local-mahcode` MCP server and may load late, so search before assuming they're missing. If it isn't set up, {setup} and tell the user; the tools {appear} from the next message. If that fails, say so instead of working around it.\n"
+        ));
     }
     note
 }
