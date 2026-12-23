@@ -269,27 +269,52 @@ async fn integration_nonzero_exit_and_truncation() {
     assert_eq!(out.stdout.len(), 8);
 }
 
+/// `git hash-object` on a FIFO with no writer blocks in `open` until killed, so
+/// the timeout always wins. It is a single process: nothing outlives the kill.
+#[cfg(unix)]
 #[tokio::test]
 async fn integration_timeout_kills_process() {
+    use std::os::unix::fs::OpenOptionsExt;
+
     if !git_available() {
         return;
     }
     let repo = init_temp_repo();
+    let fifo = repo.path().join("stall.fifo");
+    let made = StdCommand::new("mkfifo").arg(&fifo).status().expect("mkfifo");
+    assert!(made.success());
+    let args = ["hash-object", "stall.fifo"];
     let opts = GitRunOptions {
-        timeout: Duration::from_nanos(1),
+        timeout: Duration::from_millis(500),
         max_stdout_bytes: 1024,
         max_stderr_bytes: 1024,
     };
-    let out = run_git_raw(repo.path(), &["status"], &opts)
+    // Opening a FIFO for writing without blocking fails with ENXIO unless a
+    // process is reading it, so success would mean git is still alive.
+    let assert_no_reader = || {
+        let err = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&fifo)
+            .expect_err("git still holds the FIFO open");
+        assert_eq!(err.raw_os_error(), Some(libc::ENXIO), "{err}");
+    };
+
+    let started = std::time::Instant::now();
+    let out = run_git_raw(repo.path(), &args, &opts)
         .await
         .expect("run_git_raw");
     assert!(out.timed_out);
     assert_eq!(out.status, None);
+    assert_no_reader();
 
-    let err = run_git_with(repo.path(), &["status"], &opts)
+    let err = run_git_with(repo.path(), &args, &opts)
         .await
         .expect_err("run_git_with should error on timeout");
     assert!(matches!(err, GitError::Timeout { .. }));
+    assert_no_reader();
+    // Two 500 ms timeouts; the margin only covers a heavily loaded machine.
+    assert!(started.elapsed() < Duration::from_secs(20));
 }
 
 #[tokio::test]

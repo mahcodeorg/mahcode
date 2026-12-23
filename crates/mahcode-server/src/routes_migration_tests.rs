@@ -14,6 +14,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 use crate::dispatch_external::{ExternalEngineKind, first_message_with_note};
+use crate::engine_test_support::AssumeEnginesInstalled;
 use crate::routes::ConfiguredModel;
 use crate::{AppState, Database, TranscriptManager, build_router};
 
@@ -124,6 +125,7 @@ async fn send(
 
 #[tokio::test]
 async fn migration_preview_reports_required_false_for_null_same_and_empty_and_real_counts_otherwise() {
+    let _engines = AssumeEnginesInstalled::new();
     let fx = fixture();
     let session_id = seed_session(&fx, "p1", "/tmp/mig-preview");
 
@@ -245,6 +247,7 @@ async fn migration_preview_reports_required_false_for_null_same_and_empty_and_re
 
 #[tokio::test]
 async fn patch_session_stores_migration_strategy() {
+    let _engines = AssumeEnginesInstalled::new();
     let fx = fixture();
     let session_id = seed_session(&fx, "p1", "/tmp/mig-patch");
 
@@ -283,7 +286,7 @@ async fn patch_session_stores_migration_strategy() {
     );
 
     // External-engine summary model -> 400
-    let (status, _) = send(
+    let (status, body) = send(
         &fx.router,
         Method::PATCH,
         &format!("/api/sessions/{session_id}"),
@@ -293,6 +296,8 @@ async fn patch_session_stores_migration_strategy() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Rejected for being a CLI engine model, not for being unavailable.
+    assert!(body.to_string().contains("CLI engine"), "{body}");
     assert_eq!(
         fx.state
             .db
