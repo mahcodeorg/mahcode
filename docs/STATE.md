@@ -6,6 +6,14 @@
 
 ---
 
+### Project Bots never block on a session (2026-12-24)
+
+- A bot's tool list has no `wait_for_session` / `wait_idle` and no wait options on `send_message`; built-in agent tools are not registered for it. Other callers keep the wait tools, with neutral wording.
+- Server safety net by caller: a bot that waits anyway returns at once. It is woken for its own sessions, gets a one-time wake (`bot_wakes`) for others, and wakes it cannot take are kept, also across a restart. A bot's `create_session` without `parent_session_id` makes it the owner.
+- External CLI bots are identified by `MAHCODE_SESSION_ID`, forwarded by `mahcode mcp serve`. Verified for Claude Code and Antigravity; Codex not (not installed here).
+- Trial: throwaway daemon, `wirellm/main`, 3 runs: each created a worker, ended its turn without waiting or polling, and was woken.
+- Not covered: a running worker deleted while the bot is stopped or asking loses that notice; a wake queued behind a turn is lost if the daemon restarts before it runs.
+
 ### Telegram step 2: chatting with Project Bots (2026-12-24)
 
 - The linked owner talks to bots from Telegram (replies, routing, `/bots`, buttons); answers come back; bots have `send_telegram`. Per-bot switches and "via Telegram" marker. See `docs/plans/telegram.md`.
