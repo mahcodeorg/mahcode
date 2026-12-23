@@ -1,4 +1,4 @@
-import { CalendarClock, FileText, Loader2, Palette, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { CalendarClock, FileText, Loader2, Palette, Send, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Automation } from '../../../api/automationTypes';
 import type { BotView, PatchBotRequest } from '../../../api/bots';
@@ -14,7 +14,7 @@ import { ModelPicker } from '../ModelPicker';
 import { BotSchedulesTab } from './BotSchedulesTab';
 import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from './context/contextText';
 
-export type BotSettingsTab = 'general' | 'avatar' | 'compaction' | 'schedules';
+export type BotSettingsTab = 'general' | 'avatar' | 'compaction' | 'schedules' | 'telegram';
 
 export type BotSettingsPatch = Pick<
   PatchBotRequest,
@@ -27,6 +27,9 @@ export type BotSettingsPatch = Pick<
   | 'auto_compact_on_idle'
   | 'context_enabled'
   | 'keep_recent_turns'
+  | 'telegram_enabled'
+  | 'telegram_important'
+  | 'telegram_emoji'
 >;
 
 export type BotSettingsBot = Pick<
@@ -40,6 +43,10 @@ export type BotSettingsBot = Pick<
   | 'auto_compact_on_idle'
   | 'context_enabled'
   | 'keep_recent_turns'
+  | 'telegram_enabled'
+  | 'telegram_important'
+  | 'telegram_emoji'
+  | 'telegram_default_emoji'
 >;
 
 export interface BotSettingsModalProps {
@@ -110,6 +117,13 @@ const BOT_NAV_GROUPS: SettingsNavGroup<BotSettingsTab>[] = [
   },
 ];
 
+const TELEGRAM_NAV_ITEM = {
+  id: 'telegram' as const,
+  label: 'Telegram',
+  icon: Send,
+  iconClass: 'bg-sky-500/15 text-sky-600 ring-sky-500/25 dark:text-sky-300',
+};
+
 function initialThreshold(value: number | null | undefined): number {
   return value != null && value > 0 ? value : snapAutoCompactTokens(null);
 }
@@ -148,6 +162,14 @@ export function BotSettingsForm({
   /** Absent on daemons that predate Bot Context: hide the setting. */
   const contextSupported = bot.context_enabled !== undefined;
   const [keepRecentTurns, setKeepRecentTurns] = useState(String(bot.keep_recent_turns));
+  /** Absent on daemons without the Telegram integration. */
+  const telegramSupported = bot.telegram_enabled !== undefined;
+  const [telegramEnabled, setTelegramEnabled] = useState(Boolean(bot.telegram_enabled));
+  const [telegramImportant, setTelegramImportant] = useState(Boolean(bot.telegram_important));
+  const [telegramEmoji, setTelegramEmoji] = useState(bot.telegram_emoji ?? '');
+  const navGroups = telegramSupported
+    ? [{ items: [...BOT_NAV_GROUPS[0]!.items, TELEGRAM_NAV_ITEM] }]
+    : BOT_NAV_GROUPS;
   const [confirmDelete, setConfirmDelete] = useState(defaultConfirmDelete);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -167,6 +189,9 @@ export function BotSettingsForm({
     setAutoCompactOnIdle(Boolean(bot.auto_compact_on_idle));
     setKeepContext(Boolean(bot.context_enabled));
     setKeepRecentTurns(String(bot.keep_recent_turns));
+    setTelegramEnabled(Boolean(bot.telegram_enabled));
+    setTelegramImportant(Boolean(bot.telegram_important));
+    setTelegramEmoji(bot.telegram_emoji ?? '');
   }, [
     bot.auto_compact_on_idle,
     bot.auto_compact_tokens,
@@ -177,6 +202,9 @@ export function BotSettingsForm({
     bot.instructions,
     bot.keep_recent_turns,
     bot.name,
+    bot.telegram_emoji,
+    bot.telegram_enabled,
+    bot.telegram_important,
   ]);
 
   const parsedTurns = Number.parseInt(keepRecentTurns, 10);
@@ -198,7 +226,11 @@ export function BotSettingsForm({
     normalizedThreshold !== (bot.auto_compact_tokens ?? null) ||
     autoCompactOnIdle !== Boolean(bot.auto_compact_on_idle) ||
     keepContext !== Boolean(bot.context_enabled) ||
-    normalizedTurns !== bot.keep_recent_turns;
+    normalizedTurns !== bot.keep_recent_turns ||
+    (telegramSupported &&
+      (telegramEnabled !== Boolean(bot.telegram_enabled) ||
+        telegramImportant !== Boolean(bot.telegram_important) ||
+        telegramEmoji.trim() !== (bot.telegram_emoji ?? '')));
 
   const canSave = !busy && trimmedName.length > 0 && isDirty;
   const resolvedAvatar = resolveBotAvatar(icon);
@@ -229,6 +261,13 @@ export function BotSettingsForm({
       auto_compact_on_idle: autoCompactOnIdle,
       ...(contextSupported ? { context_enabled: keepContext } : {}),
       keep_recent_turns: normalizedTurns,
+      ...(telegramSupported
+        ? {
+            telegram_enabled: telegramEnabled,
+            telegram_important: telegramImportant,
+            telegram_emoji: telegramEmoji.trim(),
+          }
+        : {}),
     });
   };
 
@@ -238,7 +277,7 @@ export function BotSettingsForm({
       navAriaLabel="Bot settings sections"
       size="default"
       sidebarWidth="sm"
-      groups={BOT_NAV_GROUPS}
+      groups={navGroups}
       activeId={activeTab}
       onSelect={setActiveTab}
       onClose={onClose}
@@ -586,6 +625,77 @@ export function BotSettingsForm({
                   </span>
                 </label>
               ) : null}
+            </SettingsGroup>
+          </>
+        ) : null}
+
+        {activeTab === 'telegram' && telegramSupported ? (
+          <>
+            <SectionHeader
+              title="Telegram"
+              description="Chat with this bot from your linked Telegram account."
+            />
+
+            <SettingsGroup title="Messages">
+              <label
+                htmlFor="bot-telegram-enabled"
+                className="flex cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:px-5"
+              >
+                <input
+                  id="bot-telegram-enabled"
+                  type="checkbox"
+                  checked={telegramEnabled}
+                  disabled={saving}
+                  onChange={(event) => setTelegramEnabled(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
+                />
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block text-[13.5px] font-medium text-fg">Telegram</span>
+                  <span className="block text-[12.5px] leading-snug text-muted">
+                    List this bot in Telegram and let it send and receive messages. Connect the
+                    Telegram bot in Settings, Integrations.
+                  </span>
+                </span>
+              </label>
+
+              <label
+                htmlFor="bot-telegram-important"
+                className="flex cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:px-5"
+              >
+                <input
+                  id="bot-telegram-important"
+                  type="checkbox"
+                  checked={telegramImportant}
+                  disabled={saving || !telegramEnabled}
+                  onChange={(event) => setTelegramImportant(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
+                />
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block text-[13.5px] font-medium text-fg">
+                    Also message me about important events
+                  </span>
+                  <span className="block text-[12.5px] leading-snug text-muted">
+                    The bot may write on its own when something matters while you are away.
+                  </span>
+                </span>
+              </label>
+
+              <SettingRow
+                title="Emoji"
+                hint="Shown before the bot's name. Empty uses the one matching its avatar."
+              >
+                <input
+                  id="bot-telegram-emoji"
+                  type="text"
+                  aria-label="Telegram emoji"
+                  maxLength={16}
+                  disabled={saving}
+                  value={telegramEmoji}
+                  onChange={(event) => setTelegramEmoji(event.target.value)}
+                  placeholder={bot.telegram_default_emoji}
+                  className={`${INPUT_CLASS} min-h-[38px] w-24 text-center`}
+                />
+              </SettingRow>
             </SettingsGroup>
           </>
         ) : null}

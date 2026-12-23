@@ -56,6 +56,8 @@ export interface UserItem {
   originSessionId?: string;
   /** Sending session title when available. */
   originTitle?: string;
+  /** Sent from Telegram. */
+  via?: 'telegram';
 }
 
 export interface AssistantItem {

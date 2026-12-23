@@ -508,6 +508,10 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       }
       const next = finalizePending(state, now);
       const userItem: UserItem = { kind: 'user', key: event.message_id, text: event.content };
+      if (event.via) {
+        userItem.via = event.via;
+        userItem.createdAt = new Date(now).toISOString();
+      }
       if (event.origin_session_id) {
         userItem.originSessionId = event.origin_session_id;
         if (event.origin_title) userItem.originTitle = event.origin_title;
