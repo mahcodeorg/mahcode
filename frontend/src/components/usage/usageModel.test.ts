@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import type { UsageOverview, UsagePrefs } from '../../api/usage';
+import { DEFAULT_USAGE_PREFS } from '../../api/usage';
+import allOkFixture from '../../test/fixtures/usage/all-ok.json';
+import refreshFailedFixture from '../../test/fixtures/usage/refresh-failed.json';
+import {
+  displayFraction,
+  formatPercent,
+  groupSummary,
+  headlineWindow,
+  orderedProviders,
+  resetIn,
+  rowTone,
+  statusText,
+} from './usageModel';
+
+const allOk = allOkFixture as UsageOverview;
+const refreshFailed = refreshFailedFixture as UsageOverview;
+
+describe('usageModel', () => {
+  it('orders providers by prefs.order, drops hidden, and hides not_configured unless only state', () => {
+    const prefs: UsagePrefs = {
+      mode: 'used',
+      hidden: ['codex'],
+      order: ['opencode-go', 'antigravity', 'claude', 'codex'],
+    };
+    const result = orderedProviders(allOk, prefs);
+    expect(result.map((p) => p.id)).toEqual(['opencode-go', 'antigravity', 'claude']);
+
+    // refresh-failed fixture has codex (refresh_failed) and opencode-go (not_configured)
+    expect(orderedProviders(refreshFailed, DEFAULT_USAGE_PREFS).map((p) => p.id)).toEqual([
+      'codex',
+    ]);
+
+    // When only not_configured remains, keep it visible
+    const onlyNotConfigured = orderedProviders(refreshFailed, {
+      ...DEFAULT_USAGE_PREFS,
+      hidden: ['codex'],
+    });
+    expect(onlyNotConfigured.map((p) => p.id)).toEqual(['opencode-go']);
+  });
+
+  it('computes displayFraction and formatPercent for used and left modes', () => {
+    expect(displayFraction(0.39, 'used')).toBeCloseTo(0.39);
+    expect(displayFraction(0.39, 'left')).toBeCloseTo(0.61);
+    expect(formatPercent(displayFraction(0.39, 'left'))).toBe('61%');
+    expect(formatPercent(displayFraction(1.2, 'used'))).toBe('100%');
+    expect(formatPercent(displayFraction(-0.1, 'used'))).toBe('0%');
+  });
+
+  it('resolves headlineWindow', () => {
+    const codex = allOk.providers.find((p) => p.id === 'codex')!;
+    expect(headlineWindow(codex)?.id).toBe('weekly');
+
+    const failed = refreshFailed.providers[0]!;
+    expect(headlineWindow(failed)).toBeNull();
+  });
+
+  it('maps statusText for all statuses', () => {
+    expect(statusText('ok')).toBe('OK');
+    expect(statusText('stale')).toBe('Stale');
+    expect(statusText('refresh_failed')).toBe('Refresh failed');
+    expect(statusText('sign_in_required')).toBe('Sign-in expired');
+    expect(statusText('not_configured')).toBe('Not configured');
+  });
+
+  it('computes groupSummary for grouped providers and skips single-group providers', () => {
+    const claude = allOk.providers.find((p) => p.id === 'claude')!;
+    expect(groupSummary(claude, 'used')).toEqual([]);
+
+    const antigravity = allOk.providers.find((p) => p.id === 'antigravity')!;
+    expect(groupSummary(antigravity, 'used')).toEqual([
+      {
+        label: 'Claude/GPT',
+        usedFraction: 0.85,
+        displayFraction: 0.85,
+        percent: '85%',
+        tone: 'warn',
+      },
+      {
+        label: 'Gemini',
+        usedFraction: 0.22,
+        displayFraction: 0.22,
+        percent: '22%',
+        tone: 'ok',
+      },
+    ]);
+    expect(groupSummary(antigravity, 'left').map((g) => g.percent)).toEqual(['15%', '78%']);
+  });
+
+  it('maps rowTone thresholds at 0.79, 0.8, and 0.95', () => {
+    expect(rowTone(0.79)).toBe('ok');
+    expect(rowTone(0.8)).toBe('warn');
+    expect(rowTone(0.95)).toBe('danger');
+  });
+
+  it('formats resetIn deterministically with nowMs', () => {
+    const now = Date.parse('2026-12-23T01:50:00Z');
+    expect(resetIn('2026-12-26T21:50:00Z', now)).toBe('3d 20h');
+    expect(resetIn(null, now)).toBeNull();
+  });
+});

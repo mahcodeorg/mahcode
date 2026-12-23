@@ -17,7 +17,7 @@ Spec: [`../usage-panel.md`](../usage-panel.md) · Rules: [`../workspace-ui-epics
 - [ ] **Q2** `usage_samples` history + `/api/usage/history` (nchanged-agent)
 - [ ] **Q3** `usage_updated` WS event + background cadence (nchanged-agent)
 - [ ] **Q4** status-bar strip, opens the popover (nchanged-agent)
-- [ ] **Q5** `UsagePopover` + rows + model (varg-agent)
+- [x] **Q5** `UsagePopover` + rows + model (varg-agent)
 - [ ] **Q6** `UsageDetailCard` + Used/Left toggle (varg-agent)
 - [ ] **Q7** usage history view (varg-agent)
 - [ ] **Q8** settings: show/hide, order, default mode (varg-agent)

@@ -6,6 +6,12 @@
 
 ---
 
+### E9 Q5 — usage popover (2026-12-23)
+
+- `frontend/src/components/usage/`: `usageModel.ts` (order/hide by prefs, `not_configured` hidden unless nothing else is left, Used/Left flip, headline, status text, grouped summary; tones reuse `quotaTone`, reset-in reuses `formatResetIn`), `UsageRow.tsx`, `UsagePopover.tsx` ("Usage · all agents", refresh all, settings, rows with plan / reset-in / bar / %, error texts, stale marker, footer history + disabled "Manage accounts · coming soon"). Menu keyboard: ↑/↓, →/Enter on a row opens details, ←/Esc closes. Props-only, not mounted yet (Q4 strip mounts it).
+- Review fix: Enter on header/footer buttons no longer opens row details.
+- Gates: `tsc -b` clean, `vitest run` 1,535 passed, `check-naming.sh` clean. No Rust changes. Not checked in a running app.
+
 ### E9 Q0 — usage panel contract (2026-12-23)
 
 - `frontend/src/api/usage.ts`: `ProviderUsage` / `UsageGroup` / `UsageWindow` / `UsageStatus` types, `UsagePrefs` + `DEFAULT_USAGE_PREFS`, `usageRoutes` (`/api/usage`, refresh all / per provider, history). `ui_state.prefs.usage` not added (nchanged-agent's file, mailbox #69).
