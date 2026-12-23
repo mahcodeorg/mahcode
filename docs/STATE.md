@@ -6,6 +6,14 @@
 
 ---
 
+### Built-in mahcode tools and a short shared bot charter (2026-12-23)
+
+- API-provider sessions have the `/api/mcp` tools built in as `mcp__local-mahcode__*` (`native_mcp.rs`); imported entries for this daemon are ignored. `automations` retired, `memory` keeps `list` / `forget`. Outside `ask` mode, automation changes no longer prompt. Subagents get the tools only with a configured entry, as before. Tool definitions on a fresh install: 25,138 -> 52,080 chars (with an imported entry: 58,539 -> 52,080).
+- Project Bot charter: one short text for all engines; only external CLIs get their setup line. `agy` model ids now let `#effort` replace the built-in effort.
+- Model picker shows "Default" for a model without an effort.
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,908 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,746 passed, `tsc -b`, production build.
+- Checked with a throwaway daemon (own port, data dir and `HOME`) and a fake OpenAI-compatible provider: a native bot with no MCP config called `create_session` (`#medium` kept) and reached `bot_context_save` as itself; adding stdio and HTTP entries for that daemon produced no duplicates. Not checked: a real model, the CLI engines, the UI in a browser.
+
 ### New Project Bot charter (2026-12-23)
 
 - The charter is the agreed text: sessions are the bot's agents, a model is always passed, schedules target the bot, and it sets up `local-mahcode` if missing (per-engine `mcp add`, `bot_mcp_setup.rs`). Git and no-git projects differ; native bots name `memory` / `automations`.
