@@ -11,6 +11,19 @@ export interface ProjectOrderChange {
   fields: PatchProjectRequest;
 }
 
+export interface DeleteWorkspaceOptions {
+  force?: boolean;
+}
+
+export type DeleteWorkspaceFailure =
+  | string
+  | {
+      message: string;
+      code?: string;
+      status?: number;
+      dirty?: boolean;
+    };
+
 export interface SidebarActions {
   session: {
     rename: (session: SessionRecord, title: string) => void;
@@ -28,8 +41,11 @@ export interface SidebarActions {
     update: (workspace: WorkspaceRecord, patch: UpdateWorkspaceRequest) => void;
     copyPath: (workspace: WorkspaceRecord) => void;
     copyBranch: (workspace: WorkspaceRecord) => void;
-    /** Resolves to a server error message, or `null` once deleted. */
-    remove: (workspace: WorkspaceRecord) => Promise<string | null>;
+    /** Resolves to a server error message/failure, or `null` once deleted. */
+    remove: (
+      workspace: WorkspaceRecord,
+      options?: DeleteWorkspaceOptions,
+    ) => Promise<DeleteWorkspaceFailure | null>;
   };
   project: {
     newSessionInPrimary: (projectId: string) => void;
@@ -61,3 +77,18 @@ export type SidebarOverlay =
   | { kind: 'bulk-delete' };
 
 export type OpenMenu = (overlay: SidebarOverlay) => void;
+
+/** True when a workspace deletion error indicates a dirty worktree (needs `force: true`). */
+export function isDirtyWorkspaceError(error: unknown): boolean {
+  if (typeof error === 'string') {
+    const text = error.toLowerCase();
+    return text.includes('modified or untracked') || text.includes('--force');
+  }
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { dirty?: boolean; code?: string; status?: number; detail?: string; message?: string };
+  if (e.dirty === true || e.code === 'workspace_dirty') return true;
+  if (e.status === 409 && e.code && e.code !== 'workspace_dirty') return false;
+  const text = `${e.detail ?? ''} ${e.message ?? ''}`.toLowerCase();
+  if (text.includes('modified or untracked') || text.includes('--force')) return true;
+  return e.status === 409 && !e.code;
+}

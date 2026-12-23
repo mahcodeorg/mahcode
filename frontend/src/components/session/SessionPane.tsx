@@ -305,6 +305,7 @@ export function SessionPane({
   const [compactorOpen, setCompactorOpen] = useState(false);
   const [botSettingsTab, setBotSettingsTab] = useState<BotSettingsTab>('general');
   const [schedulesRefreshKey, setSchedulesRefreshKey] = useState(0);
+  const handleSchedulesChanged = useCallback(() => setSchedulesRefreshKey((k) => k + 1), []);
   const [savingCompactor, setSavingCompactor] = useState(false);
   const [compactorError, setCompactorError] = useState<string | null>(null);
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
@@ -892,7 +893,7 @@ export function SessionPane({
           botId={bot.id}
           projectId={bot.project_id}
           initialTab={botSettingsTab}
-          onSchedulesChanged={() => setSchedulesRefreshKey((k) => k + 1)}
+          onSchedulesChanged={handleSchedulesChanged}
           saving={savingCompactor}
           error={compactorError}
           onClose={() => {
