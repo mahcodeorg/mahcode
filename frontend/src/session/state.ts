@@ -1,6 +1,7 @@
 // Transcript view-model for one session, shared by the reducer, hydration,
 // and the React components that render it.
 
+import type { CompactionSteps } from './compactionSteps';
 import {
   EMPTY_USAGE,
   type ActiveHandoff,
@@ -135,6 +136,8 @@ export interface SessionViewState {
   compacting: boolean;
   /** When the running compaction started or was first seen here (ms). */
   compactingSince: number | null;
+  /** Summary and Bot Context steps of the latest compaction. */
+  compactionSteps: CompactionSteps | null;
   /** Current stream phase while a turn runs (see `session/activity.ts`). */
   phase: StreamPhase | null;
   /** Time of the latest event routed to this session (ms), for quiet detection. */
@@ -184,6 +187,7 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     subagents: {},
     compacting: false,
     compactingSince: null,
+    compactionSteps: null,
     phase: null,
     lastEventAt: null,
     seq: 0,

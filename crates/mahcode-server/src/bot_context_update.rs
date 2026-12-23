@@ -1,0 +1,640 @@
+//! The Bot Context update job: one per bot at a time, never holding the
+//! session turn lock or touching session status. Each committed chunk advances
+//! the bookmark, so a failure resumes where it stopped.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use futures_util::StreamExt;
+use mahcode_agent::summary_request::{open_summary_stream, set_summary_output_limit_for};
+use mahcode_core::{Message, Role, SessionId, SessionStatus, SystemEvent};
+use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
+use tokio::sync::OwnedMutexGuard;
+use tokio::task::JoinHandle;
+
+use crate::AppState;
+use crate::bot_context_extract as extract;
+use crate::db_bot_context::{ContextState, WriteMeta};
+use crate::db_bots::BotRecord;
+use crate::dispatch::{load_full_history, resolve_provider_for_model};
+use crate::error::ServerError;
+
+/// Minimum time between background update attempts.
+const HOURLY_AFTER_MS: i64 = 3_600_000;
+/// The same while the first reading of the history is unfinished.
+const BUILD_RETRY_AFTER_MS: i64 = 600_000;
+/// How long a compaction waits for the update before finishing without it.
+pub(crate) const COMPACTION_WAIT: Duration = Duration::from_secs(120);
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+const CALL_TIMEOUT: Duration = Duration::from_secs(240);
+
+type Key = (usize, String);
+type Locks = Mutex<HashMap<Key, Arc<tokio::sync::Mutex<()>>>>;
+
+static LOCKS: LazyLock<Locks> = LazyLock::new(Mutex::default);
+/// Bots with a run between its start and its `finished` event.
+static UPDATING: LazyLock<Mutex<HashSet<Key>>> = LazyLock::new(Mutex::default);
+
+fn key(state: &AppState, bot_id: &str) -> Key {
+    (Arc::as_ptr(&state.db) as usize, bot_id.to_string())
+}
+
+fn lock_for(state: &AppState, bot_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    LOCKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(key(state, bot_id))
+        .or_default()
+        .clone()
+}
+
+/// Whether an update is running for the bot.
+pub(crate) fn is_updating(state: &AppState, bot_id: &str) -> bool {
+    UPDATING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&key(state, bot_id))
+}
+
+/// The right to update one bot: holds its lock and marks it updating.
+struct Slot {
+    key: Key,
+    _lock: OwnedMutexGuard<()>,
+}
+
+impl Slot {
+    fn claim(state: &AppState, bot_id: &str, lock: OwnedMutexGuard<()>) -> Self {
+        let key = key(state, bot_id);
+        UPDATING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.clone());
+        Self { key, _lock: lock }
+    }
+
+    /// Clear the `updating` mark while still holding the lock.
+    fn release_mark(&self) {
+        UPDATING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.key);
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        // Runs before the lock is released, so a waiter's mark is never removed.
+        self.release_mark();
+    }
+}
+
+/// Whether a compaction is holding the chat for this run; sent with its events.
+type ChatHold = Arc<AtomicBool>;
+
+/// Start an update, waiting for a running one first, then processing whatever
+/// that one left.
+pub(crate) fn spawn_update(
+    state: &AppState,
+    bot_id: &str,
+    trigger: &'static str,
+) -> JoinHandle<()> {
+    spawn_queued(state, bot_id, trigger, ChatHold::default())
+}
+
+fn spawn_queued(
+    state: &AppState,
+    bot_id: &str,
+    trigger: &'static str,
+    hold: ChatHold,
+) -> JoinHandle<()> {
+    let (state, bot_id) = (state.clone(), bot_id.to_string());
+    tokio::spawn(async move {
+        let lock = lock_for(&state, &bot_id).lock_owned().await;
+        let slot = Slot::claim(&state, &bot_id, lock);
+        run(&state, &bot_id, trigger, slot, hold).await;
+    })
+}
+
+/// A compaction's update that the compaction waits for.
+pub(crate) struct HeldUpdate {
+    task: JoinHandle<()>,
+    hold: ChatHold,
+}
+
+pub(crate) fn spawn_held_update(state: &AppState, bot_id: &str) -> HeldUpdate {
+    let hold = ChatHold::new(AtomicBool::new(true));
+    let task = spawn_queued(state, bot_id, "compaction", hold.clone());
+    HeldUpdate { task, hold }
+}
+
+impl HeldUpdate {
+    pub(crate) fn is_finished(&self) -> bool {
+        self.task.is_finished()
+    }
+
+    /// Wait up to `limit`; past it the update keeps running on its own and the
+    /// compaction uses what is committed.
+    pub(crate) async fn wait(mut self, limit: Duration) {
+        if tokio::time::timeout(limit, &mut self.task).await.is_err() {
+            tracing::info!("bot context update still running; compaction continues without it");
+        }
+    }
+}
+
+impl Drop for HeldUpdate {
+    fn drop(&mut self) {
+        self.hold.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Start an update unless one is running; `false` when it is.
+pub(crate) fn try_spawn_update(state: &AppState, bot_id: &str, trigger: &'static str) -> bool {
+    let Ok(lock) = lock_for(state, bot_id).try_lock_owned() else {
+        return false;
+    };
+    // Marked before returning, so a client that reads right away sees it.
+    let slot = Slot::claim(state, bot_id, lock);
+    let (state, bot_id) = (state.clone(), bot_id.to_string());
+    tokio::spawn(async move { run(&state, &bot_id, trigger, slot, ChatHold::default()).await });
+    true
+}
+
+/// Rows after the bookmark, limited to completed turns when `running`.
+fn unprocessed(rows: &[(String, Role, bool, i64)], at: &ContextState) -> (usize, usize) {
+    // `(id, role, has_tool_calls, created_at µs)`
+    let start = at
+        .bookmark_message_id
+        .as_ref()
+        .and_then(|id| rows.iter().position(|r| r.0 == *id))
+        .map(|i| i + 1)
+        .or_else(|| {
+            let after = at.bookmark_at?;
+            Some(rows.iter().position(|r| r.3 > after).unwrap_or(rows.len()))
+        })
+        .unwrap_or(0);
+    (start, rows.len())
+}
+
+/// Where the turn still in progress begins: the last user message and any
+/// steers before it, back to the previous final answer.
+fn running_turn_start(rows: &[(String, Role, bool, i64)]) -> usize {
+    let Some(mut start) = rows.iter().rposition(|r| r.1 == Role::User) else {
+        return rows.len();
+    };
+    let mut index = start;
+    while index > 0 {
+        index -= 1;
+        match rows[index] {
+            (_, Role::User, ..) => start = index,
+            (_, Role::Assistant, false, _) => break,
+            _ => {}
+        }
+    }
+    start
+}
+
+fn history_rows(history: &[Message]) -> Vec<(String, Role, bool, i64)> {
+    history
+        .iter()
+        .filter(|m| m.role != Role::Tool && extract::is_conversation(m.role, &m.content))
+        .map(|m| {
+            (
+                m.id.to_string(),
+                m.role,
+                !m.tool_calls.is_empty(),
+                m.created_at.timestamp_micros(),
+            )
+        })
+        .collect()
+}
+
+fn is_running(state: &AppState, session_id: &SessionId) -> bool {
+    state
+        .db
+        .get_session(session_id)
+        .ok()
+        .flatten()
+        .is_some_and(|s| s.status == SessionStatus::Running)
+}
+
+/// User and assistant messages of completed turns not yet processed.
+pub(crate) fn pending_messages(state: &AppState, bot: &BotRecord) -> usize {
+    let (Ok(records), Ok(at)) = (
+        state.db.list_messages(&bot.session_id),
+        state.db.context_state(&bot.id),
+    ) else {
+        return 0;
+    };
+    let rows: Vec<_> = records
+        .iter()
+        .filter(|m| m.role != Role::Tool && extract::is_conversation(m.role, &m.content))
+        .map(|m| {
+            // Stored rows carry no tool calls; an empty answer is a tool step.
+            let step = m.content.trim().is_empty();
+            (
+                m.id.to_string(),
+                m.role,
+                step,
+                m.created_at.timestamp_micros(),
+            )
+        })
+        .collect();
+    let (start, mut end) = unprocessed(&rows, &at);
+    if is_running(state, &bot.session_id) {
+        end = running_turn_start(&rows);
+    }
+    rows.get(start..end.max(start))
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| matches!(r.1, Role::User | Role::Assistant))
+        .count()
+}
+
+/// Whether the background sweep should update this bot at `now`.
+pub(crate) fn hourly_due(state: &AppState, bot: &BotRecord, now: DateTime<Utc>) -> bool {
+    if !bot.context_enabled || lock_for(state, &bot.id).try_lock().is_err() {
+        return false;
+    }
+    let Ok(at) = state.db.context_state(&bot.id) else {
+        return false;
+    };
+    let pause = if at.built {
+        HOURLY_AFTER_MS
+    } else {
+        BUILD_RETRY_AFTER_MS
+    };
+    at.last_attempt_at
+        .is_none_or(|last| now.timestamp_millis() - last >= pause)
+        // An unbuilt page is due even with nothing to read, to mark it built.
+        && (!at.built || pending_messages(state, bot) > 0)
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct Stats {
+    added: usize,
+    updated: usize,
+    archived: usize,
+}
+
+/// Emits `started` on creation and `finished` on every exit, including panic
+/// and cancellation.
+struct RunGuard {
+    state: AppState,
+    bot_id: String,
+    session_id: SessionId,
+    trigger: &'static str,
+    slot: Slot,
+    hold: ChatHold,
+    stats: Stats,
+    finished: bool,
+}
+
+impl RunGuard {
+    fn start(
+        state: &AppState,
+        bot: &BotRecord,
+        trigger: &'static str,
+        slot: Slot,
+        hold: ChatHold,
+    ) -> Self {
+        let _ = state
+            .db
+            .context_attempt_started(&bot.id, Utc::now().timestamp_millis());
+        let _ = state
+            .event_bus
+            .publish(SystemEvent::BotContextUpdateStarted {
+                session_id: bot.session_id,
+                bot_id: bot.id.clone(),
+                trigger: trigger.to_string(),
+                holds_chat: hold.load(Ordering::SeqCst),
+            });
+        Self {
+            state: state.clone(),
+            bot_id: bot.id.clone(),
+            session_id: bot.session_id,
+            trigger,
+            slot,
+            hold,
+            stats: Stats::default(),
+            finished: false,
+        }
+    }
+
+    fn progress(&self, stage: &str, chunk: usize, chunks: usize) {
+        let _ = self
+            .state
+            .event_bus
+            .publish(SystemEvent::BotContextProgress {
+                session_id: self.session_id,
+                bot_id: self.bot_id.clone(),
+                trigger: self.trigger.to_string(),
+                holds_chat: self.hold.load(Ordering::SeqCst),
+                stage: stage.to_string(),
+                chunk,
+                chunks,
+            });
+    }
+
+    fn finish(&mut self, error: Option<String>) {
+        self.finished = true;
+        let now = Utc::now().timestamp_millis();
+        let _ = self
+            .state
+            .db
+            .context_attempt_finished(&self.bot_id, now, error.as_deref());
+        let version = self
+            .state
+            .db
+            .context_state(&self.bot_id)
+            .map_or(0, |s| s.version);
+        // Clients re-read on this event: `updating` must already be false.
+        self.slot.release_mark();
+        let _ = self
+            .state
+            .event_bus
+            .publish(SystemEvent::BotContextUpdateFinished {
+                session_id: self.session_id,
+                bot_id: self.bot_id.clone(),
+                trigger: self.trigger.to_string(),
+                holds_chat: self.hold.load(Ordering::SeqCst),
+                ok: error.is_none(),
+                added: self.stats.added,
+                updated: self.stats.updated,
+                archived: self.stats.archived,
+                version,
+                error,
+            });
+    }
+}
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.finish(Some("Context update was interrupted.".into()));
+        }
+    }
+}
+
+async fn run(
+    state: &AppState,
+    bot_id: &str,
+    trigger: &'static str,
+    slot: Slot,
+    hold: ChatHold,
+) {
+    let Ok(Some(bot)) = state.db.get_bot(bot_id) else {
+        return;
+    };
+    if !bot.context_enabled {
+        return;
+    }
+    let mut guard = RunGuard::start(state, &bot, trigger, slot, hold);
+    let result = update(state, &bot, trigger, &mut guard).await;
+    if let Err(error) = &result {
+        tracing::warn!(bot_id, %error, "bot context update failed");
+    }
+    guard.finish(result.err().map(|e| e.to_string()));
+}
+
+async fn update(
+    state: &AppState,
+    bot: &BotRecord,
+    trigger: &'static str,
+    guard: &mut RunGuard,
+) -> Result<(), ServerError> {
+    let history = load_full_history(&state.db, &bot.session_id)?;
+    let rows = history_rows(&history);
+    let at = state.db.context_state(&bot.id)?;
+    let (start, mut end) = unprocessed(&rows, &at);
+    // While a compaction holds the turn lock every message is complete; an
+    // update it left running can meet a later turn.
+    if !crate::bot_compactor::is_compacting(&bot.session_id) && is_running(state, &bot.session_id) {
+        end = running_turn_start(&rows);
+    }
+    if start >= end {
+        if !at.built {
+            commit(state, bot, trigger, None, Vec::new(), true, guard)?;
+        }
+        return Ok(());
+    }
+    let wanted: HashSet<&str> = rows[start..end].iter().map(|r| r.0.as_str()).collect();
+    let mut include = false;
+    let selected: Vec<Message> = history
+        .into_iter()
+        .filter(|m| {
+            if m.role != Role::Tool {
+                include = wanted.contains(m.id.to_string().as_str());
+            }
+            include
+        })
+        .collect();
+    let origins: HashSet<String> = state
+        .db
+        .list_message_origins_for_session(bot.session_id)?
+        .keys()
+        .map(ToString::to_string)
+        .collect();
+    let sources = extract::sources(selected, &origins);
+    let last = &rows[end - 1];
+    let size = if at.built {
+        extract::CHUNK_CHARS
+    } else {
+        extract::BUILD_CHUNK_CHARS
+    };
+    let chunks = extract::chunks(&sources, size);
+    if chunks.is_empty() {
+        commit(state, bot, trigger, Some((&last.0, last.3)), Vec::new(), true, guard)?;
+        return Ok(());
+    }
+    let model =
+        crate::bot_compactor::resolve_compactor_model(state, bot.compactor_model.as_deref(), None)?;
+    let total = chunks.len();
+    for (index, chunk) in chunks.into_iter().enumerate() {
+        let number = index + 1;
+        // Stop promptly if the feature was switched off or the bot deleted.
+        if !state
+            .db
+            .get_bot(&bot.id)?
+            .is_some_and(|b| b.context_enabled)
+        {
+            return Ok(());
+        }
+        guard.progress("reading", number, total);
+        let items = state.db.context_items(&bot.id)?;
+        let (input, aliases) = extract::extract_input(&items, chunk);
+
+        guard.progress("extracting", number, total);
+        let raw = ask(
+            state,
+            bot.session_id,
+            &model,
+            extract::EXTRACT_PROMPT,
+            &input,
+            extract::parse_edits,
+        )
+        .await?;
+        let mut edits =
+            extract::validate(&raw, &items, &aliases, chunk, Utc::now().timestamp_millis());
+        if !edits.is_empty() {
+            guard.progress("verifying", number, total);
+            let supported = ask(
+                state,
+                bot.session_id,
+                &model,
+                extract::VERIFY_PROMPT,
+                &extract::verify_input(&edits),
+                extract::parse_supported,
+            )
+            .await?;
+            let mut n = 0;
+            edits.retain(|edit| {
+                n += 1;
+                let keep = supported.contains(&n);
+                if !keep {
+                    tracing::debug!(edit = ?edit.mutation.after, "bot context edit unsupported");
+                }
+                keep
+            });
+        }
+
+        guard.progress("saving", number, total);
+        let bookmark = if number == total {
+            (last.0.clone(), last.3)
+        } else {
+            let tail = &chunk[chunk.len() - 1];
+            (tail.id.clone(), tail.created_at)
+        };
+        let mutations = edits.into_iter().map(|e| e.mutation).collect();
+        commit(
+            state,
+            bot,
+            trigger,
+            Some((&bookmark.0, bookmark.1)),
+            mutations,
+            number == total,
+            guard,
+        )?;
+    }
+    Ok(())
+}
+
+fn commit(
+    state: &AppState,
+    bot: &BotRecord,
+    trigger: &str,
+    bookmark: Option<(&str, i64)>,
+    mutations: Vec<crate::bot_context::Mutation>,
+    completes_build: bool,
+    guard: &mut RunGuard,
+) -> Result<(), ServerError> {
+    let meta = WriteMeta {
+        actor: "bot",
+        trigger,
+        bookmark,
+        completes_build,
+        note: false,
+        undoes: None,
+    };
+    let written = state.db.context_write(&bot.id, meta, |current| {
+        // Items the user pinned or removed while the model was thinking stay
+        // as the user left them.
+        Ok(mutations
+            .into_iter()
+            .filter(|m| match &m.before {
+                None => true,
+                Some(before) => current.contains(before),
+            })
+            .collect())
+    })?;
+    for mutation in &written.applied {
+        match mutation.action {
+            "add" => guard.stats.added += 1,
+            "archive" => guard.stats.archived += 1,
+            "update" | "done" | "outdated" => guard.stats.updated += 1,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// One narrow model request, retried once when the reply does not parse.
+async fn ask<T>(
+    state: &AppState,
+    session_id: SessionId,
+    model: &str,
+    system: &str,
+    input: &str,
+    parse: impl Fn(&str) -> Option<T>,
+) -> Result<T, ServerError> {
+    for attempt in 0..2 {
+        let input = if attempt == 0 {
+            input.to_string()
+        } else {
+            format!(
+                "{input}\n\nYour previous reply was not valid JSON. Reply with the JSON object only."
+            )
+        };
+        let reply = tokio::time::timeout(
+            CALL_TIMEOUT,
+            complete(state, session_id, model, system, input),
+        )
+        .await
+        .map_err(|_| ServerError::BadRequest("context model call timed out".into()))??;
+        if let Some(parsed) = parse(&reply) {
+            return Ok(parsed);
+        }
+    }
+    Err(ServerError::BadRequest(
+        "context model returned invalid JSON twice".into(),
+    ))
+}
+
+async fn complete(
+    state: &AppState,
+    session_id: SessionId,
+    model: &str,
+    system: &str,
+    input: String,
+) -> Result<String, ServerError> {
+    let fail = |message: String| ServerError::BadRequest(format!("context model error: {message}"));
+    let (base, effort) = crate::dispatch_provider::parse_model_and_effort(model);
+    let api_model = base
+        .split_once('/')
+        .map_or(base.as_str(), |(_, m)| m)
+        .to_string();
+    let provider = resolve_provider_for_model(state, &base);
+    let mut request = CompletionRequest::new(
+        api_model,
+        vec![
+            Message::system(session_id, system),
+            Message::user(session_id, input),
+        ],
+    );
+    request.supports_images = state.model_supports_images(&base);
+    request.thinking = effort.map(ThinkingConfig::for_effort);
+    set_summary_output_limit_for(&mut request, &base);
+    let mut stream = tokio::time::timeout(
+        STREAM_IDLE_TIMEOUT,
+        open_summary_stream(provider.as_ref(), &mut request),
+    )
+    .await
+    .map_err(|_| fail("no response stream".into()))?
+    .map_err(|err| fail(err.to_string()))?;
+    let mut reply = String::new();
+    while let Some(chunk) = tokio::time::timeout(STREAM_IDLE_TIMEOUT, stream.next())
+        .await
+        .map_err(|_| fail("response stream stalled".into()))?
+    {
+        match chunk {
+            Ok(chunk) if chunk.is_truncation() => return Err(fail("reply was truncated".into())),
+            Ok(StreamChunk::Content(delta)) => reply.push_str(&delta),
+            Ok(StreamChunk::Done(_)) => break,
+            Ok(_) => {}
+            Err(err) => return Err(fail(err.to_string())),
+        }
+    }
+    Ok(reply)
+}

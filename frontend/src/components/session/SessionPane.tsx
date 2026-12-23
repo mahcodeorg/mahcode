@@ -35,7 +35,8 @@ import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
-import { CompactionProgressCard } from './CompactionProgressCard';
+import { useContextStepSync } from '../../session/useContextStepSync';
+import { CompactionProgressCard, compactionCardVisible } from './CompactionProgressCard';
 import { SummaryProgressCard } from './SummaryProgressCard';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
@@ -245,9 +246,19 @@ export function SessionPane({
   const isCombining = activeCombine !== null;
   const isMigrating = state.migration !== null;
   const isHandingOff = handoffRun !== null || state.handoff !== null;
-  const isCompacting = state.compacting || Boolean(record?.compacting) || Boolean(bot?.compacting);
+  // The view's own state is the truth: hydrated from a fresh fetch, then kept by
+  // events. The record and bot flags are older snapshots, good only until then.
+  const isCompacting = state.compacting || (!state.loaded && Boolean(record?.compacting || bot?.compacting));
   const compactingSince = state.compactingSince ?? (isCompacting ? state.turnStartedAt : null);
   const isBusy = isCombining || isMigrating || isHandingOff || isCompacting;
+  const contextBuilding = useContextStepSync(
+    api,
+    socket,
+    session.store,
+    bot?.context_enabled ? bot.id : null,
+    isCompacting,
+    state.compactionSteps?.context?.status ?? null,
+  );
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -294,6 +305,7 @@ export function SessionPane({
   const [compactorOpen, setCompactorOpen] = useState(false);
   const [botSettingsTab, setBotSettingsTab] = useState<BotSettingsTab>('general');
   const [schedulesRefreshKey, setSchedulesRefreshKey] = useState(0);
+  const handleSchedulesChanged = useCallback(() => setSchedulesRefreshKey((k) => k + 1), []);
   const [savingCompactor, setSavingCompactor] = useState(false);
   const [compactorError, setCompactorError] = useState<string | null>(null);
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
@@ -338,6 +350,7 @@ export function SessionPane({
     : null;
   const overview = useSessionOverview({
     api,
+    socket,
     serverId: server.id,
     sessionId,
     items: state.items,
@@ -748,8 +761,16 @@ export function SessionPane({
               onOpenSession={onSelectSession ? showAttachedSession : undefined}
             />
           )}
-          {isCompacting ? (
-            <CompactionProgressCard preview={state.summaryPreview} startedAt={compactingSince} />
+          {compactionCardVisible(isCompacting, state.compactionSteps) ? (
+            <CompactionProgressCard
+              preview={state.summaryPreview}
+              startedAt={compactingSince}
+              compacting={isCompacting}
+              steps={state.compactionSteps}
+              contextEnabled={bot?.context_enabled === true}
+              contextBuilding={contextBuilding}
+              onDismiss={() => session.store.dispatch({ type: 'dismiss_compaction_steps' })}
+            />
           ) : null}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {
@@ -872,7 +893,7 @@ export function SessionPane({
           botId={bot.id}
           projectId={bot.project_id}
           initialTab={botSettingsTab}
-          onSchedulesChanged={() => setSchedulesRefreshKey((k) => k + 1)}
+          onSchedulesChanged={handleSchedulesChanged}
           saving={savingCompactor}
           error={compactorError}
           onClose={() => {

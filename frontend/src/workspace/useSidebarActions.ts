@@ -8,7 +8,7 @@ import type { ProjectRecord, SessionRecord } from '../api/types';
 import type { WorkspaceRecord } from '../api/workspaces';
 import { deleteWorkspace, markSessionRead, markSessionUnread, updateWorkspace } from '../api/workspacesHttp';
 import { toast } from '../components/ui/Toast';
-import type { SidebarActions } from '../components/sidebar/sidebarActions';
+import { isDirtyWorkspaceError, type SidebarActions } from '../components/sidebar/sidebarActions';
 import { copyText } from '../lib/clipboard';
 import { resumeCommand } from '../lib/sessionLabels';
 import { projectSessionStats, removeProject } from '../session/projectActions';
@@ -83,14 +83,19 @@ export function useSidebarActions(deps: Deps): SidebarActions {
           if (branch) void copyText(branch).then(copied('Branch'));
           else toast('This workspace has no branch', 'error');
         },
-        remove: async (w) => {
+        remove: async (w, options) => {
           try {
-            await deleteWorkspace(client, w.id);
+            await deleteWorkspace(client, w.id, options?.force ? { force: true } : undefined);
             refreshTree();
             refreshData();
             return null;
           } catch (error) {
-            return describe(error);
+            const message = describe(error);
+            const dirty = isDirtyWorkspaceError(error);
+            if (error instanceof ApiError) {
+              return { message, code: error.code, status: error.status, dirty };
+            }
+            return { message, dirty };
           }
         },
       },

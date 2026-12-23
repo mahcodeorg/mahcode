@@ -207,10 +207,7 @@ fn start_bot_ping_run(
         .db
         .set_automation_run_session(&run.id, &bot_session_id.to_string())?;
     publish_run(state, &run.id);
-    let ping = format!(
-        "[Scheduled ping — \"{}\"]\n{}",
-        automation.name, automation.prompt
-    );
+    let ping = crate::automated_messages::scheduled_ping(&automation.name, &automation.prompt);
     let watcher_state = state.clone();
     let run_id = run.id.clone();
     tokio::spawn(async move {

@@ -48,6 +48,13 @@ export const LIST_EVENTS = new Set<string>([
   'compaction_completed',
 ]);
 
+/** A list fetched mid-compaction still carries its flags; drop them when it ends. */
+function compactionOver(sessions: SessionRecord[], id: string): Partial<SessionRecord> {
+  const session = sessions.find((s) => s.id === id);
+  if (!session?.compacting && session?.activity !== 'compacting') return {};
+  return { compacting: false, ...(session.activity === 'compacting' ? { activity: null } : {}) };
+}
+
 export function applySessionListEvent(sessions: SessionRecord[], event: SystemEvent, nowIso: string): SessionListUpdate {
   const unchanged = { sessions, refresh: false };
   const patch = (id: string, fields: Partial<SessionRecord>): SessionListUpdate => {
@@ -65,6 +72,8 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
       // was in that status.
       const finished = UNREAD_ELIGIBLE_STATUSES.includes(event.status);
       return patch(event.session_id, {
+        // A failed compaction ends with a status, not `compaction_completed`.
+        ...(event.status === 'running' ? {} : compactionOver(sessions, event.session_id)),
         status: event.status,
         updated_at: nowIso,
         status_changed_at: nowIso,
@@ -125,6 +134,7 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
     case 'compaction_completed': {
       if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
       return patch(event.session_id, {
+        ...compactionOver(sessions, event.session_id),
         context_tokens: event.tokens_after > 0 ? event.tokens_after : null,
       });
     }

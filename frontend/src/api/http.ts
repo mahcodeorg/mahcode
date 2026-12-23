@@ -146,7 +146,10 @@ export class ApiClient {
 
   /** Adapter for the typed workspace / git-review helpers (`workspacesHttp`, `gitReviewHttp`). */
   workspaceClient(): WorkspaceHttpClient {
-    return { request: <T,>(method: HttpMethod, path: string, body?: unknown) => this.request<T>(method, path, body) };
+    return {
+      request: <T,>(method: HttpMethod, path: string, body?: unknown, timeoutMs?: number) =>
+        this.request<T>(method, path, body, timeoutMs),
+    };
   }
 
   private async request<T>(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {

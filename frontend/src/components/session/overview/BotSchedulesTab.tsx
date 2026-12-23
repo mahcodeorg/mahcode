@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { CalendarClock, Loader2, Pencil, Play, Plus, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Automation, Schedule } from '../../../api/automationTypes';
 import type { ApiClient } from '../../../api/http';
 import { Notice, SectionHeader } from '../../settings/SettingsParts';
@@ -65,6 +65,8 @@ export function BotSchedulesTab({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Automation | null>(null);
+  const onSchedulesChangedRef = useRef(onSchedulesChanged);
+  onSchedulesChangedRef.current = onSchedulesChanged;
 
   const load = useCallback(async () => {
     try {
@@ -72,13 +74,13 @@ export function BotSchedulesTab({
       const filtered = list.filter((a) => a.target_bot_id === botId);
       setSchedules(filtered);
       setError(null);
-      onSchedulesChanged?.(filtered.length);
+      onSchedulesChangedRef.current?.(filtered.length);
     } catch (err) {
       setError((err as Error).message || 'Could not load schedules');
     } finally {
       setLoading(false);
     }
-  }, [api, botId, onSchedulesChanged]);
+  }, [api, botId]);
 
   useEffect(() => {
     if (initialSchedules != null) return;
@@ -91,7 +93,6 @@ export function BotSchedulesTab({
         const filtered = list.filter((a) => a.target_bot_id === botId);
         setSchedules(filtered);
         setError(null);
-        onSchedulesChanged?.(filtered.length);
       } catch (err) {
         if (!active) return;
         setError((err as Error).message || 'Could not load schedules');
@@ -102,7 +103,7 @@ export function BotSchedulesTab({
     return () => {
       active = false;
     };
-  }, [api, botId, initialSchedules, onSchedulesChanged]);
+  }, [api, botId, initialSchedules]);
 
   const openCreate = () => {
     setEditing(null);
@@ -117,7 +118,7 @@ export function BotSchedulesTab({
   const handleSaved = (saved: Automation, isEdit: boolean) => {
     setSchedules((prev) => {
       const next = isEdit ? prev.map((a) => (a.id === saved.id ? saved : a)) : [...prev, saved];
-      onSchedulesChanged?.(next.length);
+      onSchedulesChangedRef.current?.(next.length);
       return next;
     });
     setError(null);
@@ -154,7 +155,7 @@ export function BotSchedulesTab({
       await api.deleteAutomation(auto.id);
       setSchedules((prev) => {
         const next = prev.filter((a) => a.id !== auto.id);
-        onSchedulesChanged?.(next.length);
+        onSchedulesChangedRef.current?.(next.length);
         return next;
       });
       setError(null);

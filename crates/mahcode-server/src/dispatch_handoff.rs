@@ -16,7 +16,7 @@ use mahcode_agent::{
     context::ContextAssembler,
     handoff_config::HandoffSettings,
     summary_guard::{
-        Baseline, CHECKPOINT_BUDGET_CHARS, HANDOFF_SEED_PREFIX, baseline_from_messages, guarded_summary,
+        Baseline, CHECKPOINT_BUDGET_CHARS, baseline_from_messages, guarded_summary,
         with_carry_over, with_checkpoint_rules,
     },
     system_prompts::DEFAULT_HANDOFF_PROMPT,
@@ -181,7 +181,7 @@ fn finalize_handoff(
 
         let user_seed = Message::user(
             prepared.source_session_id,
-            format!("{HANDOFF_SEED_PREFIX}{}`:", prepared.source_session_id),
+            crate::automated_messages::handoff_seed(prepared.source_session_id),
         );
         let assistant_seed = Message::assistant(prepared.source_session_id, summary.clone());
         state.db.replace_session_for_handoff(
@@ -216,7 +216,7 @@ fn finalize_handoff(
 
         let user_seed = Message::user(
             new_session.id,
-            format!("{HANDOFF_SEED_PREFIX}{}`:", prepared.source_session_id),
+            crate::automated_messages::handoff_seed(prepared.source_session_id),
         );
         let assistant_seed = Message::assistant(new_session.id, summary.clone());
         state.db.insert_message(&user_seed)?;

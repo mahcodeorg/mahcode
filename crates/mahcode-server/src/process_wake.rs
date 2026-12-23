@@ -12,6 +12,7 @@
 //! (view-only; their processes stay visible in the panel), and sessions with
 //! a stop latch (the user stopped them). Each process wakes at most once.
 
+use crate::automated_messages::PROCESS_WAKE_PREFIX;
 use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
@@ -96,7 +97,7 @@ pub(crate) fn wake_message(process: &BackgroundProcess, log: &str) -> String {
         .map(|end| end - process.started_at)
         .unwrap_or_else(ChronoDuration::zero);
     let mut text = format!(
-        "[background process {} finished: {} exit {exit} after {}]\n$ {}",
+        "{PROCESS_WAKE_PREFIX}{} finished: {} exit {exit} after {}]\n$ {}",
         process.id,
         process.status.as_str(),
         format_duration(duration),

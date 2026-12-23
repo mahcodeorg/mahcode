@@ -1,0 +1,130 @@
+// Bot Context: the per-bot page of what is true right now.
+// Contract: `/api/bots/{id}/context*`. JSON is snake_case, timestamps are epoch ms.
+
+import type { WorkspaceHttpClient } from './workspacesHttp';
+
+export const CONTEXT_SECTIONS = [
+  'focus',
+  'active_work',
+  'decisions',
+  'preferences',
+  'open_questions',
+  'key_facts',
+] as const;
+export type BotContextSection = (typeof CONTEXT_SECTIONS)[number];
+
+export type BotContextStatus = 'active' | 'done' | 'outdated';
+export type BotContextTrigger = 'compaction' | 'hourly' | 'manual' | 'user';
+export type BotContextStage = 'reading' | 'extracting' | 'verifying' | 'saving';
+
+export interface BotContextItem {
+  id: string;
+  section: BotContextSection;
+  text: string;
+  status: BotContextStatus;
+  pinned: boolean;
+  edited_by: 'bot' | 'user';
+  source_message_id: string | null;
+  source_quote: string | null;
+  created_at: number;
+  updated_at: number;
+  confirmed_at: number | null;
+}
+
+export interface BotContext {
+  enabled: boolean;
+  /** The history is still being read for the first time; the bot gets no page. */
+  building: boolean;
+  version: number;
+  updated_at: number | null;
+  last_attempt_at: number | null;
+  last_error: string | null;
+  updating: boolean;
+  pending_messages: number;
+  /** Exactly what the bot would be given now. */
+  rendered: string;
+  rendered_chars: number;
+  budget_chars: number;
+  /** Items in every status. */
+  items: BotContextItem[];
+}
+
+export type BotContextAction =
+  | 'add'
+  | 'update'
+  | 'confirm'
+  | 'done'
+  | 'outdated'
+  | 'archive'
+  | 'delete'
+  | 'undo';
+
+export interface BotContextChange {
+  id: string;
+  item_id: string;
+  action: BotContextAction;
+  actor: 'bot' | 'user';
+  trigger: BotContextTrigger;
+  before: BotContextItem | null;
+  after: BotContextItem | null;
+  quote: string | null;
+  created_at: number;
+  undone: boolean;
+}
+
+export interface NewContextItem {
+  section: BotContextSection;
+  text: string;
+  pinned?: boolean;
+}
+
+export interface PatchContextItem {
+  section?: BotContextSection;
+  text?: string;
+  status?: BotContextStatus;
+  pinned?: boolean;
+}
+
+const base = (botId: string) => `/api/bots/${encodeURIComponent(botId)}/context`;
+
+export function getBotContext(client: WorkspaceHttpClient, botId: string): Promise<BotContext> {
+  return client.request<BotContext>('GET', base(botId));
+}
+
+export function updateBotContext(client: WorkspaceHttpClient, botId: string): Promise<{ started: boolean }> {
+  return client.request<{ started: boolean }>('POST', `${base(botId)}/update`);
+}
+
+export function addContextItem(
+  client: WorkspaceHttpClient,
+  botId: string,
+  item: NewContextItem,
+): Promise<BotContextItem> {
+  return client.request<BotContextItem>('POST', `${base(botId)}/items`, item);
+}
+
+export function patchContextItem(
+  client: WorkspaceHttpClient,
+  botId: string,
+  itemId: string,
+  patch: PatchContextItem,
+): Promise<BotContextItem> {
+  return client.request<BotContextItem>('PATCH', `${base(botId)}/items/${encodeURIComponent(itemId)}`, patch);
+}
+
+export function deleteContextItem(client: WorkspaceHttpClient, botId: string, itemId: string): Promise<void> {
+  return client.request<void>('DELETE', `${base(botId)}/items/${encodeURIComponent(itemId)}`);
+}
+
+export async function listContextChanges(
+  client: WorkspaceHttpClient,
+  botId: string,
+  limit = 50,
+): Promise<BotContextChange[]> {
+  const res = await client.request<{ changes: BotContextChange[] }>('GET', `${base(botId)}/changes?limit=${limit}`);
+  return res.changes;
+}
+
+export function undoContextChange(client: WorkspaceHttpClient, botId: string, changeId: string): Promise<void> {
+  return client.request<void>('POST', `${base(botId)}/changes/${encodeURIComponent(changeId)}/undo`);
+}

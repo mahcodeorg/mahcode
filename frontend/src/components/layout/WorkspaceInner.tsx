@@ -765,6 +765,8 @@ export function WorkspaceInner({
         open={createBotProjectId !== null}
         projectLabel={data.projects.find((p) => p.id === createBotProjectId)?.name}
         models={data.models}
+        // Unknown with no bots yet; an older daemon lists them without the field.
+        contextSupported={bots.bots.length === 0 || bots.bots.some((b) => b.context_enabled !== undefined)}
         pending={creatingBot}
         error={createBotError}
         onSubmit={handleCreateBotSubmit}

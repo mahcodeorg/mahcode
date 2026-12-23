@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent};
+use mahcode_core::{SessionId, SessionStatus, SystemEvent};
 
 use crate::AppState;
 use crate::dispatch::publish_error;
@@ -110,12 +110,16 @@ async fn dispatch_compact_locked(
 
     match result {
         Ok(outcome) if outcome.noop => {
-            let message_id = MessageId::new();
-            let _ = state.event_bus.publish(SystemEvent::TokenDelta {
-                session_id,
-                message_id,
-                delta: "No older conversation history to compact yet (recent turns are kept verbatim).".to_string(),
-            });
+            if !outcome.context_refresh_started {
+                let _ = state.event_bus.publish(SystemEvent::CompactionCompleted {
+                    session_id,
+                    original_message_count: outcome.kept_tail_messages,
+                    compacted_message_count: 0,
+                    tokens_before: 0,
+                    tokens_after: 0,
+                    summary: None,
+                });
+            }
             let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
                 session_id,
                 duration_ms: turn_start.elapsed().as_millis() as u64,
