@@ -97,7 +97,7 @@ async fn call_with_http_body(body_kind: BodyKind) -> Result<Value, String> {
         stream.write_all(body.as_bytes()).await.unwrap();
     });
 
-    let mut client = HttpClient::new(&format!("http://{address}"), &BTreeMap::new()).unwrap();
+    let mut client = HttpClient::new(&format!("http://{address}"), &BTreeMap::new(), Default::default()).unwrap();
     let result = client
         .post(json!({"jsonrpc":"2.0", "id":1, "method":"tools/list", "params":{}}))
         .await;

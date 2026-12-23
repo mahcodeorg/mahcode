@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use mahcode_core::tool::{ToolError, ToolRegistry};
+use mahcode_core::tool_deferral::{OnDemandSettings, ToolPolicy};
 
 /// Build a registry enforcing the applicable allowlists and denylist.
 pub fn filter_registry(
@@ -18,6 +19,18 @@ pub fn filter_registry(
         .collect();
     let allowed = effective_tool_names(&available, profile_allowed, requested_allowed, denied)?;
     let mut filtered = ToolRegistry::new();
+    if let Some(settings) = registry.on_demand() {
+        let restricted = profile_allowed.is_some() || requested_allowed.is_some();
+        let available: HashSet<String> = available.iter().cloned().collect();
+        let refused = resolve_profile_tool_names(denied, "disallowedTools", &available)?;
+        filtered.set_on_demand(OnDemandSettings {
+            source: settings.source.clone(),
+            policy: ToolPolicy {
+                allowed: restricted.then(|| allowed.iter().cloned().collect()),
+                denied: refused.unwrap_or_default().into_iter().collect(),
+            },
+        });
+    }
     for name in allowed {
         if let Some(tool) = registry.get(&name) {
             filtered.register(tool);

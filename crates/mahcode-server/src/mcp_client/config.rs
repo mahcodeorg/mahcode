@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) enum ServerTransport {
     Stdio {
         command: String,
@@ -19,7 +19,7 @@ pub(super) enum ServerTransport {
     Unsupported(String),
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct McpServerConfig {
     #[allow(dead_code)]
     pub family: String,
@@ -38,21 +38,18 @@ pub struct McpServerStatus {
 }
 
 pub(super) fn discover_configs(workspace: &Path) -> (Vec<McpServerConfig>, Vec<McpServerStatus>) {
+    // Test builds never read the user's configuration, only a fixture file.
     #[cfg(test)]
     {
-        let _ = workspace;
-        (
-            Vec::new(),
-            vec![McpServerStatus {
-                name: "<discovery>".into(),
-                source: "test build".into(),
-                status: "external MCP discovery is disabled in test builds".into(),
-            }],
-        )
+        test_configs::read(workspace)
     }
     #[cfg(not(test))]
     super::self_ref::without_self(discover_configs_from_sources(workspace))
 }
+
+#[cfg(test)]
+#[path = "test_configs.rs"]
+mod test_configs;
 
 /// Whether the canonical workspace root has an explicit per-user trust entry.
 /// Untrusted project declarations must never launch processes or contact their

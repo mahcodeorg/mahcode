@@ -6,6 +6,14 @@
 
 ---
 
+### On-demand tool loading for API-provider sessions (2026-12-24)
+
+- Native requests carry core schemas only; the rest are named in the system prompt and reached via `tool_search` / `tool_call` (`mahcode-agent/src/on_demand.rs`, `mcp_client/source.rs`). MCP changes apply within the running turn. Details in `docs/mcp-interoperability.md`.
+- Tool definitions plus name list, fresh install: 52,322 -> 23,569 chars (~13.1k -> ~5.9k tokens). 27-tool MCP server: 69,980 -> 24,201. 100 extra tools: 117,322 -> 25,680. Browser build: 62,055 -> 23,915.
+- External CLI sessions unchanged.
+- Checked with a throwaway daemon (own port, data dir, `HOME`), a fake OpenAI-compatible provider and stdio MCP servers: `list_changed` and a server added to `~/.claude.json` mid-turn were called in the same turn. Not checked: a real model or provider.
+- Gates (after merging `main` 328fad7 and the README redesign): `cargo check`, `clippy -D warnings` (also `--all-targets`, with and without `browser`), `cargo test --workspace` 2,968 passed, 1 ignored, server lib with `browser` 1,361 passed, `check-naming.sh` clean, no `.rs` over 1,000 lines. Frontend not touched.
+
 ### Bot Context is updated before idle compaction, not by it (2026-12-23)
 
 - The sweep reads a quiet chat into Bot Context after 30 minutes (hourly while busy, 10 minutes after a failure). Idle compaction (60 minutes) waits for it, at most until 75.
