@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_QUOTA_WARMUP_SETTINGS } from '../../../api/quotaWarmupTypes';
 import type { ModelInfo } from '../../../api/types';
-import { QuotaSection } from './QuotaTab';
+import { DEFAULT_UI_PREFS } from '../../../api/uiState';
+import { QuotaSection, QuotaTab } from './QuotaTab';
 
 const noop = () => {};
 
@@ -73,5 +74,25 @@ describe('QuotaSection', () => {
     );
 
     expect(html).toMatch(/disabled=""[^>]*>Clear</);
+  });
+});
+
+describe('QuotaTab', () => {
+  it('renders UsageSettings at the top above Weekly quota warm-up', () => {
+    const html = renderToStaticMarkup(
+      <QuotaTab
+        models={MODELS}
+        ui={{ prefs: DEFAULT_UI_PREFS, update: vi.fn() }}
+        usageProviders={[
+          { id: 'claude', label: 'Claude', status: 'ok' },
+          { id: 'codex', label: 'Codex', status: 'ok' },
+        ]}
+      />,
+    );
+
+    expect(html).toContain('Usage panel');
+    expect(html).toContain('Default mode');
+    expect(html).toContain('Weekly quota warm-up');
+    expect(html.indexOf('Usage panel')).toBeLessThan(html.indexOf('Weekly quota warm-up'));
   });
 });

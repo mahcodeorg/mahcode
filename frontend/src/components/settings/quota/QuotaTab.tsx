@@ -7,11 +7,16 @@ import {
   type QuotaWarmupSettings,
 } from '../../../api/quotaWarmupTypes';
 import type { ModelInfo } from '../../../api/types';
+import { DEFAULT_USAGE_PREFS, type UsagePrefs } from '../../../api/usage';
 import { isAntigravityModel } from '../../../session/quotaModel';
 import { ModelPicker } from '../../session/ModelPicker';
 import { Button, Spinner } from '../../ui/primitives';
 import { Switch } from '../../ui/Switch';
 import { toast } from '../../ui/Toast';
+import { UsageSettings } from '../../usage/UsageSettings';
+import type { UsageSettingsProviderItem } from '../../usage/usageSettingsModel';
+import { useUsageOverview } from '../../usage/useUsageOverview';
+import type { UiPrefsAccess } from '../settingsTypes';
 
 function warmupErrorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.detail || error.message;
@@ -148,9 +153,22 @@ export function QuotaSection({
 export interface QuotaTabProps {
   api?: ApiClient;
   models?: ModelInfo[];
+  ui?: UiPrefsAccess;
+  usageProviders?: readonly UsageSettingsProviderItem[];
 }
 
-export function QuotaTab({ api, models = [] }: QuotaTabProps) {
+export function QuotaTab({ api, models = [], ui, usageProviders }: QuotaTabProps) {
+  const usageState = useUsageOverview(api);
+  const providers: readonly UsageSettingsProviderItem[] =
+    usageProviders ?? usageState.overview?.providers ?? [];
+  const usagePrefs = ui?.prefs.usage ?? DEFAULT_USAGE_PREFS;
+  const handleUsageChange = useCallback(
+    (next: UsagePrefs) => {
+      ui?.update({ prefs: { usage: next } });
+    },
+    [ui],
+  );
+
   const [saved, setSaved] = useState<QuotaWarmupSettings>(DEFAULT_QUOTA_WARMUP_SETTINGS);
   const [draft, setDraft] = useState<QuotaWarmupSettings>(DEFAULT_QUOTA_WARMUP_SETTINGS);
   const [loading, setLoading] = useState(Boolean(api));
@@ -208,9 +226,15 @@ export function QuotaTab({ api, models = [] }: QuotaTabProps) {
       <header className="pr-10">
         <h2 className="text-lg font-semibold tracking-tight text-fg">Quota</h2>
         <p className="mt-0.5 text-xs text-muted">
-          Automatically send a small prompt when the weekly quota resets so the new countdown starts immediately.
+          Configure the usage panel and automatic weekly quota warm-up.
         </p>
       </header>
+
+      <UsageSettings
+        prefs={usagePrefs}
+        providers={providers}
+        onChange={handleUsageChange}
+      />
 
       <QuotaSection
         draft={draft}

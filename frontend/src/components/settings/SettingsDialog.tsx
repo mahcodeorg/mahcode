@@ -98,7 +98,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       case 'devices':
         return <DevicesSection api={api} />;
       case 'quota':
-        return <QuotaTab api={api} models={models} />;
+        return <QuotaTab api={api} models={models} ui={ui} />;
       case 'about':
         return <AboutSection api={api} version={version} />;
     }

@@ -16,6 +16,7 @@ export type Timestamp = string;
 import type { ActiveCombine, CombineEvent } from './combine';
 import type { ProjectWorkspaceFields, SessionWorkspaceFields, WatchCommand, WatchingMessage, WorkspaceEvent } from './workspaces';
 import type { UiStateEvent } from './uiState';
+import type { UsageUpdatedEvent } from './usage';
 import type { SessionPermissionInfo } from './permissions';
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
@@ -465,7 +466,8 @@ export type SystemEvent =
     }
   | CombineEvent
   | WorkspaceEvent
-  | UiStateEvent;
+  | UiStateEvent
+  | UsageUpdatedEvent;
 
 export type SystemEventType = SystemEvent['type'];
 

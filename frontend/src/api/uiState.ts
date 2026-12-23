@@ -4,6 +4,7 @@
 // Pure types, constants, and route path builders (no fetch code).
 
 import type { WorkspaceId } from './workspaces';
+import { DEFAULT_USAGE_PREFS, type UsagePrefs } from './usage';
 
 // ---------------------------------------------------------------------------
 // Global UI state: `GET/PUT /api/ui-state`
@@ -49,6 +50,7 @@ export interface PanelPrefs {
 export interface UiPrefs {
   sidebar: SidebarPrefs;
   panels: PanelPrefs;
+  usage?: UsagePrefs;
 }
 
 /** `GET /api/ui-state` */
@@ -70,7 +72,11 @@ export interface UiStateDocument {
 export interface PutUiStateRequest {
   base_revision: number;
   patch: {
-    prefs?: { sidebar?: Partial<SidebarPrefs>; panels?: Partial<PanelPrefs> };
+    prefs?: {
+      sidebar?: Partial<SidebarPrefs>;
+      panels?: Partial<PanelPrefs>;
+      usage?: Partial<UsagePrefs>;
+    };
     active_workspace_id?: WorkspaceId | null;
     pinned_tabs?: PinnedTabItem[];
   };
@@ -96,6 +102,11 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
     right_panel_tab: 'changes',
     right_panel_width: 420,
     status_bar_visible: true,
+  },
+  usage: {
+    ...DEFAULT_USAGE_PREFS,
+    hidden: [...DEFAULT_USAGE_PREFS.hidden],
+    order: [...DEFAULT_USAGE_PREFS.order],
   },
 };
 

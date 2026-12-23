@@ -1,5 +1,6 @@
 import { Suspense, lazy } from 'react';
 import type { UiPrefsAccess } from '../settings/settingsTypes';
+import type { SettingsSectionId } from '../settings/settingsNav';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
@@ -43,6 +44,7 @@ export interface WorkspaceDialogsProps {
   onCloseEditServer: () => void;
   onUpdateServer: (draft: ServerDraft) => void;
   settingsOpen: boolean;
+  settingsInitialSection?: SettingsSectionId;
   ui?: UiPrefsAccess;
   activeSessionId?: string | null;
   onOpenAutomations?: () => void;
@@ -112,6 +114,7 @@ export function WorkspaceDialogs(p: WorkspaceDialogsProps) {
             onOpenAutomations={p.onOpenAutomations}
             onClose={p.onCloseSettings}
             onManageServers={p.onManageServers}
+            initialSection={p.settingsInitialSection}
           />
         )}
       </Suspense>

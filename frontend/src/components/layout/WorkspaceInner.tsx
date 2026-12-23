@@ -15,7 +15,7 @@ import { useHostShell } from '../../workspace/useHostShell';
 import { useActiveWorkspaceSync } from '../../workspace/useActiveWorkspaceSync';
 import { useShellOverlays } from '../../workspace/useShellOverlays';
 import { useShellPanels } from '../../workspace/useShellPanels';
-import { parseSettingsHash } from '../settings/settingsNav';
+import { parseSettingsHash, type SettingsSectionId } from '../settings/settingsNav';
 import { useUiStateSync } from '../../workspace/useUiStateSync';
 import { useWorkspaceTree } from '../../workspace/useWorkspaceTree';
 import { useSessionDraft } from '../../workspace/useSessionDraft';
@@ -97,6 +97,7 @@ export function WorkspaceInner({
   const [editingServer, setEditingServer] = useState(false);
   const [addingServer, setAddingServer] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(() => parseSettingsHash(window.location.hash) !== null);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | undefined>(undefined);
   const [memoriesOpen, setMemoriesOpen] = useState(false);
   const [automationTabRoute, setAutomationTabRoute] = useState<AutomationRoute>({ kind: 'list' });
   const relayed = server.kind === 'relay';
@@ -239,11 +240,15 @@ export function WorkspaceInner({
     'toggle-right-panel': desktop ? toggleRightPanel : undefined,
   });
 
-  const openSettings = () => {
+  const openSettings = useCallback((section?: SettingsSectionId) => {
     setDrawerOpen(false);
+    setSettingsInitialSection(section);
     setSettingsOpen(true);
-  };
-  const showSettings = useCallback(() => setSettingsOpen(true), []);
+  }, []);
+  const showSettings = useCallback(() => {
+    setSettingsInitialSection(undefined);
+    setSettingsOpen(true);
+  }, []);
 
   const [createBotProjectId, setCreateBotProjectId] = useState<string | null>(null);
   const [creatingBot, setCreatingBot] = useState(false);
@@ -373,6 +378,7 @@ export function WorkspaceInner({
     reachable: hostShell.summary.reachable,
     total: hostShell.summary.total,
     ui,
+    onOpenQuotaSettings: useCallback(() => openSettings('quota'), [openSettings]),
   });
   const activeTabKind = desktop ? focusedTabKind(layoutShell?.layout ?? null) : null;
   const automationsTabActive = desktop && activeTabKind === 'automations';
@@ -721,10 +727,14 @@ export function WorkspaceInner({
         onCloseEditServer={() => setEditingServer(false)}
         onUpdateServer={onUpdateServer}
         settingsOpen={settingsOpen}
+        settingsInitialSection={settingsInitialSection}
         ui={ui}
         activeSessionId={activeId}
         onOpenAutomations={() => handleOpenAutomations({ kind: 'list' })}
-        onCloseSettings={() => setSettingsOpen(false)}
+        onCloseSettings={() => {
+          setSettingsOpen(false);
+          setSettingsInitialSection(undefined);
+        }}
         onManageServers={onSwitchServer}
       />
       <CreateBotDialog

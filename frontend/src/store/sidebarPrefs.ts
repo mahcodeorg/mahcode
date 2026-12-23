@@ -2,6 +2,7 @@
 // contract (§4.7, §5.2) plus legacy localStorage helpers kept for existing callers.
 
 import { DEFAULT_UI_PREFS } from '../api/uiState';
+import { DEFAULT_USAGE_PREFS } from '../api/usage';
 import type {
   PutUiStateRequest,
   UiPrefs,
@@ -94,11 +95,13 @@ export function applyUiStateRemotePreservingViewport(
   incoming: UiStateDocument,
 ): UiStateDocument {
   if (incoming.revision <= current.revision) return current;
+  const usage = incoming.prefs.usage ?? current.prefs.usage;
   return {
     ...incoming,
     prefs: {
       sidebar: incoming.prefs.sidebar,
       panels: current.prefs.panels,
+      ...(usage !== undefined ? { usage } : {}),
     },
     active_workspace_id: current.active_workspace_id,
     pinned_tabs: incoming.pinned_tabs ?? current.pinned_tabs ?? [],
@@ -116,6 +119,11 @@ export function defaultUiStateDocument(): UiStateDocument {
         collapsed: [...DEFAULT_UI_PREFS.sidebar.collapsed],
       },
       panels: { ...DEFAULT_UI_PREFS.panels },
+      usage: {
+        ...DEFAULT_USAGE_PREFS,
+        hidden: [...DEFAULT_USAGE_PREFS.hidden],
+        order: [...DEFAULT_USAGE_PREFS.order],
+      },
     },
     active_workspace_id: null,
     pinned_tabs: [],

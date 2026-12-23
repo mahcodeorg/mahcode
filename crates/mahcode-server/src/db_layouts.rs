@@ -87,6 +87,11 @@ pub fn default_ui_prefs() -> Value {
             "right_panel_tab": "changes",
             "right_panel_width": 420,
             "status_bar_visible": true
+        },
+        "usage": {
+            "mode": "used",
+            "hidden": [],
+            "order": ["claude", "codex", "antigravity", "opencode-go"]
         }
     })
 }
@@ -154,6 +159,8 @@ fn ui_pref_schema(section: &str, key: &str) -> Option<UiPref> {
         ("panels", "right_panel_tab") => Enum(&["changes", "checks", "notes"]),
         ("panels", "sidebar_width" | "right_panel_width") => Width,
         ("panels", "status_bar_hidden") => Strings,
+        ("usage", "mode") => Enum(&["used", "left"]),
+        ("usage", "hidden" | "order") => Strings,
         _ => return None,
     })
 }
@@ -281,7 +288,7 @@ pub(crate) fn apply_ui_state_patch(
             doc.prefs = default_ui_prefs();
         }
         for (section, section_patch) in prefs_map {
-            if section != "sidebar" && section != "panels" {
+            if section != "sidebar" && section != "panels" && section != "usage" {
                 return Err(format!("unknown prefs section: {section}"));
             }
             let Some(section_map) = section_patch.as_object() else {

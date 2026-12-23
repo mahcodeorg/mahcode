@@ -266,3 +266,49 @@ fn ui_state_pinned_tabs_persist_reorder_and_validate() {
     }
     assert_eq!(db.get_ui_state().expect("unchanged").revision, 6);
 }
+
+#[test]
+fn ui_state_usage_prefs_default_merge_and_validate() {
+    let db = Database::open_in_memory().expect("db");
+    let initial = db.get_ui_state().expect("get initial");
+    assert_eq!(initial.prefs["usage"]["mode"], "used");
+    assert_eq!(initial.prefs["usage"]["hidden"], json!([]));
+    assert_eq!(
+        initial.prefs["usage"]["order"],
+        json!(["claude", "codex", "antigravity", "opencode-go"])
+    );
+
+    let updated = db
+        .put_ui_state(
+            0,
+            &json!({
+                "prefs": {
+                    "usage": {
+                        "mode": "left",
+                        "hidden": ["opencode-go"]
+                    }
+                }
+            }),
+        )
+        .expect("put")
+        .expect("accepted");
+    assert_eq!(updated.revision, 1);
+    assert_eq!(updated.prefs["usage"]["mode"], "left");
+    assert_eq!(updated.prefs["usage"]["hidden"], json!(["opencode-go"]));
+    assert_eq!(
+        updated.prefs["usage"]["order"],
+        json!(["claude", "codex", "antigravity", "opencode-go"])
+    );
+
+    for bad in [
+        json!({"usage": {"mode": "invalid"}}),
+        json!({"usage": {"mode": 123}}),
+        json!({"usage": {"hidden": "claude"}}),
+        json!({"usage": {"order": [1]}}),
+        json!({"usage": {"unknown": true}}),
+        json!({"usage": "x"}),
+    ] {
+        assert!(put_prefs(&db, 1, bad.clone()).is_err(), "accepted {bad}");
+    }
+    assert_eq!(db.get_ui_state().expect("get").revision, 1);
+}

@@ -6,6 +6,13 @@
 
 ---
 
+### E9 Q4 — usage strip in the status bar + wiring (2026-12-23, taken over, mailbox #72)
+
+- `ui_state.prefs.usage` (`mode`, `hidden`, `order`): server default + validation in `db_layouts.rs` (enum / string arrays, unknown keys rejected), client types and one-level merge in `uiState.ts` / `uiStatePatch.ts` / `sidebarPrefs.ts`.
+- `ApiClient.getUsage / refreshUsage / getUsageHistory`; `useUsageOverview` (status-bar poll cadence, `usage_updated` WS refetch, stale-response guard, 404 → null).
+- `UsageStrip` replaces the quota meters under the existing `quota` status-bar toggle: Used/Left label, icon + % per visible provider, ⚠ for failed / sign-in, ↻ refresh all, click opens `UsageSurface`; phones show the worst provider. Falls back to the old meters while `/api/usage` is missing. Settings → Quota now starts with the usage-panel section; footer opens the history dialog (404 → empty).
+- Gates: `tsc -b` clean, `vitest run` 1,578 passed, `cargo clippy --workspace -- -D warnings` clean, `cargo test -p mahcode-server ui_state` passed, `check-naming.sh` clean. Not checked in a running app.
+
 ### E9 Q1 — `/api/usage` aggregator (2026-12-23, taken over from nchanged-agent, mailbox #72)
 
 - `usage_map.rs`: maps the four quota snapshots to `ProviderUsage` — used = 1 − remaining (non-finite skipped), window ids `5h`/`daily`/`weekly`/`monthly`, status (`not_configured` from each module's "no credentials / no process / no provider" signal; auth errors → `sign_in_required`; error with data → `stale`, without → `refresh_failed`), sanitised messages (no `Bearer …`, ≤ 200 chars), plan labels (Codex `plan_type`, OpenCode Go plan), headline via `pick_headline`.

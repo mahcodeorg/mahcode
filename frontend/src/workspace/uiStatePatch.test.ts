@@ -46,4 +46,31 @@ describe('ui state patches', () => {
     );
     expect(merged).toEqual({ pinned_tabs: second, active_workspace_id: 'w1' });
   });
+
+  it('applies and coalesces usage prefs patches one level deep', () => {
+    const doc = defaultUiStateDocument();
+    const next = applyUiStatePatch(doc, {
+      prefs: { usage: { mode: 'left', hidden: ['opencode-go'] } },
+    });
+    expect(next.prefs.usage).toEqual({
+      mode: 'left',
+      hidden: ['opencode-go'],
+      order: ['claude', 'codex', 'antigravity', 'opencode-go'],
+    });
+    expect(next.prefs.sidebar).toEqual(doc.prefs.sidebar);
+
+    const merged = mergeUiStatePatches(
+      { prefs: { usage: { mode: 'left', hidden: ['claude'] } } },
+      { prefs: { usage: { hidden: ['codex'], order: ['codex', 'claude', 'antigravity', 'opencode-go'] } } },
+    );
+    expect(merged).toEqual({
+      prefs: {
+        usage: {
+          mode: 'left',
+          hidden: ['codex'],
+          order: ['codex', 'claude', 'antigravity', 'opencode-go'],
+        },
+      },
+    });
+  });
 });

@@ -1,6 +1,14 @@
 import { useRef, useState } from 'react';
 import type { RelayStatus } from '../../api/http';
 import type { SessionRecord } from '../../api/types';
+import type {
+  UsageHistory,
+  UsageHistoryQuery,
+  UsageMode,
+  UsageOverview,
+  UsagePrefs,
+  UsageProviderId,
+} from '../../api/usage';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { ConnectionState } from '../../api/ws';
 import { Menu, MenuItem, MenuLabel } from '../ui/Menu';
@@ -8,6 +16,7 @@ import type { QuotaMeter } from '../shell/quotaMeter';
 import { StatusBar, type StatusBarItem } from '../shell/StatusBar';
 import { ProcessCount, QuotaMeterChip, RelayChip } from '../shell/StatusBarParts';
 import { STATUS_BAR_ITEMS, isItemVisible, toggleItem } from '../shell/statusBarItems';
+import { UsageStrip } from '../usage/UsageStrip';
 import { StatusDot } from './sidebar/ServerTabs';
 
 export function sessionCounts(sessions: readonly SessionRecord[]): { working: number; needsYou: number } {
@@ -21,10 +30,22 @@ export function sessionCounts(sessions: readonly SessionRecord[]): { working: nu
   return { working, needsYou };
 }
 
+export interface StatusBarUsage {
+  overview: UsageOverview | null;
+  prefs: UsagePrefs;
+  refreshing: Set<UsageProviderId>;
+  onRefresh: (id: UsageProviderId) => void;
+  onRefreshAll: () => void;
+  onModeChange: (mode: UsageMode) => void;
+  onOpenSettings: () => void;
+  getHistory?: (query: UsageHistoryQuery) => Promise<UsageHistory>;
+}
+
 /** Live data for the optional status-bar items (multi-host, quotas, processes, relay). */
 export interface StatusBarExtras {
   hostCount: { reachable: number; total: number } | null;
   quotas: readonly QuotaMeter[];
+  usage?: StatusBarUsage;
   processCount: number;
   relay: RelayStatus | null;
   /** Hidden item ids (synced in the active host's UI prefs). */
@@ -59,7 +80,10 @@ export function ShellStatusBar({
   const git = workspace?.git;
   const label = connection === 'open' ? 'connected' : connection === 'connecting' ? 'connecting' : 'offline';
   const hostCount = extras?.hostCount;
-  const quotas = shown('quota') ? (extras?.quotas ?? []) : [];
+  const showQuota = shown('quota');
+  const usageOverview = extras?.usage?.overview ?? null;
+  const showUsageStrip = showQuota && usageOverview !== null && extras?.usage !== undefined;
+  const quotas = showQuota && !showUsageStrip ? (extras?.quotas ?? []) : [];
   const showProcesses = shown('processes') && (extras?.processCount ?? 0) > 0;
   const showRelay = shown('relay') && extras?.relay;
   return (
@@ -93,9 +117,20 @@ export function ShellStatusBar({
         items={items}
         middle={
           <>
-            {quotas.map((meter) => (
-              <QuotaMeterChip key={meter.provider} meter={meter} />
-            ))}
+            {showUsageStrip && extras?.usage && usageOverview ? (
+              <UsageStrip
+                overview={usageOverview}
+                prefs={extras.usage.prefs}
+                refreshing={extras.usage.refreshing}
+                onRefresh={extras.usage.onRefresh}
+                onRefreshAll={extras.usage.onRefreshAll}
+                onModeChange={extras.usage.onModeChange}
+                onOpenSettings={extras.usage.onOpenSettings}
+                getHistory={extras.usage.getHistory}
+              />
+            ) : (
+              quotas.map((meter) => <QuotaMeterChip key={meter.provider} meter={meter} />)
+            )}
             {showProcesses ? <ProcessCount count={extras?.processCount ?? 0} /> : null}
             {showRelay && extras?.relay ? <RelayChip status={extras.relay} /> : null}
           </>

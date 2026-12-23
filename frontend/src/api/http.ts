@@ -29,6 +29,14 @@ import type {
   UpdateMemoryInput,
 } from './memoryTypes';
 import type { QuotaWarmupSettings } from './quotaWarmupTypes';
+import {
+  usageRoutes,
+  type ProviderUsage,
+  type UsageHistory,
+  type UsageHistoryQuery,
+  type UsageOverview,
+  type UsageProviderId,
+} from './usage';
 import type {
   AgentEntry,
   AntigravityQuotaSnapshot,
@@ -517,6 +525,23 @@ export class ApiClient {
 
   updateQuotaWarmupSettings(settings: QuotaWarmupSettings): Promise<QuotaWarmupSettings> {
     return this.request('PUT', '/api/antigravity/quota-warmup', settings);
+  }
+
+  getUsage(): Promise<UsageOverview> {
+    return this.request('GET', usageRoutes.overview());
+  }
+
+  refreshUsage(): Promise<UsageOverview>;
+  refreshUsage(provider: UsageProviderId): Promise<ProviderUsage>;
+  refreshUsage(provider?: UsageProviderId): Promise<UsageOverview | ProviderUsage> {
+    if (provider !== undefined) {
+      return this.request('POST', usageRoutes.refresh(provider));
+    }
+    return this.request('POST', usageRoutes.refreshAll());
+  }
+
+  getUsageHistory(query: UsageHistoryQuery): Promise<UsageHistory> {
+    return this.request('GET', usageRoutes.history(query));
   }
 
   updateMemorySettings(settings: ReflectionSettings): Promise<ReflectionSettings> {
