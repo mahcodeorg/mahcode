@@ -1753,3 +1753,5 @@ non-empty content. Not yet fixed.
 - Claude Code: sends the interrupt control request, only while a call that was running when the message was written still runs. Codex: ends the process and resumes with the deferred messages. Antigravity: no button (the daemon cannot tell when input is read).
 - Also fixed: a tab reloaded mid-turn never closed a native tool card, because history ids are `<message>:<call>` and live events carry `<call>`.
 - Gates: `cargo test --workspace` 2979 passed, clippy `-D warnings`, `vitest run` 1764 passed, `tsc -b`, production build, `check-naming.sh`, no `.rs` over 1,000 lines. Checked in a browser against a throwaway daemon with a fake model; not against a real provider, a real phone, or real Codex/Antigravity.
+
+- Re-run on the tree merged with `origin/main` (ee25e03): `cargo test --workspace` 3016 passed, clippy `-D warnings`, `check-naming.sh`; frontend (unchanged by the last merge) `vitest run` 1768 passed, `tsc -b`, production build.
