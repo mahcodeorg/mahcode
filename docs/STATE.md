@@ -6,6 +6,11 @@
 
 ---
 
+### E9 Q7 — usage history view (2026-12-23)
+
+- `usageHistoryModel.ts` (7/30-day range, SVG path with gaps > 6h split, Used/Left inversion, latest/peak/average, local-time labels), `UsageHistoryChart.tsx` (hand-written SVG: gridlines, 80/95 % thresholds, area, last point, hover tooltip), `UsageHistory.tsx` ("Usage details & history" dialog: provider/window list, 7d/30d, empty/loading/error). Props-only on fixtures; wiring to `/api/usage/history` waits for Q2 (nchanged-agent).
+- Gates: `tsc -b` clean, `vitest run` 1,553 passed, `check-naming.sh` clean. No Rust changes. Not checked in a running app.
+
 ### E9 Q6 — usage detail card + Used/Left (2026-12-23)
 
 - `UsageDetailCard.tsx`: icon, name · plan, "Updated … ago ↻", status + message for non-ok, one block per group with every window (`5h · resets in …`, multiplier, full-width bar by used tone, %), `Used ⇅ / Left ⇅` toggle (`onModeChange`). ←/Esc returns to the row.
