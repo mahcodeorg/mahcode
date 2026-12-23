@@ -90,6 +90,7 @@ mod bot_prompt_tests;
 mod bot_schedule_tests;
 pub mod db_migrations_review;
 pub mod db_review_notes;
+pub mod db_usage;
 #[cfg(test)]
 mod db_review_notes_tests;
 pub mod db_migrations_permissions;

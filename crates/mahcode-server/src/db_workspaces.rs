@@ -221,6 +221,7 @@ pub(crate) fn migrate_workspaces(conn: &Connection) -> Result<(), ServerError> {
     crate::db_message_origin::migrate_message_origin(conn)?;
     crate::db_migrations_permissions::migrate_permissions(conn)?;
     crate::db_migrations_review::migrate_review_notes(conn)?;
+    crate::db_usage::migrate_usage(conn)?;
     Ok(())
 }
 

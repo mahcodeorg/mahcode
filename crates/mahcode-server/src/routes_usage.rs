@@ -7,17 +7,23 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use chrono::{DateTime, TimeDelta, Utc};
+use mahcode_core::SystemEvent;
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::AppState;
 use crate::antigravity_quota::{BoxFuture, QuotaSnapshot};
+use crate::db_usage::maybe_prune_usage_samples;
 use crate::usage_map::{is_configured, provider_usage};
-use crate::usage_overview::{ProviderUsage, UsageOverview, UsageProviderId};
+use crate::usage_overview::{
+    ProviderUsage, UsageHistory, UsageOverview, UsageProviderId, UsageStatus,
+};
 
 const REFRESH_COOLDOWN: Duration = Duration::from_secs(30);
 
@@ -146,8 +152,13 @@ struct UsageDeps {
     limiter: Arc<UsageRefreshLimiter>,
 }
 
+const POLL_INTERVAL: Duration = Duration::from_secs(60);
+const DEFAULT_HISTORY_DAYS: i64 = 7;
+
 enum UsageRouteError {
     UnknownProvider(String),
+    InvalidSince(String),
+    Internal(String),
 }
 
 impl IntoResponse for UsageRouteError {
@@ -158,6 +169,22 @@ impl IntoResponse for UsageRouteError {
                 Json(json!({
                     "error": "unknown_provider",
                     "message": format!("unknown usage provider: {raw}"),
+                })),
+            )
+                .into_response(),
+            Self::InvalidSince(raw) => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "error": "invalid_since",
+                    "message": format!("invalid RFC3339 since timestamp: {raw}"),
+                })),
+            )
+                .into_response(),
+            Self::Internal(msg) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "error": "internal",
+                    "message": msg,
                 })),
             )
                 .into_response(),
@@ -175,6 +202,18 @@ fn parse_provider_id(raw: &str) -> Result<UsageProviderId, UsageRouteError> {
     }
 }
 
+fn record_and_prune(state: &AppState, usage: &ProviderUsage) {
+    let now = Utc::now();
+    let _ = state.db.record_usage_samples(usage, now);
+    maybe_prune_usage_samples(&state.db, now);
+}
+
+fn emit_usage_updated(state: &AppState, id: UsageProviderId) {
+    let _ = state.event_bus.publish(SystemEvent::UsageUpdated {
+        provider: id.as_str().to_string(),
+    });
+}
+
 async fn fetch_provider(
     state: &AppState,
     deps: &UsageDeps,
@@ -182,7 +221,9 @@ async fn fetch_provider(
     force: bool,
 ) -> ProviderUsage {
     let raw = deps.source.fetch(state, id, force).await;
-    provider_usage(id, &raw.snapshot, raw.configured, raw.plan)
+    let usage = provider_usage(id, &raw.snapshot, raw.configured, raw.plan);
+    record_and_prune(state, &usage);
+    usage
 }
 
 async fn refresh_one(
@@ -191,7 +232,9 @@ async fn refresh_one(
     id: UsageProviderId,
 ) -> ProviderUsage {
     let force = deps.limiter.try_acquire(id).await;
-    fetch_provider(state, deps, id, force).await
+    let usage = fetch_provider(state, deps, id, force).await;
+    emit_usage_updated(state, id);
+    usage
 }
 
 async fn get_usage(
@@ -233,6 +276,117 @@ async fn refresh_all(
     })
 }
 
+#[derive(Deserialize)]
+struct HistoryQuery {
+    provider: String,
+    window: String,
+    #[serde(default)]
+    since: Option<String>,
+}
+
+async fn get_history(
+    State(state): State<AppState>,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<UsageHistory>, UsageRouteError> {
+    let id = parse_provider_id(&query.provider)?;
+    let since = match query.since.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => DateTime::parse_from_rfc3339(raw)
+            .map(|dt| dt.with_timezone(&Utc))
+            .map_err(|_| UsageRouteError::InvalidSince(raw.to_string()))?,
+        None => Utc::now() - TimeDelta::days(DEFAULT_HISTORY_DAYS),
+    };
+    let points = state
+        .db
+        .usage_history(id, &query.window, since, None)
+        .map_err(|e| UsageRouteError::Internal(e.to_string()))?;
+    Ok(Json(UsageHistory { points }))
+}
+
+/// Snapshot of a provider's state used for change detection by the poller.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ProviderFingerprint {
+    pub status: UsageStatus,
+    pub headline_used: Option<f64>,
+}
+
+pub(crate) fn fingerprint_of(usage: &ProviderUsage) -> ProviderFingerprint {
+    let headline_used = usage.headline.as_ref().and_then(|h| {
+        usage
+            .groups
+            .iter()
+            .find(|g| g.label == h.group)
+            .and_then(|g| g.windows.iter().find(|w| w.id == h.window_id))
+            .map(|w| w.used_fraction)
+    });
+    ProviderFingerprint {
+        status: usage.status,
+        headline_used,
+    }
+}
+
+fn headline_changed(a: Option<f64>, b: Option<f64>) -> bool {
+    match (a, b) {
+        (None, None) => false,
+        (Some(x), Some(y)) => (x - y).abs() >= 1e-6,
+        _ => true,
+    }
+}
+
+/// Pure change-detection helper: returns providers whose status or headline
+/// `used_fraction` changed compared to `prev`.
+pub(crate) fn detect_changed_providers(
+    prev: &HashMap<UsageProviderId, ProviderFingerprint>,
+    current: &[ProviderUsage],
+) -> Vec<UsageProviderId> {
+    current
+        .iter()
+        .filter_map(|usage| {
+            let next_fp = fingerprint_of(usage);
+            let changed = match prev.get(&usage.id) {
+                None => true,
+                Some(old_fp) => {
+                    old_fp.status != next_fp.status
+                        || headline_changed(old_fp.headline_used, next_fp.headline_used)
+                }
+            };
+            changed.then_some(usage.id)
+        })
+        .collect()
+}
+
+/// Background poller that samples usage every 60 s and broadcasts
+/// `usage_updated` when a provider's status or headline `used_fraction` changes.
+pub fn spawn_usage_poller(state: AppState) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        if cfg!(test) {
+            return;
+        }
+        let deps = UsageDeps {
+            source: Arc::new(RealUsageSnapshotSource),
+            limiter: Arc::clone(UsageRefreshLimiter::shared()),
+        };
+        let mut prev: HashMap<UsageProviderId, ProviderFingerprint> = HashMap::new();
+        let mut interval = tokio::time::interval(POLL_INTERVAL);
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let (claude, codex, antigravity, opencode) = tokio::join!(
+                fetch_provider(&state, &deps, UsageProviderId::Claude, false),
+                fetch_provider(&state, &deps, UsageProviderId::Codex, false),
+                fetch_provider(&state, &deps, UsageProviderId::Antigravity, false),
+                fetch_provider(&state, &deps, UsageProviderId::OpenCodeGo, false),
+            );
+            let current = [claude, codex, antigravity, opencode];
+            for id in detect_changed_providers(&prev, &current) {
+                emit_usage_updated(&state, id);
+            }
+            for usage in &current {
+                prev.insert(usage.id, fingerprint_of(usage));
+            }
+        }
+    })
+}
+
 /// Build `/api/usage` routes with custom snapshot source and limiter (for tests).
 pub(crate) fn usage_routes_with(
     source: Arc<dyn UsageSnapshotSource>,
@@ -241,12 +395,13 @@ pub(crate) fn usage_routes_with(
     let deps = UsageDeps { source, limiter };
     Router::new()
         .route("/api/usage", get(get_usage))
+        .route("/api/usage/history", get(get_history))
         .route("/api/usage/refresh", post(refresh_all))
         .route("/api/usage/{provider}/refresh", post(refresh_provider))
         .layer(Extension(deps))
 }
 
-/// Routes for `/api/usage` and `/api/usage/**/refresh`.
+/// Routes for `/api/usage`, `/api/usage/history`, and `/api/usage/**/refresh`.
 pub(crate) fn usage_routes() -> Router<AppState> {
     usage_routes_with(
         Arc::new(RealUsageSnapshotSource),
@@ -257,3 +412,6 @@ pub(crate) fn usage_routes() -> Router<AppState> {
 #[cfg(test)]
 #[path = "routes_usage_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "routes_usage_history_tests.rs"]
+mod history_tests;

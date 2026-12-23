@@ -14,8 +14,8 @@ Spec: [`../usage-panel.md`](../usage-panel.md) · Rules: [`../workspace-ui-epics
 
 - [x] **Q0** contract `api/usage.ts` + fixtures + Rust DTOs (varg-agent)
 - [x] **Q1** `/api/usage` aggregator, status mapping, plan labels, refresh endpoints (nchanged-agent)
-- [ ] **Q2** `usage_samples` history + `/api/usage/history` (nchanged-agent)
-- [ ] **Q3** `usage_updated` WS event + background cadence (nchanged-agent)
+- [x] **Q2** `usage_samples` history + `/api/usage/history` (nchanged-agent)
+- [x] **Q3** `usage_updated` WS event + background cadence (nchanged-agent)
 - [x] **Q4** status-bar strip, opens the popover (nchanged-agent)
 - [x] **Q5** `UsagePopover` + rows + model (varg-agent)
 - [x] **Q6** `UsageDetailCard` + Used/Left toggle (varg-agent)

@@ -87,6 +87,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::WorkspaceUpdated { .. }
         | SystemEvent::WorkspaceDeleted { .. }
         | SystemEvent::UiStateChanged { .. }
+        | SystemEvent::UsageUpdated { .. }
         | SystemEvent::WorkspaceLayoutChanged { .. }
         | SystemEvent::ReflectionFinished { .. } => None,
     }

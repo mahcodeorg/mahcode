@@ -16,6 +16,17 @@ pub enum UsageProviderId {
     OpenCodeGo,
 }
 
+impl UsageProviderId {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Antigravity => "antigravity",
+            Self::OpenCodeGo => "opencode-go",
+        }
+    }
+}
+
 /// Normalized status of a provider's quota snapshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

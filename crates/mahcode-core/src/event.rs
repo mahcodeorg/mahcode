@@ -202,6 +202,11 @@ pub enum SystemEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         state: Option<serde_json::Value>,
     },
+    /// A provider's usage quota was refreshed or changed.
+    UsageUpdated {
+        /// Provider identifier (`"claude"`, `"codex"`, `"antigravity"`, `"opencode-go"`).
+        provider: String,
+    },
     /// A workspace layout changed (`PUT /api/workspaces/{id}/layout`).
     WorkspaceLayoutChanged {
         /// Workspace whose layout changed.

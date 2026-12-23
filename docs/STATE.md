@@ -6,6 +6,12 @@
 
 ---
 
+### E9 Q2 + Q3 — usage history and `usage_updated` (2026-12-23, taken over, mailbox #72)
+
+- `db_usage.rs`: `usage_samples` table (migration via one line in `migrate_workspaces`), samples on every ok/stale mapping (dedupe: same value < 5 min), 30-day retention pruned at most hourly; `GET /api/usage/history?provider=&window=&since=` (default 7 days, bad `since` → 400, unknown provider → 404).
+- `SystemEvent::UsageUpdated { provider }` → `{"type":"usage_updated","provider":…}`, broadcast globally; emitted after manual refresh and by a 60 s background poller (started/aborted in `daemon.rs` next to the Claude probe) when a provider's status or headline changes. The poller also records samples, so history fills without the UI open.
+- Gates: `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace` all passed (server 1,194), `check-naming.sh` clean. Not run against live providers yet.
+
 ### E9 Q4 — usage strip in the status bar + wiring (2026-12-23, taken over, mailbox #72)
 
 - `ui_state.prefs.usage` (`mode`, `hidden`, `order`): server default + validation in `db_layouts.rs` (enum / string arrays, unknown keys rejected), client types and one-level merge in `uiState.ts` / `uiStatePatch.ts` / `sidebarPrefs.ts`.

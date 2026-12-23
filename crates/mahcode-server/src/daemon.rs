@@ -417,6 +417,7 @@ pub async fn start_server(
     let quota_warmup_scheduler =
         crate::antigravity_quota_warmup::spawn_quota_warmup_scheduler(state.clone());
     let claude_quota_probe = crate::claude_quota::spawn_background_probe();
+    let usage_poller = crate::routes_usage::spawn_usage_poller(state.clone());
     let process_wake = crate::process_wake::spawn_process_wake(state.clone());
     let session_wake = crate::session_wake::spawn_session_wake(state.clone());
     let bot_auto_compact = crate::bot_compactor::spawn_bot_auto_compact(state.clone());
@@ -447,6 +448,7 @@ pub async fn start_server(
     reflection_scheduler.abort();
     quota_warmup_scheduler.abort();
     claude_quota_probe.abort();
+    usage_poller.abort();
     process_wake.abort();
     session_wake.abort();
     bot_auto_compact.abort();
