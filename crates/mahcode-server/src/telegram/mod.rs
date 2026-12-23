@@ -324,7 +324,13 @@ impl TelegramHandle {
 
     fn active_chats(&self) -> Option<(TelegramApi, Vec<i64>)> {
         let api = self.api()?;
-        let chats = self.lock().stored.links.values().map(|l| l.chat_id).collect();
+        let chats = self
+            .lock()
+            .stored
+            .links
+            .values()
+            .map(|l| l.chat_id)
+            .collect();
         Some((api, chats))
     }
 

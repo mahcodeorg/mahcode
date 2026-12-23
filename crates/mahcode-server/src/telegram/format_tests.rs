@@ -35,7 +35,11 @@ fn tables_and_unsafe_links_degrade_to_text() {
 #[test]
 fn name_and_emoji_are_escaped() {
     let parts = render("🦊", "<b>&\"", "hi");
-    assert!(parts[0].html.starts_with("🦊 <b>&lt;b&gt;&amp;&quot;</b>\n"));
+    assert!(
+        parts[0]
+            .html
+            .starts_with("🦊 <b>&lt;b&gt;&amp;&quot;</b>\n")
+    );
     assert_eq!(parts[0].plain, "🦊 <b>&\"\nhi");
     assert_eq!(escape("a>b"), "a&gt;b");
 }
@@ -43,7 +47,11 @@ fn name_and_emoji_are_escaped() {
 #[test]
 fn long_text_splits_with_a_header_and_balanced_tags_in_each_part() {
     // Astral characters count as two, like Telegram counts them.
-    let markdown = format!("**{}**\n\n```\n{}```", "😀 ".repeat(3000), "line\n".repeat(900));
+    let markdown = format!(
+        "**{}**\n\n```\n{}```",
+        "😀 ".repeat(3000),
+        "line\n".repeat(900)
+    );
     let parts = render("🦊", "Fox", &markdown);
     assert!(parts.len() >= 3, "{}", parts.len());
     let mut text = String::new();

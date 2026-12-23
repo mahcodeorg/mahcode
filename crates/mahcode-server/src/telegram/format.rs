@@ -201,7 +201,10 @@ fn cut(text: &str, budget: usize) -> usize {
         return end;
     }
     let head = &text[..end];
-    let soft = head.rfind('\n').or_else(|| head.rfind(' ')).map(|at| at + 1);
+    let soft = head
+        .rfind('\n')
+        .or_else(|| head.rfind(' '))
+        .map(|at| at + 1);
     // Do not leave most of a message empty to avoid cutting a long word.
     soft.filter(|at| *at > end / 2).unwrap_or(end)
 }

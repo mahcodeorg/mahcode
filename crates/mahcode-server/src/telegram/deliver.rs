@@ -128,7 +128,9 @@ impl TelegramHandle {
             message.content,
         )
         .await;
-        let Outcome::Refused(why) = outcome else { return };
+        let Outcome::Refused(why) = outcome else {
+            return;
+        };
         self.drop_inbound(&[message.message_id]);
         self.notice(&target.bot_id, message.chat_id, why).await;
     }

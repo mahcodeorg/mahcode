@@ -10,8 +10,8 @@ use mahcode_core::MessageId;
 use super::api::{Button, CallbackQuery, Message, Update};
 use super::chat_store::{Choice, Inbound, Target};
 use super::{Shared, TelegramHandle, Timing};
-use crate::db_bots::BotRecord;
 use crate::db::Database;
+use crate::db_bots::BotRecord;
 
 pub(super) const HELP: &str = "This chat talks to your mahcode Project Bots.\n\n\
 • Reply to a bot's message to answer that bot.\n\
@@ -19,7 +19,8 @@ pub(super) const HELP: &str = "This chat talks to your mahcode Project Bots.\n\n
 • /bots chooses a bot.\n\n\
 Bots appear here when Telegram is switched on in their settings.";
 const NO_BOTS: &str = "No bot has Telegram switched on. Turn it on in a bot's settings in mahcode.";
-const UNKNOWN_REPLY: &str = "I no longer know which bot wrote that message, so nothing was sent. Choose a bot with /bots.";
+const UNKNOWN_REPLY: &str =
+    "I no longer know which bot wrote that message, so nothing was sent. Choose a bot with /bots.";
 const DELETED_BOT: &str = "That bot no longer exists, so nothing was sent.";
 const OFF_BOT: &str = "That bot has Telegram switched off, so nothing was sent.";
 const TEXT_ONLY: &str = "Only text messages work here for now.";
@@ -176,7 +177,12 @@ impl Shared {
             [] => match current.map(|id| usable_bot(db, &id)) {
                 Some(Ok(bot)) => self.accept(chat_id, &bot, text.to_string()),
                 Some(Err(why)) => bot_list(db, chat_id, None, &format!("{why} Choose a bot:")),
-                None => bot_list(db, chat_id, None, "Choose a bot first, then send your message:"),
+                None => bot_list(
+                    db,
+                    chat_id,
+                    None,
+                    "Choose a bot first, then send your message:",
+                ),
             },
             [bot] => self.accept(chat_id, bot, text.to_string()),
             several => self.ask_who(db, timing, chat_id, several, text),
@@ -194,7 +200,10 @@ impl Shared {
     ) -> Vec<Action> {
         let mut bytes = [0_u8; 8];
         if getrandom::getrandom(&mut bytes).is_err() {
-            return say(chat_id, "Could not ask which bot. Please reply to one of its messages.");
+            return say(
+                chat_id,
+                "Could not ask which bot. Please reply to one of its messages.",
+            );
         }
         let id = crate::relay_proto::ids::b64url(&bytes);
         let buttons = listed_bots(db)
@@ -239,10 +248,12 @@ impl Shared {
                     let newest = newest.map(|s| s.message_id).max().unwrap_or(0);
                     let list = query.message.as_ref().map_or(0, |m| m.message_id);
                     let state = self.chat.chats.entry(chat_id).or_default();
-                    state.last_user_message_id =
-                        state.last_user_message_id.max(newest).max(list);
+                    state.last_user_message_id = state.last_user_message_id.max(newest).max(list);
                     let mut actions = vec![toast("")];
-                    actions.extend(say(chat_id, format!("You are now talking to {}.", bot.name)));
+                    actions.extend(say(
+                        chat_id,
+                        format!("You are now talking to {}.", bot.name),
+                    ));
                     actions
                 }
                 Err(why) => vec![toast(why)],

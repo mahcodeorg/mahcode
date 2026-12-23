@@ -9,7 +9,7 @@
 ### Telegram step 2: chatting with Project Bots (2026-12-24)
 
 - The linked owner talks to bots from Telegram (replies, routing, `/bots`, buttons); answers come back; bots have `send_telegram`. Per-bot switches and "via Telegram" marker. See `docs/plans/telegram.md`.
-- Gates: GATES
+- Gates (after merging `main` 492e0e3): `cargo check`, `clippy -D warnings` (also `--all-targets`), `cargo test --workspace` 2,972 tests, 1 ignored (one unrelated `gh` PR test failed once under load and passed on rerun), `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,745 passed, `tsc -b`, production build.
 - Checked with a throwaway daemon and a fake Bot API: linking, `/bots`, a message, the answer. Not checked: the real Telegram API or app, the CLI engines.
 
 ### Bot Context is updated before idle compaction, not by it (2026-12-23)

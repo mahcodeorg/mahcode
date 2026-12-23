@@ -110,7 +110,8 @@ async fn the_charter_line_follows_the_switches() {
     let chat = Chat::start().await;
     let fox = chat.bot("Fox");
     let note = |chat: &Chat| {
-        let context = crate::engine_prompt::bot_prompt_context(&chat.state, fox.session_id).unwrap();
+        let context =
+            crate::engine_prompt::bot_prompt_context(&chat.state, fox.session_id).unwrap();
         crate::engine_prompt::format_bot_prompt_note(&context, fox.session_id)
     };
     let plain = "- Telegram: use `send_telegram` when the user asks to be told there. They can reply to it.\n";

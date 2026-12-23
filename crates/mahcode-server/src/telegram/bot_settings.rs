@@ -36,7 +36,9 @@ pub(crate) fn default_emoji(icon: &str) -> &'static str {
 pub(crate) fn validate_emoji(raw: &str) -> Result<String, String> {
     let value = raw.trim();
     let ok = value.chars().count() <= MAX_EMOJI_CHARS
-        && !value.chars().any(|c| c.is_ascii() || c.is_control() || c.is_alphabetic());
+        && !value
+            .chars()
+            .any(|c| c.is_ascii() || c.is_control() || c.is_alphabetic());
     ok.then(|| value.to_string())
         .ok_or_else(|| "the Telegram emoji must be a single emoji".to_string())
 }

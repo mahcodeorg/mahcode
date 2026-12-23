@@ -242,7 +242,8 @@ impl TelegramApi {
         offset: i64,
         timeout_secs: u64,
     ) -> Result<Vec<Update>, ApiError> {
-        let mut body = json!({ "timeout": timeout_secs, "allowed_updates": ["message", "callback_query"] });
+        let mut body =
+            json!({ "timeout": timeout_secs, "allowed_updates": ["message", "callback_query"] });
         if offset > 0 {
             body["offset"] = offset.into();
         }

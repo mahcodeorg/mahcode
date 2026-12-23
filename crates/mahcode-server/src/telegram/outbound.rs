@@ -22,11 +22,7 @@ pub(crate) enum SendError {
     Telegram(String),
 }
 
-async fn send_one(
-    api: &TelegramApi,
-    chat_id: i64,
-    part: &format::Part,
-) -> Result<i64, ApiError> {
+async fn send_one(api: &TelegramApi, chat_id: i64, part: &format::Part) -> Result<i64, ApiError> {
     let mut formatted = true;
     let mut waits = 0;
     loop {
@@ -56,7 +52,9 @@ impl TelegramHandle {
         markdown: &str,
     ) -> Result<(), SendError> {
         let db = self.app().ok_or(SendError::Unavailable)?.db;
-        let settings = db.bot_telegram(&bot.id).map_err(|_| SendError::Unavailable)?;
+        let settings = db
+            .bot_telegram(&bot.id)
+            .map_err(|_| SendError::Unavailable)?;
         if !settings.enabled {
             return Err(SendError::BotOff);
         }

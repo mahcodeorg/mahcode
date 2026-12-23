@@ -212,7 +212,12 @@ impl Chat {
 
     /// Everything sent to Telegram after the linking answer.
     pub fn replies(&self) -> Vec<String> {
-        self.fake.sent().into_iter().skip(1).map(|(_, t)| t).collect()
+        self.fake
+            .sent()
+            .into_iter()
+            .skip(1)
+            .map(|(_, t)| t)
+            .collect()
     }
 
     pub async fn reply_containing(&self, needle: &str) -> String {
@@ -332,7 +337,10 @@ async fn two_bots_writing_at_once_need_one_choice_and_deliver_once() {
     let fox = chat.bot("Fox");
     let owl = chat.bot("Owl");
     let _idle = chat.bot("Idle");
-    tokio::join!(chat.bot_says(&fox, "from fox"), chat.bot_says(&owl, "from owl"));
+    tokio::join!(
+        chat.bot_says(&fox, "from fox"),
+        chat.bot_says(&owl, "from owl")
+    );
     chat.say("which one?");
     chat.reply_containing("Who is this for?").await;
     chat.fake.drained().await;
@@ -351,7 +359,10 @@ async fn two_bots_writing_at_once_need_one_choice_and_deliver_once() {
     chat.fake.press(OWNER, OWNER, for_owl);
     chat.fake.press(OWNER, OWNER, for_owl);
     chat.quiet().await;
-    eventually("both toasts", || chat.fake.data.lock().unwrap().toasts.len() == 2).await;
+    eventually("both toasts", || {
+        chat.fake.data.lock().unwrap().toasts.len() == 2
+    })
+    .await;
     let mut toasts = chat.fake.data.lock().unwrap().toasts.clone();
     toasts.sort();
     assert_eq!(toasts, ["Sent.", "These buttons were already used."]);
@@ -487,18 +498,25 @@ async fn failures_and_questions_are_told_briefly() {
     chat.say("go");
     chat.running(&fox).await;
     for _ in 0..2 {
-        let _ = chat.state.event_bus.publish(SystemEvent::QuestionRequested {
-            session_id: fox.session_id,
-            message_id: mahcode_core::MessageId::new(),
-            call_id: "c".into(),
-            question: "secret question".into(),
-            options: Vec::new(),
-            multi: false,
-        });
+        let _ = chat
+            .state
+            .event_bus
+            .publish(SystemEvent::QuestionRequested {
+                session_id: fox.session_id,
+                message_id: mahcode_core::MessageId::new(),
+                call_id: "c".into(),
+                question: "secret question".into(),
+                options: Vec::new(),
+                multi: false,
+            });
     }
     chat.reply_containing("Open mahcode to answer").await;
     tokio::time::sleep(Duration::from_millis(60)).await;
-    let told = chat.replies().iter().filter(|r| r.contains("Open mahcode")).count();
+    let told = chat
+        .replies()
+        .iter()
+        .filter(|r| r.contains("Open mahcode"))
+        .count();
     assert_eq!(told, 1);
 
     chat.state
@@ -510,10 +528,13 @@ async fn failures_and_questions_are_told_briefly() {
             Some("model is down\nstack trace"),
         )
         .unwrap();
-    let _ = chat.state.event_bus.publish(SystemEvent::SessionStatusChanged {
-        session_id: fox.session_id,
-        status: SessionStatus::Faulted,
-    });
+    let _ = chat
+        .state
+        .event_bus
+        .publish(SystemEvent::SessionStatusChanged {
+            session_id: fox.session_id,
+            status: SessionStatus::Faulted,
+        });
     // The turn lock is still held, so this waits for the turn to end.
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert!(!chat.replies().iter().any(|r| r.contains("model is down")));
@@ -571,7 +592,10 @@ async fn a_crash_after_saving_neither_loses_nor_repeats_a_message() {
     }))
     .unwrap();
     assert_eq!(
-        chat.handle.intake(generation, timing(), &update).unwrap().len(),
+        chat.handle
+            .intake(generation, timing(), &update)
+            .unwrap()
+            .len(),
         1
     );
     assert!(chat.heard(&fox).is_empty());
@@ -603,11 +627,15 @@ async fn a_stored_message_for_a_deleted_bot_creates_nothing() {
     chat.fake.drained().await;
     let message_id = chat.handle.lock().chat.inbox[0].message_id;
     // Delivery is retried after the bot was removed.
-    eventually("delivering", || chat.handle.lock().in_flight.contains(&message_id)).await;
+    eventually("delivering", || {
+        chat.handle.lock().in_flight.contains(&message_id)
+    })
+    .await;
     chat.state.db.delete_bot(&fox.id).unwrap();
     chat.handle.lock().in_flight.clear();
     chat.handle.redeliver();
-    chat.reply_containing("not delivered: that bot is gone").await;
+    chat.reply_containing("not delivered: that bot is gone")
+        .await;
     assert!(chat.heard(&fox).is_empty());
     drop(guard);
 }

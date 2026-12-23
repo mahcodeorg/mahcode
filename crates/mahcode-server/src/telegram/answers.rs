@@ -17,7 +17,8 @@ use super::deliver::persisted;
 use crate::routes::AppState;
 
 const OPEN_FOR_QUESTION: &str = "I have a question for you. Open mahcode to answer it.";
-const OPEN_FOR_PERMISSION: &str = "I need a permission to continue. Open mahcode to allow or deny it.";
+const OPEN_FOR_PERMISSION: &str =
+    "I need a permission to continue. Open mahcode to allow or deny it.";
 const STOPPED: &str = "Stopped before an answer was ready.";
 const NO_TEXT: &str = "Done, without a written answer. Open mahcode to see what happened.";
 const REASON_CHARS: usize = 200;
@@ -59,9 +60,8 @@ fn plain_reason(error: Option<&str>) -> String {
     let words: Vec<&str> = line
         .split_whitespace()
         .map(|word| {
-            let secretive = word.len() >= 32
-                && word.chars().any(|c| c.is_ascii_digit())
-                && !word.contains(' ');
+            let secretive =
+                word.len() >= 32 && word.chars().any(|c| c.is_ascii_digit()) && !word.contains(' ');
             if secretive { "[…]" } else { word }
         })
         .collect();
@@ -88,7 +88,10 @@ impl TelegramHandle {
             if let Some(target) = &message.target
                 && persisted(db, message.message_id)
             {
-                sessions.entry(target.session_id.0).or_default().push(message);
+                sessions
+                    .entry(target.session_id.0)
+                    .or_default()
+                    .push(message);
             }
         }
         sessions
@@ -96,10 +99,7 @@ impl TelegramHandle {
 
     /// Answer the session's waiting messages if their turn has ended.
     async fn settle(&self, state: &AppState, session_id: SessionId, waiting: &[Inbound]) {
-        let waiting: Vec<&Inbound> = waiting
-            .iter()
-            .filter(|m| !deferred(m.message_id))
-            .collect();
+        let waiting: Vec<&Inbound> = waiting.iter().filter(|m| !deferred(m.message_id)).collect();
         let Some(target) = waiting.first().and_then(|m| m.target.clone()) else {
             return;
         };
