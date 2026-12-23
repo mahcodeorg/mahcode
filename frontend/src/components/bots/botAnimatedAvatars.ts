@@ -1,12 +1,28 @@
 import amberIndustrialSrc from '../../assets/bot-animated/amber-industrial.webp';
+import arcticFoxSrc from '../../assets/bot-animated/arctic-fox.webp';
+import axolotlSrc from '../../assets/bot-animated/axolotl.webp';
+import babyDragonSrc from '../../assets/bot-animated/baby-dragon.webp';
+import bumbleSrc from '../../assets/bot-animated/bumble.webp';
 import coralCatSrc from '../../assets/bot-animated/coral-cat.webp';
+import cosmicVioletSrc from '../../assets/bot-animated/cosmic-violet.webp';
 import emeraldFrogSrc from '../../assets/bot-animated/emerald-frog.webp';
+import koalaSrc from '../../assets/bot-animated/koala.webp';
+import koiDiverSrc from '../../assets/bot-animated/koi-diver.webp';
+import ladybirdSrc from '../../assets/bot-animated/ladybird.webp';
 import lavenderAntennaSrc from '../../assets/bot-animated/lavender-antenna.webp';
 import midnightOwlSrc from '../../assets/bot-animated/midnight-owl.webp';
 import mintCubeSrc from '../../assets/bot-animated/mint-cube.webp';
+import otterSrc from '../../assets/bot-animated/otter.webp';
+import pandaPodSrc from '../../assets/bot-animated/panda-pod.webp';
 import pearlMinimalSrc from '../../assets/bot-animated/pearl-minimal.webp';
+import penguinSrc from '../../assets/bot-animated/penguin.webp';
+import redPandaSrc from '../../assets/bot-animated/red-panda.webp';
+import retroGameboySrc from '../../assets/bot-animated/retro-gameboy.webp';
 import roseBunnySrc from '../../assets/bot-animated/rose-bunny.webp';
+import shibaSrc from '../../assets/bot-animated/shiba.webp';
 import skySphereSrc from '../../assets/bot-animated/sky-sphere.webp';
+import snowOwlSrc from '../../assets/bot-animated/snow-owl.webp';
+import tabbyKittenSrc from '../../assets/bot-animated/tabby-kitten.webp';
 import tangerineTvSrc from '../../assets/bot-animated/tangerine-tv.webp';
 import tealAstronautSrc from '../../assets/bot-animated/teal-astronaut.webp';
 import type { BotView } from '../../api/bots';
@@ -57,6 +73,22 @@ export const BOT_ANIMATED_AVATARS: readonly BotAvatarDefinition[] = [
   { slug: 'tangerine-tv', label: 'Tangerine TV', src: tangerineTvSrc },
   { slug: 'pearl-minimal', label: 'Pearl Minimal', src: pearlMinimalSrc },
   { slug: 'teal-astronaut', label: 'Teal Astronaut', src: tealAstronautSrc },
+  { slug: 'arctic-fox', label: 'Arctic Fox', src: arcticFoxSrc },
+  { slug: 'red-panda', label: 'Red Panda', src: redPandaSrc },
+  { slug: 'shiba', label: 'Shiba', src: shibaSrc },
+  { slug: 'otter', label: 'Otter', src: otterSrc },
+  { slug: 'penguin', label: 'Penguin', src: penguinSrc },
+  { slug: 'tabby-kitten', label: 'Tabby Kitten', src: tabbyKittenSrc },
+  { slug: 'koala', label: 'Koala', src: koalaSrc },
+  { slug: 'axolotl', label: 'Axolotl', src: axolotlSrc },
+  { slug: 'baby-dragon', label: 'Baby Dragon', src: babyDragonSrc },
+  { slug: 'snow-owl', label: 'Snow Owl', src: snowOwlSrc },
+  { slug: 'panda-pod', label: 'Panda Pod', src: pandaPodSrc },
+  { slug: 'koi-diver', label: 'Koi Diver', src: koiDiverSrc },
+  { slug: 'bumble', label: 'Bumble', src: bumbleSrc },
+  { slug: 'cosmic-violet', label: 'Cosmic Violet', src: cosmicVioletSrc },
+  { slug: 'retro-gameboy', label: 'Pocket Console', src: retroGameboySrc },
+  { slug: 'ladybird', label: 'Ladybird', src: ladybirdSrc },
 ];
 
 export const BOT_ANIMATED_AVATAR_COUNT = BOT_ANIMATED_AVATARS.length;

@@ -29,19 +29,43 @@ describe('botVisuals avatar resolution', () => {
       'tangerine-tv',
       'pearl-minimal',
       'teal-astronaut',
+      'arctic-fox',
+      'red-panda',
+      'shiba',
+      'otter',
+      'penguin',
+      'tabby-kitten',
+      'koala',
+      'axolotl',
+      'baby-dragon',
+      'snow-owl',
+      'panda-pod',
+      'koi-diver',
+      'bumble',
+      'cosmic-violet',
+      'retro-gameboy',
+      'ladybird',
     ]);
   });
 
   it('resolves current ids, retired static ids via fixed mod 11, bare numbers, legacy names, and fallbacks', () => {
-    // Current ids (200..210)
+    // Current ids (200..226)
     expect(resolveBotAvatar('avatar:200').slug).toBe('lavender-antenna');
     expect(resolveBotAvatar('avatar:200').id).toBe('avatar:200');
     expect(resolveBotAvatar('avatar:200').index).toBe(0);
     expect(resolveBotAvatar('avatar:210').slug).toBe('teal-astronaut');
     expect(resolveBotAvatar('avatar:210').id).toBe('avatar:210');
     expect(resolveBotAvatar('avatar:210').index).toBe(10);
+    expect(resolveBotAvatar('avatar:211').slug).toBe('arctic-fox');
+    expect(resolveBotAvatar('avatar:211').id).toBe('avatar:211');
+    expect(resolveBotAvatar('avatar:211').index).toBe(11);
+    expect(resolveBotAvatar('avatar:226').slug).toBe('ladybird');
+    expect(resolveBotAvatar('avatar:226').id).toBe('avatar:226');
+    expect(resolveBotAvatar('avatar:226').index).toBe(26);
     expect(resolveBotAvatar('200').slug).toBe('lavender-antenna');
     expect(resolveBotAvatar('210').slug).toBe('teal-astronaut');
+    expect(resolveBotAvatar('211').slug).toBe('arctic-fox');
+    expect(resolveBotAvatar('226').slug).toBe('ladybird');
 
     // Retired static ids (0..199) map deterministically via n % 11
     expect(resolveBotAvatar('avatar:0').index).toBe(0);
@@ -61,7 +85,7 @@ describe('botVisuals avatar resolution', () => {
     expect(resolveBotAvatar('199').slug).toBe('mint-cube');
 
     // Legacy names, empty, unknown, and out-of-range fall back to default (Lavender Antenna)
-    for (const value of ['bot', 'rocket', 'broom', 'shield', 'spark', 'wrench', 'eye', 'brain', '', 'unknown', 'avatar:-1', 'avatar:211', '211', 'avatar:abc']) {
+    for (const value of ['bot', 'rocket', 'broom', 'shield', 'spark', 'wrench', 'eye', 'brain', '', 'unknown', 'avatar:-1', 'avatar:227', '227', 'avatar:abc']) {
       const resolved = resolveBotAvatar(value);
       expect(resolved.index).toBe(0);
       expect(resolved.slug).toBe('lavender-antenna');
