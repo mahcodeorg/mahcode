@@ -112,7 +112,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).not.toMatch(/compactor prompt/i);
   });
 
-  it('opens directly on the Compaction tab with model picker, keep turns, threshold slider, and 1h idle checkbox without prompt field', () => {
+  it('opens directly on the Compaction tab with model picker, keep turns, and threshold slider without behavior checkboxes or prompt field', () => {
     const html = renderToStaticMarkup(
       <BotSettingsForm
         bot={{
@@ -120,6 +120,8 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
           compactor_model: 'wirellm/smart',
           auto_compact_tokens: 300_000,
           auto_compact_on_idle: true,
+          context_enabled: true,
+          quota_resume_enabled: true,
           keep_recent_turns: 8,
         }}
         models={testModels}
@@ -139,9 +141,12 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).toContain('type="range"');
     expect(html).toContain('value="300000"');
     expect(html).toContain('300k tokens');
-    expect(html).toMatch(/id="bot-auto-compact-idle"[^>]*checked=""/);
-    expect(html).toContain('Auto-compact after 1 hour of inactivity');
     expect(html).toContain('Save failed');
+
+    // Behavior checkboxes live in General, not Compaction
+    expect(html).not.toContain('id="bot-auto-compact-idle"');
+    expect(html).not.toContain('id="bot-keep-context"');
+    expect(html).not.toContain('id="bot-quota-resume"');
 
     // No compactor prompt or charter anywhere
     expect(html).not.toMatch(/compactor prompt/i);
@@ -212,13 +217,45 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(otherTabHtml).not.toContain('Danger zone');
     expect(otherTabHtml).not.toContain('Delete bot');
   });
-  it('offers Keep Bot Context beside the idle setting only when the daemon reports the field', () => {
+  it('places all 3 behavior checkboxes on General right after Name and before Description', () => {
+    const html = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={{
+          ...baseBot,
+          auto_compact_on_idle: true,
+          context_enabled: true,
+          quota_resume_enabled: true,
+        }}
+        models={testModels}
+        initialTab="general"
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    const nameAt = html.indexOf('id="bot-settings-name"');
+    const quotaAt = html.indexOf('id="bot-quota-resume"');
+    const idleAt = html.indexOf('id="bot-auto-compact-idle"');
+    const contextAt = html.indexOf('id="bot-keep-context"');
+    const descriptionAt = html.indexOf('id="bot-settings-description"');
+    const instructionsAt = html.indexOf('id="bot-settings-instructions"');
+
+    expect(nameAt).toBeGreaterThan(-1);
+    expect(quotaAt).toBeGreaterThan(nameAt);
+    expect(idleAt).toBeGreaterThan(quotaAt);
+    expect(contextAt).toBeGreaterThan(idleAt);
+    expect(descriptionAt).toBeGreaterThan(contextAt);
+    expect(instructionsAt).toBeGreaterThan(descriptionAt);
+    expect(html).not.toContain('>Quota<');
+  });
+
+  it('offers Keep Bot Context on General only when the daemon reports the field', () => {
     const render = (context_enabled: boolean | undefined) =>
       renderToStaticMarkup(
         <BotSettingsForm
           bot={{ ...baseBot, context_enabled }}
           models={testModels}
-          initialTab="compaction"
+          initialTab="general"
           onSave={() => undefined}
           onClose={() => undefined}
         />,
