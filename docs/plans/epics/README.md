@@ -20,7 +20,7 @@ files, branching and reviews: [`../workspace-ui-epics.md`](../workspace-ui-epics
 | [E6](E6-chat-composer.md) | Frontend: chat restyle & composer | frontend | E0 | varg-agent | done |
 | [E7](E7-review-panel.md) | Frontend: review panel & worker UI | frontend | E2 routes, E4 right-panel slot, E1 lineage (P7-U1) | varg-agent | units done; milestone review E2+E7 running |
 | [E8](E8-multi-host.md) | Frontend: multi-host & palette | frontend | E4 | nchanged-agent | in progress |
-| [E9](E9-usage-panel.md) | Usage panel: providers & quota left | server + frontend | existing quota modules, `ui_state`, status bar | varg-agent (Q0, Q5–Q9) + nchanged-agent (Q1–Q4) | planned |
+| [E9](E9-usage-panel.md) | Usage panel: providers & quota left | server + frontend | existing quota modules, `ui_state`, status bar | varg-agent (all units; Q1–Q4 taken over, mailbox #72) | planned |
 
 Start order: **E0 first** (everything depends on the contract). Then in parallel: E1, E2, E3, E4, E6.
 E5 and E8 after E4 lands `AppShell`; E7 after E2 routes + E4 right-panel slot + E1 lineage.
