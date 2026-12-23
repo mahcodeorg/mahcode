@@ -663,3 +663,32 @@ fn turn_accum_clamps_start_within_the_same_microsecond_as_a_steer() {
         .collect();
     assert_eq!(ordered, vec!["Assistant", "Steer"]);
 }
+
+#[tokio::test]
+async fn create_session_reports_parent_notification_only_for_bot_parents() {
+    let h = harness();
+    let state = &h.state;
+    let bot_sid = SessionId::new();
+    insert_bot(state, "bot-notify", bot_sid, "Chief");
+    let plain_sid = SessionId::new();
+    insert_test_session(state, plain_sid, "Plain", None, None, SessionStatus::Idle);
+
+    for (parent, expected) in [(bot_sid, Some(true)), (plain_sid, None)] {
+        let args = serde_json::json!({ "parent_session_id": parent.to_string() });
+        let created = crate::mcp_tools::handle_create_session(state, args.as_object().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(created["parent_notified"].as_bool(), expected);
+    }
+}
+
+#[test]
+fn wait_tool_texts_exempt_bot_parents_from_waiting() {
+    let catalog = crate::mcp_tools::tools_catalog();
+    for name in ["wait_for_session", "wait_idle", "get_session_status", "send_message"] {
+        let tool = catalog.iter().find(|t| t["name"] == name).unwrap();
+        let description = tool["description"].as_str().unwrap();
+        assert!(description.contains("Project Bot"), "{name}");
+        assert!(description.contains("parents"), "{name}");
+    }
+}
