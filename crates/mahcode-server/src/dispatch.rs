@@ -715,6 +715,10 @@ pub(crate) async fn dispatch_turn_locked(
     .with_process_host(Some(Arc::new(state.processes.clone())))
     .with_message_observer(observer)
     .with_checkpoint_persister(persistence.checkpoint_persister())
+    .with_sender_lookup({
+        let db = Arc::clone(&state.db);
+        Arc::new(move || crate::automated_messages::senders(&db, session_id))
+    })
     .with_model_context_window(model_context_window)
     .with_compaction_provider_resolver({
         let state = state.clone();

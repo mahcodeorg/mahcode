@@ -49,6 +49,8 @@ pub type MessageObserver = Arc<dyn Fn(&Message) + Send + Sync>;
 
 /// Persists a compacted checkpoint transactionally before it becomes active history.
 pub type CheckpointPersister = Arc<dyn Fn(&[Message]) -> Result<(), String> + Send + Sync>;
+/// Looks up who sent the session's messages, at compaction time.
+pub type SenderLookup = Arc<dyn Fn() -> crate::attribution::Senders + Send + Sync>;
 /// Resolves a project-configured compaction model to its provider.
 pub type CompactionProviderResolver =
     Arc<dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync>;
@@ -172,6 +174,7 @@ pub struct SessionRunner {
     transcript_observer: Option<Arc<RwLock<Vec<Message>>>>,
     message_observer: Option<MessageObserver>,
     checkpoint_persister: Option<CheckpointPersister>,
+    sender_lookup: Option<SenderLookup>,
     compaction_provider_resolver: Option<CompactionProviderResolver>,
     model_context_window_tokens: Option<usize>,
     compaction_settings: Option<CompactionSettings>,
@@ -208,6 +211,7 @@ impl SessionRunner {
             transcript_observer: None,
             message_observer: None,
             checkpoint_persister: None,
+            sender_lookup: None,
             compaction_provider_resolver: None,
             model_context_window_tokens: None,
             compaction_settings,
@@ -256,6 +260,11 @@ impl SessionRunner {
     }
 
     /// Resolve an optional model override used only for compaction synthesis.
+    pub fn with_sender_lookup(mut self, lookup: SenderLookup) -> Self {
+        self.sender_lookup = Some(lookup);
+        self
+    }
+
     pub fn with_compaction_provider_resolver(
         mut self,
         resolver: CompactionProviderResolver,
