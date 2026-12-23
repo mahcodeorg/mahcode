@@ -305,6 +305,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                     | SystemEvent::SessionCombineUpdated { .. }
                                     | SystemEvent::SessionCombineRemoved { .. }
                                     | SystemEvent::SessionCombineRetry { .. }
+                                    | SystemEvent::SessionCombineQueued { .. }
                                     | SystemEvent::WorkspaceCreated { .. }
                                     | SystemEvent::WorkspaceUpdated { .. }
                                     | SystemEvent::WorkspaceDeleted { .. }
@@ -442,6 +443,7 @@ pub(crate) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionMigrationFinished { session_id, .. }
         | SystemEvent::SessionSummaryProgress { session_id, .. }
         | SystemEvent::UtilityRetry { session_id, .. }
+        | SystemEvent::UtilityQueued { session_id, .. }
         | SystemEvent::SessionHandoffStarted { session_id, .. }
         | SystemEvent::SessionHandoffFinished { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned {
@@ -457,6 +459,7 @@ pub(crate) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionCombineUpdated { .. }
         | SystemEvent::SessionCombineRemoved { .. }
         | SystemEvent::SessionCombineRetry { .. }
+        | SystemEvent::SessionCombineQueued { .. }
         | SystemEvent::WorkspaceCreated { .. }
         | SystemEvent::WorkspaceUpdated { .. }
         | SystemEvent::WorkspaceDeleted { .. }
@@ -659,6 +662,12 @@ fn process_command(
         }
         ClientCommand::Watch { session_ids } => {
             let ids = normalize_watch_ids(session_ids);
+            // Newly opened chats: whoever opened one waits for its compaction.
+            for id in &ids {
+                if !watched_contains(subscribed_sessions, *id) {
+                    crate::bot_compactor::hurry(id);
+                }
+            }
             *subscribed_sessions = Some(ids.clone());
             *legacy_subscribe = false;
             child_sessions.clear();

@@ -1,9 +1,11 @@
 //! Orchestration of a full memory reflection run.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{Duration, Utc};
+use mahcode_agent::utility_queue::Urgency;
 use mahcode_core::{SessionId, SystemEvent};
 use tracing::warn;
 
@@ -21,6 +23,8 @@ use crate::reflection::merge::{SessionCandidate, merge_scope_group};
 const MIN_DIGEST_CHARS: usize = 200;
 
 static REFLECTION_RUNNING: AtomicBool = AtomicBool::new(false);
+/// The urgency of the run that is going.
+static CURRENT_RUN: Mutex<Option<Urgency>> = Mutex::new(None);
 
 /// Returns `true` if a reflection run is currently executing in this process.
 pub fn is_reflection_running() -> bool {
@@ -69,6 +73,26 @@ pub async fn run_reflection(
     state: &AppState,
     trigger: ReflectionTrigger,
 ) -> Result<ReflectionRunRecord, ServerError> {
+    let urgency = match trigger {
+        ReflectionTrigger::Manual => Urgency::waiting(),
+        ReflectionTrigger::Schedule => Urgency::background(),
+    }
+    .outliving_stop();
+    urgency.clone().scope(reflect(state, trigger, urgency)).await
+}
+
+/// Someone asked for a run while one is going: move it up.
+pub(crate) fn hurry_reflection() {
+    if let Some(urgency) = CURRENT_RUN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        urgency.raise();
+    }
+}
+
+async fn reflect(
+    state: &AppState,
+    trigger: ReflectionTrigger,
+    urgency: Urgency,
+) -> Result<ReflectionRunRecord, ServerError> {
     let settings = ReflectionSettings::load(&state.db);
     let model = settings
         .model
@@ -80,6 +104,7 @@ pub async fn run_reflection(
     crate::utility_model::require_api_model(&model, "Memory reflection")?;
 
     let _guard = RunGuard::try_acquire()?;
+    *CURRENT_RUN.lock().unwrap_or_else(|e| e.into_inner()) = Some(urgency);
     let run = state.db.start_reflection_run(trigger, &model)?;
     let _ = state.event_bus.publish(SystemEvent::ReflectionStarted {
         run_id: run.id.clone(),

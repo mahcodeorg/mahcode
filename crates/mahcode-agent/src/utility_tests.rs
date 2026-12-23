@@ -108,6 +108,7 @@ async fn run(call: UtilityCall) -> (Result<UtilityReply, UtilityError>, String, 
                     preview.clear();
                 }
             }
+            UtilityEvent::Queued | UtilityEvent::Dequeued => {}
         })
         .await;
     (result, preview, delays)

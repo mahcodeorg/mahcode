@@ -74,6 +74,7 @@ export function eventSessionId(event: SystemEvent): string | null {
     case 'reflection_finished':
     case 'session_combine_updated':
     case 'session_combine_retry':
+    case 'session_combine_queued':
     case 'session_combine_removed':
     case 'workspace_created':
     case 'workspace_updated':
@@ -461,7 +462,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       return { ...endCompaction(state), handoff: null, summaryPreview: null };
     case 'session_summary_progress': {
       // Fresh output ends any retry notice.
-      const { retry: _retry, ...current } = state.summaryPreview ?? { text: '', thinking: '' };
+      const { retry: _retry, queued: _queued, ...current } = state.summaryPreview ?? { text: '', thinking: '' };
       const summaryPreview = event.thinking
         ? { ...current, thinking: current.thinking + event.delta }
         : { ...current, text: current.text + event.delta };
@@ -471,6 +472,12 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       if (state.loaded && state.running && !state.compacting && !state.handoff && !state.migration) {
         return { ...state, compacting: true, compactingSince: now, compactionSteps: startSteps(), summaryPreview };
       }
+      return { ...state, summaryPreview };
+    }
+    case 'utility_queued': {
+      if (!state.compacting && !state.handoff && !state.migration) return state;
+      const { retry, ...current } = state.summaryPreview ?? { text: '', thinking: '' };
+      const summaryPreview = event.waiting ? { ...current, queued: true } : { ...current, queued: false, retry };
       return { ...state, summaryPreview };
     }
     case 'utility_retry': {

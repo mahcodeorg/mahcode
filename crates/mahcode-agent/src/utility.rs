@@ -18,6 +18,12 @@ use mahcode_provider::{
 use crate::retry::{PROVIDER_STREAM_IDLE_TIMEOUT, RetryPolicy};
 use crate::runner::CancellationToken;
 use crate::summary_request::{lower_output_cap, open_summary_stream, set_summary_output_limit_for};
+use crate::utility_queue::{Permit, Urgency, UtilityQueue};
+
+/// A wait for a slot shorter than this is not reported.
+const QUEUE_NOTICE_AFTER: Duration = Duration::from_secs(1);
+/// A long wait is reported again, for views opened in the meantime.
+const QUEUE_NOTICE_EVERY: Duration = Duration::from_secs(3);
 
 /// What a reply must contain. A reply without it is retried.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +55,10 @@ pub enum UtilityEvent<'a> {
     Content(&'a str),
     Thinking(&'a str),
     Retrying(&'a RetryNotice),
+    /// Still waiting for a free slot; repeated while the wait lasts.
+    Queued,
+    /// The wait that was reported is over.
+    Dequeued,
 }
 
 /// The finished reply.
@@ -91,6 +101,17 @@ pub struct UtilityCall {
     attempt_timeout: Option<Duration>,
     require: ReplyRequirement,
     cancel: CancellationToken,
+    urgency: Option<Urgency>,
+    queue: Arc<UtilityQueue>,
+}
+
+/// The queue of a call that names none. Unit tests of this crate each get their
+/// own, so one test never waits for another.
+fn default_queue() -> Arc<UtilityQueue> {
+    #[cfg(test)]
+    return UtilityQueue::new(crate::utility_queue::DEFAULT_UTILITY_CONCURRENCY);
+    #[cfg(not(test))]
+    UtilityQueue::global()
 }
 
 impl UtilityCall {
@@ -112,6 +133,8 @@ impl UtilityCall {
             attempt_timeout: None,
             require: ReplyRequirement::Text,
             cancel: CancellationToken::new(),
+            urgency: None,
+            queue: default_queue(),
         }
     }
 
@@ -169,6 +192,51 @@ impl UtilityCall {
         self
     }
 
+    /// Say whether someone waits for this call. Without this it takes the
+    /// surrounding [`Urgency::scope`], and else counts as background.
+    pub fn urgency(mut self, urgency: Urgency) -> Self {
+        self.urgency = Some(urgency);
+        self
+    }
+
+    /// Wait in another queue than the process's. For tests.
+    pub fn in_queue(mut self, queue: Arc<UtilityQueue>) -> Self {
+        self.queue = queue;
+        self
+    }
+
+    /// Wait for a slot, reporting a wait long enough to notice.
+    async fn slot<F>(&self, urgency: &Urgency, on_event: &mut F) -> Result<Permit, UtilityError>
+    where
+        F: FnMut(UtilityEvent<'_>) + Send,
+    {
+        let session_id = session_of(&self.request);
+        let acquire = self.queue.acquire(session_id, urgency.clone());
+        tokio::pin!(acquire);
+        let mut notice = Box::pin(tokio::time::sleep(QUEUE_NOTICE_AFTER));
+        let mut reported = false;
+        loop {
+            tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => return Err(UtilityError::Cancelled),
+                permit = &mut acquire => {
+                    let permit = permit.map_err(|_| UtilityError::Cancelled)?;
+                    if reported {
+                        on_event(UtilityEvent::Dequeued);
+                    }
+                    return Ok(permit);
+                }
+                () = &mut notice => {
+                    reported = true;
+                    on_event(UtilityEvent::Queued);
+                    notice
+                        .as_mut()
+                        .reset(tokio::time::Instant::now() + QUEUE_NOTICE_EVERY);
+                }
+            }
+        }
+    }
+
     /// Run the request until it succeeds, fails for good or is cancelled.
     /// Dropping the future stops it too.
     pub async fn run<F>(mut self, mut on_event: F) -> Result<UtilityReply, UtilityError>
@@ -179,11 +247,17 @@ impl UtilityCall {
             set_summary_output_limit_for(&mut self.request, &model);
         }
         let cancel = self.cancel.clone();
+        let urgency = self
+            .urgency
+            .take()
+            .or_else(Urgency::current)
+            .unwrap_or_else(Urgency::background);
         let mut retries = 0;
         loop {
             if cancel.is_cancelled() {
                 return Err(UtilityError::Cancelled);
             }
+            let permit = self.slot(&urgency, &mut on_event).await?;
             let mut streamed = false;
             let outcome = {
                 let attempt = attempt(
@@ -211,6 +285,7 @@ impl UtilityCall {
                     () = cancel.cancelled() => return Err(UtilityError::Cancelled),
                 }
             };
+            drop(permit);
             let (error, empty) = match outcome {
                 Ok(reply) if satisfies(&reply, self.require) => return Ok(reply),
                 Ok(_) => (
@@ -268,6 +343,13 @@ fn silent(what: &str, idle: Duration) -> ProviderError {
     ))
 }
 
+fn session_of(request: &CompletionRequest) -> SessionId {
+    request
+        .messages
+        .first()
+        .map_or_else(SessionId::new, |message| message.session_id)
+}
+
 /// One request, including the output-cap fallback.
 async fn attempt<F>(
     provider: &dyn LlmProvider,
@@ -279,10 +361,7 @@ async fn attempt<F>(
 where
     F: FnMut(UtilityEvent<'_>) + Send,
 {
-    let session_id = request
-        .messages
-        .first()
-        .map_or_else(SessionId::new, |message| message.session_id);
+    let session_id = session_of(request);
     'request: loop {
         let mut stream = tokio::time::timeout(idle, open_summary_stream(provider, request))
             .await

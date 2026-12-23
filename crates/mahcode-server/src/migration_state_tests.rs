@@ -223,7 +223,12 @@ fn session_with_migration_and_list_entry_report_active_compaction() {
     // Active compaction guard: both endpoints report compacting.
     {
         let _guard =
-            crate::bot_compactor::CompactionRunGuard::start(&state, session_id, SessionStatus::Idle);
+            crate::bot_compactor::CompactionRunGuard::start(
+                &state,
+                session_id,
+                SessionStatus::Idle,
+                mahcode_agent::utility_queue::Urgency::waiting(),
+            );
         let detail =
             crate::migration_state::SessionWithMigration::for_session(&state, record.clone());
         let entry = crate::migration_state::SessionListEntry::for_session(

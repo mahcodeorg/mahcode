@@ -275,6 +275,7 @@ export type HandoffStreamEvent =
   | { type: 'delta'; delta: string }
   | ({ type: 'done' } & HandoffResponse)
   | ({ type: 'retry'; discard: boolean } & ModelRetry)
+  | { type: 'queued'; waiting: boolean }
   | { type: 'error'; message: string };
 
 export interface HandoffModelPreference {
@@ -459,6 +460,7 @@ export type SystemEvent =
     }
   | { type: 'session_summary_progress'; session_id: Uuid; delta: string; thinking?: boolean }
   | ({ type: 'utility_retry'; session_id: Uuid; discard_preview: boolean } & ModelRetry)
+  | { type: 'utility_queued'; session_id: Uuid; waiting: boolean }
   | { type: 'session_handoff_started'; session_id: Uuid; model: string; override_current?: boolean }
   | {
       type: 'session_handoff_finished';
@@ -496,6 +498,8 @@ export type SystemEvent =
       chunk: number;
       chunks: number;
       retry?: ModelRetry;
+      /** The stage's model request waits for a free slot. */
+      queued?: boolean;
     }
   | {
       type: 'bot_context_update_finished';

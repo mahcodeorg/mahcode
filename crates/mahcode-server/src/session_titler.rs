@@ -4,6 +4,7 @@ use mahcode_core::{Message, SessionId, SystemEvent};
 
 use crate::AppState;
 use crate::utility_model::{is_cli_model, utility_call};
+use mahcode_agent::utility_queue::Urgency;
 
 const LLM_TITLE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_TITLE_PROMPT_CHARS: usize = 500;
@@ -186,6 +187,7 @@ async fn llm_title(state: &AppState, session_id: SessionId, model: &str, prompt:
     };
     // A title needs no reasoning effort, whatever the chat uses.
     match call
+        .urgency(Urgency::waiting())
         .effort(None)
         .idle_timeout(LLM_TITLE_TIMEOUT)
         .attempt_timeout(LLM_TITLE_TIMEOUT)

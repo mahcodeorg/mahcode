@@ -354,6 +354,15 @@ export class ApiClient {
     return this.request('PUT', '/api/handoff/model', { model });
   }
 
+  /** How many utility model calls the daemon runs at once. */
+  getUtilityConcurrency(): Promise<{ limit: number }> {
+    return this.request('GET', '/api/utility/concurrency');
+  }
+
+  setUtilityConcurrency(limit: number): Promise<{ limit: number }> {
+    return this.request('PUT', '/api/utility/concurrency', { limit });
+  }
+
   /** Skills an `@name` mention resolves to in the session's project (`GET /api/skills`). */
   listSkills(sessionId: string): Promise<SkillEntry[]> {
     return this.request('GET', `/api/skills?session_id=${encodeURIComponent(sessionId)}`);

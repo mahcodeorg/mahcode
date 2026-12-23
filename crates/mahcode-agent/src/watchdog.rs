@@ -11,6 +11,7 @@ use crate::error::AgentError;
 use crate::retry::RetryPolicy;
 use crate::runner::CancellationToken;
 use crate::utility::{ReplyRequirement, UtilityCall, UtilityError, UtilityEvent};
+use crate::utility_queue::Urgency;
 use crate::watchdog_config::{WatchdogMode, WatchdogSettings};
 
 /// Longest silence tolerated from the watchdog model.
@@ -123,6 +124,8 @@ impl WatchdogEvaluator {
                 ReplyRequirement::Nothing
             };
             let assistant = UtilityCall::from_request(Arc::clone(&self.provider), request.clone())
+                // Supervision: nobody waits, so it stays in the background.
+                .urgency(Urgency::background())
                 .retry(self.retry)
                 .idle_timeout(WATCHDOG_IDLE_TIMEOUT)
                 .require(require)

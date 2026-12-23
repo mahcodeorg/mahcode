@@ -4,16 +4,69 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
-use mahcode_agent::summary_request::publish_summary_retry;
-use mahcode_agent::utility::{RetryNotice, UtilityCall, UtilityError, UtilityEvent};
+use mahcode_agent::summary_request::{publish_summary_queued, publish_summary_retry};
+use mahcode_agent::utility::{UtilityCall, UtilityError, UtilityEvent};
+use mahcode_agent::utility_queue::{
+    DEFAULT_UTILITY_CONCURRENCY, MAX_UTILITY_CONCURRENCY, UtilityQueue,
+};
 use mahcode_agent::{CancellationToken, RetryPolicy};
 use mahcode_core::{Message, SessionId, SystemEvent};
 
 use crate::AppState;
 use crate::dispatch_provider::{parse_model_and_effort, resolve_provider_for_model};
 use crate::error::ServerError;
+
+/// The preference holding how many utility calls may run at once.
+const CONCURRENCY_PREF_KEY: &str = "utility_concurrency";
+
+/// The queue the server's utility calls wait in.
+pub(crate) fn queue(state: &AppState) -> Arc<UtilityQueue> {
+    // Tests run many servers in one process; each gets its own queue.
+    #[cfg(test)]
+    return test_queue::of(state);
+    #[cfg(not(test))]
+    {
+        let _ = state;
+        UtilityQueue::global()
+    }
+}
+
+#[cfg(test)]
+#[path = "utility_model_queue_tests.rs"]
+pub(crate) mod test_queue;
+
+/// The saved limit, or the default.
+pub(crate) fn saved_concurrency(state: &AppState) -> usize {
+    state
+        .db
+        .get_preference(CONCURRENCY_PREF_KEY)
+        .ok()
+        .flatten()
+        .and_then(|value| value.parse().ok())
+        .filter(|limit| (1..=MAX_UTILITY_CONCURRENCY).contains(limit))
+        .unwrap_or(DEFAULT_UTILITY_CONCURRENCY)
+}
+
+/// Apply the saved limit, at daemon start.
+pub(crate) fn apply_saved_concurrency(state: &AppState) {
+    queue(state).set_limit(saved_concurrency(state));
+}
+
+/// Validate, save and apply a new limit.
+pub(crate) fn set_concurrency(state: &AppState, limit: usize) -> Result<(), ServerError> {
+    if !(1..=MAX_UTILITY_CONCURRENCY).contains(&limit) {
+        return Err(ServerError::BadRequest(format!(
+            "the utility call limit must be between 1 and {MAX_UTILITY_CONCURRENCY}"
+        )));
+    }
+    state
+        .db
+        .set_preference(CONCURRENCY_PREF_KEY, &limit.to_string())?;
+    queue(state).set_limit(limit);
+    Ok(())
+}
 
 /// Whether `model_id` runs through a CLI engine, which can drive a chat but
 /// can never serve a utility call.
@@ -65,7 +118,8 @@ pub(crate) fn utility_call(
     Ok(UtilityCall::new(provider, api_model, messages)
         .images(state.model_supports_images(&base))
         .effort(effort)
-        .retry(retry_policy(state)))
+        .retry(retry_policy(state))
+        .in_queue(queue(state)))
 }
 
 /// The model id without its effort selector, for output-limit lookups.
@@ -83,32 +137,127 @@ pub(crate) fn failure(what: &str, error: UtilityError) -> ServerError {
     })
 }
 
-/// Show a retry on the session's progress card. `preview` is whether that card
-/// shows this call's text.
+/// Show a retry, or a wait for a slot, on the session's progress card.
+/// `preview` is whether that card shows this call's text.
 pub(crate) fn publish_retry(
     state: &AppState,
     session_id: SessionId,
     event: &UtilityEvent<'_>,
     preview: bool,
 ) {
-    if let UtilityEvent::Retrying(notice) = event {
-        publish_summary_retry(&state.event_bus, session_id, notice, preview);
+    let bus = &state.event_bus;
+    match event {
+        UtilityEvent::Retrying(notice) => publish_summary_retry(bus, session_id, notice, preview),
+        UtilityEvent::Queued => publish_summary_queued(bus, session_id, true),
+        UtilityEvent::Dequeued => publish_summary_queued(bus, session_id, false),
+        UtilityEvent::Content(_) | UtilityEvent::Thinking(_) => {}
     }
 }
 
-/// Show a retry on the banner of the combine job locking `session_id`.
-pub(crate) fn publish_combine_retry(state: &AppState, session_id: SessionId, notice: &RetryNotice) {
-    let Some(job) = crate::combine_state::active_combine(&session_id) else {
-        return;
-    };
-    let _ = state.event_bus.publish(SystemEvent::SessionCombineRetry {
-        session_ids: crate::combine_state::sessions_of_job(&job.job_id),
-        job_id: job.job_id,
-        attempt: notice.attempt,
-        max_retries: notice.max_retries,
-        retry_in_seconds: notice.retry_in_seconds,
-        error: notice.error.clone(),
-    });
+/// `(calls, of them queued)` per combine job.
+static COMBINE_CALLS: LazyLock<Mutex<HashMap<String, (usize, usize)>>> =
+    LazyLock::new(Mutex::default);
+
+fn combine_calls<T>(edit: impl FnOnce(&mut HashMap<String, (usize, usize)>) -> T) -> T {
+    edit(&mut COMBINE_CALLS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// One call of the combine job locking a session, for the job's banner. The
+/// banner says "waiting" only while none of the job's calls runs.
+pub(crate) struct CombineCall {
+    state: AppState,
+    job: Option<(String, Vec<SessionId>)>,
+    queued: bool,
+}
+
+impl CombineCall {
+    pub(crate) fn enter(state: &AppState, session_id: SessionId) -> Self {
+        let job = crate::combine_state::active_combine(&session_id).map(|job| {
+            let sessions = crate::combine_state::sessions_of_job(&job.job_id);
+            (job.job_id, sessions)
+        });
+        if let Some((job_id, _)) = &job {
+            combine_calls(|calls| calls.entry(job_id.clone()).or_default().0 += 1);
+        }
+        Self {
+            state: state.clone(),
+            job,
+            queued: false,
+        }
+    }
+
+    pub(crate) fn observe(&mut self, event: &UtilityEvent<'_>) {
+        let Some((job_id, session_ids)) = &self.job else {
+            return;
+        };
+        let (job_id, session_ids) = (job_id.clone(), session_ids.clone());
+        let waiting = match event {
+            UtilityEvent::Queued => {
+                let added = !std::mem::replace(&mut self.queued, true);
+                let all_queued = combine_calls(|calls| {
+                    let count = calls.entry(job_id.clone()).or_default();
+                    count.1 += usize::from(added);
+                    count.1 >= count.0
+                });
+                if !all_queued {
+                    return;
+                }
+                true
+            }
+            UtilityEvent::Dequeued => {
+                self.leave_queue();
+                false
+            }
+            UtilityEvent::Retrying(notice) => {
+                let _ = self.state.event_bus.publish(SystemEvent::SessionCombineRetry {
+                    job_id,
+                    session_ids,
+                    attempt: notice.attempt,
+                    max_retries: notice.max_retries,
+                    retry_in_seconds: notice.retry_in_seconds,
+                    error: notice.error.clone(),
+                });
+                return;
+            }
+            UtilityEvent::Content(_) | UtilityEvent::Thinking(_) => return,
+        };
+        let _ = self
+            .state
+            .event_bus
+            .publish(SystemEvent::SessionCombineQueued {
+                job_id,
+                session_ids,
+                waiting,
+            });
+    }
+
+    fn leave_queue(&mut self) {
+        if std::mem::take(&mut self.queued)
+            && let Some((job_id, _)) = &self.job
+        {
+            combine_calls(|calls| {
+                if let Some(count) = calls.get_mut(job_id) {
+                    count.1 = count.1.saturating_sub(1);
+                }
+            });
+        }
+    }
+}
+
+impl Drop for CombineCall {
+    fn drop(&mut self) {
+        self.leave_queue();
+        if let Some((job_id, _)) = &self.job {
+            combine_calls(|calls| {
+                if let Some(count) = calls.get_mut(job_id) {
+                    count.0 = count.0.saturating_sub(1);
+                    if count.0 == 0 {
+                        calls.remove(job_id);
+                    }
+                }
+            });
+        }
+    }
 }
 
 type Stops = Mutex<HashMap<SessionId, Vec<(u64, CancellationToken)>>>;
@@ -159,7 +308,8 @@ impl Drop for CancelScope {
 }
 
 /// Stop every utility call registered for `session_id`.
-pub(crate) fn stop_session_calls(session_id: SessionId) {
+pub(crate) fn stop_session_calls(state: &AppState, session_id: SessionId) {
+    queue(state).remove_stopped(session_id);
     let stops = STOPS.lock().unwrap_or_else(|e| e.into_inner());
     for (_, token) in stops.get(&session_id).into_iter().flatten() {
         token.cancel();

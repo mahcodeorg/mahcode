@@ -5,11 +5,12 @@
 //! providers (native, Claude Code, Antigravity, Codex). Never deletes
 //! historical messages.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
 use chrono::Utc;
+use mahcode_agent::utility_queue::Urgency;
 use mahcode_core::{Message, Role, SessionId, SessionStatus, SystemEvent, TokenUsage};
 use serde::Serialize;
 use tokio::sync::Mutex;
@@ -38,15 +39,27 @@ pub const BOT_IDLE_COMPACT_AFTER_SECS: i64 = 3600;
 pub const BOT_IDLE_SWEEP_INTERVAL: Duration = Duration::from_secs(120);
 
 /// Process-wide registry of sessions currently running a bot compaction.
-static ACTIVE_COMPACTIONS: LazyLock<RwLock<HashSet<SessionId>>> =
-    LazyLock::new(|| RwLock::new(HashSet::new()));
+static ACTIVE_COMPACTIONS: LazyLock<RwLock<HashMap<SessionId, Urgency>>> =
+    LazyLock::new(RwLock::default);
+
+/// Someone now waits for the chat: move its compaction's queued calls up.
+pub(crate) fn hurry(session_id: &SessionId) {
+    let urgency = ACTIVE_COMPACTIONS
+        .read()
+        .ok()
+        .and_then(|map| map.get(session_id).cloned());
+    if let Some(urgency) = urgency {
+        urgency.raise();
+        crate::bot_context_update::hurry_session(session_id);
+    }
+}
 
 /// Returns `true` when `session_id` has an active bot compaction in flight.
 pub fn is_compacting(session_id: &SessionId) -> bool {
     ACTIVE_COMPACTIONS
         .read()
         .ok()
-        .is_some_and(|set| set.contains(session_id))
+        .is_some_and(|map| map.contains_key(session_id))
 }
 
 /// RAII lifecycle guard for a bot compaction run.
@@ -68,9 +81,10 @@ impl CompactionRunGuard {
         state: &AppState,
         session_id: SessionId,
         previous_status: SessionStatus,
+        urgency: Urgency,
     ) -> Self {
-        if let Ok(mut set) = ACTIVE_COMPACTIONS.write() {
-            set.insert(session_id);
+        if let Ok(mut map) = ACTIVE_COMPACTIONS.write() {
+            map.insert(session_id, urgency);
         }
         let _ = state
             .db
@@ -248,7 +262,8 @@ pub async fn compact_session(
         .try_lock()
         .map_err(|_| ServerError::RunningSession(session_id.to_string()))?;
     let bot = state.db.get_bot_by_session_id(&session_id)?;
-    compact_session_inner(state, session_id, bot.as_ref(), model_override, false, true).await
+    let how = Urgency::waiting();
+    compact_session_inner(state, session_id, bot.as_ref(), model_override, false, true, how).await
 }
 
 /// Run a non-destructive split-tail compaction on any session when the caller
@@ -264,7 +279,8 @@ pub(crate) async fn compact_session_locked(
     model_override: Option<&str>,
 ) -> Result<BotCompactOutcome, ServerError> {
     let bot = state.db.get_bot_by_session_id(&session_id)?;
-    compact_session_inner(state, session_id, bot.as_ref(), model_override, true, true).await
+    let how = Urgency::waiting();
+    compact_session_inner(state, session_id, bot.as_ref(), model_override, true, true, how).await
 }
 
 /// Run a non-destructive split-tail compaction on the bot identified by `bot_id`.
@@ -281,7 +297,7 @@ pub async fn compact_bot_session(
     state: &AppState,
     bot_id: &str,
 ) -> Result<BotCompactOutcome, ServerError> {
-    compact_bot(state, bot_id, true).await
+    compact_bot(state, bot_id, true, Urgency::waiting()).await
 }
 
 /// `explicit` is a person or bot asking; automatic triggers pass `false`.
@@ -289,6 +305,7 @@ async fn compact_bot(
     state: &AppState,
     bot_id: &str,
     explicit: bool,
+    urgency: Urgency,
 ) -> Result<BotCompactOutcome, ServerError> {
     let bot = state
         .db
@@ -300,7 +317,8 @@ async fn compact_bot(
         .try_lock()
         .map_err(|_| ServerError::RunningSession(bot.session_id.to_string()))?;
 
-    compact_session_inner(state, bot.session_id, Some(&bot), None, false, explicit).await
+    let session_id = bot.session_id;
+    compact_session_inner(state, session_id, Some(&bot), None, false, explicit, urgency).await
 }
 
 async fn compact_session_inner(
@@ -310,6 +328,7 @@ async fn compact_session_inner(
     model_override: Option<&str>,
     allow_running_status: bool,
     explicit: bool,
+    urgency: Urgency,
 ) -> Result<BotCompactOutcome, ServerError> {
     let previous_status = match state.db.get_session(&session_id)? {
         Some(session) if session.status == SessionStatus::Running && !allow_running_status => {
@@ -381,7 +400,7 @@ async fn compact_session_inner(
         })
         .map(|v| v as i64);
 
-    let run_guard = CompactionRunGuard::start(state, session_id, previous_status);
+    let run_guard = CompactionRunGuard::start(state, session_id, previous_status, urgency.clone());
 
     // Summary and context update run side by side; a failed or slow update
     // never fails the compaction, and committed context edits always stay.
@@ -393,7 +412,7 @@ async fn compact_session_inner(
     // The first reading of a long history takes too long to hold the chat for.
     let context_task = context_bot.and_then(|b| {
         if state.db.context_state(&b.id).is_ok_and(|s| s.built) {
-            Some(crate::bot_context_update::spawn_held_update(state, &b.id))
+            Some(crate::bot_context_update::spawn_held_update(state, &b.id, &urgency))
         } else {
             drop(crate::bot_context_update::spawn_update(
                 state,
@@ -403,15 +422,17 @@ async fn compact_session_inner(
             None
         }
     });
-    let summarized = crate::bot_compactor_summary::summarize_older(
-        state,
-        session_id,
-        &selected_model_id,
-        prompt,
-        prev_checkpoint.as_ref(),
-        &split.older,
-    )
-    .await;
+    let summarized = urgency
+        .clone()
+        .scope(crate::bot_compactor_summary::summarize_older(
+            state,
+            session_id,
+            &selected_model_id,
+            prompt,
+            prev_checkpoint.as_ref(),
+            &split.older,
+        ))
+        .await;
     if summarized.is_ok() && context_task.as_ref().is_some_and(|task| !task.is_finished()) {
         let _ = state
             .event_bus
@@ -712,7 +733,8 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             let task_in_flight = in_flight.clone();
             let bot_id = bot.id.clone();
             tokio::spawn(async move {
-                match compact_bot(&task_state, &bot_id, false).await {
+                // The turn just ended, so its user is likely still there.
+                match compact_bot(&task_state, &bot_id, false, Urgency::waiting()).await {
                     Ok(outcome) if !outcome.noop => {
                         tracing::info!(
                             %session_id,
@@ -856,7 +878,9 @@ pub(crate) async fn sweep_idle_bot_compactions(
     }
     // Side by side, so one bot's slow compaction does not delay the others.
     let compactions = due.iter().map(|bot| async move {
-        match compact_bot(state, &bot.id, false).await {
+        // Nobody asked: it waits behind others until someone opens or
+        // messages the chat.
+        match compact_bot(state, &bot.id, false, Urgency::background()).await {
             Ok(outcome) if !outcome.noop => {
                 tracing::info!(
                     session_id = %bot.session_id,

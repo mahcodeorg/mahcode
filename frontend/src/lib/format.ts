@@ -94,3 +94,6 @@ export function prettyJson(value: unknown): string {
 export function retryText(retry: { attempt: number; max_retries: number; retry_in_seconds: number }): string {
   return `Retrying ${retry.attempt} of ${retry.max_retries} in ${retry.retry_in_seconds}s`;
 }
+
+/** A utility model call queued behind the daemon's limit on parallel calls. */
+export const WAITING_FOR_SLOT = 'Waiting for a free slot';

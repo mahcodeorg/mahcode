@@ -367,6 +367,7 @@ pub async fn start_server(
         processes,
         terminals,
     };
+    crate::utility_model::apply_saved_concurrency(&state);
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
     let listener = TcpListener::bind(addr).await?;
     tracing::info!(%addr, "mahcode server listening");

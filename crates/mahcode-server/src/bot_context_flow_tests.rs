@@ -762,7 +762,7 @@ async fn stopping_the_session_ends_the_wait_for_the_context_update() {
         matches!(e, SystemEvent::CompactionSummaryReady { .. })
     })
     .await;
-    crate::utility_model::stop_session_calls(bot.session_id);
+    crate::utility_model::stop_session_calls(&fx.state, bot.session_id);
     compaction.await.unwrap().unwrap();
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
     assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
