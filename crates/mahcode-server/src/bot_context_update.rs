@@ -21,10 +21,11 @@ use crate::dispatch::load_full_history;
 use crate::error::ServerError;
 use crate::utility_model;
 
-/// Minimum time between background update attempts.
+/// Minimum time between updates of a chat that never goes quiet.
 const HOURLY_AFTER_MS: i64 = 3_600_000;
-/// The same while the first reading of the history is unfinished.
-const BUILD_RETRY_AFTER_MS: i64 = 600_000;
+/// How long the sweep waits after a failed attempt, and between attempts while
+/// the first reading of the history is unfinished.
+const RETRY_AFTER_MS: i64 = 600_000;
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 /// Upper bound on one attempt of a model request. Reasoning models stream for
 /// minutes, so only silence (the idle timeout) means a call is stuck.
@@ -115,24 +116,13 @@ fn urgency_of(trigger: &str) -> Urgency {
     .outliving_stop()
 }
 
-/// Start an update, waiting for a running one first, then processing whatever
-/// that one left. Always runs in the background without holding the chat.
-pub(crate) fn spawn_update(
+/// Start an update in the background, without holding the chat, unless one is
+/// running; `None` when it is.
+pub(crate) fn try_spawn_update(
     state: &AppState,
     bot_id: &str,
     trigger: &'static str,
-) -> JoinHandle<()> {
-    let urgency = urgency_of(trigger);
-    let (state, bot_id) = (state.clone(), bot_id.to_string());
-    tokio::spawn(async move {
-        let lock = lock_for(&state, &bot_id).lock_owned().await;
-        let slot = Slot::claim(&state, &bot_id, lock, &urgency);
-        urgency.scope(run(&state, &bot_id, trigger, slot)).await;
-    })
-}
-
-/// Start an update unless one is running; `false` when it is.
-pub(crate) fn try_spawn_update(state: &AppState, bot_id: &str, trigger: &'static str) -> bool {
+) -> Option<JoinHandle<()>> {
     let urgency = urgency_of(trigger);
     let Ok(lock) = lock_for(state, bot_id).try_lock_owned() else {
         if urgency.is_waiting()
@@ -140,15 +130,14 @@ pub(crate) fn try_spawn_update(state: &AppState, bot_id: &str, trigger: &'static
         {
             current.raise();
         }
-        return false;
+        return None;
     };
     // Marked before returning, so a client that reads right away sees it.
     let slot = Slot::claim(state, bot_id, lock, &urgency);
     let (state, bot_id) = (state.clone(), bot_id.to_string());
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         urgency.scope(run(&state, &bot_id, trigger, slot)).await;
-    });
-    true
+    }))
 }
 
 /// Rows after the bookmark, limited to completed turns when `running`.
@@ -268,23 +257,37 @@ pub(crate) fn history_read(state: &AppState, bot: &BotRecord) -> (usize, usize) 
     (count_messages(read), count_messages(&rows))
 }
 
-/// Whether the background sweep should update this bot at `now`.
-pub(crate) fn hourly_due(state: &AppState, bot: &BotRecord, now: DateTime<Utc>) -> bool {
+/// The trigger of the update the background sweep should start at `now`, if
+/// any. `quiet`: the chat has been idle long enough to be read now.
+pub(crate) fn sweep_trigger(
+    state: &AppState,
+    bot: &BotRecord,
+    now: DateTime<Utc>,
+    quiet: bool,
+) -> Option<&'static str> {
     if !bot.context_enabled || lock_for(state, &bot.id).try_lock().is_err() {
-        return false;
+        return None;
     }
-    let Ok(at) = state.db.context_state(&bot.id) else {
-        return false;
+    let at = state.db.context_state(&bot.id).ok()?;
+    let waited = |pause| {
+        at.last_attempt_at
+            .is_none_or(|last| now.timestamp_millis() - last >= pause)
     };
-    let pause = if at.built {
-        HOURLY_AFTER_MS
-    } else {
-        BUILD_RETRY_AFTER_MS
-    };
-    at.last_attempt_at
-        .is_none_or(|last| now.timestamp_millis() - last >= pause)
-        // An unbuilt page is due even with nothing to read, to mark it built.
-        && (!at.built || pending_messages(state, bot) > 0)
+    let failed = at.last_error.is_some();
+    if (failed || !at.built) && !waited(RETRY_AFTER_MS) {
+        return None;
+    }
+    // An unbuilt page is due even with nothing to read, to mark it built.
+    if !at.built {
+        return Some("hourly");
+    }
+    if pending_messages(state, bot) == 0 {
+        return None;
+    }
+    if quiet && !is_turn_busy(state, &bot.session_id) {
+        return Some("idle");
+    }
+    (failed || waited(HOURLY_AFTER_MS)).then_some("hourly")
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -330,7 +333,6 @@ impl RunGuard {
                 session_id: bot.session_id,
                 bot_id: bot.id.clone(),
                 trigger: trigger.to_string(),
-                holds_chat: false,
             });
         Self {
             state: state.clone(),
@@ -360,7 +362,6 @@ impl RunGuard {
                 session_id: self.session_id,
                 bot_id: self.bot_id.clone(),
                 trigger: self.trigger.to_string(),
-                holds_chat: false,
                 stage: stage.to_string(),
                 chunk,
                 chunks,
@@ -390,7 +391,6 @@ impl RunGuard {
                 session_id: self.session_id,
                 bot_id: self.bot_id.clone(),
                 trigger: self.trigger.to_string(),
-                holds_chat: false,
                 ok: error.is_none(),
                 added: self.stats.added,
                 updated: self.stats.updated,

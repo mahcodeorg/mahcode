@@ -98,6 +98,8 @@ mod bot_context_api_tests;
 #[cfg(test)]
 mod bot_context_build_tests;
 #[cfg(test)]
+mod bot_context_trigger_tests;
+#[cfg(test)]
 #[path = "routes_bots_tests.rs"]
 mod routes_bots_tests;
 #[cfg(test)]

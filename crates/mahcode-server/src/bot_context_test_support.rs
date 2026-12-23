@@ -358,7 +358,8 @@ impl Fixture {
 
     /// Run a manual update to completion.
     pub async fn update(&self, bot: &BotRecord) {
-        crate::bot_context_update::spawn_update(&self.state, &bot.id, "manual")
+        crate::bot_context_update::try_spawn_update(&self.state, &bot.id, "manual")
+            .expect("no update running")
             .await
             .unwrap();
     }

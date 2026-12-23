@@ -35,8 +35,7 @@ import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
-import { useContextStepSync } from '../../session/useContextStepSync';
-import { CompactionProgressCard, compactionCardVisible } from './CompactionProgressCard';
+import { CompactionProgressCard } from './CompactionProgressCard';
 import { SummaryProgressCard } from './SummaryProgressCard';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
@@ -255,14 +254,6 @@ export function SessionPane({
   const isCompacting = state.compacting || (!state.loaded && Boolean(record?.compacting || bot?.compacting));
   const compactingSince = state.compactingSince ?? (isCompacting ? state.turnStartedAt : null);
   const isBusy = isCombining || isMigrating || isHandingOff || isCompacting;
-  const contextBuilding = useContextStepSync(
-    api,
-    socket,
-    session.store,
-    bot?.context_enabled ? bot.id : null,
-    isCompacting,
-    state.compactionSteps?.context?.status ?? null,
-  );
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -777,16 +768,8 @@ export function SessionPane({
               onOpenSession={onSelectSession ? showAttachedSession : undefined}
             />
           )}
-          {compactionCardVisible(isCompacting, state.compactionSteps) ? (
-            <CompactionProgressCard
-              preview={state.summaryPreview}
-              startedAt={compactingSince}
-              compacting={isCompacting}
-              steps={state.compactionSteps}
-              contextEnabled={bot?.context_enabled === true}
-              contextBuilding={contextBuilding}
-              onDismiss={() => session.store.dispatch({ type: 'dismiss_compaction_steps' })}
-            />
+          {isCompacting ? (
+            <CompactionProgressCard preview={state.summaryPreview} startedAt={compactingSince} />
           ) : null}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {

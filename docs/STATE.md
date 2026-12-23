@@ -6,6 +6,12 @@
 
 ---
 
+### Bot Context is updated before idle compaction, not by it (2026-12-23)
+
+- The sweep reads a quiet chat into Bot Context after 30 minutes (hourly while busy, 10 minutes after a failure). Idle compaction (60 minutes) waits for it, at most until 75.
+- Compaction no longer starts or shows an update. Removed the card's second step, `holds_chat`, `compaction_summary_ready` and `context_refresh_started`; a no-op `/compact` now always reports `compaction_completed`.
+- Gates: GATES
+
 ### New Project Bot charter (2026-12-23)
 
 - The charter is the agreed text: sessions are the bot's agents, a model is always passed, schedules target the bot, and it sets up `local-mahcode` if missing (per-engine `mcp add`, `bot_mcp_setup.rs`). Git and no-git projects differ; native bots name `memory` / `automations`.

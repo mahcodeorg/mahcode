@@ -110,16 +110,14 @@ async fn dispatch_compact_locked(
 
     match result {
         Ok(outcome) if outcome.noop => {
-            if !outcome.context_refresh_started {
-                let _ = state.event_bus.publish(SystemEvent::CompactionCompleted {
-                    session_id,
-                    original_message_count: outcome.kept_tail_messages,
-                    compacted_message_count: 0,
-                    tokens_before: 0,
-                    tokens_after: 0,
-                    summary: None,
-                });
-            }
+            let _ = state.event_bus.publish(SystemEvent::CompactionCompleted {
+                session_id,
+                original_message_count: outcome.kept_tail_messages,
+                compacted_message_count: 0,
+                tokens_before: 0,
+                tokens_after: 0,
+                summary: None,
+            });
             let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
                 session_id,
                 duration_ms: turn_start.elapsed().as_millis() as u64,

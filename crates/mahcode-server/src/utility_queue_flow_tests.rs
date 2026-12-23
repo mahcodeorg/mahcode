@@ -106,7 +106,7 @@ async fn an_idle_compaction_waits_until_someone_waits_for_it() {
         let later = chrono::Utc::now() + chrono::Duration::hours(2);
         sweep_idle_bot_compactions(&state, later).await
     });
-    // Only the summary waits; Bot Context runs in the background after compaction finishes.
+    // The summary and the update the sweep started both wait.
     until_queued(&fx, 1).await;
     wait_for(&mut events, |e| {
         matches!(e, SystemEvent::UtilityQueued { waiting: true, .. })
@@ -133,7 +133,7 @@ async fn update_now_moves_a_queued_hourly_update_up() {
     let _held = busy_background(&fx).await;
     let mut events = fx.state.event_bus.subscribe();
 
-    assert!(try_spawn_update(&fx.state, &bot.id, "hourly"));
+    assert!(try_spawn_update(&fx.state, &bot.id, "hourly").is_some());
     until_queued(&fx, 1).await;
     wait_for(&mut events, |e| {
         matches!(e, SystemEvent::BotContextProgress { queued: true, .. })
@@ -143,7 +143,7 @@ async fn update_now_moves_a_queued_hourly_update_up() {
     queue(&fx.state).remove_stopped(bot.session_id);
     assert_eq!(queue(&fx.state).queued(), 1);
 
-    assert!(!try_spawn_update(&fx.state, &bot.id, "manual"));
+    assert!(try_spawn_update(&fx.state, &bot.id, "manual").is_none());
     wait_for(&mut events, finished).await;
     assert_eq!(fx.texts(&bot), ["Deploy from branch release/7"]);
 }

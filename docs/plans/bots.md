@@ -190,6 +190,17 @@ Designed as a clean, provider-agnostic module (scoped to bots in v1, reusable fo
 5. **Auto-Trigger:**
    - After a bot session finishes a turn (transitions to idle/completed), if `auto_compact_tokens > 0` and latest `context_tokens >= auto_compact_tokens`, spawn a background auto-compaction (serialized under the session's turn lock so it never collides with an incoming message).
 
+### 6.1 Bot Context updates and compaction
+
+Bots with `context_enabled` keep a page of lasting facts. Updates run silently at background urgency: they never lock the chat, block a message or show a card in it (progress and "Update now" are on the Bot Context page). The 2-minute sweep (`bot_compactor.rs`, `bot_context_update.rs`) starts one, independently of `auto_compact_on_idle`, when:
+
+- **Quiet chat:** the last user or assistant message is at least 30 minutes old, no turn is running and there are messages after the bookmark.
+- **Busy chat:** there are completed, unread messages and an hour has passed since the last attempt.
+- **After a failure:** 10 minutes have passed.
+- **First reading of the history:** unfinished, at most every 10 minutes.
+
+Compaction (idle, token threshold, manual, watchdog) starts no update: it snapshots the page as it is into the checkpoint. Messages compacted before being read are read later from the database, from the bookmark. Only idle compaction waits: while an update runs or messages are unread it leaves the bot to a later sweep, until the chat has been idle for 75 minutes.
+
 ---
 
 ## 7. MCP Extensions (`mcp_bot_tools.rs` + `mcp_tools.rs` + `mcp_automation_tools.rs`)

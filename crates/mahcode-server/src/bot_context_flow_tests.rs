@@ -4,14 +4,12 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use chrono::{Duration as ChronoDuration, Utc};
 use mahcode_core::{Message, Role, SessionStatus, SystemEvent, ToolCall};
 use serde_json::json;
 use tokio::sync::Semaphore;
 
 use crate::bot_compactor::{
     build_external_checkpoint_seed, build_native_checkpoint_history, compact_bot_session,
-    compact_session, sweep_idle_bot_compactions,
 };
 use crate::bot_context_test_support::{Fixture, Kind, drain, finished, fixture, wait_for};
 use crate::db_bots::{BotPatch, BotRecord};
@@ -41,45 +39,20 @@ fn triggers(events: &[SystemEvent]) -> Vec<(&'static str, String)> {
 }
 
 #[tokio::test]
-async fn compaction_spawns_background_context_update_and_keeps_checkpoint_snapshot_frozen() {
+async fn a_later_update_leaves_the_checkpoint_snapshot_frozen() {
     let fx = fixture();
     let bot = fx.bot("b1", true);
     add_user_item(&fx, &bot, "key_facts", "Initial frozen fact");
     with_facts(&fx, &bot);
     let mut events = fx.state.event_bus.subscribe();
 
-    let outcome = compact_bot_session(&fx.state, &bot.id).await.unwrap();
-    assert!(!outcome.noop);
-    assert!(outcome.context_refresh_started);
-    // Compaction already unlocked the session before the background update ran.
-    assert!(!crate::bot_compactor::is_compacting(&bot.id.parse().unwrap_or(bot.session_id)));
-    assert_eq!(
-        fx.state.db.get_session(&bot.session_id).unwrap().unwrap().status,
-        SessionStatus::Idle
-    );
-
-    let mut seen = drain(&mut events);
-    if !seen.iter().any(finished) {
-        seen.extend(wait_for(&mut events, finished).await);
-    }
-    let compaction_pos = seen
-        .iter()
-        .position(|e| matches!(e, SystemEvent::CompactionCompleted { .. }))
-        .unwrap();
-    let ctx_started_pos = seen
-        .iter()
-        .position(|e| matches!(e, SystemEvent::BotContextUpdateStarted { .. }))
-        .unwrap();
-    assert!(
-        compaction_pos < ctx_started_pos,
-        "Bot Context must start after compaction finishes"
-    );
+    assert!(!compact_bot_session(&fx.state, &bot.id).await.unwrap().noop);
+    drain(&mut events);
+    fx.update(&bot).await;
+    let seen = drain(&mut events);
     assert_eq!(
         triggers(&seen),
-        [
-            ("started", "compaction".into()),
-            ("finished", "compaction".into())
-        ]
+        [("started", "manual".into()), ("finished", "manual".into())]
     );
     for event in &seen {
         assert_eq!(
@@ -87,17 +60,11 @@ async fn compaction_spawns_background_context_update_and_keeps_checkpoint_snapsh
             Some(bot.session_id),
             "{event:?}"
         );
-        if let SystemEvent::BotContextUpdateStarted { holds_chat, .. }
-        | SystemEvent::BotContextProgress { holds_chat, .. }
-        | SystemEvent::BotContextUpdateFinished { holds_chat, .. } = event
-        {
-            assert!(!holds_chat, "background update must never hold the chat");
-        }
     }
     for stage in ["reading", "extracting", "verifying", "saving"] {
         assert!(seen.iter().any(|e| matches!(e,
-            SystemEvent::BotContextProgress { stage: s, trigger, chunk: 1, chunks: 1, .. }
-                if s == stage && trigger == "compaction")));
+            SystemEvent::BotContextProgress { stage: s, chunk: 1, chunks: 1, .. }
+                if s == stage)));
     }
     assert!(
         fx.texts(&bot)
@@ -172,11 +139,11 @@ async fn feature_off_leaves_prompts_and_summary_unchanged() {
             continue;
         }
         assert!(fx.calls(Kind::Extract).is_empty());
-        assert!(drain(&mut events).iter().all(|e| !matches!(
-            e,
-            SystemEvent::CompactionSummaryReady { .. }
-                | SystemEvent::BotContextUpdateStarted { .. }
-        )));
+        assert!(
+            drain(&mut events)
+                .iter()
+                .all(|e| !matches!(e, SystemEvent::BotContextUpdateStarted { .. }))
+        );
         let cp = fx
             .state
             .db
@@ -241,14 +208,9 @@ async fn context_and_summary_failures_do_not_take_each_other_down() {
     let bot = fx.bot("b1", true);
     add_user_item(&fx, &bot, "key_facts", "Previous page fact");
     with_facts(&fx, &bot);
-    let mut events = fx.state.event_bus.subscribe();
     fx.model.fail_extract.store(true, Ordering::SeqCst);
-    let outcome = compact_bot_session(&fx.state, &bot.id).await.unwrap();
-    assert!(!outcome.noop);
-    let mut seen = drain(&mut events);
-    if !seen.iter().any(finished) {
-        seen.extend(wait_for(&mut events, finished).await);
-    }
+    fx.update(&bot).await;
+    assert!(!compact_bot_session(&fx.state, &bot.id).await.unwrap().noop);
     let at = fx.state.db.context_state(&bot.id).unwrap();
     assert!(at.last_error.unwrap().contains("scripted"));
     assert!(at.bookmark_message_id.is_none());
@@ -258,232 +220,11 @@ async fn context_and_summary_failures_do_not_take_each_other_down() {
     fx.model.fail_summary.store(true, Ordering::SeqCst);
     fx.turn(&bot, "more", "yes");
     assert!(compact_bot_session(&fx.state, &bot.id).await.is_err());
-    assert!(
-        drain(&mut events)
-            .iter()
-            .all(|e| !matches!(e, SystemEvent::BotContextUpdateStarted { .. })),
-        "failed compaction does not spawn context update"
-    );
-}
-
-#[tokio::test]
-async fn noop_manual_compaction_still_updates_and_session_compaction_counts() {
-    let fx = fixture();
-    let bot = fx.bot("b1", true);
-    fx.turn(&bot, "FACT: focus | Only one turn so far", "ok");
-    let mut events = fx.state.event_bus.subscribe();
-    assert!(compact_bot_session(&fx.state, &bot.id).await.unwrap().noop);
-    wait_for(&mut events, finished).await;
-    assert_eq!(fx.texts(&bot), ["Only one turn so far"]);
-
-    fx.turn(&bot, "FACT: focus | Second thing", "ok");
-    let outcome = compact_session(&fx.state, bot.session_id, None)
-        .await
-        .unwrap();
-    assert!(!outcome.noop);
-    assert!(outcome.context_refresh_started);
-    let seen = drain(&mut events);
-    if !seen.iter().any(finished) {
-        wait_for(&mut events, finished).await;
-    }
-    assert_eq!(fx.texts(&bot).len(), 2);
-}
-
-#[tokio::test]
-async fn compaction_unlocks_immediately_without_waiting_for_built_context_update() {
-    let fx = fixture();
-    let bot = fx.bot("b1", true);
-    with_facts(&fx, &bot);
-    let gate = Arc::new(Semaphore::new(0));
-    *fx.model.gate.lock().unwrap() = Some(gate.clone());
-    let mut events = fx.state.event_bus.subscribe();
-
-    let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        compact_bot_session(&fx.state, &bot.id),
-    )
-    .await
-    .expect("compaction must not wait for a blocked Bot Context update")
-    .unwrap();
-    assert!(!outcome.noop);
-    assert!(outcome.context_refresh_started);
-    assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
-    assert!(fx.state.db.turn_lock(bot.session_id).try_lock().is_ok());
+    fx.update(&bot).await;
     assert_eq!(
-        fx.state.db.get_session(&bot.session_id).unwrap().unwrap().status,
-        SessionStatus::Idle
+        fx.texts(&bot),
+        ["Previous page fact", "Deploy from branch release/7"]
     );
-
-    let seen = drain(&mut events);
-    assert!(
-        !seen
-            .iter()
-            .any(|e| matches!(e, SystemEvent::CompactionSummaryReady { .. })),
-        "compaction no longer waits after summary"
-    );
-
-    // The background update is still running and finishes cleanly once unblocked.
-    gate.add_permits(10);
-    let mut rest = seen;
-    if !rest.iter().any(finished) {
-        rest.extend(wait_for(&mut events, finished).await);
-    }
-    assert!(matches!(
-        rest.iter().find(|e| finished(e)),
-        Some(SystemEvent::BotContextUpdateFinished {
-            ok: true,
-            holds_chat: false,
-            ..
-        })
-    ));
-    assert_eq!(fx.texts(&bot), ["Deploy from branch release/7"]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_long_backfill_stops_holding_up_compaction() {
-    let fx = fixture();
-    let bot = fx.bot("b1", true);
-    with_facts(&fx, &bot);
-    fx.model.slow_steps.store(3, Ordering::SeqCst);
-    let mut events = fx.state.event_bus.subscribe();
-    let started = tokio::time::Instant::now();
-    compact_bot_session(&fx.state, &bot.id).await.unwrap();
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
-    let seen = wait_for(&mut events, finished).await;
-    assert!(matches!(
-        seen.last(),
-        Some(SystemEvent::BotContextUpdateFinished { holds_chat: false, .. })
-    ));
-    assert_eq!(
-        fx.texts(&bot).len(),
-        1,
-        "the update still finished afterwards"
-    );
-}
-
-#[tokio::test]
-async fn compaction_does_not_wait_for_a_running_update_and_queues_its_own_run() {
-    let fx = fixture();
-    let bot = fx.bot("b1", true);
-    with_facts(&fx, &bot);
-    let gate = Arc::new(Semaphore::new(0));
-    *fx.model.gate.lock().unwrap() = Some(gate.clone());
-    let mut events = fx.state.event_bus.subscribe();
-
-    assert!(crate::bot_context_update::try_spawn_update(
-        &fx.state, &bot.id, "manual"
-    ));
-    assert!(crate::bot_context_update::is_updating(&fx.state, &bot.id));
-    assert!(!crate::bot_context_update::try_spawn_update(
-        &fx.state, &bot.id, "manual"
-    ));
-    // A background update neither takes the turn lock nor marks the session.
-    assert!(fx.state.db.turn_lock(bot.session_id).try_lock().is_ok());
-    let session = fx.state.db.get_session(&bot.session_id).unwrap().unwrap();
-    assert_eq!(session.status, SessionStatus::Idle);
-
-    // Compaction completes immediately even while the manual update is blocked.
-    let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        compact_bot_session(&fx.state, &bot.id),
-    )
-    .await
-    .expect("compaction must not wait behind a running manual update")
-    .unwrap();
-    assert!(!outcome.noop);
-    assert!(outcome.context_refresh_started);
-    assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
-
-    gate.add_permits(10);
-    let mut seen = drain(&mut events);
-    while triggers(&seen).iter().filter(|(k, _)| *k == "finished").count() < 2 {
-        seen.extend(wait_for(&mut events, finished).await);
-    }
-    assert_eq!(
-        triggers(&seen),
-        [
-            ("started", "manual".into()),
-            ("finished", "manual".into()),
-            ("started", "compaction".into()),
-            ("finished", "compaction".into()),
-        ]
-    );
-    assert_eq!(
-        fx.calls(Kind::Extract).len(),
-        1,
-        "nothing was processed twice"
-    );
-    assert!(!crate::bot_context_update::is_updating(&fx.state, &bot.id));
-}
-
-#[tokio::test]
-async fn hourly_sweep_runs_only_with_new_messages_and_after_an_hour() {
-    let fx = fixture();
-    let bot = fx.bot("b1", true);
-    let mut events = fx.state.event_bus.subscribe();
-    let now = Utc::now();
-    sweep_idle_bot_compactions(&fx.state, now).await;
-    assert!(fx.calls(Kind::Extract).is_empty() && drain(&mut events).is_empty());
-
-    fx.turn(&bot, "FACT: focus | First", "ok");
-    sweep_idle_bot_compactions(&fx.state, now).await;
-    let seen = wait_for(&mut events, finished).await;
-    assert_eq!(triggers(&seen)[0], ("started", "hourly".into()));
-
-    // Nothing new: no model call, however long it has been.
-    sweep_idle_bot_compactions(&fx.state, now + ChronoDuration::hours(5)).await;
-    fx.turn(&bot, "FACT: focus | Second", "ok");
-    // Too soon after the last attempt.
-    sweep_idle_bot_compactions(&fx.state, now + ChronoDuration::minutes(5)).await;
-    assert!(drain(&mut events).is_empty());
-    assert_eq!(fx.calls(Kind::Extract).len(), 1);
-
-    sweep_idle_bot_compactions(&fx.state, now + ChronoDuration::hours(2)).await;
-    wait_for(&mut events, finished).await;
-    assert_eq!(fx.texts(&bot), ["First", "Second"]);
-    let second = fx.calls(Kind::Extract)[1].last().unwrap().content.clone();
-    assert!(
-        !second.contains("FACT: focus | First\n"),
-        "only new messages: {second}"
-    );
-}
-
-#[tokio::test]
-async fn idle_compaction_updates_once_and_a_slow_update_does_not_stall_the_sweep() {
-    let fx = fixture();
-    let bot = fx.bot("b1", true);
-    with_facts(&fx, &bot);
-    let patch = BotPatch {
-        auto_compact_on_idle: Some(true),
-        ..Default::default()
-    };
-    fx.state.db.update_bot(&bot.id, &patch).unwrap();
-    let mut events = fx.state.event_bus.subscribe();
-    let later = Utc::now() + ChronoDuration::hours(2);
-    assert_eq!(sweep_idle_bot_compactions(&fx.state, later).await, 1);
-    let mut seen = drain(&mut events);
-    if !seen.iter().any(finished) {
-        seen.extend(wait_for(&mut events, finished).await);
-    }
-    assert_eq!(
-        triggers(&seen),
-        [
-            ("started", "compaction".into()),
-            ("finished", "compaction".into())
-        ]
-    );
-
-    // A stuck hourly update is left behind by the sweep.
-    let other = fx.bot("b2", true);
-    fx.turn(&other, "FACT: focus | Stuck", "ok");
-    *fx.model.gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));
-    let done = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        sweep_idle_bot_compactions(&fx.state, later),
-    )
-    .await;
-    assert!(done.is_ok());
-    assert!(crate::bot_context_update::is_updating(&fx.state, &other.id));
 }
 
 #[tokio::test]
@@ -668,13 +409,13 @@ async fn every_exit_path_sends_finished_with_state_already_settled() {
     };
 
     fx.model.panic_extract.store(true, Ordering::SeqCst);
-    let task = crate::bot_context_update::spawn_update(&fx.state, &bot.id, "manual");
+    let task = crate::bot_context_update::try_spawn_update(&fx.state, &bot.id, "manual").unwrap();
     assert!(task.await.unwrap_err().is_panic());
     settled(&drain(&mut events), false);
     fx.model.panic_extract.store(false, Ordering::SeqCst);
 
     *fx.model.gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));
-    let task = crate::bot_context_update::spawn_update(&fx.state, &bot.id, "manual");
+    let task = crate::bot_context_update::try_spawn_update(&fx.state, &bot.id, "manual").unwrap();
     wait_for(&mut events, |e| {
         matches!(e, SystemEvent::BotContextUpdateStarted { .. })
     })
@@ -808,7 +549,7 @@ async fn a_temporary_model_failure_is_retried_and_shown_on_the_context_step() {
     with_facts(&fx, &bot);
     fx.model.fail_extract.store(true, Ordering::SeqCst);
     let mut events = fx.state.event_bus.subscribe();
-    let update = crate::bot_context_update::spawn_update(&fx.state, &bot.id, "manual");
+    let update = crate::bot_context_update::try_spawn_update(&fx.state, &bot.id, "manual").unwrap();
     let seen = wait_for(&mut events, |e| {
         matches!(e, SystemEvent::BotContextProgress { retry: Some(_), .. })
     })
@@ -856,6 +597,7 @@ async fn concurrent_messages_during_background_context_update_stay_consistent() 
     let mut events = fx.state.event_bus.subscribe();
 
     let outcome = compact_bot_session(&fx.state, &bot.id).await.unwrap();
+    crate::bot_context_update::try_spawn_update(&fx.state, &bot.id, "idle").unwrap();
     let cp_id = outcome.checkpoint_id.unwrap();
     let snapshot_before = fx.state.db.checkpoint_context_snapshot(&cp_id).unwrap();
 
@@ -884,7 +626,6 @@ async fn concurrent_messages_during_background_context_update_stay_consistent() 
         seen.iter().find(|e| finished(e)),
         Some(SystemEvent::BotContextUpdateFinished {
             ok: true,
-            holds_chat: false,
             ..
         })
     ));
@@ -920,7 +661,7 @@ async fn stopping_the_session_does_not_cancel_the_background_context_update() {
     *fx.model.gate.lock().unwrap() = Some(gate.clone());
     let mut events = fx.state.event_bus.subscribe();
 
-    compact_bot_session(&fx.state, &bot.id).await.unwrap();
+    crate::bot_context_update::try_spawn_update(&fx.state, &bot.id, "idle").unwrap();
     wait_for(&mut events, |e| {
         matches!(e, SystemEvent::BotContextUpdateStarted { .. })
     })
@@ -930,7 +671,7 @@ async fn stopping_the_session_does_not_cancel_the_background_context_update() {
     let seen = wait_for(&mut events, finished).await;
     assert!(matches!(
         seen.last(),
-        Some(SystemEvent::BotContextUpdateFinished { ok: true, holds_chat: false, .. })
+        Some(SystemEvent::BotContextUpdateFinished { ok: true, .. })
     ));
     assert!(!crate::bot_compactor::is_compacting(&bot.session_id));
 }
@@ -968,7 +709,7 @@ async fn a_failed_verification_is_retried_without_extracting_again() {
     with_facts(&fx, &bot);
     fx.model.fail_verify.store(true, Ordering::SeqCst);
     let mut events = fx.state.event_bus.subscribe();
-    let update = crate::bot_context_update::spawn_update(&fx.state, &bot.id, "manual");
+    let update = crate::bot_context_update::try_spawn_update(&fx.state, &bot.id, "manual").unwrap();
     wait_for(&mut events, |e| {
         matches!(e, SystemEvent::BotContextProgress { stage, retry: Some(_), .. } if stage == "verifying")
     })
