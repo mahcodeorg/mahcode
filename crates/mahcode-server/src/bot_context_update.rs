@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use mahcode_agent::utility::UtilityEvent;
+use mahcode_agent::utility_queue::Urgency;
 use mahcode_core::{Message, ModelRetry, Role, SessionId, SessionStatus, SystemEvent};
 use tokio::sync::OwnedMutexGuard;
 use tokio::task::JoinHandle;
@@ -37,7 +38,8 @@ type Locks = Mutex<HashMap<Key, Arc<tokio::sync::Mutex<()>>>>;
 
 static LOCKS: LazyLock<Locks> = LazyLock::new(Mutex::default);
 /// Bots with a run between its start and its `finished` event.
-static UPDATING: LazyLock<Mutex<HashSet<Key>>> = LazyLock::new(Mutex::default);
+static UPDATING: LazyLock<Mutex<HashMap<Key, (SessionId, Urgency)>>> =
+    LazyLock::new(Mutex::default);
 
 fn key(state: &AppState, bot_id: &str) -> Key {
     (Arc::as_ptr(&state.db) as usize, bot_id.to_string())
@@ -57,7 +59,7 @@ pub(crate) fn is_updating(state: &AppState, bot_id: &str) -> bool {
     UPDATING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .contains(&key(state, bot_id))
+        .contains_key(&key(state, bot_id))
 }
 
 /// The right to update one bot: holds its lock and marks it updating.
@@ -67,12 +69,23 @@ struct Slot {
 }
 
 impl Slot {
-    fn claim(state: &AppState, bot_id: &str, lock: OwnedMutexGuard<()>) -> Self {
+    fn claim(
+        state: &AppState,
+        bot_id: &str,
+        lock: OwnedMutexGuard<()>,
+        urgency: &Urgency,
+    ) -> Self {
         let key = key(state, bot_id);
+        let session_id = state
+            .db
+            .get_bot(bot_id)
+            .ok()
+            .flatten()
+            .map_or_else(SessionId::new, |bot| bot.session_id);
         UPDATING
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(key.clone());
+            .insert(key.clone(), (session_id, urgency.clone()));
         Self { key, _lock: lock }
     }
 
@@ -95,6 +108,36 @@ impl Drop for Slot {
 /// Whether a compaction is holding the chat for this run; sent with its events.
 type ChatHold = Arc<AtomicBool>;
 
+/// The urgency of the bot's run that is going.
+fn running(state: &AppState, bot_id: &str) -> Option<Urgency> {
+    UPDATING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key(state, bot_id))
+        .map(|(_, urgency)| urgency.clone())
+}
+
+/// Someone now waits for the compaction of this chat.
+pub(crate) fn hurry_session(session_id: &SessionId) {
+    let updating = UPDATING.lock().unwrap_or_else(|e| e.into_inner());
+    for (session, urgency) in updating.values() {
+        if session == session_id {
+            urgency.raise();
+        }
+    }
+}
+
+/// Only a person pressing the button waits for a run of its own. A stop leaves
+/// the update going, so it outlives one.
+fn urgency_of(trigger: &str) -> Urgency {
+    if trigger == "manual" {
+        Urgency::waiting()
+    } else {
+        Urgency::background()
+    }
+    .outliving_stop()
+}
+
 /// Start an update, waiting for a running one first, then processing whatever
 /// that one left.
 pub(crate) fn spawn_update(
@@ -102,7 +145,7 @@ pub(crate) fn spawn_update(
     bot_id: &str,
     trigger: &'static str,
 ) -> JoinHandle<()> {
-    spawn_queued(state, bot_id, trigger, ChatHold::default())
+    spawn_queued(state, bot_id, trigger, ChatHold::default(), urgency_of(trigger))
 }
 
 fn spawn_queued(
@@ -110,12 +153,15 @@ fn spawn_queued(
     bot_id: &str,
     trigger: &'static str,
     hold: ChatHold,
+    urgency: Urgency,
 ) -> JoinHandle<()> {
     let (state, bot_id) = (state.clone(), bot_id.to_string());
     tokio::spawn(async move {
         let lock = lock_for(&state, &bot_id).lock_owned().await;
-        let slot = Slot::claim(&state, &bot_id, lock);
-        run(&state, &bot_id, trigger, slot, hold).await;
+        let slot = Slot::claim(&state, &bot_id, lock, &urgency);
+        urgency
+            .scope(run(&state, &bot_id, trigger, slot, hold))
+            .await;
     })
 }
 
@@ -123,12 +169,29 @@ fn spawn_queued(
 pub(crate) struct HeldUpdate {
     task: JoinHandle<()>,
     hold: ChatHold,
+    /// What the compaction moved up, to move back when it stops waiting.
+    raised: Vec<Urgency>,
 }
 
-pub(crate) fn spawn_held_update(state: &AppState, bot_id: &str) -> HeldUpdate {
+/// `compaction` is the urgency of the compaction that waits.
+pub(crate) fn spawn_held_update(
+    state: &AppState,
+    bot_id: &str,
+    compaction: &Urgency,
+) -> HeldUpdate {
     let hold = ChatHold::new(AtomicBool::new(true));
-    let task = spawn_queued(state, bot_id, "compaction", hold.clone());
-    HeldUpdate { task, hold }
+    // Sharing the compaction's urgency: moving that up moves this up too.
+    let own = compaction.clone().outliving_stop();
+    let mut raised = vec![own.clone()];
+    // The run it waits behind has to finish first, so it is waited for too.
+    if compaction.is_waiting()
+        && let Some(ahead) = running(state, bot_id)
+    {
+        ahead.raise();
+        raised.push(ahead);
+    }
+    let task = spawn_queued(state, bot_id, "compaction", hold.clone(), own);
+    HeldUpdate { task, hold, raised }
 }
 
 impl HeldUpdate {
@@ -148,18 +211,31 @@ impl HeldUpdate {
 impl Drop for HeldUpdate {
     fn drop(&mut self) {
         self.hold.store(false, Ordering::SeqCst);
+        for urgency in &self.raised {
+            urgency.lower();
+        }
     }
 }
 
 /// Start an update unless one is running; `false` when it is.
 pub(crate) fn try_spawn_update(state: &AppState, bot_id: &str, trigger: &'static str) -> bool {
+    let urgency = urgency_of(trigger);
     let Ok(lock) = lock_for(state, bot_id).try_lock_owned() else {
+        if urgency.is_waiting()
+            && let Some(current) = running(state, bot_id)
+        {
+            current.raise();
+        }
         return false;
     };
     // Marked before returning, so a client that reads right away sees it.
-    let slot = Slot::claim(state, bot_id, lock);
+    let slot = Slot::claim(state, bot_id, lock, &urgency);
     let (state, bot_id) = (state.clone(), bot_id.to_string());
-    tokio::spawn(async move { run(&state, &bot_id, trigger, slot, ChatHold::default()).await });
+    tokio::spawn(async move {
+        urgency
+            .scope(run(&state, &bot_id, trigger, slot, ChatHold::default()))
+            .await;
+    });
     true
 }
 
@@ -302,6 +378,14 @@ struct Stats {
     archived: usize,
 }
 
+/// What a stage's model request is doing.
+enum Notice {
+    Working,
+    /// Waiting for a free slot.
+    Queued,
+    Retry(ModelRetry),
+}
+
 /// Emits `started` on creation and `finished` on every exit, including panic
 /// and cancellation.
 struct RunGuard {
@@ -347,10 +431,15 @@ impl RunGuard {
     }
 
     fn progress(&self, stage: &str, chunk: usize, chunks: usize) {
-        self.publish_progress(stage, chunk, chunks, None);
+        self.publish_progress(stage, chunk, chunks, Notice::Working);
     }
 
-    fn publish_progress(&self, stage: &str, chunk: usize, chunks: usize, retry: Option<ModelRetry>) {
+    fn publish_progress(&self, stage: &str, chunk: usize, chunks: usize, notice: Notice) {
+        let (retry, queued) = match notice {
+            Notice::Working => (None, false),
+            Notice::Queued => (None, true),
+            Notice::Retry(retry) => (Some(retry), false),
+        };
         let _ = self
             .state
             .event_bus
@@ -363,6 +452,7 @@ impl RunGuard {
                 chunk,
                 chunks,
                 retry,
+                queued,
             });
     }
 
@@ -502,7 +592,7 @@ async fn update(
             extract::EXTRACT_PROMPT,
             &input,
             extract::parse_edits,
-            |retry| guard.publish_progress("extracting", number, total, retry),
+            |notice| guard.publish_progress("extracting", number, total, notice),
         )
         .await?;
         let mut edits =
@@ -516,7 +606,7 @@ async fn update(
                 extract::VERIFY_PROMPT,
                 &extract::verify_input(&edits),
                 extract::parse_supported,
-                |retry| guard.publish_progress("verifying", number, total, retry),
+                |notice| guard.publish_progress("verifying", number, total, notice),
             )
             .await?;
             let mut n = 0;
@@ -592,7 +682,7 @@ fn commit(
 
 /// One narrow model request, asked once more when the reply does not parse.
 /// A request whose transport retries are used up is not asked again.
-/// `on_retry` gets each wait, then `None` once the repeated request answers.
+/// `on_notice` gets each wait, then [`Notice::Working`] once it is over.
 async fn ask<T>(
     state: &AppState,
     session_id: SessionId,
@@ -600,7 +690,7 @@ async fn ask<T>(
     system: &str,
     input: &str,
     parse: impl Fn(&str) -> Option<T>,
-    mut on_retry: impl FnMut(Option<ModelRetry>) + Send,
+    mut on_notice: impl FnMut(Notice) + Send,
 ) -> Result<T, ServerError> {
     for attempt in 0..2 {
         let input = if attempt == 0 {
@@ -610,7 +700,7 @@ async fn ask<T>(
                 "{input}\n\nYour previous reply was not valid JSON. Reply with the JSON object only."
             )
         };
-        let reply = complete(state, session_id, model, system, input, &mut on_retry).await?;
+        let reply = complete(state, session_id, model, system, input, &mut on_notice).await?;
         if let Some(parsed) = parse(&reply) {
             return Ok(parsed);
         }
@@ -626,7 +716,7 @@ async fn complete(
     model: &str,
     system: &str,
     input: String,
-    on_retry: &mut (impl FnMut(Option<ModelRetry>) + Send),
+    on_notice: &mut (impl FnMut(Notice) + Send),
 ) -> Result<String, ServerError> {
     let messages = vec![
         Message::system(session_id, system),
@@ -641,16 +731,21 @@ async fn complete(
         .run(|event| match event {
             UtilityEvent::Retrying(notice) => {
                 waiting = true;
-                on_retry(Some(ModelRetry {
+                on_notice(Notice::Retry(ModelRetry {
                     attempt: notice.attempt,
                     max_retries: notice.max_retries,
                     retry_in_seconds: notice.retry_in_seconds,
                     error: notice.error.clone(),
                 }));
             }
+            UtilityEvent::Queued => {
+                waiting = false;
+                on_notice(Notice::Queued);
+            }
+            UtilityEvent::Dequeued => on_notice(Notice::Working),
             _ if waiting => {
                 waiting = false;
-                on_retry(None);
+                on_notice(Notice::Working);
             }
             _ => {}
         })

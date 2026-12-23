@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mahcode_core::{Message, SessionId, SystemEvent};
+use mahcode_agent::utility_queue::Urgency;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tracing::warn;
@@ -477,15 +478,17 @@ pub async fn run_combine_job_with_backoff(
             None,
             None,
         )?;
+        // The job's chats stay locked while it saves memory.
+        let memory = Urgency::waiting().outliving_stop().scope(summarizer.extract_and_save_memory(
+            &state,
+            &project_id,
+            &model,
+            reference_session_id,
+            &synthesized_text,
+        ));
         let saved = tokio::select! {
             _ = cancel.cancelled() => return state.db.get_combine_job(&job_id),
-            saved = summarizer.extract_and_save_memory(
-                &state,
-                &project_id,
-                &model,
-                reference_session_id,
-                &synthesized_text,
-            ) => saved,
+            saved = memory => saved,
         };
         if let Err(err) = saved {
             warn!(job_id = %job_id, %err, "combine memory extraction failed; continuing");

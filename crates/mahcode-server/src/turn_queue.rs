@@ -25,6 +25,8 @@ impl QueuedTurn {
     /// Record the current epoch. Call before awaiting the turn lock (and,
     /// for spawned turns, before spawning) so a later stop discards it.
     pub(crate) fn enter(db: &Arc<Database>, session_id: SessionId) -> Self {
+        // A message behind a compaction: someone is waiting for it now.
+        crate::bot_compactor::hurry(&session_id);
         let epoch = db.enter_turn_queue(session_id);
         Self {
             db: Arc::clone(db),

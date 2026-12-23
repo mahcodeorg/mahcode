@@ -17,20 +17,20 @@ const BYPASSES: [&str; 4] = [
     ".stream(&req)",
 ];
 
-fn scan(dir: &Path, found: &mut Vec<String>) {
+fn scan(dir: &Path, patterns: &[&str], allowed: &[&str], found: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).expect("source dir") {
         let path = entry.expect("source entry").path();
         let name = path.to_string_lossy().replace('\\', "/");
         if path.is_dir() {
             if !name.ends_with("/tests") {
-                scan(&path, found);
+                scan(&path, patterns, allowed, found);
             }
             continue;
         }
         if !name.ends_with(".rs") || name.ends_with("tests.rs") {
             continue;
         }
-        if ALLOWED.iter().any(|allowed| name.ends_with(allowed)) {
+        if allowed.iter().any(|allowed| name.ends_with(allowed)) {
             continue;
         }
         let code: String = std::fs::read_to_string(&path)
@@ -39,7 +39,7 @@ fn scan(dir: &Path, found: &mut Vec<String>) {
             .filter(|line| !line.trim_start().starts_with("//"))
             .flat_map(str::split_whitespace)
             .collect();
-        if BYPASSES.iter().any(|pattern| code.contains(pattern)) {
+        if patterns.iter().any(|pattern| code.contains(pattern)) {
             found.push(name);
         }
     }
@@ -53,11 +53,32 @@ fn only_the_runner_and_the_utility_module_stream_from_a_provider() {
         let path = entry.expect("crate entry").path();
         // The provider crate implements `stream`.
         if !path.ends_with("mahcode-provider") && path.join("src").is_dir() {
-            scan(&path.join("src"), &mut found);
+            scan(&path.join("src"), &BYPASSES, &ALLOWED, &mut found);
         }
     }
     assert!(
         found.is_empty(),
         "use mahcode_agent::utility::UtilityCall instead of streaming directly: {found:?}"
     );
+}
+
+/// A queue of its own would escape the daemon's limit.
+#[test]
+fn only_the_utility_module_makes_or_picks_a_queue() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(crates).expect("crates dir") {
+        let path = entry.expect("crate entry").path().join("src");
+        if path.is_dir() {
+            scan(
+                &path,
+                &["UtilityQueue::new(", ".in_queue("],
+                &["mahcode-agent/src/utility.rs", "mahcode-agent/src/utility_queue.rs"],
+                &mut found,
+            );
+        }
+    }
+    // The server's one `.in_queue` names the process queue.
+    found.retain(|name| !name.ends_with("mahcode-server/src/utility_model.rs"));
+    assert!(found.is_empty(), "leave the call in the process queue: {found:?}");
 }

@@ -18,13 +18,15 @@ mod run_tests;
 use std::time::Duration;
 
 use mahcode_agent::summary_request::TRUNCATED_SUMMARY;
-use mahcode_agent::utility::{UtilityCall, UtilityEvent};
+use mahcode_agent::utility::UtilityCall;
+use mahcode_agent::utility_queue::Urgency;
 use mahcode_core::{Message, SessionId};
 
 use crate::AppState;
 use crate::error::ServerError;
-use crate::utility_model::{base_model_id, failure, publish_combine_retry, utility_call};
+use crate::utility_model::{CombineCall, base_model_id, failure, utility_call};
 
+pub(crate) use run::hurry_reflection;
 pub use run::{is_reflection_running, run_reflection};
 
 const REFLECTION_LLM_TIMEOUT: Duration = Duration::from_secs(180);
@@ -65,16 +67,13 @@ pub(crate) async fn call_reflection_llm(
     system_prompt: &str,
     user_prompt: &str,
 ) -> Result<LlmResponse, ServerError> {
+    // Combine saves memory through this path too.
+    let mut banner = CombineCall::enter(state, session_id);
     let reply = llm_call(state, model, session_id, system_prompt, user_prompt)?
         .idle_timeout(REFLECTION_LLM_TIMEOUT)
         .attempt_timeout(REFLECTION_LLM_TIMEOUT)
         // Extraction and merging may legitimately find nothing to say.
-        .run(|event| {
-            // Combine saves memory through this path too.
-            if let UtilityEvent::Retrying(notice) = event {
-                publish_combine_retry(state, session_id, notice);
-            }
-        })
+        .run(|event| banner.observe(&event))
         .await
         .map_err(|error| failure("reflection LLM", error))?;
     let usage = reply.usage().cloned();
@@ -94,15 +93,14 @@ pub(crate) async fn call_combine_llm(
     system_prompt: &str,
     user_prompt: &str,
 ) -> Result<String, ServerError> {
+    let mut banner = CombineCall::enter(state, session_id);
     let reply = llm_call(state, model, session_id, system_prompt, user_prompt)?
+        // The source chats stay locked until the job is done.
+        .urgency(Urgency::waiting().outliving_stop())
         .output_limit(base_model_id(state, model))
         .idle_timeout(COMBINE_IDLE_TIMEOUT)
         .attempt_timeout(COMBINE_ATTEMPT_TIMEOUT)
-        .run(|event| {
-            if let UtilityEvent::Retrying(notice) = event {
-                publish_combine_retry(state, session_id, notice);
-            }
-        })
+        .run(|event| banner.observe(&event))
         .await
         .map_err(|error| failure("combine LLM", error))?;
     if reply.truncated {

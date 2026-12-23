@@ -21,10 +21,14 @@ use crate::summary_guard::{
     Baseline, CHECKPOINT_BUDGET_CHARS, baseline_from_messages, guarded_summary, with_carry_over,
     with_checkpoint_rules,
 };
-use crate::summary_request::{TRUNCATED_SUMMARY, publish_summary_progress, publish_summary_retry};
+use crate::summary_request::{
+    TRUNCATED_SUMMARY, publish_summary_progress, publish_summary_queued,
+    publish_summary_retry,
+};
 pub use crate::system_prompts::DEFAULT_COMPACTION_PROMPT;
 use mahcode_core::{EventBus, Message, Session, SessionId, SystemEvent};
 use crate::utility::{UtilityCall, UtilityError, UtilityEvent};
+use crate::utility_queue::Urgency;
 use mahcode_provider::{CompletionRequest, LlmProvider};
 
 // ---------------------------------------------------------------------------
@@ -108,6 +112,8 @@ async fn synthesize(
     let model = request.model.clone();
     let reply = UtilityCall::from_request(Arc::clone(provider), request)
         .output_limit(model)
+        // The turn cannot go on without the checkpoint.
+        .urgency(Urgency::waiting())
         .retry(retry)
         .cancel(cancel_token.clone())
         .run(|event| {
@@ -122,6 +128,8 @@ async fn synthesize(
                 UtilityEvent::Retrying(notice) => {
                     publish_summary_retry(bus, session_id, notice, preview);
                 }
+                UtilityEvent::Queued => publish_summary_queued(bus, session_id, true),
+                UtilityEvent::Dequeued => publish_summary_queued(bus, session_id, false),
                 UtilityEvent::Content(_) | UtilityEvent::Thinking(_) => {}
             }
         })

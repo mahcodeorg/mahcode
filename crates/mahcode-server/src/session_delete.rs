@@ -62,6 +62,7 @@ pub(crate) async fn delete_idle_session_tree(
             .map_err(|_| ServerError::BadRequest("session tool state lock is unavailable".into()))?
             .remove(descendant);
         crate::browser_pin::clear_session_browser_pin(*descendant);
+        crate::utility_model::queue(state).remove_deleted(*descendant);
     }
     let transcript_mgr = state.transcript_mgr.clone();
     let delete_ids = session_ids.clone();

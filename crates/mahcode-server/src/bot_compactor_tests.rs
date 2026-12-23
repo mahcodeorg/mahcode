@@ -386,7 +386,12 @@ async fn compact_refuses_when_turn_lock_held_and_guard_broadcasts_events() {
     assert!(!crate::bot_compactor::is_compacting(&sid));
     {
         let _run_guard =
-            crate::bot_compactor::CompactionRunGuard::start(&h.state, sid, SessionStatus::Idle);
+            crate::bot_compactor::CompactionRunGuard::start(
+            &h.state,
+            sid,
+            SessionStatus::Idle,
+            mahcode_agent::utility_queue::Urgency::waiting(),
+        );
         assert!(crate::bot_compactor::is_compacting(&sid));
         assert_eq!(
             h.state.db.get_session(&sid).unwrap().unwrap().status,

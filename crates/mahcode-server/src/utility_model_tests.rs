@@ -211,7 +211,7 @@ async fn final_failure_clears_the_compaction_mark() {
     assert_eq!(fx.calls(), 11);
     assert!(!crate::bot_compactor::is_compacting(&session));
     // Nothing is registered any more, so a later stop is a no-op.
-    stop_session_calls(session);
+    stop_session_calls(&fx.state, session);
 }
 
 #[tokio::test(start_paused = true)]

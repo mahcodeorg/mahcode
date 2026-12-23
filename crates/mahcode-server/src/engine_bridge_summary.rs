@@ -19,6 +19,7 @@ use mahcode_agent::summary_request::{
     TRUNCATED_SUMMARY, set_summary_output_limit_for,
 };
 use mahcode_agent::utility::{UtilityCall, UtilityEvent};
+use mahcode_agent::utility_queue::Urgency;
 use mahcode_core::{Message, SessionId};
 use mahcode_provider::CompletionRequest;
 use tracing::warn;
@@ -249,7 +250,9 @@ pub(crate) async fn collect_summary_with_timeout(
     on_retry: impl FnMut(&UtilityEvent<'_>) + Send,
 ) -> Result<String, String> {
     let mut on_retry = on_retry;
+    // A turn, or a person who asked for a draft, is waiting.
     let reply = call
+        .urgency(Urgency::waiting())
         .idle_timeout(timeout)
         .attempt_timeout(timeout)
         .run(|event| on_retry(&event))

@@ -378,6 +378,9 @@ pub enum SystemEvent {
         /// Set while this stage's model request waits to be repeated.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         retry: Option<ModelRetry>,
+        /// The stage's model request is waiting for a free slot.
+        #[serde(default)]
+        queued: bool,
     },
     /// A Bot Context update ended; always follows its started event.
     BotContextUpdateFinished {
@@ -598,6 +601,14 @@ pub enum SystemEvent {
         #[serde(default)]
         discard_preview: bool,
     },
+    /// A utility model request behind a progress card is waiting for a free
+    /// slot, or stopped waiting. Repeated while the wait lasts.
+    UtilityQueued {
+        /// Session whose card reports the wait.
+        session_id: SessionId,
+        /// `false` once the request has its slot.
+        waiting: bool,
+    },
     /// A session started handing its context over to a fresh session.
     SessionHandoffStarted {
         /// Session being handed off.
@@ -661,6 +672,16 @@ pub enum SystemEvent {
         retry_in_seconds: u64,
         /// Human-readable transient provider error.
         error: String,
+    },
+    /// Every pending model request of a combine job is waiting for a free
+    /// slot, or one of them got it.
+    SessionCombineQueued {
+        /// Combine job id (UUID string).
+        job_id: String,
+        /// Source session ids locked by this job.
+        session_ids: Vec<SessionId>,
+        /// `false` once a request of the job runs.
+        waiting: bool,
     },
     /// A long-term memory reflection run started.
     ReflectionStarted {

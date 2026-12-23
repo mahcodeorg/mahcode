@@ -132,7 +132,7 @@ fn fire_tokens(state: &AppState, tree: &[SessionRecord]) {
         token.cancel();
     }
     for session in tree {
-        crate::utility_model::stop_session_calls(session.id);
+        crate::utility_model::stop_session_calls(state, session.id);
         crate::browser_direct::cancel_session_direct_calls(session.id);
     }
 }

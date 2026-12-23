@@ -25,6 +25,7 @@ use mahcode_agent::summary_request::{
 };
 use mahcode_agent::CancellationToken;
 use mahcode_agent::utility::UtilityEvent;
+use mahcode_agent::utility_queue::Urgency;
 use mahcode_core::{Message, SessionId, SessionStatus, SystemEvent};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -84,6 +85,10 @@ pub enum HandoffStreamEvent {
         error: String,
         /// Drop the text and reasoning received so far.
         discard: bool,
+    },
+    /// The request is waiting for a free slot, or stopped waiting.
+    Queued {
+        waiting: bool,
     },
     Done(Box<HandoffResponse>),
     Error {
@@ -465,6 +470,7 @@ async fn synthesize_handoff_summary(
 
     let reply = utility_call(state, selected_model_id, request_messages)?
         .output_limit(base_model_id(state, selected_model_id))
+        .urgency(Urgency::waiting())
         .idle_timeout(HANDOFF_STREAM_IDLE_TIMEOUT)
         .cancel(cancel)
         .run(|event| {
@@ -478,6 +484,8 @@ async fn synthesize_handoff_summary(
                     error: notice.error.clone(),
                     discard: preview && notice.discard,
                 }),
+                UtilityEvent::Queued => Some(HandoffStreamEvent::Queued { waiting: true }),
+                UtilityEvent::Dequeued => Some(HandoffStreamEvent::Queued { waiting: false }),
                 UtilityEvent::Content(delta) if preview => {
                     publish_summary_progress(&state.event_bus, source_session_id, delta, false);
                     Some(HandoffStreamEvent::Delta {

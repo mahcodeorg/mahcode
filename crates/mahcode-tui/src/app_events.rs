@@ -75,6 +75,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionMigrationFinished { session_id, .. }
         | SystemEvent::SessionSummaryProgress { session_id, .. }
         | SystemEvent::UtilityRetry { session_id, .. }
+        | SystemEvent::UtilityQueued { session_id, .. }
         | SystemEvent::SessionHandoffStarted { session_id, .. }
         | SystemEvent::SessionHandoffFinished { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned {
@@ -90,6 +91,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionCombineUpdated { .. }
         | SystemEvent::SessionCombineRemoved { .. }
         | SystemEvent::SessionCombineRetry { .. }
+        | SystemEvent::SessionCombineQueued { .. }
         | SystemEvent::WorkspaceCreated { .. }
         | SystemEvent::WorkspaceUpdated { .. }
         | SystemEvent::WorkspaceDeleted { .. }
@@ -523,6 +525,10 @@ impl App {
                         self.status_hint = Some(format!(
                             "Summary request failed · retrying {attempt} of {max_retries} in {retry_in_seconds}s"
                         ));
+                        self.status_hint_ttl = 90;
+                    }
+                    SystemEvent::UtilityQueued { waiting: true, .. } => {
+                        self.status_hint = Some("Waiting for a free slot".to_string());
                         self.status_hint_ttl = 90;
                     }
                     SystemEvent::CompactionStarted { session_id } => {

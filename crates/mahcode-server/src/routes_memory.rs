@@ -17,7 +17,7 @@ use crate::db_memories::{
 };
 use crate::error::ServerError;
 use crate::memory_settings::ReflectionSettings;
-use crate::reflection::{is_reflection_running, run_reflection};
+use crate::reflection::{hurry_reflection, is_reflection_running, run_reflection};
 use crate::reflection_scheduler::wake_reflection_scheduler;
 
 enum MemoryError {
@@ -124,6 +124,7 @@ async fn trigger_reflect(State(state): State<AppState>) -> ApiResult<(StatusCode
         ));
     }
     if is_reflection_running() {
+        hurry_reflection();
         return Err(MemoryError::Conflict(
             "reflection run already in progress".into(),
         ));

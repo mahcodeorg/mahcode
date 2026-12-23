@@ -91,6 +91,14 @@ pub fn publish_summary_retry(
     });
 }
 
+/// Publish that a summary request is, or no longer is, waiting for a free slot.
+pub fn publish_summary_queued(bus: &EventBus, session_id: SessionId, waiting: bool) {
+    let _ = bus.publish(SystemEvent::UtilityQueued {
+        session_id,
+        waiting,
+    });
+}
+
 /// When the endpoint rejected the output cap (an unknown lower limit, or a
 /// model that wants another parameter name), lower it and then drop it.
 /// Returns whether the request changed and is worth sending again.

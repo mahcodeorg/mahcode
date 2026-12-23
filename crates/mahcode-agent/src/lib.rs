@@ -32,6 +32,7 @@ pub mod summary_guard;
 pub mod summary_request;
 pub mod system_prompts;
 pub mod utility;
+pub mod utility_queue;
 pub mod watchdog;
 pub mod watchdog_config;
 
