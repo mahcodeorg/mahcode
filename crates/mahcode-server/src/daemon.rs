@@ -382,6 +382,15 @@ pub async fn start_server(
         .relay
         .configure(Arc::clone(&state.db), relay_dir, loopback_authority(bound));
     state.relay.start_if_enabled();
+    let telegram = crate::telegram::TelegramHandle::default();
+    telegram.configure(
+        config
+            .db_path
+            .parent()
+            .map_or_else(default_data_dir, Path::to_path_buf)
+            .join("telegram"),
+    );
+    telegram.start_if_enabled();
     if crate::assets::web_ui_available() {
         tracing::info!(url = %format!("http://{addr}/"), "serving embedded Web UI");
     } else {
@@ -425,7 +434,8 @@ pub async fn start_server(
     let bot_idle_compact = crate::bot_compactor::spawn_bot_idle_compact(state.clone());
     let relay = state.relay.clone();
     let router =
-        build_router_with_cors(state, config.api_token, remote_api, config.allowed_origins);
+        build_router_with_cors(state, config.api_token, remote_api, config.allowed_origins)
+            .layer(axum::Extension(telegram.clone()));
 
     // 4. Shutdown: explicit channel wins; otherwise wait for signals.
     let shutdown = async move {
@@ -455,6 +465,7 @@ pub async fn start_server(
     bot_auto_compact.abort();
     bot_idle_compact.abort();
     relay.stop();
+    telegram.stop();
     result?;
     Ok(())
 }

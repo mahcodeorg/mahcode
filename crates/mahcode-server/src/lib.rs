@@ -304,6 +304,7 @@ mod session_steer;
 mod session_stop;
 mod turn_queue;
 mod routes_relay;
+pub(crate) mod telegram;
 mod routes_session_meta;
 mod session_delete;
 pub mod session_ttl;
