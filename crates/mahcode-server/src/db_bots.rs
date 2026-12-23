@@ -10,9 +10,6 @@ use uuid::Uuid;
 use crate::db::Database;
 use crate::error::ServerError;
 
-/// Maximum number of persistent bots allowed per project.
-pub const MAX_BOTS_PER_PROJECT: usize = 4;
-
 /// Default token threshold that triggers automatic split-tail compaction.
 pub const DEFAULT_AUTO_COMPACT_TOKENS: i64 = 300_000;
 
@@ -128,31 +125,6 @@ impl Database {
     /// Insert a new bot record.
     pub fn insert_bot(&self, bot: &BotRecord) -> Result<(), ServerError> {
         let conn = self.lock();
-        Self::insert_bot_conn(&conn, bot)
-    }
-
-    /// Atomically check the per-project bot cap and insert `bot` under the
-    /// database lock. Returns `Ok(false)` when `project_id` already has at
-    /// least `max_per_project` bots.
-    pub fn insert_bot_checked(
-        &self,
-        bot: &BotRecord,
-        max_per_project: usize,
-    ) -> Result<bool, ServerError> {
-        let conn = self.lock();
-        let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM bots WHERE project_id = ?1",
-            params![bot.project_id],
-            |row| row.get(0),
-        )?;
-        if count.max(0) as usize >= max_per_project {
-            return Ok(false);
-        }
-        Self::insert_bot_conn(&conn, bot)?;
-        Ok(true)
-    }
-
-    fn insert_bot_conn(conn: &rusqlite::Connection, bot: &BotRecord) -> Result<(), ServerError> {
         conn.execute(
             &format!(
                 "INSERT INTO bots ({BOT_COLUMNS}) \
@@ -231,17 +203,6 @@ impl Database {
         };
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(Into::into)
-    }
-
-    /// Count how many bots belong to `project_id`.
-    pub fn count_bots_for_project(&self, project_id: &str) -> Result<usize, ServerError> {
-        let conn = self.lock();
-        let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM bots WHERE project_id = ?1",
-            params![project_id],
-            |row| row.get(0),
-        )?;
-        Ok(count.max(0) as usize)
     }
 
     /// Apply `patch` to the bot with `id` and return the updated record.
