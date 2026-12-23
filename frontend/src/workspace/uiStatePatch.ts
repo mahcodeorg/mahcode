@@ -21,6 +21,7 @@ export function applyUiStatePatch(doc: UiStateDocument, patch: UiStatePatch): Ui
       patch.active_workspace_id === undefined ? doc.active_workspace_id : patch.active_workspace_id,
     pinned_tabs:
       patch.pinned_tabs === undefined ? (doc.pinned_tabs ?? []) : patch.pinned_tabs,
+    bot_order: patch.bot_order === undefined ? (doc.bot_order ?? []) : patch.bot_order,
   };
 }
 
@@ -41,5 +42,7 @@ export function mergeUiStatePatches(base: UiStatePatch | null, next: UiStatePatc
   if (active !== undefined) merged.active_workspace_id = active;
   const pinnedTabs = next.pinned_tabs !== undefined ? next.pinned_tabs : base.pinned_tabs;
   if (pinnedTabs !== undefined) merged.pinned_tabs = pinnedTabs;
+  const botOrder = next.bot_order !== undefined ? next.bot_order : base.bot_order;
+  if (botOrder !== undefined) merged.bot_order = botOrder;
   return merged;
 }

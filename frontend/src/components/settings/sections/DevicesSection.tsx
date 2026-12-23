@@ -1,3 +1,4 @@
+import { useNow } from '../../../lib/useNow';
 import { Smartphone, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { ApiClient, RelayStatus } from '../../../api/http';
@@ -21,6 +22,7 @@ const STATE_LABEL: Record<RelayStatus['state'], string> = {
 };
 
 export function DevicesSection({ api }: { api?: ApiClient }) {
+  const now = useNow();
   const [devices, setDevices] = useState<RelayDevice[] | null>(null);
   const [status, setStatus] = useState<RelayStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +97,7 @@ export function DevicesSection({ api }: { api?: ApiClient }) {
                 </div>
                 <div className="truncate text-[11px] text-muted">
                   {device.platform} · {device.fingerprint}
-                  {toIso(device.last_seen_at) ? ` · seen ${relativeTime(toIso(device.last_seen_at))}` : ''}
+                  {toIso(device.last_seen_at) ? ` · seen ${relativeTime(toIso(device.last_seen_at), now)}` : ''}
                 </div>
               </div>
             </div>

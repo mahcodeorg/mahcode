@@ -1,3 +1,4 @@
+import { useNow } from '../../../../lib/useNow';
 import { clsx } from 'clsx';
 import { ChevronRight, Pin } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -19,6 +20,7 @@ function Badge({ children }: { children: ReactNode }) {
 }
 
 function ItemRow({ item, actions }: { item: BotContextItem; actions: ItemActions }) {
+  const now = useNow();
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   return (
@@ -47,8 +49,8 @@ function ItemRow({ item, actions }: { item: BotContextItem; actions: ItemActions
             <p className="text-xs text-faint">No source quote.</p>
           )}
           <p className="text-[11px] text-faint">
-            {item.confirmed_at === null ? 'Never confirmed' : `Last confirmed ${timeAgo(item.confirmed_at)}`}
-            {` · updated ${timeAgo(item.updated_at)}`}
+            {item.confirmed_at === null ? 'Never confirmed' : `Last confirmed ${timeAgo(item.confirmed_at, now)}`}
+            {` · updated ${timeAgo(item.updated_at, now)}`}
           </p>
           {confirming ? (
             <div role="group" aria-label="Confirm item deletion" className="flex flex-wrap items-center gap-2">

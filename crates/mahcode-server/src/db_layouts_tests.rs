@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::db::Database;
-use crate::db_layouts::{LAYOUT_MAX_BYTES, validate_layout_json};
+use crate::db_layouts::{LAYOUT_MAX_BYTES, UI_STATE_PREF_KEY, validate_layout_json};
 
 fn sample_layout() -> serde_json::Value {
     json!({
@@ -311,4 +311,51 @@ fn ui_state_usage_prefs_default_merge_and_validate() {
         assert!(put_prefs(&db, 1, bad.clone()).is_err(), "accepted {bad}");
     }
     assert_eq!(db.get_ui_state().expect("get").revision, 1);
+}
+
+#[test]
+fn bot_order_persists_and_rejects_bad_lists() {
+    let db = Database::open_in_memory().expect("db");
+    assert!(db.get_ui_state().unwrap().bot_order.is_empty());
+
+    let saved = db
+        .put_ui_state(0, &json!({"bot_order": ["b", "a"]}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.bot_order, ["b", "a"]);
+
+    // Another client still on revision 0 is told to rebase.
+    let conflict = db
+        .put_ui_state(0, &json!({"bot_order": ["a", "b"]}))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(conflict.bot_order, ["b", "a"]);
+
+    for bad in [json!("a"), json!(["a", "a"]), json!([""]), json!([1])] {
+        assert!(db.put_ui_state(1, &json!({"bot_order": bad})).is_err());
+    }
+    // Other patches leave the order alone.
+    let next = db
+        .put_ui_state(1, &json!({"active_workspace_id": "w"}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.bot_order, ["b", "a"]);
+}
+
+#[test]
+fn stored_and_sent_smart_sort_becomes_manual() {
+    let db = Database::open_in_memory().expect("db");
+    assert_eq!(db.get_ui_state().expect("state").prefs["sidebar"]["sort"], "manual");
+
+    let sent = db
+        .put_ui_state(0, &json!({"prefs": {"sidebar": {"sort": "smart"}}}))
+        .expect("put")
+        .expect("saved");
+    assert_eq!(sent.prefs["sidebar"]["sort"], "manual");
+
+    let mut old = sent;
+    old.prefs["sidebar"]["sort"] = json!("smart");
+    db.set_preference(UI_STATE_PREF_KEY, &serde_json::to_string(&old).expect("json"))
+        .expect("store");
+    assert_eq!(db.get_ui_state().expect("state").prefs["sidebar"]["sort"], "manual");
 }

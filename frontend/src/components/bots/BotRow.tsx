@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import type { BotView } from '../../api/bots';
 import type { SessionRecord } from '../../api/types';
 import { findModelInfo } from '../../lib/models';
@@ -36,6 +36,8 @@ export interface BotRowProps {
   };
   /** Leave the session count out of the counts text (the sessions are listed). */
   hideSessionCount?: boolean;
+  /** Opens the row's action menu (its "⋯" button or a right-click). */
+  onMenu?: (at: { x: number; y: number }) => void;
 }
 
 /** One bot in the sidebar: live avatar, name and status, role, context and activity. */
@@ -51,6 +53,7 @@ export function BotRow({
   nowMs,
   sessionsToggle,
   hideSessionCount = false,
+  onMenu,
 }: BotRowProps) {
   const models = useSessionModels();
   const presence = botPresence(bot, runningManagedCount, compactingSessionIds);
@@ -84,6 +87,16 @@ export function BotRow({
       data-bot-notice={notice ?? undefined}
       onDragStart={(e) => writeBotDragData(e.dataTransfer, bot)}
       onClick={() => onSelect?.(bot)}
+      onContextMenu={
+        onMenu
+          ? (e) => {
+              e.preventDefault();
+              // The keyboard's menu key gives no pointer position.
+              const rect = e.currentTarget.getBoundingClientRect();
+              onMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: rect.left, y: rect.bottom });
+            }
+          : undefined
+      }
       className={clsx(
         'bot-row bot-avatar-host relative flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-fg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60',
         selected ? 'session-card-selected' : 'hover:bg-fg/[0.06]',
@@ -113,6 +126,11 @@ export function BotRow({
             <span className={clsx('shrink-0 text-[11px]', status.className)} data-testid="bot-row-status">
               {status.label}
             </span>
+          ) : null}
+          {/* Room for the menu button, which cannot sit inside this button. */}
+          {onMenu ? (
+            // With a mouse the button only shows on hover, so the name keeps the room until then.
+            <span className="w-4 shrink-0 can-hover:hidden can-hover:group-focus-within/bot:block can-hover:group-hover/bot:block" aria-hidden />
           ) : null}
         </span>
         {role ? (
@@ -157,8 +175,30 @@ export function BotRow({
   );
 
   return (
-    <div className="relative">
+    <div className="group/bot relative">
       {row}
+      {onMenu ? (
+        <button
+          type="button"
+          data-bot-menu={bot.id}
+          aria-haspopup="menu"
+          aria-label={`${bot.name} actions`}
+          title="Move up or down"
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            onMenu({ x: rect.left, y: rect.bottom + 2 });
+          }}
+          className={clsx(
+            'absolute right-1.5 flex h-5 w-5 items-center justify-center rounded-md text-muted outline-none transition hover:bg-fg/[0.12] hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60',
+            'can-hover:opacity-0 can-hover:focus-visible:opacity-100 can-hover:group-hover/bot:opacity-100',
+            'touch:after:absolute touch:after:-inset-2',
+            // Level with the name, which sits lower without a role line.
+            role ? 'top-1.5' : 'top-3.5',
+          )}
+        >
+          <MoreHorizontal size={13} aria-hidden />
+        </button>
+      ) : null}
       {sessionsToggle ? (
         <button
           type="button"

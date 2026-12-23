@@ -26,12 +26,13 @@ import { focusedTabKind, hasTabShell, sessionRefs } from '../../workspace/layout
 import type { AutomationRoute } from '../../lib/automations/route';
 import type { BotView, CreateBotRequest } from '../../api/bots';
 import { useBots } from '../../hooks/useBots';
+import { useBotOrder } from '../../workspace/useBotOrder';
 import { useCombineJobs } from '../../hooks/useCombineJobs';
 import { CreateBotDialog } from '../bots/CreateBotDialog';
 import type { BotOverviewActions } from '../session/overview/BotOverview';
 import { sortManagedSessions } from '../session/overview/ManagedSessionsModal';
 import { useAutomations } from '../automations/useAutomations';
-import { Toaster } from '../ui/Toast';
+import { toast, Toaster } from '../ui/Toast';
 import { useSidebarWidth } from './SidebarResizer';
 import { useServerTabs } from './useServerTabs';
 import { useShellPalette } from './useShellPalette';
@@ -72,6 +73,8 @@ export interface WorkspaceProps {
   onRemoveServer?: (id: string) => void;
 }
 
+const toastError = (message: string) => toast(message, 'error', 6000);
+
 export function WorkspaceInner({
   api,
   socket,
@@ -91,6 +94,7 @@ export function WorkspaceInner({
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const sidebarWidth = useSidebarWidth();
   const ui = useUiStateSync(api, socket);
+  const botOrder = useBotOrder(ui, toastError);
   const tree = useWorkspaceTree(api, socket, data.projects, data.patchSession);
   const { drawerOpen, setDrawerOpen, closeDrawer, paletteOpen, setPaletteOpen, creating, setCreating } = useShellOverlays();
   const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
@@ -471,6 +475,8 @@ export function WorkspaceInner({
       onOpenSettings={desktop ? undefined : openSettings}
       botsByProject={botsByProject}
       runningManagedByBot={runningManagedByBot}
+      botOrder={botOrder.order}
+      onMoveBot={botOrder.moveBot}
       managedSessionsByBot={managedSessionsByBot}
       compactingSessionIds={bots.compactingSessionIds}
       botSessionIds={bots.botSessionIds}

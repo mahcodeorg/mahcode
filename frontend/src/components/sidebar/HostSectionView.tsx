@@ -30,7 +30,9 @@ export function HostSectionView({
   onSelectHostSession,
   onOpenInSplit,
   activeProps,
+  nowMs,
 }: {
+  nowMs?: number;
   host: HostSection;
   prefs: SidebarPrefs;
   collapsed: ReadonlySet<string>;
@@ -64,6 +66,7 @@ export function HostSectionView({
             groups={groups}
             collapsed={collapsed}
             showModels={prefs.show_models}
+            nowMs={nowMs}
             readOnly={!host.active}
             activeWorkspaceId={host.active ? activeWorkspaceId : null}
             activeSessionId={host.active ? activeSessionId : null}
