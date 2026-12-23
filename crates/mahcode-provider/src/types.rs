@@ -133,6 +133,11 @@ impl CompletionRequest {
 // Stream chunks
 // ---------------------------------------------------------------------------
 
+impl ToolCallDelta {
+    /// `index` of a fragment whose gateway did not number it.
+    pub const UNNUMBERED: usize = usize::MAX;
+}
+
 /// A partial tool call reported mid-stream.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ToolCallDelta {

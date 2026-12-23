@@ -6,7 +6,7 @@ export function SiteFooter() {
     <footer className="site-footer">
       <div className="container">
         <p className="footer-statement">
-          One Rust daemon, every coding agent, and your own encrypted relay.
+          Hire a bot. Keep chatting. It remembers.
         </p>
 
         <div className="footer-meta">
