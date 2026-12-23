@@ -377,7 +377,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
         summaryPreview: { text: '', thinking: '' },
       };
     case 'session_migration_finished':
-      return { ...state, migration: null, summaryPreview: null };
+      return { ...endCompaction(state), migration: null, summaryPreview: null };
     case 'session_handoff_started':
       return {
         ...state,
@@ -385,15 +385,16 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
         summaryPreview: { text: '', thinking: '' },
       };
     case 'session_handoff_finished':
-      return { ...state, handoff: null, summaryPreview: null };
+      return { ...endCompaction(state), handoff: null, summaryPreview: null };
     case 'session_summary_progress': {
       const current = state.summaryPreview ?? { text: '', thinking: '' };
       const summaryPreview = event.thinking
         ? { ...current, thinking: current.thinking + event.delta }
         : { ...current, text: current.text + event.delta };
-      // Progress that no handoff or migration announced is a compaction whose
-      // start this view missed (opened or reloaded midway).
-      if (state.loaded && !state.compacting && !state.handoff && !state.migration) {
+      // Unannounced progress in a running session is a compaction whose start
+      // this view missed (opened or reloaded midway). Requiring `running` keeps
+      // an idle session's handoff out, and guarantees the lock ends with the turn.
+      if (state.loaded && state.running && !state.compacting && !state.handoff && !state.migration) {
         return { ...state, compacting: true, compactingSince: now, summaryPreview };
       }
       return { ...state, summaryPreview };

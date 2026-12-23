@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SystemEvent } from '../api/types';
+import type { SessionRecord, SystemEvent } from '../api/types';
 import { sessionReducer } from './reducer';
 import { initialSessionState, type SessionViewState } from './state';
 
@@ -60,11 +60,82 @@ describe('sessionReducer compaction preview', () => {
     expect(state.summaryPreview).toBeNull();
   });
 
-  it('shows the card to a view that missed the start', () => {
-    const state = apply(loaded(), progress('tail'), 700);
+  it('shows the card to a running view that missed the start', () => {
+    const state = apply({ ...loaded(), running: true }, progress('tail'), 700);
     expect(state.compacting).toBe(true);
     expect(state.compactingSince).toBe(700);
     expect(state.summaryPreview?.text).toBe('tail');
+  });
+
+  const record = (extra: Partial<SessionRecord>): SessionRecord => ({
+    id: 's1',
+    project_id: 'p1',
+    parent_session_id: null,
+    agent: 'Code',
+    title: 'Test',
+    status: 'idle',
+    created_at: '2026-12-23T00:00:00Z',
+    updated_at: '2026-12-23T00:00:00Z',
+    ...extra,
+  });
+
+  const join = (extra: Partial<SessionRecord>): SessionViewState =>
+    sessionReducer(initialSessionState('s1'), { type: 'hydrate', messages: [], session: record(extra), now: 100 });
+
+  const handoffFinished = (error: string | null): SystemEvent => ({
+    type: 'session_handoff_finished',
+    session_id: 's1',
+    new_session_id: error ? null : 's2',
+    error,
+  });
+
+  it.each([
+    ['finishes', null],
+    ['fails', 'provider exploded'],
+  ])('stays unlocked when a view joins mid-handoff and it %s', (_name, error) => {
+    let state = join({ handoff: { model: 'm', override_current: false } });
+    state = apply(state, progress('doc'));
+    expect(state.compacting).toBe(false);
+    state = apply(state, handoffFinished(error));
+    expect(state.compacting).toBe(false);
+    expect(state.summaryPreview).toBeNull();
+  });
+
+  it('does not infer a compaction in an idle session', () => {
+    const state = apply(join({}), progress('doc'));
+    expect(state.compacting).toBe(false);
+  });
+
+  it.each([
+    ['handoff', handoffFinished(null)],
+    ['failed handoff', handoffFinished('boom')],
+    [
+      'migration',
+      {
+        type: 'session_migration_finished',
+        session_id: 's1',
+        headline: 'h',
+        carried: 0,
+        omitted: 0,
+        method: 'direct',
+      } satisfies SystemEvent,
+    ],
+  ])('ends an inferred compaction when an unannounced %s finishes', (_name, finished) => {
+    let state = apply(join({ status: 'running' }), progress('doc'));
+    expect(state.compacting).toBe(true);
+    state = apply(state, finished);
+    expect(state.compacting).toBe(false);
+    expect(state.compactingSince).toBeNull();
+    expect(state.summaryPreview).toBeNull();
+  });
+
+  it('unlocks on idle when a delta arrives after the end event', () => {
+    let state = apply(join({ status: 'running' }), handoffFinished(null));
+    state = apply(state, progress('late'));
+    state = apply(state, { type: 'session_status_changed', session_id: 's1', status: 'idle' });
+    expect(state.compacting).toBe(false);
+    state = apply(state, progress('later still'));
+    expect(state.compacting).toBe(false);
   });
 
   it('does not treat handoff progress as compaction', () => {
