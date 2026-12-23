@@ -1,3 +1,4 @@
+import { useNow } from '../../../lib/useNow';
 import { clsx } from 'clsx';
 import { AlertCircle, Play } from 'lucide-react';
 import { useState } from 'react';
@@ -49,6 +50,7 @@ export function ReflectionSection({
   onSave,
   onRunNow,
 }: ReflectionSectionProps) {
+  const now = useNow();
   const [showAllRuns, setShowAllRuns] = useState(false);
   const runDisabledReason = runNowDisabledReason(draft, saved, running);
 
@@ -219,7 +221,7 @@ export function ReflectionSection({
                   </span>
                   <span className="text-muted capitalize">{run.trigger}</span>
                   <span className="text-faint" title={run.started_at}>
-                    {relativeTime(run.started_at)}
+                    {relativeTime(run.started_at, now)}
                   </span>
                   {run.error && (
                     <span className="inline-flex items-center gap-1 truncate text-danger" title={run.error}>

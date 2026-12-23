@@ -215,6 +215,7 @@ export function ProjectGroupSection({
           <div style={indent ? { marginLeft: indent } : undefined}>
             {isProject && projectId != null ? (
               <BotSection
+                nowMs={props.nowMs}
                 bots={props.botsByProject?.get(projectId) ?? []}
                 sessionsById={props.botSessionsById}
                 runningManagedByBot={props.runningManagedByBot}
@@ -257,6 +258,7 @@ export function ProjectGroupSection({
                   <ReorderItem key={node.workspace.id} drag={workspaceDrag} id={node.workspace.id}>
                   <WorkspaceCard
                     reorder={workspaceDrag}
+                    nowMs={props.nowMs}
                     workspace={node.workspace}
                     sessions={node.sessions}
                     state={node.state}

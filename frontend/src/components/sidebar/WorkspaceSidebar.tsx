@@ -1,3 +1,4 @@
+import { useNow } from '../../lib/useNow';
 import { clsx } from 'clsx';
 import { Merge, Plus, Search, Server, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -141,6 +142,8 @@ export function WorkspaceSidebar({
     [sidebarView, botsByProject, runningManagedByBot, compactingSessionIds],
   );
 
+  // One clock for every row's "5m ago"; display only, never ordering.
+  const nowMs = useNow();
   const [overlay, setOverlay] = useState<SidebarOverlay | null>(null);
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION);
 
@@ -373,6 +376,7 @@ export function WorkspaceSidebar({
                 : undefined)
             }
             onCreateBot={onCreateBot}
+            nowMs={nowMs}
           />
         ) : (
           <>
@@ -413,6 +417,7 @@ export function WorkspaceSidebar({
                 activeWorkspaceId={activeWorkspaceId}
                 activeSessionId={activeSessionId}
                 onToggleCollapsed={onToggleCollapsed}
+                nowMs={nowMs}
                 onSelectHostWorkspace={onSelectHostWorkspace}
                 onSelectHostSession={onSelectHostSession}
                 activeProps={
@@ -454,6 +459,7 @@ export function WorkspaceSidebar({
           <SidebarGroups
             groups={groups}
             collapsed={collapsedSet}
+            nowMs={nowMs}
             showModels={prefs.show_models}
             activeWorkspaceId={activeWorkspaceId}
             activeSessionId={activeSessionId}

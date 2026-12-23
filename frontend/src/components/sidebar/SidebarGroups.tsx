@@ -16,6 +16,8 @@ export interface SidebarGroupsProps {
   groups: readonly SidebarGroup[];
   collapsed: ReadonlySet<string>;
   showModels: boolean;
+  /** The sidebar's shared clock, for every row's "5m ago". */
+  nowMs?: number;
   activeWorkspaceId?: string | null;
   activeSessionId?: string | null;
   multiSelectedIds?: ReadonlySet<string>;
