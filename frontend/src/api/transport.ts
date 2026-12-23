@@ -41,6 +41,8 @@ export interface Transport {
   /** Rejects on network failure; resolves with any HTTP status. */
   request(method: string, path: string, init: RequestInit): Promise<TransportResponse>;
   openSocket(path: string, protocols: string[]): VirtualSocket;
+  /** Drop a shared connection that delivered nothing for `silentMs` (relay only). */
+  recycle?(silentMs: number): void;
 }
 
 /** `ws(s)://host<path>` derived from the HTTP base URL. */

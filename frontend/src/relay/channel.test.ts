@@ -198,6 +198,28 @@ describe('RelayChannel close codes', () => {
     expect(channel.isReady).toBe(false);
   });
 
+  it('resets a silent channel so in-flight requests fail and the next one reconnects', async () => {
+    const { api, transport } = setup();
+    const first = api.health();
+    await settle();
+    await first;
+    const answering = relay.handler;
+    relay.handler = () => {};
+    const stuck = failure(api.health());
+    await settle();
+    transport.recycle(5_000);
+    expect(channel.isReady).toBe(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    transport.recycle(5_000);
+    expect((await stuck).message).toBe('Connection lost');
+    relay.handler = answering;
+    const next = api.health();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await settle();
+    await next;
+    expect(relay.sockets).toHaveLength(2);
+  });
+
   it('closes 4400 on a tampered transport message', async () => {
     const { api } = setup((message, peer) => {
       if (message.t !== 'http_request') return;

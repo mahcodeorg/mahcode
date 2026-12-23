@@ -3,7 +3,7 @@ import { transportFor } from '../api/transportFor';
 import { MahcodeSocket } from '../api/ws';
 import type { ServerConfig } from '../store/servers';
 
-/** The active host's live socket: connects per server, re-checks liveness on focus/online, disposes on change. */
+/** The active host's live socket: connects per server, catches up on resume/online, disposes on change. */
 export function useWorkspaceSocket(server: ServerConfig): MahcodeSocket | null {
   const [socket, setSocket] = useState<MahcodeSocket | null>(null);
   useEffect(() => {
@@ -11,13 +11,19 @@ export function useWorkspaceSocket(server: ServerConfig): MahcodeSocket | null {
     next.connect();
     setSocket(next);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') next.checkLiveness();
+      if (document.visibilityState === 'visible') next.resume();
+    };
+    // Back/forward cache restore: the page was frozen without a visibility change.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) next.resume();
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
+    window.addEventListener('pageshow', onPageShow);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible);
+      window.removeEventListener('pageshow', onPageShow);
       next.dispose();
     };
   }, [server]);

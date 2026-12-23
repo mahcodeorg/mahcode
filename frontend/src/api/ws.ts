@@ -8,7 +8,10 @@
 //   `STALE_AFTER_MS` is half-dead (wedged proxy, suspended relay, dropped
 //   mobile path): outgoing sends still succeed but no events arrive, so the UI
 //   freezes mid-turn. It is torn down and reconnected, which re-subscribes and
-//   re-fetches history. `checkLiveness()` runs the same check early on resume.
+//   re-fetches history. `checkLiveness()` runs the same check early on resume,
+//   and `resume()` also tells listeners to catch up on anything missed.
+// - A connect attempt that never opens (dead relay channel, network switch) is
+//   abandoned after `CONNECT_TIMEOUT_MS`.
 // - Re-sends the current subscription after every reconnect; listeners get an
 //   `open` status so they can re-fetch history.
 // - Auth: a rejected upgrade is invisible to JS (close code 1006), so after a
@@ -33,6 +36,8 @@ const MAX_BACKOFF_MS = 15_000;
 export const STALE_AFTER_MS = 60_000;
 /** After an explicit liveness ping (app resume), how long to wait for any reply. */
 export const LIVENESS_PROBE_MS = 5_000;
+/** A socket still not open after this long is abandoned and retried. */
+export const CONNECT_TIMEOUT_MS = 20_000;
 /** At most one auth probe per this interval, however fast reconnects fail. */
 export const PROBE_MIN_INTERVAL_MS = 15_000;
 
@@ -57,6 +62,9 @@ export class MahcodeSocket {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private livenessTimer: ReturnType<typeof setTimeout> | null = null;
   private lastInboundAt = 0;
+  private connectingSince = 0;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly resumeListeners = new Set<() => void>();
   /** Frames received on the current socket; a liveness probe watches it move. */
   private inboundCount = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -100,8 +108,11 @@ export class MahcodeSocket {
       return;
     }
     this.ws = socket;
+    this.connectingSince = Date.now();
+    this.connectTimer = setTimeout(() => this.dropStale(), CONNECT_TIMEOUT_MS);
     socket.onopen = () => {
       if (this.ws !== socket) return;
+      this.clearConnectTimer();
       this.attempt = 0;
       this.lastInboundAt = Date.now();
       this.setState('open');
@@ -145,7 +156,30 @@ export class MahcodeSocket {
   /** Subscribe to a session (`null` = all sessions). Persisted across reconnects. */
   subscribe(sessionId: string | null): void {
     this.subscription = sessionId;
+    // A plain `subscribe` replaces the daemon's set, cutting off other watched
+    // panes until the next `watch`: send them along instead.
+    if (sessionId !== null && this.watchSet.hasActive) {
+      const others = this.watchSet.snapshot().filter((id) => id !== sessionId);
+      this.rawSend({ command: 'watch', session_ids: [sessionId, ...others] });
+      return;
+    }
     this.rawSend({ command: 'subscribe', session_id: sessionId });
+  }
+
+  /** Listen for the app coming back (see `resume`). */
+  onResume(listener: () => void): () => void {
+    this.resumeListeners.add(listener);
+    return () => this.resumeListeners.delete(listener);
+  }
+
+  /**
+   * The app returned from the background or the network changed: check the
+   * socket and let open views re-fetch what they may have missed.
+   */
+  resume(): void {
+    if (this.disposed) return;
+    this.checkLiveness();
+    for (const listener of this.resumeListeners) listener();
   }
 
   /**
@@ -180,7 +214,9 @@ export class MahcodeSocket {
   checkLiveness(): void {
     if (this.disposed) return;
     if (this.state !== 'open') {
-      this.reconnectNow();
+      // An attempt started before a suspend or network change may never finish.
+      if (this.state === 'connecting' && Date.now() - this.connectingSince >= LIVENESS_PROBE_MS) this.dropStale();
+      else this.reconnectNow();
       return;
     }
     if (this.livenessTimer) return;
@@ -219,6 +255,7 @@ export class MahcodeSocket {
     }
     this.messageListeners.clear();
     this.stateListeners.clear();
+    this.resumeListeners.clear();
   }
 
   private rawSend(command: ClientCommand): boolean {
@@ -235,6 +272,10 @@ export class MahcodeSocket {
   private dropStale(): void {
     const socket = this.ws;
     if (!socket) return;
+    // A silent relay socket usually means the shared channel under it is dead.
+    this.transport.recycle?.(LIVENESS_PROBE_MS);
+    if (this.ws !== socket) return;
+    socket.onopen = null;
     socket.onclose = null;
     socket.onmessage = null;
     try {
@@ -247,7 +288,13 @@ export class MahcodeSocket {
     this.connect();
   }
 
+  private clearConnectTimer(): void {
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
+  }
+
   private teardown(): void {
+    this.clearConnectTimer();
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = null;
     if (this.livenessTimer) clearTimeout(this.livenessTimer);

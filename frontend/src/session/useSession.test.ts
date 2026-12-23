@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shouldReloadOnAck } from './useSession';
+import { shouldReloadOnAck } from './sessionSync';
 
 describe('shouldReloadOnAck', () => {
   it('reloads on subscribed matching the session id', () => {

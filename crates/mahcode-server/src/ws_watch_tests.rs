@@ -63,3 +63,23 @@ fn retarget_only_applies_to_legacy_subscribe() {
     maybe_retarget_single_subscription(&mut watched, true, b);
     assert_eq!(watched, Some(vec![b]));
 }
+
+#[test]
+fn lag_tells_the_client_to_reread_each_watched_session() {
+    use super::resync_after_lag;
+    let state = crate::ws_tests::test_state().0;
+    let watched = SessionId::new();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let mut children = std::collections::HashSet::new();
+
+    resync_after_lag(&state, &None, &mut children, &tx).unwrap();
+    assert!(rx.try_recv().is_err(), "an unfiltered client names no session");
+
+    resync_after_lag(&state, &Some(vec![watched]), &mut children, &tx).unwrap();
+    let sent: Vec<serde_json::Value> = std::iter::from_fn(|| rx.try_recv().ok())
+        .map(|raw| serde_json::from_str(&raw).unwrap())
+        .collect();
+    assert!(sent.iter().any(|m| m["kind"] == "event"
+        && m["type"] == "session_history_changed"
+        && m["session_id"] == serde_json::json!(watched)));
+}

@@ -1,13 +1,14 @@
-// Session controller hook: subscribes over WebSocket, hydrates from REST,
-// replays events that raced the history fetch, and exposes user actions.
+// Session controller hook: binds the live sync (`sessionSync.ts`) to React and
+// exposes user actions.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../api/http';
-import type { PermissionDecision, ServerMessage } from '../api/types';
+import type { PermissionDecision } from '../api/types';
 import type { MahcodeSocket } from '../api/ws';
 import { newId } from '../lib/id';
 import { nextQueued, type sessionReducer } from './reducer';
 import { SessionStore } from './sessionStore';
+import { HISTORY_PAGE_SIZE, startSessionSync, type SessionSync } from './sessionSync';
 import { childrenToReconcile, lookupChildren, reconcileEvents } from './reconcileChildren';
 
 export interface SessionController {
@@ -40,27 +41,6 @@ export interface SessionController {
   loadingOlder: boolean;
 }
 
-const HISTORY_PAGE_SIZE = 20;
-
-/**
- * Whether a `subscribed` or `watching` acknowledgement should trigger a
- * history reload (which also flushes and clears the reconnect event buffer).
- *
- * On reconnect, `MahcodeSocket` sends `watch` instead of `subscribe` when any
- * pane has called `socket.watch(sessionId)`, so the server replies with
- * `watching` rather than `subscribed`. Only reload on `watching` while
- * buffering so a normal post-mount debounced `watch` does not double-fetch.
- */
-export function shouldReloadOnAck(
-  message: ServerMessage,
-  sessionId: string,
-  buffering: boolean,
-): boolean {
-  if (message.kind === 'subscribed') return message.session_id === sessionId;
-  if (message.kind === 'watching') return buffering && message.session_ids.includes(sessionId);
-  return false;
-}
-
 export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: string): SessionController {
   const storeRef = useRef<SessionStore | null>(null);
   if (storeRef.current === null) {
@@ -71,125 +51,34 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   const state = useSyncExternalStore(store.subscribeCoarse, store.getCoarseState, store.getCoarseState);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  /** Non-null while a (re)subscribe is in flight: messages are held until history lands. */
-  const bufferRef = useRef<ServerMessage[] | null>([]);
+  /** Bumped when the open session changes: drops replies meant for another one. */
   const generationRef = useRef(0);
+  const syncRef = useRef<SessionSync | null>(null);
   const loadingOlderRef = useRef(false);
   const modelRef = useRef<string | null>(null);
   /** Bumped after every (re)hydrate: triggers one child-status reconciliation. */
   const [hydrations, setHydrations] = useState(0);
-  const deltaQueueRef = useRef<ServerMessage[]>([]);
-  const deltaFrameRef = useRef<number | ReturnType<typeof setTimeout> | null>(null);
-
-  const flushDeltas = useCallback(() => {
-    if (deltaFrameRef.current !== null) {
-      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(deltaFrameRef.current as number);
-      else clearTimeout(deltaFrameRef.current as ReturnType<typeof setTimeout>);
-      deltaFrameRef.current = null;
-    }
-    const queued = deltaQueueRef.current;
-    if (queued.length === 0) return;
-    deltaQueueRef.current = [];
-    const now = Date.now();
-    for (const msg of queued) dispatch({ type: 'server', message: msg, now });
-  }, []);
-
-  const enqueueDelta = useCallback(
-    (message: ServerMessage) => {
-      if (message.kind !== 'event' || (message.type !== 'token_delta' && message.type !== 'thinking_delta')) return;
-      const queue = deltaQueueRef.current;
-      const last = queue[queue.length - 1];
-      if (
-        last &&
-        last.kind === 'event' &&
-        last.type === message.type &&
-        last.session_id === message.session_id &&
-        last.message_id === message.message_id
-      ) {
-        last.delta += message.delta;
-      } else {
-        queue.push({ ...message });
-      }
-      if (deltaFrameRef.current === null) {
-        deltaFrameRef.current =
-          typeof requestAnimationFrame === 'function'
-            ? requestAnimationFrame(flushDeltas)
-            : setTimeout(flushDeltas, 16);
-      }
-    },
-    [flushDeltas],
-  );
-
-  const load = useCallback(() => {
-    flushDeltas();
-    const generation = ++generationRef.current;
-    loadingOlderRef.current = false;
-    setLoadingOlder(false);
-    Promise.all([api.listMessagesPage(sessionId, HISTORY_PAGE_SIZE), api.getSession(sessionId).catch(() => null)])
-      .then(([{ messages, hasMore }, session]) => {
-        if (generation !== generationRef.current) return;
-        setLoadError(null);
-        dispatch({ type: 'hydrate', messages, session, now: Date.now(), hasMore });
-        const buffered = bufferRef.current ?? [];
-        bufferRef.current = null;
-        for (const message of buffered) dispatch({ type: 'server', message, now: Date.now() });
-        setHydrations((n) => n + 1);
-      })
-      .catch((error: Error) => {
-        if (generation !== generationRef.current) return;
-        bufferRef.current = null;
-        setLoadError(error.message);
-      });
-  }, [api, sessionId]);
 
   useEffect(() => {
     dispatch({ type: 'reset', sessionId });
     setLoadError(null);
-    bufferRef.current = [];
-    const offMessage = socket.onMessage((message) => {
-      if (message.kind === 'subscribed' || message.kind === 'watching') {
-        if (shouldReloadOnAck(message, sessionId, bufferRef.current !== null)) load();
-        return;
-      }
-      if (message.kind === 'pong') return;
-      // Antigravity self-woke reply landed in the transcript: refresh history
-      // for the current session the same way initial load does.
-      if (
-        message.kind === 'event' &&
-        message.type === 'session_history_changed' &&
-        message.session_id === sessionId
-      ) {
-        load();
-        return;
-      }
-      if (bufferRef.current) {
-        bufferRef.current.push(message);
-      } else if (
-        message.kind === 'event' &&
-        (message.type === 'token_delta' || message.type === 'thinking_delta')
-      ) {
-        enqueueDelta(message);
-      } else {
-        flushDeltas();
-        dispatch({ type: 'server', message, now: Date.now() });
-      }
+    loadingOlderRef.current = false;
+    setLoadingOlder(false);
+    const sync = startSessionSync({
+      api,
+      socket,
+      sessionId,
+      store,
+      onError: setLoadError,
+      onHydrated: () => setHydrations((n) => n + 1),
     });
-    let first = true;
-    const offState = socket.onState((connection) => {
-      // The socket re-sends the subscription right after `open`; hold events
-      // until the post-subscribe history fetch completes.
-      if (connection === 'open' && !first) bufferRef.current = [];
-      first = false;
-    });
-    socket.subscribe(sessionId);
-    if (socket.connectionState !== 'open') load();
+    syncRef.current = sync;
     return () => {
       generationRef.current += 1;
-      flushDeltas();
-      offMessage();
-      offState();
+      syncRef.current = null;
+      sync.dispose();
     };
-  }, [socket, sessionId, load, enqueueDelta, flushDeltas]);
+  }, [api, socket, sessionId, store, dispatch]);
 
   // After each (re)hydrate, re-read children still shown as running: their
   // completion events may have been missed while the socket was down.
@@ -284,11 +173,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     [socket, store, dispatch],
   );
 
-  const reload = useCallback(() => {
-    bufferRef.current = [];
-    if (socket.connectionState === 'open') socket.subscribe(sessionId);
-    else load();
-  }, [socket, sessionId, load]);
+  const reload = useCallback(() => syncRef.current?.resync(), []);
 
   const compact = useCallback(
     (model: string | null) => {
@@ -317,7 +202,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     api
       .listMessagesPage(sessionId, HISTORY_PAGE_SIZE, before)
       .then(({ messages, hasMore }) => {
-        if (generation !== generationRef.current) return;
+        if (generation !== generationRef.current || store.getState().oldestMessageId !== before) return;
         dispatch({ type: 'prepend_history', messages, hasMore, now: Date.now() });
       })
       .catch((error: unknown) => {
