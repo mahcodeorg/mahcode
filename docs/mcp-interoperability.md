@@ -1,6 +1,6 @@
 # MCP Server Interoperability
 
-Mahcode discovers MCP servers registered in Codex, OpenCode, and Claude Code when it starts an agent turn. Discovered tools are added to the manager and child-agent tool registries under namespaced names such as `mcp__codex__server__tool`. Use the built-in `mcp_status` tool to see which registrations connected or why one was skipped.
+Mahcode discovers MCP servers registered in Codex, OpenCode, and Claude Code when it starts an agent turn. Discovered tools are available to the manager and child agents under namespaced names such as `mcp__server__tool` (loaded on demand, see below). Use the built-in `mcp_status` tool to see which registrations connected or why one was skipped.
 
 ## Built-in mahcode tools (native sessions)
 
@@ -14,6 +14,20 @@ Sessions on an API provider have mahcode's own tools built in, as `mcp__local-ma
 - **Former native tools:** `automations` is replaced by the automation tools; `memory` only keeps `list` and `forget` alongside `memory_search` / `memory_remember`. Agent profiles that name `automations` or `memory` still get the matching tools.
 
 `mcp_status` and `GET /api/sessions/{id}/mcp` show `local-mahcode` as `built in` and connected.
+
+## On-demand tool loading (native sessions)
+
+A request carries full schemas only for the core tools. Everything else is listed by name under "More tools" in the system prompt and reached through `tool_search` and `tool_call`. External CLI sessions are not affected.
+
+- **Always loaded** (`ALWAYS_LOADED` in `mahcode-agent/src/on_demand.rs`): `read`, `write`, `edit`, `patch`, `shell`, `process_*`, `glob`, `grep`, `todo`, `question`, `skill`, `agents`, `spawn_agent`, `web_search`, `web_fetch`, and mahcode's `create_session`, `send_message`, `get_models`, `create_automation`, `list_automations`, `memory_search`, `memory_remember`. The last group has shorter wording than the shared catalog (`native_mcp_brief.rs`).
+- **Deferred:** all other mahcode tools, every external MCP tool, browser tools, child-session controls, `subagent`, `memory`, `mcp_status`, `web_crawl`, `web_screenshot`. Under 6,000 characters of deferrable schemas, they are sent directly instead.
+- **`tool_search`:** keywords (typo-tolerant, over names and descriptions), `select:name1,name2`, or `server:<name>`.
+- **Calls** are resolved to the real tool before anything sees them, so permission prompts, profile allow/deny lists, guards, transcripts and tool cards show the real name. Calling a deferred tool directly by name works too. Arguments that do not fit return the schema.
+- **Live catalog:** `tool_search` re-reads the configuration and re-lists every external server; `tool_call` picks up configuration changes and `notifications/tools/list_changed`; a miss or failure re-reads once (rate-limited). Added, changed and removed tools and servers therefore apply within the running turn, with the same trust and profile rules. The name list in the system prompt updates at the next turn.
+- **Prompt cache:** the tool array and name list are identical between requests while the catalog is unchanged. The list is capped at 3,000 characters; past that, the largest servers are shown as a tool count.
+- `mcp_status` shows the servers as of the start of the turn.
+
+`mahcode mcp serve` (used by external CLIs) declares no `listChanged` capability and sends no `tools/list_changed`, so a CLI keeps the catalog it listed until it lists again.
 
 ## Configuration sources
 

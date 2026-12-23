@@ -27,6 +27,7 @@ use crate::summary_request::{
     publish_summary_retry,
 };
 pub use crate::system_prompts::DEFAULT_COMPACTION_PROMPT;
+use mahcode_core::tool_deferral::strip_tool_schemas;
 use mahcode_core::{EventBus, Message, Session, SessionId, SystemEvent};
 use crate::utility::{UtilityCall, UtilityError, UtilityEvent};
 use crate::utility_queue::Urgency;
@@ -344,6 +345,16 @@ impl ContextCompactor {
         let budget_chars = CHECKPOINT_BUDGET_CHARS.min(config.token_threshold);
         let mut request_messages = vec![Message::system(session.id, trigger_instruction)];
         request_messages.extend(prefix);
+        for result in request_messages.iter_mut().flat_map(|m| m.tool_results.iter_mut()) {
+            if let std::borrow::Cow::Owned(stripped) = strip_tool_schemas(&result.output) {
+                result.output = stripped;
+            }
+        }
+        for message in request_messages.iter_mut().filter(|m| m.role == mahcode_core::Role::Tool) {
+            if let std::borrow::Cow::Owned(stripped) = strip_tool_schemas(&message.content) {
+                message.content = stripped;
+            }
+        }
         self.senders.mark_messages(&mut request_messages);
 
         if let Some(bus) = &self.event_bus {
