@@ -112,7 +112,7 @@ fn compute_unread(
     }
 }
 
-pub(super) fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
+pub(crate) fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
     let parent: Option<Uuid> = row.get(2)?;
     let status = status_from_string(&row.get::<_, String>(5)?)?;
     let status_changed_at = row

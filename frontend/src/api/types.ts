@@ -410,8 +410,6 @@ export type SystemEvent =
       duration_ms: number;
     }
   | { type: 'compaction_started'; session_id: Uuid }
-  /** The summary is final; the Bot Context update of this compaction is not. */
-  | { type: 'compaction_summary_ready'; session_id: Uuid }
   | {
       type: 'compaction_completed';
       session_id: Uuid;
@@ -488,14 +486,12 @@ export type SystemEvent =
       session_id: Uuid;
       bot_id: string;
       trigger: BotContextTrigger;
-      holds_chat: boolean;
     }
   | {
       type: 'bot_context_progress';
       session_id: Uuid;
       bot_id: string;
       trigger: BotContextTrigger;
-      holds_chat: boolean;
       stage: BotContextStage;
       chunk: number;
       chunks: number;
@@ -508,7 +504,6 @@ export type SystemEvent =
       session_id: Uuid;
       bot_id: string;
       trigger: BotContextTrigger;
-      holds_chat: boolean;
       ok: boolean;
       added: number;
       updated: number;

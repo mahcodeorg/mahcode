@@ -32,6 +32,7 @@ pub mod subagent_tool_policy;
 pub mod summary_guard;
 pub mod summary_request;
 pub mod system_prompts;
+mod tool_history;
 pub mod utility;
 pub mod utility_queue;
 pub mod watchdog;

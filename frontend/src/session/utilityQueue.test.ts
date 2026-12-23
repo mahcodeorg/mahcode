@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SystemEvent } from '../api/types';
 import { progressText } from '../components/session/overview/context/contextText';
-import { applyContextJob } from './compactionSteps';
 import { sessionReducer } from './reducer';
 import { initialSessionState, type SessionViewState } from './state';
 
@@ -33,18 +32,8 @@ describe('waiting for a free utility slot', () => {
     expect([state.compacting, state.summaryPreview]).toEqual([false, null]);
   });
 
-  it('says so on the Bot Context step', () => {
-    const steps = applyContextJob(null, {
-      type: 'bot_context_progress',
-      session_id: 's1',
-      bot_id: 'b1',
-      trigger: 'compaction',
-      holds_chat: true,
-      stage: 'extracting',
-      chunk: 1,
-      chunks: 1,
-      queued: true,
-    });
-    expect(progressText(steps.context)).toBe('Extracting facts · Waiting for a free slot');
+  it('says so in the Bot Context progress', () => {
+    const progress = { stage: 'extracting' as const, chunk: 1, chunks: 1, queued: true };
+    expect(progressText(progress)).toBe('Extracting facts · Waiting for a free slot');
   });
 });

@@ -67,7 +67,7 @@ async fn start_update(State(state): State<AppState>, Path(id): Path<String>) -> 
                 "Bot Context is off",
             );
         }
-        if !crate::bot_context_update::try_spawn_update(&state, &bot.id, "manual") {
+        if crate::bot_context_update::try_spawn_update(&state, &bot.id, "manual").is_none() {
             return err_resp(StatusCode::CONFLICT, "already_updating", "already updating");
         }
         (StatusCode::ACCEPTED, Json(json!({ "started": true }))).into_response()

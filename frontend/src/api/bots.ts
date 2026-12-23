@@ -34,6 +34,8 @@ export interface BotRecord {
   auto_compact_on_idle: boolean;
   /** Keep a Bot Context page. Missing on daemons that do not support it. */
   context_enabled?: boolean;
+  /** Automatically schedule a one-time follow-up after 5h quota resets. Missing on older daemons. */
+  quota_resume_enabled?: boolean;
   keep_recent_turns: number;
   created_at: number;
   updated_at: number;
@@ -85,6 +87,7 @@ export interface CreateBotRequest {
   auto_compact_tokens?: number;
   auto_compact_on_idle?: boolean;
   context_enabled?: boolean;
+  quota_resume_enabled?: boolean;
   keep_recent_turns?: number;
 }
 
@@ -104,6 +107,7 @@ export interface PatchBotRequest {
   auto_compact_tokens?: number | null;
   auto_compact_on_idle?: boolean;
   context_enabled?: boolean;
+  quota_resume_enabled?: boolean;
   keep_recent_turns?: number;
 }
 

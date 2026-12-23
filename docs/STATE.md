@@ -6,11 +6,27 @@
 
 ---
 
+### Bot Context is updated before idle compaction, not by it (2026-12-23)
+
+- The sweep reads a quiet chat into Bot Context after 30 minutes (hourly while busy, 10 minutes after a failure). Idle compaction (60 minutes) waits for it, at most until 75.
+- Compaction no longer starts or shows an update. Removed the card's second step, `holds_chat`, `compaction_summary_ready` and `context_refresh_started`; a no-op `/compact` now always reports `compaction_completed`.
+- A running update shows only in the Bot Overview, as an animated card above the context meter; `GET .../context` now returns `progress` so it survives a reload. Nothing appears in the chat.
+- Gates (after merging `main` 1875bb8): `cargo check`, `clippy -D warnings` (also `--all-targets`), `cargo test --workspace` 2,948 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,741 passed, `tsc -b`, production build.
+- Card checked in headless Chrome (dark, light, 390 px) against a throwaway daemon with a fake model. Not checked: a real model, a real phone, reduced motion in a browser.
+
 ### Telegram step 1: settings, connection, linking (2026-12-23)
 
 - Settings → Integrations → Telegram; `mahcode-server/src/telegram/` long-polls the user's own bot, links accounts with a one-time code. Token in `<data_dir>/telegram/token` (0600). Nothing from Telegram reaches a session. See `docs/plans/telegram.md`.
 - Gates (after merging `main` 4f52fe6): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,929 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,755 passed, `tsc -b`, production build.
 - Checked with a throwaway daemon and a fake Bot API: connect, QR/deep link, linking, desktop and phone widths. Not checked: the real Telegram API or app.
+
+### Prompt cache kept in long API-provider chats (2026-12-23)
+
+- The 256 KiB tool-output window slid on every request, rewriting an early result each step. `tool_history.rs` now trims in batches down to 128 KiB and derives the cut from the history alone, so it is stable across turns and restarts. Every omitted result carries the omission marker.
+- Tool definitions are sent in name order. The registry is a `HashMap` rebuilt each turn, so their order (and the cached prefix) changed with every turn.
+- Simulated 150-step chat: 124 prefix rewrites, 13.7% of bytes reused -> 9 rewrites, 91.4%.
+- Still breaks the prefix, not changed: `$skill` text appended to the system prompt; OpenAI-compatible requests attach image files to the latest user message only; tool-result images are not stored, so they vanish on the next turn; the Anthropic provider sends no `cache_control`.
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace`, `check-naming.sh` clean, no `.rs` over 1,000 lines. Not checked against a real provider.
 
 ### Built-in mahcode tools and a short shared bot charter (2026-12-23)
 

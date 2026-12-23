@@ -163,6 +163,7 @@ impl Chat {
             auto_compact_on_idle: false,
             keep_recent_turns: 3,
             context_enabled: false,
+            quota_resume_enabled: false,
             created_at: Utc::now().timestamp_millis(),
             updated_at: Utc::now().timestamp_millis(),
         };

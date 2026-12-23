@@ -19,6 +19,8 @@ export interface CreateBotDialogProps {
   models?: readonly ModelInfo[];
   /** False when the daemon predates Bot Context. */
   contextSupported?: boolean;
+  /** False when the daemon predates proactive quota-reset reminders. */
+  quotaResumeSupported?: boolean;
   pending?: boolean;
   error?: string | null;
   onSubmit: (request: CreateBotRequest) => void | Promise<void>;
@@ -35,6 +37,7 @@ export function CreateBotDialog({
   projectLabel,
   models = [],
   contextSupported = true,
+  quotaResumeSupported = true,
   pending = false,
   error = null,
   onSubmit,
@@ -48,8 +51,9 @@ export function CreateBotDialog({
   const [instructions, setInstructions] = useState('');
   const [model, setModel] = useState('');
   const [autoCompactTokens, setAutoCompactTokens] = useState<number>(DEFAULT_AUTO_COMPACT_TOKENS);
-  const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(false);
-  const [keepContext, setKeepContext] = useState(false);
+  const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(true);
+  const [keepContext, setKeepContext] = useState(true);
+  const [quotaResumeEnabled, setQuotaResumeEnabled] = useState(true);
 
   useEffect(() => {
     if (open) {
@@ -60,8 +64,9 @@ export function CreateBotDialog({
       setInstructions('');
       setModel('');
       setAutoCompactTokens(DEFAULT_AUTO_COMPACT_TOKENS);
-      setAutoCompactOnIdle(false);
-      setKeepContext(false);
+      setAutoCompactOnIdle(true);
+      setKeepContext(true);
+      setQuotaResumeEnabled(true);
     }
   }, [open]);
 
@@ -84,7 +89,8 @@ export function CreateBotDialog({
     const trimmedInstructions = instructions.trim();
     if (trimmedInstructions) req.instructions = trimmedInstructions;
     if (model.trim()) req.model = model.trim();
-    if (contextSupported && keepContext) req.context_enabled = true;
+    if (contextSupported) req.context_enabled = keepContext;
+    if (quotaResumeSupported) req.quota_resume_enabled = quotaResumeEnabled;
     void onSubmit(req);
   };
 
@@ -137,6 +143,74 @@ export function CreateBotDialog({
                 className={INPUT_CLASS}
               />
             </div>
+          </div>
+
+          <div className="divide-y divide-border/60 rounded-lg border border-border/70 bg-surface/50">
+            {quotaResumeSupported ? (
+              <label
+                htmlFor="bot-create-quota-resume"
+                className="flex cursor-pointer items-start gap-2.5 px-3 py-2 transition-colors hover:bg-fg/[0.02]"
+              >
+                <input
+                  id="bot-create-quota-resume"
+                  type="checkbox"
+                  checked={quotaResumeEnabled}
+                  disabled={pending}
+                  onChange={(e) => setQuotaResumeEnabled(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[rgb(var(--accent))]"
+                />
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block text-[12px] font-medium text-fg">
+                    Proactive quota-reset reminder
+                  </span>
+                  <span className="block text-[10px] leading-snug text-faint">
+                    When 5h quota reaches 90% while this bot is running or waiting on active sessions or subagents, automatically schedule a one-time follow-up after the reset.
+                  </span>
+                </span>
+              </label>
+            ) : null}
+
+            <label
+              htmlFor="bot-create-auto-compact-idle"
+              className="flex cursor-pointer items-start gap-2.5 px-3 py-2 transition-colors hover:bg-fg/[0.02]"
+            >
+              <input
+                id="bot-create-auto-compact-idle"
+                type="checkbox"
+                checked={autoCompactOnIdle}
+                disabled={pending}
+                onChange={(e) => setAutoCompactOnIdle(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[rgb(var(--accent))]"
+              />
+              <span className="min-w-0 space-y-0.5">
+                <span className="block text-[12px] font-medium text-fg">
+                  Auto-compact after 1 hour of inactivity
+                </span>
+                <span className="block text-[10px] leading-snug text-faint">
+                  Compacts once after 1h idle so an expired cache isn&apos;t reloaded in full; won&apos;t re-compact until a new message arrives.
+                </span>
+              </span>
+            </label>
+
+            {contextSupported ? (
+              <label
+                htmlFor="bot-create-keep-context"
+                className="flex cursor-pointer items-start gap-2.5 px-3 py-2 transition-colors hover:bg-fg/[0.02]"
+              >
+                <input
+                  id="bot-create-keep-context"
+                  type="checkbox"
+                  checked={keepContext}
+                  disabled={pending}
+                  onChange={(e) => setKeepContext(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[rgb(var(--accent))]"
+                />
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block text-[12px] font-medium text-fg">{CONTEXT_SETTING_TITLE}</span>
+                  <span className="block text-[10px] leading-snug text-faint">{CONTEXT_SETTING_HELP}</span>
+                </span>
+              </label>
+            ) : null}
           </div>
 
           <div>
@@ -236,48 +310,6 @@ export function CreateBotDialog({
               />
             </div>
           </div>
-
-          <label
-            htmlFor="bot-create-auto-compact-idle"
-            className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-surface/50 px-3 py-2 transition-colors hover:border-border"
-          >
-            <input
-              id="bot-create-auto-compact-idle"
-              type="checkbox"
-              checked={autoCompactOnIdle}
-              disabled={pending}
-              onChange={(e) => setAutoCompactOnIdle(e.target.checked)}
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[rgb(var(--accent))]"
-            />
-            <span className="min-w-0 space-y-0.5">
-              <span className="block text-[12px] font-medium text-fg">
-                Auto-compact after 1 hour of inactivity
-              </span>
-              <span className="block text-[10px] leading-snug text-faint">
-                Compacts once after 1h idle so an expired cache isn&apos;t reloaded in full; won&apos;t re-compact until a new message arrives.
-              </span>
-            </span>
-          </label>
-
-          {contextSupported ? (
-            <label
-              htmlFor="bot-create-keep-context"
-              className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-surface/50 px-3 py-2 transition-colors hover:border-border"
-            >
-              <input
-                id="bot-create-keep-context"
-                type="checkbox"
-                checked={keepContext}
-                disabled={pending}
-                onChange={(e) => setKeepContext(e.target.checked)}
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[rgb(var(--accent))]"
-              />
-              <span className="min-w-0 space-y-0.5">
-                <span className="block text-[12px] font-medium text-fg">{CONTEXT_SETTING_TITLE}</span>
-                <span className="block text-[10px] leading-snug text-faint">{CONTEXT_SETTING_HELP}</span>
-              </span>
-            </label>
-          ) : null}
 
           {error ? (
             <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger">
