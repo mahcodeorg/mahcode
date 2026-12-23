@@ -1924,6 +1924,7 @@ dependencies = [
  "mahcode-provider",
  "mahcode-tools",
  "portable-pty",
+ "qrcode",
  "reqwest",
  "rusqlite",
  "rust-embed",
@@ -1939,6 +1940,7 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
+ "tracing-subscriber",
  "url",
  "uuid",
 ]

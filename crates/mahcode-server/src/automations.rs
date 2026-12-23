@@ -1,6 +1,6 @@
 //! Automations (scheduled sessions): input validation, persistence
 //! orchestration and the JSON views shared by the HTTP API, the MCP tools and
-//! the agent `automations` tool. The scheduler and run lifecycle live in
+//! the built-in automation tools of native sessions. The scheduler and run lifecycle live in
 //! [`crate::automation_runner`].
 
 use chrono::{DateTime, Utc};

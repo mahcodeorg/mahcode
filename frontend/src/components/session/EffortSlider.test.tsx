@@ -18,4 +18,11 @@ describe('EffortSlider', () => {
     expect(html).toContain('aria-valuemax="2"');
     expect(html).toContain('Med');
   });
+
+  it('shows Default without a thumb when no effort is set', () => {
+    const html = renderToStaticMarkup(<EffortSlider efforts={['low', 'medium', 'high']} value={null} onChange={() => {}} />);
+    expect(html).toContain('Default');
+    expect(html).not.toContain('data-thumb');
+    expect(html).not.toContain('>Low<');
+  });
 });

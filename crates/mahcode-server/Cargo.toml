@@ -43,6 +43,8 @@ tokio-tungstenite = { workspace = true }
 hex = "0.4"
 url = { workspace = true }
 portable-pty = "0.8"
+# Telegram linking QR code (module matrix only; already used by the CLI).
+qrcode = { version = "0.14", default-features = false }
 # Automations: cron parsing (5-field, names, macros, DST-aware), IANA zones, local zone detection.
 croner = "=4.0.3"
 chrono-tz = "=0.10.4"
@@ -55,3 +57,4 @@ libc = "0.2"
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 tower = { workspace = true }
+tracing-subscriber = "0.3"

@@ -15,7 +15,7 @@ use tracing::{debug, warn};
 
 pub use config::McpServerStatus;
 pub use config::set_project_trusted;
-pub use self_ref::{SELF_REFERENCE, listen_port, set_listen_port};
+pub use self_ref::{SELF_REFERENCE, listen_port, self_granted, set_listen_port};
 pub use status_cache::{AUTO_MAX_AGE, McpStatusCache, NOT_STARTED, REFRESH_WINDOW, ReadMode};
 
 const BLOCKED_UNTIL_TRUSTED: &str =
@@ -258,7 +258,7 @@ fn tool_name_segment(value: &str) -> String {
     }
 }
 
-fn tool_output(result: &Value) -> String {
+pub(crate) fn tool_output(result: &Value) -> String {
     if let Some(structured) = result.get("structuredContent") {
         return serde_json::to_string_pretty(structured).unwrap_or_else(|_| structured.to_string());
     }
@@ -291,7 +291,7 @@ fn tool_output(result: &Value) -> String {
 }
 
 /// MCP `image` content items (`{"type":"image","data","mimeType"}`).
-fn tool_images(result: &Value) -> Vec<ImageAttachment> {
+pub(crate) fn tool_images(result: &Value) -> Vec<ImageAttachment> {
     let Some(content) = result.get("content").and_then(Value::as_array) else {
         return Vec::new();
     };

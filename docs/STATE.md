@@ -10,7 +10,22 @@
 
 - The sweep reads a quiet chat into Bot Context after 30 minutes (hourly while busy, 10 minutes after a failure). Idle compaction (60 minutes) waits for it, at most until 75.
 - Compaction no longer starts or shows an update. Removed the card's second step, `holds_chat`, `compaction_summary_ready` and `context_refresh_started`; a no-op `/compact` now always reports `compaction_completed`.
+- A running update shows only in the Bot Overview, as an animated card above the context meter; `GET .../context` now returns `progress` so it survives a reload. Nothing appears in the chat.
 - Gates: GATES
+
+### Telegram step 1: settings, connection, linking (2026-12-23)
+
+- Settings → Integrations → Telegram; `mahcode-server/src/telegram/` long-polls the user's own bot, links accounts with a one-time code. Token in `<data_dir>/telegram/token` (0600). Nothing from Telegram reaches a session. See `docs/plans/telegram.md`.
+- Gates (after merging `main` 4f52fe6): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,929 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,755 passed, `tsc -b`, production build.
+- Checked with a throwaway daemon and a fake Bot API: connect, QR/deep link, linking, desktop and phone widths. Not checked: the real Telegram API or app.
+
+### Built-in mahcode tools and a short shared bot charter (2026-12-23)
+
+- API-provider sessions have the `/api/mcp` tools built in as `mcp__local-mahcode__*` (`native_mcp.rs`); imported entries for this daemon are ignored. `automations` retired, `memory` keeps `list` / `forget`. Outside `ask` mode, automation changes no longer prompt. Subagents get the tools only with a configured entry, as before. Tool definitions on a fresh install: 25,138 -> 52,080 chars (with an imported entry: 58,539 -> 52,080).
+- Project Bot charter: one short text for all engines; only external CLIs get their setup line. `agy` model ids now let `#effort` replace the built-in effort.
+- Model picker shows "Default" for a model without an effort.
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,908 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,746 passed, `tsc -b`, production build.
+- Checked with a throwaway daemon (own port, data dir and `HOME`) and a fake OpenAI-compatible provider: a native bot with no MCP config called `create_session` (`#medium` kept) and reached `bot_context_save` as itself; adding stdio and HTTP entries for that daemon produced no duplicates. Not checked: a real model, the CLI engines, the UI in a browser.
 
 ### New Project Bot charter (2026-12-23)
 

@@ -156,3 +156,41 @@ async fn top_level_invalid_allowlist_fails_closed() {
         matches!(event, SystemEvent::ErrorOccurred { message, .. } if message.contains("unregistered-tool"))
     }));
 }
+
+#[tokio::test]
+async fn mahcode_tools_are_built_in_without_any_mcp_config() {
+    let tools = dispatch_and_collect_tools(None).await;
+    for name in ["create_session", "send_message", "bot_context_save", "create_automation", "memory_remember"] {
+        assert!(tools.contains(&format!("mcp__local-mahcode__{name}")), "{name}");
+    }
+    assert!(tools.contains("memory"), "list and forget stay native");
+    assert!(!tools.contains("automations"));
+    assert!(!tools.iter().any(|t| t.contains("debug_") || t.contains("permission_prompt")));
+}
+
+#[tokio::test]
+async fn profiles_naming_retired_tools_keep_working() {
+    let tools = dispatch_and_collect_tools(Some("tools: [automations, memory]\n")).await;
+    assert!(tools.contains("mcp__local-mahcode__create_automation"));
+    assert!(tools.contains("mcp__local-mahcode__memory_search"));
+    assert!(tools.contains("memory"));
+    assert!(!tools.contains("mcp__local-mahcode__create_session"));
+}
+
+#[tokio::test]
+async fn subagent_sessions_gain_no_built_in_tools() {
+    let workspace = workspace(None);
+    let (mut state, _) = test_state();
+    let parent = session(&state, workspace.path()).await;
+    let record = state.db.get_session(&parent).unwrap().unwrap();
+    let child = mahcode_core::Session::new("Code", &record.project_id, Some(parent));
+    state.db.insert_session(&child).unwrap();
+    let provider = Arc::new(ScriptedProvider::new(vec![text_response()]));
+    state.provider = Some(provider.clone());
+
+    dispatch_turn(state, child.id, "Work".into(), None).await;
+
+    let tools = advertised_tools(&provider);
+    assert!(!tools.iter().any(|t| t.starts_with("mcp__local-mahcode__")), "{tools:?}");
+    assert!(tools.contains("memory"), "as before");
+}

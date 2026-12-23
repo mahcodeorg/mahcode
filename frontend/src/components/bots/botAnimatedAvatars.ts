@@ -34,6 +34,7 @@ import snowOwlSrc from '../../assets/bot-animated/snow-owl.webp';
 import tabbyKittenSrc from '../../assets/bot-animated/tabby-kitten.webp';
 import tangerineTvSrc from '../../assets/bot-animated/tangerine-tv.webp';
 import tealAstronautSrc from '../../assets/bot-animated/teal-astronaut.webp';
+import whiteWolfSrc from '../../assets/bot-animated/white-wolf.webp';
 import type { BotView } from '../../api/bots';
 
 export interface BotAvatarDefinition {
@@ -107,6 +108,7 @@ export const BOT_ANIMATED_AVATARS: readonly BotAvatarDefinition[] = [
   { slug: 'hamster', label: 'Hamster', src: hamsterSrc },
   { slug: 'sloth', label: 'Sloth', src: slothSrc },
   { slug: 'deer-fawn', label: 'Fawn', src: deerFawnSrc },
+  { slug: 'white-wolf', label: 'White Wolf', src: whiteWolfSrc },
 ];
 
 export const BOT_ANIMATED_AVATAR_COUNT = BOT_ANIMATED_AVATARS.length;

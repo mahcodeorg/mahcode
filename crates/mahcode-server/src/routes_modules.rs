@@ -22,6 +22,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::routes_bots::router())
         .merge(crate::routes_project_patch::router())
         .merge(crate::routes_relay::relay_routes())
+        .merge(crate::telegram::routes::telegram_routes())
         .merge(crate::routes_automations::automation_routes())
         .merge(crate::routes_memory::memory_routes())
         .merge(crate::routes_quota_warmup::quota_warmup_routes())
