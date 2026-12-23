@@ -97,6 +97,7 @@ pub(crate) async fn summarize_older(
     }
     let mut older_bounded = older.to_vec();
     mahcode_agent::context::ContextAssembler::bound_tool_history(&mut older_bounded);
+    crate::automated_messages::senders(&state.db, session_id).mark_messages(&mut older_bounded);
     let older_text = format_transcript_for_prompt(&older_bounded);
     content_parts.push(format!(
         "<older-transcript>\n{older_text}\n</older-transcript>"

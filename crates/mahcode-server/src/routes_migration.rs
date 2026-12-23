@@ -192,6 +192,7 @@ async fn get_migration_preview(
     let (carried, omitted, fits) = match portable_context_from_records(
         &messages,
         &tool_calls,
+        &crate::automated_messages::senders(&state.db, session_id),
         "",
         MIGRATION_MAX_CHARS,
     ) {

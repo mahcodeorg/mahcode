@@ -84,9 +84,11 @@ impl SessionRunner {
         let mut candidate_session = self.session.clone();
         candidate_session.messages = bounded_history;
         // Start and completion are published below; the compactor only streams.
+        let senders = self.sender_lookup.as_ref().map(|lookup| lookup());
         let compactor = ContextCompactor::new()
             .with_progress_bus(self.event_bus.clone())
-            .with_retry_policy(RetryPolicy::new(self.config.max_provider_retries));
+            .with_retry_policy(RetryPolicy::new(self.config.max_provider_retries))
+            .with_senders(senders.unwrap_or_default());
         let compactor_config = CompactorConfig {
             token_threshold: threshold,
             keep_recent_messages: 0,

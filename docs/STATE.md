@@ -6,6 +6,12 @@
 
 ---
 
+### Summaries no longer credit automated messages to the user (2026-12-23)
+
+- Worker reports, pings, process notices and other sessions' messages are labelled in the copy each summarizer reads (`mahcode-agent/src/attribution.rs`); a manager's messages to its worker are labelled as from the parent session, and handoff/combine seeds as a summary of earlier work whose user rules still count. Covers compaction (session and bot), handoff, migration and resume replays, combine and memory reflection, plus one rule in their prompts. Stored messages and normal turns are unchanged.
+- Gates on the tree merged with `origin/main`: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` 2,860 passed, 1 ignored, `check-naming.sh` clean.
+- With `wirellm/main`, a worker's suggestion no longer overrode the user's rule (0 of 20 summaries). A preference inside a scheduled ping was still recorded as the user's in 4 of 20.
+
 ### Relative times no longer freeze (2026-12-23)
 
 - "5m ago" texts took `Date.now()` at render and the React compiler memoized them. `lib/useNow.ts` is one shared 30 s clock (paused in hidden tabs, immediate on return), passed to sidebar rows and used by the context, devices, memory and telemetry views. Ordering does not use it.

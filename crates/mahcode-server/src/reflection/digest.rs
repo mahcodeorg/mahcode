@@ -194,6 +194,7 @@ pub fn build_session_digest(
         .get_project_by_id(&session.project_id)?
         .ok_or_else(|| ServerError::NotFoundProject(session.project_id.clone()))?;
     let messages = db.list_messages(&session_id)?;
+    let senders = crate::automated_messages::senders(db, session_id);
 
     let mut header = format!("Project: {} ({})", project.name, project.path);
     if let Some(title) = session.title.as_deref().filter(|t| !t.trim().is_empty()) {
@@ -207,7 +208,8 @@ pub fn build_session_digest(
             Role::System | Role::Tool => continue,
             Role::User => {
                 user_message_count += 1;
-                entries.push((true, format!("USER: {}", msg.content.trim())));
+                let content = senders.mark(msg.role, msg.id, msg.content.trim());
+                entries.push((true, format!("USER: {content}")));
             }
             Role::Assistant => {
                 let mut block = String::new();

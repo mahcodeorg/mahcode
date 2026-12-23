@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use tracing::{debug, info};
 
+use crate::attribution::Senders;
 use crate::error::AgentError;
 use crate::retry::RetryPolicy;
 use crate::runner::CancellationToken;
@@ -164,6 +165,8 @@ pub struct ContextCompactor {
     /// Optional event bus that receives only live summary progress.
     progress_bus: Option<EventBus>,
     retry: RetryPolicy,
+    /// Who sent the session's messages, to label the summarized ones.
+    senders: Senders,
 }
 
 impl ContextCompactor {
@@ -184,6 +187,12 @@ impl ContextCompactor {
     /// completion events, for callers that announce those themselves.
     pub fn with_progress_bus(mut self, event_bus: EventBus) -> Self {
         self.progress_bus = Some(event_bus);
+        self
+    }
+
+    /// Tell the summarizer which messages other sessions sent.
+    pub fn with_senders(mut self, senders: Senders) -> Self {
+        self.senders = senders;
         self
     }
 
@@ -327,6 +336,7 @@ impl ContextCompactor {
         let budget_chars = CHECKPOINT_BUDGET_CHARS.min(config.token_threshold);
         let mut request_messages = vec![Message::system(session.id, trigger_instruction)];
         request_messages.extend(prefix);
+        self.senders.mark_messages(&mut request_messages);
 
         if let Some(bus) = &self.event_bus {
             let _ = bus.publish(SystemEvent::CompactionStarted {
