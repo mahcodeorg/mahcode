@@ -264,7 +264,11 @@ async fn a_long_backfill_stops_holding_up_compaction() {
     compact_bot_session(&fx.state, &bot.id).await.unwrap();
     assert!(started.elapsed() < std::time::Duration::from_secs(150));
     assert!(crate::bot_context_update::is_updating(&fx.state, &bot.id));
-    wait_for(&mut events, finished).await;
+    let seen = wait_for(&mut events, finished).await;
+    assert!(matches!(
+        seen.last(),
+        Some(SystemEvent::BotContextUpdateFinished { holds_chat: false, .. })
+    ));
     assert_eq!(
         fx.texts(&bot).len(),
         1,

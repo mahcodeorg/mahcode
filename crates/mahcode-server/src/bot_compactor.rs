@@ -385,8 +385,19 @@ async fn compact_session_inner(
     // Summary and context update run side by side; a failed or slow update
     // never fails the compaction, and committed context edits always stay.
     let context_started = tokio::time::Instant::now();
-    let context_task = context_bot
-        .map(|b| crate::bot_context_update::spawn_update(state, &b.id, "compaction"));
+    // The first reading of a long history takes too long to hold the chat for.
+    let context_task = context_bot.and_then(|b| {
+        if state.db.context_state(&b.id).is_ok_and(|s| s.built) {
+            Some(crate::bot_context_update::spawn_held_update(state, &b.id))
+        } else {
+            drop(crate::bot_context_update::spawn_update(
+                state,
+                &b.id,
+                "compaction",
+            ));
+            None
+        }
+    });
     let summarized = crate::bot_compactor_summary::summarize_older(
         state,
         session_id,
@@ -403,7 +414,9 @@ async fn compact_session_inner(
     }
     // The wait is bounded from the start, not from when the summary is ready.
     let wait = crate::bot_context_update::COMPACTION_WAIT.saturating_sub(context_started.elapsed());
-    crate::bot_context_update::settle(context_task, wait).await;
+    if let Some(task) = context_task {
+        task.wait(wait).await;
+    }
     let summary = match summarized {
         Ok(summary) => summary,
         Err(err) => {

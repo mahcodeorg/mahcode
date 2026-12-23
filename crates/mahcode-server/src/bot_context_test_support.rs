@@ -282,7 +282,45 @@ impl Fixture {
             updated_at: now.timestamp_millis(),
         };
         self.state.db.insert_bot(&bot).unwrap();
+        if context_enabled {
+            self.mark_built(&bot);
+        }
         bot
+    }
+
+    /// Finish the first reading of an empty history.
+    fn mark_built(&self, bot: &BotRecord) {
+        let meta = crate::db_bot_context::WriteMeta {
+            actor: "bot",
+            trigger: "hourly",
+            bookmark: None,
+            note: false,
+            undoes: None,
+            completes_build: true,
+        };
+        self.state
+            .db
+            .context_write(&bot.id, meta, |_| Ok(Vec::new()))
+            .unwrap();
+    }
+
+    /// A bot whose history has not been read yet.
+    pub fn unbuilt_bot(&self, id: &str) -> BotRecord {
+        let bot = self.bot(id, false);
+        self.state
+            .db
+            .update_bot(
+                id,
+                &crate::db_bots::BotPatch {
+                    context_enabled: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        BotRecord {
+            context_enabled: true,
+            ..bot
+        }
     }
 
     /// One completed turn.

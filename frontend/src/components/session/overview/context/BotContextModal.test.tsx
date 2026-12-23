@@ -29,6 +29,7 @@ const item = (over: Partial<BotContextItem>): BotContextItem => ({
 
 const context = (over: Partial<BotContext> = {}): BotContext => ({
   enabled: true,
+  building: false,
   version: 1,
   updated_at: Date.now() - 60_000,
   last_attempt_at: null,
@@ -150,6 +151,14 @@ describe('Bot Context viewer', () => {
     await tap(button('What the bot sees'));
     expect(document.querySelector('pre')!.textContent).toBe('## Focus\n- Ship 1.6');
     expect(text()).toContain('19 of 4,000 characters');
+  });
+
+  it('does not claim the bot sees a page that is still being built', async () => {
+    await mount(context({ building: true }));
+    expect(text()).toContain('history for the first time');
+    await tap(button('What the bot sees'));
+    expect(text()).toContain('The page so far');
+    expect(text()).toContain('does not see this yet');
   });
 
   it('has empty, error and never-updated states', async () => {

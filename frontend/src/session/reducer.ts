@@ -268,7 +268,8 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
   // Hourly and manual context jobs never touch the session view.
   if (isContextJobEvent(event)) {
     if (event.trigger !== 'compaction') return state;
-    const joined = joinCompaction(state, now);
+    // A run the compaction does not wait for can outlive it: it must not lock the chat.
+    const joined = event.holds_chat ? joinCompaction(state, now) : state;
     if (!joined.compacting) return state;
     return { ...joined, compactionSteps: applyContextJob(joined.compactionSteps, event) };
   }

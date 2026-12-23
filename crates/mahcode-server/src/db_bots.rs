@@ -283,6 +283,7 @@ impl Database {
         if let Some(keep_recent_turns) = patch.keep_recent_turns {
             bot.keep_recent_turns = keep_recent_turns;
         }
+        let was_enabled = bot.context_enabled;
         if let Some(context_enabled) = patch.context_enabled {
             bot.context_enabled = context_enabled;
         }
@@ -308,6 +309,14 @@ impl Database {
                 i64::from(bot.context_enabled),
             ],
         )?;
+        if bot.context_enabled && !was_enabled {
+            crate::db_bot_context::resume_context(
+                &conn,
+                &bot.id,
+                bot.session_id.0.as_bytes(),
+                2 * crate::bot_context_extract::CHUNK_CHARS,
+            )?;
+        }
         // Notes queued while the feature was on must not resurface later.
         if !bot.context_enabled {
             conn.execute(

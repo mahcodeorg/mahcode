@@ -17,14 +17,16 @@ const completed: SystemEvent = {
   compacted_message_count: 2,
   summary: 'sum',
 };
-const started = (trigger: BotContextTrigger = 'compaction'): SystemEvent => ({
+const started = (trigger: BotContextTrigger = 'compaction', holds = true): SystemEvent => ({
   type: 'bot_context_update_started',
   trigger,
+  holds_chat: holds,
   ...ids,
 });
 const progress = (trigger: BotContextTrigger = 'compaction'): SystemEvent => ({
   type: 'bot_context_progress',
   trigger,
+  holds_chat: true,
   stage: 'extracting',
   chunk: 2,
   chunks: 5,
@@ -33,6 +35,7 @@ const progress = (trigger: BotContextTrigger = 'compaction'): SystemEvent => ({
 const finished = (ok = true, trigger: BotContextTrigger = 'compaction'): SystemEvent => ({
   type: 'bot_context_update_finished',
   trigger,
+  holds_chat: true,
   ok,
   added: 1,
   updated: 0,
@@ -69,6 +72,14 @@ describe('compaction steps', () => {
     state = run([finished(), completed], state);
     expect(state.compacting).toBe(false);
     expect(state.compactionSteps).toBeNull();
+  });
+
+  it('never locks the chat for a run no compaction waits for', () => {
+    const late = run([compaction, completed, started('compaction', false)]);
+    expect(late.compacting).toBe(false);
+    expect(run([started('compaction', false)]).compacting).toBe(false);
+    // While the chat is compacting anyway, its step is still shown.
+    expect(run([compaction, started('compaction', false)]).compactionSteps?.context?.status).toBe('running');
   });
 
   it('copes with a missed summary_ready', () => {

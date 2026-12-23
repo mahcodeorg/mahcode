@@ -19,6 +19,9 @@ pub struct ContextState {
     pub updated_at: Option<i64>,
     pub last_attempt_at: Option<i64>,
     pub last_error: Option<String>,
+    /// The first reading of the history has finished; until then the page is
+    /// never given to the bot.
+    pub built: bool,
 }
 
 /// Who made a set of changes and what else commits with them.
@@ -32,6 +35,8 @@ pub struct WriteMeta<'a> {
     pub note: bool,
     /// Mark this change-log entry as undone.
     pub undoes: Option<&'a str>,
+    /// This write finishes reading the history.
+    pub completes_build: bool,
 }
 
 /// What a committed write did.
@@ -165,6 +170,56 @@ fn log_conn(
     Ok(())
 }
 
+/// Bot Context was switched back on: retry at once, and if much history went
+/// by while it was off, read it as a first build again so the stale page is
+/// not given to the bot.
+pub(crate) fn resume_context(
+    conn: &Connection,
+    bot_id: &str,
+    session_id: &[u8],
+    stale_after: usize,
+) -> Result<(), ServerError> {
+    conn.execute(
+        "UPDATE bot_context_state SET last_attempt_at = NULL WHERE bot_id = ?1",
+        params![bot_id],
+    )?;
+    let after: i64 = conn
+        .query_row(
+            "SELECT COALESCE(bookmark_at, 0) FROM bot_context_state WHERE bot_id = ?1",
+            params![bot_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    // Roughly what the update would read: long texts and tool output are cut.
+    let missed: i64 = conn.query_row(
+        "SELECT
+           (SELECT COALESCE(SUM(MIN(LENGTH(content), 24000)), 0) FROM messages
+             WHERE session_id = ?1 AND created_at > ?2 AND content NOT LIKE '[mahcode:bot-checkpoint]%')
+         + (SELECT COALESCE(SUM(MIN(LENGTH(t.arguments) + LENGTH(COALESCE(t.result, '')), 6000)), 0)
+              FROM tool_calls t JOIN messages m ON m.id = t.message_id
+             WHERE m.session_id = ?1 AND m.created_at > ?2)",
+        params![session_id, after],
+        |row| row.get(0),
+    )?;
+    if usize::try_from(missed).unwrap_or(0) <= stale_after {
+        return Ok(());
+    }
+    conn.execute(
+        "UPDATE bot_context_state SET built = 0 WHERE bot_id = ?1",
+        params![bot_id],
+    )?;
+    conn.execute(
+        "DELETE FROM bot_context_notes WHERE bot_id = ?1 AND message_id IS NULL",
+        params![bot_id],
+    )?;
+    conn.execute(
+        "UPDATE bot_checkpoints SET context_snapshot = NULL WHERE session_id = ?1",
+        params![session_id],
+    )?;
+    Ok(())
+}
+
 impl Database {
     pub fn context_items(&self, bot_id: &str) -> Result<Vec<ContextItem>, ServerError> {
         items_conn(&self.lock(), bot_id)
@@ -194,7 +249,8 @@ impl Database {
             {
                 tx.execute(
                     "INSERT INTO bot_context_notes (bot_id, line, created_at)
-                     SELECT id, ?2, ?3 FROM bots WHERE id = ?1 AND context_enabled = 1",
+                     SELECT id, ?2, ?3 FROM bots WHERE id = ?1 AND context_enabled = 1
+                       AND EXISTS (SELECT 1 FROM bot_context_state WHERE bot_id = ?1 AND built = 1)",
                     params![bot_id, line, now],
                 )?;
             }
@@ -222,6 +278,12 @@ impl Database {
                 params![bot_id, message_id, at],
             )?;
         }
+        if meta.completes_build {
+            tx.execute(
+                "UPDATE bot_context_state SET built = 1 WHERE bot_id = ?1",
+                params![bot_id],
+            )?;
+        }
         if !applied.is_empty() {
             tx.execute(
                 "UPDATE bot_context_state SET version = version + 1, updated_at = ?2 WHERE bot_id = ?1",
@@ -241,7 +303,7 @@ impl Database {
         let conn = self.lock();
         let found = conn
             .query_row(
-                "SELECT bookmark_message_id, bookmark_at, version, updated_at, last_attempt_at, last_error
+                "SELECT bookmark_message_id, bookmark_at, version, updated_at, last_attempt_at, last_error, built
                  FROM bot_context_state WHERE bot_id = ?1",
                 params![bot_id],
                 |row| {
@@ -252,6 +314,7 @@ impl Database {
                         updated_at: row.get(3)?,
                         last_attempt_at: row.get(4)?,
                         last_error: row.get(5)?,
+                        built: row.get(6)?,
                     })
                 },
             )
@@ -325,6 +388,14 @@ impl Database {
     /// covers (pass it to [`Database::context_store_snapshot`]).
     pub fn context_snapshot(&self, bot_id: &str) -> Result<(Option<String>, i64), ServerError> {
         let conn = self.lock();
+        let built: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM bot_context_state WHERE bot_id = ?1 AND built = 1)",
+            params![bot_id],
+            |row| row.get(0),
+        )?;
+        if !built {
+            return Ok((None, 0));
+        }
         let page = render(&items_conn(&conn, bot_id)?);
         let covered = conn.query_row(
             "SELECT COALESCE(MAX(seq), 0) FROM bot_context_notes WHERE bot_id = ?1",

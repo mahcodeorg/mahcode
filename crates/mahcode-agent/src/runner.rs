@@ -34,6 +34,7 @@ use mahcode_provider::{
 
 #[path = "runner_compaction.rs"]
 mod compaction;
+pub use compaction::EPHEMERAL_CONTINUATION;
 #[path = "runner_token.rs"]
 mod token;
 pub use token::CancellationToken;

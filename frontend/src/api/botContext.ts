@@ -33,6 +33,8 @@ export interface BotContextItem {
 
 export interface BotContext {
   enabled: boolean;
+  /** The history is still being read for the first time; the bot gets no page. */
+  building: boolean;
   version: number;
   updated_at: number | null;
   last_attempt_at: number | null;

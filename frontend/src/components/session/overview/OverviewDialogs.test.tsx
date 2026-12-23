@@ -43,6 +43,7 @@ const api = {
     request: () =>
       Promise.resolve({
         enabled: true,
+        building: false,
         version: 1,
         updated_at: null,
         last_attempt_at: null,

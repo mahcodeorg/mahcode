@@ -17,6 +17,8 @@ export interface CompactionProgressCardProps {
   steps?: CompactionSteps | null;
   /** The bot keeps a Bot Context, so the card shows two steps. */
   contextEnabled?: boolean;
+  /** Its first reading of the history is unfinished: nothing waits for it. */
+  contextBuilding?: boolean;
   onDismiss?: () => void;
 }
 
@@ -32,6 +34,7 @@ export function CompactionProgressCard({
   compacting = true,
   steps = null,
   contextEnabled = false,
+  contextBuilding = false,
   onDismiss,
 }: CompactionProgressCardProps) {
   if (compacting && !contextEnabled && !steps?.context) {
@@ -47,7 +50,14 @@ export function CompactionProgressCard({
     );
   }
   return (
-    <TwoStepCard preview={preview} startedAt={startedAt} compacting={compacting} steps={steps} onDismiss={onDismiss} />
+    <TwoStepCard
+      preview={preview}
+      startedAt={startedAt}
+      compacting={compacting}
+      steps={steps}
+      building={contextBuilding}
+      onDismiss={onDismiss}
+    />
   );
 }
 
@@ -99,12 +109,14 @@ function TwoStepCard({
   startedAt,
   compacting,
   steps,
+  building,
   onDismiss,
 }: {
   preview: SummaryPreview | null;
   startedAt: number | null;
   compacting: boolean;
   steps: CompactionSteps | null;
+  building: boolean;
   onDismiss?: () => void;
 }) {
   const now = useNow(compacting);
@@ -113,7 +125,9 @@ function TwoStepCard({
   const contextStatus = context?.status ?? 'running';
 
   const contextDetail =
-    contextStatus === 'done'
+    building && contextStatus === 'running'
+      ? 'Still reading this bot’s history in the background. The chat does not wait for it.'
+      : contextStatus === 'done'
       ? 'The page is up to date.'
       : contextStatus === 'failed'
         ? compacting

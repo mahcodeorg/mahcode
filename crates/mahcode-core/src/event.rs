@@ -346,6 +346,8 @@ pub enum SystemEvent {
         bot_id: String,
         /// `compaction`, `hourly` or `manual`.
         trigger: String,
+        /// Whether a compaction is holding the chat for this run.
+        holds_chat: bool,
     },
     /// Progress of a running Bot Context update.
     BotContextProgress {
@@ -355,6 +357,8 @@ pub enum SystemEvent {
         bot_id: String,
         /// `compaction`, `hourly` or `manual`.
         trigger: String,
+        /// Whether a compaction is holding the chat for this run.
+        holds_chat: bool,
         /// `reading`, `extracting`, `verifying` or `saving`.
         stage: String,
         /// One-based transcript chunk being processed.
@@ -370,6 +374,8 @@ pub enum SystemEvent {
         bot_id: String,
         /// `compaction`, `hourly` or `manual`.
         trigger: String,
+        /// Whether a compaction is holding the chat for this run.
+        holds_chat: bool,
         /// Whether the whole run succeeded.
         ok: bool,
         /// Items added.

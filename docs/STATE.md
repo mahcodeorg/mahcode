@@ -20,6 +20,16 @@
 - `session/compactionSteps.ts` tracks the two steps and survives re-fetch: `compaction_summary_ready` marks the summary done, only `trigger: compaction` jobs drive the card, `compaction_completed` follows both, `GET .../context` settles a missed finish. The card lingers only for a failed context step.
 - Gates: `tsc -b`, `vitest run`, production build, `check-naming.sh` clean. No Rust changed. Built against the contract with mocks, not against the backend or on a real phone.
 
+### Bot Context — first build, worker reports, end-to-end check (2026-12-23)
+
+- Automated user-role messages (worker wakes, process wakes, scheduled pings, handoff/combine seeds, continuations) are built and recognised in one place (`automated_messages.rs`), so they never count as the user's words.
+- Until the first reading of a history completes (`built`, set with the last chunk's bookmark) the bot gets nothing: no snapshot, no notes; `GET .../context` says `building`. Compaction does not wait for it, chunks are 60k characters, a failed build retries after 10 minutes. Re-enabling with more than 48k characters missed builds again.
+- Context events carry `holds_chat`, so a run that outlives its compaction cannot lock the chat.
+- `POST /api/bots/{id}/compact` runs in its own task and the UI waits 10 min: the 15 s client timeout used to abandon a long compaction halfway.
+- Gates: `cargo check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` 2814 passed / 0 failed / 1 ignored (one `mahcode-cli` lib test failed once in a first run, not reproduced in 3 full runs), naming clean, no `.rs` over 1,000 lines, `tsc -b`, `vitest run` 1652 passed, production build.
+- E2E on a throwaway daemon, headless Chrome, `wirellm/main`; Claude Code only against a stub Anthropic endpoint. Not checked on a real phone.
+- Open: the compaction summarizer (unchanged) can write a worker's suggestion down as a user instruction.
+
 ### Fix: overview dialogs unreachable on phones (2026-12-23)
 
 - The overview popover covered dialogs opened inside it and unmounted them on the first tap. Dialog state now lives above the popover (`OverviewDialogs.tsx`: managed sessions, schedule, file diff); bot settings use `SessionPane`'s existing modal. Opening any of them closes the popover.

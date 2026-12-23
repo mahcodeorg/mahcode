@@ -248,7 +248,7 @@ export function SessionPane({
   const isHandingOff = handoffRun !== null || state.handoff !== null;
   const isCompacting = state.compacting;
   const isBusy = isCombining || isMigrating || isHandingOff || isCompacting;
-  useContextStepSync(
+  const contextBuilding = useContextStepSync(
     api,
     socket,
     session.store,
@@ -756,6 +756,7 @@ export function SessionPane({
               compacting={isCompacting}
               steps={state.compactionSteps}
               contextEnabled={bot?.context_enabled === true}
+              contextBuilding={contextBuilding}
               onDismiss={() => session.store.dispatch({ type: 'dismiss_compaction_steps' })}
             />
           ) : null}

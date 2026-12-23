@@ -536,7 +536,13 @@ pub async fn delete_bot(State(state): State<AppState>, Path(id): Path<String>) -
 }
 
 pub async fn compact_bot(State(state): State<AppState>, Path(id): Path<String>) -> Response {
-    match crate::bot_compactor::compact_bot_session(&state, &id).await {
+    // Its own task: a client that stops waiting must not abandon the compaction.
+    let task =
+        tokio::spawn(async move { crate::bot_compactor::compact_bot_session(&state, &id).await });
+    let outcome = task
+        .await
+        .unwrap_or_else(|e| Err(ServerError::Io(std::io::Error::other(e))));
+    match outcome {
         Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
         Err(ServerError::NotFoundBot(_)) => {
             err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found")

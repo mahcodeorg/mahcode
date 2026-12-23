@@ -33,7 +33,12 @@ function Rendered({ data }: { data: BotContext }) {
   const ratio = data.budget_chars > 0 ? Math.min(1, data.rendered_chars / data.budget_chars) : 0;
   return (
     <div className="space-y-2">
-      <h3 className="text-sm font-medium text-fg">Exactly what the bot sees</h3>
+      <h3 className="text-sm font-medium text-fg">{data.building ? 'The page so far' : 'What the bot is given'}</h3>
+      <p className="text-xs text-muted">
+        {data.building
+          ? 'The bot does not see this yet. It gets the page once its history has been read, from the next compaction.'
+          : 'Updates from the chat reach the bot at its next compaction. Your edits go with its next message.'}
+      </p>
       <p className={clsx('text-xs tabular-nums', over ? 'text-danger' : 'text-muted')}>
         {data.rendered_chars.toLocaleString()} of {data.budget_chars.toLocaleString()} characters
       </p>
@@ -45,7 +50,7 @@ function Rendered({ data }: { data: BotContext }) {
           {data.rendered}
         </pre>
       ) : (
-        <p className="text-sm text-muted">The bot is given nothing from Bot Context yet.</p>
+        <p className="text-sm text-muted">{data.building ? 'Nothing on the page yet.' : 'The page is empty.'}</p>
       )}
     </div>
   );
@@ -187,6 +192,12 @@ export function BotContextModal({
                 Update now
               </Button>
             </div>
+            {data.building ? (
+              <p className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-fg">
+                Reading this bot’s history for the first time. The bot gets the page when that is done, from its next
+                compaction.
+              </p>
+            ) : null}
             {data.updating ? (
               <p role="status" className="flex items-center gap-2 text-xs text-accent">
                 <Spinner className="h-3.5 w-3.5" />
@@ -215,7 +226,11 @@ export function BotContextModal({
             ) : null}
 
             <Segmented label="Bot Context view" options={TABS} value={tab} onChange={setTab} />
-            <p className="text-xs text-faint">Edits reach the bot with its next message.</p>
+            {tab !== 'rendered' ? (
+              <p className="text-xs text-faint">
+                {data.building ? 'Your edits are kept and reach the bot with the page.' : 'Edits reach the bot with its next message.'}
+              </p>
+            ) : null}
 
             {/* The open editor stays above the tabs' content, whatever is shown below. */}
             {editor}
@@ -226,7 +241,9 @@ export function BotContextModal({
                 ) : null}
                 {data.items.length === 0 ? (
                   <p className="text-sm text-muted">
-                    {data.updated_at === null
+                    {data.building
+                      ? 'Nothing here yet. The page fills as the history is read.'
+                      : data.updated_at === null
                       ? 'Nothing here yet. The page fills on the next compaction or hourly update, or use Update now.'
                       : 'The page is empty.'}
                   </p>

@@ -467,12 +467,19 @@ export type SystemEvent =
       superseded: number;
       sessions_seen: number;
     }
-  | { type: 'bot_context_update_started'; session_id: Uuid; bot_id: string; trigger: BotContextTrigger }
+  | {
+      type: 'bot_context_update_started';
+      session_id: Uuid;
+      bot_id: string;
+      trigger: BotContextTrigger;
+      holds_chat: boolean;
+    }
   | {
       type: 'bot_context_progress';
       session_id: Uuid;
       bot_id: string;
       trigger: BotContextTrigger;
+      holds_chat: boolean;
       stage: BotContextStage;
       chunk: number;
       chunks: number;
@@ -482,6 +489,7 @@ export type SystemEvent =
       session_id: Uuid;
       bot_id: string;
       trigger: BotContextTrigger;
+      holds_chat: boolean;
       ok: boolean;
       added: number;
       updated: number;

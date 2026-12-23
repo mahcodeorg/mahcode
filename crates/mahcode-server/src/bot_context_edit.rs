@@ -48,6 +48,8 @@ pub(crate) enum Editor {
 #[derive(Debug, Serialize)]
 pub(crate) struct ContextView {
     enabled: bool,
+    /// The history is still being read for the first time.
+    building: bool,
     version: i64,
     updated_at: Option<i64>,
     last_attempt_at: Option<i64>,
@@ -70,6 +72,7 @@ pub(crate) fn view(state: &AppState, bot: &BotRecord) -> Result<ContextView, Ser
     };
     Ok(ContextView {
         enabled: bot.context_enabled,
+        building: bot.context_enabled && !at.built,
         version: at.version,
         updated_at: at.updated_at,
         last_attempt_at: at.last_attempt_at,
@@ -130,6 +133,7 @@ fn meta(editor: Editor) -> WriteMeta<'static> {
         bookmark: None,
         // The bot's own edits happen in the chat, so it needs no note.
         note: editor == Editor::User,
+        completes_build: false,
         undoes: None,
     }
 }
@@ -275,6 +279,7 @@ pub(crate) fn undo(state: &AppState, bot: &BotRecord, change_id: &str) -> Result
     }
     let mut conflict = false;
     let meta = WriteMeta {
+        completes_build: false,
         undoes: Some(change_id),
         ..meta(Editor::User)
     };

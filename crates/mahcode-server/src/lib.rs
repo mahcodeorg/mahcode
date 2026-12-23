@@ -40,6 +40,7 @@ mod api_auth_relay_tests;
 #[cfg(test)]
 mod security_tests;
 pub mod assets;
+pub(crate) mod automated_messages;
 pub mod automation_describe;
 pub mod automation_runner;
 pub mod automation_schedule;
@@ -93,6 +94,8 @@ mod bot_context_test_support;
 mod bot_context_flow_tests;
 #[cfg(test)]
 mod bot_context_api_tests;
+#[cfg(test)]
+mod bot_context_build_tests;
 #[cfg(test)]
 #[path = "routes_bots_tests.rs"]
 mod routes_bots_tests;

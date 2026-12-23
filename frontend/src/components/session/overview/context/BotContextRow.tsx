@@ -27,6 +27,11 @@ export function BotContextRow({ context, onOpen }: { context: BotContextHandle; 
               ? 'Unavailable'
               : 'Loading…'}
         </span>
+        {data?.building ? (
+          <span className="mt-0.5 block text-[11px] text-accent">
+            Reading history for the first time. The bot gets the page when done.
+          </span>
+        ) : null}
         {data?.updating ? (
           <span role="status" className="mt-0.5 flex items-center gap-1.5 text-[11px] text-accent">
             <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden />

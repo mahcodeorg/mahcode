@@ -2,7 +2,7 @@
 // missed: asks `GET .../context` when the step appears, the compaction ends, the
 // socket reconnects or the app resumes. No polling.
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { getBotContext } from '../api/botContext';
 import type { ApiClient } from '../api/http';
 import type { MahcodeSocket } from '../api/ws';
@@ -15,7 +15,21 @@ export function useContextStepSync(
   botId: string | null,
   compacting: boolean,
   contextStatus: string | null,
-) {
+): boolean {
+  // While the history is still being read, a compaction does not wait for it.
+  const [building, setBuilding] = useState(false);
+  useEffect(() => {
+    if (!botId || !compacting) return;
+    let active = true;
+    getBotContext(api.workspaceClient(), botId)
+      .then((context) => active && setBuilding(context.building))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      setBuilding(false);
+    };
+  }, [api, botId, compacting]);
+
   const running = contextStatus === 'running';
   useEffect(() => {
     if (!botId) return;
@@ -42,4 +56,6 @@ export function useContextStepSync(
       offResume();
     };
   }, [api, socket, store, botId, compacting, running]);
+
+  return building;
 }
