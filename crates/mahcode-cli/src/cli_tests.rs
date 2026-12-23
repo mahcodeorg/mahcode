@@ -281,7 +281,7 @@ fn mcp_project_trust_actions_parse() {
     assert_eq!(
         serve_local.resolved_command(),
         Commands::Mcp {
-            action: McpAction::Serve { relay: None }
+            action: McpAction::Serve { relay: None, port: None }
         }
     );
 
@@ -291,7 +291,8 @@ fn mcp_project_trust_actions_parse() {
         serve_relay.resolved_command(),
         Commands::Mcp {
             action: McpAction::Serve {
-                relay: Some("work-mac".to_string())
+                relay: Some("work-mac".to_string()),
+                port: None,
             }
         }
     );

@@ -67,6 +67,7 @@ pub mod db_workspaces;
 mod db_workspaces_tests;
 pub mod db_migrations_bots;
 pub mod db_bots;
+pub mod bot_mcp_setup;
 pub mod bot_compactor_split;
 pub mod bot_compactor;
 pub(crate) mod bot_compactor_summary;

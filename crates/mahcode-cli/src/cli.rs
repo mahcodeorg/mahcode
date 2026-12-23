@@ -239,6 +239,9 @@ pub enum McpAction {
         /// Serve MCP over a paired relay profile instead of the local daemon.
         #[arg(long)]
         relay: Option<String>,
+        /// Local daemon port to connect to (overrides config).
+        #[arg(long, conflicts_with = "relay")]
+        port: Option<u16>,
     },
     /// Pair this CLI with a remote mahcode daemon via a `mahcode://pair` link.
     Pair {

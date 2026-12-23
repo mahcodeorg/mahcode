@@ -3,9 +3,7 @@
 use mahcode_core::SessionId;
 
 use super::{
-    BotPromptContext, BotPromptTarget, MEMORY_IDENTITY_NOTE, engine_identity_note,
-    engine_identity_note_with_bot, format_bot_prompt_note, format_bot_prompt_note_for,
-    model_change_note, model_display_label,
+    MEMORY_IDENTITY_NOTE, engine_identity_note, model_change_note, model_display_label,
 };
 use crate::routes::AppState;
 
@@ -102,54 +100,6 @@ fn engine_display_names_come_from_the_engine_kind() {
     assert_eq!(crate::dispatch_external::ExternalEngineKind::ClaudeCode.display_name(), "Claude Code");
     assert_eq!(crate::dispatch_external::ExternalEngineKind::Codex.display_name(), "Codex");
     assert_eq!(crate::dispatch_external::ExternalEngineKind::Antigravity.display_name(), "Antigravity");
-}
-
-#[test]
-fn bot_prompt_unifies_native_and_external_charter_without_duplication() {
-    let session_id = SessionId::new();
-    let bot = BotPromptContext {
-        bot_id: "bot-42".into(),
-        name: "Release Lead".into(),
-        project_id: "proj-1".into(),
-        project_name: "mahcode".into(),
-        instructions: "Keep main green.".into(),
-    };
-
-    let shared_role = "Role: You are a manager bot, not a coder. Do not edit code or do repo implementation work directly — delegate coding and repo work to worker sessions.";
-    let mcp_check = "Verify `local-mahcode` MCP is available and working";
-
-    let native = format_bot_prompt_note(&bot, session_id);
-    assert_eq!(
-        native,
-        format_bot_prompt_note_for(&bot, session_id, BotPromptTarget::Native)
-    );
-    assert!(native.contains(shared_role));
-    assert!(native.contains(&format!("parent_session_id: {session_id}")));
-    assert!(native.contains("workspace: \"new\""));
-    assert!(native.contains("ttl_seconds: 86400"));
-    assert!(!native.contains(mcp_check), "native runner does not need external MCP check");
-
-    for engine in ["Claude Code", "Codex", "Antigravity"] {
-        let external = engine_identity_note_with_bot(engine, session_id, None, true, Some(&bot));
-        assert!(external.contains(shared_role), "{engine} missing shared manager role");
-        assert!(external.contains(mcp_check), "{engine} missing MCP availability check");
-        assert!(external.contains("ttl_seconds: 86400"), "{engine} missing default TTL");
-        assert_eq!(
-            external.matches("parent_session_id:").count(),
-            1,
-            "{engine} must not duplicate parent_session_id instructions"
-        );
-        assert_eq!(
-            external.matches("create_session").count(),
-            1,
-            "{engine} must not duplicate create_session instructions"
-        );
-    }
-
-    // External bot charter is strictly native charter plus the one MCP check line.
-    let ext_charter = format_bot_prompt_note_for(&bot, session_id, BotPromptTarget::External);
-    assert!(ext_charter.starts_with(&native));
-    assert_eq!(ext_charter.lines().count(), native.lines().count() + 1);
 }
 
 // Keep AppState constructor fields in sync with routes.rs.

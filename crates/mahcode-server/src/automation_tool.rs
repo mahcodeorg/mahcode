@@ -18,9 +18,9 @@ use crate::AppState;
 use crate::automations::{self, AutomationError, AutomationPatch};
 use crate::db::automations::{AutomationRecord, ts};
 
-const DESCRIPTION: &str = "Manage automations: scheduled prompts that start a new full-featured session in a project. \
+const DESCRIPTION: &str = "Manage automations: scheduled prompts that start a new full-featured session in a project, or, with target_bot_id, message a Project Bot. \
 Actions: list (optional project_id), get (id; includes recent runs), preview (schedule; validates and shows the next runs), \
-create (name, prompt, schedule; project_id defaults to the current project; optional enabled, model, agent, session_ttl_seconds, overlap, catch_up), \
+create (name, prompt, schedule; project_id defaults to the current project; optional target_bot_id, enabled, model, agent, session_ttl_seconds, overlap, catch_up), \
 update (id + fields to change), delete (id), run (id; run now). create/update/delete/run ask the user to approve. \
 Load the `automations` skill for schedule examples.";
 
