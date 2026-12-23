@@ -10,6 +10,7 @@ export interface BotContextProgress {
   stage: BotContextStage;
   chunk: number;
   chunks: number;
+  queued?: boolean;
 }
 
 export interface BotContextHandle {
@@ -84,8 +85,8 @@ export function useBotContext(api: ApiClient, socket: MahcodeSocket | undefined,
       if (message.kind !== 'event' || !('bot_id' in message) || message.bot_id !== botId) return;
       switch (message.type) {
         case 'bot_context_progress': {
-          const { stage, chunk, chunks, retry } = message;
-          const progress = { stage, chunk, chunks, retry };
+          const { stage, chunk, chunks, retry, queued } = message;
+          const progress = { stage, chunk, chunks, retry, queued };
           setState((prev) =>
             prev.botId === botId && prev.data ? { ...prev, progress, data: { ...prev.data, updating: true } } : prev,
           );

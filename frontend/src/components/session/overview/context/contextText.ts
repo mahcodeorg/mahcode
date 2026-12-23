@@ -7,7 +7,7 @@ import type {
   BotContextTrigger,
 } from '../../../../api/botContext';
 import type { ModelRetry } from '../../../../api/types';
-import { relativeTime, retryText } from '../../../../lib/format';
+import { relativeTime, retryText, WAITING_FOR_SLOT } from '../../../../lib/format';
 
 export const SECTION_LABELS: Record<BotContextSection, string> = {
   focus: 'Focus',
@@ -49,13 +49,13 @@ export const CONTEXT_SETTING_HELP =
 
 /** "Extracting facts · part 2 of 5". */
 export function progressText(
-  progress: { stage: BotContextStage | null; chunk: number; chunks: number; retry?: ModelRetry } | null,
+  progress: { stage: BotContextStage | null; chunk: number; chunks: number; retry?: ModelRetry; queued?: boolean } | null,
   fallback = 'Starting…',
 ): string {
   if (!progress?.stage) return fallback;
   const part = progress.chunks > 1 ? ` · part ${progress.chunk} of ${progress.chunks}` : '';
-  const retry = progress.retry ? ` · ${retryText(progress.retry)}` : '';
-  return `${STAGE_LABELS[progress.stage]}${part}${retry}`;
+  const note = progress.queued ? WAITING_FOR_SLOT : progress.retry ? retryText(progress.retry) : '';
+  return `${STAGE_LABELS[progress.stage]}${part}${note ? ` · ${note}` : ''}`;
 }
 
 export function timeAgo(ms: number | null, now?: number): string {

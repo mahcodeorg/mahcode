@@ -15,6 +15,8 @@ export interface ContextStep {
   chunks: number;
   /** Set while the stage's model request waits to be repeated. */
   retry?: ModelRetry;
+  /** Set while the stage's model request waits for a free slot. */
+  queued?: boolean;
 }
 
 export interface CompactionSteps {
@@ -71,6 +73,7 @@ export function applyContextJob(steps: CompactionSteps | null, event: ContextJob
           chunk: event.chunk,
           chunks: event.chunks,
           retry: event.retry,
+          queued: event.queued,
         },
       };
     case 'bot_context_update_finished':

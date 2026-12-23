@@ -169,6 +169,7 @@ export interface SummaryPreview {
   thinking: string;
   /** Set while the request behind the preview waits to be repeated. */
   retry?: ModelRetry | null;
+  queued?: boolean;
 }
 
 export function initialSessionState(sessionId: string | null = null): SessionViewState {

@@ -135,7 +135,10 @@ export function BotContextModal({
       context.markUpdating();
     } catch (err) {
       const conflict = err instanceof ApiError && err.status === 409;
-      setActionError(conflict ? 'An update is already running, or Bot Context is off.' : (err as Error).message);
+      // Pressing it for a queued update only moves that one up.
+      if (!(conflict && progress?.queued)) {
+        setActionError(conflict ? 'An update is already running, or Bot Context is off.' : (err as Error).message);
+      }
       refresh();
     } finally {
       setStarting(false);
@@ -190,7 +193,7 @@ export function BotContextModal({
                 {data.updated_at === null ? ' · never updated' : ` · updated ${timeAgo(data.updated_at, now)}`}
                 {` · ${plural(data.items.filter((item) => item.status === 'active').length, 'active item')}`}
               </p>
-              <Button disabled={starting || data.updating || !data.enabled} onClick={() => void updateNow()}>
+              <Button disabled={starting || (data.updating && !progress?.queued) || !data.enabled} onClick={() => void updateNow()}>
                 Update now
               </Button>
             </div>

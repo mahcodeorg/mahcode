@@ -210,6 +210,8 @@ pub mod session_attention;
 mod session_attention_tests;
 pub mod session_titler;
 mod utility_model;
+#[cfg(test)]
+mod utility_queue_flow_tests;
 mod routes_utility;
 mod dispatch_provider;
 pub mod error;

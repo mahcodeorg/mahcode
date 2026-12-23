@@ -6,6 +6,12 @@ import { ModelPicker } from '../../session/ModelPicker';
 import { Button } from '../../ui/primitives';
 import { SettingRow, SettingsGroup } from '../SettingsParts';
 
+/** 1 to 10, plus a larger value set through the API. */
+function limitChoices(current: number): number[] {
+  const choices = Array.from({ length: 10 }, (_, i) => i + 1);
+  return choices.includes(current) ? choices : [...choices, current];
+}
+
 export interface UtilityModelsCardProps {
   api?: ApiClient;
   models?: ModelInfo[];
@@ -22,6 +28,36 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [limit, setLimit] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    // An older daemon has no such setting: the row stays hidden.
+    api
+      ?.getUtilityConcurrency?.()
+      .then((res) => {
+        if (active && typeof res?.limit === 'number') setLimit(res.limit);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [api]);
+
+  const persistLimit = async (next: number) => {
+    if (!api) return;
+    setSaving(true);
+    setError(null);
+    setStatus(null);
+    try {
+      setLimit((await api.setUtilityConcurrency(next)).limit);
+      setStatus('Saved parallel call limit.');
+    } catch (err) {
+      setError((err as Error).message || 'Could not save the parallel call limit.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!api) {
@@ -104,6 +140,26 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
           </Button>
         ) : null}
       </SettingRow>
+      {limit !== null ? (
+        <SettingRow
+          title="Parallel utility calls"
+          hint="How many compactions, summaries, titles and other utility model calls run at once. The rest wait their turn. Chat turns are never limited."
+        >
+          <select
+            aria-label="Parallel utility calls"
+            className="min-h-[34px] rounded-lg border border-border bg-surface px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
+            value={limit}
+            disabled={disabled}
+            onChange={(e) => void persistLimit(Number(e.target.value))}
+          >
+            {limitChoices(limit).map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+      ) : null}
       {error ? (
         <div
           role="alert"

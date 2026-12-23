@@ -30,6 +30,8 @@ export interface CombineJobView {
   error: string | null;
   /** Live only: a model request of this job waits to be repeated. */
   retry?: ModelRetry | null;
+  /** Live only: every pending model request of this job waits for a free slot. */
+  queued?: boolean;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -77,6 +79,12 @@ export type CombineEvent =
       max_retries: number;
       retry_in_seconds: number;
       error: string;
+    }
+  | {
+      type: 'session_combine_queued';
+      job_id: string;
+      session_ids: Uuid[];
+      waiting: boolean;
     }
   | {
       type: 'session_combine_removed';

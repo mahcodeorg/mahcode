@@ -78,6 +78,8 @@ interface HandoffRun {
   error: string | null;
   /** Set while the request waits to be repeated. */
   retry?: ModelRetry | null;
+  /** Set while the request waits for a free slot. */
+  queued?: boolean;
 }
 
 export interface SessionPaneProps {
@@ -511,9 +513,11 @@ export function SessionPane({
               );
             }
           } else if (event.type === 'thinking') {
-            setHandoffRun((prev) => (prev ? { ...prev, thinking: prev.thinking + event.delta, retry: null } : prev));
+            setHandoffRun((prev) => (prev ? { ...prev, thinking: prev.thinking + event.delta, retry: null, queued: false } : prev));
           } else if (event.type === 'delta') {
-            setHandoffRun((prev) => (prev ? { ...prev, text: prev.text + event.delta, retry: null } : prev));
+            setHandoffRun((prev) => (prev ? { ...prev, text: prev.text + event.delta, retry: null, queued: false } : prev));
+          } else if (event.type === 'queued') {
+            setHandoffRun((prev) => (prev ? { ...prev, queued: event.waiting } : prev));
           } else if (event.type === 'retry') {
             setHandoffRun((prev) =>
               prev
@@ -565,7 +569,7 @@ export function SessionPane({
     const modelLabel = run?.model ?? state.handoff?.model ?? '';
     const stage = run?.stage ?? `Summarizing with ${modelLabel}…`;
     const preview = run
-      ? { text: run.text, thinking: run.thinking, retry: run.retry }
+      ? { text: run.text, thinking: run.thinking, retry: run.retry, queued: run.queued }
       : (state.summaryPreview ?? { text: '', thinking: '' });
     return (
       <SummaryProgressCard

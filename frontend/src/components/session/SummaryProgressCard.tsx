@@ -8,7 +8,7 @@ import { clsx } from 'clsx';
 import { Brain, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { ModelRetry } from '../../api/types';
-import { formatDuration, retryText } from '../../lib/format';
+import { formatDuration, retryText, WAITING_FOR_SLOT } from '../../lib/format';
 import { Button, Spinner } from '../ui/primitives';
 import { useNow } from './tools/SubagentRow';
 
@@ -19,6 +19,8 @@ export interface SummaryPreview {
   thinking: string;
   /** Set while the request behind the preview waits to be repeated. */
   retry?: ModelRetry | null;
+  /** Set while the request waits for a free slot. */
+  queued?: boolean;
 }
 
 export interface SummaryProgressCardProps {
@@ -55,7 +57,11 @@ export function SummaryPreviewBox({ preview, testId }: { preview: SummaryPreview
 
   return (
     <div className="mt-3 overflow-hidden rounded-lg border border-border bg-bg/60">
-      {preview.retry ? (
+      {preview.queued ? (
+        <p data-testid={`${testId}-queued`} className="border-b border-border px-3.5 py-1.5 text-xs text-warn">
+          {WAITING_FOR_SLOT}
+        </p>
+      ) : preview.retry ? (
         <p
           data-testid={`${testId}-retry`}
           title={preview.retry.error}
@@ -74,7 +80,7 @@ export function SummaryPreviewBox({ preview, testId }: { preview: SummaryPreview
         ) : preview.text ? (
           preview.text
         ) : (
-          <span className="text-muted">Waiting for model response…</span>
+          <span className="text-muted">{preview.queued ? 'Not started yet.' : 'Waiting for model response…'}</span>
         )}
       </pre>
     </div>

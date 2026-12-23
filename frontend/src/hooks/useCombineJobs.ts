@@ -107,6 +107,7 @@ export function useCombineJobs(
                 error: msg.error ?? null,
                 updated_at: nowIso,
                 retry: null,
+                queued: false,
               }
             : {
                 job_id: msg.job_id,
@@ -133,6 +134,13 @@ export function useCombineJobs(
         const { attempt, max_retries, retry_in_seconds, error } = msg;
         const retry = { attempt, max_retries, retry_in_seconds, error };
         setJobs((prev) => prev.map((j) => (j.job_id === msg.job_id ? { ...j, retry } : j)));
+        return;
+      }
+      if (msg.type === 'session_combine_queued') {
+        const { job_id, waiting } = msg;
+        setJobs((prev) =>
+          prev.map((j) => (j.job_id === job_id ? { ...j, queued: waiting, ...(waiting ? { retry: null } : {}) } : j)),
+        );
         return;
       }
       if (msg.type === 'session_combine_removed') {
