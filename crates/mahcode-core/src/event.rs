@@ -342,22 +342,14 @@ pub enum SystemEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary: Option<String>,
     },
-    /// A compaction's summary is final while its Bot Context update is still
-    /// pending or running; `compaction_completed` follows later.
-    CompactionSummaryReady {
-        /// Session being compacted.
-        session_id: SessionId,
-    },
     /// A Bot Context update began.
     BotContextUpdateStarted {
         /// Backing session of the bot.
         session_id: SessionId,
         /// Bot whose context is updating.
         bot_id: String,
-        /// `compaction`, `hourly` or `manual`.
+        /// `idle`, `hourly` or `manual`.
         trigger: String,
-        /// Whether a compaction is holding the chat for this run.
-        holds_chat: bool,
     },
     /// Progress of a running Bot Context update.
     BotContextProgress {
@@ -365,10 +357,8 @@ pub enum SystemEvent {
         session_id: SessionId,
         /// Bot whose context is updating.
         bot_id: String,
-        /// `compaction`, `hourly` or `manual`.
+        /// `idle`, `hourly` or `manual`.
         trigger: String,
-        /// Whether a compaction is holding the chat for this run.
-        holds_chat: bool,
         /// `reading`, `extracting`, `verifying` or `saving`.
         stage: String,
         /// One-based transcript chunk being processed.
@@ -388,10 +378,8 @@ pub enum SystemEvent {
         session_id: SessionId,
         /// Bot whose context updated.
         bot_id: String,
-        /// `compaction`, `hourly` or `manual`.
+        /// `idle`, `hourly` or `manual`.
         trigger: String,
-        /// Whether a compaction is holding the chat for this run.
-        holds_chat: bool,
         /// Whether the whole run succeeded.
         ok: bool,
         /// Items added.

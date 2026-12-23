@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use chrono::{Duration as ChronoDuration, Utc};
-use mahcode_core::SystemEvent;
 use tokio::sync::Semaphore;
 
 use crate::bot_compactor::{compact_bot_session, sweep_idle_bot_compactions};
@@ -69,6 +68,7 @@ async fn a_compaction_neither_waits_for_nor_shows_an_unbuilt_page() {
     let gate = Arc::new(Semaphore::new(0));
     *fx.model.gate.lock().unwrap() = Some(gate.clone());
     let mut events = fx.state.event_bus.subscribe();
+    sweep_idle_bot_compactions(&fx.state, Utc::now()).await;
 
     compact_bot_session(&fx.state, &bot.id).await.unwrap();
     assert_eq!(snapshot(&fx, &bot), None);
@@ -89,23 +89,6 @@ async fn a_compaction_neither_waits_for_nor_shows_an_unbuilt_page() {
     if !seen.iter().any(finished) {
         seen.extend(wait_for(&mut events, finished).await);
     }
-    let runs: Vec<bool> = seen
-        .iter()
-        .filter_map(|e| match e {
-            SystemEvent::BotContextUpdateStarted {
-                trigger,
-                holds_chat,
-                ..
-            }
-            | SystemEvent::BotContextUpdateFinished {
-                trigger,
-                holds_chat,
-                ..
-            } if trigger == "compaction" => Some(*holds_chat),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(runs, [false, false]);
     assert!(built(&fx, &bot));
     assert_eq!(view(&fx, &bot)["building"], false);
 

@@ -38,12 +38,15 @@ struct State {
     missed: Option<Instant>,
 }
 
+/// The tools and status rows of the last listing.
+type Published = (Vec<Arc<dyn AsyncTool>>, Vec<McpServerStatus>);
+
 /// The live external MCP tools of a workspace.
 pub struct LiveMcpSource {
     workspace: PathBuf,
     min_interval: Duration,
     state: tokio::sync::Mutex<State>,
-    current: Mutex<(Vec<Arc<dyn AsyncTool>>, Vec<McpServerStatus>)>,
+    current: Mutex<Published>,
 }
 
 fn status(config: &McpServerConfig, text: impl Into<String>) -> McpServerStatus {

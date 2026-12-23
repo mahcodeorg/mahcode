@@ -436,7 +436,8 @@ async fn cancelling_stops_a_wrapped_call() {
         json!({"session_id": other.to_string(), "timeout_seconds": 600})));
     let turn = tokio::spawn(dispatch_turn(w.state.clone(), session, "go".into(), None));
     for _ in 0..500 {
-        if let Some(token) = w.state.active_cancellations.read().unwrap().get(&session)
+        let token = w.state.active_cancellations.read().unwrap().get(&session).cloned();
+        if let Some(token) = token
             && !w.script.requests.lock().unwrap().is_empty()
         {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;

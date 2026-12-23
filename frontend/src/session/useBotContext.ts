@@ -2,16 +2,11 @@
 // daemon says it changed, or after a reconnect or app resume.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getBotContext, type BotContext, type BotContextStage } from '../api/botContext';
+import { getBotContext, type BotContext, type BotContextProgress } from '../api/botContext';
 import type { ApiClient } from '../api/http';
 import type { MahcodeSocket } from '../api/ws';
 
-export interface BotContextProgress {
-  stage: BotContextStage;
-  chunk: number;
-  chunks: number;
-  queued?: boolean;
-}
+export type { BotContextProgress };
 
 export interface BotContextHandle {
   botId: string | null;
@@ -59,7 +54,8 @@ export function useBotContext(api: ApiClient, socket: MahcodeSocket | undefined,
         patch((prev) => ({
           data,
           error: null,
-          progress: data.updating ? prev.progress : null,
+          // A live event is newer than what the fetch may have read.
+          progress: data.updating ? (prev.progress ?? data.progress ?? null) : null,
           revision: prev.revision + 1,
         })),
       (error: Error) => patch(() => ({ error: error.message || 'Could not load Bot Context' })),
@@ -98,10 +94,17 @@ export function useBotContext(api: ApiClient, socket: MahcodeSocket | undefined,
           setUpdating(true);
           refresh();
           break;
-        case 'bot_context_update_finished':
-          setUpdating(false);
+        case 'bot_context_update_finished': {
+          // With the outcome, so nothing shows a success that was a failure.
+          const lastError = message.ok ? null : message.error;
+          setState((prev) =>
+            prev.botId === botId && prev.data
+              ? { ...prev, progress: null, data: { ...prev.data, updating: false, last_error: lastError } }
+              : prev,
+          );
           refresh();
           break;
+        }
         case 'bot_context_changed':
           refresh();
           break;

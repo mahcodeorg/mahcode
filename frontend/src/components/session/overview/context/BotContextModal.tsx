@@ -254,7 +254,7 @@ export function BotContextModal({
                     {data.building
                       ? 'Nothing here yet. The page fills as the history is read.'
                       : data.updated_at === null
-                      ? 'Nothing here yet. The page fills on the next compaction or hourly update, or use Update now.'
+                      ? 'Nothing here yet. The page fills on the next background update, or use Update now.'
                       : 'The page is empty.'}
                   </p>
                 ) : (
