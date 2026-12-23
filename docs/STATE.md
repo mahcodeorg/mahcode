@@ -11,7 +11,8 @@
 - The sweep reads a quiet chat into Bot Context after 30 minutes (hourly while busy, 10 minutes after a failure). Idle compaction (60 minutes) waits for it, at most until 75.
 - Compaction no longer starts or shows an update. Removed the card's second step, `holds_chat`, `compaction_summary_ready` and `context_refresh_started`; a no-op `/compact` now always reports `compaction_completed`.
 - A running update shows only in the Bot Overview, as an animated card above the context meter; `GET .../context` now returns `progress` so it survives a reload. Nothing appears in the chat.
-- Gates: GATES
+- Gates (after merging `main` 1875bb8): `cargo check`, `clippy -D warnings` (also `--all-targets`), `cargo test --workspace` 2,948 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,741 passed, `tsc -b`, production build.
+- Card checked in headless Chrome (dark, light, 390 px) against a throwaway daemon with a fake model. Not checked: a real model, a real phone, reduced motion in a browser.
 
 ### Telegram step 1: settings, connection, linking (2026-12-23)
 
