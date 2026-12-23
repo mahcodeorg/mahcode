@@ -11,4 +11,8 @@
   .bot-row .bot-row-counts {
     visibility: hidden;
   }
+  /* The sessions control needs the room more than the time does. */
+  .bot-row .bot-row-ago-yields {
+    display: none;
+  }
 }

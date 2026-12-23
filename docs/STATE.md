@@ -30,6 +30,18 @@
 - E2E on a throwaway daemon, headless Chrome, `wirellm/main`; Claude Code only against a stub Anthropic endpoint. Not checked on a real phone.
 - Open: the compaction summarizer (unchanged) can write a worker's suggestion down as a user instruction.
 
+### Bot Context — merged with main's compaction lock, settings tabs and sidebar (2026-12-23)
+
+- The session view's `compacting` (hydrated from a fresh fetch, then kept by events) is the one source of truth; record and bot flags apply only before the first load, and session-list flags are cleared when a compaction ends.
+- "Keep Bot Context" stays on the Compaction tab of the tabbed settings modal; the sidebar files are main's.
+- Known limit: a view reloaded after the summary finished shows "Writing summary" as running until the compaction ends.
+
+### Bots sidebar: foldable managed sessions (2026-12-23)
+
+- A bot shows its running, compacting, failed, waiting-on-you and currently open sessions; idle ones fold behind a count/chevron control at the end of the bot row. The bot in use opens by itself; a choice made by hand wins (kept in memory until reload).
+- Rows align with the bot's text column, use `AgentStatusMark`, and show time since last activity. Rows stay put while the pointer or focus is inside the list. New: `sidebar/BotSessionList.tsx`, `sidebar/botSessionRows.ts`.
+- Gates: `tsc -b` clean, full `vitest run` and production build passed, `check-naming.sh` clean. No Rust changed, cargo gates skipped. Checked in headless Chrome with mock data (desktop, 240 px, emulated phone, light), not on a device or the live app.
+
 ### Fix: overview dialogs unreachable on phones (2026-12-23)
 
 - The overview popover covered dialogs opened inside it and unmounted them on the first tap. Dialog state now lives above the popover (`OverviewDialogs.tsx`: managed sessions, schedule, file diff); bot settings use `SessionPane`'s existing modal. Opening any of them closes the popover.
@@ -398,7 +410,6 @@
 - **`CommandPalette`** (`frontend/src/components/palette/CommandPalette.tsx`, `CommandPalette.test.tsx`): zero-dependency fuzzy matcher, sectioned ⌘K modal (Workspaces / Sessions / Projects / Actions), `>` prefix for actions only, Cmd/Ctrl+Enter split support (§5.4). Gates: `tsc -b --noEmit` clean, `vitest` 3/3, `check-naming.sh` clean.
 - **`multiHost.ts`** (via Gemini Helium (Medium) subagent): added `frontend/src/sidebar/multiHost.ts` (+ `multiHost.test.ts`) with `formatHostLabel` (loopback → `Local <Platform>`, remote → configured name + muted hostname detail), `shouldShowHostHeaders` (`>= 2`), and `filterHosts` (§3.1, §5.2). Gates: `tsc -b --noEmit` clean, `vitest` 4/4, `check-naming.sh` clean.
 - **`buildPaletteItems.ts`** (via Gemini Helium (Medium) subagent): added `frontend/src/components/palette/buildPaletteItems.ts` (+ `buildPaletteItems.test.ts`) producing recent-first `PaletteItem[]` for Workspaces, Sessions, visible Projects, and optional Actions with `openInSplit` routing (§5.4). Gates: `tsc -b --noEmit` clean, `vitest src/components/palette/` 2/2 files (7/7), `check-naming.sh` clean.
-
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)
 
