@@ -142,6 +142,22 @@ describe('Composer token estimate badge', () => {
     );
     expect(narrow).not.toContain('BranchCtl');
     expect(narrow).toContain('aria-label="More options"');
+
+    const narrowDisabled = renderToStaticMarkup(
+      <Composer
+        running={false}
+        disabled
+        onSend={() => true}
+        onStop={() => undefined}
+        draftKey="draft.narrow-disabled"
+        lowPriorityToolbar={<span>BranchCtl</span>}
+        defaultCompactToolbar
+      />,
+    );
+    const overflowBtn = narrowDisabled.match(/<button[^>]*aria-label="More options"[^>]*>/)?.[0] ?? '';
+    expect(overflowBtn).toContain('disabled=""');
+    expect(overflowBtn).toContain('disabled:opacity-40');
+    expect(overflowBtn).toContain('disabled:cursor-not-allowed');
   });
 
   it('renders queued message cards above the composer with Steer now, Edit, and Remove', () => {

@@ -37,6 +37,8 @@ function projectBasename(path: string): string {
 export function SessionHeader({
   title,
   running,
+  compacting = false,
+  compactingSince = null,
   turnStartedAt,
   activeSubagents,
   telemetry,
@@ -58,6 +60,8 @@ export function SessionHeader({
   title: string;
   agent?: string | null;
   running: boolean;
+  compacting?: boolean;
+  compactingSince?: number | null;
   turnStartedAt: number | null;
   activeSubagents: number;
   /** Context meter chip that opens the telemetry panel. */
@@ -96,7 +100,12 @@ export function SessionHeader({
             <h1 className="truncate text-[15px] font-semibold">{title}</h1>
           </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-            {running || activeSubagents > 0 ? (
+            {compacting ? (
+              <span className="flex items-center gap-1.5 text-accent">
+                <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" />
+                Compacting {(compactingSince ?? turnStartedAt) !== null && <Elapsed since={(compactingSince ?? turnStartedAt)!} />}
+              </span>
+            ) : running || activeSubagents > 0 ? (
               <span className="flex items-center gap-1.5 text-accent">
                 <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" />
                 {running ? 'Running' : 'Working'} {turnStartedAt !== null && <Elapsed since={turnStartedAt} />}
@@ -184,7 +193,7 @@ export function SessionHeader({
             )}
           </div>
         )}
-        {running && (
+        {running && !compacting && (
           <IconButton label="Stop" onClick={onStop} className="hidden md:inline-flex">
             <Square className="h-4 w-4 fill-current" />
           </IconButton>

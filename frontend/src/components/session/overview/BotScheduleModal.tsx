@@ -272,11 +272,12 @@ export function BotScheduleModal({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
   if (!open || typeof document === 'undefined') return null;
@@ -286,7 +287,7 @@ export function BotScheduleModal({
       role="dialog"
       aria-modal="true"
       aria-label={editing ? `Edit schedule ${editing.name}` : 'New schedule'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

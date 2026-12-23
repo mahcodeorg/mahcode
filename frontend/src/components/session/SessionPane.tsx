@@ -246,7 +246,10 @@ export function SessionPane({
   const isCombining = activeCombine !== null;
   const isMigrating = state.migration !== null;
   const isHandingOff = handoffRun !== null || state.handoff !== null;
-  const isCompacting = state.compacting;
+  // The view's own state is the truth: hydrated from a fresh fetch, then kept by
+  // events. The record and bot flags are older snapshots, good only until then.
+  const isCompacting = state.compacting || (!state.loaded && Boolean(record?.compacting || bot?.compacting));
+  const compactingSince = state.compactingSince ?? (isCompacting ? state.turnStartedAt : null);
   const isBusy = isCombining || isMigrating || isHandingOff || isCompacting;
   const contextBuilding = useContextStepSync(
     api,
@@ -301,6 +304,7 @@ export function SessionPane({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [compactorOpen, setCompactorOpen] = useState(false);
   const [botSettingsTab, setBotSettingsTab] = useState<BotSettingsTab>('general');
+  const [schedulesRefreshKey, setSchedulesRefreshKey] = useState(0);
   const [savingCompactor, setSavingCompactor] = useState(false);
   const [compactorError, setCompactorError] = useState<string | null>(null);
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
@@ -359,6 +363,7 @@ export function SessionPane({
     bot,
     botActions,
     onOpenBotSettings: openBotSettings,
+    schedulesRefreshKey,
     models,
     compacting: isCompacting,
     info: desktopTabs
@@ -571,7 +576,7 @@ export function SessionPane({
     agent: record?.agent ?? null,
     projectPath,
     running: state.running,
-    compacting: state.compacting,
+    compacting: isCompacting,
     turnStartedAt: state.turnStartedAt,
     createdAt: record?.created_at ?? null,
     subagents: { total: subagentList.length, running: activeSubagents },
@@ -616,6 +621,8 @@ export function SessionPane({
         title={title}
         agent={record?.agent}
         running={state.running}
+        compacting={isCompacting}
+        compactingSince={compactingSince}
         turnStartedAt={state.turnStartedAt}
         activeSubagents={activeSubagents}
         overview={overview.headerButton}
@@ -624,7 +631,7 @@ export function SessionPane({
             ref={chipRef}
             view={view}
             watchdog={live.watchdog}
-            compacting={state.compacting}
+            compacting={isCompacting}
             open={panel.open || panel.docked}
             onClick={panel.toggle}
           />
@@ -693,7 +700,11 @@ export function SessionPane({
             loaded={state.loaded}
             footer={hasPrompts ? prompts : undefined}
             insetRight={overview.inset}
-            activity={processes.list.length > 0 ? { ...state, processes: processes.list } : state}
+            activity={
+              processes.list.length > 0
+                ? { ...state, compacting: isCompacting, processes: processes.list }
+                : { ...state, compacting: isCompacting }
+            }
             hasMoreHistory={state.hasMoreHistory}
             loadingOlder={session.loadingOlder}
             onLoadMore={session.loadOlderHistory}
@@ -752,7 +763,7 @@ export function SessionPane({
           {compactionCardVisible(isCompacting, state.compactionSteps) ? (
             <CompactionProgressCard
               preview={state.summaryPreview}
-              startedAt={state.compactingSince}
+              startedAt={compactingSince}
               compacting={isCompacting}
               steps={state.compactionSteps}
               contextEnabled={bot?.context_enabled === true}
@@ -877,13 +888,18 @@ export function SessionPane({
           open={compactorOpen}
           bot={bot}
           models={models}
+          api={api}
+          botId={bot.id}
+          projectId={bot.project_id}
           initialTab={botSettingsTab}
+          onSchedulesChanged={() => setSchedulesRefreshKey((k) => k + 1)}
           saving={savingCompactor}
           error={compactorError}
           onClose={() => {
             if (!savingCompactor) {
               setCompactorError(null);
               setCompactorOpen(false);
+              setSchedulesRefreshKey((k) => k + 1);
             }
           }}
           onSave={async (patch) => {

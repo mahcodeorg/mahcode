@@ -447,7 +447,7 @@ export function Composer({
             aria-label="Attach images"
             aria-haspopup={isTouchPrimary() ? 'menu' : undefined}
             title="Attach images"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:opacity-40"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -506,11 +506,12 @@ export function Composer({
               <button
                 ref={overflowBtnRef}
                 type="button"
+                disabled={disabled}
                 onClick={() => setOverflowOpen((v) => !v)}
                 aria-label="More options"
                 aria-expanded={overflowOpen}
                 title="More options"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <MoreHorizontal className="h-4 w-4" aria-hidden />
               </button>
@@ -538,7 +539,7 @@ export function Composer({
               onClick={startDictation}
               aria-label="Dictate"
               title="Dictate"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:opacity-40"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Mic className="h-4 w-4" />
             </button>

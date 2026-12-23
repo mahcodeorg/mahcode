@@ -48,10 +48,17 @@ function liveState(
   now: number,
 ): Partial<SessionViewState> {
   const finished = compactionFinished(previous, messages);
-  const compacting = previous.compacting && next.running && !finished;
+  const sameRun = previous.compacting && !finished;
+  // The fetched record says so, or this view saw it start and history shows no end.
+  const compacting = next.compacting || (sameRun && next.running);
+  const compactingSince = compacting
+    ? ((sameRun ? previous.compactingSince : null) ?? next.compactingSince)
+    : null;
   let compactionSteps = previous.compactionSteps;
+  // Another run's steps say nothing about this one.
+  if (compacting && !sameRun) compactionSteps = null;
   // Ended during the gap: as `compaction_completed` if history shows it did.
-  if (previous.compacting && !compacting) compactionSteps = finished ? completeSteps(compactionSteps) : null;
+  else if (previous.compacting && !compacting) compactionSteps = finished ? completeSteps(compactionSteps) : null;
   const sameHandoff =
     previous.handoff && next.handoff && previous.handoff.model === next.handoff.model &&
     previous.handoff.override_current === next.handoff.override_current;
@@ -75,7 +82,8 @@ function liveState(
     usage,
     compacting,
     compactionSteps,
-    compactingSince: compacting ? previous.compactingSince : null,
+    compactingSince,
+    phase: compacting ? { kind: 'compacting', since: compactingSince ?? now } : next.phase,
     summaryPreview: compacting || sameHandoff || sameMigration ? previous.summaryPreview : null,
     retry: next.running && retry && now < retry.at + retry.retryInSeconds * 1000 ? retry : null,
   };

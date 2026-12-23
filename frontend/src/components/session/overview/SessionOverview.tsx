@@ -84,6 +84,7 @@ export function useSessionOverview({
   bot,
   botActions,
   onOpenBotSettings,
+  schedulesRefreshKey,
   models,
   compacting = false,
 }: {
@@ -107,6 +108,7 @@ export function useSessionOverview({
   bot?: BotView | null;
   botActions?: BotOverviewActions;
   onOpenBotSettings?: (tab: BotSettingsTab) => void;
+  schedulesRefreshKey?: number;
   models?: readonly ModelInfo[];
   compacting?: boolean;
 }) {
@@ -213,6 +215,7 @@ export function useSessionOverview({
         onOpenSchedule={(editing, onSaved) => openDialog({ kind: 'schedule', editing, onSaved })}
         botContext={botContext}
         onOpenContext={() => openDialog({ kind: 'context' })}
+        schedulesRefreshKey={schedulesRefreshKey}
         isCompacting={compacting}
         compacting={compacting}
         onCollapse={onCollapse}

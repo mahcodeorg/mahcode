@@ -98,7 +98,9 @@ export function SessionMiniRow({
       ? 'Handing off'
       : activity === 'summarizing'
         ? 'Summarizing'
-        : 'Migrating';
+        : activity === 'compacting'
+          ? 'Compacting'
+          : 'Migrating';
 
   return (
     <div

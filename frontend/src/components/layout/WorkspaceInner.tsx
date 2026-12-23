@@ -29,6 +29,7 @@ import { useBots } from '../../hooks/useBots';
 import { useCombineJobs } from '../../hooks/useCombineJobs';
 import { CreateBotDialog } from '../bots/CreateBotDialog';
 import type { BotOverviewActions } from '../session/overview/BotOverview';
+import { sortManagedSessions } from '../session/overview/ManagedSessionsModal';
 import { useAutomations } from '../automations/useAutomations';
 import { Toaster } from '../ui/Toast';
 import { useSidebarWidth } from './SidebarResizer';
@@ -286,6 +287,22 @@ export function WorkspaceInner({
     return map;
   }, [data.sessions, bots.botSessionIds]);
 
+  const managedSessionsByBot = useMemo(() => {
+    const grouped = new Map<string, SessionRecord[]>();
+    for (const s of data.sessions) {
+      if (s.archived_at || !s.owner_session_id) continue;
+      if (!bots.botSessionIds.has(s.owner_session_id)) continue;
+      const list = grouped.get(s.owner_session_id);
+      if (list) list.push(s);
+      else grouped.set(s.owner_session_id, [s]);
+    }
+    const sorted = new Map<string, readonly SessionRecord[]>();
+    for (const [botSessionId, list] of grouped.entries()) {
+      sorted.set(botSessionId, sortManagedSessions(list));
+    }
+    return sorted;
+  }, [data.sessions, bots.botSessionIds]);
+
   const handleSelectBot = useCallback(
     (bot: BotView) => {
       const botSession = data.sessions.find((s) => s.id === bot.session_id);
@@ -454,6 +471,7 @@ export function WorkspaceInner({
       onOpenSettings={desktop ? undefined : openSettings}
       botsByProject={botsByProject}
       runningManagedByBot={runningManagedByBot}
+      managedSessionsByBot={managedSessionsByBot}
       compactingSessionIds={bots.compactingSessionIds}
       botSessionIds={bots.botSessionIds}
       botSessionsById={botSessionsById}

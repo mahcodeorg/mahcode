@@ -39,6 +39,8 @@ pub(crate) struct SessionWithMigration {
     pub handoff: Option<crate::handoff_state::ActiveHandoff>,
     /// Live combine job lock, when this session is part of an active/paused combine.
     pub combining: Option<crate::combine_state::ActiveCombine>,
+    /// True while a compaction (bot or `/compact`) is actively running for this session.
+    pub compacting: bool,
     pub effective_permission_mode: crate::db_migrations_permissions::PermissionMode,
     pub permission_modes: Vec<crate::db_migrations_permissions::PermissionMode>,
 }
@@ -68,6 +70,8 @@ impl SessionListEntry {
             } else {
                 "migrating"
             })
+        } else if crate::bot_compactor::is_compacting(&session.id) {
+            Some("compacting")
         } else if crate::handoff_state::active_handoff(&session.id).is_some() {
             Some("handoff")
         } else if crate::combine_state::active_combine(&session.id).is_some() {
@@ -88,6 +92,7 @@ impl SessionWithMigration {
         let migration = active_migration(state, &session.id);
         let handoff = crate::handoff_state::active_handoff(&session.id);
         let combining = crate::combine_state::active_combine(&session.id);
+        let compacting = crate::bot_compactor::is_compacting(&session.id);
         let (effective_permission_mode, permission_modes) =
             crate::routes_permissions::session_permission_info(state, &session);
         Self {
@@ -95,6 +100,7 @@ impl SessionWithMigration {
             migration,
             handoff,
             combining,
+            compacting,
             effective_permission_mode,
             permission_modes,
         }

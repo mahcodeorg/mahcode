@@ -66,6 +66,8 @@ export interface BotOverviewProps {
   onOpenContext?: () => void;
   onCollapse?: () => void;
   initialSchedules?: readonly Automation[];
+  /** Increment to refresh the schedule count badge. */
+  schedulesRefreshKey?: number;
   /** Live compaction state from the parent session stream (WS events). */
   isCompacting?: boolean;
   /** Live compaction state alias from the bot's active session. */
@@ -95,6 +97,7 @@ export function BotOverview({
   onOpenContext,
   onCollapse,
   initialSchedules,
+  schedulesRefreshKey,
   isCompacting: compactingProp = false,
   compacting: sessionCompacting = false,
 }: BotOverviewProps) {
@@ -333,7 +336,14 @@ export function BotOverview({
         ) : null}
 
         {/* Schedules (Auto-pings) */}
-        <BotSchedulesCard api={api} botId={bot.id} onOpenSchedule={onOpenSchedule} initialSchedules={initialSchedules} />
+        <BotSchedulesCard
+          api={api}
+          botId={bot.id}
+          onOpenSchedules={() => onOpenSettings?.('schedules')}
+          onOpenSchedule={onOpenSchedule}
+          initialSchedules={initialSchedules}
+          refreshKey={schedulesRefreshKey}
+        />
 
         <div className="mx-2.5 my-1 h-px bg-border/60" />
 

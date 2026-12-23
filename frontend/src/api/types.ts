@@ -106,15 +106,17 @@ export interface SessionRecord
   handoff?: ActiveHandoff | null;
   /** Active multi-session combine job lock snapshot, if currently locked. */
   combining?: ActiveCombine | null;
+  /** True while a compaction (bot or `/compact`) is actively running on the daemon. */
+  compacting?: boolean;
   /**
-   * Frontend-only marker: the session is being summarized, handed off, or combined.
-   * Derived from the live `session_migration_*` / `session_handoff_*` / `session_combine_*` events.
+   * Frontend-only marker: the session is being summarized, compacted, handed off, or combined.
+   * Derived from the live `session_migration_*` / `compaction_*` / `session_handoff_*` / `session_combine_*` events.
    */
   activity?: SessionActivity | null;
 }
 
 /** What the daemon is currently doing to a session's context. */
-export type SessionActivity = 'migrating' | 'summarizing' | 'handoff' | 'combining';
+export type SessionActivity = 'migrating' | 'summarizing' | 'handoff' | 'combining' | 'compacting';
 
 export type MigrationStrategy = 'as_is' | 'summarize' | 'fresh';
 
