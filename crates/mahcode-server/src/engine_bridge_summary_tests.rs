@@ -222,6 +222,8 @@ fn rewrite_with_summary_preserves_header_footer_and_kept_turns() {
 
 #[test]
 fn resolve_bridge_model_skips_external_pref_and_falls_back_to_native_default() {
+    // Engine models must be skipped for being CLI models, not for being absent.
+    let _engines = crate::engine_test_support::AssumeEnginesInstalled::new();
     let dir = tempfile::tempdir().unwrap();
     let state = test_state(
         dir.path(),

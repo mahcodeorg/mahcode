@@ -358,6 +358,8 @@ mod db_memories_tests;
 #[cfg(test)]
 mod db_tests;
 #[cfg(test)]
+mod engine_test_support;
+#[cfg(test)]
 mod dispatch_cancellation_tests;
 #[cfg(test)]
 mod dispatch_provider_tests;

@@ -6,6 +6,13 @@
 
 ---
 
+### CI tests no longer depend on the host or on timing (2026-12-23)
+
+- Migration preview test failed on CI, where no engine CLI is installed: test-only, thread-local `AssumeEnginesInstalled` (`engine_test_support.rs`), also used by two tests that passed there for the wrong reason.
+- Product fix: `TurnAccum::clamp_started_before` compares in microseconds (the stored precision), so a mid-turn steer can no longer sort before the assistant message it interrupted.
+- The git timeout test blocks `git hash-object` on a FIFO (Unix only) and checks the process is gone. `ci-test.sh` annotations keep the full test name and failure message.
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace`, `check-naming.sh` clean, no `.rs` over 1,000 lines. `mahcode-server` tests pass with no `agy`/`claude`/`codex` on `PATH` and an empty `HOME`. Not run on GitHub Actions yet.
+
 ### Wider sidebar by default (2026-12-23)
 
 - Desktop default 420 px (was 250; the unused `sidebar_width` defaults now agree), min 220 / max 560 unchanged. The preferred width is kept apart from the viewport-limited one, so it returns when the window grows again. Double-click / Home resets and clears `mahcode.sidebar.width`. Width stays per device.

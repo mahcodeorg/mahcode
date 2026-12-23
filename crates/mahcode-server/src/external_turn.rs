@@ -398,9 +398,11 @@ impl TurnAccum {
 
     /// Ensure an already-started assistant message sorts strictly before `ts`
     /// (for a steer persisted in the same microsecond before `flush` runs).
+    /// Compares at the database's microsecond precision: two times within one
+    /// microsecond tie once stored, and the earlier-inserted row would win.
     pub fn clamp_started_before(&mut self, ts: chrono::DateTime<Utc>) {
         if let Some(started) = self.created_at
-            && started >= ts
+            && started.timestamp_micros() >= ts.timestamp_micros()
         {
             self.created_at = Some(ts - chrono::Duration::microseconds(1));
         }

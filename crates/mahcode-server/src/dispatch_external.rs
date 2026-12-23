@@ -80,6 +80,10 @@ impl ExternalEngineKind {
 
     /// Returns `true` when the CLI binary for this engine is installed.
     pub fn is_installed(&self) -> bool {
+        #[cfg(test)]
+        if crate::engine_test_support::assumed_installed() {
+            return true;
+        }
         self.find_binary().is_some()
     }
 }

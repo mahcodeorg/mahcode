@@ -630,3 +630,35 @@ fn external_turn_accum_keeps_assistant_before_mid_turn_steer() {
         ]
     );
 }
+
+/// The database stores microseconds: a start that is only nanoseconds before
+/// the steer ties with it, and the steer (inserted first) would sort first.
+#[test]
+fn turn_accum_clamps_start_within_the_same_microsecond_as_a_steer() {
+    let h = harness();
+    let state = &h.state;
+    let bot_sid = SessionId::new();
+    insert_bot(state, "bot-accum-micro", bot_sid, "Manager");
+
+    let at = |nanos| chrono::DateTime::from_timestamp(1_700_000_000, nanos).unwrap();
+    let mut accum = crate::external_turn::TurnAccum::default();
+    accum.content.push_str("Assistant");
+    accum.created_at = Some(at(5_000_100));
+    let steer_at = at(5_000_900);
+    accum.clamp_started_before(steer_at);
+    assert!(accum.created_at.unwrap().timestamp_micros() < steer_at.timestamp_micros());
+
+    let mut steer = Message::user(bot_sid, "Steer");
+    steer.created_at = steer_at;
+    state.db.insert_message(&steer).unwrap();
+    accum.flush(state, bot_sid);
+
+    let ordered: Vec<_> = state
+        .db
+        .list_messages(&bot_sid)
+        .unwrap()
+        .into_iter()
+        .map(|m| m.content)
+        .collect();
+    assert_eq!(ordered, vec!["Assistant", "Steer"]);
+}
