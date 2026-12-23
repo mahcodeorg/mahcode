@@ -492,6 +492,7 @@ impl Database {
         db_migrations::migrate_provider_charges(&conn)?;
         automations::migrate_automations(&conn)?;
         crate::db_migrations_bots::migrate_bots(&conn)?;
+        crate::db_bot_wakes::migrate_bot_wakes(&conn)?;
         crate::db_memories::migrate_memories(&conn)?;
         crate::db_combine::migrate_combine_jobs(&conn)?;
         processes::migrate_background_processes(&conn)?;

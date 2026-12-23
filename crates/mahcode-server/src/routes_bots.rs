@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::db_bots::{
     BotCheckpointRecord, BotPatch, BotRecord, DEFAULT_AUTO_COMPACT_TOKENS,
-    DEFAULT_KEEP_RECENT_TURNS, MAX_BOTS_PER_PROJECT,
+    DEFAULT_KEEP_RECENT_TURNS,
 };
 use crate::error::ServerError;
 use crate::session_attention::{SessionAttention, session_attention_for};
@@ -349,20 +349,6 @@ pub async fn create_bot(
         None => Some(DEFAULT_AUTO_COMPACT_TOKENS),
     };
 
-    match state.db.count_bots_for_project(&project_id) {
-        Ok(count) if count >= MAX_BOTS_PER_PROJECT => {
-            return err_resp(
-                StatusCode::CONFLICT,
-                "bot_limit_reached",
-                format!("project already has the maximum of {MAX_BOTS_PER_PROJECT} bots"),
-            );
-        }
-        Ok(_) => {}
-        Err(err) => {
-            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
-        }
-    }
-
     let session = match create_session_in_project(
         &state,
         NewSession {
@@ -403,26 +389,12 @@ pub async fn create_bot(
         updated_at: now,
     };
 
-    match state.db.insert_bot_checked(&bot, MAX_BOTS_PER_PROJECT) {
-        Ok(true) => {}
-        Ok(false) => {
-            let _ = state.db.delete_session(&session.id);
-            let _ = state.event_bus.publish(SystemEvent::SessionDeleted {
-                session_id: session.id,
-            });
-            return err_resp(
-                StatusCode::CONFLICT,
-                "bot_limit_reached",
-                format!("project already has the maximum of {MAX_BOTS_PER_PROJECT} bots"),
-            );
-        }
-        Err(err) => {
-            let _ = state.db.delete_session(&session.id);
-            let _ = state.event_bus.publish(SystemEvent::SessionDeleted {
-                session_id: session.id,
-            });
-            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
-        }
+    if let Err(err) = state.db.insert_bot(&bot) {
+        let _ = state.db.delete_session(&session.id);
+        let _ = state.event_bus.publish(SystemEvent::SessionDeleted {
+            session_id: session.id,
+        });
+        return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
     }
 
     let stats_map = state.db.session_message_stats().unwrap_or_default();

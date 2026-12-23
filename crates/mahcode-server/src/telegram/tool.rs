@@ -45,24 +45,29 @@ pub(crate) fn native_name() -> String {
     format!("{}{NAME}", crate::native_mcp::PREFIX)
 }
 
-/// A bot with Telegram switched on gets the tool's schema directly (its charter
-/// names it); no other native session is offered it.
-pub(crate) fn offer(
+/// Whether `caller` is shown the tool: a bot with Telegram switched on, or a
+/// caller that cannot be identified (it has to name its bot in the call).
+pub(crate) fn listed_for(state: &AppState, caller: Option<SessionId>) -> bool {
+    caller.is_none_or(|id| {
+        state
+            .db
+            .get_bot_by_session_id(&id)
+            .ok()
+            .flatten()
+            .is_some_and(|bot| state.db.bot_telegram(&bot.id).is_ok_and(|s| s.enabled))
+    })
+}
+
+/// Such a bot gets the schema directly, since its charter names the tool.
+pub(crate) fn load_directly(
     state: &AppState,
     session_id: SessionId,
     tools: &mut ToolRegistry,
     on_demand: &mut OnDemandSettings,
 ) {
-    let on = state
-        .db
-        .get_bot_by_session_id(&session_id)
-        .ok()
-        .flatten()
-        .is_some_and(|bot| state.db.bot_telegram(&bot.id).is_ok_and(|s| s.enabled));
-    if on {
+    if listed_for(state, Some(session_id)) {
         on_demand.pinned.insert(native_name());
-    } else {
-        tools.remove(&native_name());
+        tools.set_on_demand(on_demand.clone());
     }
 }
 

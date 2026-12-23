@@ -106,6 +106,47 @@ async fn mcp_and_native_sessions_both_get_the_tool() {
 }
 
 #[tokio::test]
+async fn only_a_bot_with_telegram_on_or_an_unknown_caller_is_shown_the_tool() {
+    let chat = Chat::start().await;
+    let fox = chat.bot("Fox");
+    let plain = chat
+        .state
+        .db
+        .insert_session(&Session::new("Code", "p", None))
+        .unwrap();
+    let listed = |caller| {
+        let list = crate::bot_catalog::tools_list_for(&chat.state, caller).to_string();
+        list.contains("\"send_telegram\"")
+    };
+    assert!(listed(None));
+    assert!(listed(Some(fox.session_id)));
+    assert!(!listed(Some(plain)));
+    chat.switch(&fox, false, false);
+    assert!(!listed(Some(fox.session_id)));
+}
+
+/// An API-provider bot gets the schema itself, not only the name.
+#[tokio::test]
+async fn native_turns_send_the_schema_only_to_bots_that_can_use_it() {
+    let chat = Chat::start().await;
+    let fox = chat.bot("Fox");
+    let owl = chat.bot("Owl");
+    chat.switch(&owl, false, false);
+    for (bot, expected) in [(&fox, true), (&owl, false)] {
+        crate::dispatch::dispatch_turn(chat.state.clone(), bot.session_id, "hi".into(), None).await;
+        let offered = chat.model.offered.lock().unwrap().clone();
+        assert!(!offered.is_empty());
+        assert_eq!(
+            offered
+                .iter()
+                .any(|n| n == "mcp__local-mahcode__send_telegram"),
+            expected,
+            "{offered:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn the_charter_line_follows_the_switches() {
     let chat = Chat::start().await;
     let fox = chat.bot("Fox");

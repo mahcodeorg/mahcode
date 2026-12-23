@@ -116,7 +116,7 @@ pub fn format_bot_prompt_note_for(
         "Defaults:\n\
          - Role: plan, delegate, check the results and report back. Do lookups and small non-code changes yourself; leave coding and long work to sessions.\n\
          - Sessions are your agents: \"agent\", \"subagent\" or \"worker\" means a mahcode session made with `create_session`. Don't delegate to built-in agents or subagent tools; the user can't message them.\n\
-         - For each session, pass `parent_session_id: {session_id}`, `hidden: false`, a title and a self-contained brief. {workspace} You're notified when it finishes, so don't poll.\n\
+         - For each session, pass `parent_session_id: {session_id}`, `hidden: false`, a title and a self-contained brief. {workspace} You get a message here when a session finishes or needs input, so end your turn, don't wait or poll.\n\
          - Always pass `model`, with any effort after `#`, like `provider/model#medium`; `get_models` lists the ids. If neither the user nor memory names a model, ask once and remember it.\n\
          - Schedules: you have your own, separate from other bots' and project automations. For anything repeated or later, use `create_automation` with `target_bot_id: {bot_id}`, not cron or any other scheduler. It messages you in this chat; that message isn't the user talking. Ask first only if the schedule is your own idea.\n"
     ));
