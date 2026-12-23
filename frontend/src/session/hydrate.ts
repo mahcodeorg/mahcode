@@ -8,6 +8,7 @@ import {
   addUsage,
   backgroundChildId,
   initialSessionState,
+  isWaiting,
   SUBAGENT_TOOLS,
   type ChildLink,
   type ChildStatus,
@@ -16,6 +17,7 @@ import {
   type TranscriptItem,
   type UserItem,
 } from './state';
+import { settleSteered } from './steering';
 
 const CHECKPOINT_OPEN = '<conversation-checkpoint>';
 const CHECKPOINT_CLOSE = '</conversation-checkpoint>';
@@ -152,10 +154,14 @@ export function hydrateSession(
     if (message.role !== 'assistant') continue;
 
     const tools: ToolCard[] = (message.tool_calls ?? []).map((call) => {
+      // Native history scopes a call id by its message (`<message>:<call>`);
+      // live events carry the bare id, and must still find the card.
+      const scope = `${message.id}:`;
+      const callId = call.id.startsWith(scope) ? call.id.slice(scope.length) : call.id;
       if (message.id === liveMessageId && call.result == null && !call.is_error && !SUBAGENT_TOOLS.has(call.tool_name)) {
         const created = Date.parse(call.created_at);
         return {
-          callId: call.id,
+          callId,
           name: call.tool_name,
           args: call.arguments,
           output: null,
@@ -165,7 +171,7 @@ export function hydrateSession(
         };
       }
       const card: ToolCard = {
-        callId: call.id,
+        callId,
         name: call.tool_name,
         args: call.arguments,
         output: call.result,
@@ -224,7 +230,7 @@ export function hydrateSession(
         card.isError = call.is_error || status === 'failed';
         subagents[childId] = link;
       }
-      return card;
+      return settleSteered(card);
     });
     const thinking = message.thinking?.trim() ? message.thinking : null;
     if (message.content.trim() || thinking || tools.length) {
@@ -243,9 +249,18 @@ export function hydrateSession(
     }
   }
 
-  // Keep optimistic local messages that the daemon has not persisted yet.
+  // Keep optimistic local messages that the daemon has not persisted yet. A
+  // waiting one whose turn is gone (a daemon restart) is queued to be sent again
+  // under the same id, which the daemon stores only once.
+  const over = session !== null && session.status !== 'running';
+  const waiting: TranscriptItem[] = [];
   for (const item of previous.items) {
-    if (item.kind === 'user' && item.delivery && !persistedIds.has(item.key)) items.push(item);
+    if (item.kind !== 'user' || !item.delivery || persistedIds.has(item.key)) continue;
+    if (!isWaiting(item)) items.push(item);
+    // A copy is not ours to send: its sender does that.
+    else if (over && !item.mirrored) items.push({ ...item, delivery: 'queued' });
+    else if (over) continue;
+    else waiting.push(item);
   }
   const running = session?.status === 'running';
 
@@ -259,6 +274,7 @@ export function hydrateSession(
     pendingIndex = items.length;
     items.push(streaming);
   }
+  items.push(...waiting);
   seq = Math.max(items.length, previous.seq);
 
   const changedAt = session?.status_changed_at ? Date.parse(session.status_changed_at) : NaN;
@@ -273,6 +289,7 @@ export function hydrateSession(
     seq,
     pendingIndex,
     subagents: { ...previous.subagents, ...subagents },
+    waiting: running ? previous.waiting : [],
     running,
     compacting,
     compactingSince,

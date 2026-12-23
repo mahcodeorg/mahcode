@@ -343,6 +343,8 @@ async fn steer_refused_by_a_finishing_turn_falls_back_to_a_new_turn() {
         id,
         ActiveSteerSession {
             sender: tx,
+            waiting: Default::default(),
+            forceable: true,
             skills: SkillRegistry::discover(fixture._dir.path()),
         },
     );

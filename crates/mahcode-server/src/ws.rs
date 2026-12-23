@@ -96,6 +96,12 @@ pub enum ClientCommand {
         steer_id: MessageId,
         content: String,
     },
+    /// Interrupt the running work and deliver a steer that is still waiting.
+    /// A no-op once the agent has taken it.
+    ForceSteer {
+        session_id: SessionId,
+        steer_id: MessageId,
+    },
     /// Synthesize a structured compaction checkpoint for `session_id`,
     /// streaming `ThinkingDelta` and `TokenDelta` chunks to the client while
     /// preserving earlier messages for visual history.
@@ -443,6 +449,7 @@ pub(crate) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionSummaryProgress { session_id, .. }
         | SystemEvent::UtilityRetry { session_id, .. }
         | SystemEvent::UtilityQueued { session_id, .. }
+        | SystemEvent::WaitingMessagesChanged { session_id, .. }
         | SystemEvent::SessionHandoffStarted { session_id, .. }
         | SystemEvent::SessionHandoffFinished { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned {
@@ -538,6 +545,16 @@ fn prepare_watched_session(
         if !send_permission_prompt(out_tx, prompt) {
             return Err(());
         }
+    }
+    let waiting = state
+        .active_steers
+        .read()
+        .ok()
+        .and_then(|map| map.get(&session_id).map(|active| active.waiting.list()))
+        .unwrap_or_default();
+    if !waiting.is_empty() {
+        let event = SystemEvent::WaitingMessagesChanged { session_id, messages: waiting, taken: Vec::new() };
+        send_json(out_tx, ServerMessage::Event(event));
     }
     Ok(())
 }
@@ -842,6 +859,9 @@ fn process_command(
                 }
                 SteerStart::Done(outcome) => send_steer_outcome(out_tx, steer_id, outcome),
             }
+        }
+        ClientCommand::ForceSteer { session_id, steer_id } => {
+            crate::session_steer::force_steer(state, session_id, steer_id);
         }
         ClientCommand::Compact { session_id, model } => {
             maybe_retarget_single_subscription(subscribed_sessions, *legacy_subscribe, session_id);

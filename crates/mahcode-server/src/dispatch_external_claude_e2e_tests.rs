@@ -497,3 +497,6 @@ async fn message_during_a_background_shell_is_answered_right_away() {
     tokio::time::timeout(Duration::from_secs(10), turn).await.expect("turn ends after the wake").unwrap();
     assert_eq!(state.db.get_session(&session_id).unwrap().unwrap().status, SessionStatus::Idle);
 }
+
+#[path = "external_force_e2e_tests.rs"]
+mod force;

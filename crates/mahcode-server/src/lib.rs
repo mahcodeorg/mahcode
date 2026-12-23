@@ -49,6 +49,7 @@ pub mod automations;
 mod native_mcp;
 mod routes_mcp_status;
 mod background_reaction;
+mod external_steer;
 pub(crate) mod browser_direct;
 pub(crate) mod browser_direct_errors;
 pub(crate) mod browser_pin;

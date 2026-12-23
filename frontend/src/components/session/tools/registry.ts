@@ -1,7 +1,7 @@
 // Tool name → card renderer selection and per-tool header summaries.
 
 import { summarizeToolArgs } from '../../../lib/format';
-import { SUBAGENT_TOOLS } from '../../../session/state';
+import { SUBAGENT_TOOLS, type ToolCard } from '../../../session/state';
 import { isCreateSessionTool } from './attachedSession';
 import { canonicalTool } from './canonical';
 import { argPath, parseArgs, toolDiffFor, type ToolDiff } from './fileChanges';
@@ -74,7 +74,9 @@ export function toolSummary(rawName: string, rawArgs: unknown): string {
 /** How a call renders in the transcript: diff card, subagent row, session row, or a quiet one-line row. */
 export type ToolKind = 'diff' | 'subagent' | 'session' | 'quiet';
 
-export function toolKind(renderer: ToolRenderer, name: string): ToolKind {
+export function toolKind(renderer: ToolRenderer, name: string, steered?: ToolCard['steered']): ToolKind {
+  // A call the user's steer ended gets no diff or worker card: it did not finish.
+  if (steered) return 'quiet';
   if (SUBAGENT_TOOLS.has(name)) return 'subagent';
   if (isCreateSessionTool(name)) return 'session';
   return renderer.kind === 'diff' ? 'diff' : 'quiet';

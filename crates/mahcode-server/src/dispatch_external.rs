@@ -18,17 +18,18 @@ use std::pin::Pin;
 use std::time::Instant;
 
 use mahcode_agent::runner::{CancellationToken, SteerInput};
-use mahcode_agent::SkillRegistry;
+use mahcode_agent::{SkillRegistry, WaitingSteers};
 use mahcode_core::{ProcessEngine, ProcessHost, SessionId, SessionStatus, SystemEvent};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::AppState;
 use crate::db::SessionRecord;
 pub use crate::external_stream::{
-    ExternalChild, ExternalEngineEvent, encode_interrupt_request, encode_user_message, engine_call_id, parse_engine_line,
+    ExternalChild, ExternalEngineEvent, encode_user_message, engine_call_id, parse_engine_line,
     parse_external_stream_line,
 };
 use crate::external_events::TurnState;
+use crate::external_steer::{EngineSteers, Forced};
 use crate::external_turn::{build_command_with_permissions_and_bot, elapsed_ms};
 
 use crate::antigravity_followup::spawn_followup_watcher;
@@ -449,7 +450,7 @@ fn wrap_with_identity_note(
     composed
 }
 
-fn register_controls(state: &AppState, session_id: SessionId, workspace_root: &Path) -> (CancellationToken, tokio::sync::mpsc::UnboundedReceiver<SteerInput>) {
+fn register_controls(state: &AppState, session_id: SessionId, workspace_root: &Path) -> (CancellationToken, tokio::sync::mpsc::UnboundedReceiver<SteerInput>, WaitingSteers) {
     let cancel_token = CancellationToken::new();
     state
         .active_cancellations
@@ -458,12 +459,13 @@ fn register_controls(state: &AppState, session_id: SessionId, workspace_root: &P
         .insert(session_id, cancel_token.clone());
     let (steer_tx, steer_rx) = tokio::sync::mpsc::unbounded_channel::<SteerInput>();
     let skills = SkillRegistry::discover(workspace_root);
+    let waiting = crate::session_steer::waiting_for(state, session_id);
     state
         .active_steers
         .write()
         .expect("steer map lock poisoned")
-        .insert(session_id, crate::routes::ActiveSteerSession { sender: steer_tx, skills });
-    (cancel_token, steer_rx)
+        .insert(session_id, crate::routes::ActiveSteerSession { sender: steer_tx, skills, waiting: waiting.clone(), forceable: false });
+    (cancel_token, steer_rx, waiting)
 }
 
 fn set_status(state: &AppState, session_id: SessionId, status: SessionStatus, outcome: Option<&str>) {
@@ -488,7 +490,7 @@ pub(crate) async fn run_external_turn(
     engine: ExternalEngineKind,
     bin: std::path::PathBuf,
 ) {
-    let (cancel_token, mut steer_rx) = register_controls(&state, session_id, &workspace_root);
+    let (cancel_token, mut steer_rx, waiting) = register_controls(&state, session_id, &workspace_root);
     set_status(&state, session_id, SessionStatus::Running, None);
     let start_time = Instant::now();
 
@@ -703,7 +705,9 @@ pub(crate) async fn run_external_turn(
     let mut reader = child.stdout.take().map(|s| BufReader::new(s).lines());
     let mut stdout_refusal = None;
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(1500));
-    let mut deferred_steers: Vec<DeferredSteer> = Vec::new();
+    let mut steers = EngineSteers::new(engine, waiting);
+    let force_requested = steers.waiting.clone();
+    let mut ended_to_deliver = false;
 
     loop {
         tokio::select! {
@@ -713,9 +717,8 @@ pub(crate) async fn run_external_turn(
                 if let Some(task) = &stderr_task { task.abort(); }
                 turn.accum.flush(&state, session_id);
                 crate::bot_context_inject::settle(&state, note, false);
-                let dropped: Vec<_> = deferred_steers.iter().map(|steer| steer.id).collect();
-                crate::telegram::answers::resume(&dropped);
                 turn.finish_children(&state, false, Some("Stopped: the parent session was cancelled."));
+                steers.discard();
                 let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
                 set_status(&state, session_id, SessionStatus::Idle, Some("cancelled"));
                 clean_up_active_controls(&state, session_id);
@@ -723,39 +726,13 @@ pub(crate) async fn run_external_turn(
             }
             Some(steer) = steer_rx.recv() => {
                 turn.accum.clamp_started_before(chrono::Utc::now());
-                let (persisted_tx, persisted_rx) = tokio::sync::oneshot::channel();
-                let _ = steer.persistence_request.send(persisted_tx);
-                let persisted = persisted_rx.await.unwrap_or(false);
-                if !persisted {
-                    let _ = steer.acknowledgment.send(false);
-                    continue;
-                }
-                let mut line = encode_user_message(engine, &steer.content);
-                // A person is waiting and Claude is only waiting too (a polling
-                // loop, `sleep; tail`): stop that call so the message is
-                // answered now. Real work (a build, tests) is never cut short;
-                // the process and its background tasks survive either way.
-                let interrupt = steer.interrupt && engine == ExternalEngineKind::ClaudeCode && turn.only_waiting();
-                if interrupt {
-                    line.insert_str(0, &encode_interrupt_request(&format!("mahcode-steer-{}", steer.id)));
-                }
-                let written = match stdin.as_mut() {
-                    Some(pipe) => pipe.write_all(line.as_bytes()).await.is_ok() && pipe.flush().await.is_ok(),
-                    None => false,
-                };
-                if written {
-                    if interrupt {
-                        turn.note_interrupt_sent();
-                    }
-                    tracing::info!(%session_id, "external engine steer forwarded to running process");
-                    turn.note_prompt_sent();
-                    let _ = steer.acknowledgment.send(true);
-                } else {
-                    // Stdin already closed (final result seen): run it in a
-                    // fresh turn once this process exits; later steers queue
-                    // behind it instead of replacing it.
-                    crate::telegram::answers::defer(steer.id);
-                    deferred_steers.push(DeferredSteer { id: steer.id, content: steer.content, acknowledgment: steer.acknowledgment });
+                steers.deliver(&mut turn, &mut stdin, steer).await;
+            }
+            () = force_requested.forced() => {
+                if steers.force(&mut turn, &mut stdin).await == Forced::EndProcess {
+                    let _ = child.kill().await;
+                    ended_to_deliver = true;
+                    break;
                 }
             }
             _ = ticker.tick() => {
@@ -788,10 +765,18 @@ pub(crate) async fn run_external_turn(
                         stdin = None;
                     }
                 }
+                steers.release_taken(&turn);
             }
         }
     }
 
+    // Messages still in the channel are delivered with the forced one.
+    if ended_to_deliver {
+        stdin = None;
+        while let Ok(steer) = steer_rx.try_recv() {
+            steers.deliver(&mut turn, &mut stdin, steer).await;
+        }
+    }
     drop(stdin);
     let exit = child.wait().await;
     if let Some(mut task) = stderr_task
@@ -801,6 +786,22 @@ pub(crate) async fn run_external_turn(
     }
     let stderr = String::from_utf8_lossy(&stderr_tail.lock().expect("stderr lock poisoned")).trim().to_string();
     turn.accum.flush(&state, session_id);
+    // Ended by us to deliver a message: neither a failure nor a stop. The
+    // follow-up turn continues the same engine conversation.
+    if ended_to_deliver {
+        turn.finish_children(&state, false, Some("Interrupted by the user's message."));
+        crate::bot_context_inject::settle(&state, note, false);
+        if turn.results == 0 {
+            let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
+        }
+        if cancel_token.is_cancelled() {
+            steers.discard();
+        }
+        set_status(&state, session_id, SessionStatus::Idle, Some("completed"));
+        clean_up_active_controls(&state, session_id);
+        steers.finish(state, session_id, model, bin);
+        return;
+    }
     // Engines report subagents before exiting, so children still unresolved
     // here finished with the turn (or died with a failed one).
     let refusal = quota_refusal(&turn.final_text);
@@ -856,9 +857,7 @@ pub(crate) async fn run_external_turn(
         spawn_followup_watcher(state.clone(), session_id, conv_id.clone());
     }
 
-    if !deferred_steers.is_empty() {
-        spawn_deferred_steer_turn(state, session_id, deferred_steers, model, engine, bin);
-    }
+    steers.finish(state, session_id, model, bin);
 }
 
 fn quota_refusal(text: &str) -> Option<String> {
@@ -881,81 +880,6 @@ fn fatal_quota_line(line: &str) -> Option<String> {
     let quota = ["resource_exhausted", "individual quota reached", "usage limit", "429", "too many requests"]
         .iter().any(|marker| lower.contains(marker));
     (diagnostic && quota).then(|| trimmed.to_string())
-}
-
-/// A steer that reached the turn after the engine's stdin closed. It is
-/// already persisted (by the steer path) and is acknowledged once queued.
-struct DeferredSteer {
-    id: mahcode_core::MessageId,
-    content: String,
-    acknowledgment: tokio::sync::oneshot::Sender<bool>,
-}
-
-/// Run every deferred steer, in arrival order, as ONE follow-up engine turn.
-///
-/// The steers are already in the transcript, so this deliberately bypasses
-/// `dispatch_turn_with_message_id`: its `insert_message_once` reports an
-/// already-persisted id as `AlreadyPresent`, which leaves no new input and
-/// returns without running a turn (the steer would be dropped), while passing
-/// no id would insert a duplicate user row. Instead the follow-up takes a
-/// turn-queue ticket (so a stop in between discards it), waits for the
-/// session turn lock held by the current turn, and starts the engine
-/// directly with the joined text; nothing is inserted into the transcript.
-fn spawn_deferred_steer_turn(
-    state: AppState,
-    session_id: SessionId,
-    steers: Vec<DeferredSteer>,
-    model: Option<String>,
-    engine: ExternalEngineKind,
-    bin: std::path::PathBuf,
-) {
-    let ids: Vec<mahcode_core::MessageId> = steers.iter().map(|s| s.id).collect();
-    let content = steers.iter().map(|s| s.content.as_str()).collect::<Vec<_>>().join("\n\n");
-    for steer in steers {
-        let _ = steer.acknowledgment.send(true);
-    }
-    let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
-    tokio::spawn(async move {
-        let lock = state.db.turn_lock(session_id);
-        let _guard = lock.lock().await;
-        let current = ticket.is_current();
-        drop(ticket);
-        crate::telegram::answers::resume(&ids);
-        if !current {
-            tracing::info!(%session_id, "deferred steers discarded: the session was stopped");
-            return;
-        }
-        let Some((record, workspace_root)) = session_workspace(&state, session_id) else {
-            tracing::warn!(%session_id, "deferred steers dropped: session or project missing");
-            return;
-        };
-        for id in &ids {
-            let _ = state.db.bump_message_after_latest(&session_id, id);
-        }
-        mark_steers_synced(&state, session_id, engine, &ids);
-        Box::pin(run_external_turn(state, session_id, record, workspace_root, content, model, engine, bin)).await;
-    });
-}
-
-fn session_workspace(state: &AppState, session_id: SessionId) -> Option<(SessionRecord, std::path::PathBuf)> {
-    let record = state.db.get_session(&session_id).ok()??;
-    let project = state.db.get_project_by_id(&record.project_id).ok()??;
-    let workspace = crate::routes_git::resolve_session_workspace(&project, &record);
-    Some((record, workspace))
-}
-
-/// The steers travel as the follow-up's prompt, so the resume catch-up
-/// (messages newer than the sync point) must not replay them as well.
-fn mark_steers_synced(
-    state: &AppState,
-    session_id: SessionId,
-    engine: ExternalEngineKind,
-    ids: &[mahcode_core::MessageId],
-) {
-    let Ok(messages) = state.db.list_messages(&session_id) else { return };
-    if let Some(newest) = messages.iter().filter(|m| ids.contains(&m.id)).map(|m| m.created_at).max() {
-        let _ = state.db.touch_engine_sync(&session_id, engine.key(), newest);
-    }
 }
 
 fn clean_up_active_controls(state: &AppState, session_id: SessionId) {

@@ -22,6 +22,7 @@ use tracing::trace;
 use crate::compaction_config::CompactionSettings;
 use crate::context::ContextAssembler;
 use crate::error::AgentError;
+use crate::steer_control::WaitingSteers;
 pub(crate) use crate::retry::PROVIDER_STREAM_IDLE_TIMEOUT;
 use crate::retry::RetryPolicy;
 use mahcode_core::{
@@ -158,6 +159,7 @@ pub struct SessionRunner {
     tools: ToolRegistry,
     /// Deferred and changeable tools, when the registry loads on demand.
     on_demand: Option<crate::on_demand::OnDemand>,
+    waiting_steers: WaitingSteers,
     /// Broadcast bus for real-time stream and lifecycle events.
     event_bus: EventBus,
     /// Assembles provider requests from session history + tool definitions.
@@ -207,6 +209,7 @@ impl SessionRunner {
             provider,
             tools,
             on_demand,
+            waiting_steers: WaitingSteers::default(),
             event_bus,
             context_assembler,
             config,
@@ -271,6 +274,11 @@ impl SessionRunner {
     }
 
     /// Resolve an optional model override used only for compaction synthesis.
+    pub fn with_waiting_steers(mut self, waiting: WaitingSteers) -> Self {
+        self.waiting_steers = waiting;
+        self
+    }
+
     pub fn with_compaction_provider_resolver(
         mut self,
         resolver: CompactionProviderResolver,
@@ -438,7 +446,21 @@ impl SessionRunner {
 
             let request = self.assemble_request_with_compaction(&cancel_token).await?;
 
-            let message = self.run_step(&request, &cancel_token).await?;
+            // "Interrupt and send now" drops the response being generated; the
+            // next iteration records the waiting messages and asks again.
+            let partial = Mutex::new(None);
+            let step = tokio::select! {
+                biased;
+                () = self.waiting_steers.forced() => None,
+                message = self.run_step(&request, &cancel_token, &partial) => Some(message?),
+            };
+            let Some(message) = step else {
+                if cancel_token.is_cancelled() {
+                    return Err(AgentError::Cancelled);
+                }
+                self.keep_partial_reply(partial);
+                continue;
+            };
 
             if let Some(usage) = message.token_usage {
                 total_usage.input_tokens =
@@ -470,10 +492,14 @@ impl SessionRunner {
                 });
             }
 
-            // A steer received during generation takes effect at this safe
-            // boundary. Retain any final answer and ask the model to continue.
+            // A steer never cuts work short: it is recorded at a step
+            // boundary, after this response and all of its tool results. One
+            // received during the final answer keeps that answer and asks the
+            // model to continue. With no step left it is not taken, so the
+            // caller gets it back instead of it sitting unanswered.
             if message.tool_calls.is_empty() {
-                let steered = self.drain_steers(steer_rx, &mut seen_steers).await;
+                let steered = step_count < self.config.max_steps
+                    && self.drain_steers(steer_rx, &mut seen_steers).await;
                 if steered {
                     continue;
                 }
@@ -506,109 +532,50 @@ impl SessionRunner {
                 });
             }
 
-            // If a steer arrived during generation before tools start, skip tool
-            // execution completely to preempt unwanted side effects.
-            if self.drain_steers(steer_rx, &mut seen_steers).await {
-                for call in &message.tool_calls {
-                    let _ = self.event_bus.publish(SystemEvent::ToolStarted {
-                        session_id: self.session.id,
-                        message_id: message.id,
-                        call_id: call.id.clone(),
-                        tool_name: call.name.clone(),
-                        arguments: Some(call.arguments.clone()),
-                    });
-                    let _ = self.event_bus.publish(SystemEvent::ToolCompleted {
-                        session_id: self.session.id,
-                        message_id: message.id,
-                        call_id: call.id.clone(),
-                        is_error: true,
-                        output: Some("tool execution skipped due to user steering".into()),
-                        images: Vec::new(),
-                    });
-                    self.record_message(Message::tool(
-                        self.session.id,
-                        &call.id,
-                        "tool execution skipped due to user steering",
-                        true,
-                    ));
-                }
-                continue;
-            }
-
             let tool_cancel = CancellationToken::new();
-            let link_cancel = cancel_token.clone();
-            let link_tool = tool_cancel.clone();
-            let link_task = tokio::spawn(async move {
-                link_cancel.cancelled().await;
-                link_tool.cancel();
-            });
-
             let completed_results: Arc<Mutex<Vec<Option<ToolResult>>>> =
                 Arc::new(Mutex::new(vec![None; message.tool_calls.len()]));
 
-            let exec_future = self.execute_tool_calls_tracked(
-                &message,
-                &tool_cancel,
-                Arc::clone(&completed_results),
-            );
-
-            let has_subagent = message
-                .tool_calls
-                .iter()
-                .any(|call| matches!(call.name.as_str(), "subagent" | "spawn_agent"));
-
-            let steer_interrupted = if has_subagent {
-                // When a subagent is running, do not cancel the in-flight subagent tool.
-                // Allow the subagent to complete; user steer inputs remain queued in
-                // `steer_rx` and are drained immediately after tool execution finishes.
-                tokio::select! {
-                    biased;
-                    () = wait_until_cancelled(&cancel_token) => {
-                        tool_cancel.cancel();
-                        link_task.abort();
-                        return Err(AgentError::Cancelled);
-                    }
-                    exec_res = exec_future => {
-                        link_task.abort();
-                        if let Err(AgentError::Cancelled) = exec_res {
-                            if cancel_token.is_cancelled() {
-                                return Err(AgentError::Cancelled);
-                            }
-                        } else {
-                            exec_res?;
-                        }
-                        None
-                    }
-                }
-            } else {
-                tokio::select! {
-                    biased;
-                    () = wait_until_cancelled(&cancel_token) => {
-                        tool_cancel.cancel();
-                        link_task.abort();
-                        return Err(AgentError::Cancelled);
-                    }
-                    steer_opt = steer_rx.recv() => {
-                        tool_cancel.cancel();
-                        link_task.abort();
-                        if let Some(input) = steer_opt {
-                            Some(input)
-                        } else {
+            // Only Stop and "Interrupt and send now" cancel running tools;
+            // otherwise steers wait in `steer_rx` until the next step.
+            let mut forced = false;
+            {
+                let execution = self.execute_tool_calls_tracked(
+                    &message,
+                    &tool_cancel,
+                    Arc::clone(&completed_results),
+                );
+                tokio::pin!(execution);
+                loop {
+                    tokio::select! {
+                        biased;
+                        () = wait_until_cancelled(&cancel_token) => {
+                            tool_cancel.cancel();
                             return Err(AgentError::Cancelled);
                         }
-                    }
-                    exec_res = exec_future => {
-                        link_task.abort();
-                        if let Err(AgentError::Cancelled) = exec_res {
-                            if cancel_token.is_cancelled() {
-                                return Err(AgentError::Cancelled);
-                            }
-                        } else {
-                            exec_res?;
+                        // Not dropped here: delegated agents end themselves on
+                        // the flag and record how they ended.
+                        () = self.waiting_steers.forced(), if !forced => {
+                            forced = true;
+                            tool_cancel.cancel();
                         }
-                        None
+                        result = &mut execution => {
+                            if let Err(AgentError::Cancelled) = result {
+                                if cancel_token.is_cancelled() {
+                                    return Err(AgentError::Cancelled);
+                                }
+                            } else {
+                                result?;
+                            }
+                            break;
+                        }
                     }
                 }
+            }
+            let unfinished = if forced {
+                "interrupted by the user's message"
+            } else {
+                "tool call was cancelled"
             };
 
             let tool_results: Vec<(ToolCall, ToolResult)> = {
@@ -619,7 +586,7 @@ impl SessionRunner {
                     .enumerate()
                     .map(|(index, call)| {
                         let result = results[index].take().unwrap_or_else(|| {
-                            ToolResult::error(call.id.clone(), "interrupted by user steering")
+                            ToolResult::error(call.id.clone(), unfinished)
                         });
                         (call.clone(), result)
                     })
@@ -641,18 +608,29 @@ impl SessionRunner {
                 result.call_id = call.id;
                 self.record_message(Message::from_tool_result(self.session.id, result));
             }
+        }
+    }
 
-            if let Some(steer_input) = steer_interrupted {
-                self.apply_steer(steer_input, &mut seen_steers).await;
-                self.drain_steers(steer_rx, &mut seen_steers).await;
-                continue;
-            }
-
-            self.drain_steers(steer_rx, &mut seen_steers).await;
+    /// Keep the text of an interrupted response: the user has seen it.
+    fn keep_partial_reply(&mut self, partial: Mutex<Option<(MessageId, String)>>) {
+        if let Ok(Some((id, text))) = partial.into_inner()
+            && !text.trim().is_empty()
+        {
+            let mut message = Message::assistant(self.session.id, text);
+            message.id = id;
+            self.record_message(message);
         }
     }
 
     async fn apply_steer(&mut self, input: SteerInput, seen: &mut HashSet<MessageId>) -> bool {
+        let id = input.id;
+        self.waiting_steers.claim(id);
+        let taken = self.record_steer(input, seen).await;
+        self.waiting_steers.remove(&[id], taken);
+        taken
+    }
+
+    async fn record_steer(&mut self, input: SteerInput, seen: &mut HashSet<MessageId>) -> bool {
         let (persisted_tx, persisted_rx) = tokio::sync::oneshot::channel();
         if input.persistence_request.send(persisted_tx).is_err()
             || !matches!(persisted_rx.await, Ok(true))
@@ -754,6 +732,7 @@ impl SessionRunner {
         &self,
         request: &CompletionRequest,
         cancel_token: &CancellationToken,
+        partial: &Mutex<Option<(MessageId, String)>>,
     ) -> Result<Message, AgentError> {
         let message_id = MessageId::new();
         let mut retry_count = 0;
@@ -825,6 +804,10 @@ impl SessionRunner {
                         });
                     }
                     StreamChunk::Content(delta) => {
+                        if let Ok(mut partial) = partial.lock() {
+                            let entry = partial.get_or_insert_with(|| (message_id, String::new()));
+                            entry.1.push_str(delta);
+                        }
                         let _ = self.event_bus.publish(SystemEvent::TokenDelta {
                             session_id: self.session.id,
                             message_id,
@@ -850,6 +833,9 @@ impl SessionRunner {
             }
 
             if let Some(error) = stream_error {
+                if let Ok(mut partial) = partial.lock() {
+                    *partial = None;
+                }
                 self.retry_provider_error(message_id, cancel_token, &mut retry_count, error)
                     .await?;
                 continue;

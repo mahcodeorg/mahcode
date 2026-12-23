@@ -187,6 +187,14 @@ export interface ToolCallRecord {
   child_status?: 'running' | 'completed' | 'failed' | 'idle';
 }
 
+/** A message sent into a running turn that the agent has not picked up yet. */
+export interface WaitingMessage {
+  id: Uuid;
+  content: string;
+  can_force: boolean;
+  forcing: boolean;
+}
+
 export interface MessageRecord {
   id: Uuid;
   session_id: Uuid;
@@ -461,6 +469,7 @@ export type SystemEvent =
   | { type: 'session_summary_progress'; session_id: Uuid; delta: string; thinking?: boolean }
   | ({ type: 'utility_retry'; session_id: Uuid; discard_preview: boolean } & ModelRetry)
   | { type: 'utility_queued'; session_id: Uuid; waiting: boolean }
+  | { type: 'waiting_messages_changed'; session_id: Uuid; messages: WaitingMessage[]; taken?: Uuid[] }
   | { type: 'session_handoff_started'; session_id: Uuid; model: string; override_current?: boolean }
   | {
       type: 'session_handoff_finished';
@@ -557,6 +566,7 @@ export type ClientCommand =
       decision: PermissionDecision;
     }
   | { command: 'steer'; session_id: Uuid; steer_id: Uuid; content: string }
+  | { command: 'force_steer'; session_id: Uuid; steer_id: Uuid }
   | { command: 'compact'; session_id: Uuid; model?: string | null }
   | { command: 'set_watchdog_enabled'; session_id: Uuid; enabled: boolean };
 

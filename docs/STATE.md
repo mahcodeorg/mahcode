@@ -6,6 +6,18 @@
 
 ---
 
+### A steer no longer skips or cancels tools (2026-12-24)
+
+- Native sessions record a steer at the next step boundary, after the response and every tool result; only Stop cancels. With no step left, or on a `question`, the steer is refused and re-sent as a new message.
+- Web: a waiting message stays at the bottom ("Waiting for the current step to finish") and is queued again if its turn disappears (daemon restart).
+
+### No false "Failed" label on turns cut short by a steer (2026-12-24)
+
+- A turn followed by a sent user message is no longer `failed` for ending on an errored tool; error notices and a last turn that ended on a failed tool still are.
+- The two stored steering results ("skipped"/"interrupted") show as neutral "Skipped"/"Interrupted" lines (`session/steering.ts`), not as failed or applied edits. Stored data and model input are unchanged.
+- Limit: error notices are not persisted, so after a reload a faulted turn the user replied to reads "Worked"; its failed tool card stays red.
+- Gates: `vitest` 1,750 passed, `tsc -b`, production build, `check-naming.sh` clean.
+
 ### Telegram step 3: questions, approvals, files, /stop (2026-12-24)
 
 - Bot questions and permission requests (Allow once / Deny only) are answered from Telegram; photos, documents and albums reach the bot; `send_telegram` takes project files; `/stop` stops the current bot. `send_telegram` is listed only for bots with Telegram on and unidentified callers. See `docs/plans/telegram.md`.
@@ -1739,3 +1751,13 @@ non-empty content. Not yet fixed.
 - Bot Context requests: a stuck call is detected by the 90 s idle limit, one attempt is capped at 10 minutes (was 240 s, which cut off calls that were still reasoning); `COMPACTION_WAIT` unchanged. The page shows the true failure time and the progress of the first reading.
 - No effort change for the two Bot Context JSON calls: there is no provider-neutral "low" that every provider accepts or ignores.
 - Gates: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines, `tsc -b`, `vitest run` 1701 passed, production build. Not run against a live daemon or a real provider.
+
+### Interrupt and send now (2026-12-24)
+
+- A waiting steer can be forced: websocket `force_steer {session_id, steer_id}`; the daemon publishes `waiting_messages_changed` (also replayed on subscribe, so reloads and other clients see it).
+- Native: cancels the response or tools (foreground subagents included, background work untouched), keeps the shown text and finished results, closes unfinished calls with "interrupted by the user's message", delivers all waiting steers in order, same turn. Stop wins.
+- Claude Code: sends the interrupt control request, only while a call that was running when the message was written still runs. Codex: ends the process and resumes with the deferred messages. Antigravity: no button (the daemon cannot tell when input is read).
+- Also fixed: a tab reloaded mid-turn never closed a native tool card, because history ids are `<message>:<call>` and live events carry `<call>`.
+- Gates: `cargo test --workspace` 2979 passed, clippy `-D warnings`, `vitest run` 1764 passed, `tsc -b`, production build, `check-naming.sh`, no `.rs` over 1,000 lines. Checked in a browser against a throwaway daemon with a fake model; not against a real provider, a real phone, or real Codex/Antigravity.
+
+- Re-run on the tree merged with `origin/main` (ee25e03): `cargo test --workspace` 3016 passed, clippy `-D warnings`, `check-naming.sh`; frontend (unchanged by the last merge) `vitest run` 1768 passed, `tsc -b`, production build.

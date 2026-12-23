@@ -910,7 +910,8 @@ impl AsyncTool for SubagentTool {
             let child_id = child_session.id;
             match (mode, external) {
                 ("foreground", Some(model)) => {
-                    self.run_external_foreground(&profile, model, &task, child_session, call_id, effective_mode).await
+                    let cancel = CancellationToken::shared(ctx.cancellation_flag.clone());
+                    self.run_external_foreground(&profile, model, &task, child_session, call_id, effective_mode, cancel).await
                 }
                 ("background", Some(model)) => {
                     self.run_external_background(&profile, model, task, child_session, call_id, effective_mode)
