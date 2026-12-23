@@ -6,6 +6,14 @@
 
 ---
 
+### On-demand tool loading for API-provider sessions (2026-12-24)
+
+- Native requests carry core schemas only; the rest are named in the system prompt and reached via `tool_search` / `tool_call` (`mahcode-agent/src/on_demand.rs`, `mcp_client/source.rs`). MCP changes apply within the running turn. Details in `docs/mcp-interoperability.md`.
+- Tool definitions plus name list, fresh install: 52,322 -> 23,569 chars (~13.1k -> ~5.9k tokens). 27-tool MCP server: 69,980 -> 24,201. 100 extra tools: 117,322 -> 25,680. Browser build: 62,055 -> 23,915.
+- External CLI sessions unchanged.
+- Checked with a throwaway daemon (own port, data dir, `HOME`), a fake OpenAI-compatible provider and stdio MCP servers: `list_changed` and a server added to `~/.claude.json` mid-turn were called in the same turn. Not checked: a real model or provider.
+- Gates: GATES
+
 ### Telegram step 1: settings, connection, linking (2026-12-23)
 
 - Settings → Integrations → Telegram; `mahcode-server/src/telegram/` long-polls the user's own bot, links accounts with a one-time code. Token in `<data_dir>/telegram/token` (0600). Nothing from Telegram reaches a session. See `docs/plans/telegram.md`.

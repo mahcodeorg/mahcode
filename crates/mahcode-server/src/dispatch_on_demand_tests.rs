@@ -448,3 +448,11 @@ async fn cancelling_stops_a_wrapped_call() {
     tokio::time::timeout(std::time::Duration::from_secs(5), turn).await.expect("stops").unwrap();
     assert_eq!(w.script.requests.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn summaries_and_bot_context_leave_schemas_out() {
+    let output = "<tool-schemas>\n{\"name\":\"mcp__gh__create_issue\"}\n</tool-schemas>\nRun one with tool_call.";
+    let message = mahcode_core::Message::tool(SessionId::new(), "s", output, false);
+    let text = crate::bot_compactor_split::format_transcript_for_prompt(&[message]);
+    assert!(text.contains("[tool schemas omitted]") && !text.contains("mcp__gh__create_issue"), "{text}");
+}
