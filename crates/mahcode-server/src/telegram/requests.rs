@@ -1,10 +1,9 @@
 //! Keeps Telegram's buttons in step with what the app shows as waiting.
 //!
 //! [`TelegramHandle::sync_prompts`] runs on the watcher task: it sends new
-//! requests once, ends the ones that are no longer pending (editing the message
-//! to say what happened) and finishes claims left by a restart.
-//! [`TelegramHandle::respond`] carries out a claim through the same path the
-//! app uses.
+//! requests once and ends the ones that are no longer pending (editing the
+//! message to say what happened). [`TelegramHandle::respond`] carries out a
+//! claim through the same path the app uses, also after a restart.
 
 use std::time::{Duration, Instant};
 
@@ -313,8 +312,7 @@ impl TelegramHandle {
                     self.show_outcome(&prompt.id).await;
                 }
             } else if prompt.claim.is_some() {
-                // Left by a restart (or about to be carried out).
-                self.respond(prompt.id.clone(), None).await;
+                // Being carried out by `respond`.
             } else if let Some(outcome) = over(state, &prompt) {
                 self.close(&prompt.id, outcome).await;
             } else if prompt.message_id.is_none() && !prompt.unsendable && self.may_try(&prompt.id)

@@ -39,7 +39,7 @@ async fn put_into_session(
     }
     if matches!(state.db.pending_question_call(&session_id), Ok(Some(_))) {
         return Outcome::Refused(
-            "I am waiting for your answer to a question. Reply to it here or answer in mahcode, then send this again.",
+            "I am waiting for your answer to a question. Answer it in mahcode, or reply to the question here if I sent it, then send this again.",
         );
     }
     crate::message_origin::register_pending_via(message_id, VIA);
@@ -148,6 +148,19 @@ impl TelegramHandle {
             .collect();
         for message_id in waiting {
             self.deliver(message_id);
+        }
+        // Answers and decisions saved but never carried out.
+        let claimed: Vec<String> = self
+            .lock()
+            .chat
+            .prompts
+            .iter()
+            .filter(|p| p.outcome.is_none() && p.claim.is_some())
+            .map(|p| p.id.clone())
+            .collect();
+        for prompt_id in claimed {
+            let handle = self.clone();
+            tokio::spawn(async move { handle.respond(prompt_id, None).await });
         }
     }
 

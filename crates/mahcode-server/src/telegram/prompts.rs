@@ -265,7 +265,8 @@ impl Shared {
     pub(super) fn prune_prompts(&mut self) {
         let mut excess = self.chat.prompts.len().saturating_sub(LIMIT);
         self.chat.prompts.retain(|p| {
-            let drop = excess > 0 && p.outcome.is_some() && p.edited;
+            let shown = p.edited || p.message_id.is_none();
+            let drop = excess > 0 && p.outcome.is_some() && shown;
             excess -= usize::from(drop);
             !drop
         });

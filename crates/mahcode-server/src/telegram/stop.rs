@@ -26,7 +26,17 @@ impl TelegramHandle {
             return;
         };
         // A stop of an idle session would still silence its automatic work.
-        let reply = if !busy(&state, bot.session_id) {
+        // A message still on its way (a download) is stopped too.
+        let on_the_way = {
+            let shared = self.lock();
+            shared.chat.inbox.iter().any(|m| {
+                shared.in_flight.contains(&m.message_id)
+                    && m.target
+                        .as_ref()
+                        .is_some_and(|t| t.session_id == bot.session_id)
+            })
+        };
+        let reply = if !on_the_way && !busy(&state, bot.session_id) {
             if matches!(state.db.pending_question_call(&bot.session_id), Ok(Some(_))) {
                 "Nothing is running: I am waiting for your answer to a question.".to_string()
             } else {

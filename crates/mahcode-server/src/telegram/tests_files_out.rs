@@ -74,6 +74,7 @@ async fn secrets_escapes_and_links_are_refused_and_nothing_is_sent() {
     write(&chat, "id_ed25519", b"x");
     write(&chat, "data.db", b"x");
     write(&chat, ".ssh/config", b"x");
+    write(&chat, ".config/mahcode/config.toml", b"x");
     write(&chat, "notes.txt", b"-----BEGIN OPENSSH PRIVATE KEY-----\n");
     write(&chat, "dump.bin", b"SQLite format 3\0....");
     write(&chat, "copied.txt", format!("t={TOKEN}").as_bytes());
@@ -97,6 +98,7 @@ async fn secrets_escapes_and_links_are_refused_and_nothing_is_sent() {
         "id_ed25519",
         "data.db",
         ".ssh/config",
+        ".config/mahcode/config.toml",
         "notes.txt",
         "dump.bin",
         "copied.txt",

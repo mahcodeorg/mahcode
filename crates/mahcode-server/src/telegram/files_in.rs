@@ -274,18 +274,16 @@ impl TelegramHandle {
         message: &Inbound,
         target: &Target,
     ) -> Option<(String, Vec<PathBuf>)> {
-        let _order = self.inner.delivery_order.lock().await;
-        if message.files.is_empty() {
-            return Some((message.content.clone(), Vec::new()));
-        }
+        // Taken first: a stop while this waits must still discard the message.
         let epoch = state.db.turn_epoch(target.session_id);
+        let _order = self.inner.delivery_order.lock().await;
         let message = self.collect(message).await?;
-        let api = self.api()?;
         let dir = state.transcript_mgr.attachments_dir(&target.session_id);
         let mut saved = Vec::new();
         let mut lines = Vec::new();
         let mut failed = Vec::new();
         for file in &message.files {
+            let api = self.api()?;
             let result = match api.download(&file.file_id, MAX_DOWNLOAD).await {
                 Ok(bytes) => save(&dir, file, &bytes)
                     .await
@@ -323,6 +321,9 @@ impl TelegramHandle {
             )
             .await;
             return None;
+        }
+        if message.files.is_empty() {
+            return Some((message.content, saved));
         }
         if !failed.is_empty() {
             let what = failed.join(", ");

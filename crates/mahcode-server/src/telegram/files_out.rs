@@ -39,6 +39,8 @@ pub(super) struct Outgoing {
 const SECRET_DIRS: [&str; 8] = [
     ".ssh", ".aws", ".gnupg", ".git", ".kube", ".docker", ".mc", ".azure",
 ];
+/// Directories under `.config` that hold tokens.
+const SECRET_CONFIGS: [&str; 3] = ["mahcode", "gh", "gcloud"];
 const SECRET_NAMES: [&str; 14] = [
     ".netrc",
     ".npmrc",
@@ -108,12 +110,15 @@ impl Policy {
                 return Some(PRIVATE);
             }
         }
-        let secret_dir = path.parent().is_some_and(|dir| {
-            dir.components().any(|c| {
-                let c = c.as_os_str().to_string_lossy().to_ascii_lowercase();
-                SECRET_DIRS.contains(&c.as_str())
-            })
-        });
+        let dirs: Vec<String> = path
+            .parent()?
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+            .collect();
+        let secret_dir = dirs.iter().any(|d| SECRET_DIRS.contains(&d.as_str()))
+            || dirs
+                .windows(2)
+                .any(|w| w[0] == ".config" && SECRET_CONFIGS.contains(&w[1].as_str()));
         let name = path.file_name()?.to_string_lossy();
         (secret_dir || secret_name(&name)).then_some(SECRET)
     }
