@@ -3,9 +3,14 @@ import arcticFoxSrc from '../../assets/bot-animated/arctic-fox.webp';
 import axolotlSrc from '../../assets/bot-animated/axolotl.webp';
 import babyDragonSrc from '../../assets/bot-animated/baby-dragon.webp';
 import bumbleSrc from '../../assets/bot-animated/bumble.webp';
+import capybaraSrc from '../../assets/bot-animated/capybara.webp';
 import coralCatSrc from '../../assets/bot-animated/coral-cat.webp';
 import cosmicVioletSrc from '../../assets/bot-animated/cosmic-violet.webp';
+import deerFawnSrc from '../../assets/bot-animated/deer-fawn.webp';
 import emeraldFrogSrc from '../../assets/bot-animated/emerald-frog.webp';
+import hamsterSrc from '../../assets/bot-animated/hamster.webp';
+import hedgehogSrc from '../../assets/bot-animated/hedgehog.webp';
+import highlandCalfSrc from '../../assets/bot-animated/highland-calf.webp';
 import koalaSrc from '../../assets/bot-animated/koala.webp';
 import koiDiverSrc from '../../assets/bot-animated/koi-diver.webp';
 import ladybirdSrc from '../../assets/bot-animated/ladybird.webp';
@@ -16,11 +21,15 @@ import otterSrc from '../../assets/bot-animated/otter.webp';
 import pandaPodSrc from '../../assets/bot-animated/panda-pod.webp';
 import pearlMinimalSrc from '../../assets/bot-animated/pearl-minimal.webp';
 import penguinSrc from '../../assets/bot-animated/penguin.webp';
+import quokkaSrc from '../../assets/bot-animated/quokka.webp';
+import raccoonSrc from '../../assets/bot-animated/raccoon.webp';
 import redPandaSrc from '../../assets/bot-animated/red-panda.webp';
 import retroGameboySrc from '../../assets/bot-animated/retro-gameboy.webp';
 import roseBunnySrc from '../../assets/bot-animated/rose-bunny.webp';
+import sealPupSrc from '../../assets/bot-animated/seal-pup.webp';
 import shibaSrc from '../../assets/bot-animated/shiba.webp';
 import skySphereSrc from '../../assets/bot-animated/sky-sphere.webp';
+import slothSrc from '../../assets/bot-animated/sloth.webp';
 import snowOwlSrc from '../../assets/bot-animated/snow-owl.webp';
 import tabbyKittenSrc from '../../assets/bot-animated/tabby-kitten.webp';
 import tangerineTvSrc from '../../assets/bot-animated/tangerine-tv.webp';
@@ -89,6 +98,15 @@ export const BOT_ANIMATED_AVATARS: readonly BotAvatarDefinition[] = [
   { slug: 'cosmic-violet', label: 'Cosmic Violet', src: cosmicVioletSrc },
   { slug: 'retro-gameboy', label: 'Pocket Console', src: retroGameboySrc },
   { slug: 'ladybird', label: 'Ladybird', src: ladybirdSrc },
+  { slug: 'capybara', label: 'Capybara', src: capybaraSrc },
+  { slug: 'hedgehog', label: 'Hedgehog', src: hedgehogSrc },
+  { slug: 'seal-pup', label: 'Seal Pup', src: sealPupSrc },
+  { slug: 'raccoon', label: 'Raccoon', src: raccoonSrc },
+  { slug: 'quokka', label: 'Quokka', src: quokkaSrc },
+  { slug: 'highland-calf', label: 'Highland Calf', src: highlandCalfSrc },
+  { slug: 'hamster', label: 'Hamster', src: hamsterSrc },
+  { slug: 'sloth', label: 'Sloth', src: slothSrc },
+  { slug: 'deer-fawn', label: 'Fawn', src: deerFawnSrc },
 ];
 
 export const BOT_ANIMATED_AVATAR_COUNT = BOT_ANIMATED_AVATARS.length;
