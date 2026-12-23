@@ -22,6 +22,8 @@ pub(crate) struct Recorded {
     /// Accepted `sendMessage` bodies, with the id each got.
     pub bodies: Vec<Value>,
     pub toasts: Vec<String>,
+    /// `editMessageText` and `editMessageReplyMarkup` bodies.
+    pub edits: Vec<Value>,
     pub sent: Vec<(i64, String)>,
     pub offsets: Vec<i64>,
     pub calls: Vec<(String, Instant)>,
@@ -88,6 +90,10 @@ async fn method(
         "answerCallbackQuery" => {
             let text = body["text"].as_str().unwrap_or_default().to_string();
             data.lock().unwrap().toasts.push(text);
+            json!(true)
+        }
+        "editMessageText" | "editMessageReplyMarkup" => {
+            data.lock().unwrap().edits.push(body);
             json!(true)
         }
         "getUpdates" => {
@@ -180,8 +186,9 @@ impl FakeTelegram {
         keyboard
             .into_iter()
             .flatten()
-            .map(|row| {
-                let field = |k: &str| row[0][k].as_str().unwrap().to_string();
+            .flat_map(|row| row.as_array().into_iter().flatten())
+            .map(|button| {
+                let field = |k: &str| button[k].as_str().unwrap().to_string();
                 (field("text"), field("callback_data"))
             })
             .collect()

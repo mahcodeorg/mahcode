@@ -40,9 +40,20 @@ pub(super) enum Action {
         text: &'static str,
     },
     Deliver(MessageId),
+    /// Carry out a claimed answer or decision.
+    Respond {
+        prompt_id: String,
+        callback_id: Option<String>,
+    },
+    /// Redraw the choices of a multiple-choice question.
+    Buttons {
+        chat_id: i64,
+        message_id: i64,
+        rows: Vec<Vec<Button>>,
+    },
 }
 
-fn say(chat_id: i64, text: impl Into<String>) -> Vec<Action> {
+pub(super) fn say(chat_id: i64, text: impl Into<String>) -> Vec<Action> {
     vec![Action::Say {
         chat_id,
         text: text.into(),
@@ -119,7 +130,7 @@ fn quoted(replied: Option<&Message>, text: &str) -> String {
 
 impl Shared {
     /// Accept `content` for `bot` and remember it as the current one.
-    fn accept(&mut self, chat_id: i64, bot: &BotRecord, content: String) -> Vec<Action> {
+    pub(super) fn accept(&mut self, chat_id: i64, bot: &BotRecord, content: String) -> Vec<Action> {
         let message_id = MessageId::new();
         self.chat.chats.entry(chat_id).or_default().current_bot = Some(bot.id.clone());
         self.chat.inbox.push(Inbound {
@@ -131,7 +142,6 @@ impl Shared {
             }),
             content,
             choice: None,
-            told_to_open: false,
         });
         vec![Action::Deliver(message_id)]
     }
@@ -158,6 +168,9 @@ impl Shared {
         state.last_user_message_id = since.max(message.message_id);
 
         if let Some(replied) = message.reply_to_message.as_deref() {
+            if let Some(actions) = self.on_prompt_reply(db, chat_id, replied.message_id, text) {
+                return actions;
+            }
             let Some(bot_id) = self.chat.sender(chat_id, replied.message_id) else {
                 return say(chat_id, UNKNOWN_REPLY);
             };
@@ -175,7 +188,7 @@ impl Shared {
             .collect();
         match writers.as_slice() {
             [] => match current.map(|id| usable_bot(db, &id)) {
-                Some(Ok(bot)) => self.accept(chat_id, &bot, text.to_string()),
+                Some(Ok(bot)) => self.answer_or_accept(chat_id, &bot, text),
                 Some(Err(why)) => bot_list(db, chat_id, None, &format!("{why} Choose a bot:")),
                 None => bot_list(
                     db,
@@ -184,7 +197,7 @@ impl Shared {
                     "Choose a bot first, then send your message:",
                 ),
             },
-            [bot] => self.accept(chat_id, bot, text.to_string()),
+            [bot] => self.answer_or_accept(chat_id, bot, text),
             several => self.ask_who(db, timing, chat_id, several, text),
         }
     }
@@ -223,7 +236,6 @@ impl Shared {
                 id,
                 expires_at: chrono::Utc::now().timestamp() + timing.choice_ttl.as_secs() as i64,
             }),
-            told_to_open: false,
         });
         vec![Action::Say {
             chat_id,
@@ -238,6 +250,9 @@ impl Shared {
             text,
         };
         let data = query.data.as_deref().unwrap_or_default();
+        if let Some(press) = data.strip_prefix("r:") {
+            return self.on_press(db, query, chat_id, press);
+        }
         if let Some(bot_id) = data.strip_prefix("b:") {
             return match usable_bot(db, bot_id) {
                 Ok(bot) => {
@@ -368,6 +383,21 @@ impl TelegramHandle {
                 }
             }
             Action::Deliver(message_id) => self.deliver(message_id),
+            Action::Respond {
+                prompt_id,
+                callback_id,
+            } => self.respond(prompt_id, callback_id).await,
+            Action::Buttons {
+                chat_id,
+                message_id,
+                rows,
+            } => {
+                if let Some(api) = self.api()
+                    && let Err(error) = api.edit_keyboard(chat_id, message_id, &rows).await
+                {
+                    tracing::debug!(%error, "telegram: could not redraw buttons");
+                }
+            }
         }
     }
 }

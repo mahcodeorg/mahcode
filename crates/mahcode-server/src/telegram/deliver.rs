@@ -39,7 +39,7 @@ async fn put_into_session(
     }
     if matches!(state.db.pending_question_call(&session_id), Ok(Some(_))) {
         return Outcome::Refused(
-            "I am waiting for your answer to a question. Open mahcode to answer it, then send this again.",
+            "I am waiting for your answer to a question. Reply to it here or answer in mahcode, then send this again.",
         );
     }
     crate::message_origin::register_pending_via(message_id, VIA);

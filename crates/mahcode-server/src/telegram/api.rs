@@ -33,6 +33,9 @@ pub(crate) enum ApiError {
     /// 400 because Telegram could not parse the formatting.
     #[error("Telegram could not read the message formatting")]
     BadFormatting,
+    /// The connection was never made, so nothing was delivered.
+    #[error("could not reach Telegram")]
+    Unreachable,
     /// Anything else: network trouble, 5xx, unexpected body.
     #[error("{0}")]
     Failed(String),
@@ -127,6 +130,18 @@ pub(crate) struct Button {
     pub data: String,
 }
 
+fn keyboard(rows: &[Vec<Button>]) -> Value {
+    let rows: Vec<Vec<Value>> = rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|b| json!({ "text": b.text, "callback_data": b.data }))
+                .collect()
+        })
+        .collect();
+    json!({ "inline_keyboard": rows })
+}
+
 /// Client bound to one token.
 #[derive(Clone)]
 pub(crate) struct TelegramApi {
@@ -176,14 +191,15 @@ impl TelegramApi {
 
     fn network_error(&self, error: reqwest::Error) -> ApiError {
         let error = error.without_url();
+        tracing::debug!(error = %self.scrub(&error.to_string()), "telegram: request failed");
+        if error.is_connect() {
+            return ApiError::Unreachable;
+        }
         let what = if error.is_timeout() {
             "Telegram did not answer in time"
-        } else if error.is_connect() {
-            "could not reach Telegram"
         } else {
             "the connection to Telegram failed"
         };
-        tracing::debug!(error = %self.scrub(&error.to_string()), "telegram: request failed");
         ApiError::Failed(what.into())
     }
 
@@ -278,6 +294,48 @@ impl TelegramApi {
             "text": text,
             "reply_markup": { "inline_keyboard": rows },
         }))
+        .await
+    }
+
+    /// Send HTML with a keyboard of inline buttons (none for no rows).
+    pub async fn send_keyboard(
+        &self,
+        chat_id: i64,
+        html: &str,
+        rows: &[Vec<Button>],
+    ) -> Result<i64, ApiError> {
+        let mut body = json!({ "chat_id": chat_id, "text": html, "parse_mode": "HTML" });
+        if !rows.is_empty() {
+            body["reply_markup"] = keyboard(rows);
+        }
+        self.send(body).await
+    }
+
+    /// Replace a message's text; its buttons are removed.
+    pub async fn edit_text(
+        &self,
+        chat_id: i64,
+        message_id: i64,
+        html: &str,
+    ) -> Result<(), ApiError> {
+        self.simple(
+            "editMessageText",
+            json!({ "chat_id": chat_id, "message_id": message_id, "text": html, "parse_mode": "HTML" }),
+        )
+        .await
+    }
+
+    /// Replace a message's buttons; no rows removes them.
+    pub async fn edit_keyboard(
+        &self,
+        chat_id: i64,
+        message_id: i64,
+        rows: &[Vec<Button>],
+    ) -> Result<(), ApiError> {
+        self.simple(
+            "editMessageReplyMarkup",
+            json!({ "chat_id": chat_id, "message_id": message_id, "reply_markup": keyboard(rows) }),
+        )
         .await
     }
 

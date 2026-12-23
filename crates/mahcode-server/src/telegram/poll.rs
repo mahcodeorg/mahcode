@@ -86,7 +86,10 @@ pub(super) async fn run(handle: TelegramHandle, api: TelegramApi, timing: Timing
                     ApiError::Unauthorized => return,
                     ApiError::OtherPoller | ApiError::Webhook => timing.conflict_retry,
                     ApiError::RateLimited(secs) => retry_after(secs),
-                    ApiError::Blocked | ApiError::BadFormatting | ApiError::Failed(_) => {
+                    ApiError::Blocked
+                    | ApiError::BadFormatting
+                    | ApiError::Unreachable
+                    | ApiError::Failed(_) => {
                         let wait = backoff;
                         backoff = (backoff * 2).min(timing.backoff_max);
                         wait
