@@ -60,6 +60,11 @@ export interface UserItem {
   originTitle?: string;
 }
 
+/** A message sent into a running turn that the agent has not picked up yet. */
+export function isWaiting(item: TranscriptItem): boolean {
+  return item.kind === 'user' && item.delivery === 'steering';
+}
+
 export interface AssistantItem {
   kind: 'assistant';
   key: string;

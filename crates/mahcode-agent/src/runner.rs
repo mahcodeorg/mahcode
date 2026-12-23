@@ -461,10 +461,14 @@ impl SessionRunner {
                 });
             }
 
-            // A steer received during generation takes effect at this safe
-            // boundary. Retain any final answer and ask the model to continue.
+            // A steer never cuts work short: it is recorded at a step
+            // boundary, after this response and all of its tool results. One
+            // received during the final answer keeps that answer and asks the
+            // model to continue. With no step left it is not taken, so the
+            // caller gets it back instead of it sitting unanswered.
             if message.tool_calls.is_empty() {
-                let steered = self.drain_steers(steer_rx, &mut seen_steers).await;
+                let steered = step_count < self.config.max_steps
+                    && self.drain_steers(steer_rx, &mut seen_steers).await;
                 if steered {
                     continue;
                 }
@@ -497,110 +501,32 @@ impl SessionRunner {
                 });
             }
 
-            // If a steer arrived during generation before tools start, skip tool
-            // execution completely to preempt unwanted side effects.
-            if self.drain_steers(steer_rx, &mut seen_steers).await {
-                for call in &message.tool_calls {
-                    let _ = self.event_bus.publish(SystemEvent::ToolStarted {
-                        session_id: self.session.id,
-                        message_id: message.id,
-                        call_id: call.id.clone(),
-                        tool_name: call.name.clone(),
-                        arguments: Some(call.arguments.clone()),
-                    });
-                    let _ = self.event_bus.publish(SystemEvent::ToolCompleted {
-                        session_id: self.session.id,
-                        message_id: message.id,
-                        call_id: call.id.clone(),
-                        is_error: true,
-                        output: Some("tool execution skipped due to user steering".into()),
-                        images: Vec::new(),
-                    });
-                    self.record_message(Message::tool(
-                        self.session.id,
-                        &call.id,
-                        "tool execution skipped due to user steering",
-                        true,
-                    ));
-                }
-                continue;
-            }
-
             let tool_cancel = CancellationToken::new();
-            let link_cancel = cancel_token.clone();
-            let link_tool = tool_cancel.clone();
-            let link_task = tokio::spawn(async move {
-                link_cancel.cancelled().await;
-                link_tool.cancel();
-            });
-
             let completed_results: Arc<Mutex<Vec<Option<ToolResult>>>> =
                 Arc::new(Mutex::new(vec![None; message.tool_calls.len()]));
 
-            let exec_future = self.execute_tool_calls_tracked(
-                &message,
-                &tool_cancel,
-                Arc::clone(&completed_results),
-            );
-
-            let has_subagent = message
-                .tool_calls
-                .iter()
-                .any(|call| matches!(call.name.as_str(), "subagent" | "spawn_agent"));
-
-            let steer_interrupted = if has_subagent {
-                // When a subagent is running, do not cancel the in-flight subagent tool.
-                // Allow the subagent to complete; user steer inputs remain queued in
-                // `steer_rx` and are drained immediately after tool execution finishes.
-                tokio::select! {
-                    biased;
-                    () = wait_until_cancelled(&cancel_token) => {
-                        tool_cancel.cancel();
-                        link_task.abort();
-                        return Err(AgentError::Cancelled);
-                    }
-                    exec_res = exec_future => {
-                        link_task.abort();
-                        if let Err(AgentError::Cancelled) = exec_res {
-                            if cancel_token.is_cancelled() {
-                                return Err(AgentError::Cancelled);
-                            }
-                        } else {
-                            exec_res?;
-                        }
-                        None
-                    }
+            // Only Stop cancels running tools; steers wait in `steer_rx` until
+            // the next step drains them.
+            tokio::select! {
+                biased;
+                () = wait_until_cancelled(&cancel_token) => {
+                    tool_cancel.cancel();
+                    return Err(AgentError::Cancelled);
                 }
-            } else {
-                tokio::select! {
-                    biased;
-                    () = wait_until_cancelled(&cancel_token) => {
-                        tool_cancel.cancel();
-                        link_task.abort();
-                        return Err(AgentError::Cancelled);
-                    }
-                    steer_opt = steer_rx.recv() => {
-                        tool_cancel.cancel();
-                        link_task.abort();
-                        if let Some(input) = steer_opt {
-                            Some(input)
-                        } else {
+                exec_res = self.execute_tool_calls_tracked(
+                    &message,
+                    &tool_cancel,
+                    Arc::clone(&completed_results),
+                ) => {
+                    if let Err(AgentError::Cancelled) = exec_res {
+                        if cancel_token.is_cancelled() {
                             return Err(AgentError::Cancelled);
                         }
-                    }
-                    exec_res = exec_future => {
-                        link_task.abort();
-                        if let Err(AgentError::Cancelled) = exec_res {
-                            if cancel_token.is_cancelled() {
-                                return Err(AgentError::Cancelled);
-                            }
-                        } else {
-                            exec_res?;
-                        }
-                        None
+                    } else {
+                        exec_res?;
                     }
                 }
-            };
+            }
 
             let tool_results: Vec<(ToolCall, ToolResult)> = {
                 let mut results = completed_results.lock().unwrap();
@@ -610,7 +536,7 @@ impl SessionRunner {
                     .enumerate()
                     .map(|(index, call)| {
                         let result = results[index].take().unwrap_or_else(|| {
-                            ToolResult::error(call.id.clone(), "interrupted by user steering")
+                            ToolResult::error(call.id.clone(), "tool call was cancelled")
                         });
                         (call.clone(), result)
                     })
@@ -633,13 +559,6 @@ impl SessionRunner {
                 self.record_message(Message::from_tool_result(self.session.id, result));
             }
 
-            if let Some(steer_input) = steer_interrupted {
-                self.apply_steer(steer_input, &mut seen_steers).await;
-                self.drain_steers(steer_rx, &mut seen_steers).await;
-                continue;
-            }
-
-            self.drain_steers(steer_rx, &mut seen_steers).await;
         }
     }
 
@@ -893,8 +812,8 @@ impl SessionRunner {
     }
 
     /// Execute every tool call in `assistant_message` while tracking results
-    /// in `completed_results`. Cancellation (either from turn cancellation
-    /// or from a steering interrupt) aborts in-flight tools immediately.
+    /// in `completed_results`. Turn cancellation aborts in-flight tools
+    /// immediately.
     async fn execute_tool_calls_tracked(
         &self,
         assistant_message: &Message,

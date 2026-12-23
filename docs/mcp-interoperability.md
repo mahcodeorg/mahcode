@@ -98,7 +98,7 @@ In addition to consuming external MCP servers, **Mahcode provides first-class na
 
 `send_message` is built for orchestrators that correct an agent while it works:
 
-- **`mode: "auto"` (default):** if the session has a running turn, the message is handed to it as a steer, exactly like the websocket `steer` command. The runner takes it at its next safe step boundary (after the current model response or tool batch), persists it once with the returned `message_id`, and continues the same turn with it. No separate turn runs afterwards. If the session is idle, a new turn starts.
+- **`mode: "auto"` (default):** if the session has a running turn, the message is handed to it as a steer, exactly like the websocket `steer` command. The runner takes it at its next safe step boundary (after the current model response and its tool calls; it cancels neither), persists it once with the returned `message_id`, and continues the same turn with it. No separate turn runs afterwards. If the session is idle, a new turn starts.
 - **Never lost:** if the running turn ends before reaching a step boundary (the steer is refused by its final drain), the message is started as a new turn with the same `message_id`.
 - **Stops win:** a steer is only accepted by a live turn. A turn whose cancellation fired refuses it, and a steer still waiting when `debug_cancel_subagent` / `POST /api/sessions/{id}/cancel` stops the session is discarded together with queued turns (it counts in `discarded_turns`). Neither clears the manual stop latch.
 - **`mode: "steer"`:** only steer. Returns a tool error and sends nothing when no turn is running. Once handed to a running turn it behaves like `auto`.

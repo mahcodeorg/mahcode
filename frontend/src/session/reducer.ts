@@ -10,6 +10,7 @@ import {
   addUsage,
   backgroundChildId,
   initialSessionState,
+  isWaiting,
   SUBAGENT_TOOLS,
   type AssistantItem,
   type ChildLink,
@@ -137,7 +138,12 @@ function startPending(state: SessionViewState, messageId: string, now: number): 
     startedAt: now,
     durationMs: null,
   };
-  return { ...state, items: [...state.items, item], pendingIndex: state.items.length, seq: state.seq + 1 };
+  // A message still waiting to be picked up is not part of what the model is
+  // doing now: the new step goes above it, so it stays at the bottom.
+  let index = state.items.length;
+  while (index > 0 && isWaiting(state.items[index - 1]!)) index -= 1;
+  const items = [...state.items.slice(0, index), item, ...state.items.slice(index)];
+  return { ...state, items, pendingIndex: index, seq: state.seq + 1 };
 }
 
 /** Ensure there is a streaming step; optionally split a new one off the current. */
@@ -263,16 +269,16 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
 function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: number): SessionViewState {
   switch (event.type) {
     case 'thinking_delta': {
-      const [next, pending] = withPending(state, event.message_id, now, (p) => p.content.length > 0 || p.tools.length > 0);
+      const [next, pending] = withPending(state, event.message_id, now, (p) => p.messageId !== event.message_id || p.content.length > 0 || p.tools.length > 0);
       return updatePending(next, { ...pending, thinking: (pending.thinking ?? '') + event.delta, thinkingDone: false });
     }
     case 'token_delta': {
       if (!event.delta) return state;
-      const [next, pending] = withPending(state, event.message_id, now, (p) => p.tools.length > 0);
+      const [next, pending] = withPending(state, event.message_id, now, (p) => p.messageId !== event.message_id || p.tools.length > 0);
       return updatePending(next, { ...pending, content: pending.content + event.delta, thinkingDone: true });
     }
     case 'tool_started': {
-      const [next, pending] = withPending(state, event.message_id, now, () => false);
+      const [next, pending] = withPending(state, event.message_id, now, (p) => p.messageId !== event.message_id);
       const card: ToolCard = {
         callId: event.call_id,
         name: event.tool_name,
@@ -495,7 +501,10 @@ function applyServerMessage(state: SessionViewState, message: ServerMessage, now
     case 'steer_accepted':
       return setDelivery(state, message.steer_id, undefined);
     case 'steer_rejected':
-      return setDelivery(state, message.steer_id, 'queued');
+      // Only a message still waiting: one a re-fetch already queued may be on its way.
+      return state.items.some((i) => i.key === message.steer_id && isWaiting(i))
+        ? setDelivery(state, message.steer_id, 'queued')
+        : state;
     case 'permission_requested':
       if (message.prompt_session_id !== state.sessionId && message.session_id !== state.sessionId) return state;
       if (state.permissions.some((p) => p.request_id === message.request_id)) return state;

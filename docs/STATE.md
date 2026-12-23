@@ -6,6 +6,11 @@
 
 ---
 
+### A steer no longer skips or cancels tools (2026-12-24)
+
+- Native sessions record a steer at the next step boundary, after the response and every tool result; only Stop cancels. With no step left, or on a `question`, the steer is refused and re-sent as a new message.
+- Web: a waiting message stays at the bottom ("Waiting for the current step to finish") and is queued again if its turn disappears (daemon restart).
+
 ### No false "Failed" label on turns cut short by a steer (2026-12-24)
 
 - A turn followed by a sent user message is no longer `failed` for ending on an errored tool; error notices and a last turn that ended on a failed tool still are.

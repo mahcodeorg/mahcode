@@ -563,7 +563,7 @@ const Row = memo(function Row({
         {item.delivery && (
           <span className="mt-1 flex items-center gap-1 text-xs text-faint">
             <Clock className="h-3 w-3" />
-            {item.delivery === 'sending' ? 'Sending' : item.delivery === 'steering' ? 'Steering current turn' : 'Queued'}
+            {item.delivery === 'sending' ? 'Sending' : item.delivery === 'steering' ? 'Waiting for the current step to finish' : 'Queued'}
           </span>
         )}
       </div>

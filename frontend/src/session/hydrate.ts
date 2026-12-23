@@ -8,6 +8,7 @@ import {
   addUsage,
   backgroundChildId,
   initialSessionState,
+  isWaiting,
   SUBAGENT_TOOLS,
   type ChildLink,
   type ChildStatus,
@@ -243,9 +244,16 @@ export function hydrateSession(
     }
   }
 
-  // Keep optimistic local messages that the daemon has not persisted yet.
+  // Keep optimistic local messages that the daemon has not persisted yet. A
+  // waiting one whose turn is gone (a daemon restart) is queued to be sent again
+  // under the same id, which the daemon stores only once.
+  const over = session !== null && session.status !== 'running';
+  const waiting: TranscriptItem[] = [];
   for (const item of previous.items) {
-    if (item.kind === 'user' && item.delivery && !persistedIds.has(item.key)) items.push(item);
+    if (item.kind !== 'user' || !item.delivery || persistedIds.has(item.key)) continue;
+    if (!isWaiting(item)) items.push(item);
+    else if (over) items.push({ ...item, delivery: 'queued' });
+    else waiting.push(item);
   }
   const running = session?.status === 'running';
 
@@ -259,6 +267,7 @@ export function hydrateSession(
     pendingIndex = items.length;
     items.push(streaming);
   }
+  items.push(...waiting);
   seq = Math.max(items.length, previous.seq);
 
   const changedAt = session?.status_changed_at ? Date.parse(session.status_changed_at) : NaN;
