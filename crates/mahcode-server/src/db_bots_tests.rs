@@ -54,6 +54,7 @@ fn sample_bot(id: &str, project_id: &str, session_id: SessionId, created_at: i64
         auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: false,
+        quota_resume_enabled: false,
         created_at,
         updated_at: created_at,
     }
@@ -92,6 +93,30 @@ fn migrate_bots_leaves_saved_compaction_settings_alone() {
     let bot = db.get_bot("b1").unwrap().expect("row survives");
     assert_eq!(bot.auto_compact_tokens, Some(200_000));
     assert_eq!(bot.keep_recent_turns, 5);
+    assert!(!bot.auto_compact_on_idle);
+    assert!(!bot.context_enabled);
+    assert!(!bot.quota_resume_enabled);
+}
+
+#[test]
+fn new_bots_table_defaults_behavior_flags_to_enabled() {
+    let db = open_test_db();
+    seed_project(&db, "p1");
+    let s1 = seed_session(&db, "p1", None);
+    {
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO bots (id, project_id, session_id, name, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, 1, 1)",
+            params!["b-default", "p1", s1.0, "Default Bot"],
+        )
+        .expect("insert with schema defaults");
+    }
+
+    let bot = db.get_bot("b-default").unwrap().expect("row exists");
+    assert!(bot.auto_compact_on_idle);
+    assert!(bot.context_enabled);
+    assert!(bot.quota_resume_enabled);
 }
 
 #[test]

@@ -73,6 +73,7 @@ pub mod bot_mcp_setup;
 pub mod bot_compactor_split;
 pub mod bot_compactor;
 pub(crate) mod bot_compactor_summary;
+pub mod bot_quota_resume;
 #[cfg(test)]
 #[path = "bot_compactor_tests.rs"]
 mod bot_compactor_tests;
@@ -304,6 +305,7 @@ mod session_steer;
 mod session_stop;
 mod turn_queue;
 mod routes_relay;
+pub(crate) mod telegram;
 mod routes_session_meta;
 mod session_delete;
 pub mod session_ttl;

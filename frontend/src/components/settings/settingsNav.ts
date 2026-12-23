@@ -7,6 +7,7 @@ import {
   Keyboard,
   Palette,
   Plug,
+  Send,
   Server,
   ShieldCheck,
   SlidersHorizontal,
@@ -23,6 +24,7 @@ export type SettingsSectionId =
   | 'permissions'
   | 'automations'
   | 'mcp'
+  | 'telegram'
   | 'server'
   | 'devices'
   | 'quota'
@@ -101,6 +103,18 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         keywords: 'tools model context protocol',
         icon: Plug,
         iconClass: 'bg-fuchsia-500/15 text-fuchsia-600 ring-fuchsia-500/25 dark:text-fuchsia-300',
+      },
+    ],
+  },
+  {
+    heading: 'Integrations',
+    sections: [
+      {
+        id: 'telegram',
+        label: 'Telegram',
+        keywords: 'integrations bot botfather chat phone messages link',
+        icon: Send,
+        iconClass: 'bg-sky-500/15 text-sky-600 ring-sky-500/25 dark:text-sky-300',
       },
     ],
   },

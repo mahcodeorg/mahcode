@@ -50,4 +50,13 @@ impl Database {
             queue.waiting = queue.waiting.saturating_sub(1);
         }
     }
+
+    /// Number of turns currently waiting on `id`'s turn lock.
+    pub(crate) fn turn_queue_depth(&self, id: SessionId) -> usize {
+        self.turn_epochs
+            .lock()
+            .expect("turn epochs poisoned")
+            .get(&id)
+            .map_or(0, |queue| queue.waiting)
+    }
 }

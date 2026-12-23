@@ -34,6 +34,7 @@ fn bot(state: &crate::AppState) -> BotRecord {
         auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: true,
+        quota_resume_enabled: false,
         created_at: now,
         updated_at: now,
     };

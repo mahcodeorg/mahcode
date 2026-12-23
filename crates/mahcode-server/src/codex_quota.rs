@@ -174,6 +174,13 @@ impl CodexQuotaCache {
     pub async fn get(&'static self) -> QuotaSnapshot {
         self.get_with_plan_force(false).await.0
     }
+
+    /// Return the in-memory cached snapshot without rescanning rollout files.
+    pub(crate) fn peek_cached(&self) -> Option<(QuotaSnapshot, Option<String>)> {
+        let last = self.last.try_lock().ok()?;
+        let (_, snap, plan) = last.as_ref()?;
+        Some((snap.clone(), plan.clone()))
+    }
 }
 
 #[cfg(test)]

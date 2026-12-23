@@ -22,8 +22,10 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
             compactor_model TEXT,
             compactor_prompt TEXT,
             auto_compact_tokens INTEGER DEFAULT 300000,
-            auto_compact_on_idle INTEGER NOT NULL DEFAULT 0,
+            auto_compact_on_idle INTEGER NOT NULL DEFAULT 1,
             keep_recent_turns INTEGER NOT NULL DEFAULT 3,
+            context_enabled INTEGER NOT NULL DEFAULT 1,
+            quota_resume_enabled INTEGER NOT NULL DEFAULT 1,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
         );
@@ -175,6 +177,12 @@ fn migrate_bot_context(conn: &Connection) -> Result<(), ServerError> {
     // When the last update failed; a new attempt leaves it alone.
     if !table_column_exists(conn, "bot_context_state", "failed_at")? {
         conn.execute("ALTER TABLE bot_context_state ADD COLUMN failed_at INTEGER", [])?;
+    }
+    if !table_column_exists(conn, "bots", "quota_resume_enabled")? {
+        conn.execute(
+            "ALTER TABLE bots ADD COLUMN quota_resume_enabled INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
     }
     Ok(())
 }

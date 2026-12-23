@@ -472,6 +472,9 @@ fn set_status(state: &AppState, session_id: SessionId, status: SessionStatus, ou
         None => state.db.update_session_status(&session_id, status),
     };
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status });
+    if matches!(status, SessionStatus::Running | SessionStatus::Faulted) {
+        crate::bot_quota_resume::spawn_check_for_session(state, session_id);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -830,6 +833,7 @@ pub(crate) async fn run_external_turn(
             .unwrap_or_else(|| format!("{} exited without a final message", engine.display_name()));
         let _ = state.db.finish_session_run_with_error(&session_id, status, outcome, Some(&error));
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status });
+        crate::bot_quota_resume::spawn_check_for_session(&state, session_id);
         crate::dispatch::publish_error(&state.event_bus, session_id, error);
     }
     tracing::info!(%session_id, duration_ms = elapsed_ms(start_time), outcome, "external engine turn finished");
