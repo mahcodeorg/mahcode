@@ -36,8 +36,8 @@ use crate::error::ServerError;
 pub const BOT_IDLE_COMPACT_AFTER_SECS: i64 = 3600;
 
 /// Inactivity after which a bot's new messages are read into its Bot Context
-/// (30 minutes), so the page is fresh when idle compaction is due.
-pub const BOT_IDLE_CONTEXT_AFTER_SECS: i64 = 1800;
+/// (40 minutes), so the page is fresh when idle compaction is due.
+pub const BOT_IDLE_CONTEXT_AFTER_SECS: i64 = 2400;
 
 /// Inactivity after which idle compaction stops waiting for the Bot Context
 /// update (75 minutes).

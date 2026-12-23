@@ -156,7 +156,7 @@ async fn an_unfinished_first_reading_waits_for_quiet_or_the_limit() {
     turn(&fx, &bot, "FACT: focus | First", 100);
     assert!(turn_ended(&fx, &bot, &mut events).await.is_empty());
     assert!(swept(&fx, &bot, &mut events, 20).await.is_empty());
-    assert_eq!(swept(&fx, &bot, &mut events, 31).await, ["idle"]);
+    assert_eq!(swept(&fx, &bot, &mut events, 41).await, ["idle"]);
 }
 
 #[tokio::test]

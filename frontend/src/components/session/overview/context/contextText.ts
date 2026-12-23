@@ -46,7 +46,7 @@ export const TRIGGER_LABELS: Record<BotContextTrigger, string> = {
 
 export const CONTEXT_SETTING_TITLE = 'Keep Bot Context';
 export const CONTEXT_SETTING_HELP =
-  'Keeps a short page of lasting facts for this bot. It is updated in the background once the chat has been quiet for 30 minutes, or shortly before a busy chat is compacted for its size.';
+  'Keeps a short page of lasting facts for this bot. It is updated in the background once the chat has been quiet for 40 minutes, or shortly before a busy chat is compacted for its size.';
 
 /** "Extracting facts · part 2 of 5". */
 export function progressText(

@@ -179,7 +179,7 @@ Designed as a clean, provider-agnostic module (scoped to bots in v1, reusable fo
 
 Bots with `context_enabled` keep a page of lasting facts. Updates run silently at background urgency: they never lock the chat, block a message or show a card in it (progress and "Update now" are on the Bot Context page). An update starts by itself (`bot_context_trigger.rs`), independently of `auto_compact_on_idle`, from the 2-minute sweep when:
 
-- **Quiet chat:** the last user or assistant message is at least 30 minutes old, no turn is running and there are messages after the bookmark.
+- **Quiet chat:** the last user or assistant message is at least 40 minutes old, no turn is running and there are messages after the bookmark.
 
 and, on the same turn-finished listener as the auto-compaction trigger (§6 step 5), when:
 

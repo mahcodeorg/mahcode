@@ -103,12 +103,12 @@ fn compacted(fx: &Fixture, bot: &BotRecord) -> bool {
 }
 
 #[tokio::test]
-async fn a_quiet_chat_is_read_after_thirty_minutes_whatever_the_last_attempt() {
+async fn a_quiet_chat_is_read_after_forty_minutes_whatever_the_last_attempt() {
     let fx = fixture();
     let bot = fx.bot("b1", true);
     let mut events = fx.state.event_bus.subscribe();
     let now = Utc::now();
-    history(&fx, &bot, now, 29);
+    history(&fx, &bot, now, 39);
     fx.state
         .db
         .context_attempt_finished(&bot.id, now.timestamp_millis(), None)
@@ -122,10 +122,10 @@ async fn a_quiet_chat_is_read_after_thirty_minutes_whatever_the_last_attempt() {
     // Nothing new, however long it has been.
     assert!(sweep(&fx, &mut events, now + minutes(600)).await.is_empty());
 
-    // A new message is due again once it is 30 minutes old, not before.
+    // A new message is due again once it is 40 minutes old, not before.
     turn_at(&fx, &bot, now, "FACT: focus | Second");
-    assert!(sweep(&fx, &mut events, now + minutes(29)).await.is_empty());
-    assert_eq!(sweep(&fx, &mut events, now + minutes(31)).await, ["idle"]);
+    assert!(sweep(&fx, &mut events, now + minutes(39)).await.is_empty());
+    assert_eq!(sweep(&fx, &mut events, now + minutes(41)).await, ["idle"]);
     assert_eq!(fx.texts(&bot), ["Deploy from release/7", "Second"]);
 }
 
@@ -135,7 +135,7 @@ async fn a_running_turn_holds_back_the_idle_update() {
     let bot = fx.bot("b1", true);
     let mut events = fx.state.event_bus.subscribe();
     let now = Utc::now();
-    history(&fx, &bot, now, 35);
+    history(&fx, &bot, now, 45);
     fx.state
         .db
         .context_attempt_finished(&bot.id, now.timestamp_millis(), None)
@@ -162,7 +162,7 @@ async fn a_failed_attempt_is_retried_after_ten_minutes() {
     let bot = fx.bot("b1", true);
     let mut events = fx.state.event_bus.subscribe();
     let now = Utc::now();
-    history(&fx, &bot, now, 35);
+    history(&fx, &bot, now, 45);
     fx.model.fail_extract.store(true, Ordering::SeqCst);
 
     assert_eq!(sweep(&fx, &mut events, now).await, ["idle"]);
@@ -174,8 +174,8 @@ async fn a_failed_attempt_is_retried_after_ten_minutes() {
     // Nor in a chat that got busy again, below the limit.
     turn_at(&fx, &bot, now + minutes(11), "still talking");
     fx.model.fail_extract.store(false, Ordering::SeqCst);
-    assert!(sweep(&fx, &mut events, now + minutes(30)).await.is_empty());
-    assert_eq!(sweep(&fx, &mut events, now + minutes(42)).await, ["idle"]);
+    assert!(sweep(&fx, &mut events, now + minutes(45)).await.is_empty());
+    assert_eq!(sweep(&fx, &mut events, now + minutes(52)).await, ["idle"]);
     assert_eq!(fx.texts(&bot), ["Deploy from release/7"]);
 }
 
@@ -185,7 +185,7 @@ async fn idle_compaction_gets_the_page_updated_before_it() {
     let bot = idle_compacting(&fx, "b1");
     let mut events = fx.state.event_bus.subscribe();
     let now = Utc::now();
-    history(&fx, &bot, now, 31);
+    history(&fx, &bot, now, 41);
 
     assert_eq!(sweep(&fx, &mut events, now).await, ["idle"]);
     assert!(!compacted(&fx, &bot));
@@ -199,7 +199,7 @@ async fn unread_messages_at_one_hour_are_read_before_compacting() {
     let bot = idle_compacting(&fx, "b1");
     let mut events = fx.state.event_bus.subscribe();
     let now = Utc::now();
-    // As after a daemon that was down at 30 minutes.
+    // As after a daemon that was down at 40 minutes.
     history(&fx, &bot, now, 61);
 
     assert_eq!(sweep(&fx, &mut events, now).await, ["idle"]);
@@ -260,7 +260,7 @@ async fn messages_compacted_before_being_read_are_read_later() {
     assert!(!fx.native(&bot).iter().any(|m| m.1.contains("FACT: decisions")));
     assert_eq!(pending_messages(&fx.state, &bot), 6);
 
-    let later = Utc::now() + minutes(31);
+    let later = Utc::now() + minutes(41);
     assert_eq!(sweep(&fx, &mut events, later).await, ["idle"]);
     assert_eq!(
         fx.texts(&bot),
