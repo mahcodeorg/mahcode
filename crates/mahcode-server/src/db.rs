@@ -735,6 +735,23 @@ impl Database {
         Ok(message.id)
     }
 
+    pub(crate) fn message_exists(&self, id: MessageId) -> Result<bool, ServerError> {
+        Ok(self.lock().query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?1)",
+            params![id.0],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Why the session's last run failed, if it did.
+    pub(crate) fn session_last_error(&self, id: SessionId) -> Result<Option<String>, ServerError> {
+        Ok(self.lock().query_row(
+            "SELECT last_error FROM sessions WHERE id = ?1",
+            params![id.0],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Insert a client message exactly once, allowing an identical retry after reconnect.
     pub fn insert_message_once(
         &self,

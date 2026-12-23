@@ -749,6 +749,7 @@ pub(crate) async fn run_external_turn(
                     // Stdin already closed (final result seen): run it in a
                     // fresh turn once this process exits; later steers queue
                     // behind it instead of replacing it.
+                    crate::telegram::answers::defer(steer.id);
                     deferred_steers.push(DeferredSteer { id: steer.id, content: steer.content, acknowledgment: steer.acknowledgment });
                 }
             }
@@ -913,6 +914,7 @@ fn spawn_deferred_steer_turn(
         let _guard = lock.lock().await;
         let current = ticket.is_current();
         drop(ticket);
+        crate::telegram::answers::resume(&ids);
         if !current {
             tracing::info!(%session_id, "deferred steers discarded: the session was stopped");
             return;

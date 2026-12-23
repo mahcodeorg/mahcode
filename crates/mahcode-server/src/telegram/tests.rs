@@ -20,6 +20,8 @@ pub(super) fn timing() -> Timing {
         conflict_retry: Duration::from_millis(30),
         code_ttl: Duration::from_secs(600),
         reply_window: Duration::from_secs(60),
+        choice_ttl: Duration::from_secs(600),
+        tick: Duration::from_millis(20),
     }
 }
 
