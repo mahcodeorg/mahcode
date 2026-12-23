@@ -6,6 +6,11 @@
 
 ---
 
+### Relative times no longer freeze (2026-12-23)
+
+- "5m ago" texts took `Date.now()` at render and the React compiler memoized them. `lib/useNow.ts` is one shared 30 s clock (paused in hidden tabs, immediate on return), passed to sidebar rows and used by the context, devices, memory and telemetry views. Ordering does not use it.
+- Gates for this and the two entries below, on the merged tree: `tsc -b` clean, `vitest run` 1,719 passed, production build ok, `cargo check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `check-naming.sh` clean. Checked in headless Chrome against a throwaway daemon, not on a real phone.
+
 ### Projects view: rows hold still (2026-12-23)
 
 - `Smart` sort removed; stored or sent `smart` becomes `manual` (daemon and client), now the default. Only `Recent (rows move)` follows activity.
