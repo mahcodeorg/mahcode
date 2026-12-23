@@ -109,10 +109,10 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
 /// or run the MCP server over standard input/output (JSON-RPC 2.0).
 pub async fn handle_mcp(action: McpAction, config: &MahcodeConfig) -> Result<(), CliError> {
     match action {
-        McpAction::Serve { relay: Some(name) } => {
+        McpAction::Serve { relay: Some(name), .. } => {
             crate::mcp_relay::serve_mcp_over_relay(&name).await
         }
-        McpAction::Serve { relay: None } => handle_mcp_serve(config).await,
+        McpAction::Serve { relay: None, port } => handle_mcp_serve(port, config).await,
         McpAction::Pair {
             link,
             name,
@@ -139,8 +139,10 @@ pub async fn handle_mcp(action: McpAction, config: &MahcodeConfig) -> Result<(),
     }
 }
 
-async fn handle_mcp_serve(config: &MahcodeConfig) -> Result<(), CliError> {
-    crate::handlers::ensure_daemon_running(config, std::time::Duration::from_secs(5))?;
+async fn handle_mcp_serve(port: Option<u16>, config: &MahcodeConfig) -> Result<(), CliError> {
+    let mut config = config.clone();
+    config.server_port = port.or(config.server_port);
+    crate::handlers::ensure_daemon_running(&config, std::time::Duration::from_secs(5))?;
     let host = config.server_host();
     let port = config.server_port();
     let mcp_url = format!("http://{host}:{port}/api/mcp");

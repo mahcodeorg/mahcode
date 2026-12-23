@@ -183,6 +183,18 @@ pub async fn is_git_repo(repo: &Path) -> bool {
     .is_ok_and(|out| out.status == Some(0) && out.stdout_lossy().trim() == "true")
 }
 
+/// [`is_git_repo`] for synchronous callers (prompt notes built per turn).
+pub fn is_git_repo_blocking(repo: &Path) -> bool {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"true")
+}
+
 /// Resolve base ref: request -> project -> `origin/HEAD` -> current branch -> `HEAD`.
 pub async fn resolve_base_ref(
     repo: &Path,

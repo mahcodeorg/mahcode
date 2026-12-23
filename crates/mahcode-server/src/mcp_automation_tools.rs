@@ -54,7 +54,7 @@ pub fn tools_catalog() -> Vec<Value> {
     vec![
         tool("list_automations", "List automations (scheduled prompts that start a new full-featured mahcode session in a project or ping a Project Bot on a schedule), with next_run_at and last_run.".into(), json!({ "project_id": { "type": "string", "description": "Optional project filter." }, "target_bot_id": { "type": "string", "description": "Optional Project Bot filter." } }), &[]),
         tool("get_automation", "Get one automation including its 20 most recent runs (recent_runs) with produced session ids and statuses.".into(), json!({ "id": id }), &["id"]),
-        tool("create_automation", format!("Create an automation: when it fires, the daemon creates a new session in the project and sends the prompt. {SCHEDULE_HELP}"), input_properties(), &["name", "project_id", "prompt", "schedule"]),
+        tool("create_automation", format!("Create an automation: when it fires, the daemon creates a new session in the project and sends the prompt, or, with target_bot_id, sends the prompt to that Project Bot's chat instead. {SCHEDULE_HELP}"), input_properties(), &["name", "project_id", "prompt", "schedule"]),
         tool("update_automation", "Partially update an automation: pass id plus only the fields to change (session_ttl_seconds/model/agent null clears). Changing schedule or re-enabling recomputes next_run_at.".into(), update_props, &["id"]),
         tool("delete_automation", "Delete an automation and its run history. Sessions it produced are kept.".into(), json!({ "id": id }), &["id"]),
         tool("run_automation", "Run an automation now (manual trigger). With overlap=skip and a previous run still busy, a 'skipped' run is recorded instead.".into(), json!({ "id": id }), &["id"]),

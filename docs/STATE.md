@@ -6,6 +6,13 @@
 
 ---
 
+### New Project Bot charter (2026-12-23)
+
+- The charter is the agreed text: sessions are the bot's agents, a model is always passed, schedules target the bot, and it sets up `local-mahcode` if missing (per-engine `mcp add`, `bot_mcp_setup.rs`). Git and no-git projects differ; native bots name `memory` / `automations`.
+- `mahcode mcp serve --port` added so the setup command reaches a daemon on a non-default port.
+- Running Codex/Antigravity conversations get it after the next compaction or new conversation (the instructions hash is unchanged).
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,892 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines. Model behaviour not checked (the standalone `claude` login had expired); `codex mcp add` checked against docs only (not installed).
+
 ### CI tests no longer depend on the host or on timing (2026-12-23)
 
 - Migration preview test failed on CI, where no engine CLI is installed: test-only, thread-local `AssumeEnginesInstalled` (`engine_test_support.rs`), also used by two tests that passed there for the wrong reason.

@@ -438,7 +438,7 @@ fn wrap_with_identity_note(
         return body.to_string();
     }
     let mut composed = engine_identity_note_with_bot(
-        engine.display_name(),
+        engine,
         session_id,
         None,
         memory_enabled,

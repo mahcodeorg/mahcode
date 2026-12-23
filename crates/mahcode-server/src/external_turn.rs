@@ -126,7 +126,7 @@ pub fn build_command_with_permissions_and_bot(
         // stream-json output in print mode.
         ExternalEngineKind::ClaudeCode => {
             let note = engine_identity_note_with_bot(
-                engine.display_name(),
+                engine,
                 session_id,
                 model_label,
                 memory_enabled,
