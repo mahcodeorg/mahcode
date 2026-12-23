@@ -70,6 +70,10 @@ pub struct UpdateBotRequest {
     pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
     pub context_enabled: Option<bool>,
+    pub telegram_enabled: Option<bool>,
+    pub telegram_important: Option<bool>,
+    /// Empty restores the avatar's default.
+    pub telegram_emoji: Option<String>,
     pub quota_resume_enabled: Option<bool>,
 }
 
@@ -87,6 +91,11 @@ pub struct BotView {
     pub managed_session_count: usize,
     pub schedule_count: usize,
     pub latest_checkpoint: Option<BotCheckpointRecord>,
+    pub telegram_enabled: bool,
+    pub telegram_important: bool,
+    /// Custom emoji, empty for the default.
+    pub telegram_emoji: String,
+    pub telegram_default_emoji: &'static str,
 }
 
 fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -230,7 +239,12 @@ pub(crate) fn build_bot_view(
                 raw_context_tokens,
             )
         });
+    let telegram = state.db.bot_telegram(&bot.id).unwrap_or_default();
     BotView {
+        telegram_enabled: telegram.enabled,
+        telegram_important: telegram.important,
+        telegram_emoji: telegram.emoji,
+        telegram_default_emoji: crate::telegram::bot_settings::default_emoji(&bot.icon),
         bot,
         status,
         compacting,
@@ -463,6 +477,16 @@ pub async fn update_bot(
         other => other,
     };
 
+    let telegram_emoji = match req.telegram_emoji.as_deref() {
+        Some(raw) => match crate::telegram::bot_settings::validate_emoji(raw) {
+            Ok(valid) => Some(valid),
+            Err(msg) => {
+                return err_resp(StatusCode::UNPROCESSABLE_ENTITY, "invalid_telegram_emoji", msg);
+            }
+        },
+        None => None,
+    };
+
     let patch = BotPatch {
         name: name.clone(),
         description,
@@ -485,6 +509,21 @@ pub async fn update_bot(
             return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
         }
     };
+
+    if req.telegram_enabled.is_some() || req.telegram_important.is_some() || telegram_emoji.is_some()
+    {
+        let saved = state.db.bot_telegram(&updated.id).and_then(|mut telegram| {
+            telegram.enabled = req.telegram_enabled.unwrap_or(telegram.enabled);
+            telegram.important = req.telegram_important.unwrap_or(telegram.important);
+            if let Some(emoji) = telegram_emoji {
+                telegram.emoji = emoji;
+            }
+            state.db.set_bot_telegram(&updated.id, &telegram)
+        });
+        if let Err(err) = saved {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+        }
+    }
 
     if let Some(new_name) = name {
         let _ = state

@@ -1,25 +1,40 @@
-//! Telegram integration, step 1: connection, account linking and settings
-//! routes. Nothing received from Telegram reaches a session.
-//! See `docs/plans/telegram.md`.
+//! Telegram integration: connection, account linking and settings routes, and
+//! the linked owner's chat with Project Bots. See `docs/plans/telegram.md`.
 
+pub(crate) mod answers;
 mod api;
+pub(crate) mod bot_settings;
+mod chat_store;
+mod deliver;
+mod format;
+mod inbound;
+mod outbound;
 mod poll;
 pub(crate) mod routes;
 mod store;
+pub(crate) mod tool;
 
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_chat;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use mahcode_core::MessageId;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
-use api::{ApiError, TelegramApi, is_plausible_token};
+use crate::db::Database;
+use crate::routes::AppState;
+
+use api::{ApiError, Button, Chat, TelegramApi, is_plausible_token};
+use chat_store::ChatData;
 use store::{BotInfo, Stored, TelegramFiles};
 
 /// Loopback-only override of the Bot API base URL, for local end-to-end runs
@@ -38,6 +53,10 @@ pub(crate) struct Timing {
     pub code_ttl: Duration,
     /// Window of the wrong-code answer limit.
     pub reply_window: Duration,
+    /// Life of the "Who is this for?" buttons.
+    pub choice_ttl: Duration,
+    /// How often unanswered messages are looked at.
+    pub tick: Duration,
 }
 
 impl Default for Timing {
@@ -49,6 +68,8 @@ impl Default for Timing {
             conflict_retry: Duration::from_secs(15),
             code_ttl: Duration::from_secs(600),
             reply_window: Duration::from_secs(60),
+            choice_ttl: Duration::from_secs(600),
+            tick: Duration::from_secs(1),
         }
     }
 }
@@ -107,6 +128,7 @@ impl Problem {
                 "rate_limited",
                 format!("Telegram asked to slow down. Trying again in {secs} seconds."),
             ),
+            ApiError::BadFormatting => ("network", "Telegram could not read a message.".to_string()),
             ApiError::Failed(text) => ("network", format!("Problem talking to Telegram: {text}.")),
         };
         Self {
@@ -140,6 +162,13 @@ struct Shared {
     task: Option<JoinHandle<()>>,
     /// Bumped whenever the poll task is replaced, so a stale one cannot write.
     generation: u64,
+    chat: ChatData,
+    /// Stored messages being delivered right now.
+    in_flight: HashSet<MessageId>,
+    limit: tool::SendLimit,
+    /// The daemon the chat talks to, and its answer watcher.
+    app: Option<AppState>,
+    watcher: Option<JoinHandle<()>>,
 }
 
 impl Shared {
@@ -156,6 +185,31 @@ impl Shared {
         let token = runtime.files.token().ok_or(TelegramError::NotConnected)?;
         TelegramApi::new(&runtime.base_url, token)
             .map_err(|error| TelegramError::Upstream(error.to_string()))
+    }
+
+    fn save_chat(&self) -> Result<(), TelegramError> {
+        Ok(self.runtime()?.files.save_chat(&self.chat)?)
+    }
+
+    fn save_chat_logged(&self) {
+        if let Err(error) = self.save_chat() {
+            tracing::warn!(%error, "telegram: could not save the chat state");
+        }
+    }
+
+    /// Connected and switched on.
+    fn active(&self) -> bool {
+        self.stored.enabled && self.connected()
+    }
+
+    /// The only senders ever listened to: a linked account in its private chat.
+    fn owner_of(&self, user_id: i64, chat: &Chat) -> bool {
+        chat.kind == "private"
+            && self
+                .stored
+                .links
+                .get(&user_id)
+                .is_some_and(|link| link.chat_id == chat.id)
     }
 
     fn connected(&self) -> bool {
@@ -180,7 +234,13 @@ struct Inner {
     shared: Mutex<Shared>,
     /// Serialises connect, disconnect and the on/off switch.
     ops: tokio::sync::Mutex<()>,
+    /// Keeps the parts of outgoing messages together.
+    send_order: tokio::sync::Mutex<()>,
 }
+
+/// Which handle serves which daemon (by its database).
+type Handles = Vec<(Weak<Database>, TelegramHandle)>;
+static HANDLES: LazyLock<Mutex<Handles>> = LazyLock::new(Mutex::default);
 
 /// Cheap-to-clone handle to the integration; reaches routes as an `Extension`.
 #[derive(Clone, Default)]
@@ -206,6 +266,115 @@ impl TelegramHandle {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Serve `state`'s bots: deliver to their sessions and watch for answers.
+    pub fn attach(&self, state: AppState) {
+        {
+            let mut handles = HANDLES.lock().unwrap_or_else(PoisonError::into_inner);
+            handles.retain(|(db, _)| db.strong_count() > 0);
+            handles.push((Arc::downgrade(&state.db), self.clone()));
+        }
+        let watcher = tokio::spawn(answers::watch(self.clone(), state.clone()));
+        let mut shared = self.lock();
+        shared.app = Some(state);
+        if let Some(old) = shared.watcher.replace(watcher) {
+            old.abort();
+        }
+    }
+
+    pub(crate) fn for_state(state: &AppState) -> Option<Self> {
+        let handles = HANDLES.lock().unwrap_or_else(PoisonError::into_inner);
+        handles
+            .iter()
+            .rev()
+            .find(|(db, _)| std::ptr::eq(db.as_ptr(), Arc::as_ptr(&state.db)))
+            .map(|(_, handle)| handle.clone())
+    }
+
+    /// The charter's view of a bot: `Some(report_important_events)` when
+    /// Telegram is connected, linked and on for it.
+    pub(crate) fn charter(state: &AppState, bot_id: &str) -> Option<bool> {
+        let handle = Self::for_state(state)?;
+        {
+            let shared = handle.lock();
+            if !shared.active() || shared.stored.links.is_empty() {
+                return None;
+            }
+        }
+        let settings = state.db.bot_telegram(bot_id).ok()?;
+        settings.enabled.then_some(settings.important)
+    }
+
+    fn app(&self) -> Option<AppState> {
+        self.lock().app.clone()
+    }
+
+    fn timing(&self) -> Timing {
+        self.lock()
+            .runtime
+            .as_ref()
+            .map(|rt| rt.timing)
+            .unwrap_or_default()
+    }
+
+    /// The API client while the integration is on.
+    fn api(&self) -> Option<TelegramApi> {
+        let shared = self.lock();
+        shared.active().then(|| shared.api().ok()).flatten()
+    }
+
+    fn active_chats(&self) -> Option<(TelegramApi, Vec<i64>)> {
+        let api = self.api()?;
+        let chats = self
+            .lock()
+            .stored
+            .links
+            .values()
+            .map(|l| l.chat_id)
+            .collect();
+        Some((api, chats))
+    }
+
+    fn note_problem(&self, problem: Problem) {
+        let mut shared = self.lock();
+        if !shared.problem.as_ref().is_some_and(|p| p.receiving) {
+            shared.problem = Some(problem);
+        }
+    }
+
+    /// A message from the daemon itself, not from a bot.
+    async fn say(&self, chat_id: i64, text: &str, buttons: &[Button]) {
+        let Some(api) = self.api() else { return };
+        let mut result = if buttons.is_empty() {
+            api.send_message(chat_id, text).await
+        } else {
+            api.send_buttons(chat_id, text, buttons).await
+        };
+        if let Err(ApiError::RateLimited(secs)) = result {
+            tokio::time::sleep(Duration::from_secs(secs.min(60))).await;
+            result = if buttons.is_empty() {
+                api.send_message(chat_id, text).await
+            } else {
+                api.send_buttons(chat_id, text, buttons).await
+            };
+        }
+        if let Err(error) = result {
+            tracing::warn!(%error, "telegram: could not send a reply");
+            self.note_problem(Problem::from_api(&error, false));
+        }
+    }
+
+    /// Something a bot (or the daemon on its behalf) tells one chat. Silent
+    /// when the bot is gone or switched off.
+    async fn notice(&self, bot_id: &str, chat_id: i64, text: &str) {
+        let Some(state) = self.app() else { return };
+        let Ok(Some(bot)) = state.db.get_bot(bot_id) else {
+            return;
+        };
+        if let Err(error) = self.send_as_bot(&bot, Some(chat_id), text).await {
+            tracing::debug!(%error, "telegram: message not sent");
+        }
+    }
+
     /// Attach the storage directory and load what was saved there.
     pub fn configure(&self, dir: PathBuf) {
         self.configure_with(dir, base_url_from_env(), Timing::default());
@@ -215,6 +384,7 @@ impl TelegramHandle {
         let files = TelegramFiles::new(dir);
         let mut shared = self.lock();
         shared.stored = files.state();
+        shared.chat = files.chat();
         shared.runtime = Some(Runtime {
             files,
             base_url,
@@ -224,10 +394,15 @@ impl TelegramHandle {
 
     /// Start polling when a bot is connected and switched on.
     pub fn start_if_enabled(&self) {
-        let mut shared = self.lock();
-        if shared.stored.enabled && shared.connected() {
+        {
+            let mut shared = self.lock();
+            if !shared.active() {
+                return;
+            }
             self.start_locked(&mut shared);
         }
+        // Stored but never delivered, for example after a crash.
+        self.redeliver();
     }
 
     fn start_locked(&self, shared: &mut Shared) {
@@ -245,9 +420,13 @@ impl TelegramHandle {
         )));
     }
 
-    /// Stop polling (daemon shutdown).
+    /// Stop polling and watching (daemon shutdown).
     pub fn stop(&self) {
-        self.lock().stop_task();
+        let mut shared = self.lock();
+        shared.stop_task();
+        if let Some(watcher) = shared.watcher.take() {
+            watcher.abort();
+        }
     }
 
     /// Validate `token` with `getMe`, store it and start polling.
@@ -277,6 +456,9 @@ impl TelegramHandle {
         }
         if shared.stored.bot.as_ref().is_none_or(|bot| bot.id != me.id) {
             shared.stored.links.clear();
+            // Message ids belong to one Telegram bot.
+            shared.chat = ChatData::default();
+            shared.save_chat()?;
         }
         shared.stored.bot = Some(BotInfo {
             id: me.id,
@@ -304,6 +486,8 @@ impl TelegramHandle {
         shared.stored.enabled = false;
         shared.stored.bot = None;
         shared.stored.links.clear();
+        shared.chat = ChatData::default();
+        shared.save_chat()?;
         shared.save()
     }
 
@@ -317,6 +501,8 @@ impl TelegramHandle {
         shared.save()?;
         if enabled {
             self.start_locked(&mut shared);
+            drop(shared);
+            self.redeliver();
         } else {
             shared.stop_task();
             shared.problem = None;
@@ -350,9 +536,11 @@ impl TelegramHandle {
 
     pub fn unlink(&self, user_id: i64) -> Result<(), TelegramError> {
         let mut shared = self.lock();
-        if shared.stored.links.remove(&user_id).is_none() {
+        let Some(link) = shared.stored.links.remove(&user_id) else {
             return Err(TelegramError::NotLinked);
-        }
+        };
+        shared.chat.forget_chat(link.chat_id);
+        shared.save_chat()?;
         if shared.problem.as_ref().is_some_and(|p| !p.receiving) {
             shared.problem = None;
         }

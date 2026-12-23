@@ -17,7 +17,7 @@
 
 ## Why mahcode
 
-- **Project Bots first:** Keep persistent, role-scoped chat bots bound to a project (up to 4 per project). Each bot is a regular session under the hood with its own charter, avatar, model, and settings — you just keep chatting with it.
+- **Project Bots first:** Keep persistent, role-scoped chat bots bound to a project — as many as you like. Each bot is a regular session under the hood with its own charter, avatar, model, and settings — you just keep chatting with it.
 - **Worry-free context:** Each bot can keep a **Bot Context** page of lasting facts (updated silently in the background) paired with **lossless split-tail compaction** that summarizes older history while keeping recent turns verbatim across native and CLI engines.
 - **Automatic wake-ups & worker sessions:** Bots delegate coding to worker sessions in fresh git worktrees. The daemon wakes the bot automatically when a worker finishes or needs input — event-driven, no polling.
 - **Bot-to-bot messaging:** Because every bot is a session, bots can steer, queue, and message one another directly with `send_message`.
@@ -93,10 +93,10 @@ See [`docs/guides/installation.md`](docs/guides/installation.md) and [`docs/guid
 
 ### Project Bots
 
-A **Project Bot** is a persistent, role-scoped chat bot attached to a project (capped at `MAX_BOTS_PER_PROJECT = 4`). It appears above the project's git-worktree workspaces as a row of square avatars and is a regular `Session` under the hood — no separate streaming protocol or transcript view.
+A **Project Bot** is a persistent, role-scoped chat bot attached to a project — there is no cap on how many bots a project can have. It appears above the project's git-worktree workspaces as a row of square avatars and is a regular `Session` under the hood — no separate streaming protocol or transcript view.
 
 - **Per-bot settings:** `name`, `description` (human-facing, never prompted), `instructions` (charter injected into the prompt), `icon`/`color`, `model`, `compactor_model`, `compactor_prompt`, `auto_compact_tokens` (default `300_000`), `auto_compact_on_idle`, `keep_recent_turns` (default `3`, range `1..=20`), `context_enabled`, and `quota_resume_enabled`.
-- **Bot Context page:** When `context_enabled` is on, the daemon keeps a per-bot page of lasting facts and hands it to the bot on each turn. It updates silently in the background (after ~30 quiet minutes, hourly while busy, or on demand) without locking the chat.
+- **Bot Context page:** When `context_enabled` is on, the daemon keeps a per-bot page of lasting facts and hands it to the bot on each turn. It updates silently in the background (after ~40 quiet minutes, or on demand) without locking the chat.
 - **Lossless split-tail compaction:** Summarizes older history using a configurable native model while keeping the last `keep_recent_turns` complete turns verbatim — works across native, Claude Code, Antigravity, and Codex sessions without deleting visual scrollback. You do not need to manage context windows or manual compaction.
 - **Event-driven supervision & worktrees:** Bots spawn worker sessions via `create_session` (often with `workspace: "new"` for an isolated git worktree). The daemon wakes the bot automatically when a worker finishes or needs input — no polling.
 - **Bot-to-bot messaging & schedules:** Bots talk to each other with `send_message` (steering or queueing live turns), and automations with `target_bot_id` ping a bot's live chat instead of spawning orphaned sessions.

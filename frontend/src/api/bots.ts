@@ -65,6 +65,12 @@ export interface BotView extends BotRecord {
   managed_session_count: number;
   schedule_count: number;
   latest_checkpoint: BotCheckpointRecord | null;
+  /** Telegram settings. Missing on daemons without the integration. */
+  telegram_enabled?: boolean;
+  telegram_important?: boolean;
+  /** Custom header emoji; empty for the avatar's default. */
+  telegram_emoji?: string;
+  telegram_default_emoji?: string;
 }
 
 /** Body for `POST /api/projects/{project_id}/bots` (`CreateBotRequest`). */
@@ -86,6 +92,10 @@ export interface CreateBotRequest {
 
 /** Body for `PATCH /api/bots/{id}` (`UpdateBotRequest`). */
 export interface PatchBotRequest {
+  telegram_enabled?: boolean;
+  telegram_important?: boolean;
+  /** Empty restores the avatar's default. */
+  telegram_emoji?: string;
   name?: string;
   description?: string;
   icon?: string;

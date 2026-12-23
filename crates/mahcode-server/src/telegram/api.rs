@@ -30,6 +30,9 @@ pub(crate) enum ApiError {
     /// 429 with the number of seconds to wait.
     #[error("Telegram asked to wait {0} seconds")]
     RateLimited(u64),
+    /// 400 because Telegram could not parse the formatting.
+    #[error("Telegram could not read the message formatting")]
+    BadFormatting,
     /// Anything else: network trouble, 5xx, unexpected body.
     #[error("{0}")]
     Failed(String),
@@ -86,11 +89,26 @@ pub(crate) struct Chat {
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct Message {
+    #[serde(default)]
+    pub message_id: i64,
     pub chat: Chat,
     #[serde(default)]
     pub from: Option<User>,
     #[serde(default)]
     pub text: Option<String>,
+    #[serde(default)]
+    pub reply_to_message: Option<Box<Message>>,
+}
+
+/// A press of an inline button.
+#[derive(Debug, Deserialize)]
+pub(crate) struct CallbackQuery {
+    pub id: String,
+    pub from: User,
+    #[serde(default)]
+    pub message: Option<Message>,
+    #[serde(default)]
+    pub data: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -98,6 +116,15 @@ pub(crate) struct Update {
     pub update_id: i64,
     #[serde(default)]
     pub message: Option<Message>,
+    #[serde(default)]
+    pub callback_query: Option<CallbackQuery>,
+}
+
+/// One inline button: label and callback data.
+#[derive(Clone, Debug)]
+pub(crate) struct Button {
+    pub text: String,
+    pub data: String,
 }
 
 /// Client bound to one token.
@@ -197,6 +224,7 @@ impl TelegramApi {
             429 => {
                 ApiError::RateLimited(envelope.parameters.and_then(|p| p.retry_after).unwrap_or(5))
             }
+            400 if envelope.description.contains("parse entities") => ApiError::BadFormatting,
             code => ApiError::Failed(format!(
                 "Telegram error {code}: {}",
                 self.scrub(&envelope.description)
@@ -214,7 +242,8 @@ impl TelegramApi {
         offset: i64,
         timeout_secs: u64,
     ) -> Result<Vec<Update>, ApiError> {
-        let mut body = json!({ "timeout": timeout_secs, "allowed_updates": ["message"] });
+        let mut body =
+            json!({ "timeout": timeout_secs, "allowed_updates": ["message", "callback_query"] });
         if offset > 0 {
             body["offset"] = offset.into();
         }
@@ -222,19 +251,78 @@ impl TelegramApi {
             .await
     }
 
-    /// Returns the id of the sent message (step 2 routes swipe replies by it).
+    /// Send plain text; returns the id of the sent message.
     pub async fn send_message(&self, chat_id: i64, text: &str) -> Result<i64, ApiError> {
+        self.send(json!({ "chat_id": chat_id, "text": text })).await
+    }
+
+    /// Send text in Telegram's HTML formatting.
+    pub async fn send_html(&self, chat_id: i64, html: &str) -> Result<i64, ApiError> {
+        self.send(json!({ "chat_id": chat_id, "text": html, "parse_mode": "HTML" }))
+            .await
+    }
+
+    /// Send plain text with one inline button per row.
+    pub async fn send_buttons(
+        &self,
+        chat_id: i64,
+        text: &str,
+        buttons: &[Button],
+    ) -> Result<i64, ApiError> {
+        let rows: Vec<Value> = buttons
+            .iter()
+            .map(|b| json!([{ "text": b.text, "callback_data": b.data }]))
+            .collect();
+        self.send(json!({
+            "chat_id": chat_id,
+            "text": text,
+            "reply_markup": { "inline_keyboard": rows },
+        }))
+        .await
+    }
+
+    async fn send(&self, body: Value) -> Result<i64, ApiError> {
         #[derive(Deserialize)]
         struct Sent {
             message_id: i64,
         }
         let sent: Sent = self
-            .call(
-                "sendMessage",
-                json!({ "chat_id": chat_id, "text": text }),
-                Duration::from_secs(20),
-            )
+            .call("sendMessage", body, Duration::from_secs(20))
             .await?;
         Ok(sent.message_id)
+    }
+
+    async fn simple(&self, method: &str, body: Value) -> Result<(), ApiError> {
+        self.call::<Value>(method, body, Duration::from_secs(10))
+            .await
+            .map(|_| ())
+    }
+
+    /// Stop the button's spinner, optionally with a short notice.
+    pub async fn answer_callback(&self, id: &str, text: &str) -> Result<(), ApiError> {
+        self.simple(
+            "answerCallbackQuery",
+            json!({ "callback_query_id": id, "text": text }),
+        )
+        .await
+    }
+
+    pub async fn send_typing(&self, chat_id: i64) -> Result<(), ApiError> {
+        self.simple(
+            "sendChatAction",
+            json!({ "chat_id": chat_id, "action": "typing" }),
+        )
+        .await
+    }
+
+    pub async fn set_commands(&self) -> Result<(), ApiError> {
+        self.simple(
+            "setMyCommands",
+            json!({ "commands": [
+                { "command": "bots", "description": "Choose which bot to talk to" },
+                { "command": "help", "description": "How this works" },
+            ] }),
+        )
+        .await
     }
 }

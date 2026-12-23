@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use futures_util::{StreamExt, future::join_all};
+use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tracing::trace;
 
@@ -27,7 +27,7 @@ use crate::retry::RetryPolicy;
 use mahcode_core::{
     EventBus, Message, MessageId, ProcessHost, Session, SystemEvent, TokenUsage, ToolCall,
     ToolDefinition, ToolResult,
-    tool::{ToolContext, ToolError, ToolPermissionService, ToolRegistry},
+    tool::{ToolPermissionService, ToolRegistry},
 };
 use mahcode_provider::{
     CompletionRequest, LlmProvider, ProviderError, StreamAccumulator, StreamChunk, ToolCallDelta,
@@ -36,6 +36,8 @@ use mahcode_provider::{
 #[path = "runner_compaction.rs"]
 mod compaction;
 pub use compaction::EPHEMERAL_CONTINUATION;
+#[path = "runner_tools.rs"]
+mod tool_execution;
 #[path = "runner_token.rs"]
 mod token;
 pub use token::CancellationToken;
@@ -154,6 +156,8 @@ pub struct SessionRunner {
     provider: Arc<dyn LlmProvider>,
     /// Tool registry dispatching [`ToolCall`](mahcode_core::ToolCall)s.
     tools: ToolRegistry,
+    /// Deferred and changeable tools, when the registry loads on demand.
+    on_demand: Option<crate::on_demand::OnDemand>,
     /// Broadcast bus for real-time stream and lifecycle events.
     event_bus: EventBus,
     /// Assembles provider requests from session history + tool definitions.
@@ -186,9 +190,13 @@ impl SessionRunner {
         provider: Arc<dyn LlmProvider>,
         tools: ToolRegistry,
         event_bus: EventBus,
-        context_assembler: ContextAssembler,
+        mut context_assembler: ContextAssembler,
         config: RunnerConfig,
     ) -> Self {
+        let (tools, on_demand) = crate::on_demand::apply(tools);
+        if let Some(on_demand) = &on_demand {
+            context_assembler.append_system_context(&on_demand.index());
+        }
         let (compaction_settings, compaction_settings_error) =
             match CompactionSettings::load(context_assembler.workspace_root()) {
                 Ok(settings) => (Some(settings), None),
@@ -198,6 +206,7 @@ impl SessionRunner {
             session,
             provider,
             tools,
+            on_demand,
             event_bus,
             context_assembler,
             config,
@@ -826,7 +835,8 @@ impl SessionRunner {
                         id: Some(id),
                         name: Some(name),
                         ..
-                    }) => {
+                    // The wrapped tool is only known once arguments arrive.
+                    }) if name != mahcode_core::tool_deferral::TOOL_CALL => {
                         let _ = self.event_bus.publish(SystemEvent::ToolCallPending {
                             session_id: self.session.id,
                             message_id,
@@ -847,6 +857,9 @@ impl SessionRunner {
 
             let mut message = accumulator.into_message();
             message.id = message_id;
+            if let Some(on_demand) = &self.on_demand {
+                on_demand.resolve(&self.tools, &mut message.tool_calls);
+            }
             trace!(
                 session_id = %self.session.id,
                 message_id = %message.id,
@@ -888,94 +901,6 @@ impl SessionRunner {
         }
         if cancel_token.is_cancelled() {
             return Err(AgentError::Cancelled);
-        }
-        Ok(())
-    }
-
-    /// Execute every tool call in `assistant_message` while tracking results
-    /// in `completed_results`. Cancellation (either from turn cancellation
-    /// or from a steering interrupt) aborts in-flight tools immediately.
-    async fn execute_tool_calls_tracked(
-        &self,
-        assistant_message: &Message,
-        tool_cancel: &CancellationToken,
-        completed_results: Arc<Mutex<Vec<Option<ToolResult>>>>,
-    ) -> Result<(), AgentError> {
-        if tool_cancel.is_cancelled() {
-            return Err(AgentError::Cancelled);
-        }
-
-        let message_id = assistant_message.id;
-        let workspace_dir = self.context_assembler.workspace_root().to_path_buf();
-        let call_count = assistant_message.tool_calls.len();
-
-        // Announce every invocation before any tool starts running.
-        for call in &assistant_message.tool_calls {
-            let arguments = Some(call.arguments.clone());
-            let _ = self.event_bus.publish(SystemEvent::ToolStarted {
-                session_id: self.session.id,
-                message_id,
-                call_id: call.id.clone(),
-                tool_name: call.name.clone(),
-                arguments,
-            });
-        }
-
-        let base_ctx = ToolContext {
-            session_id: self.session.id,
-            message_id,
-            workspace_dir,
-            cancellation_flag: tool_cancel.flag(),
-            permission_service: self.permission_service.as_ref().map(Arc::clone),
-            permission_prompt_session_id: self.session.parent_session_id,
-            process_host: self.process_host.clone(),
-            permission_mode: self.config.permission_mode,
-        };
-
-        let execute_one = |index: usize, call: ToolCall| {
-            let ctx = base_ctx.clone();
-            let results = Arc::clone(&completed_results);
-            async move {
-                let exec_result = tokio::select! {
-                    result = self.tools.execute(&ctx, &call) => result,
-                    () = tool_cancel.cancelled() => return Err(AgentError::Cancelled),
-                };
-                let tool_res = match exec_result {
-                    Ok(result) => result,
-                    Err(ToolError::Cancelled) => return Err(AgentError::Cancelled),
-                    Err(error) => ToolResult::error(call.id.clone(), error.to_string()),
-                };
-                if let Ok(mut lock) = results.lock() {
-                    lock[index] = Some(tool_res);
-                }
-                Ok(())
-            }
-        };
-
-        if self.config.parallel_tool_execution && call_count > 1 {
-            let futures: Vec<_> = assistant_message
-                .tool_calls
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, call)| execute_one(i, call))
-                .collect();
-            let outcomes = tokio::select! {
-                outcomes = join_all(futures) => outcomes,
-                () = tool_cancel.cancelled() => return Err(AgentError::Cancelled),
-            };
-            for outcome in outcomes {
-                if let Err(AgentError::Cancelled) = outcome {
-                    return Err(AgentError::Cancelled);
-                }
-            }
-        } else {
-            for (index, call) in assistant_message.tool_calls.iter().enumerate() {
-                if tool_cancel.is_cancelled() {
-                    return Err(AgentError::Cancelled);
-                }
-                execute_one(index, call.clone()).await?;
-            }
         }
         Ok(())
     }

@@ -216,24 +216,6 @@ async fn relay_clients_may_view_and_revoke_but_not_grant() {
     eventually("switched off", || status(&f.handle)["enabled"] == false).await;
 }
 
-/// The MCP catalog is also built into every native session.
-#[test]
-fn neither_mcp_nor_native_sessions_get_a_telegram_tool() {
-    let harness = crate::automation_test_support::harness();
-    let catalog = crate::mcp::handle_tools_list(&harness.state).to_string();
-    assert!(catalog.contains("create_session"));
-    assert!(!catalog.to_lowercase().contains("telegram"));
-    let native = crate::native_mcp::tools(&harness.state);
-    assert!(!native.is_empty());
-    for tool in native {
-        assert!(
-            !tool.name().to_lowercase().contains("telegram"),
-            "{}",
-            tool.name()
-        );
-    }
-}
-
 /// Like the relay routes: a daemon without an API token serves these to
 /// loopback only.
 #[tokio::test]
