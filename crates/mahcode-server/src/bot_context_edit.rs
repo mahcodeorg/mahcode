@@ -59,6 +59,8 @@ pub(crate) struct ContextView {
     read_messages: Option<usize>,
     total_messages: Option<usize>,
     updating: bool,
+    /// Where the running update is; absent before its first stage.
+    progress: Option<crate::bot_context_update::Progress>,
     pending_messages: usize,
     rendered: String,
     rendered_chars: usize,
@@ -87,6 +89,7 @@ pub(crate) fn view(state: &AppState, bot: &BotRecord) -> Result<ContextView, Ser
         read_messages: history.map(|(read, _)| read),
         total_messages: history.map(|(_, total)| total),
         updating: crate::bot_context_update::is_updating(state, &bot.id),
+        progress: crate::bot_context_update::progress_of(state, &bot.id),
         pending_messages: crate::bot_context_update::pending_messages(state, bot),
         rendered_chars: rendered.chars().count(),
         rendered,

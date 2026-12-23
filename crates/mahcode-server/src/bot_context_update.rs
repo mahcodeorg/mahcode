@@ -36,7 +36,23 @@ type Locks = Mutex<HashMap<Key, Arc<tokio::sync::Mutex<()>>>>;
 
 static LOCKS: LazyLock<Locks> = LazyLock::new(Mutex::default);
 /// Bots with a run between its start and its `finished` event.
-static UPDATING: LazyLock<Mutex<HashMap<Key, Urgency>>> = LazyLock::new(Mutex::default);
+static UPDATING: LazyLock<Mutex<HashMap<Key, Run>>> = LazyLock::new(Mutex::default);
+
+struct Run {
+    urgency: Urgency,
+    progress: Option<Progress>,
+}
+
+/// Where a running update is, for a client that opens midway.
+#[derive(Clone, Debug, serde::Serialize)]
+pub(crate) struct Progress {
+    stage: String,
+    chunk: usize,
+    chunks: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry: Option<ModelRetry>,
+    queued: bool,
+}
 
 fn key(state: &AppState, bot_id: &str) -> Key {
     (Arc::as_ptr(&state.db) as usize, bot_id.to_string())
@@ -76,8 +92,21 @@ impl Slot {
         UPDATING
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(key.clone(), urgency.clone());
+            .insert(
+                key.clone(),
+                Run {
+                    urgency: urgency.clone(),
+                    progress: None,
+                },
+            );
         Self { key, _lock: lock }
+    }
+
+    fn record(&self, progress: Progress) {
+        let mut runs = UPDATING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(run) = runs.get_mut(&self.key) {
+            run.progress = Some(progress);
+        }
     }
 
     /// Clear the `updating` mark while still holding the lock.
@@ -102,7 +131,16 @@ fn running(state: &AppState, bot_id: &str) -> Option<Urgency> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&key(state, bot_id))
-        .cloned()
+        .map(|run| run.urgency.clone())
+}
+
+/// The latest progress of the bot's running update.
+pub(crate) fn progress_of(state: &AppState, bot_id: &str) -> Option<Progress> {
+    UPDATING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key(state, bot_id))
+        .and_then(|run| run.progress.clone())
 }
 
 /// Only a person pressing the button waits for a run of its own. A stop leaves
@@ -355,6 +393,13 @@ impl RunGuard {
             Notice::Queued => (None, true),
             Notice::Retry(retry) => (Some(retry), false),
         };
+        self.slot.record(Progress {
+            stage: stage.to_string(),
+            chunk,
+            chunks,
+            retry: retry.clone(),
+            queued,
+        });
         let _ = self
             .state
             .event_bus

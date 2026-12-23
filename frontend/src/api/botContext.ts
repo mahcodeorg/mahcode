@@ -1,6 +1,7 @@
 // Bot Context: the per-bot page of what is true right now.
 // Contract: `/api/bots/{id}/context*`. JSON is snake_case, timestamps are epoch ms.
 
+import type { ModelRetry } from './types';
 import type { WorkspaceHttpClient } from './workspacesHttp';
 
 export const CONTEXT_SECTIONS = [
@@ -31,6 +32,14 @@ export interface BotContextItem {
   confirmed_at: number | null;
 }
 
+export interface BotContextProgress {
+  stage: BotContextStage;
+  chunk: number;
+  chunks: number;
+  retry?: ModelRetry;
+  queued?: boolean;
+}
+
 export interface BotContext {
   enabled: boolean;
   /** The history is still being read for the first time; the bot gets no page. */
@@ -45,6 +54,8 @@ export interface BotContext {
   read_messages: number | null;
   total_messages: number | null;
   updating: boolean;
+  /** Where the running update is; absent before its first stage and on older daemons. */
+  progress?: BotContextProgress | null;
   pending_messages: number;
   /** Exactly what the bot would be given now. */
   rendered: string;

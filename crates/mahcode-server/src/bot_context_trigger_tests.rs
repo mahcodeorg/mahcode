@@ -352,3 +352,26 @@ async fn a_token_threshold_compaction_is_not_delayed_and_starts_no_update() {
     assert!(started(&drain(&mut events)).is_empty());
     listener.abort();
 }
+
+#[tokio::test]
+async fn a_client_opening_midway_sees_the_running_stage() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    turn_at(&fx, &bot, Utc::now(), "FACT: focus | First");
+    let gate = Arc::new(Semaphore::new(0));
+    *fx.model.gate.lock().unwrap() = Some(gate.clone());
+    let mut events = fx.state.event_bus.subscribe();
+    let update = try_spawn_update(&fx.state, &bot.id, "manual").unwrap();
+    wait_for(&mut events, |e| {
+        matches!(e, SystemEvent::BotContextProgress { stage, .. } if stage == "extracting")
+    })
+    .await;
+    let view = |fx: &Fixture| {
+        serde_json::to_value(crate::bot_context_edit::view(&fx.state, &bot).unwrap()).unwrap()
+    };
+    assert_eq!(view(&fx)["progress"]["stage"], "extracting");
+    assert_eq!(view(&fx)["progress"]["chunks"], 1);
+    gate.add_permits(1);
+    update.await.unwrap();
+    assert!(view(&fx)["progress"].is_null());
+}
