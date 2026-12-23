@@ -103,12 +103,14 @@ describe('BotSection rows', () => {
 });
 
 describe('BotSection heading', () => {
-  it('caps at four bots and disables + with the limit explained', () => {
-    const html = render(['1', '2', '3', '4', '5'].map((id) => makeBot(id)));
-    expect(html).toContain('data-bot-id="4"');
-    expect(html).not.toContain('data-bot-id="5"');
-    expect(html).toContain('aria-label="Add a bot to mahcode (max 4)"');
-    expect(html).toContain('disabled=""');
+  it('shows every bot, expanded or collapsed, and keeps + enabled', () => {
+    const bots = Array.from({ length: 20 }, (_, i) => makeBot(`n${i}`, { created_at: i }));
+    for (const collapsed of [false, true]) {
+      const html = render(bots, { collapsed });
+      expect(html.match(/data-bot-id="/g)).toHaveLength(20);
+      expect(html).toContain('aria-label="Add a bot to mahcode"');
+      expect(html).not.toContain('disabled=""');
+    }
   });
 
   it('offers + alone when there are no bots, and nothing when read-only', () => {

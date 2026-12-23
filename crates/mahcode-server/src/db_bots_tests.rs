@@ -160,8 +160,8 @@ fn bot_crud_and_lookup_by_session() {
 
     assert_eq!(db.list_bots(None).unwrap().len(), 2);
     assert_eq!(db.list_bots(Some("p1")).unwrap(), vec![b1]);
-    assert_eq!(db.count_bots_for_project("p1").unwrap(), 1);
-    assert_eq!(db.count_bots_for_project("missing").unwrap(), 0);
+    assert_eq!(db.list_bots(Some("p1")).unwrap().len(), 1);
+    assert_eq!(db.list_bots(Some("missing")).unwrap().len(), 0);
 
     let updated = db
         .update_bot(
@@ -190,7 +190,7 @@ fn bot_crud_and_lookup_by_session() {
     assert!(db.update_bot("missing", &BotPatch::default()).unwrap().is_none());
     assert!(db.delete_bot("b1").unwrap());
     assert!(!db.delete_bot("b1").unwrap());
-    assert_eq!(db.count_bots_for_project("p1").unwrap(), 0);
+    assert_eq!(db.list_bots(Some("p1")).unwrap().len(), 0);
 }
 
 #[test]
@@ -271,19 +271,4 @@ fn counts_schedules_and_managed_sessions() {
     assert_eq!(db.count_schedules_for_bot("b1").unwrap(), 1);
     assert_eq!(db.delete_schedules_for_bot("b1").unwrap(), 1);
     assert_eq!(db.count_schedules_for_bot("b1").unwrap(), 0);
-}
-
-#[test]
-fn insert_bot_checked_enforces_limit_atomically() {
-    let db = open_test_db();
-    seed_project(&db, "p1");
-
-    let s1 = seed_session(&db, "p1", None);
-    let s2 = seed_session(&db, "p1", None);
-    let s3 = seed_session(&db, "p1", None);
-
-    assert!(db.insert_bot_checked(&sample_bot("b1", "p1", s1, 1), 2).unwrap());
-    assert!(db.insert_bot_checked(&sample_bot("b2", "p1", s2, 2), 2).unwrap());
-    assert!(!db.insert_bot_checked(&sample_bot("b3", "p1", s3, 3), 2).unwrap());
-    assert_eq!(db.count_bots_for_project("p1").unwrap(), 2);
 }
