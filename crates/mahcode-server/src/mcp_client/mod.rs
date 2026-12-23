@@ -1,5 +1,6 @@
 mod config;
 mod self_ref;
+mod source;
 mod status_cache;
 mod transport;
 
@@ -9,11 +10,13 @@ use std::sync::Arc;
 use config::{discover_configs, project_is_trusted};
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::model::ImageAttachment;
+use mahcode_core::tool_deferral::ToolSource;
 use mahcode_core::{ToolDefinition, ToolResult};
 use serde_json::{Value, json};
 use tracing::{debug, warn};
 
 pub use config::McpServerStatus;
+pub use source::LiveMcpSource;
 pub use config::set_project_trusted;
 pub use self_ref::{SELF_REFERENCE, listen_port, self_granted, set_listen_port};
 pub use status_cache::{AUTO_MAX_AGE, McpStatusCache, NOT_STARTED, REFRESH_WINDOW, ReadMode};
@@ -59,85 +62,35 @@ fn classify_configured(
 /// Per-server failures remain in `statuses`, with source and failure category
 /// only; config values and authentication material are intentionally omitted.
 pub async fn discover_tools(workspace: &Path) -> (Vec<Arc<dyn AsyncTool>>, Vec<McpServerStatus>) {
-    let (configs, mut statuses) = discover_configs(workspace);
-    let project_trusted = project_is_trusted(workspace);
-    let mut tools = Vec::new();
-    for mut config in configs {
-        if config.project_local && !project_trusted {
-            statuses.push(McpServerStatus {
-                name: config.name,
-                source: config.source,
-                status: BLOCKED_UNTIL_TRUSTED.into(),
-            });
-            continue;
-        }
-        if let config::ServerTransport::Stdio { cwd, .. } = &mut config.transport
-            && cwd.is_none()
-        {
-            *cwd = Some(workspace.to_path_buf());
-        }
-        if !config.enabled {
-            statuses.push(McpServerStatus {
-                name: config.name,
-                source: config.source,
-                status: "disabled".into(),
-            });
-            continue;
-        }
-        match transport::McpConnection::connect(&config).await {
-            Ok((connection, definitions)) => {
-                let connection = Arc::new(tokio::sync::Mutex::new(connection));
-                let mut count = 0;
-                for definition in definitions {
-                    let Some(remote_name) = definition.get("name").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    let exposed_name = format!(
-                        "mcp__{}__{}",
-                        tool_name_segment(&config.name),
-                        tool_name_segment(remote_name)
-                    );
-                    let description = definition
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    let schema = definition
-                        .get("inputSchema")
-                        .cloned()
-                        .unwrap_or_else(|| json!({"type":"object"}));
-                    let tool = McpRemoteTool {
-                        name: exposed_name,
-                        description: format!(
-                            "MCP server '{}' tool '{}': {}",
-                            config.name, remote_name, description
-                        ),
-                        parameters: schema,
-                        connection: Arc::clone(&connection),
-                        remote_name: remote_name.to_owned(),
-                    };
-                    tools.push(Arc::new(tool) as Arc<dyn AsyncTool>);
-                    count += 1;
-                }
-                statuses.push(McpServerStatus {
-                    name: config.name,
-                    source: config.source,
-                    status: format!("connected; discovered {count} tools"),
-                });
-            }
-            Err(error) => {
-                warn!(server = %config.name, source = %config.source, error = %error, "MCP server discovery failed");
-                statuses.push(McpServerStatus {
-                    name: config.name,
-                    source: config.source,
-                    status: format!("unavailable: {error}"),
-                });
-            }
-        }
-    }
-    for status in &statuses {
-        debug!(server = %status.name, source = %status.source, status = %status.status, "MCP discovery status");
-    }
-    (tools, statuses)
+    let source = LiveMcpSource::connect(workspace).await;
+    (source.snapshot(), source.statuses())
+}
+
+/// One server's definition as a registry tool.
+fn remote_tool(
+    server: &str,
+    definition: &Value,
+    connection: &Arc<tokio::sync::Mutex<transport::McpConnection>>,
+) -> Option<Arc<dyn AsyncTool>> {
+    let remote_name = definition.get("name").and_then(Value::as_str)?;
+    let description = definition
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    Some(Arc::new(McpRemoteTool {
+        name: format!(
+            "mcp__{}__{}",
+            tool_name_segment(server),
+            tool_name_segment(remote_name)
+        ),
+        description: format!("MCP server '{server}' tool '{remote_name}': {description}"),
+        parameters: definition
+            .get("inputSchema")
+            .cloned()
+            .unwrap_or_else(|| json!({"type":"object"})),
+        connection: Arc::clone(connection),
+        remote_name: remote_name.to_owned(),
+    }))
 }
 
 /// Create a read-only tool exposing redacted per-server discovery results.

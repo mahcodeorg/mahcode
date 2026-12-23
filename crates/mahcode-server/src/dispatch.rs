@@ -22,6 +22,7 @@ use mahcode_agent::{
     system_prompts::manager_system_prompt,
 };
 use mahcode_core::{EventBus, Message, MessageId, Session, SessionId, SessionStatus, SystemEvent, tool::ToolRegistry};
+use mahcode_core::tool_deferral::{OnDemandSettings, ToolSource};
 use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
     read::ReadTool, shell::ShellTool, todo::TodoTool, write::WriteTool,
@@ -440,7 +441,11 @@ pub(crate) async fn dispatch_turn_locked(
     tools.register(Arc::new(state.todo_tool_for_session(&session_id)));
     tools.register(Arc::new(QuestionTool));
 
-    let (mcp_tools, mcp_statuses) = crate::mcp_client::discover_tools(&workspace_root).await;
+    // External MCP servers stay live for the turn: tools added, changed or
+    // removed while it runs are picked up by `tool_search` / `tool_call`.
+    let mcp = crate::mcp_client::LiveMcpSource::connect(&workspace_root).await;
+    let (mcp_tools, mcp_statuses) = (mcp.snapshot(), mcp.statuses());
+    let on_demand = OnDemandSettings { source: Some(mcp), policy: Default::default() };
     crate::mcp_client::McpStatusCache::global().record(&workspace_root, &mcp_statuses);
     for tool in &mcp_tools {
         tools.register(Arc::clone(tool));
@@ -510,6 +515,7 @@ pub(crate) async fn dispatch_turn_locked(
     // subagents.
     let build_child_base_tools = || {
         let mut reg = ToolRegistry::new();
+        reg.set_on_demand(on_demand.clone());
         reg.register(Arc::new(ReadTool));
         reg.register(Arc::new(WriteTool));
         reg.register(Arc::new(EditTool));
@@ -614,6 +620,7 @@ pub(crate) async fn dispatch_turn_locked(
         move |turn| crate::external_child_turn::run_external_child_turn(state.clone(), turn)
     });
     tools.register(Arc::new(subagent_tool));
+    tools.set_on_demand(on_demand.clone());
 
     if let Some(allowed) = profile_tools.as_deref() {
         match filter_registry(&tools, Some(allowed), None, None) {

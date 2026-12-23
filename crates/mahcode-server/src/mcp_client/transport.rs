@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::process::Stdio;
-use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use mahcode_core::ScrubSensitiveEnv;
 use serde_json::{Value, json};
@@ -17,7 +18,12 @@ const MAX_STDIO_LINE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_TOOL_CATALOG_BYTES: usize = 8 * 1024 * 1024;
 const MAX_TOOL_CATALOG_TOOLS: usize = 10_000;
 
-pub(super) struct McpConnection(ConnectedTransport);
+pub(super) struct McpConnection(ConnectedTransport, ListChanged);
+
+/// Set when a server announces `notifications/tools/list_changed`.
+pub(super) type ListChanged = Arc<AtomicBool>;
+
+const LIST_CHANGED: &str = "notifications/tools/list_changed";
 
 enum ConnectedTransport {
     Stdio(StdioClient),
@@ -26,6 +32,7 @@ enum ConnectedTransport {
 
 impl McpConnection {
     pub(super) async fn connect(config: &McpServerConfig) -> Result<(Self, Vec<Value>), String> {
+        let changed = ListChanged::default();
         let mut connection = Self(match &config.transport {
             ServerTransport::Stdio {
                 command,
@@ -33,13 +40,13 @@ impl McpConnection {
                 env,
                 cwd,
             } => ConnectedTransport::Stdio(
-                StdioClient::start(command, args, env, cwd.as_deref()).await?,
+                StdioClient::start(command, args, env, cwd.as_deref(), Arc::clone(&changed)).await?,
             ),
             ServerTransport::Http { url, headers } => {
-                ConnectedTransport::Http(HttpClient::new(url, headers)?)
+                ConnectedTransport::Http(HttpClient::new(url, headers, Arc::clone(&changed))?)
             }
             ServerTransport::Unsupported(reason) => return Err(reason.clone()),
-        });
+        }, changed);
         connection.initialize().await?;
         let tools = connection.list_tools().await?;
         Ok((connection, tools))
@@ -62,7 +69,12 @@ impl McpConnection {
         self.notify("notifications/initialized", json!({})).await
     }
 
-    async fn list_tools(&mut self) -> Result<Vec<Value>, String> {
+    /// The flag raised by the server's `tools/list_changed` notifications.
+    pub(super) fn list_changed(&self) -> ListChanged {
+        Arc::clone(&self.1)
+    }
+
+    pub(super) async fn list_tools(&mut self) -> Result<Vec<Value>, String> {
         let mut all = Vec::new();
         let mut catalog_bytes = 0;
         let mut cursor: Option<String> = None;
@@ -134,6 +146,7 @@ struct StdioClient {
     child: Child,
     input: tokio::process::ChildStdin,
     output: BufReader<tokio::process::ChildStdout>,
+    changed: ListChanged,
 }
 
 impl StdioClient {
@@ -142,6 +155,7 @@ impl StdioClient {
         args: &[String],
         env: &BTreeMap<String, String>,
         cwd: Option<&std::path::Path>,
+        changed: ListChanged,
     ) -> Result<Self, String> {
         let mut process = Command::new(command);
         // Scrub inherited daemon secrets first; explicitly configured `env`
@@ -174,6 +188,7 @@ impl StdioClient {
             child,
             input,
             output: BufReader::new(output),
+            changed,
         })
     }
 
@@ -218,6 +233,9 @@ impl StdioClient {
                 let Ok(value) = serde_json::from_str::<Value>(&line) else {
                     continue;
                 };
+                if value.get("method").and_then(Value::as_str) == Some(LIST_CHANGED) {
+                    self.changed.store(true, Ordering::Relaxed);
+                }
                 if value.get("id").and_then(Value::as_u64) != Some(id) {
                     continue;
                 }
@@ -301,10 +319,15 @@ struct HttpClient {
     headers: reqwest::header::HeaderMap,
     session_id: Option<String>,
     protocol_version: Option<String>,
+    changed: ListChanged,
 }
 
 impl HttpClient {
-    fn new(url: &str, configured_headers: &BTreeMap<String, String>) -> Result<Self, String> {
+    fn new(
+        url: &str,
+        configured_headers: &BTreeMap<String, String>,
+        changed: ListChanged,
+    ) -> Result<Self, String> {
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(
             reqwest::header::ACCEPT,
@@ -330,6 +353,7 @@ impl HttpClient {
             headers,
             session_id: None,
             protocol_version: None,
+            changed,
         })
     }
 
@@ -387,6 +411,9 @@ impl HttpClient {
             return Ok(Value::Null);
         }
         if content_type.contains("text/event-stream") {
+            if body.contains(LIST_CHANGED) {
+                self.changed.store(true, Ordering::Relaxed);
+            }
             parse_sse_response(&body, request_id.as_ref())
         } else {
             serde_json::from_str(&body).map_err(|_| "invalid JSON from MCP HTTP server".to_string())

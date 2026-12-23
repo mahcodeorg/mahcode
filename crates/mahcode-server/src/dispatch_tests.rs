@@ -807,18 +807,9 @@ async fn subagent_tool_is_registered_in_tool_registry() {
 
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
-    assert!(
-        requests[0]
-            .tools
-            .iter()
-            .any(|definition| definition.name == "subagent"),
-        "expected `subagent` in registered tool definitions, got: {:?}",
-        requests[0]
-            .tools
-            .iter()
-            .map(|definition| definition.name.as_str())
-            .collect::<Vec<&str>>()
-    );
+    // `spawn_agent` is sent; its alias `subagent` is loaded on demand.
+    assert!(requests[0].tools.iter().any(|definition| definition.name == "spawn_agent"));
+    assert!(requests[0].messages[0].content.contains("subagent"));
 }
 
 #[tokio::test]

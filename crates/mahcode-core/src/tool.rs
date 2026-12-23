@@ -19,6 +19,7 @@ use thiserror::Error;
 
 use crate::model::{MessageId, SessionId, ToolCall, ToolResult};
 use crate::process::ProcessHost;
+use crate::tool_deferral::{OnDemandSettings, TOOL_CALL, TOOL_SEARCH};
 
 // ---------------------------------------------------------------------------
 // ToolError
@@ -351,6 +352,7 @@ pub trait AsyncTool: Send + Sync {
 /// In-memory registry of tools keyed by name.
 pub struct ToolRegistry {
     tools: HashMap<String, Arc<dyn AsyncTool>>,
+    on_demand: Option<OnDemandSettings>,
 }
 
 impl ToolRegistry {
@@ -358,7 +360,23 @@ impl ToolRegistry {
     pub fn new() -> Self {
         Self {
             tools: HashMap::new(),
+            on_demand: None,
         }
+    }
+
+    /// Load less used tools on demand when a runner takes this registry.
+    pub fn set_on_demand(&mut self, settings: OnDemandSettings) {
+        self.on_demand = Some(settings);
+    }
+
+    /// The on-demand settings, when enabled.
+    pub fn on_demand(&self) -> Option<&OnDemandSettings> {
+        self.on_demand.as_ref()
+    }
+
+    /// Remove and return a tool.
+    pub fn remove(&mut self, name: &str) -> Option<Arc<dyn AsyncTool>> {
+        self.tools.remove(name)
     }
 
     /// Register a tool, keyed by its [`AsyncTool::name`].
@@ -381,9 +399,17 @@ impl ToolRegistry {
         self.tools.values().map(Arc::clone).collect()
     }
 
-    /// Return the [`ToolDefinition`] of every registered tool.
+    /// Return the [`ToolDefinition`] of every registered tool, in a stable
+    /// order (by name, the on-demand tools last) so that provider prompt
+    /// caches survive from one request to the next.
     pub fn definitions(&self) -> Vec<ToolDefinition> {
-        self.tools.values().map(|tool| tool.definition()).collect()
+        let mut definitions: Vec<ToolDefinition> =
+            self.tools.values().map(|tool| tool.definition()).collect();
+        definitions.sort_by(|a, b| {
+            let meta = |name: &str| name == TOOL_SEARCH || name == TOOL_CALL;
+            (meta(&a.name), &a.name).cmp(&(meta(&b.name), &b.name))
+        });
+        definitions
     }
 
     /// Execute a [`ToolCall`] through the registered tool.
