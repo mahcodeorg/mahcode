@@ -10,7 +10,14 @@
 
 - Gemini behind an OpenAI-compatible gateway streams tool calls with no `index`; the parser failed the turn (`missing field index`). `index` is now optional and unnumbered fragments are matched by call id.
 - On-demand tools checked against real models through a local WireLLM gateway: `wirellm/main` (NVIDIA Nemotron), `claude-haiku-5-5` and `gemini-2.5-flash` (with many upstream 502s) each ran deferred and core tools, with later requests carrying the calls to tools not in the tools array.
-- Gates (after merging `main` f462e6f): `cargo check`, `clippy -D warnings` (also `--all-targets`), `cargo test --workspace` 2,993 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines.
+- Gates (after merging `main` 265dde3): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,992 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines.
+
+### No limit on bots per project (2026-12-24)
+
+- Removed `MAX_BOTS_PER_PROJECT`, both create checks, `insert_bot_checked` (its only job was the limit), `409 bot_limit_reached`, the sidebar's 4-row cut and the disabled "+".
+- Checked with 1, 5 and 20 bots on a throwaway daemon (desktop dark, 390 px): everything lists and scrolls, the BOTS section collapses to faces, a 21st was created through "+".
+- Left as is: the idle sweep reads each bot's history several times every 2 minutes; bot lists read compacted bots' histories on every refresh; quota reminders for many bots share one reset time; the expanded BOTS section pushes Sessions below the fold.
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest`, `tsc -b`, production build.
 
 ### Telegram step 2: chatting with Project Bots (2026-12-24)
 

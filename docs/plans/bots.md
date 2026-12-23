@@ -5,10 +5,10 @@
 
 ## 1. Concept & Design Principles
 
-A **Project Bot** is a persistent, role-scoped manager channel bound to a **Project** (capped at **4 bots per project**).
+A **Project Bot** is a persistent, role-scoped manager channel bound to a **Project**. A project can have any number of bots.
 
 - **Core = a normal `Session`.** No new composer, transcript renderer, or streaming protocol. A Bot is a thin metadata/settings record pointing to a regular mahcode `SessionId`.
-- **Project-scoped, workspace-spanning.** Bots live directly under the project header (above its git-worktree workspaces) as a compact row of up to **4 square avatars**. Because they sit above individual workspaces, a bot acts as the top-level manager across every workspace in that project (and can inspect other projects via MCP when asked).
+- **Project-scoped, workspace-spanning.** Bots live directly under the project header (above its git-worktree workspaces) as a BOTS section listing every bot. Because they sit above individual workspaces, a bot acts as the top-level manager across every workspace in that project (and can inspect other projects via MCP when asked).
 - **Lean prompt injection (no Frankenstein).** External CLI engines (Claude Code, Antigravity, Codex) and native sessions receive a short, byte-stable identity note and charter describing the bot's purpose and how to use `local-mahcode` MCP tools. Detailed parameter schemas live in the MCP tool definitions, not in the system prompt.
 - **Lossless-tail generic compaction.** Because a bot runs for weeks, it has a generic split-tail rolling compactor (isolated to bots for v1, designed for reuse on regular sessions later) that summarizes older history using a configurable native model + editable prompt while preserving the recent tail verbatim across **all** providers (native, Claude Code, Antigravity, Codex) without wiping visual scrollback.
 - **Event-driven supervision.** Bots do not block-poll worker sessions. When a bot-owned worker finishes or needs input, the daemon wakes the bot automatically.
@@ -41,9 +41,9 @@ CREATE TABLE IF NOT EXISTS bots (
 CREATE INDEX IF NOT EXISTS idx_bots_project ON bots(project_id);
 ```
 - `description` says what the bot is for, for people reading the UI. `instructions` is the charter that drives behaviour; only `instructions` reaches the bot's prompt. Whitespace is collapsed to single spaces and an empty string clears it (`422 invalid_description` above 160 characters).
-- Hard limit enforced on create: **at most 4 bots per `project_id`** (`409 bot_limit_reached`).
+- No limit on the number of bots per `project_id`.
 - When a bot is created, the server creates its backing `Session` in `project_id` (using the requested `model`, optional `agent`, title = bot `name`, `working_dir` = project path) in the same flow.
-- Bot sessions are excluded from regular workspace session rows in the sidebar (they are rendered in the project's 4-slot square avatar strip instead).
+- Bot sessions are excluded from regular workspace session rows in the sidebar (they are rendered in the project's BOTS section instead).
 
 ### 2.2 `bot_checkpoints` table (non-destructive split-tail compaction)
 ```sql
@@ -77,7 +77,7 @@ CREATE INDEX IF NOT EXISTS idx_bot_checkpoints_session ON bot_checkpoints(sessio
 |---|---|
 | `GET /api/bots` | List all bots (optional `?project_id=...`), enriched with live session status, `unread`, `attention`, `context_tokens`, `selected_model`, `managed_session_count`, `schedule_count`. |
 | `GET /api/projects/{project_id}/bots` | List bots belonging to `project_id`. |
-| `POST /api/projects/{project_id}/bots` | Create a bot + its backing session. Enforces max 4 per project (`409 bot_limit_reached`). Body: `{ name, description?, icon?, color?, instructions?, model?, compactor_model?, compactor_prompt?, auto_compact_tokens?, keep_recent_turns? }`. |
+| `POST /api/projects/{project_id}/bots` | Create a bot + its backing session. Body: `{ name, description?, icon?, color?, instructions?, model?, compactor_model?, compactor_prompt?, auto_compact_tokens?, keep_recent_turns? }`. |
 | `GET /api/bots/{id}` | Get full bot record + live stats + latest checkpoint metadata. |
 | `PATCH /api/bots/{id}` | Update `name` (also updates backing session title), `description`, `icon`, `color`, `instructions`, `compactor_model`, `compactor_prompt`, `auto_compact_tokens`, `keep_recent_turns`. |
 | `DELETE /api/bots/{id}` | Delete bot, its bot-targeted schedules, and its backing session (refuses `409` while the bot session is actively running). |
@@ -212,8 +212,8 @@ Add to `local-mahcode`:
 
 1. **Project Bot Strip (Sidebar):**
    - Rendered directly under each project header, above its workspaces.
-   - Up to **4 square avatars** (`w-8 h-8 rounded-lg`), showing bot icon/initials, subtle color tint, active ring when selected, and corner status dot (purple working / green done-unread / amber needs-attention).
-   - `+` square button when `< 4` bots (or via project `⋯` menu) opens a clean **Create Bot** dialog (Name, Icon/Color, Purpose/Instructions, Model, Auto-compact threshold).
+   - **Square avatars**, one per bot (`w-8 h-8 rounded-lg`), showing bot icon/initials, subtle color tint, active ring when selected, and corner status dot (purple working / green done-unread / amber needs-attention).
+   - `+` square button (or via project `⋯` menu) opens a clean **Create Bot** dialog (Name, Icon/Color, Purpose/Instructions, Model, Auto-compact threshold).
    - Bot sessions are filtered out of normal workspace session lists so they don't appear twice.
 2. **Custom Bot Overview Tab (`BotOverview.tsx`):**
    - Rendered in the right-hand Overview panel whenever the active session is a Bot session:

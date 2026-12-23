@@ -159,10 +159,10 @@ async fn create_list_get_patch_delete_bot() {
 }
 
 #[tokio::test]
-async fn enforces_four_bot_limit_per_project() {
-    let (_state, router, _dir) = fixture(&["proj-a", "proj-b"]);
+async fn creates_and_lists_many_bots_in_one_project() {
+    let (_state, router, _dir) = fixture(&["proj-a"]);
 
-    for i in 0..4 {
+    for i in 0..20 {
         let (st, _) = send_json(
             &router,
             Method::POST,
@@ -173,25 +173,11 @@ async fn enforces_four_bot_limit_per_project() {
         assert_eq!(st, StatusCode::CREATED);
     }
 
-    let (st, body) = send_json(
-        &router,
-        Method::POST,
-        "/api/projects/proj-a/bots",
-        Some(json!({ "name": "Fifth Bot" })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::CONFLICT);
-    assert_eq!(body["error"], "bot_limit_reached");
-
-    // Different project still has room.
-    let (st, _) = send_json(
-        &router,
-        Method::POST,
-        "/api/projects/proj-b/bots",
-        Some(json!({ "name": "Other Project Bot" })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::CREATED);
+    for path in ["/api/projects/proj-a/bots", "/api/bots?project_id=proj-a", "/api/bots"] {
+        let (st, listed) = send_json(&router, Method::GET, path, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(listed.as_array().unwrap().len(), 20, "{path}");
+    }
 }
 
 #[tokio::test]
