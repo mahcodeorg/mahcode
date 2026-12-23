@@ -2,8 +2,8 @@
 //!
 //! Connections are kept, so a server is not restarted by a refresh. A refresh
 //! re-reads the configuration (new, changed and removed servers, with the same
-//! trust rule), and re-lists the tools of servers that announced a change or,
-//! for a search or a miss, whose listing has aged.
+//! trust rule), and re-lists the tools of servers that announced a change, or
+//! of all of them for a search or a (rate-limited) miss.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use super::config::{McpServerConfig, ServerTransport, discover_configs, project_
 use super::transport::{ListChanged, McpConnection};
 use super::{BLOCKED_UNTIL_TRUSTED, McpServerStatus, debug, remote_tool, warn};
 
-/// How often a search, and separately a miss, may re-list unchanged servers.
+/// How often a miss may re-list unchanged servers and retry failed ones.
 const MIN_INTERVAL: Duration = Duration::from_secs(2);
 
 struct Server {
@@ -35,7 +35,6 @@ struct State {
     servers: BTreeMap<String, Server>,
     /// Rows of declarations that cannot be connected.
     notes: Vec<McpServerStatus>,
-    listed: Option<Instant>,
     missed: Option<Instant>,
 }
 
@@ -127,7 +126,6 @@ impl LiveMcpSource {
         });
         let mut state = source.state.lock().await;
         source.reconcile(&mut state, false).await;
-        state.listed = Some(Instant::now());
         source.publish(&state);
         drop(state);
         for row in source.statuses() {
@@ -180,16 +178,14 @@ impl LiveMcpSource {
 
     async fn update(&self, reason: Refresh) {
         let mut state = self.state.lock().await;
-        let aged = |at: Option<Instant>| at.is_none_or(|at| at.elapsed() >= self.min_interval);
-        let relist_all = match reason {
-            Refresh::Call => false,
-            Refresh::Search => aged(state.listed),
-            Refresh::Miss => aged(state.missed),
-        };
-        if reason == Refresh::Miss && relist_all {
+        let miss = reason == Refresh::Miss
+            && state.missed.is_none_or(|at| at.elapsed() >= self.min_interval);
+        if miss {
             state.missed = Some(Instant::now());
         }
-        self.reconcile(&mut state, reason == Refresh::Miss && relist_all).await;
+        // A failed server is retried on a miss only: connecting can be slow.
+        self.reconcile(&mut state, miss).await;
+        let relist_all = miss || reason == Refresh::Search;
         let mut gone = Vec::new();
         for (name, server) in &mut state.servers {
             let announced = server.live.as_ref().is_some_and(|(_, changed)| changed.load(Ordering::Relaxed));
@@ -201,9 +197,6 @@ impl LiveMcpSource {
             if let Some(server) = state.servers.remove(&name) {
                 state.servers.insert(name, open(server.config, false).await);
             }
-        }
-        if relist_all {
-            state.listed = Some(Instant::now());
         }
         self.publish(&state);
     }

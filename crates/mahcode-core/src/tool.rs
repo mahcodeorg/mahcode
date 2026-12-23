@@ -19,7 +19,7 @@ use thiserror::Error;
 
 use crate::model::{MessageId, SessionId, ToolCall, ToolResult};
 use crate::process::ProcessHost;
-use crate::tool_deferral::{OnDemandSettings, TOOL_CALL, TOOL_SEARCH};
+use crate::tool_deferral::OnDemandSettings;
 
 // ---------------------------------------------------------------------------
 // ToolError
@@ -399,17 +399,9 @@ impl ToolRegistry {
         self.tools.values().map(Arc::clone).collect()
     }
 
-    /// Return the [`ToolDefinition`] of every registered tool, in a stable
-    /// order (by name, the on-demand tools last) so that provider prompt
-    /// caches survive from one request to the next.
+    /// Return the [`ToolDefinition`] of every registered tool.
     pub fn definitions(&self) -> Vec<ToolDefinition> {
-        let mut definitions: Vec<ToolDefinition> =
-            self.tools.values().map(|tool| tool.definition()).collect();
-        definitions.sort_by(|a, b| {
-            let meta = |name: &str| name == TOOL_SEARCH || name == TOOL_CALL;
-            (meta(&a.name), &a.name).cmp(&(meta(&b.name), &b.name))
-        });
-        definitions
+        self.tools.values().map(|tool| tool.definition()).collect()
     }
 
     /// Execute a [`ToolCall`] through the registered tool.

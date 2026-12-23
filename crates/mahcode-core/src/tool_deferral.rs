@@ -42,7 +42,7 @@ pub fn strip_tool_schemas(output: &str) -> Cow<'_, str> {
 pub enum Refresh {
     /// A tool is about to run: only known changes.
     Call,
-    /// A search: also re-list when the last listing has aged.
+    /// A search: re-list every server.
     Search,
     /// Something was not found or failed: re-read once, rate-limited.
     Miss,

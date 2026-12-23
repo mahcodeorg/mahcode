@@ -37,6 +37,15 @@ fn distance(left: &str, right: &str) -> usize {
     levenshtein(&left, &right)
 }
 
+/// One pair of neighbouring letters swapped.
+fn is_swap(left: &str, right: &str) -> bool {
+    let left: Vec<char> = left.chars().collect();
+    let right: Vec<char> = right.chars().collect();
+    let differ: Vec<usize> = (0..left.len()).filter(|&i| right.get(i) != Some(&left[i])).collect();
+    left.len() == right.len()
+        && matches!(differ[..], [a, b] if b == a + 1 && left[a] == right[b] && left[b] == right[a])
+}
+
 /// Allowed edits: none for short words, one from 4 characters, two from 8.
 fn is_typo(term: &str, word: &str) -> bool {
     let budget = match term.chars().count() {
@@ -44,7 +53,7 @@ fn is_typo(term: &str, word: &str) -> bool {
         4..=7 => 1,
         _ => 2,
     };
-    distance(term, word) <= budget
+    distance(term, word) <= budget || is_swap(term, word)
 }
 
 fn word_score(term: &str, word: &str) -> usize {
@@ -79,8 +88,8 @@ pub(super) fn rank(query: &str, definitions: &[ToolDefinition]) -> Vec<usize> {
                 .iter()
                 .map(|term| best(term, &name) * 3 + best(term, &description))
                 .sum();
-            // One weak description hit is noise.
-            (score >= 5).then_some((score, definition.name.as_str(), index))
+            // At least a typo-level match of one word.
+            (score >= 4).then_some((score, definition.name.as_str(), index))
         })
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));

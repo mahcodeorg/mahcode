@@ -29,6 +29,8 @@ mod dispatch_batch_tests;
 mod dispatch_compaction_tests;
 #[path = "dispatch_live_persistence_tests.rs"]
 mod dispatch_live_persistence_tests;
+#[path = "dispatch_on_demand_tests.rs"]
+mod dispatch_on_demand_tests;
 #[path = "dispatch_subagent_persistence_tests.rs"]
 mod dispatch_subagent_persistence_tests;
 #[path = "dispatch_tool_policy_tests.rs"]

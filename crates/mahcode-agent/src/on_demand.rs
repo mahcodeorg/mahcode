@@ -136,18 +136,13 @@ pub(crate) fn apply(mut registry: ToolRegistry) -> (ToolRegistry, Option<OnDeman
         .map(|tool| tool.name().to_string())
         .filter(|name| registry.has(name))
         .collect();
-    let candidates: Vec<String> = registry
+    let deferrable: Vec<ToolDefinition> = registry
         .definitions()
-        .iter()
+        .into_iter()
         .filter(|d| !ALWAYS_LOADED.contains(&d.name.as_str()))
-        .map(|d| d.name.clone())
         .collect();
-    let total: usize = registry
-        .definitions()
-        .iter()
-        .filter(|d| candidates.contains(&d.name))
-        .map(size)
-        .sum();
+    let total: usize = deferrable.iter().map(size).sum();
+    let candidates: Vec<String> = deferrable.into_iter().map(|d| d.name).collect();
     let defer = total >= DEFER_THRESHOLD_CHARS;
     // Under an allowlist nothing new can ever be permitted.
     let searchable = defer || (settings.source.is_some() && settings.policy.allowed.is_none());
