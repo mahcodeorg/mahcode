@@ -6,6 +6,12 @@
 
 ---
 
+### E9 Q6 — usage detail card + Used/Left (2026-12-23)
+
+- `UsageDetailCard.tsx`: icon, name · plan, "Updated … ago ↻", status + message for non-ok, one block per group with every window (`5h · resets in …`, multiplier, full-width bar by used tone, %), `Used ⇅ / Left ⇅` toggle (`onModeChange`). ←/Esc returns to the row.
+- `UsagePanel.tsx`: popover + card to the right; card opens on →/Enter/click and on row hover. Mode is a prop/callback — persisting it in `ui_state.prefs.usage` waits for nchanged-agent (mailbox #69).
+- Gates: `tsc -b` clean, `vitest run` 1,543 passed, `check-naming.sh` clean. No Rust changes. Not checked in a running app.
+
 ### E9 Q5 — usage popover (2026-12-23)
 
 - `frontend/src/components/usage/`: `usageModel.ts` (order/hide by prefs, `not_configured` hidden unless nothing else is left, Used/Left flip, headline, status text, grouped summary; tones reuse `quotaTone`, reset-in reuses `formatResetIn`), `UsageRow.tsx`, `UsagePopover.tsx` ("Usage · all agents", refresh all, settings, rows with plan / reset-in / bar / %, error texts, stale marker, footer history + disabled "Manage accounts · coming soon"). Menu keyboard: ↑/↓, →/Enter on a row opens details, ←/Esc closes. Props-only, not mounted yet (Q4 strip mounts it).

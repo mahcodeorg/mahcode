@@ -7,7 +7,7 @@ import type {
   UsageStatus,
   UsageWindow,
 } from '../../api/usage';
-import { formatResetIn } from '../../session/quotaModel';
+import { formatCacheAge, formatResetIn } from '../../session/quotaModel';
 import { formatQuotaPercent, quotaTone, type QuotaMeterTone } from '../shell/quotaMeter';
 
 export interface UsageGroupSummaryItem {
@@ -67,6 +67,13 @@ export function rowTone(used: number): QuotaMeterTone {
 /** Format an ISO reset timestamp into a compact relative duration (e.g. `"3d 20h"`). */
 export function resetIn(resetsAt: string | null | undefined, nowMs = Date.now()): string | null {
   return formatResetIn(resetsAt, nowMs);
+}
+
+/** Format a snapshot's `fetched_at` timestamp for the detail card header (e.g. `"Updated just now"`). */
+export function updatedLabel(fetchedAt: string | null | undefined, nowMs = Date.now()): string | null {
+  const age = formatCacheAge(fetchedAt, nowMs);
+  if (!age) return null;
+  return age === '<1m ago' ? 'Updated just now' : `Updated ${age}`;
 }
 
 /** Human-readable state label for a provider status. */

@@ -13,13 +13,13 @@ import {
   statusText,
 } from './usageModel';
 
-const TONE_BG: Record<QuotaMeterTone, string> = {
+export const TONE_BG: Record<QuotaMeterTone, string> = {
   ok: 'bg-accent',
   warn: 'bg-warn',
   danger: 'bg-danger',
 };
 
-function UsageProviderMark({ id }: { id: UsageProviderId }) {
+export function UsageProviderMark({ id }: { id: UsageProviderId }) {
   const key = id === 'claude' ? 'claude-code' : id;
   return <ProviderIcon provider={key} className="h-4 w-4 shrink-0" />;
 }
@@ -59,6 +59,7 @@ export interface UsageRowProps {
   refreshing?: boolean;
   focused?: boolean;
   onFocus?: () => void;
+  onHover?: (id: UsageProviderId) => void;
   onRefresh: (id: UsageProviderId) => void;
   onOpenDetails: (id: UsageProviderId) => void;
   rowRef?: (el: HTMLDivElement | null) => void;
@@ -71,6 +72,7 @@ export function UsageRow({
   refreshing = false,
   focused = false,
   onFocus,
+  onHover,
   onRefresh,
   onOpenDetails,
   rowRef,
@@ -88,6 +90,7 @@ export function UsageRow({
       tabIndex={focused ? 0 : -1}
       data-provider-id={provider.id}
       onFocus={onFocus}
+      onMouseEnter={() => onHover?.(provider.id)}
       onClick={() => onOpenDetails(provider.id)}
       className={clsx(
         'group flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-[13px] outline-none transition-colors',

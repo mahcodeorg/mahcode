@@ -14,6 +14,7 @@ export interface UsagePopoverProps {
   onRefresh: (id: UsageProviderId) => void;
   onOpenSettings: () => void;
   onOpenDetails: (id: UsageProviderId) => void;
+  onHoverProvider?: (id: UsageProviderId) => void;
   onOpenHistory: () => void;
   onClose: () => void;
 }
@@ -96,6 +97,7 @@ export function UsagePopover({
   onRefresh,
   onOpenSettings,
   onOpenDetails,
+  onHoverProvider,
   onOpenHistory,
   onClose,
 }: UsagePopoverProps) {
@@ -172,6 +174,7 @@ export function UsagePopover({
               refreshing={isProviderRefreshing(provider.id)}
               focused={activeIndex === idx}
               onFocus={() => setFocusedIndex(idx)}
+              onHover={onHoverProvider}
               onRefresh={onRefresh}
               onOpenDetails={onOpenDetails}
               rowRef={(el) => {
