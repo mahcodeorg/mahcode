@@ -45,6 +45,7 @@ function isInPlaceStreamingDelta(
     prev.retry === next.retry &&
     prev.phase?.kind === next.phase?.kind &&
     prev.compacting === next.compacting &&
+    prev.compactingSince === next.compactingSince &&
     prev.turnStartedAt === next.turnStartedAt &&
     prev.migration === next.migration &&
     prev.handoff === next.handoff &&

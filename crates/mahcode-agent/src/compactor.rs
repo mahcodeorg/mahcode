@@ -21,7 +21,9 @@ use crate::summary_guard::{
     Baseline, CHECKPOINT_BUDGET_CHARS, baseline_from_messages, guarded_summary, with_carry_over,
     with_checkpoint_rules,
 };
-use crate::summary_request::{TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit};
+use crate::summary_request::{
+    TRUNCATED_SUMMARY, open_summary_stream, publish_summary_progress, set_summary_output_limit,
+};
 pub use crate::system_prompts::DEFAULT_COMPACTION_PROMPT;
 use mahcode_core::{EventBus, Message, Session, SessionId, SystemEvent};
 use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
@@ -92,6 +94,7 @@ impl std::fmt::Display for CompactionTrigger {
 
 /// Stream one synthesis and return the checkpoint body without its wrappers.
 ///
+/// Content and thinking deltas are published to `progress` when given.
 /// Cancellation is polled between chunks. The session is not touched here, so
 /// a cancelled compaction leaves the history unchanged.
 async fn synthesize(
@@ -99,6 +102,7 @@ async fn synthesize(
     mut request: CompletionRequest,
     session_id: SessionId,
     cancel_token: &CancellationToken,
+    progress: Option<&EventBus>,
 ) -> Result<String, AgentError> {
     set_summary_output_limit(&mut request);
     let stream_result = tokio::select! {
@@ -137,8 +141,19 @@ async fn synthesize(
         if chunk.is_truncation() {
             return Err(AgentError::CompactionFailed(TRUNCATED_SUMMARY.into()));
         }
-        if let StreamChunk::Content(delta) = chunk {
-            summary.push_str(&delta);
+        match chunk {
+            StreamChunk::Content(delta) => {
+                summary.push_str(&delta);
+                if let Some(bus) = progress {
+                    publish_summary_progress(bus, session_id, &delta, false);
+                }
+            }
+            StreamChunk::Thinking(delta) => {
+                if let Some(bus) = progress {
+                    publish_summary_progress(bus, session_id, &delta, true);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -171,6 +186,8 @@ async fn synthesize(
 pub struct ContextCompactor {
     /// Optional event bus compaction completion is published to.
     event_bus: Option<EventBus>,
+    /// Optional event bus that receives only live summary progress.
+    progress_bus: Option<EventBus>,
 }
 
 impl ContextCompactor {
@@ -184,6 +201,13 @@ impl ContextCompactor {
     /// broadcast around a successful synthesis.
     pub fn with_event_bus(mut self, event_bus: EventBus) -> Self {
         self.event_bus = Some(event_bus);
+        self
+    }
+
+    /// Publish live summary progress to `event_bus` without the start and
+    /// completion events, for callers that announce those themselves.
+    pub fn with_progress_bus(mut self, event_bus: EventBus) -> Self {
+        self.progress_bus = Some(event_bus);
         self
     }
 
@@ -330,14 +354,17 @@ impl ContextCompactor {
 
         let baselines: Vec<Baseline> = baseline.as_deref().map(Baseline::whole).into_iter().collect();
         let session_id = session.id;
+        let progress = self.progress_bus.as_ref().or(self.event_bus.as_ref());
         let guarded = guarded_summary(&baselines, budget_chars, |feedback| {
+            // A retry must not append a second document to the live preview.
+            let progress = progress.filter(|_| feedback.is_none());
             let mut messages = request_messages.clone();
             if let Some(feedback) = feedback {
                 messages.push(Message::user(session_id, feedback));
             }
             let request =
                 CompletionRequest::new(model.unwrap_or("mahcode-compactor"), messages);
-            synthesize(&provider, request, session_id, &cancel_token)
+            synthesize(&provider, request, session_id, &cancel_token, progress)
         })
         .await?;
         let clean_summary = match (&baseline, &guarded.loss) {

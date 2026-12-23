@@ -60,6 +60,8 @@ pub use mahcode_core::{Message, MessageId, Role, Session, SessionId, TokenUsage,
 #[cfg(test)]
 mod compactor_tests;
 #[cfg(test)]
+mod compactor_progress_tests;
+#[cfg(test)]
 mod context_tests;
 #[cfg(test)]
 mod lib_tests;

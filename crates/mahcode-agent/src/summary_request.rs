@@ -1,5 +1,6 @@
 //! Output room for summarizer requests. Chat turns are not affected.
 
+use mahcode_core::{EventBus, SessionId, SystemEvent};
 use mahcode_provider::{
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, lookup_model_metadata,
 };
@@ -15,6 +16,21 @@ const MIN_ANSWER_TOKENS: u32 = 1_024;
 /// Error text for output that stopped at the length limit.
 pub const TRUNCATED_SUMMARY: &str =
     "the summary was cut off at the model's output limit and was discarded";
+
+/// Publish one chunk of a summary being written as a live progress event.
+///
+/// The event is transient (never persisted): it only drives the on-screen
+/// preview. Empty deltas are skipped.
+pub fn publish_summary_progress(bus: &EventBus, session_id: SessionId, delta: &str, thinking: bool) {
+    if delta.is_empty() {
+        return;
+    }
+    let _ = bus.publish(SystemEvent::SessionSummaryProgress {
+        session_id,
+        delta: delta.to_string(),
+        thinking,
+    });
+}
 
 /// `max_tokens` for a summary: the wanted room on top of any thinking budget,
 /// within the model's limit when known, always above the budget.

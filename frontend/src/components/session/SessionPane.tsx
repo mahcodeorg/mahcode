@@ -35,6 +35,7 @@ import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
+import { CompactionProgressCard } from './CompactionProgressCard';
 import { SummaryProgressCard } from './SummaryProgressCard';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
@@ -733,12 +734,7 @@ export function SessionPane({
             />
           )}
           {isCompacting ? (
-            <SummaryProgressCard
-              testId="compaction-progress-card"
-              headline="Compacting session…"
-              subline="Summarizing older turns while keeping recent messages verbatim."
-              footnote="The chat is locked until compaction finishes."
-            />
+            <CompactionProgressCard preview={state.summaryPreview} startedAt={state.compactingSince} />
           ) : null}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {

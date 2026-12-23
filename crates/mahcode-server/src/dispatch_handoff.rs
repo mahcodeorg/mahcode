@@ -22,7 +22,7 @@ use mahcode_agent::{
     system_prompts::DEFAULT_HANDOFF_PROMPT,
 };
 use mahcode_agent::summary_request::{
-    TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit_for,
+    TRUNCATED_SUMMARY, publish_summary_progress, open_summary_stream, set_summary_output_limit_for,
 };
 use mahcode_core::{Message, SessionId, SessionStatus, SystemEvent};
 use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
@@ -414,23 +414,6 @@ fn handoff_request_model(selected_model_id: &str) -> (String, String, Option<Str
     (base_model_id, api_model, effort)
 }
 
-/// Publish one chunk of the summary as a live progress event.
-///
-/// The event is transient (never persisted): it only drives the on-screen
-/// preview of the summary while it is being written.
-fn publish_summary_progress(
-    state: &AppState,
-    session_id: SessionId,
-    delta: &str,
-    thinking: bool,
-) {
-    let _ = state.event_bus.publish(SystemEvent::SessionSummaryProgress {
-        session_id,
-        delta: delta.to_string(),
-        thinking,
-    });
-}
-
 /// Synthesize the handoff document, retrying once and carrying over the
 /// earlier checkpoint or briefing when the result loses it.
 async fn summarize_for_handoff(
@@ -521,7 +504,7 @@ async fn synthesize_handoff_summary(
                         let _ = tx.send(HandoffStreamEvent::Thinking { delta: delta.clone() });
                     }
                     if preview {
-                        publish_summary_progress(state, source_session_id, &delta, true);
+                        publish_summary_progress(&state.event_bus, source_session_id, &delta, true);
                     }
                 }
             }
@@ -532,7 +515,7 @@ async fn synthesize_handoff_summary(
                         let _ = tx.send(HandoffStreamEvent::Delta { delta: delta.clone() });
                     }
                     if preview {
-                        publish_summary_progress(state, source_session_id, &delta, false);
+                        publish_summary_progress(&state.event_bus, source_session_id, &delta, false);
                     }
                 }
             }

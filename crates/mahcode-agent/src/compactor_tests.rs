@@ -461,10 +461,15 @@ async fn compact_publishes_compaction_completed_event() {
         SystemEvent::CompactionStarted { session_id } if session_id == session.id
     ));
 
-    let event = timeout(Duration::from_secs(5), receiver.recv())
-        .await
-        .expect("completion event must arrive")
-        .expect("receive must not lag");
+    let event = loop {
+        let event = timeout(Duration::from_secs(5), receiver.recv())
+            .await
+            .expect("completion event must arrive")
+            .expect("receive must not lag");
+        if !matches!(event, SystemEvent::SessionSummaryProgress { .. }) {
+            break event;
+        }
+    };
 
     match event {
         SystemEvent::CompactionCompleted {

@@ -133,6 +133,8 @@ export interface SessionViewState {
   parentSessionId: string | null;
   subagents: Record<string, ChildLink>;
   compacting: boolean;
+  /** When the running compaction started or was first seen here (ms). */
+  compactingSince: number | null;
   /** Current stream phase while a turn runs (see `session/activity.ts`). */
   phase: StreamPhase | null;
   /** Time of the latest event routed to this session (ms), for quiet detection. */
@@ -177,6 +179,7 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     parentSessionId: null,
     subagents: {},
     compacting: false,
+    compactingSince: null,
     phase: null,
     lastEventAt: null,
     seq: 0,
