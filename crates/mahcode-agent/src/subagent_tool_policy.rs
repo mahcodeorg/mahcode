@@ -57,6 +57,40 @@ fn effective_tool_names(
         .collect())
 }
 
+const BUILTIN_PREFIX: &str = "mcp__local-mahcode__";
+
+/// Keep profiles written for the retired native `automations` tool and the
+/// wider `memory` tool working: each name also stands for the built-in tools
+/// that replaced it. Built-in entries that are not offered to models
+/// (`debug_*`, `permission_prompt`) are ignored.
+fn expand_aliases(names: &[String], available: &HashSet<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in names {
+        let name = raw.trim();
+        let builtins: &[&str] = match name {
+            "automations" => &[
+                "list_automations", "get_automation", "create_automation", "update_automation",
+                "delete_automation", "run_automation", "preview_schedule",
+            ],
+            "memory" => &["memory_search", "memory_remember"],
+            _ => &[],
+        };
+        let replacements: Vec<String> = builtins
+            .iter()
+            .map(|tool| format!("{BUILTIN_PREFIX}{tool}"))
+            .filter(|tool| available.contains(tool))
+            .collect();
+        let hidden = name.strip_prefix(BUILTIN_PREFIX).is_some_and(|tool| {
+            tool == "permission_prompt" || tool.starts_with("debug_")
+        });
+        if available.contains(name) || (replacements.is_empty() && !hidden) {
+            out.push(name.to_string());
+        }
+        out.extend(replacements);
+    }
+    out
+}
+
 fn resolve_profile_tool_names(
     names: Option<&[String]>,
     field: &str,
@@ -64,7 +98,7 @@ fn resolve_profile_tool_names(
 ) -> Result<Option<Vec<String>>, ToolError> {
     names
         .map(|names| {
-            names
+            expand_aliases(names, available)
                 .iter()
                 .map(|raw| {
                     let name = raw.trim();

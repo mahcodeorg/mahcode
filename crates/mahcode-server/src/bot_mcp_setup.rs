@@ -30,7 +30,7 @@ impl McpLaunch {
         }
     }
 
-    /// The setup step for `engine`, phrased to complete "set it up: …".
+    /// The setup step for `engine`, phrased to complete "if it isn't set up, …".
     pub fn setup_instruction(&self, engine: ExternalEngineKind) -> String {
         let mut serve = format!("{} mcp serve", shell_word(&self.bin));
         if let Some(port) = self.port {
@@ -40,26 +40,21 @@ impl McpLaunch {
             .data_dir
             .as_ref()
             .map(|dir| shell_word(&format!("MAHCODE_DATA_DIR={dir}")));
-        match engine {
+        let command = match engine {
             ExternalEngineKind::ClaudeCode => {
                 let env = env.map(|env| format!(" -e {env}")).unwrap_or_default();
-                format!(
-                    "run `claude mcp add --scope user local-mahcode{env} -- {serve}` (it adds only this entry; leave other servers as they are)"
-                )
+                format!("claude mcp add --scope user local-mahcode{env} -- {serve}")
             }
             ExternalEngineKind::Codex => {
                 let env = env.map(|env| format!(" --env {env}")).unwrap_or_default();
-                format!(
-                    "run `codex mcp add local-mahcode{env} -- {serve}` (it adds only this entry; leave other servers as they are)"
-                )
+                format!("codex mcp add local-mahcode{env} -- {serve}")
             }
             ExternalEngineKind::Antigravity => {
                 let env = env.map(|env| format!(" --env {env}")).unwrap_or_default();
-                format!(
-                    "run `agy mcp add{env} local-mahcode -- {serve}` (it adds only this entry to `~/.gemini/config/mcp_config.json`; leave other servers as they are)"
-                )
+                format!("agy mcp add{env} local-mahcode -- {serve}")
             }
-        }
+        };
+        format!("run `{command}` (keep the other servers)")
     }
 }
 

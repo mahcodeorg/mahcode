@@ -373,7 +373,19 @@ fn handle_resources_read(state: &AppState, params: &Value) -> Result<Value, Meth
 // Debugging tools
 // ---------------------------------------------------------------------------
 
-fn handle_tools_list(state: &AppState) -> Value {
+/// Run one catalog tool for an in-process caller, returning the MCP
+/// `tools/call` result object ([`crate::native_mcp`]).
+pub(crate) async fn call_tool(
+    state: &AppState,
+    name: &str,
+    arguments: serde_json::Map<String, Value>,
+    caller: SessionId,
+) -> Result<Value, MethodError> {
+    let params = serde_json::json!({ "name": name, "arguments": arguments });
+    handle_tools_call(state, &params, None, Some(caller)).await
+}
+
+pub(crate) fn handle_tools_list(state: &AppState) -> Value {
     let mut tools = vec![
         serde_json::json!({
             "name": "debug_inspect_session",
@@ -494,7 +506,7 @@ async fn handle_tools_call(
     })
 }
 
-fn to_call_tool_result(value: Value) -> Value {
+pub(crate) fn to_call_tool_result(value: Value) -> Value {
     let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
     let mut out = serde_json::json!({
         "content": [ { "type": "text", "text": text } ],
@@ -506,7 +518,7 @@ fn to_call_tool_result(value: Value) -> Value {
     out
 }
 
-fn to_call_tool_error(message: impl Into<String>) -> Value {
+pub(crate) fn to_call_tool_error(message: impl Into<String>) -> Value {
     serde_json::json!({
         "content": [ { "type": "text", "text": message.into() } ],
         "isError": true,

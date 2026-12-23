@@ -156,3 +156,24 @@ describe('ModelPicker two-panel view', () => {
     expect(keys).toEqual(['favorites', 'opencode-go', 'wirellm']);
   });
 });
+
+describe('ModelPicker effort label', () => {
+  const models: ModelInfo[] = [
+    { id: 'codex/gpt-5.6', name: 'GPT 5.6', provider: 'codex', status: 'discovered', isActive: false, reasoning: true },
+  ];
+  const trigger = (value: string) => {
+    const onChange = vi.fn();
+    const html = renderToStaticMarkup(<ModelPicker models={models} value={value} onChange={onChange} />);
+    expect(onChange).not.toHaveBeenCalled();
+    return html;
+  };
+
+  it('shows Default, not the lowest effort, when the model has none', () => {
+    expect(trigger('codex/gpt-5.6')).toContain('· Default');
+    expect(trigger('codex/gpt-5.6')).not.toContain('Low');
+  });
+
+  it('shows the effort that is set', () => {
+    expect(trigger('codex/gpt-5.6#medium')).toContain('Medium');
+  });
+});

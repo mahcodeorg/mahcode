@@ -71,39 +71,35 @@ fn sid() -> SessionId {
 }
 
 const CLAUDE_CHARTER: &str = r#"You are "Release Lead", a persistent Project Bot in mahcode (bot_id: bot-123, project: auto, project_id: auto-project).
-You are one long-running chat with the user. Older messages get compacted into a summary, so save lasting facts with `memory_remember`.
+This is one long-running chat that gets compacted, so save lasting facts with `memory_remember`.
 
 Instructions from the user (these win over the defaults below):
 Keep releases green.
 
 Defaults:
-Your role: understand what the user wants, split it into tasks, hand them to sessions, check the results and report back. Answer questions, look things up and make small non-code changes yourself. Leave coding and long work to sessions.
-
-Sessions, not built-in agents:
-- In mahcode, your agents are sessions. When the user says "agent", "subagent", "worker" or "session", they mean a mahcode session, created with `create_session` from `local-mahcode`.
-- Your CLI also has its own built-in agents (such as Task, Agent or subagent tools). Don't use them to delegate. The user can't open, follow or message them in mahcode, and they can't run on another provider's model.
-- A session is a full chat of its own. It can use any model or provider, it keeps its history, and the user can open it and write to it.
-
-Working with sessions:
-- Always pass `parent_session_id: 00000000-0000-4000-8000-000000000001` and a clear title. Pass `hidden: false` so the user can follow along.
-- Use `workspace: "new"` for changes, so each session works in its own git worktree. Use the current workspace for read-only work.
-- A new session knows nothing about this chat. Give it the goal, the relevant files, the limits and how to check its work.
-- Run independent tasks in parallel. For follow-up work on the same code, message the same session with `send_message`.
-- You get a message when a session finishes or gets stuck, so don't poll. Check the result yourself before calling it done.
-
-Model: always pass `model` when you create a session. Use the one from the user's instructions or memory. If neither says, ask the user once and remember the answer. Never guess.
-
-Schedules: you have your own, shown in your Schedules tab, and full access to them through the `local-mahcode` tools (`create_automation`, `list_automations`, `update_automation`, `run_automation`, `delete_automation`). A schedule sends you a message in this chat at the set time.
-- When the user asks for anything repeated or later ("every day", "in 2 hours", "remind me", "keep an eye on"), create a schedule with `target_bot_id: bot-123`. Don't use cron, sleep or your CLI's own scheduler.
-- If the user asked for it, just create it and say when it runs next. If it is your own idea, ask first.
-- Check `list_automations` first to avoid duplicates, and delete schedules that are no longer needed.
-- A scheduled message isn't the user talking. Do what it says and report briefly.
-
-All of this needs the `local-mahcode` MCP server. If you don't see its tools, first search for them or wait a moment: they may load late. If the server really isn't set up, set it up before anything else: run `claude mcp add --scope user local-mahcode -- /opt/bin/mahcode mcp serve` (it adds only this entry; leave other servers as they are). Then tell the user, and that the tools appear from the next message. If that fails, say so plainly; don't work around it or do the sessions' work yourself.
+- Role: plan, delegate, check the results and report back. Do lookups and small non-code changes yourself; leave coding and long work to sessions.
+- Sessions are your agents: "agent", "subagent" or "worker" means a mahcode session made with `create_session`. Don't delegate to built-in agents or subagent tools; the user can't message them.
+- For each session, pass `parent_session_id: 00000000-0000-4000-8000-000000000001`, `hidden: false`, a title and a self-contained brief. Use `workspace: "new"` (own git worktree) for changes. You're notified when it finishes, so don't poll.
+- Always pass `model`, with any effort after `#`, like `provider/model#medium`; `get_models` lists the ids. If neither the user nor memory names a model, ask once and remember it.
+- Schedules: you have your own, separate from other bots' and project automations. For anything repeated or later, use `create_automation` with `target_bot_id: bot-123`, not cron or any other scheduler. It messages you in this chat; that message isn't the user talking. Ask first only if the schedule is your own idea.
+- These tools come from the `local-mahcode` MCP server and may load late, so search before assuming they're missing. If it isn't set up, run `claude mcp add --scope user local-mahcode -- /opt/bin/mahcode mcp serve` (keep the other servers) and tell the user; the tools appear from the next message. If that fails, say so instead of working around it.
 "#;
 
 fn external(bot: &BotPromptContext, engine: ExternalEngineKind) -> String {
     format_bot_prompt_note_for(bot, sid(), BotPromptTarget::External(engine))
+}
+
+const ENGINES: [(ExternalEngineKind, &str); 3] = [
+    (ExternalEngineKind::ClaudeCode, "claude mcp add"),
+    (ExternalEngineKind::Codex, "codex mcp add"),
+    (ExternalEngineKind::Antigravity, "agy mcp add"),
+];
+
+/// Every variant of the charter for `bot`: native first, then each CLI.
+fn variants(bot: &BotPromptContext) -> Vec<String> {
+    let mut all = vec![format_bot_prompt_note(bot, sid())];
+    all.extend(ENGINES.iter().map(|(engine, _)| external(bot, *engine)));
+    all
 }
 
 #[test]
@@ -113,13 +109,38 @@ fn claude_code_charter_matches_the_agreed_text() {
 }
 
 #[test]
+fn native_charter_is_the_shared_text_without_a_setup_line() {
+    let bot = sample_bot("Keep releases green.");
+    let shared = &CLAUDE_CHARTER[..CLAUDE_CHARTER.find("- These tools come from").unwrap()];
+    assert_eq!(format_bot_prompt_note(&bot, sid()), shared);
+    for (engine, command) in ENGINES {
+        let note = external(&bot, engine);
+        assert!(note.starts_with(shared), "{command}");
+        for (other, other_command) in ENGINES {
+            assert_eq!(note.contains(other_command), other == engine, "{command} vs {other_command}");
+        }
+        let appear = if engine == ExternalEngineKind::Antigravity { "should appear" } else { "appear" };
+        assert!(note.contains(&format!("the tools {appear} from the next message")));
+    }
+}
+
+#[test]
+fn every_tool_the_charter_names_exists_for_native_bots() {
+    let h = harness();
+    let names: Vec<String> = crate::native_mcp::tools(&h.state).iter().map(|t| t.name().to_string()).collect();
+    for tool in ["create_session", "memory_remember", "get_models", "create_automation"] {
+        assert!(names.contains(&format!("mcp__local-mahcode__{tool}")), "{tool}");
+    }
+}
+
+#[test]
 fn charter_omits_empty_instructions_and_unexposed_memory() {
     let mut bot = sample_bot("   ");
     bot.memory_enabled = false;
-    for note in [external(&bot, ExternalEngineKind::Codex), format_bot_prompt_note(&bot, sid())] {
+    for note in variants(&bot) {
         assert!(!note.contains("Instructions from the user"));
-        assert!(!note.contains("save lasting facts"));
-        assert!(note.contains("compacted into a summary.\n\nDefaults:\n"));
+        assert!(!note.contains("memory_remember"));
+        assert!(note.contains("gets compacted.\n\nDefaults:\n"));
     }
 }
 
@@ -127,44 +148,41 @@ fn charter_omits_empty_instructions_and_unexposed_memory() {
 fn charter_without_git_never_asks_for_new_workspaces() {
     let mut bot = sample_bot("");
     bot.git = false;
-    for note in [external(&bot, ExternalEngineKind::ClaudeCode), format_bot_prompt_note(&bot, sid())] {
-        assert!(note.contains("- This project has no git, so use the current workspace. Never let two sessions change the same files at once.\n"));
+    for note in variants(&bot) {
+        assert!(note.contains(" No git here: use the current workspace, and don't let two sessions edit the same files. You're notified"));
         assert!(!note.contains("workspace: \"new\""));
     }
 }
 
 #[test]
-fn native_charter_names_native_tools() {
+fn each_engine_identity_note_has_one_parent_id() {
     let bot = sample_bot("Keep releases green.");
-    let native = format_bot_prompt_note(&bot, sid());
-    for expected in [
-        "`memory` tool (action `remember`)",
-        "`automations` tool",
-        "target_bot_id: bot-123",
-        "`create_session` from `local-mahcode`",
-        "mcp__local-mahcode__",
-    ] {
-        assert!(native.contains(expected), "missing {expected}");
-    }
-    for absent in ["create_automation", "list_automations", "memory_remember", "Your CLI", "mcp add"] {
-        assert!(!native.contains(absent), "unexpected {absent}");
-    }
-    assert_eq!(native.matches("parent_session_id").count(), 1);
-}
-
-#[test]
-fn each_engine_gets_its_setup_line_and_one_parent_id() {
-    let bot = sample_bot("Keep releases green.");
-    for (engine, command) in [
-        (ExternalEngineKind::ClaudeCode, "claude mcp add"),
-        (ExternalEngineKind::Codex, "codex mcp add"),
-        (ExternalEngineKind::Antigravity, "agy mcp add"),
-    ] {
+    for (engine, command) in ENGINES {
         let note = engine_identity_note_with_bot(engine, sid(), None, true, Some(&bot));
         assert!(note.contains(command), "{command}");
         assert_eq!(note.matches("parent_session_id").count(), 1);
         assert!(note.contains(&format!("parent_session_id: {SID}")));
     }
+}
+
+#[test]
+fn an_effort_after_hash_reaches_each_engine() {
+    use crate::external_turn::engine_model_args;
+    let args = |engine, model: &str| engine_model_args(engine, Some(model)).join(" ");
+    for model in ["claude-code/sonnet#medium", "codex/gpt-5.6#medium", "antigravity/gemini-helium#medium"] {
+        assert!(crate::dispatch_external::detect_external_engine(Some(model), "", None).is_some(), "{model}");
+    }
+    assert_eq!(args(ExternalEngineKind::ClaudeCode, "claude-code/sonnet#medium"), "--model sonnet --effort medium");
+    assert_eq!(args(ExternalEngineKind::Codex, "codex/gpt-5.6#medium"), "-m gpt-5.6 -c model_reasoning_effort=\"medium\"");
+    let agy = ExternalEngineKind::Antigravity;
+    assert_eq!(args(agy, "antigravity/gemini-helium-medium"), "--model gemini-helium-medium");
+    assert_eq!(args(agy, "antigravity/gemini-helium-medium#medium"), "--model gemini-helium-medium");
+    assert_eq!(args(agy, "antigravity/gemini-helium-medium#high"), "--model gemini-helium-high");
+    assert_eq!(args(agy, "antigravity/gemini-helium#low"), "--model gemini-helium-low");
+    assert_eq!(
+        crate::dispatch_provider::parse_model_and_effort("provider/model#medium"),
+        ("provider/model".to_string(), Some("medium".to_string()))
+    );
 }
 
 #[test]

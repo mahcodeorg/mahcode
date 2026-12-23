@@ -110,3 +110,32 @@ fn shell_allowlist_brings_process_tools_but_read_only_does_not() {
         ["read", "shell", "process_list", "process_output"]
     );
 }
+
+#[test]
+fn retired_and_hidden_tool_names_still_resolve() {
+    let available = tool_names(&[
+        "read",
+        "memory",
+        "mcp__local-mahcode__memory_search",
+        "mcp__local-mahcode__memory_remember",
+        "mcp__local-mahcode__create_automation",
+        "mcp__local-mahcode__create_session",
+    ]);
+    let allow = tool_names(&["automations", "memory", "mcp__local-mahcode__debug_inspect_session"]);
+    let mut effective = effective_tool_names(&available, Some(&allow), None, None).unwrap();
+    effective.sort();
+    assert_eq!(
+        effective,
+        [
+            "mcp__local-mahcode__create_automation",
+            "mcp__local-mahcode__memory_remember",
+            "mcp__local-mahcode__memory_search",
+            "memory",
+        ]
+    );
+    let denied = tool_names(&["automations"]);
+    let effective = effective_tool_names(&available, None, None, Some(&denied)).unwrap();
+    assert!(!effective.contains(&"mcp__local-mahcode__create_automation".to_string()));
+    let unavailable = tool_names(&["automations"]);
+    assert!(effective_tool_names(&tool_names(&["read"]), Some(&unavailable), None, None).is_err());
+}

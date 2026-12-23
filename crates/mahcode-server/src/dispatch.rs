@@ -445,16 +445,28 @@ pub(crate) async fn dispatch_turn_locked(
     for tool in &mcp_tools {
         tools.register(Arc::clone(tool));
     }
-    let mcp_status_tool = crate::mcp_client::status_tool(mcp_statuses);
-    tools.register(Arc::clone(&mcp_status_tool));
+    // mahcode's own tools are built in. Subagents (dispatched here or spawned
+    // below) get them only when the user's configuration granted them.
+    let self_granted = crate::mcp_client::self_granted(&workspace_root);
+    let builtin = session_record.parent_session_id.is_none() || self_granted;
+    let child_mcp_status_tool = child_status_tool(&state, &mcp_statuses, self_granted);
+    let mut mcp_statuses = mcp_statuses;
+    if builtin {
+        crate::native_mcp::register(&mut tools, &state);
+        mcp_statuses.insert(0, crate::native_mcp::status(&state));
+    }
+    tools.register(crate::mcp_client::status_tool(mcp_statuses));
     register_web_tools(&mut tools, Arc::clone(&state.web_provider));
     #[cfg(all(unix, feature = "browser"))]
     mahcode_browser::tools::register_with_bridge(&mut tools, crate::browser_pin::current_bridge());
-    if session_record.parent_session_id.is_none() {
-        tools.register(Arc::new(crate::automation_tool::AutomationsTool::new(state.clone())));
-    }
     if crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents {
-        tools.register(Arc::new(crate::memory_tool::MemoryTool::new(state.clone())));
+        // `memory_search` / `memory_remember` cover the rest when built in.
+        let memory = if builtin {
+            crate::memory_tool::MemoryTool::manage_only(state.clone())
+        } else {
+            crate::memory_tool::MemoryTool::new(state.clone())
+        };
+        tools.register(Arc::new(memory));
     }
 
     let skills = SkillRegistry::discover(&workspace_root);
@@ -515,7 +527,10 @@ pub(crate) async fn dispatch_turn_locked(
         for tool in &mcp_tools {
             reg.register(Arc::clone(tool));
         }
-        reg.register(Arc::clone(&mcp_status_tool));
+        if self_granted {
+            crate::native_mcp::register(&mut reg, &state);
+        }
+        reg.register(Arc::clone(&child_mcp_status_tool));
         register_web_tools(&mut reg, Arc::clone(&state.web_provider));
         #[cfg(all(unix, feature = "browser"))]
         mahcode_browser::tools::register_with_bridge(&mut reg, crate::browser_pin::current_bridge());
@@ -636,8 +651,13 @@ pub(crate) async fn dispatch_turn_locked(
         },
     );
 
-    let system_instructions = manager_system_prompt();
-    let bot_note = crate::engine_prompt::bot_prompt_context(&state, session_id)
+    let bot = crate::engine_prompt::bot_prompt_context(&state, session_id);
+    let system_instructions = if bot.is_some() {
+        mahcode_agent::system_prompts::bot_manager_system_prompt()
+    } else {
+        manager_system_prompt()
+    };
+    let bot_note = bot
         .map(|bot| format!("\n\n{}", crate::engine_prompt::format_bot_prompt_note(&bot, session_id)))
         .unwrap_or_default();
     let env_context = mahcode_agent::system_prompts::environment_context(
@@ -862,6 +882,19 @@ pub(crate) async fn dispatch_turn_locked(
         selected_model_id,
         watchdog_owner,
     );
+}
+
+/// The `mcp_status` tool of spawned subagents.
+fn child_status_tool(
+    state: &AppState,
+    statuses: &[crate::mcp_client::McpServerStatus],
+    builtin: bool,
+) -> Arc<dyn mahcode_core::tool::AsyncTool> {
+    let mut statuses = statuses.to_vec();
+    if builtin {
+        statuses.insert(0, crate::native_mcp::status(state));
+    }
+    crate::mcp_client::status_tool(statuses)
 }
 
 fn fault_turn(state: &AppState, session_id: SessionId, message: String) {

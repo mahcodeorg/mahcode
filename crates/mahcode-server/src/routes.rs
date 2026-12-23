@@ -295,7 +295,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
                 .put(crate::dispatch_handoff::set_handoff_model_handler),
         )
         .route("/api/sessions/{id}/skills", get(list_session_skills))
-        .route("/api/sessions/{id}/mcp", get(list_session_mcp))
+        .route("/api/sessions/{id}/mcp", get(crate::routes_mcp_status::list_session_mcp))
         .merge(crate::routes_modules::router())
         .route("/api/models", get(list_models))
         .route("/api/models/refresh", post(refresh_models))
@@ -722,7 +722,6 @@ async fn handoff_session_stream_handler(
 }
 
 
-
 // ---------------------------------------------------------------------------
 // Models & agents
 // ---------------------------------------------------------------------------
@@ -882,70 +881,6 @@ async fn list_session_skills(
     let workspace = crate::routes_git::resolve_session_workspace(&project, &session);
     let registry = SkillRegistry::discover(&workspace);
     Ok(Json(registry.list()))
-}
-
-/// Query parameters for `GET /api/sessions/{id}/mcp`.
-#[derive(Debug, Default, Deserialize)]
-struct McpStatusQuery {
-    /// `1`/`true`: run real discovery (connects to and spawns servers).
-    refresh: Option<String>,
-    /// `1`/`true`: discover only when nothing is cached or the cache is stale.
-    auto: Option<String>,
-}
-
-/// `GET /api/sessions/{id}/mcp` — MCP servers and statuses for a session.
-///
-/// Side-effect free by default: answers from the daemon's last discovery for
-/// the session's workspace (recorded by session turns and explicit refreshes)
-/// or, before any discovery, from configuration parsing alone with enabled
-/// servers reported as `not started`. Never connects or spawns a server.
-/// `?refresh=1` runs real discovery, rate-limited per workspace to once per
-/// [`crate::mcp_client::REFRESH_WINDOW`]. `?auto=1` (sent by clients when a
-/// session is opened) discovers only when there is no cached result for the
-/// workspace or it is older than [`crate::mcp_client::AUTO_MAX_AGE`].
-async fn list_session_mcp(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Query(query): Query<McpStatusQuery>,
-) -> Result<Json<Vec<crate::mcp_client::McpServerStatus>>, ServerError> {
-    let workspace = parse_session_id(&id)
-        .ok()
-        .and_then(|sid| state.db.get_session(&sid).ok().flatten())
-        .and_then(|sess| {
-            state
-                .db
-                .get_project_by_id(&sess.project_id)
-                .ok()
-                .flatten()
-                .map(|proj| crate::routes_git::resolve_session_workspace(&proj, &sess))
-        })
-        .or_else(|| std::env::current_dir().ok());
-    let flag = |v: &Option<String>| {
-        v.as_deref()
-            .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
-    };
-    let mode = if flag(&query.refresh) {
-        crate::mcp_client::ReadMode::Refresh
-    } else if flag(&query.auto) {
-        crate::mcp_client::ReadMode::Auto
-    } else {
-        crate::mcp_client::ReadMode::Cached
-    };
-
-    let statuses = match workspace {
-        Some(path) => {
-            crate::mcp_client::McpStatusCache::global()
-                .statuses(
-                    &path,
-                    mode,
-                    |path| async move { crate::mcp_client::discover_tools(&path).await.1 },
-                    crate::mcp_client::configured_statuses,
-                )
-                .await
-        }
-        None => Vec::new(),
-    };
-    Ok(Json(statuses))
 }
 
 // ---------------------------------------------------------------------------

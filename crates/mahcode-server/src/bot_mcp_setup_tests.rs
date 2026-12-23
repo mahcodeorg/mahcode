@@ -20,7 +20,9 @@ fn each_engine_gets_its_own_add_command() {
     ));
     let agy = plain.setup_instruction(Antigravity);
     assert!(agy.starts_with("run `agy mcp add local-mahcode -- /opt/bin/mahcode mcp serve`"));
-    assert!(agy.contains("~/.gemini/config/mcp_config.json"));
+    for engine in [ClaudeCode, Codex, Antigravity] {
+        assert!(plain.setup_instruction(engine).ends_with("(keep the other servers)"));
+    }
 }
 
 #[test]

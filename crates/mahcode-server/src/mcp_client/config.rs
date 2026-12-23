@@ -196,7 +196,7 @@ fn read_project_config(
 mod config_trust_tests;
 
 #[cfg(not(test))]
-fn discover_configs_from_sources(workspace: &Path) -> (Vec<McpServerConfig>, Vec<McpServerStatus>) {
+pub(super) fn discover_configs_from_sources(workspace: &Path) -> (Vec<McpServerConfig>, Vec<McpServerStatus>) {
     let home = home_dir();
     let mut configs = Vec::new();
     let mut statuses = Vec::new();
