@@ -81,7 +81,8 @@ impl SessionRunner {
         ContextAssembler::bound_tool_history(&mut bounded_history);
         let mut candidate_session = self.session.clone();
         candidate_session.messages = bounded_history;
-        let compactor = ContextCompactor::new();
+        // Start and completion are published below; the compactor only streams.
+        let compactor = ContextCompactor::new().with_progress_bus(self.event_bus.clone());
         let compactor_config = CompactorConfig {
             token_threshold: threshold,
             keep_recent_messages: 0,

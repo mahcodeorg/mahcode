@@ -9,7 +9,7 @@ use mahcode_agent::summary_guard::{
     with_carry_over, with_checkpoint_rules,
 };
 use mahcode_agent::summary_request::{
-    TRUNCATED_SUMMARY, open_summary_stream, set_summary_output_limit_for,
+    TRUNCATED_SUMMARY, open_summary_stream, publish_summary_progress, set_summary_output_limit_for,
 };
 use mahcode_core::{Message, SessionId};
 use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
@@ -39,12 +39,14 @@ fn baseline(previous: Option<&BotCheckpointRecord>, older: &[Message]) -> Option
         )
 }
 
+/// `preview` streams the model's output as live progress events.
 async fn request_summary(
     state: &AppState,
     session_id: SessionId,
     selected_model_id: &str,
     system_prompt: &str,
     user_prompt: String,
+    preview: bool,
 ) -> Result<String, ServerError> {
     let (base_model_id, effort) =
         crate::dispatch_provider::parse_model_and_effort(selected_model_id);
@@ -90,7 +92,15 @@ async fn request_summary(
             Ok(chunk) if chunk.is_truncation() => {
                 return Err(ServerError::BadRequest(TRUNCATED_SUMMARY.into()));
             }
-            Ok(StreamChunk::Content(delta)) => summary_buf.push_str(&delta),
+            Ok(StreamChunk::Content(delta)) => {
+                summary_buf.push_str(&delta);
+                if preview {
+                    publish_summary_progress(&state.event_bus, session_id, &delta, false);
+                }
+            }
+            Ok(StreamChunk::Thinking(delta)) if preview => {
+                publish_summary_progress(&state.event_bus, session_id, &delta, true);
+            }
             Ok(StreamChunk::Done(_)) => break,
             Ok(_) => {}
             Err(err) => {
@@ -148,6 +158,8 @@ pub(crate) async fn summarize_older(
         .into_iter()
         .collect();
     let guarded = guarded_summary(&baselines, CHECKPOINT_BUDGET_CHARS, |feedback| {
+        // A retry must not append a second document to the live preview.
+        let preview = feedback.is_none();
         let user_prompt = match feedback {
             Some(feedback) => format!("{user_prompt}\n\n{feedback}"),
             None => user_prompt.clone(),
@@ -158,6 +170,7 @@ pub(crate) async fn summarize_older(
             selected_model_id,
             &system_prompt,
             user_prompt,
+            preview,
         )
     })
     .await?;

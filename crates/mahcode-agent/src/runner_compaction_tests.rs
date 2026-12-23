@@ -168,9 +168,11 @@ async fn automatic_compaction_persists_checkpoint_and_injects_continuation() {
         events.try_recv(),
         Ok(SystemEvent::CompactionStarted { session_id }) if session_id == session.id
     ));
+    let next = std::iter::from_fn(|| events.try_recv().ok())
+        .find(|event| !matches!(event, SystemEvent::SessionSummaryProgress { .. }));
     assert!(matches!(
-        events.try_recv(),
-        Ok(SystemEvent::CompactionCompleted { .. })
+        next,
+        Some(SystemEvent::CompactionCompleted { .. })
     ));
 }
 

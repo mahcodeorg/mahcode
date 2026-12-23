@@ -6,6 +6,13 @@
 
 ---
 
+### Compaction card shows the checkpoint being written (2026-12-23)
+
+- Cause: neither compaction path published anything while streaming, and the web card was given no preview or start time.
+- Split-tail (server) and native (agent) compaction now publish content and thinking as the transient `session_summary_progress`; handoff shares the helper (`summary_request::publish_summary_progress`). Retries do not stream. Automatic compaction uses `ContextCompactor::with_progress_bus`, so start/completed are not published twice.
+- Web: the preview resets on start and clears on completion, error, idle and turn end; the card shows elapsed time. Progress with no handoff or migration announced brings the card up in a view that missed the start.
+- Gates: `cargo check` and `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace` 2,741 passed / 0 failed, `tsc -b` clean, `vitest run` 1,512 passed, `check-naming.sh` clean. Not verified with a live model or a running app.
+
 ### Summarizers keep already-summarized knowledge (2026-12-23)
 
 - Cause of the combine loss: it read sources through the reflection digest (assistant messages cut to 600 chars), so re-combining saw only the start of an old briefing, then deleted the source. Combine now has its own input (`combine_input.rs`): briefings and checkpoints go in whole, briefing-only sources skip the per-session model call, long transcripts are chunked, oversized synthesis input is synthesized in groups, and old Source Sessions Index entries are carried over in code. The reflection digest is unchanged.

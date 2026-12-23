@@ -175,8 +175,17 @@ function updateChild(state: SessionViewState, childId: string, fn: (card: ToolCa
   return state;
 }
 
+/**
+ * Close a running compaction and drop its live preview. A no-op otherwise, so a
+ * handoff or migration preview is left alone.
+ */
+function endCompaction(state: SessionViewState): SessionViewState {
+  if (!state.compacting) return state;
+  return { ...state, compacting: false, compactingSince: null, summaryPreview: null };
+}
+
 function stopRunning(state: SessionViewState, now: number): SessionViewState {
-  return { ...finalizePending(state, now), running: false, turnStartedAt: null, retry: null, compacting: false };
+  return { ...endCompaction(finalizePending(state, now)), running: false, turnStartedAt: null, retry: null };
 }
 
 /**
@@ -287,7 +296,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       }
       return stopRunning(state, now);
     case 'turn_completed':
-      return { ...finalizePending(state, now), retry: null };
+      return { ...endCompaction(finalizePending(state, now)), retry: null };
     case 'error_occurred':
       return pushNotice(stopRunning(state, now), { tone: 'error', text: event.message });
     case 'question_requested':
@@ -332,11 +341,13 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
     case 'step_progress':
       return { ...state, usage: addUsage(state.usage, event.token_usage), lastInputTokens: contextTokensOf(event.token_usage), lastContextWindow: event.token_usage.context_window || null };
     case 'compaction_started':
-      return pushNotice({ ...state, compacting: true }, { tone: 'info', text: 'Compacting context…' });
+      return pushNotice(
+        { ...state, compacting: true, compactingSince: now, summaryPreview: { text: '', thinking: '' } },
+        { tone: 'info', text: 'Compacting context…' },
+      );
     case 'compaction_completed': {
       let next: SessionViewState = {
-        ...state,
-        compacting: false,
+        ...endCompaction(state),
         lastInputTokens: event.tokens_after,
       };
       if (event.summary?.trim()) {
@@ -377,10 +388,15 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       return { ...state, handoff: null, summaryPreview: null };
     case 'session_summary_progress': {
       const current = state.summaryPreview ?? { text: '', thinking: '' };
-      if (event.thinking) {
-        return { ...state, summaryPreview: { ...current, thinking: current.thinking + event.delta } };
+      const summaryPreview = event.thinking
+        ? { ...current, thinking: current.thinking + event.delta }
+        : { ...current, text: current.text + event.delta };
+      // Progress that no handoff or migration announced is a compaction whose
+      // start this view missed (opened or reloaded midway).
+      if (state.loaded && !state.compacting && !state.handoff && !state.migration) {
+        return { ...state, compacting: true, compactingSince: now, summaryPreview };
       }
-      return { ...state, summaryPreview: { ...current, text: current.text + event.delta } };
+      return { ...state, summaryPreview };
     }
     case 'user_message_added': {
       const existingIdx = state.items.findIndex((item) => item.kind === 'user' && item.key === event.message_id);
