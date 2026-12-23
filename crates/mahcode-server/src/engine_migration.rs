@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use mahcode_agent::attribution::Senders;
 use mahcode_core::{MessageId, Role, SessionId};
 
 use crate::AppState;
@@ -52,13 +53,15 @@ pub(crate) fn portable_context(
     let messages = state.db.list_messages(&session_id).ok()?;
     let tool_calls = state.db.list_tool_calls(&session_id).unwrap_or_default();
     let messages = crate::engine_checkpoint::with_bot_checkpoint(state, session_id, messages);
-    portable_context_from_records(&messages, &tool_calls, current_prompt, max_chars)
+    let senders = crate::automated_messages::senders(&state.db, session_id);
+    portable_context_from_records(&messages, &tool_calls, &senders, current_prompt, max_chars)
 }
 
 /// Pure implementation of [`portable_context`] operating on pre-loaded records.
 pub(crate) fn portable_context_from_records(
     messages: &[MessageRecord],
     tool_calls: &[ToolCallRecord],
+    senders: &Senders,
     current_prompt: &str,
     max_chars: usize,
 ) -> Option<PortableContext> {
@@ -106,7 +109,7 @@ pub(crate) fn portable_context_from_records(
             } else {
                 &[]
             };
-            format_entry(m.role, &m.content, tools)
+            format_entry(m.role, &senders.mark(m.role, m.id, &m.content), tools)
         })
         .collect();
 

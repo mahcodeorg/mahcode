@@ -226,7 +226,7 @@ async fn migration_bridge_summary_recovers() {
     }
     let records = fx.state.db.list_messages(&session).unwrap();
     let context =
-        crate::engine_migration::portable_context_from_records(&records, &[], "current", 20)
+        crate::engine_migration::portable_context_from_records(&records, &[], &Default::default(), "current", 20)
             .unwrap();
     let (bridged, method) =
         crate::engine_bridge_summary::bridge_if_truncated(&fx.state, session, context).await;

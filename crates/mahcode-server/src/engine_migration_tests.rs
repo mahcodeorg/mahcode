@@ -41,9 +41,9 @@ fn tool_call(message_id: MessageId, name: &str, arguments: serde_json::Value) ->
 
 #[test]
 fn empty_or_only_current_prompt_is_none() {
-    assert!(portable_context_from_records(&[], &[], "hi", MIGRATION_MAX_CHARS).is_none());
+    assert!(portable_context_from_records(&[], &[], &Default::default(), "hi", MIGRATION_MAX_CHARS).is_none());
     let only_current = [msg(Role::User, "hi")];
-    assert!(portable_context_from_records(&only_current, &[], "hi", MIGRATION_MAX_CHARS).is_none());
+    assert!(portable_context_from_records(&only_current, &[], &Default::default(), "hi", MIGRATION_MAX_CHARS).is_none());
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn drops_system_tool_empty_and_compaction_continuation_rows() {
         ),
         msg(Role::Assistant, "second"),
     ];
-    let ctx = portable_context_from_records(&messages, &[], "now", MIGRATION_MAX_CHARS).unwrap();
+    let ctx = portable_context_from_records(&messages, &[], &Default::default(), "now", MIGRATION_MAX_CHARS).unwrap();
     assert!(!ctx.text.contains("internal system note"));
     assert!(!ctx.text.contains("raw tool output"));
     assert!(!ctx.text.contains("Automatic context compaction occurred."));
@@ -76,7 +76,7 @@ fn excludes_only_newest_occurrence_of_current_prompt() {
         msg(Role::Assistant, "ok"),
         msg(Role::User, "again"),
     ];
-    let ctx = portable_context_from_records(&messages, &[], "again", MIGRATION_MAX_CHARS).unwrap();
+    let ctx = portable_context_from_records(&messages, &[], &Default::default(), "again", MIGRATION_MAX_CHARS).unwrap();
     assert_eq!(ctx.included, 2);
     assert_eq!(ctx.text.matches("User: again").count(), 1);
     assert!(ctx.text.contains("User: again\n\nAssistant: ok\n\n"));
@@ -99,7 +99,7 @@ fn starts_at_last_checkpoint_and_strips_raw_marker() {
         msg(Role::User, "recent question"),
         msg(Role::Assistant, "recent answer"),
     ];
-    let ctx = portable_context_from_records(&messages, &[], "next", MIGRATION_MAX_CHARS).unwrap();
+    let ctx = portable_context_from_records(&messages, &[], &Default::default(), "next", MIGRATION_MAX_CHARS).unwrap();
     assert!(!ctx.text.contains("ancient question"));
     assert!(!ctx.text.contains("mid question"));
     assert!(!ctx.text.contains("Old summary"));
@@ -139,7 +139,7 @@ fn summarizes_tool_activity_with_more_count_and_no_tools_case() {
         busy_assistant,
     ];
     let ctx =
-        portable_context_from_records(&messages, &tools, "next", MIGRATION_MAX_CHARS).unwrap();
+        portable_context_from_records(&messages, &tools, &Default::default(), "next", MIGRATION_MAX_CHARS).unwrap();
     assert!(ctx.text.contains(
         "Assistant: No tools here.\n\nAssistant: I updated the code.\n\n[tools: write crates/a/src/lib.rs · shell \"cargo test\" · read docs/x.md · grep fn main · +2 more]\n\n"
     ));
@@ -153,7 +153,7 @@ fn cap_keeps_newest_entries_and_reports_counts() {
         msg(Role::User, "newest"),
     ];
     // "Assistant: newer\n\n" (18) + "User: newest\n\n" (14) == 32.
-    let ctx = portable_context_from_records(&messages, &[], "prompt", 32).unwrap();
+    let ctx = portable_context_from_records(&messages, &[], &Default::default(), "prompt", 32).unwrap();
     assert_eq!(ctx.included, 2);
     assert_eq!(ctx.omitted, 1);
     assert!(ctx.truncated);
@@ -175,7 +175,7 @@ fn oversized_checkpoint_summary_truncates_from_start_with_ellipsis() {
         msg(Role::User, "hi"),
     ];
     // max_chars = 100 -> summary budget = 50 -> "..." + 47 chars ending with "TAIL"
-    let ctx = portable_context_from_records(&messages, &[], "next", 100).unwrap();
+    let ctx = portable_context_from_records(&messages, &[], &Default::default(), "next", 100).unwrap();
     assert!(ctx.text.contains("[Earlier conversation summary]\n..."));
     assert!(ctx.text.contains("TAIL\n\n"));
 }
@@ -187,7 +187,7 @@ fn catch_up_block_preserves_exact_output_after_refactor() {
         msg(Role::Assistant, "newer"),
         msg(Role::User, "newest"),
     ];
-    let block = catch_up_block(&messages, "prompt", 32).unwrap();
+    let block = catch_up_block(&messages, &Default::default(), "prompt", 32).unwrap();
     assert_eq!(
         block,
         "[mahcode: messages exchanged while another model was active in this session]\n\n[earlier messages omitted]\n\nAssistant: newer\n\nUser: newest\n\n[end of catch-up]\n\n"

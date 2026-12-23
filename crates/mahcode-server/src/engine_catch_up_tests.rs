@@ -24,8 +24,8 @@ const TAIL: &str = "[end of catch-up]\n\n";
 
 #[test]
 fn nothing_to_replay_is_none() {
-    assert!(catch_up_block(&[], "hi", 40_000).is_none());
-    assert!(catch_up_block(&[msg(Role::User, "hi")], "hi", 40_000).is_none(), "only the current prompt");
+    assert!(catch_up_block(&[], &Default::default(), "hi", 40_000).is_none());
+    assert!(catch_up_block(&[msg(Role::User, "hi")], &Default::default(), "hi", 40_000).is_none(), "only the current prompt");
 }
 
 #[test]
@@ -37,14 +37,14 @@ fn filters_empty_tool_and_system_messages_and_keeps_order() {
         msg(Role::Tool, "tool out"),
         msg(Role::Assistant, " second "),
     ];
-    let block = catch_up_block(&messages, "now", 40_000).unwrap();
+    let block = catch_up_block(&messages, &Default::default(), "now", 40_000).unwrap();
     assert_eq!(block, format!("{HEAD}User: first\n\nAssistant: second\n\n{TAIL}"));
 }
 
 #[test]
 fn excludes_exactly_one_occurrence_of_the_current_prompt() {
     let messages = [msg(Role::User, "again"), msg(Role::Assistant, "ok"), msg(Role::User, "again")];
-    let block = catch_up_block(&messages, "again", 40_000).unwrap();
+    let block = catch_up_block(&messages, &Default::default(), "again", 40_000).unwrap();
     assert_eq!(block, format!("{HEAD}User: again\n\nAssistant: ok\n\n{TAIL}"));
 }
 
@@ -52,6 +52,6 @@ fn excludes_exactly_one_occurrence_of_the_current_prompt() {
 fn cap_keeps_the_newest_messages_and_notes_the_omission() {
     let messages = [msg(Role::User, "old message"), msg(Role::Assistant, "newer"), msg(Role::User, "newest")];
     // "Assistant: newer\n\n" (18) + "User: newest\n\n" (14) fit in 32.
-    let block = catch_up_block(&messages, "prompt", 32).unwrap();
+    let block = catch_up_block(&messages, &Default::default(), "prompt", 32).unwrap();
     assert_eq!(block, format!("{HEAD}[earlier messages omitted]\n\nAssistant: newer\n\nUser: newest\n\n{TAIL}"));
 }

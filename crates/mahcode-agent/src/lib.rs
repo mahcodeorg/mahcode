@@ -11,6 +11,7 @@
 
 pub mod agent_registry;
 pub mod agent_tool;
+pub mod attribution;
 pub mod child_control;
 pub mod compaction_config;
 pub mod compactor;
