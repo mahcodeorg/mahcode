@@ -464,6 +464,8 @@ impl TelegramHandle {
             }),
             content: String::new(),
             choice: None,
+            files: Vec::new(),
+            album: None,
         });
         shared.save_chat_logged();
     }

@@ -101,6 +101,47 @@ pub(crate) struct Message {
     pub text: Option<String>,
     #[serde(default)]
     pub reply_to_message: Option<Box<Message>>,
+    #[serde(default)]
+    pub caption: Option<String>,
+    /// Shared by the messages of one album.
+    #[serde(default)]
+    pub media_group_id: Option<String>,
+    /// The sizes of one photo, smallest first.
+    #[serde(default)]
+    pub photo: Option<Vec<FileInfo>>,
+    #[serde(default)]
+    pub document: Option<FileInfo>,
+    #[serde(default)]
+    pub voice: Option<Present>,
+    #[serde(default)]
+    pub video_note: Option<Present>,
+    #[serde(default)]
+    pub audio: Option<Present>,
+    #[serde(default)]
+    pub video: Option<Present>,
+    /// Sent together with `document`.
+    #[serde(default)]
+    pub animation: Option<Present>,
+    #[serde(default)]
+    pub sticker: Option<Present>,
+    #[serde(default)]
+    pub location: Option<Present>,
+    #[serde(default)]
+    pub contact: Option<Present>,
+}
+
+/// A part of a message of which only the presence matters.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Present {}
+
+/// A photo size or document that can be downloaded.
+#[derive(Debug, Deserialize)]
+pub(crate) struct FileInfo {
+    pub file_id: String,
+    #[serde(default)]
+    pub file_size: Option<u64>,
+    #[serde(default)]
+    pub file_name: Option<String>,
 }
 
 /// A press of an inline button.
@@ -337,6 +378,58 @@ impl TelegramApi {
             json!({ "chat_id": chat_id, "message_id": message_id, "reply_markup": keyboard(rows) }),
         )
         .await
+    }
+
+    /// The bytes of the file `file_id`, at most `limit` of them.
+    pub async fn download(&self, file_id: &str, limit: u64) -> Result<Vec<u8>, ApiError> {
+        #[derive(Deserialize)]
+        struct File {
+            file_path: String,
+        }
+        let file: File = self
+            .call(
+                "getFile",
+                json!({ "file_id": file_id }),
+                Duration::from_secs(20),
+            )
+            .await?;
+        let path = file.file_path;
+        // It becomes part of the URL, next to the token.
+        let plain = !path.starts_with('/')
+            && !path.contains("..")
+            && path
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c));
+        if !plain {
+            return Err(ApiError::Failed(
+                "Telegram sent an unexpected file path".into(),
+            ));
+        }
+        let mut response = self
+            .http
+            .get(format!("{}/file/bot{}/{path}", self.base, self.token))
+            .timeout(Duration::from_secs(120))
+            .send()
+            .await
+            .map_err(|error| self.network_error(error))?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            return Err(ApiError::Failed(format!(
+                "Telegram answered with HTTP {status}"
+            )));
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| self.network_error(error))?
+        {
+            if (bytes.len() + chunk.len()) as u64 > limit {
+                return Err(ApiError::Failed("the file is too large".into()));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
 
     async fn send(&self, body: Value) -> Result<i64, ApiError> {

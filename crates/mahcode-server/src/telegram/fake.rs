@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
@@ -24,6 +24,8 @@ pub(crate) struct Recorded {
     pub toasts: Vec<String>,
     /// `editMessageText` and `editMessageReplyMarkup` bodies.
     pub edits: Vec<Value>,
+    /// Downloadable files by `file_id`.
+    pub files: HashMap<String, Vec<u8>>,
     pub sent: Vec<(i64, String)>,
     pub offsets: Vec<i64>,
     pub calls: Vec<(String, Instant)>,
@@ -36,6 +38,17 @@ pub(crate) struct Recorded {
 pub(crate) struct FakeTelegram {
     pub url: String,
     pub data: Arc<Mutex<Recorded>>,
+}
+
+async fn file(
+    State(data): State<Arc<Mutex<Recorded>>>,
+    Path((bot, _, id)): Path<(String, String, String)>,
+) -> (StatusCode, Vec<u8>) {
+    let data = data.lock().unwrap();
+    match data.files.get(&id) {
+        Some(bytes) if bot == format!("bot{TOKEN}") => (StatusCode::OK, bytes.clone()),
+        _ => (StatusCode::NOT_FOUND, Vec::new()),
+    }
 }
 
 pub(crate) fn error(code: u16, description: &str) -> (u16, Value) {
@@ -96,6 +109,14 @@ async fn method(
             data.lock().unwrap().edits.push(body);
             json!(true)
         }
+        "getFile" => {
+            let id = body["file_id"].as_str().unwrap().to_string();
+            if !data.lock().unwrap().files.contains_key(&id) {
+                let (status, value) = error(400, "Bad Request: invalid file_id");
+                return reply(status, value);
+            }
+            json!({ "file_id": id, "file_path": format!("documents/{id}") })
+        }
         "getUpdates" => {
             let offset = body["offset"].as_i64().unwrap_or(0);
             let pending = {
@@ -122,6 +143,7 @@ impl FakeTelegram {
         let data = Arc::new(Mutex::new(Recorded::default()));
         let router = Router::new()
             .route("/{bot}/{method}", post(method))
+            .route("/file/{bot}/{folder}/{id}", get(file))
             .with_state(Arc::clone(&data));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -157,6 +179,29 @@ impl FakeTelegram {
             });
         }
         data.updates.push(update);
+    }
+
+    /// Queue a message from `from` in the private chat with the given parts
+    /// (`photo`, `document`, `caption`, `voice`, ...).
+    pub fn media(&self, from: i64, parts: Value) {
+        let mut data = self.data.lock().unwrap();
+        data.next_update_id += 1;
+        data.next_message_id += 1;
+        let mut message = json!({
+            "message_id": data.next_message_id,
+            "chat": { "id": from, "type": "private" },
+            "from": user(from),
+        });
+        for (key, value) in parts.as_object().unwrap() {
+            message[key] = value.clone();
+        }
+        let update = json!({ "update_id": data.next_update_id, "message": message });
+        data.updates.push(update);
+    }
+
+    pub fn file_bytes(&self, id: &str, bytes: &[u8]) {
+        let mut data = self.data.lock().unwrap();
+        data.files.insert(id.into(), bytes.to_vec());
     }
 
     /// Queue a press of an inline button by `from` in the chat of user `chat`.

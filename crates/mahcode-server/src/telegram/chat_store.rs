@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, VecDeque};
 use mahcode_core::{MessageId, SessionId};
 use serde::{Deserialize, Serialize};
 
+use super::files_in::{Album, FileRef};
 use super::prompts::Prompt;
 
 /// Sent messages remembered for replies.
@@ -59,6 +60,12 @@ pub(crate) struct Inbound {
     pub content: String,
     #[serde(default)]
     pub choice: Option<Choice>,
+    /// Photos and documents, downloaded at delivery.
+    #[serde(default)]
+    pub files: Vec<FileRef>,
+    /// Set while more messages of an album may still arrive.
+    #[serde(default)]
+    pub album: Option<Album>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

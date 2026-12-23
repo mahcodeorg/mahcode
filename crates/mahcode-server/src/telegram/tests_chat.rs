@@ -26,6 +26,8 @@ use crate::db::{Database, ProjectRecord};
 use crate::db_bots::BotRecord;
 use crate::{AppState, TranscriptManager};
 
+#[path = "tests_files_in.rs"]
+mod files_in;
 #[path = "tests_permissions.rs"]
 mod permissions;
 #[path = "tests_prompts.rs"]

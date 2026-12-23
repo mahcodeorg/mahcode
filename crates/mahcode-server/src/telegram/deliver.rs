@@ -100,7 +100,9 @@ impl TelegramHandle {
     }
 
     async fn deliver_now(&self, state: AppState, message: Inbound) {
-        let Some(target) = message.target else { return };
+        let Some(target) = message.target.clone() else {
+            return;
+        };
         if persisted(&state.db, message.message_id) {
             return;
         }
@@ -121,16 +123,15 @@ impl TelegramHandle {
             .await;
             return;
         }
-        let outcome = put_into_session(
-            &state,
-            target.session_id,
-            message.message_id,
-            message.content,
-        )
-        .await;
+        let Some((content, saved)) = self.gather(&state, &message, &target).await else {
+            return;
+        };
+        let outcome =
+            put_into_session(&state, target.session_id, message.message_id, content).await;
         let Outcome::Refused(why) = outcome else {
             return;
         };
+        crate::telegram::files_in::remove(&saved).await;
         self.drop_inbound(&[message.message_id]);
         self.notice(&target.bot_id, message.chat_id, why).await;
     }

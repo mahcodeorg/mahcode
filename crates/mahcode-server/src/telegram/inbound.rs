@@ -23,7 +23,6 @@ const UNKNOWN_REPLY: &str =
     "I no longer know which bot wrote that message, so nothing was sent. Choose a bot with /bots.";
 const DELETED_BOT: &str = "That bot no longer exists, so nothing was sent.";
 const OFF_BOT: &str = "That bot has Telegram switched off, so nothing was sent.";
-const TEXT_ONLY: &str = "Only text messages work here for now.";
 /// Characters of the replied-to message quoted to the bot.
 const QUOTE_CHARS: usize = 200;
 
@@ -142,15 +141,23 @@ impl Shared {
             }),
             content,
             choice: None,
+            files: Vec::new(),
+            album: None,
         });
         vec![Action::Deliver(message_id)]
     }
 
-    fn on_text(&mut self, db: &Database, timing: Timing, message: &Message) -> Vec<Action> {
+    /// Route `text` (the message's text or caption) to a bot. With `files`
+    /// it is never a command or the answer to a question.
+    pub(super) fn route(
+        &mut self,
+        db: &Database,
+        timing: Timing,
+        message: &Message,
+        text: &str,
+        files: bool,
+    ) -> Vec<Action> {
         let chat_id = message.chat.id;
-        let Some(text) = message.text.as_deref() else {
-            return say(chat_id, TEXT_ONLY);
-        };
         let current = self
             .chat
             .chats
@@ -158,7 +165,8 @@ impl Shared {
             .and_then(|c| c.current_bot.clone());
         let command = text.split_whitespace().next().unwrap_or_default();
         // `/bots@name_bot` is the same command.
-        match command.split_once('@').map_or(command, |(c, _)| c) {
+        let command = command.split_once('@').map_or(command, |(c, _)| c);
+        match if files { "" } else { command } {
             "/start" | "/help" => return say(chat_id, HELP),
             "/bots" => return bot_list(db, chat_id, current.as_deref(), "Choose a bot:"),
             _ => {}
@@ -168,7 +176,9 @@ impl Shared {
         state.last_user_message_id = since.max(message.message_id);
 
         if let Some(replied) = message.reply_to_message.as_deref() {
-            if let Some(actions) = self.on_prompt_reply(db, chat_id, replied.message_id, text) {
+            if !files
+                && let Some(actions) = self.on_prompt_reply(db, chat_id, replied.message_id, text)
+            {
                 return actions;
             }
             let Some(bot_id) = self.chat.sender(chat_id, replied.message_id) else {
@@ -188,7 +198,7 @@ impl Shared {
             .collect();
         match writers.as_slice() {
             [] => match current.map(|id| usable_bot(db, &id)) {
-                Some(Ok(bot)) => self.answer_or_accept(chat_id, &bot, text),
+                Some(Ok(bot)) => self.plain(chat_id, &bot, text, files),
                 Some(Err(why)) => bot_list(db, chat_id, None, &format!("{why} Choose a bot:")),
                 None => bot_list(
                     db,
@@ -197,8 +207,16 @@ impl Shared {
                     "Choose a bot first, then send your message:",
                 ),
             },
-            [bot] => self.answer_or_accept(chat_id, bot, text),
+            [bot] => self.plain(chat_id, bot, text, files),
             several => self.ask_who(db, timing, chat_id, several, text),
+        }
+    }
+
+    fn plain(&mut self, chat_id: i64, bot: &BotRecord, text: &str, files: bool) -> Vec<Action> {
+        if files {
+            self.accept(chat_id, bot, text.to_string())
+        } else {
+            self.answer_or_accept(chat_id, bot, text)
         }
     }
 
@@ -236,6 +254,8 @@ impl Shared {
                 id,
                 expires_at: chrono::Utc::now().timestamp() + timing.choice_ttl.as_secs() as i64,
             }),
+            files: Vec::new(),
+            album: None,
         });
         vec![Action::Say {
             chat_id,
@@ -335,7 +355,7 @@ impl TelegramHandle {
         let actions = match (&update.message, &update.callback_query) {
             (Some(message), _) => match message.from.as_ref() {
                 Some(from) if shared.owner_of(from.id, &message.chat) => {
-                    shared.on_text(&db, timing, message)
+                    shared.on_message(&db, timing, message)
                 }
                 _ => return Some(Vec::new()),
             },
