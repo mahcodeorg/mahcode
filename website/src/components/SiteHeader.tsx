@@ -22,9 +22,10 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
           </Link>
 
           <nav className="nav-links" aria-label="Primary">
-            <Link className="nav-link" to="/#engines">Engines</Link>
+            <Link className="nav-link" to="/#bots">Bots</Link>
+            <Link className="nav-link" to="/#workspace">Workspace</Link>
             <Link className="nav-link" to="/#mcp">MCP</Link>
-            <Link className="nav-link" to="/#workflow">Workflow</Link>
+            <Link className="nav-link" to="/#workflow">Workers</Link>
             <Link className="nav-link" to="/#connected">Relay</Link>
             <Link
               className="nav-link"
@@ -71,9 +72,10 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
       {menuOpen ? (
         <nav id="mobile-nav" className="mobile-menu" aria-label="Mobile">
           <div className="mobile-menu__list">
-            <Link className="mobile-menu__link" to="/#engines" onClick={closeMenu}>Engines</Link>
+            <Link className="mobile-menu__link" to="/#bots" onClick={closeMenu}>Bots</Link>
+            <Link className="mobile-menu__link" to="/#workspace" onClick={closeMenu}>Workspace</Link>
             <Link className="mobile-menu__link" to="/#mcp" onClick={closeMenu}>MCP</Link>
-            <Link className="mobile-menu__link" to="/#workflow" onClick={closeMenu}>Workflow</Link>
+            <Link className="mobile-menu__link" to="/#workflow" onClick={closeMenu}>Workers</Link>
             <Link className="mobile-menu__link" to="/#connected" onClick={closeMenu}>Relay</Link>
             <Link className="mobile-menu__link" to="/download" onClick={closeMenu}>Download</Link>
             <Link className="mobile-menu__link" to="/install" onClick={closeMenu}>Install</Link>

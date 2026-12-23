@@ -37,9 +37,8 @@ export const DOWNLOAD_CARDS: DownloadCardItem[] = [
           href: DOWNLOAD_LINKS.testflightUrl,
         }
       : {
-          label: DOWNLOAD_LINKS.testflightStatus,
-          href: null,
-          disabledLabel: DOWNLOAD_LINKS.testflightStatus,
+          label: 'Build with your agent',
+          to: '/install#phone',
         },
     secondaryAction: {
       label: 'Connect via agent',
@@ -60,9 +59,8 @@ export const DOWNLOAD_CARDS: DownloadCardItem[] = [
           href: DOWNLOAD_LINKS.testflightUrl,
         }
       : {
-          label: DOWNLOAD_LINKS.testflightStatus,
-          href: null,
-          disabledLabel: DOWNLOAD_LINKS.testflightStatus,
+          label: 'Build with your agent',
+          to: '/install#phone',
         },
     secondaryAction: {
       label: 'Connect via agent',
@@ -94,7 +92,7 @@ export const DOWNLOAD_CARDS: DownloadCardItem[] = [
   {
     id: 'cli',
     tag: 'Linux & macOS · Rust 2024',
-    title: 'CLI & Daemon (v1.1.0)',
+    title: 'CLI & Daemon',
     status: 'Prebuilt binary or agent-installed',
     statusTone: 'ready',
     description:
@@ -102,7 +100,7 @@ export const DOWNLOAD_CARDS: DownloadCardItem[] = [
     commandLabel: 'One-line verified installer',
     command: 'curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh',
     primaryAction: {
-      label: 'Agent-first install',
+      label: 'Install mahcode',
       to: '/install#daemon',
     },
     secondaryAction: {
@@ -149,7 +147,7 @@ export const INSTALL_JOURNEY_STEPS: AgentPromptStep[] = [
     tag: 'Step 01 · Local Machine',
     title: 'Install mahcode',
     subtitle:
-      'Builds or installs the Rust daemon, CLI, TUI, and Web UI on your Mac or Linux machine.',
+      'Builds or installs the Rust daemon, CLI, TUI, and Web UI on your Mac or Linux machine. Then create your first Project Bot.',
     prompt: `Install mahcode on this machine by following ${DOWNLOAD_LINKS.installRunbookUrl}`,
     runbookLabel: 'Prefer doing it yourself? Read the runbook',
     runbookUrl: DOWNLOAD_LINKS.installRunbookUrl,

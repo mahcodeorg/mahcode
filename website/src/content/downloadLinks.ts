@@ -25,7 +25,7 @@ export const DOWNLOAD_LINKS: DownloadLinksConfig = {
   containerImage: 'ghcr.io/mahcodeorg/mahcode:latest',
   containerRegistryUrl: 'https://github.com/mahcodeorg/mahcode/pkgs/container/mahcode',
   testflightUrl: null,
-  testflightStatus: 'TestFlight · invite link coming soon',
+  testflightStatus: 'Build with your agent',
   androidStoreUrl: null,
-  androidStatus: 'Your agent builds & installs it over USB — Play Store coming soon',
+  androidStatus: 'Your agent builds & installs it over USB',
 };

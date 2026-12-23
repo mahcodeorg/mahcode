@@ -1,37 +1,67 @@
 import { useState } from 'react';
 import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { BotAvatar } from '../components/BotAvatar';
+import { BotCastStage } from '../components/BotCastStage';
 import { CodeFrame } from '../components/CodeFrame';
-import { HeroSurfaceShowcase } from '../components/HeroSurfaceShowcase';
 import { TopologyDiagram } from '../components/TopologyDiagram';
 import { AutomationsMock } from '../components/mocks/AutomationsMock';
-import { EngineSwitchMock } from '../components/mocks/EngineSwitchMock';
+import { BotWorkspaceMock } from '../components/mocks/BotWorkspaceMock';
 import { McpControlMock } from '../components/mocks/McpControlMock';
 import { PhoneRelayMock } from '../components/mocks/PhoneRelayMock';
 import { DOWNLOAD_LINKS } from '../content/downloadLinks';
 import {
+  BOT_FEATURES_SECTION,
   CONNECTED_SECTION,
-  ENGINES_SECTION,
   FINAL_CTA,
-  FOOTPRINT_SECTION,
   HERO_CONTENT,
+  HOW_SECTION,
   INSTALL_TABS,
   MCP_SECTION,
   SURFACES_SECTION,
+  TELEGRAM_SECTION,
   WORKFLOW_SECTION,
+  WORKSPACE_SECTION,
 } from '../content/siteContent';
+
+const FEATURE_ICONS: Record<string, string> = {
+  brain: '◆',
+  scissors: '✂',
+  zap: 'ϟ',
+  calendar: '▦',
+  messages: '⇄',
+  telegram: '➤',
+  plug: '⌁',
+  shield: '⛨',
+  worktree: '⎇',
+};
+
+const PARADE_BOTS: { slug: 'red-panda' | 'tabby-kitten' | 'mint-cube' | 'capybara' | 'arctic-fox' | 'teal-astronaut'; name: string }[] = [
+  { slug: 'red-panda', name: 'Avatar artist' },
+  { slug: 'tabby-kitten', name: 'Docs keeper' },
+  { slug: 'mint-cube', name: 'Model auditor' },
+  { slug: 'capybara', name: 'Field notes' },
+  { slug: 'arctic-fox', name: 'Release scout' },
+  { slug: 'teal-astronaut', name: 'Ops watch' },
+];
 
 export function HomePage() {
   const [activeMcpTool, setActiveMcpTool] = useState(MCP_SECTION.tools[0]!.name);
+  const [activeMcpGroup, setActiveMcpGroup] = useState('All');
   const [activeInstallTab, setActiveInstallTab] = useState(INSTALL_TABS[0]!.id);
 
+  const visibleMcpTools =
+    activeMcpGroup === 'All'
+      ? MCP_SECTION.tools
+      : MCP_SECTION.tools.filter((t) => t.group === activeMcpGroup);
   const selectedMcpTool =
-    MCP_SECTION.tools.find((t) => t.name === activeMcpTool) ?? MCP_SECTION.tools[0]!;
+    visibleMcpTools.find((t) => t.name === activeMcpTool) ?? visibleMcpTools[0]!;
   const selectedInstallTab =
     INSTALL_TABS.find((t) => t.id === activeInstallTab) ?? INSTALL_TABS[0]!;
 
   return (
-    <>
+    <div className="site-glow">
+      {/* 1 · Hero */}
       <section className="hero">
         <div className="hero__grid-bg" aria-hidden="true" />
         <div className="container hero__inner">
@@ -76,7 +106,7 @@ export function HomePage() {
               </a>
             </div>
 
-            <div className="hero__engines-strip" aria-label="Supported engines and protocols">
+            <div className="hero__engines-strip" aria-label="Project bot capabilities">
               {HERO_CONTENT.enginesStrip.map((label) => (
                 <span key={label} className="hero__engine-pill">
                   {label}
@@ -86,49 +116,217 @@ export function HomePage() {
           </div>
 
           <div className="reveal" style={{ '--i': 1 } as React.CSSProperties}>
-            <HeroSurfaceShowcase />
+            <BotCastStage />
+          </div>
+        </div>
+
+        <div className="container">
+          <div className="avatar-parade" aria-label="A few of the animated bot avatars">
+            {PARADE_BOTS.map((bot, i) => (
+              <span key={bot.slug} className="avatar-parade__chip">
+                <BotAvatar slug={bot.slug} size={26} mood="idle" delaySeconds={i * 0.6} />
+                <span>{bot.name}</span>
+              </span>
+            ))}
+            <span className="avatar-parade__chip">+ 31 more animated avatars</span>
           </div>
         </div>
       </section>
 
-      <section id="engines" className="band">
+      {/* 2 · One bot per task */}
+      <section id="bots" className="band">
         <div className="container">
           <div className="section-head">
-            <p className="diptych__eyebrow">{ENGINES_SECTION.eyebrow}</p>
-            <h2 className="diptych__title">{ENGINES_SECTION.title}</h2>
-            <p className="diptych__body">{ENGINES_SECTION.body}</p>
+            <p className="diptych__eyebrow">{BOT_FEATURES_SECTION.eyebrow}</p>
+            <h2 className="diptych__title">{BOT_FEATURES_SECTION.title}</h2>
+            <p className="diptych__body">{BOT_FEATURES_SECTION.body}</p>
           </div>
 
-          <div className="engines-grid">
-            {ENGINES_SECTION.engines.map((engine) => (
-              <article key={engine.id} className="engine-cell">
-                <div className="engine-cell__top">
-                  <h3 className="engine-cell__name">{engine.name}</h3>
-                  <span className="engine-cell__badge">{engine.badge}</span>
-                </div>
-                <code className="engine-cell__auth">{engine.auth}</code>
-                <p className="engine-cell__detail">{engine.detail}</p>
+          <div className="bot-features-grid">
+            {BOT_FEATURES_SECTION.features.map((feature) => (
+              <article
+                key={feature.id}
+                className={
+                  'wide' in feature && feature.wide
+                    ? 'bot-feature-card bot-feature-card--wide'
+                    : 'bot-feature-card'
+                }
+              >
+                <span
+                  className={
+                    feature.tone === 'accent'
+                      ? 'bot-feature-card__icon'
+                      : feature.tone === 'violet'
+                        ? 'bot-feature-card__icon bot-feature-card__icon--violet'
+                        : feature.tone === 'ok'
+                          ? 'bot-feature-card__icon bot-feature-card__icon--ok'
+                          : 'bot-feature-card__icon bot-feature-card__icon--sky'
+                  }
+                  aria-hidden="true"
+                >
+                  {FEATURE_ICONS[feature.icon]}
+                </span>
+                <h3 className="bot-feature-card__title">{feature.title}</h3>
+                <p className="bot-feature-card__body">{feature.body}</p>
+                <span className="bot-feature-card__tag">
+                  <code>{feature.tag}</code>
+                </span>
               </article>
             ))}
           </div>
 
-          <div className="engine-switch-band">
-            <div>
-              <p className="diptych__eyebrow">MID-THREAD MIGRATION</p>
-              <h3 className="engine-switch-note__title">
-                Switch engines mid-thread without losing the session.
-              </h3>
-              <p className="engine-switch-note__body">
-                Move a live session between Claude Code, Codex CLI, Antigravity, or direct API
-                models—either carrying full history as-is or compacting cleanly with{' '}
-                <code>/handoff</code>.
-              </p>
-            </div>
-            <EngineSwitchMock />
+          <div className="engine-footnote">
+            <span>
+              <strong>Works with your existing CLI subscriptions behind the scenes</strong> — bring
+              your own keys and engines, or use native Rust sessions.
+            </span>
+            <Link className="btn" to="/install">
+              Install
+            </Link>
           </div>
         </div>
       </section>
 
+      {/* 3 · How a bot works */}
+      <section id="how" className="band">
+        <div className="container band-split band-split--narrow-copy">
+          <div className="band-split__copy">
+            <p className="diptych__eyebrow">{HOW_SECTION.eyebrow}</p>
+            <h2 className="diptych__title">{HOW_SECTION.title}</h2>
+            <p className="diptych__body">{HOW_SECTION.body}</p>
+            <ol className="bot-steps">
+              {HOW_SECTION.steps.map((step) => (
+                <li key={step.title} className="bot-step">
+                  <span>
+                    <strong>{step.title}.</strong> {step.text}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div className="band-split__visual">
+            <div className="b2b-card">
+              <div className="b2b-card__head">
+                <span>Bots talking to bots</span>
+                <span className="bot-status-pill bot-status-pill--violet">send_message</span>
+              </div>
+              <div className="b2b-card__body">
+                <div className="b2b-hop">
+                  <BotAvatar slug="arctic-fox" size={34} mood="thinking" statusTone="violet" />
+                  <div>
+                    <strong>Release Scout → Docs Keeper</strong>
+                    <br />
+                    Merged 14 PRs since Monday. Draft the release highlights from this table?
+                    <span className="b2b-hop__meta">bot → bot · session message · 0 human clicks</span>
+                  </div>
+                </div>
+                <div className="b2b-hop">
+                  <BotAvatar slug="tabby-kitten" size={34} mood="happy" statusTone="ok" />
+                  <div>
+                    <strong>Docs Keeper → Release Scout</strong>
+                    <br />
+                    Done—grouped by user impact. I also updated Bot Context with the new flag names.
+                    <span className="b2b-hop__meta">reply · worker spawned in isolated worktree</span>
+                  </div>
+                </div>
+                <div className="b2b-hop">
+                  <BotAvatar slug="shiba" size={34} mood="idle" statusTone="copper" />
+                  <div>
+                    <strong>Repo Maintainer</strong> woke up when the worker finished.
+                    <span className="b2b-hop__meta">worker finished → bot wakes automatically</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4 · Bot workspace preview */}
+      <section id="workspace" className="band">
+        <div className="container">
+          <div className="section-head">
+            <p className="diptych__eyebrow">{WORKSPACE_SECTION.eyebrow}</p>
+            <h2 className="diptych__title">{WORKSPACE_SECTION.title}</h2>
+            <p className="diptych__body">{WORKSPACE_SECTION.body}</p>
+          </div>
+
+          <div className="reveal" style={{ '--i': 0 } as React.CSSProperties}>
+            <BotWorkspaceMock />
+          </div>
+
+          <ul className="diptych__points workspace-points">
+            {WORKSPACE_SECTION.points.map((point) => (
+              <li key={point} className="diptych__point">
+                <span className="diptych__bullet" aria-hidden="true" />
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* 5 · Telegram */}
+      <section id="telegram" className="band">
+        <div className="container band-split">
+          <div className="band-split__copy">
+            <p className="diptych__eyebrow">{TELEGRAM_SECTION.eyebrow}</p>
+            <h2 className="diptych__title">{TELEGRAM_SECTION.title}</h2>
+            <p className="diptych__body">{TELEGRAM_SECTION.body}</p>
+            <ul className="diptych__points">
+              {TELEGRAM_SECTION.points.map((point) => (
+                <li key={point} className="diptych__point">
+                  <span className="diptych__bullet" aria-hidden="true" />
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mcp-phase-pills">
+              <span className="mcp-phase-pill">
+                <code>send_telegram</code> ready
+              </span>
+              <span className="mcp-phase-pill mcp-phase-pill--violet">
+                <code>swipe-reply</code> routing
+              </span>
+              <span className="mcp-phase-pill">
+                Settings → Integrations → Telegram
+              </span>
+            </div>
+          </div>
+
+          <div className="band-split__visual">
+            <div className="tg-card" role="img" aria-label="Telegram chat with a bot that sends updates and receives swipe replies">
+              <div className="tg-card__head">
+                <span className="tg-card__head-title">
+                  <BotAvatar slug="shiba" size={30} mood="happy" statusTone="ok" />
+                  <span>{TELEGRAM_SECTION.mock.botName}</span>
+                </span>
+                <span className="mcp-phase-pill">Telegram</span>
+              </div>
+              <div className="tg-card__body">
+                {TELEGRAM_SECTION.mock.messages.map((m, i) =>
+                  m.tone === 'out' ? (
+                    <div key={i} className="tg-bubble tg-bubble--out">
+                      <span className="tg-bubble__reply">{m.reply}</span>
+                      {m.text}
+                      <span className="tg-bubble__meta">{m.meta}</span>
+                    </div>
+                  ) : (
+                    <div key={i} className="tg-bubble">
+                      <span className="tg-bubble__sender">{m.sender}</span>
+                      {m.text}
+                      <span className="tg-bubble__meta">{m.meta}</span>
+                    </div>
+                  ),
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6 · MCP-first */}
       <section id="mcp" className="band">
         <div className="container diptych">
           <div className="diptych__copy">
@@ -145,8 +343,32 @@ export function HomePage() {
               ))}
             </ul>
 
+            <div className="mcp-tools" role="group" aria-label="Filter MCP tools by group">
+              {MCP_SECTION.toolGroups.map((group) => (
+                <button
+                  key={group}
+                  type="button"
+                  className={
+                    activeMcpGroup === group
+                      ? 'mcp-tool-chip mcp-tool-chip--active'
+                      : 'mcp-tool-chip'
+                  }
+                  onClick={() => {
+                    setActiveMcpGroup(group);
+                    const next =
+                      group === 'All'
+                        ? MCP_SECTION.tools[0]!
+                        : MCP_SECTION.tools.find((t) => t.group === group)!;
+                    setActiveMcpTool(next.name);
+                  }}
+                >
+                  {group}
+                </button>
+              ))}
+            </div>
+
             <div className="mcp-tools" role="group" aria-label="Inspect MCP tools">
-              {MCP_SECTION.tools.map((tool) => (
+              {visibleMcpTools.map((tool) => (
                 <button
                   key={tool.name}
                   type="button"
@@ -174,6 +396,7 @@ export function HomePage() {
         </div>
       </section>
 
+      {/* 7 · Hierarchical work */}
       <section id="workflow" className="band">
         <div className="container">
           <div className="section-head">
@@ -225,6 +448,7 @@ export function HomePage() {
         </div>
       </section>
 
+      {/* 8 · Remote relay */}
       <section id="connected" className="band">
         <div className="container">
           <div className="diptych" style={{ marginBottom: 'var(--space-lg)' }}>
@@ -240,7 +464,10 @@ export function HomePage() {
                   </li>
                 ))}
               </ul>
-              <div className="hero__actions hero__actions--left" style={{ marginTop: 'var(--space-md)' }}>
+              <div
+                className="hero__actions hero__actions--left"
+                style={{ marginTop: 'var(--space-md)' }}
+              >
                 <Link className="btn btn--primary" to="/install#phone">
                   Connect your phone
                 </Link>
@@ -268,36 +495,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section id="footprint" className="footprint-band">
-        <div className="container">
-          <div className="footprint-head">
-            <div>
-              <p className="diptych__eyebrow">{FOOTPRINT_SECTION.eyebrow}</p>
-              <h2 className="footprint-title">{FOOTPRINT_SECTION.title}</h2>
-            </div>
-            <span className="footprint-sub">{FOOTPRINT_SECTION.subtitle}</span>
-          </div>
-
-          <div className="footprint-grid">
-            {FOOTPRINT_SECTION.stats.map((stat) => (
-              <div key={stat.label} className="footprint-stat">
-                <span className="footprint-stat__value">{stat.value}</span>
-                <p className="footprint-stat__label">{stat.label}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="footprint-security">
-            {FOOTPRINT_SECTION.securityPoints.map((point) => (
-              <div key={point} className="footprint-security__item">
-                <ShieldCheck size={16} style={{ color: 'var(--color-accent)', flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
-                <span>{point}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
+      {/* 9 · Install & surfaces */}
       <section id="install" className="band">
         <div className="container">
           <div className="section-head">
@@ -316,7 +514,10 @@ export function HomePage() {
                   </div>
                 ))}
               </div>
-              <div className="hero__actions hero__actions--left" style={{ marginTop: 'var(--space-md)' }}>
+              <div
+                className="hero__actions hero__actions--left"
+                style={{ marginTop: 'var(--space-md)' }}
+              >
                 <Link className="btn btn--primary" to="/install">
                   Install with your agent
                 </Link>
@@ -362,6 +563,7 @@ export function HomePage() {
         </div>
       </section>
 
+      {/* 10 · Final CTA */}
       <section className="cta-band">
         <div className="container">
           <h2 className="cta-band__title">{FINAL_CTA.title}</h2>
@@ -382,8 +584,11 @@ export function HomePage() {
               Browse source on GitHub
             </a>
           </div>
+          <p className="cta-band__note">
+            <ShieldCheck size={13} aria-hidden="true" /> Open source · MIT OR Apache-2.0 · Pure Rust
+          </p>
         </div>
       </section>
-    </>
+    </div>
   );
 }

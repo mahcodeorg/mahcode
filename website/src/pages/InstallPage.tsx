@@ -1,5 +1,6 @@
 import { ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { BotAvatar } from '../components/BotAvatar';
 import { CopyButton } from '../components/CopyButton';
 import {
   ConnectivityGraphic,
@@ -14,14 +15,20 @@ export function InstallPage() {
     <section className="subpage">
       <div className="container">
         <div className="subpage-head">
-          <p className="diptych__eyebrow">AGENT-FIRST INSTALL</p>
+          <p className="diptych__eyebrow">INSTALL MAHCODE</p>
           <h1 className="subpage-head__title">
             Copy one prompt. Let your agent install it.
           </h1>
           <p className="subpage-head__lede">
-            Paste a prompt into Claude Code, Codex, mahcode, Cursor, or any coding agent. Your
+            Paste a prompt into your coding agent, or run the one-line installer yourself. Your
             agent reads the official runbook, sets up the daemon, deploys your relay anywhere, and
-            connects your devices.
+            connects your devices—so you can start hiring bots right away.
+          </p>
+          <p className="install-bot-line">
+            <BotAvatar slug="mint-cube" size={30} mood="happy" delaySeconds={0.2} />
+            <span>
+              Then run <code>mahcode</code>, create a Project Bot, and keep chatting.
+            </span>
           </p>
           <div className="subpage-head__actions">
             <a className="btn btn--primary" href="#daemon">
