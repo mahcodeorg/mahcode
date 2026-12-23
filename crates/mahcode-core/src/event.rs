@@ -332,6 +332,66 @@ pub enum SystemEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary: Option<String>,
     },
+    /// A compaction's summary is final while its Bot Context update is still
+    /// pending or running; `compaction_completed` follows later.
+    CompactionSummaryReady {
+        /// Session being compacted.
+        session_id: SessionId,
+    },
+    /// A Bot Context update began.
+    BotContextUpdateStarted {
+        /// Backing session of the bot.
+        session_id: SessionId,
+        /// Bot whose context is updating.
+        bot_id: String,
+        /// `compaction`, `hourly` or `manual`.
+        trigger: String,
+    },
+    /// Progress of a running Bot Context update.
+    BotContextProgress {
+        /// Backing session of the bot.
+        session_id: SessionId,
+        /// Bot whose context is updating.
+        bot_id: String,
+        /// `compaction`, `hourly` or `manual`.
+        trigger: String,
+        /// `reading`, `extracting`, `verifying` or `saving`.
+        stage: String,
+        /// One-based transcript chunk being processed.
+        chunk: usize,
+        /// Number of chunks in this run.
+        chunks: usize,
+    },
+    /// A Bot Context update ended; always follows its started event.
+    BotContextUpdateFinished {
+        /// Backing session of the bot.
+        session_id: SessionId,
+        /// Bot whose context updated.
+        bot_id: String,
+        /// `compaction`, `hourly` or `manual`.
+        trigger: String,
+        /// Whether the whole run succeeded.
+        ok: bool,
+        /// Items added.
+        added: usize,
+        /// Items updated or closed.
+        updated: usize,
+        /// Items archived to stay within budget.
+        archived: usize,
+        /// Context version after the run.
+        version: i64,
+        /// Failure reason, if any.
+        error: Option<String>,
+    },
+    /// Bot Context items changed outside an update run.
+    BotContextChanged {
+        /// Backing session of the bot.
+        session_id: SessionId,
+        /// Bot whose context changed.
+        bot_id: String,
+        /// Context version after the change.
+        version: i64,
+    },
     /// A runner turn completed for a session; the TUI finalizes its animation.
     TurnCompleted {
         /// Session whose turn completed.
