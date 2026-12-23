@@ -77,6 +77,7 @@ impl EngineSteers {
             if self.engine == ExternalEngineKind::Codex && turn.conversation_id.is_some() {
                 self.waiting.allow_force(steer.id);
             }
+            crate::telegram::answers::defer(steer.id);
             self.deferred.push(DeferredSteer { id: steer.id, content: steer.content, acknowledgment: steer.acknowledgment });
             return;
         }
@@ -133,6 +134,8 @@ impl EngineSteers {
 
     /// The turn was stopped: nothing is delivered.
     pub fn discard(&mut self) {
+        let dropped: Vec<MessageId> = self.deferred.iter().map(|steer| steer.id).collect();
+        crate::telegram::answers::resume(&dropped);
         self.deferred.clear();
         self.held.clear();
         self.waiting.clear();
@@ -167,6 +170,7 @@ impl EngineSteers {
             let _guard = lock.lock().await;
             let current = ticket.is_current();
             drop(ticket);
+            crate::telegram::answers::resume(&ids);
             if !current {
                 tracing::info!(%session_id, "deferred steers discarded: the session was stopped");
                 return;

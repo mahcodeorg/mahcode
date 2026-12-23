@@ -18,6 +18,27 @@
 - Limit: error notices are not persisted, so after a reload a faulted turn the user replied to reads "Worked"; its failed tool card stays red.
 - Gates: `vitest` 1,750 passed, `tsc -b`, production build, `check-naming.sh` clean.
 
+### Project Bots never block on a session (2026-12-24)
+
+- A bot's tool list has no `wait_for_session` / `wait_idle` and no wait options on `send_message`; built-in agent tools are not registered for it. Other callers keep the wait tools, with neutral wording.
+- Server safety net by caller: a bot that waits anyway returns at once. It is woken for its own sessions, gets a one-time wake (`bot_wakes`) for others, and wakes it cannot take are kept, also across a restart. A bot's `create_session` without `parent_session_id` makes it the owner.
+- External CLI bots are identified by `MAHCODE_SESSION_ID`, forwarded by `mahcode mcp serve`. Verified for Claude Code and Antigravity; Codex not (not installed here).
+- Trial: throwaway daemon, `wirellm/main`, 3 runs: each created a worker, ended its turn without waiting or polling, and was woken.
+- Not covered: a running worker deleted while the bot is stopped or asking loses that notice; a wake queued behind a turn is lost if the daemon restarts before it runs.
+
+### No limit on bots per project (2026-12-24)
+
+- Removed `MAX_BOTS_PER_PROJECT`, both create checks, `insert_bot_checked` (its only job was the limit), `409 bot_limit_reached`, the sidebar's 4-row cut and the disabled "+".
+- Checked with 1, 5 and 20 bots on a throwaway daemon (desktop dark, 390 px): everything lists and scrolls, the BOTS section collapses to faces, a 21st was created through "+".
+- Left as is: the idle sweep reads each bot's history several times every 2 minutes; bot lists read compacted bots' histories on every refresh; quota reminders for many bots share one reset time; the expanded BOTS section pushes Sessions below the fold.
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest`, `tsc -b`, production build.
+
+### Telegram step 2: chatting with Project Bots (2026-12-24)
+
+- The linked owner talks to bots from Telegram (replies, routing, `/bots`, buttons); answers come back; bots have `send_telegram`. Per-bot switches and "via Telegram" marker. See `docs/plans/telegram.md`.
+- Gates (after merging `main` 4eb81db): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,992 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,745 passed, `tsc -b`, production build.
+- Checked with a throwaway daemon and a fake Bot API: linking, `/bots`, a message, the answer. Not checked: the real Telegram API or app, the CLI engines.
+
 ### On-demand tool loading for API-provider sessions (2026-12-24)
 
 - Native requests carry core schemas only; the rest are named in the system prompt and reached via `tool_search` / `tool_call` (`mahcode-agent/src/on_demand.rs`, `mcp_client/source.rs`). MCP changes apply within the running turn. Details in `docs/mcp-interoperability.md`.

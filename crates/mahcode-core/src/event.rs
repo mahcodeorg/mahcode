@@ -532,6 +532,9 @@ pub enum SystemEvent {
         /// Current title of the originating session, when known.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin_title: Option<String>,
+        /// How it arrived when not from a mahcode client, e.g. `"telegram"`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via: Option<String>,
     },
     /// The Antigravity transcript of a session grew since the last poll: the
     /// followup watcher synced new assistant messages (a self-woken AG reply)

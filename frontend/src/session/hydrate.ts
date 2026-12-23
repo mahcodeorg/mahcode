@@ -143,6 +143,7 @@ export function hydrateSession(
     if (message.role === 'user') {
       const userItem: UserItem = { kind: 'user', key: message.id, text: message.content };
       if (message.created_at) userItem.createdAt = message.created_at;
+      if (message.via) userItem.via = message.via;
       if (message.origin_session_id) {
         userItem.originSessionId = message.origin_session_id;
         if (message.origin_title) userItem.originTitle = message.origin_title;

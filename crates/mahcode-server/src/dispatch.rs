@@ -458,7 +458,7 @@ pub(crate) async fn dispatch_turn_locked(
     let child_mcp_status_tool = child_status_tool(&state, &mcp_statuses, self_granted);
     let mut mcp_statuses = mcp_statuses;
     if builtin {
-        crate::native_mcp::register(&mut tools, &state);
+        crate::native_mcp::register(&mut tools, &state, Some(session_id));
         mcp_statuses.insert(0, crate::native_mcp::status(&state));
     }
     tools.register(crate::mcp_client::status_tool(mcp_statuses));
@@ -535,7 +535,7 @@ pub(crate) async fn dispatch_turn_locked(
             reg.register(Arc::clone(tool));
         }
         if self_granted {
-            crate::native_mcp::register(&mut reg, &state);
+            crate::native_mcp::register(&mut reg, &state, None);
         }
         reg.register(Arc::clone(&child_mcp_status_tool));
         register_web_tools(&mut reg, Arc::clone(&state.web_provider));
@@ -622,6 +622,12 @@ pub(crate) async fn dispatch_turn_locked(
     });
     tools.register(Arc::new(subagent_tool));
     tools.set_on_demand(on_demand.clone());
+    // A Project Bot's agents are mahcode sessions, as its charter says.
+    if matches!(state.db.get_bot_by_session_id(&session_id), Ok(Some(_))) {
+        for name in crate::bot_catalog::BOT_DROPPED_TOOLS {
+            tools.remove(name);
+        }
+    }
 
     if let Some(allowed) = profile_tools.as_deref() {
         match filter_registry(&tools, Some(allowed), None, None) {

@@ -206,6 +206,8 @@ export interface MessageRecord {
   tool_calls?: ToolCallRecord[];
   origin_session_id?: Uuid | null;
   origin_title?: string | null;
+  /** How the message arrived when not from a mahcode client. */
+  via?: 'telegram' | null;
 }
 
 /** `POST /api/sessions/{id}/attachments` body (crates/mahcode-server/src/routes_attachments.rs). */
@@ -442,7 +444,7 @@ export type SystemEvent =
   /** `tail` is the last ≤ 4 KB of the log: replace, never append. */
   | { type: 'process_output'; session_id: Uuid; process_id: string; tail: string }
   | { type: 'process_finished'; session_id: Uuid; process: BackgroundProcess }
-  | { type: 'user_message_added'; session_id: Uuid; message_id: Uuid; content: string; origin_session_id?: Uuid | null; origin_title?: string | null }
+  | { type: 'user_message_added'; session_id: Uuid; message_id: Uuid; content: string; origin_session_id?: Uuid | null; origin_title?: string | null; via?: 'telegram' | null }
   | { type: 'session_history_changed'; session_id: Uuid }
   | {
       type: 'session_migration_started';

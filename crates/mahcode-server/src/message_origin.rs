@@ -28,6 +28,18 @@ const PENDING_TTL: Duration = Duration::from_secs(600);
 static PENDING: LazyLock<Mutex<HashMap<MessageId, (SessionId, Instant)>>> =
     LazyLock::new(Mutex::default);
 
+static PENDING_VIA: LazyLock<Mutex<HashMap<MessageId, (&'static str, Instant)>>> =
+    LazyLock::new(Mutex::default);
+
+/// Mark `message_id` as coming through `via` (e.g. Telegram) once inserted.
+pub(crate) fn register_pending_via(message_id: MessageId, via: &'static str) {
+    let mut pending = PENDING_VIA.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    // A message can wait behind a long compaction.
+    pending.retain(|_, (_, at)| now.duration_since(*at) < Duration::from_secs(24 * 3600));
+    pending.insert(message_id, (via, now));
+}
+
 /// Remember that `message_id` originates from `origin` until it is inserted.
 pub(crate) fn register_pending_origin(message_id: MessageId, origin: SessionId) {
     let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
@@ -44,6 +56,16 @@ pub(crate) fn stamp_pending(conn: &Connection, message_id: MessageId) {
         .unwrap_or_else(|e| e.into_inner())
         .remove(&message_id);
     stamp_origin(conn, message_id, origin.map(|(id, _)| id));
+    let via = PENDING_VIA
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&message_id);
+    if let Some((via, _)) = via {
+        let _ = conn.execute(
+            "UPDATE messages SET via = ?1 WHERE id = ?2",
+            params![via, message_id.0],
+        );
+    }
 }
 
 /// Set `origin_session_id` on `message_id` (no-op for `None` or a missing row).
@@ -94,6 +116,7 @@ pub(crate) fn publish_user_message_added(state: &AppState, message: &Message) {
         content: message.content.clone(),
         origin_session_id,
         origin_title,
+        via: state.db.get_message_via(message.id).ok().flatten(),
     });
 }
 
@@ -112,6 +135,7 @@ pub(crate) fn annotate_message_origins(
     unique.sort_by_key(|id| id.0);
     unique.dedup();
     let titles = db.session_titles(&unique)?;
+    let vias = db.list_message_vias(session_id)?;
     for message in messages {
         let Some(object) = message.as_object_mut() else {
             continue;
@@ -121,6 +145,14 @@ pub(crate) fn annotate_message_origins(
             .and_then(Value::as_str)
             .and_then(|raw| Uuid::parse_str(raw).ok())
             .and_then(|id| origins.get(&MessageId(id)).copied());
+        let via = object
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|raw| Uuid::parse_str(raw).ok())
+            .and_then(|id| vias.get(&MessageId(id)));
+        if let Some(via) = via {
+            object.insert("via".into(), Value::String(via.clone()));
+        }
         object.insert(
             "origin_session_id".into(),
             origin.map_or(Value::Null, |id| Value::String(id.0.to_string())),

@@ -390,6 +390,7 @@ pub async fn start_server(
             .map_or_else(default_data_dir, Path::to_path_buf)
             .join("telegram"),
     );
+    telegram.attach(state.clone());
     telegram.start_if_enabled();
     if crate::assets::web_ui_available() {
         tracing::info!(url = %format!("http://{addr}/"), "serving embedded Web UI");

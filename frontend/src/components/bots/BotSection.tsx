@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { MAX_BOTS_PER_PROJECT, type BotView } from '../../api/bots';
+import type { BotView } from '../../api/bots';
 import type { SessionRecord } from '../../api/types';
 import { byCreation } from '../sidebar/botOrder';
 import { SectionHeading } from '../sidebar/SectionHeading';
@@ -44,8 +44,7 @@ export function BotSection({
   nowMs,
 }: BotSectionProps) {
   // Creation order: the Bots view's arrangement does not apply here.
-  const visible = [...bots].sort(byCreation).slice(0, MAX_BOTS_PER_PROJECT);
-  const atLimit = bots.length >= MAX_BOTS_PER_PROJECT;
+  const visible = [...bots].sort(byCreation);
   const canAdd = !readOnly && onCreateBot != null;
   if (visible.length === 0 && !canAdd) return null;
 
@@ -57,13 +56,7 @@ export function BotSection({
         onToggle={visible.length > 0 ? onToggleCollapsed : undefined}
         add={
           canAdd
-            ? {
-                label: atLimit
-                  ? `Add a bot to ${projectLabel} (max ${MAX_BOTS_PER_PROJECT})`
-                  : `Add a bot to ${projectLabel}`,
-                disabled: atLimit,
-                onAdd: onCreateBot,
-              }
+            ? { label: `Add a bot to ${projectLabel}`, onAdd: onCreateBot }
             : undefined
         }
       />

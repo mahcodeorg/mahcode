@@ -6,15 +6,17 @@
 //! "completed"`, as emitted by native and external engines — plus
 //! `QuestionRequested`) and the live
 //! [`PermissionCoordinator`] prompt stream. For each candidate worker session:
-//! - Looks up `session.owner_session_id`.
-//! - Only wakes if the owner is a Project Bot (`db.get_bot_by_session_id`) and
-//!   `worker_session_id != owner_id`.
-//! - Skips bots with an active stop latch or a pending question of their own.
+//! - Wakes the owner (`session.owner_session_id`) if it is a Project Bot and
+//!   the worker is not one, plus any bot watching the session (`bot_wakes`,
+//!   one time).
+//! - A stopped bot, or one with a pending question of its own, gets the wake
+//!   later: it is kept in `bot_wakes` and retried.
 //! - Deduplicates per `(worker_session_id, event_key)` so each transition
 //!   wakes the bot at most once.
 //! - Delivers via [`crate::mcp_send_message::deliver_auto`].
 
 use crate::automated_messages::WORKER_WAKE_PREFIX;
+use crate::SessionRecord;
 use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
@@ -66,8 +68,10 @@ impl BoundedDedup {
 
 /// Boxed delivery future returned by a [`Deliver`] fn.
 pub(crate) type DeliveryFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
-/// Delivers a wake-up message to a bot session (injectable for tests).
-pub(crate) type Deliver = Arc<dyn Fn(SessionId, String) -> DeliveryFuture + Send + Sync>;
+/// Delivers a wake-up message about a target to a bot session (injectable for
+/// tests).
+pub(crate) type Deliver =
+    Arc<dyn Fn(SessionId, SessionId, String) -> DeliveryFuture + Send + Sync>;
 
 /// Candidate wake event normalized from the event bus or permission stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,14 +88,17 @@ pub(crate) enum WorkerWakeEvent {
     },
 }
 
+/// How often kept wakes are retried.
+const RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Start the daemon's bot worker wake-up task.
 pub(crate) fn spawn_session_wake(state: AppState) -> JoinHandle<()> {
     let events = state.event_bus.subscribe();
     let permissions = state.permission_service.subscribe();
     let deliver_state = state.clone();
-    let deliver: Deliver = Arc::new(move |bot_session_id, text| {
+    let deliver: Deliver = Arc::new(move |bot_session_id, target, text| {
         let state = deliver_state.clone();
-        Box::pin(async move { deliver_to_bot(state, bot_session_id, text).await })
+        Box::pin(async move { deliver_to_bot(state, bot_session_id, target, text).await })
     });
     tokio::spawn(run_session_wake_loop(state, events, permissions, deliver))
 }
@@ -107,9 +114,14 @@ pub(crate) async fn run_session_wake_loop(
     let mut delivered = BoundedDedup::new(MAX_DEDUP_ENTRIES);
     let mut events_open = true;
     let mut permissions_open = true;
+    let mut retry = tokio::time::interval(RETRY_INTERVAL);
 
     while events_open || permissions_open {
         let candidate = tokio::select! {
+            _ = retry.tick() => {
+                flush_due_wakes(&state, &deliver);
+                None
+            }
             recv = events.recv(), if events_open => match recv {
                 Ok(SystemEvent::SessionStatusChanged { session_id, status })
                     if matches!(
@@ -198,34 +210,21 @@ pub(crate) fn handle_wake_event(
         }
     };
 
-    let Some(owner_id) = worker.owner_session_id else {
-        return;
-    };
-    if owner_id == worker_id {
-        return;
-    }
-    // Prevent bot-to-bot wake bounce if one bot happens to own another.
-    if state
-        .db
-        .get_bot_by_session_id(&worker_id)
-        .ok()
-        .flatten()
-        .is_some()
+    let is_bot = |id: &SessionId| matches!(state.db.get_bot_by_session_id(id), Ok(Some(_)));
+    let mut recipients = state.db.watchers_of(worker_id).unwrap_or_else(|error| {
+        tracing::warn!(%error, %worker_id, "session wake-up: watcher lookup failed");
+        Vec::new()
+    });
+    // Bots are not woken as workers (no bot-to-bot bounce), only when watched.
+    if let Some(owner_id) = worker.owner_session_id
+        && owner_id != worker_id
+        && !recipients.contains(&owner_id)
+        && !is_bot(&worker_id)
     {
-        return;
+        recipients.push(owner_id);
     }
-
-    let bot = match state.db.get_bot_by_session_id(&owner_id) {
-        Ok(Some(bot)) => bot,
-        Ok(None) => return,
-        Err(error) => {
-            tracing::warn!(%error, %owner_id, "session wake-up: bot lookup failed");
-            return;
-        }
-    };
-
-    if state.db.has_stop_latch(&bot.session_id).unwrap_or(true) {
-        tracing::info!(bot_session_id = %bot.session_id, %worker_id, "session wake-up skipped: bot was stopped");
+    recipients.retain(is_bot);
+    if recipients.is_empty() {
         return;
     }
 
@@ -233,15 +232,14 @@ pub(crate) fn handle_wake_event(
         WorkerWakeEvent::StatusChanged { status, .. } => {
             // Normal turns (native and external engines such as antigravity,
             // claude_code, and codex) finish as `Idle` with `last_outcome =
-            // "completed"`; cancelled/input_required/reset idle transitions must
-            // not emit a completion wake-up.
+            // "completed"`, stopped ones with "cancelled"; input_required and
+            // reset idle transitions must not emit a wake-up.
             let status_str = match status {
-                SessionStatus::Idle => {
-                    if worker.last_outcome.as_deref() != Some("completed") {
-                        return;
-                    }
-                    "completed"
-                }
+                SessionStatus::Idle => match worker.last_outcome.as_deref() {
+                    Some("completed") => "completed",
+                    Some("cancelled") => "stopped",
+                    _ => return,
+                },
                 SessionStatus::Running => return,
                 SessionStatus::Completed | SessionStatus::Faulted => status_label(status),
             };
@@ -250,11 +248,7 @@ pub(crate) fn handle_wake_event(
                 .map(|t| t.timestamp_millis())
                 .unwrap_or(0);
             let key = format!("status:{worker_id}:{status_str}:{stamp}");
-            let title = worker.title.as_deref().unwrap_or("Untitled");
-            let ws_name = workspace_label(state, worker.workspace_id.as_deref());
-            let excerpt = last_assistant_excerpt(state, &worker_id);
-            let msg = format_terminal_wake(title, worker_id, &ws_name, status_str, &excerpt);
-            (key, msg)
+            (key, terminal_message(state, &worker, status_str))
         }
         WorkerWakeEvent::Attention {
             reason,
@@ -268,11 +262,114 @@ pub(crate) fn handle_wake_event(
         }
     };
 
-    if !delivered.insert(dedup_key) {
-        return;
+    for bot in recipients {
+        if state.db.has_stop_latch(&bot).unwrap_or(true) {
+            tracing::info!(bot_session_id = %bot, %worker_id, "session wake-up kept: bot was stopped");
+            owe(state, bot, worker_id);
+            continue;
+        }
+        if !delivered.insert(format!("{bot}:{dedup_key}")) {
+            continue;
+        }
+        // A watch fires once.
+        if let Err(error) = state.db.take_bot_wake(bot, worker_id) {
+            tracing::warn!(%error, "session wake-up: watch removal failed");
+        }
+        tokio::spawn(deliver(bot, worker_id, text.clone()));
     }
+}
 
-    tokio::spawn(deliver(bot.session_id, text));
+fn terminal_message(state: &AppState, worker: &SessionRecord, status: &str) -> String {
+    let title = worker.title.as_deref().unwrap_or("Untitled");
+    let ws_name = workspace_label(state, worker.workspace_id.as_deref());
+    let excerpt = last_assistant_excerpt(state, &worker.id);
+    format_terminal_wake(title, worker.id, &ws_name, status, &excerpt)
+}
+
+fn owe(state: &AppState, bot: SessionId, target: SessionId) {
+    if let Err(error) = state.db.owe_bot_wake(bot, target) {
+        tracing::warn!(%error, bot_session_id = %bot, "session wake-up could not be kept");
+    }
+}
+
+/// Whether the bot can take a message now.
+fn reachable(state: &AppState, bot: SessionId) -> bool {
+    !state.db.has_stop_latch(&bot).unwrap_or(true)
+        && matches!(state.db.pending_question_call(&bot), Ok(None))
+}
+
+/// Deliver kept wakes, worded from the target's state as it is now.
+pub(crate) fn flush_due_wakes(state: &AppState, deliver: &Deliver) {
+    let due = state.db.due_bot_wakes().unwrap_or_else(|error| {
+        tracing::warn!(%error, "session wake-up: due lookup failed");
+        Vec::new()
+    });
+    for (bot, target) in due {
+        if !reachable(state, bot) {
+            continue;
+        }
+        let Ok(Some(worker)) = state.db.get_session(&target) else {
+            continue;
+        };
+        let title = worker.title.as_deref().unwrap_or("Untitled");
+        let text = if let Some(prompt) = state.permission_service.pending_for_session(target).first()
+        {
+            format_attention_wake(title, target, "permission", &prompt.tool_name)
+        } else {
+            let Ok(report) = crate::routes_session_api::status_snapshot(state, target) else {
+                continue;
+            };
+            match (&report.question, report.processing) {
+                (Some(_), _) => {
+                    format_attention_wake(title, target, "question", "open the session to see it")
+                }
+                // Still working: keep it until it ends.
+                (None, true) => continue,
+                (None, false) => {
+                    // The same words as the event path.
+                    let status = if worker.last_outcome.as_deref() == Some("cancelled") {
+                        "stopped"
+                    } else if worker.status == SessionStatus::Faulted {
+                        status_label(worker.status)
+                    } else {
+                        "completed"
+                    };
+                    terminal_message(state, &worker, status)
+                }
+            }
+        };
+        if state.db.take_bot_wake(bot, target).unwrap_or(false) {
+            tokio::spawn(deliver(bot, target, text));
+        }
+    }
+}
+
+/// Tell bots about running sessions that are about to be deleted, and drop
+/// their claim so the cancellation is not reported as well.
+pub(crate) async fn announce_deletion(state: &AppState, tree: &[SessionRecord]) {
+    for worker in tree.iter().filter(|s| s.status == SessionStatus::Running) {
+        let mut bots = state.db.watchers_of(worker.id).unwrap_or_default();
+        if let Some(owner) = worker.owner_session_id
+            && !bots.contains(&owner)
+        {
+            bots.push(owner);
+        }
+        bots.retain(|id| matches!(state.db.get_bot_by_session_id(id), Ok(Some(_))));
+        // A bot deleting itself, or with its own tree, needs no notice.
+        bots.retain(|id| tree.iter().all(|s| s.id != *id));
+        if bots.is_empty() {
+            continue;
+        }
+        let _ = state.db.set_session_owner(&worker.id, None);
+        for bot in bots {
+            let _ = state.db.take_bot_wake(bot, worker.id);
+            if !reachable(state, bot) {
+                continue;
+            }
+            let text = terminal_message(state, worker, "deleted while running");
+            deliver_to_bot(state.clone(), bot, worker.id, text).await;
+        }
+    }
 }
 
 pub(crate) fn status_label(status: SessionStatus) -> &'static str {
@@ -356,13 +453,10 @@ fn last_assistant_excerpt(state: &AppState, worker_id: &SessionId) -> String {
         .unwrap_or_default()
 }
 
-async fn deliver_to_bot(state: AppState, bot_session_id: SessionId, text: String) {
-    if state.db.has_stop_latch(&bot_session_id).unwrap_or(true) {
-        tracing::info!(%bot_session_id, "session wake-up skipped: bot was stopped");
-        return;
-    }
-    if !matches!(state.db.pending_question_call(&bot_session_id), Ok(None)) {
-        tracing::info!(%bot_session_id, "session wake-up skipped: bot question pending");
+async fn deliver_to_bot(state: AppState, bot_session_id: SessionId, target: SessionId, text: String) {
+    if !reachable(&state, bot_session_id) {
+        tracing::info!(%bot_session_id, "session wake-up kept: bot stopped or asking");
+        owe(&state, bot_session_id, target);
         return;
     }
     match crate::mcp_send_message::deliver_auto(&state, bot_session_id, text).await {
@@ -371,6 +465,7 @@ async fn deliver_to_bot(state: AppState, bot_session_id: SessionId, text: String
         }
         Err(error) => {
             tracing::warn!(%error, %bot_session_id, "session wake-up delivery failed");
+            owe(&state, bot_session_id, target);
         }
     }
 }

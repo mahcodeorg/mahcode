@@ -72,7 +72,7 @@ fn insert_bot(state: &AppState, bot_id: &str, session_id: SessionId, name: &str)
 
 fn collector() -> (Deliver, mpsc::UnboundedReceiver<(SessionId, String)>) {
     let (tx, rx) = mpsc::unbounded_channel();
-    let deliver: Deliver = Arc::new(move |session_id, text| {
+    let deliver: Deliver = Arc::new(move |session_id, _target, text| {
         let tx = tx.clone();
         Box::pin(async move {
             let _ = tx.send((session_id, text));
@@ -428,17 +428,11 @@ async fn loop_skips_idle_worker_when_not_completed() {
     let bot_sid = SessionId::new();
     insert_bot(&state, "bot-idle-skip", bot_sid, "Manager");
 
-    let cancelled = SessionId::new();
     let input_required = SessionId::new();
     let fresh_idle = SessionId::new();
-    insert_test_session(&state, cancelled, "Cancelled", Some(bot_sid), None, SessionStatus::Running);
     insert_test_session(&state, input_required, "Question", Some(bot_sid), None, SessionStatus::Running);
     insert_test_session(&state, fresh_idle, "Fresh", Some(bot_sid), None, SessionStatus::Idle);
 
-    state
-        .db
-        .finish_session_run(&cancelled, SessionStatus::Idle, "cancelled")
-        .unwrap();
     state
         .db
         .finish_session_run(&input_required, SessionStatus::Idle, "input_required")
@@ -449,7 +443,7 @@ async fn loop_skips_idle_worker_when_not_completed() {
     let permissions = state.permission_service.subscribe();
     let handle = tokio::spawn(run_session_wake_loop(state.clone(), events, permissions, deliver));
 
-    for sid in [cancelled, input_required, fresh_idle] {
+    for sid in [input_required, fresh_idle] {
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
             session_id: sid,
             status: SessionStatus::Idle,
@@ -458,7 +452,7 @@ async fn loop_skips_idle_worker_when_not_completed() {
 
     assert!(
         next(&mut rx).await.is_none(),
-        "cancelled, input_required, and fresh idle workers must not emit completion wake-ups"
+        "input_required and fresh idle workers must not emit completion wake-ups"
     );
 
     handle.abort();

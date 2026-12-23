@@ -60,6 +60,8 @@ export interface UserItem {
   originSessionId?: string;
   /** Sending session title when available. */
   originTitle?: string;
+  /** Sent from Telegram. */
+  via?: 'telegram';
 }
 
 /** A message sent into a running turn that the agent has not picked up yet. */
