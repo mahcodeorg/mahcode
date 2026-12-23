@@ -10,12 +10,13 @@ import { IDLE_HOST } from '../../store/hosts';
 import { hostInfo, project as hostProject, session as hostSession, workspace as hostWorkspace } from '../../testutil/hostFixtures';
 import {
   BotsSidebarView,
-  botSortRank,
   botsTabIndicator,
 } from './BotsSidebarView';
 import { MANAGED_SESSIONS_LIMIT, botSessionRows, shortAgo } from './botSessionRows';
 
 const NOW = Date.parse('2026-12-20T20:00:00Z');
+
+const idsIn = (html: string) => [...html.matchAll(/data-bot-id="([^"]+)"/g)].map((m) => m[1]);
 
 const projA: ProjectRecord = {
   id: 'p1',
@@ -131,60 +132,17 @@ describe('BotsSidebarView', () => {
     expect(html).not.toContain('data-testid="bots-empty-create-btn"');
   });
 
-  it('sorts attention, unread, working/waiting, failed, then idle by recency and name', () => {
+  it('lists bots in creation order whatever their status or activity', () => {
     const botsByProject = new Map<string, BotView[]>([
-      [
-        'p1',
-        [
-          makeBot('idle-old', 'p1', { name: 'Zeta', updated_at: 100 }),
-          makeBot('working', 'p1', { name: 'Runner', status: 'running', updated_at: 200 }),
-          makeBot('idle-a', 'p1', { name: 'Alpha', updated_at: 500 }),
-        ],
-      ],
-      [
-        'p2',
-        [
-          makeBot('attn', 'p2', { name: 'Guard', attention: 'permission', updated_at: 50 }),
-          makeBot('unread', 'p2', { name: 'Echo', unread: true, updated_at: 60 }),
-          makeBot('idle-b', 'p2', { name: 'Bravo', updated_at: 500 }),
-          makeBot('waiting', 'p2', { name: 'Waiter', updated_at: 150 }),
-          makeBot('faulted', 'p2', { name: 'Broken', status: 'faulted', updated_at: 999 }),
-        ],
-      ],
+      ['p1', [makeBot('c', 'p1', { created_at: 3, attention: 'permission' }), makeBot('a', 'p1', { created_at: 1 })]],
+      ['p2', [makeBot('b', 'p2', { created_at: 2, status: 'running', unread: true, updated_at: 999 })]],
     ]);
-
-    const sessions = new Map<string, SessionRecord>([
-      ['sess-idle-a', makeSession('sess-idle-a', 'p1', '2026-12-20T19:50:00Z')],
-      ['sess-idle-b', makeSession('sess-idle-b', 'p2', '2026-12-20T19:50:00Z')],
-      ['sess-idle-old', makeSession('sess-idle-old', 'p1', '2026-12-20T18:00:00Z')],
-    ]);
-
     const html = renderToStaticMarkup(
-      <BotsSidebarView
-        projects={[projA, projB]}
-        botsByProject={botsByProject}
-        botSessionsById={sessions}
-        runningManagedByBot={new Map([['sess-waiting', 1]])}
-        nowMs={NOW}
-      />,
+      <BotsSidebarView projects={[projA, projB]} botsByProject={botsByProject} nowMs={NOW} />,
     );
-
-    const ids = [...html.matchAll(/data-bot-id="([^"]+)"/g)].map((m) => m[1]);
-    expect(ids).toEqual([
-      'attn',
-      'unread',
-      'working',
-      'waiting',
-      'faulted',
-      'idle-a',
-      'idle-b',
-      'idle-old',
-    ]);
-
-    // Muted project label appears next to each bot title.
-    expect(html).toContain('data-testid="bot-row-project"');
+    expect(idsIn(html)).toEqual(['a', 'b', 'c']);
     expect(html).toContain('>alpha<');
-    expect(html).toContain('>beta<');
+    expect(html).toContain('Needs permission');
   });
 
   it('respects hostFilter when multiple hostSections are provided', () => {
@@ -236,14 +194,7 @@ describe('BotsSidebarView', () => {
     expect(html).toContain('>beta<');
   });
 
-  it('computes sort ranks and inactive tab indicator accurately', () => {
-    expect(botSortRank(makeBot('1', 'p1', { attention: 'question' }), 0)).toBe(0);
-    expect(botSortRank(makeBot('2', 'p1', { unread: true }), 0)).toBe(1);
-    expect(botSortRank(makeBot('3', 'p1', { status: 'running' }), 0)).toBe(2);
-    expect(botSortRank(makeBot('4', 'p1'), 2)).toBe(2);
-    expect(botSortRank(makeBot('5', 'p1', { status: 'faulted' }), 0)).toBe(3);
-    expect(botSortRank(makeBot('6', 'p1'), 0)).toBe(4);
-
+  it('computes the inactive tab indicator accurately', () => {
     expect(botsTabIndicator(undefined)).toBeNull();
     expect(botsTabIndicator(new Map([['p1', [makeBot('i', 'p1')]]]))).toBeNull();
     expect(
@@ -356,16 +307,12 @@ describe('BotsSidebarView', () => {
       expect(row('m-ask').textContent).toContain('permission');
     });
 
-    it('opens the selected bot and always shows the open session', () => {
+    it('does not open a list on selection, but always shows the open session', () => {
       const sessions = [makeManaged('a', 'sess-auto'), makeManaged('b', 'sess-auto')];
       const el = mount(view('auto', sessions));
       expect(shown(el)).toEqual([]);
 
       act(() => root!.render(view('auto', sessions, 'sess-auto')));
-      expect(shown(el)).toEqual(['a', 'b']);
-
-      // Closing by hand wins over selection, but the open session stays listed.
-      click(toggleOf(el));
       expect(shown(el)).toEqual([]);
       act(() => root!.render(view('auto', sessions, 'b')));
       expect(shown(el)).toEqual(['b']);
@@ -453,6 +400,7 @@ describe('BotsSidebarView', () => {
         }),
       );
       const el = mount(view('b1', seven, 'sess-b1'));
+      click(toggleOf(el));
 
       expect(el.querySelectorAll('[data-testid="bot-managed-session-row"]')).toHaveLength(5);
       const toggle = el.querySelector('[data-testid="bot-managed-sessions-more"]') as HTMLButtonElement;

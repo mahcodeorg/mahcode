@@ -13,6 +13,7 @@ import { BotsSidebarView, botsTabIndicator } from './BotsSidebarView';
 import { CombineJobsBanner } from './CombineJobsBanner';
 import type { ClickModifiers } from './SessionMiniRow';
 import { applyRowClickSelection, EMPTY_SELECTION, type SelectionState } from './selection';
+import type { OrderMove } from '../../sidebar/order';
 import { pinnedFirst } from './sessionOrder';
 import { SidebarOverlays } from './SidebarOverlays';
 import type { ProjectOrderChange, SidebarActions, SidebarOverlay } from './sidebarActions';
@@ -54,6 +55,9 @@ export interface WorkspaceSidebarProps {
   /** Project Bots grouped by project id. */
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   runningManagedByBot?: ReadonlyMap<string, number>;
+  /** The Bots view's user-defined order and how to change it. */
+  botOrder?: readonly string[];
+  onMoveBot?: (move: OrderMove, known: string[]) => void;
   managedSessionsByBot?: ReadonlyMap<string, readonly SessionRecord[]>;
   compactingSessionIds?: ReadonlySet<string>;
   botSessionIds?: ReadonlySet<string>;
@@ -96,6 +100,8 @@ export function WorkspaceSidebar({
   onChangePrefs,
   botsByProject,
   runningManagedByBot,
+  botOrder,
+  onMoveBot,
   managedSessionsByBot,
   compactingSessionIds,
   botSessionIds,
@@ -346,6 +352,8 @@ export function WorkspaceSidebar({
             compactingSessionIds={compactingSessionIds}
             activeSessionId={activeSessionId}
             showModels={prefs.show_models}
+            botOrder={botOrder}
+            onMoveBot={onMoveBot}
             onSelectBot={onSelectBot}
             onSelectManagedSession={
               onSelectManagedSession ??

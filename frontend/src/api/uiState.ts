@@ -62,6 +62,8 @@ export interface UiStateDocument {
   active_workspace_id: WorkspaceId | null;
   /** Ordered server-synced pinned tabs shared across all devices. */
   pinned_tabs?: PinnedTabItem[];
+  /** Bot ids as arranged in the Bots view; unlisted bots follow in creation order. */
+  bot_order?: string[];
 }
 
 /**
@@ -79,6 +81,7 @@ export interface PutUiStateRequest {
     };
     active_workspace_id?: WorkspaceId | null;
     pinned_tabs?: PinnedTabItem[];
+    bot_order?: string[];
   };
 }
 
@@ -117,6 +120,8 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
 export type TabKind = 'session' | 'terminal' | 'diff' | 'file' | 'memories' | 'automations';
 
 export const PINNED_TABS_MAX_ITEMS = 50;
+/** Daemon limit on `bot_order`. */
+export const BOT_ORDER_MAX_ITEMS = 512;
 
 /** A single server-synced pinned tab item shared across desktop, web, and phone. */
 export interface PinnedTabItem {

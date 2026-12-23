@@ -105,6 +105,7 @@ export function applyUiStateRemotePreservingViewport(
     },
     active_workspace_id: current.active_workspace_id,
     pinned_tabs: incoming.pinned_tabs ?? current.pinned_tabs ?? [],
+    bot_order: incoming.bot_order ?? current.bot_order ?? [],
   };
 }
 
@@ -127,5 +128,6 @@ export function defaultUiStateDocument(): UiStateDocument {
     },
     active_workspace_id: null,
     pinned_tabs: [],
+    bot_order: [],
   };
 }

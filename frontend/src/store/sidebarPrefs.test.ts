@@ -140,6 +140,7 @@ describe('store/sidebarPrefs (UiPrefs helpers)', () => {
       prefs: DEFAULT_UI_PREFS,
       active_workspace_id: null,
       pinned_tabs: [],
+      bot_order: [],
     });
     doc.prefs.sidebar.collapsed.push('project:mutated');
     expect(DEFAULT_UI_PREFS.sidebar.collapsed).toEqual([]);

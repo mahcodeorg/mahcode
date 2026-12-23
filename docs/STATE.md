@@ -6,6 +6,13 @@
 
 ---
 
+### Bots view: user-defined bot order (2026-12-23)
+
+- Bots no longer sort by status, unread or activity. Order: the user's (`bot_order`, a list of bot ids in the daemon's synced UI state), then creation order; Projects view bots stay in creation order.
+- Reorder by dragging, or Move up / Move down from the row's "⋯" button or context menu. Saves rebase onto another client's write (409) and roll back with a toast on failure.
+- Opening a bot no longer expands its session list by itself (that moved the rows below, and collapsing the previous one moved the clicked row).
+- Gates: `tsc -b` clean, `vitest run` 1,652 passed, production build ok, `cargo clippy --workspace --all-targets -- -D warnings` clean, `cargo test --workspace` 2,775 passed, `check-naming.sh` clean. Checked in headless Chrome against a throwaway daemon (drag, reload, second client, failed save, emulated phone, daemon restart).
+
 ### Bots sidebar: foldable managed sessions (2026-12-23)
 
 - A bot shows its running, compacting, failed, waiting-on-you and currently open sessions; idle ones fold behind a count/chevron control at the end of the bot row. The bot in use opens by itself; a choice made by hand wins (kept in memory until reload).

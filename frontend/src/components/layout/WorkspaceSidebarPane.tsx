@@ -4,6 +4,7 @@ import type { CombineJobView, StartCombineRequest } from '../../api/combine';
 import type { ModelInfo, ProjectRecord, SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { UiPrefs } from '../../api/uiState';
+import type { OrderMove } from '../../sidebar/order';
 import { toggleCollapsed } from '../../store/sidebarPrefs';
 import type { SidebarActions } from '../sidebar/sidebarActions';
 import type { HostShell } from '../../workspace/useHostShell';
@@ -51,6 +52,8 @@ export interface WorkspaceSidebarPaneProps {
   onOpenInSplit?: (sessionId: string) => void;
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
   runningManagedByBot?: ReadonlyMap<string, number>;
+  botOrder?: readonly string[];
+  onMoveBot?: (move: OrderMove, known: string[]) => void;
   managedSessionsByBot?: ReadonlyMap<string, readonly SessionRecord[]>;
   compactingSessionIds?: ReadonlySet<string>;
   botSessionIds?: ReadonlySet<string>;
@@ -103,6 +106,8 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           onChangePrefs: (patch) => p.ui.update({ prefs: { sidebar: patch } }),
           botsByProject: p.botsByProject,
           runningManagedByBot: p.runningManagedByBot,
+          botOrder: p.botOrder,
+          onMoveBot: p.onMoveBot,
           managedSessionsByBot: p.managedSessionsByBot,
           compactingSessionIds: p.compactingSessionIds,
           botSessionIds: p.botSessionIds,

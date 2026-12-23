@@ -20,6 +20,8 @@ pub const PINNED_TAB_KINDS: &[&str] = &[
     "memories",
     "automations",
 ];
+/// Cap on the user-defined bot order (`bot_order`, bot ids).
+pub const BOT_ORDER_MAX_ITEMS: usize = 512;
 pub const LAYOUT_MAX_BYTES: usize = 64 * 1024;
 pub const LAYOUT_MAX_GROUPS: usize = 16;
 pub const LAYOUT_MAX_TABS: usize = 200;
@@ -57,6 +59,10 @@ pub struct UiStateDocument {
     pub active_workspace_id: Option<String>,
     #[serde(default)]
     pub pinned_tabs: Vec<PinnedTabItem>,
+    /// Bot ids in the order the user arranged them in the Bots view. Bots not
+    /// listed follow in creation order.
+    #[serde(default)]
+    pub bot_order: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -103,6 +109,7 @@ impl Default for UiStateDocument {
             prefs: default_ui_prefs(),
             active_workspace_id: None,
             pinned_tabs: Vec::new(),
+            bot_order: Vec::new(),
         }
     }
 }
@@ -268,6 +275,24 @@ pub(crate) fn validate_pinned_tabs(value: &Value) -> Result<Vec<PinnedTabItem>, 
     Ok(out)
 }
 
+fn validate_bot_order(value: &Value) -> Result<Vec<String>, String> {
+    let ids = value
+        .as_array()
+        .filter(|items| items.len() <= BOT_ORDER_MAX_ITEMS)
+        .ok_or_else(|| {
+            format!("patch.bot_order must be an array of at most {BOT_ORDER_MAX_ITEMS} ids")
+        })?;
+    let mut seen = std::collections::HashSet::with_capacity(ids.len());
+    ids.iter()
+        .map(|id| {
+            id.as_str()
+                .filter(|s| !s.is_empty() && s.len() <= UI_STRING_MAX_LEN && seen.insert(*s))
+                .map(str::to_string)
+                .ok_or_else(|| "patch.bot_order ids must be unique non-empty strings".to_string())
+        })
+        .collect()
+}
+
 pub(crate) fn apply_ui_state_patch(
     doc: &mut UiStateDocument,
     patch: &Value,
@@ -276,7 +301,10 @@ pub(crate) fn apply_ui_state_patch(
         return Err("patch must be a JSON object".to_string());
     };
     for key in map.keys() {
-        if key != "prefs" && key != "active_workspace_id" && key != "pinned_tabs" {
+        if !matches!(
+            key.as_str(),
+            "prefs" | "active_workspace_id" | "pinned_tabs" | "bot_order"
+        ) {
             return Err(format!("unknown patch key: {key}"));
         }
     }
@@ -316,6 +344,9 @@ pub(crate) fn apply_ui_state_patch(
     }
     if let Some(pinned_tabs) = map.get("pinned_tabs") {
         doc.pinned_tabs = validate_pinned_tabs(pinned_tabs)?;
+    }
+    if let Some(bot_order) = map.get("bot_order") {
+        doc.bot_order = validate_bot_order(bot_order)?;
     }
     Ok(())
 }
