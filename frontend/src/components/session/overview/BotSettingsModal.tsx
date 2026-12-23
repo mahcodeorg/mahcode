@@ -333,7 +333,77 @@ export function BotSettingsForm({
                   <p className="mt-1.5 text-[11.5px] text-muted">Up to 48 characters.</p>
                 )}
               </div>
+            </SettingsGroup>
 
+            <SettingsGroup title="Behavior">
+              {quotaResumeSupported ? (
+                <label
+                  htmlFor="bot-quota-resume"
+                  className="flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors hover:bg-fg/[0.02] sm:px-5"
+                >
+                  <input
+                    id="bot-quota-resume"
+                    type="checkbox"
+                    checked={quotaResumeEnabled}
+                    disabled={saving}
+                    onChange={(event) => setQuotaResumeEnabled(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
+                  />
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block text-[13.5px] font-medium text-fg">
+                      Proactive quota-reset reminder
+                    </span>
+                    <span className="block text-[12px] leading-snug text-muted">
+                      When 5h quota reaches 90% while this bot is running or waiting on active sessions or subagents, automatically schedule a one-time follow-up after the reset.
+                    </span>
+                  </span>
+                </label>
+              ) : null}
+
+              <label
+                htmlFor="bot-auto-compact-idle"
+                className="flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors hover:bg-fg/[0.02] sm:px-5"
+              >
+                <input
+                  id="bot-auto-compact-idle"
+                  type="checkbox"
+                  checked={autoCompactOnIdle}
+                  disabled={saving}
+                  onChange={(event) => setAutoCompactOnIdle(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
+                />
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block text-[13.5px] font-medium text-fg">
+                    Auto-compact after 1 hour of inactivity
+                  </span>
+                  <span className="block text-[12px] leading-snug text-muted">
+                    Compacts once after 1h idle so an expired cache isn&apos;t reloaded in full; won&apos;t re-compact until a new message arrives.
+                  </span>
+                </span>
+              </label>
+
+              {contextSupported ? (
+                <label
+                  htmlFor="bot-keep-context"
+                  className="flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors hover:bg-fg/[0.02] sm:px-5"
+                >
+                  <input
+                    id="bot-keep-context"
+                    type="checkbox"
+                    checked={keepContext}
+                    disabled={saving}
+                    onChange={(event) => setKeepContext(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
+                  />
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block text-[13.5px] font-medium text-fg">{CONTEXT_SETTING_TITLE}</span>
+                    <span className="block text-[12px] leading-snug text-muted">{CONTEXT_SETTING_HELP}</span>
+                  </span>
+                </label>
+              ) : null}
+            </SettingsGroup>
+
+            <SettingsGroup title="Details">
               <div className="px-4 py-3.5 sm:px-5">
                 <label
                   htmlFor="bot-settings-description"
@@ -377,32 +447,6 @@ export function BotSettingsForm({
                 </p>
               </div>
             </SettingsGroup>
-
-            {quotaResumeSupported ? (
-              <SettingsGroup title="Quota">
-                <label
-                  htmlFor="bot-quota-resume"
-                  className="flex cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:px-5"
-                >
-                  <input
-                    id="bot-quota-resume"
-                    type="checkbox"
-                    checked={quotaResumeEnabled}
-                    disabled={saving}
-                    onChange={(event) => setQuotaResumeEnabled(event.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
-                  />
-                  <span className="min-w-0 space-y-0.5">
-                    <span className="block text-[13.5px] font-medium text-fg">
-                      Proactive quota-reset reminder
-                    </span>
-                    <span className="block text-[12.5px] leading-snug text-muted">
-                      When 5h quota reaches 90% while this bot is running or waiting on active sessions or subagents, automatically schedule a one-time follow-up after the reset.
-                    </span>
-                  </span>
-                </label>
-              </SettingsGroup>
-            ) : null}
 
             {onDelete ? (
               <SettingsGroup title="Danger zone">
@@ -579,48 +623,6 @@ export function BotSettingsForm({
                   disabled={saving}
                 />
               </div>
-
-              <label
-                htmlFor="bot-auto-compact-idle"
-                className="flex cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:px-5"
-              >
-                <input
-                  id="bot-auto-compact-idle"
-                  type="checkbox"
-                  checked={autoCompactOnIdle}
-                  disabled={saving}
-                  onChange={(event) => setAutoCompactOnIdle(event.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
-                />
-                <span className="min-w-0 space-y-0.5">
-                  <span className="block text-[13.5px] font-medium text-fg">
-                    Auto-compact after 1 hour of inactivity
-                  </span>
-                  <span className="block text-[12.5px] leading-snug text-muted">
-                    Compacts once after 1h idle so an expired cache isn&apos;t reloaded in full; won&apos;t re-compact until a new message arrives.
-                  </span>
-                </span>
-              </label>
-
-              {contextSupported ? (
-                <label
-                  htmlFor="bot-keep-context"
-                  className="flex cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:px-5"
-                >
-                  <input
-                    id="bot-keep-context"
-                    type="checkbox"
-                    checked={keepContext}
-                    disabled={saving}
-                    onChange={(event) => setKeepContext(event.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
-                  />
-                  <span className="min-w-0 space-y-0.5">
-                    <span className="block text-[13.5px] font-medium text-fg">{CONTEXT_SETTING_TITLE}</span>
-                    <span className="block text-[12.5px] leading-snug text-muted">{CONTEXT_SETTING_HELP}</span>
-                  </span>
-                </label>
-              ) : null}
             </SettingsGroup>
           </>
         ) : null}

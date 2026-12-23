@@ -401,10 +401,34 @@ async fn new_bot_gets_compaction_defaults_over_http_and_mcp() {
     assert_eq!(st, StatusCode::CREATED);
     assert_eq!(created["auto_compact_tokens"], 300_000);
     assert_eq!(created["keep_recent_turns"], 3);
+    assert_eq!(created["auto_compact_on_idle"], true);
+    assert_eq!(created["context_enabled"], true);
+    assert_eq!(created["quota_resume_enabled"], true);
 
     let got = mcp_call(&state, "bot_get", json!({ "bot_id": created["id"] })).await;
     assert_eq!(got["auto_compact_tokens"], 300_000);
     assert_eq!(got["keep_recent_turns"], 3);
+    assert_eq!(got["auto_compact_on_idle"], true);
+    assert_eq!(got["context_enabled"], true);
+    assert_eq!(got["quota_resume_enabled"], true);
+
+    // Explicitly passing false persists false for each flag.
+    let (st, opted_out) = send_json(
+        &router,
+        Method::POST,
+        "/api/projects/proj-a/bots",
+        Some(json!({
+            "name": "Opt Out",
+            "auto_compact_on_idle": false,
+            "context_enabled": false,
+            "quota_resume_enabled": false
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(opted_out["auto_compact_on_idle"], false);
+    assert_eq!(opted_out["context_enabled"], false);
+    assert_eq!(opted_out["quota_resume_enabled"], false);
 }
 
 #[tokio::test]

@@ -381,10 +381,10 @@ pub async fn create_bot(
         compactor_model: normalize_optional_text(req.compactor_model),
         compactor_prompt: normalize_optional_text(req.compactor_prompt),
         auto_compact_tokens,
-        auto_compact_on_idle: req.auto_compact_on_idle.unwrap_or(false),
+        auto_compact_on_idle: req.auto_compact_on_idle.unwrap_or(true),
         keep_recent_turns,
-        context_enabled: req.context_enabled.unwrap_or(false),
-        quota_resume_enabled: req.quota_resume_enabled.unwrap_or(false),
+        context_enabled: req.context_enabled.unwrap_or(true),
+        quota_resume_enabled: req.quota_resume_enabled.unwrap_or(true),
         created_at: now,
         updated_at: now,
     };
