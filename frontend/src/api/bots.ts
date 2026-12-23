@@ -8,8 +8,8 @@ import type { WorkspaceHttpClient } from './workspacesHttp';
 import { MODEL_ACTION_TIMEOUT_MS } from './workspacesHttp';
 
 export const MAX_BOTS_PER_PROJECT = 4;
-export const DEFAULT_AUTO_COMPACT_TOKENS = 200_000;
-export const DEFAULT_KEEP_RECENT_TURNS = 5;
+export const DEFAULT_AUTO_COMPACT_TOKENS = 300_000;
+export const DEFAULT_KEEP_RECENT_TURNS = 3;
 
 export const BOT_COLORS = ['purple', 'blue', 'emerald', 'amber', 'rose', 'slate'] as const;
 export type BotColor = (typeof BOT_COLORS)[number];

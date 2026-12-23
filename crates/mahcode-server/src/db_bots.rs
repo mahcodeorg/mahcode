@@ -14,10 +14,10 @@ use crate::error::ServerError;
 pub const MAX_BOTS_PER_PROJECT: usize = 4;
 
 /// Default token threshold that triggers automatic split-tail compaction.
-pub const DEFAULT_AUTO_COMPACT_TOKENS: i64 = 200_000;
+pub const DEFAULT_AUTO_COMPACT_TOKENS: i64 = 300_000;
 
 /// Default number of recent complete turns preserved verbatim during compaction.
-pub const DEFAULT_KEEP_RECENT_TURNS: i64 = 5;
+pub const DEFAULT_KEEP_RECENT_TURNS: i64 = 3;
 
 const BOT_COLUMNS: &str = "id, project_id, session_id, name, icon, color, instructions, \
     compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, \

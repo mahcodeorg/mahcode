@@ -254,3 +254,24 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).not.toContain('>Save settings<');
   });
 });
+
+describe('BotSettingsForm saved compaction values', () => {
+  it.each([
+    [150_000, 5],
+    [250_000, 3],
+    [200_000, 5],
+  ])('reloads a saved threshold of %i and %i kept turns unchanged', (tokens, turns) => {
+    const html = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={{ ...baseBot, auto_compact_tokens: tokens, keep_recent_turns: turns }}
+        models={testModels}
+        initialTab="compaction"
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(html).toContain(`value="${tokens}"`);
+    expect(html).toContain(`${tokens / 1000}k tokens`);
+    expect(html).toMatch(new RegExp(`id="bot-keep-turns"[^>]*value="${turns}"`));
+  });
+});
