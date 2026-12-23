@@ -6,6 +6,11 @@
 
 ---
 
+### Bot Context: no hourly update, one ahead of a size compaction (2026-12-24)
+
+- A busy chat is no longer read hourly. A finished turn at 85% or more of `auto_compact_tokens` (below it, with unread messages) starts one update per compaction cycle (`bot_context_trigger.rs`, `bot_context_state.limit_cycle`). Quiet-chat rule unchanged; retries and unfinished first readings only while one of the two holds. Compaction never waits for the new update.
+- Gates: `cargo check`, `clippy -D warnings --all-targets`, `cargo test --workspace` 2,954 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,741 passed, `tsc -b`, production build. Not checked against a real model or a running daemon.
+
 ### Bot Context is updated before idle compaction, not by it (2026-12-23)
 
 - The sweep reads a quiet chat into Bot Context after 30 minutes (hourly while busy, 10 minutes after a failure). Idle compaction (60 minutes) waits for it, at most until 75.

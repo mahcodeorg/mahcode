@@ -68,7 +68,7 @@ async fn a_compaction_neither_waits_for_nor_shows_an_unbuilt_page() {
     let gate = Arc::new(Semaphore::new(0));
     *fx.model.gate.lock().unwrap() = Some(gate.clone());
     let mut events = fx.state.event_bus.subscribe();
-    sweep_idle_bot_compactions(&fx.state, Utc::now()).await;
+    sweep_idle_bot_compactions(&fx.state, Utc::now() + ChronoDuration::minutes(31)).await;
 
     compact_bot_session(&fx.state, &bot.id).await.unwrap();
     assert_eq!(snapshot(&fx, &bot), None);
@@ -104,7 +104,7 @@ async fn a_compaction_neither_waits_for_nor_shows_an_unbuilt_page() {
 }
 
 #[tokio::test]
-async fn the_build_is_complete_only_after_its_last_chunk_and_retries_sooner() {
+async fn the_build_is_complete_only_after_its_last_chunk() {
     let fx = fixture();
     let bot = fx.unbuilt_bot("b1");
     long_history(&fx, &bot);
@@ -112,7 +112,7 @@ async fn the_build_is_complete_only_after_its_last_chunk_and_retries_sooner() {
     let now = Utc::now();
     let mut events = fx.state.event_bus.subscribe();
 
-    sweep_idle_bot_compactions(&fx.state, now).await;
+    sweep_idle_bot_compactions(&fx.state, now + ChronoDuration::minutes(31)).await;
     wait_for(&mut events, finished).await;
     assert!(
         !built(&fx, &bot),
@@ -131,7 +131,7 @@ async fn the_build_is_complete_only_after_its_last_chunk_and_retries_sooner() {
     *fx.model.fail_on.lock().unwrap() = None;
     sweep_idle_bot_compactions(&fx.state, now + ChronoDuration::minutes(5)).await;
     assert!(drain(&mut events).is_empty());
-    sweep_idle_bot_compactions(&fx.state, now + ChronoDuration::minutes(11)).await;
+    sweep_idle_bot_compactions(&fx.state, now + ChronoDuration::minutes(32)).await;
     wait_for(&mut events, finished).await;
     assert!(built(&fx, &bot));
     assert_eq!(fx.texts(&bot), ["Fact 1", "Fact 2", "Fact 3"]);

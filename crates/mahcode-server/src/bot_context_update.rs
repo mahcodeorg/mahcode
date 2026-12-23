@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use mahcode_agent::utility::UtilityEvent;
 use mahcode_agent::utility_queue::Urgency;
 use mahcode_core::{Message, ModelRetry, Role, SessionId, SessionStatus, SystemEvent};
@@ -21,11 +21,6 @@ use crate::dispatch::load_full_history;
 use crate::error::ServerError;
 use crate::utility_model;
 
-/// Minimum time between updates of a chat that never goes quiet.
-const HOURLY_AFTER_MS: i64 = 3_600_000;
-/// How long the sweep waits after a failed attempt, and between attempts while
-/// the first reading of the history is unfinished.
-const RETRY_AFTER_MS: i64 = 600_000;
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 /// Upper bound on one attempt of a model request. Reasoning models stream for
 /// minutes, so only silence (the idle timeout) means a call is stuck.
@@ -236,7 +231,7 @@ fn is_running(state: &AppState, session_id: &SessionId) -> bool {
         .is_some_and(|s| s.status == SessionStatus::Running)
 }
 
-fn is_turn_busy(state: &AppState, session_id: &SessionId) -> bool {
+pub(crate) fn is_turn_busy(state: &AppState, session_id: &SessionId) -> bool {
     is_running(state, session_id) || state.db.turn_lock(*session_id).try_lock().is_err()
 }
 
@@ -293,39 +288,6 @@ pub(crate) fn history_read(state: &AppState, bot: &BotRecord) -> (usize, usize) 
     let (start, _) = unprocessed(&rows, &at);
     let read = rows.get(..start).unwrap_or_default();
     (count_messages(read), count_messages(&rows))
-}
-
-/// The trigger of the update the background sweep should start at `now`, if
-/// any. `quiet`: the chat has been idle long enough to be read now.
-pub(crate) fn sweep_trigger(
-    state: &AppState,
-    bot: &BotRecord,
-    now: DateTime<Utc>,
-    quiet: bool,
-) -> Option<&'static str> {
-    if !bot.context_enabled || lock_for(state, &bot.id).try_lock().is_err() {
-        return None;
-    }
-    let at = state.db.context_state(&bot.id).ok()?;
-    let waited = |pause| {
-        at.last_attempt_at
-            .is_none_or(|last| now.timestamp_millis() - last >= pause)
-    };
-    let failed = at.last_error.is_some();
-    if (failed || !at.built) && !waited(RETRY_AFTER_MS) {
-        return None;
-    }
-    // An unbuilt page is due even with nothing to read, to mark it built.
-    if !at.built {
-        return Some("hourly");
-    }
-    if pending_messages(state, bot) == 0 {
-        return None;
-    }
-    if quiet && !is_turn_busy(state, &bot.session_id) {
-        return Some("idle");
-    }
-    (failed || waited(HOURLY_AFTER_MS)).then_some("hourly")
 }
 
 #[derive(Debug, Default, Clone, Copy)]

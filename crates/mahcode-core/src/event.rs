@@ -348,7 +348,7 @@ pub enum SystemEvent {
         session_id: SessionId,
         /// Bot whose context is updating.
         bot_id: String,
-        /// `idle`, `hourly` or `manual`.
+        /// `idle`, `limit` or `manual`.
         trigger: String,
     },
     /// Progress of a running Bot Context update.
@@ -357,7 +357,7 @@ pub enum SystemEvent {
         session_id: SessionId,
         /// Bot whose context is updating.
         bot_id: String,
-        /// `idle`, `hourly` or `manual`.
+        /// `idle`, `limit` or `manual`.
         trigger: String,
         /// `reading`, `extracting`, `verifying` or `saving`.
         stage: String,
@@ -378,7 +378,7 @@ pub enum SystemEvent {
         session_id: SessionId,
         /// Bot whose context updated.
         bot_id: String,
-        /// `idle`, `hourly` or `manual`.
+        /// `idle`, `limit` or `manual`.
         trigger: String,
         /// Whether the whole run succeeded.
         ok: bool,

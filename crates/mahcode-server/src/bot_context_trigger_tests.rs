@@ -157,24 +157,6 @@ async fn a_running_turn_holds_back_the_idle_update() {
 }
 
 #[tokio::test]
-async fn a_chat_that_never_goes_quiet_is_read_hourly() {
-    let fx = fixture();
-    let bot = fx.bot("b1", true);
-    let mut events = fx.state.event_bus.subscribe();
-    let now = Utc::now();
-    turn_at(&fx, &bot, now, "FACT: focus | First");
-    assert_eq!(sweep(&fx, &mut events, now).await, ["hourly"]);
-
-    turn_at(&fx, &bot, now + minutes(50), "FACT: focus | Second");
-    assert!(sweep(&fx, &mut events, now + minutes(55)).await.is_empty());
-    turn_at(&fx, &bot, now + minutes(60), "and more");
-    assert_eq!(sweep(&fx, &mut events, now + minutes(62)).await, ["hourly"]);
-    assert_eq!(fx.texts(&bot), ["First", "Second"]);
-    let second = fx.calls(Kind::Extract)[1].last().unwrap().content.clone();
-    assert!(!second.contains("FACT: focus | First\n"), "{second}");
-}
-
-#[tokio::test]
 async fn a_failed_attempt_is_retried_after_ten_minutes() {
     let fx = fixture();
     let bot = fx.bot("b1", true);
@@ -189,11 +171,11 @@ async fn a_failed_attempt_is_retried_after_ten_minutes() {
     }
     assert_eq!(sweep(&fx, &mut events, now + minutes(11)).await, ["idle"]);
 
-    // The same while the chat stays busy.
+    // Nor in a chat that got busy again, below the limit.
     turn_at(&fx, &bot, now + minutes(11), "still talking");
-    assert!(sweep(&fx, &mut events, now + minutes(5)).await.is_empty());
     fx.model.fail_extract.store(false, Ordering::SeqCst);
-    assert_eq!(sweep(&fx, &mut events, now + minutes(12)).await, ["hourly"]);
+    assert!(sweep(&fx, &mut events, now + minutes(30)).await.is_empty());
+    assert_eq!(sweep(&fx, &mut events, now + minutes(42)).await, ["idle"]);
     assert_eq!(fx.texts(&bot), ["Deploy from release/7"]);
 }
 

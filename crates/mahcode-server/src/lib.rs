@@ -90,6 +90,7 @@ pub mod bot_context;
 pub(crate) mod bot_context_edit;
 mod bot_context_extract;
 pub(crate) mod bot_context_inject;
+mod bot_context_trigger;
 pub(crate) mod bot_context_update;
 mod mcp_bot_context_tools;
 #[cfg(test)]
@@ -102,6 +103,8 @@ mod bot_context_api_tests;
 mod bot_context_build_tests;
 #[cfg(test)]
 mod bot_context_trigger_tests;
+#[cfg(test)]
+mod bot_context_limit_tests;
 #[cfg(test)]
 #[path = "routes_bots_tests.rs"]
 mod routes_bots_tests;

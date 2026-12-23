@@ -51,7 +51,7 @@ const change: BotContextChange = {
   item_id: 'i1',
   action: 'update',
   actor: 'bot',
-  trigger: 'hourly',
+  trigger: 'limit',
   before: item({ text: 'Ship 1.5' }),
   after: item({}),
   quote: null,
@@ -220,7 +220,7 @@ describe('Bot Context viewer', () => {
     fail['POST /api/bots/b1/context/changes/c1/undo'] = new ApiError('409', 409);
     await mount();
     await tap(button('History'));
-    expect(text()).toContain('Updated by the bot · hourly update');
+    expect(text()).toContain('Updated by the bot · update before compaction');
     expect(text()).toContain('Ship 1.5');
     await tap(button('Undo'));
     expect(text()).toContain(UNDO_CONFLICT);

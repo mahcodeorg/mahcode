@@ -295,7 +295,7 @@ impl Fixture {
     fn mark_built(&self, bot: &BotRecord) {
         let meta = crate::db_bot_context::WriteMeta {
             actor: "bot",
-            trigger: "hourly",
+            trigger: "idle",
             bookmark: None,
             note: false,
             undoes: None,

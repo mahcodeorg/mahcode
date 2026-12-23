@@ -639,8 +639,25 @@ pub(crate) fn has_assistant_turn_since_checkpoint(
         .any(|m| m.role == Role::Assistant && !is_bot_checkpoint_divider(&m.content))
 }
 
-/// Background listener that triggers automatic split-tail compaction when a
-/// bot finishes a turn at or above its configured `auto_compact_tokens`.
+/// The context size of a bot's session, as its size limit sees it.
+pub(crate) fn bot_context_tokens(state: &AppState, session_id: &SessionId) -> u64 {
+    let raw = state
+        .db
+        .session_message_stats()
+        .ok()
+        .and_then(|map| map.get(session_id).and_then(|s| s.context_tokens));
+    state
+        .db
+        .latest_bot_checkpoint(session_id)
+        .ok()
+        .flatten()
+        .map_or(raw, |cp| effective_context_tokens_for_checkpoint(state, &cp, raw))
+        .unwrap_or(0)
+}
+
+/// Background listener on finished turns: compacts a bot at or above its
+/// configured `auto_compact_tokens`, and below that brings its Bot Context up to
+/// date when the limit is close.
 pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
     let mut events = state.event_bus.subscribe();
     let in_flight: Arc<Mutex<HashSet<SessionId>>> = Arc::new(Mutex::new(HashSet::new()));
@@ -666,21 +683,14 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             let Some(threshold) = bot.auto_compact_tokens.filter(|&v| v > 0) else {
                 continue;
             };
-            let raw_context_tokens = state
-                .db
-                .session_message_stats()
-                .ok()
-                .and_then(|map| map.get(&session_id).and_then(|s| s.context_tokens));
-            let context_tokens = state
-                .db
-                .latest_bot_checkpoint(&session_id)
-                .ok()
-                .flatten()
-                .map_or(raw_context_tokens, |cp| {
-                    effective_context_tokens_for_checkpoint(&state, &cp, raw_context_tokens)
-                })
-                .unwrap_or(0);
+            let context_tokens = bot_context_tokens(&state, &session_id);
             if context_tokens < threshold as u64 {
+                if bot.context_enabled {
+                    tokio::spawn(crate::bot_context_trigger::update_before_compaction(
+                        state.clone(),
+                        bot.id,
+                    ));
+                }
                 continue;
             }
             if !has_assistant_turn_since_checkpoint(&state, &session_id) {
@@ -821,7 +831,7 @@ fn sweep_context(state: &AppState, bot: &BotRecord, now: chrono::DateTime<Utc>) 
         return;
     }
     let quiet = idle_secs(state, bot, now).is_some_and(|s| s >= BOT_IDLE_CONTEXT_AFTER_SECS);
-    if let Some(trigger) = crate::bot_context_update::sweep_trigger(state, bot, now, quiet) {
+    if let Some(trigger) = crate::bot_context_trigger::sweep_trigger(state, bot, now, quiet) {
         drop(crate::bot_context_update::try_spawn_update(state, &bot.id, trigger));
     }
 }

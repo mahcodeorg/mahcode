@@ -127,13 +127,13 @@ async fn a_requested_compaction_uses_the_free_slot_at_once() {
 }
 
 #[tokio::test]
-async fn update_now_moves_a_queued_hourly_update_up() {
+async fn update_now_moves_a_queued_background_update_up() {
     let fx = fixture();
     let bot = with_facts(&fx);
     let _held = busy_background(&fx).await;
     let mut events = fx.state.event_bus.subscribe();
 
-    assert!(try_spawn_update(&fx.state, &bot.id, "hourly").is_some());
+    assert!(try_spawn_update(&fx.state, &bot.id, "idle").is_some());
     until_queued(&fx, 1).await;
     wait_for(&mut events, |e| {
         matches!(e, SystemEvent::BotContextProgress { queued: true, .. })

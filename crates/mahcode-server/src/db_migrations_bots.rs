@@ -178,6 +178,10 @@ fn migrate_bot_context(conn: &Connection) -> Result<(), ServerError> {
     if !table_column_exists(conn, "bot_context_state", "failed_at")? {
         conn.execute("ALTER TABLE bot_context_state ADD COLUMN failed_at INTEGER", [])?;
     }
+    // The compaction cycle whose update ahead of the size limit was started.
+    if !table_column_exists(conn, "bot_context_state", "limit_cycle")? {
+        conn.execute("ALTER TABLE bot_context_state ADD COLUMN limit_cycle TEXT", [])?;
+    }
     if !table_column_exists(conn, "bots", "quota_resume_enabled")? {
         conn.execute(
             "ALTER TABLE bots ADD COLUMN quota_resume_enabled INTEGER NOT NULL DEFAULT 0",
