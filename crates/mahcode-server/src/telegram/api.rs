@@ -536,6 +536,7 @@ impl TelegramApi {
             "setMyCommands",
             json!({ "commands": [
                 { "command": "bots", "description": "Choose which bot to talk to" },
+                { "command": "stop", "description": "Stop the current bot's running turn" },
                 { "command": "help", "description": "How this works" },
             ] }),
         )

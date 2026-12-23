@@ -5,6 +5,8 @@ use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use mahcode_core::SessionId;
+use mahcode_core::tool::ToolRegistry;
+use mahcode_core::tool_deferral::OnDemandSettings;
 use serde_json::{Map, Value, json};
 
 use super::{TelegramHandle, files_out};
@@ -35,6 +37,32 @@ impl SendLimit {
         }
         sent.extend(std::iter::repeat_n(now, count));
         true
+    }
+}
+
+/// The tool's name in native (API provider) sessions.
+pub(crate) fn native_name() -> String {
+    format!("{}{NAME}", crate::native_mcp::PREFIX)
+}
+
+/// A bot with Telegram switched on gets the tool's schema directly (its charter
+/// names it); no other native session is offered it.
+pub(crate) fn offer(
+    state: &AppState,
+    session_id: SessionId,
+    tools: &mut ToolRegistry,
+    on_demand: &mut OnDemandSettings,
+) {
+    let on = state
+        .db
+        .get_bot_by_session_id(&session_id)
+        .ok()
+        .flatten()
+        .is_some_and(|bot| state.db.bot_telegram(&bot.id).is_ok_and(|s| s.enabled));
+    if on {
+        on_demand.pinned.insert(native_name());
+    } else {
+        tools.remove(&native_name());
     }
 }
 

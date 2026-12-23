@@ -34,6 +34,8 @@ mod files_out;
 mod permissions;
 #[path = "tests_prompts.rs"]
 mod prompts;
+#[path = "tests_stop.rs"]
+mod stop;
 #[path = "tests_chat_tools.rs"]
 mod tools;
 

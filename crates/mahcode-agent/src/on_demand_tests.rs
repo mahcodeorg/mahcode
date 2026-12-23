@@ -66,6 +66,7 @@ fn registry(count: usize, size: usize, source: Option<Arc<Source>>) -> ToolRegis
     registry.set_on_demand(OnDemandSettings {
         source: source.map(|s| s as Arc<dyn ToolSource>),
         policy: Default::default(),
+        pinned: Default::default(),
     });
     registry
 }

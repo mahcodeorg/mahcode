@@ -15,6 +15,7 @@ mod poll;
 mod prompts;
 mod requests;
 pub(crate) mod routes;
+mod stop;
 mod store;
 pub(crate) mod tool;
 

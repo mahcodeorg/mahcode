@@ -16,7 +16,11 @@ use crate::db_bots::BotRecord;
 pub(super) const HELP: &str = "This chat talks to your mahcode Project Bots.\n\n\
 • Reply to a bot's message to answer that bot.\n\
 • Just type to talk to the bot you last talked to.\n\
-• /bots chooses a bot.\n\n\
+• /bots chooses a bot.\n\
+• /stop stops what the current bot is doing (or reply /stop to its message).\n\
+• Send photos and files, with or without a caption.\n\
+• A bot's question or permission request comes with buttons.\n\
+• Voice messages are not supported.\n\n\
 Bots appear here when Telegram is switched on in their settings.";
 const NO_BOTS: &str = "No bot has Telegram switched on. Turn it on in a bot's settings in mahcode.";
 const UNKNOWN_REPLY: &str =
@@ -39,6 +43,11 @@ pub(super) enum Action {
         text: &'static str,
     },
     Deliver(MessageId),
+    /// Stop the bot's running turn.
+    Stop {
+        chat_id: i64,
+        bot_id: String,
+    },
     /// Carry out a claimed answer or decision.
     Respond {
         prompt_id: String,
@@ -169,6 +178,7 @@ impl Shared {
         match if files { "" } else { command } {
             "/start" | "/help" => return say(chat_id, HELP),
             "/bots" => return bot_list(db, chat_id, current.as_deref(), "Choose a bot:"),
+            "/stop" => return self.stop_command(db, message, current),
             _ => {}
         }
         let state = self.chat.chats.entry(chat_id).or_default();
@@ -209,6 +219,32 @@ impl Shared {
             },
             [bot] => self.plain(chat_id, bot, text, files),
             several => self.ask_who(db, timing, chat_id, several, text),
+        }
+    }
+
+    fn stop_command(
+        &mut self,
+        db: &Database,
+        message: &Message,
+        current: Option<String>,
+    ) -> Vec<Action> {
+        let chat_id = message.chat.id;
+        let target = match message.reply_to_message.as_deref() {
+            Some(replied) => match self.chat.sender(chat_id, replied.message_id) {
+                Some(bot_id) => Some(bot_id.to_string()),
+                None => return say(chat_id, UNKNOWN_REPLY),
+            },
+            None => current,
+        };
+        let Some(target) = target else {
+            return bot_list(db, chat_id, None, "Choose a bot first, then send /stop:");
+        };
+        match usable_bot(db, &target) {
+            Ok(bot) => vec![Action::Stop {
+                chat_id,
+                bot_id: bot.id,
+            }],
+            Err(why) => say(chat_id, why),
         }
     }
 
@@ -403,6 +439,7 @@ impl TelegramHandle {
                 }
             }
             Action::Deliver(message_id) => self.deliver(message_id),
+            Action::Stop { chat_id, bot_id } => self.stop_bot(chat_id, &bot_id).await,
             Action::Respond {
                 prompt_id,
                 callback_id,
