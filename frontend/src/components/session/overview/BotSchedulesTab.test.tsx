@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
+import { act, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Automation } from '../../../api/automationTypes';
 import type { ApiClient } from '../../../api/http';
 import { BotSchedulesTab, formatScheduleDescription, formatScheduleDetail } from './BotSchedulesTab';
@@ -123,5 +126,66 @@ describe('BotSchedulesTab', () => {
     expect(html).toContain('Post a concise weekday engineering digest.');
     expect(html).toContain('line-clamp-3');
     expect(html).toContain('title="Click to view and edit full prompt"');
+  });
+
+  describe('fetch stability on re-render', () => {
+    let container: HTMLDivElement;
+    let root: Root;
+
+    beforeEach(() => {
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+    });
+
+    afterEach(() => {
+      act(() => root.unmount());
+      container.remove();
+    });
+
+    it('fetches once on mount even when parent re-renders with a new inline onSchedulesChanged callback', async () => {
+      const listAutomations = vi.fn(async () => [multiDaySchedule]);
+      const testApi = {
+        listAutomations,
+        previewSchedule: async () => ({ valid: true, error: null, description: 'ok', next_runs: [] }),
+      } as unknown as ApiClient;
+
+      let triggerParentRender!: () => void;
+      const onSchedulesChangedSpy = vi.fn();
+
+      function ParentHarness() {
+        const [, setRefreshKey] = useState(0);
+        triggerParentRender = () => setRefreshKey((k) => k + 1);
+        return (
+          <BotSchedulesTab
+            api={testApi}
+            botId="bot-1"
+            projectId="p1"
+            onSchedulesChanged={(count) => {
+              onSchedulesChangedSpy(count);
+              setRefreshKey((k) => k + 1);
+            }}
+          />
+        );
+      }
+
+      await act(async () => {
+        root.render(<ParentHarness />);
+      });
+
+      expect(listAutomations).toHaveBeenCalledTimes(1);
+      expect(onSchedulesChangedSpy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        triggerParentRender();
+      });
+      await act(async () => {
+        triggerParentRender();
+      });
+
+      expect(listAutomations).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain('Release audit');
+    });
   });
 });
