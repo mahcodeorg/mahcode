@@ -36,6 +36,10 @@ pub(crate) fn migrate_message_origin(conn: &Connection) -> Result<(), ServerErro
     if !table_exists {
         return Ok(());
     }
+    // Where a message came from when not from a mahcode client.
+    if !column_exists(conn, "messages", "via")? {
+        conn.execute("ALTER TABLE messages ADD COLUMN via TEXT", [])?;
+    }
     if !column_exists(conn, "messages", "origin_session_id")? {
         conn.execute(
             "ALTER TABLE messages ADD COLUMN origin_session_id TEXT",
@@ -59,6 +63,33 @@ impl Database {
             params![origin_session_id.0.to_string(), message_id.0],
         )?;
         Ok(affected > 0)
+    }
+
+    /// `messages.via` of one message.
+    pub fn get_message_via(&self, message_id: MessageId) -> Result<Option<String>, ServerError> {
+        let conn = self.lock();
+        Ok(conn
+            .query_row(
+                "SELECT via FROM messages WHERE id = ?1",
+                params![message_id.0],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    /// Every message of `session_id` with a `via` marker.
+    pub fn list_message_vias(
+        &self,
+        session_id: SessionId,
+    ) -> Result<HashMap<MessageId, String>, ServerError> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT id, via FROM messages WHERE session_id = ?1 AND via IS NOT NULL")?;
+        let rows = stmt.query_map(params![session_id.0], |row| {
+            Ok((MessageId(row.get::<_, Uuid>(0)?), row.get::<_, String>(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Read and parse `messages.origin_session_id` for `message_id`.

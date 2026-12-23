@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::chat_store::ChatData;
+
 /// The connected bot, as reported by `getMe`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct BotInfo {
@@ -104,5 +106,18 @@ impl TelegramFiles {
         self.ensure_dir()?;
         let json = serde_json::to_vec_pretty(state).map_err(io::Error::other)?;
         write_private(&self.dir.join("state.json"), &json)
+    }
+
+    pub fn chat(&self) -> ChatData {
+        std::fs::read(self.dir.join("chat.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_chat(&self, chat: &ChatData) -> io::Result<()> {
+        self.ensure_dir()?;
+        let json = serde_json::to_vec(chat).map_err(io::Error::other)?;
+        write_private(&self.dir.join("chat.json"), &json)
     }
 }
