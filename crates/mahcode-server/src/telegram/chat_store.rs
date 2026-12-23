@@ -7,6 +7,8 @@
 //!   before the update offset moves past it, so a crash loses nothing and a
 //!   redelivery cannot run a command twice.
 //!
+//! - `prompts`: questions and permission requests sent with buttons.
+//!
 //! The file holds message text until it is answered; it is 0600 like the rest
 //! of the directory.
 
@@ -14,6 +16,9 @@ use std::collections::{BTreeMap, VecDeque};
 
 use mahcode_core::{MessageId, SessionId};
 use serde::{Deserialize, Serialize};
+
+use super::files_in::{Album, FileRef};
+use super::prompts::Prompt;
 
 /// Sent messages remembered for replies.
 pub(crate) const SENT_LIMIT: usize = 5000;
@@ -55,9 +60,12 @@ pub(crate) struct Inbound {
     pub content: String,
     #[serde(default)]
     pub choice: Option<Choice>,
-    /// A question or permission prompt was already announced.
+    /// Photos and documents, downloaded at delivery.
     #[serde(default)]
-    pub told_to_open: bool,
+    pub files: Vec<FileRef>,
+    /// Set while more messages of an album may still arrive.
+    #[serde(default)]
+    pub album: Option<Album>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +80,8 @@ pub(crate) struct ChatData {
     pub chats: BTreeMap<i64, ChatState>,
     pub sent: VecDeque<Sent>,
     pub inbox: Vec<Inbound>,
+    /// Questions and permission requests sent with buttons.
+    pub prompts: Vec<Prompt>,
     seen_updates: VecDeque<i64>,
 }
 
@@ -131,5 +141,6 @@ impl ChatData {
         self.chats.remove(&chat_id);
         self.sent.retain(|s| s.chat_id != chat_id);
         self.inbox.retain(|m| m.chat_id != chat_id);
+        self.prompts.retain(|p| p.chat_id != chat_id);
     }
 }

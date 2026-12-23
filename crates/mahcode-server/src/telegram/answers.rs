@@ -1,6 +1,6 @@
 //! Watches sessions with an unanswered Telegram message: shows "typing", sends
-//! the final answer (or a short reason for failure) and says when the app is
-//! needed.
+//! the final answer (or a short reason for failure). Questions and permission
+//! requests are handled by [`super::requests`].
 //!
 //! Only the turn a Telegram message started or steered is answered: tool steps,
 //! thinking and turns without such a message are never sent.
@@ -16,9 +16,6 @@ use super::chat_store::Inbound;
 use super::deliver::persisted;
 use crate::routes::AppState;
 
-const OPEN_FOR_QUESTION: &str = "I have a question for you. Open mahcode to answer it.";
-const OPEN_FOR_PERMISSION: &str =
-    "I need a permission to continue. Open mahcode to allow or deny it.";
 const STOPPED: &str = "Stopped before an answer was ready.";
 const NO_TEXT: &str = "Done, without a written answer. Open mahcode to see what happened.";
 const REASON_CHARS: usize = 200;
@@ -75,7 +72,7 @@ fn plain_reason(error: Option<&str>) -> String {
 
 impl TelegramHandle {
     /// Unanswered messages that are in a transcript, per session.
-    fn awaiting(&self, db: &crate::db::Database) -> BTreeMap<uuid::Uuid, Vec<Inbound>> {
+    pub(super) fn awaiting(&self, db: &crate::db::Database) -> BTreeMap<uuid::Uuid, Vec<Inbound>> {
         let inbox = {
             let shared = self.lock();
             if !shared.active() {
@@ -154,30 +151,6 @@ impl TelegramHandle {
         self.notice(&target.bot_id, chat_id, &reply).await;
     }
 
-    /// Say once per message that the app is needed.
-    async fn need_app(&self, state: &AppState, session_id: SessionId, text: &str) {
-        let Some(waiting) = self.awaiting(&state.db).remove(&session_id.0) else {
-            return;
-        };
-        let first = {
-            let mut shared = self.lock();
-            let mut fresh = None;
-            for message in &mut shared.chat.inbox {
-                if waiting.iter().any(|w| w.message_id == message.message_id)
-                    && !message.told_to_open
-                {
-                    message.told_to_open = true;
-                    fresh = message.target.clone().map(|t| (t.bot_id, message.chat_id));
-                }
-            }
-            shared.save_chat_logged();
-            fresh
-        };
-        if let Some((bot_id, chat_id)) = first {
-            self.notice(&bot_id, chat_id, text).await;
-        }
-    }
-
     async fn show_typing(&self, state: &AppState, waiting: &BTreeMap<uuid::Uuid, Vec<Inbound>>) {
         let Some(api) = self.api() else { return };
         let chats: HashSet<i64> = waiting
@@ -210,20 +183,19 @@ pub(super) async fn watch(handle: TelegramHandle, state: AppState) {
                 Ok(SystemEvent::SessionStatusChanged { session_id, status })
                     if status != SessionStatus::Running =>
                 {
+                    handle.sync_prompts(&state).await;
                     if let Some(waiting) = handle.awaiting(&state.db).remove(&session_id.0) {
                         handle.settle(&state, session_id, &waiting).await;
                     }
                 }
-                Ok(SystemEvent::QuestionRequested { session_id, .. }) => {
-                    handle.need_app(&state, session_id, OPEN_FOR_QUESTION).await;
-                }
+                Ok(SystemEvent::QuestionRequested { .. }) => handle.sync_prompts(&state).await,
                 Ok(_) | Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => return,
             },
-            Ok(prompt) = permissions.recv() => {
-                handle.need_app(&state, prompt.prompt_session_id, OPEN_FOR_PERMISSION).await;
-            }
+            Ok(_) = permissions.recv() => handle.sync_prompts(&state).await,
             _ = tick.tick() => {
+                // Before settling: a request is sent only while its turn is awaited.
+                handle.sync_prompts(&state).await;
                 let waiting = handle.awaiting(&state.db);
                 // Catches turns whose end event was early or missed.
                 for (session, messages) in &waiting {

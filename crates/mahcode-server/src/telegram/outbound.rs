@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use super::api::{ApiError, TelegramApi};
+use super::files_out::Outgoing;
 use super::format;
+use super::prompts::header;
 use super::{Problem, TelegramHandle};
 use crate::db_bots::BotRecord;
 
@@ -81,6 +83,61 @@ impl TelegramHandle {
                         return Err(SendError::Telegram(message));
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Send `files` as `bot` to every linked chat, each captioned with the
+    /// bot header.
+    pub(super) async fn send_files(
+        &self,
+        bot: &BotRecord,
+        files: &[Outgoing],
+    ) -> Result<(), SendError> {
+        let db = self.app().ok_or(SendError::Unavailable)?.db;
+        let settings = db
+            .bot_telegram(&bot.id)
+            .map_err(|_| SendError::Unavailable)?;
+        if !settings.enabled {
+            return Err(SendError::BotOff);
+        }
+        let caption = header(settings.emoji_for(bot), &bot.name);
+        let _order = self.inner.send_order.lock().await;
+        let (api, chats) = self.active_chats().ok_or(SendError::Unavailable)?;
+        if chats.is_empty() {
+            return Err(SendError::Unavailable);
+        }
+        for chat_id in chats {
+            for file in files {
+                let mut photo = file.photo;
+                let mut waits = 0;
+                let message_id = loop {
+                    let sent = api
+                        .send_file(chat_id, photo, &file.name, &file.bytes, caption.trim_end())
+                        .await;
+                    match sent {
+                        Ok(message_id) => break message_id,
+                        Err(ApiError::RateLimited(secs))
+                            if waits < RETRIES && secs <= MAX_WAIT_SECS =>
+                        {
+                            waits += 1;
+                            tokio::time::sleep(Duration::from_secs(secs)).await;
+                        }
+                        // Telegram refuses some images as photos (size, shape).
+                        Err(ApiError::Failed(why)) if photo && why.contains("error 400") => {
+                            photo = false;
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "telegram: could not send a file");
+                            let problem = Problem::from_api(&error, false);
+                            let message = format!("{}: {}", file.name, problem.message);
+                            self.note_problem(problem);
+                            return Err(SendError::Telegram(message));
+                        }
+                    }
+                };
+                self.record_sent(chat_id, message_id, &bot.id);
             }
         }
         Ok(())

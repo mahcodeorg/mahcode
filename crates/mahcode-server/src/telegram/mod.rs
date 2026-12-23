@@ -6,11 +6,16 @@ mod api;
 pub(crate) mod bot_settings;
 mod chat_store;
 mod deliver;
+mod files_in;
+mod files_out;
 mod format;
 mod inbound;
 mod outbound;
 mod poll;
+mod prompts;
+mod requests;
 pub(crate) mod routes;
+mod stop;
 mod store;
 pub(crate) mod tool;
 
@@ -21,7 +26,7 @@ mod tests;
 #[cfg(test)]
 mod tests_chat;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -57,6 +62,8 @@ pub(crate) struct Timing {
     pub choice_ttl: Duration,
     /// How often unanswered messages are looked at.
     pub tick: Duration,
+    /// How long an album waits for its next message.
+    pub album_wait: Duration,
 }
 
 impl Default for Timing {
@@ -70,6 +77,7 @@ impl Default for Timing {
             reply_window: Duration::from_secs(60),
             choice_ttl: Duration::from_secs(600),
             tick: Duration::from_secs(1),
+            album_wait: Duration::from_millis(1500),
         }
     }
 }
@@ -129,6 +137,10 @@ impl Problem {
                 format!("Telegram asked to slow down. Trying again in {secs} seconds."),
             ),
             ApiError::BadFormatting => ("network", "Telegram could not read a message.".to_string()),
+            ApiError::Unreachable => (
+                "network",
+                "Problem talking to Telegram: could not reach Telegram.".to_string(),
+            ),
             ApiError::Failed(text) => ("network", format!("Problem talking to Telegram: {text}.")),
         };
         Self {
@@ -165,6 +177,12 @@ struct Shared {
     chat: ChatData,
     /// Stored messages being delivered right now.
     in_flight: HashSet<MessageId>,
+    /// Requests being answered right now.
+    responding: HashSet<String>,
+    /// Albums already answered with why they were not taken.
+    refused_albums: VecDeque<String>,
+    /// When a request's message may be tried again.
+    retry_at: HashMap<String, Instant>,
     limit: tool::SendLimit,
     /// The daemon the chat talks to, and its answer watcher.
     app: Option<AppState>,
@@ -236,6 +254,8 @@ struct Inner {
     ops: tokio::sync::Mutex<()>,
     /// Keeps the parts of outgoing messages together.
     send_order: tokio::sync::Mutex<()>,
+    /// Keeps a message from overtaking the download of an earlier one.
+    delivery_order: tokio::sync::Mutex<()>,
 }
 
 /// Which handle serves which daemon (by its database).
@@ -482,6 +502,7 @@ impl TelegramHandle {
         shared.stop_task();
         shared.pending = None;
         shared.problem = None;
+        requests::retire(&mut shared, None);
         shared.runtime()?.files.remove_token()?;
         shared.stored.enabled = false;
         shared.stored.bot = None;
@@ -496,6 +517,10 @@ impl TelegramHandle {
         let mut shared = self.lock();
         if !shared.connected() {
             return Err(TelegramError::NotConnected);
+        }
+        if !enabled {
+            requests::retire(&mut shared, None);
+            shared.save_chat()?;
         }
         shared.stored.enabled = enabled;
         shared.save()?;
@@ -539,6 +564,7 @@ impl TelegramHandle {
         let Some(link) = shared.stored.links.remove(&user_id) else {
             return Err(TelegramError::NotLinked);
         };
+        requests::retire(&mut shared, Some(link.chat_id));
         shared.chat.forget_chat(link.chat_id);
         shared.save_chat()?;
         if shared.problem.as_ref().is_some_and(|p| !p.receiving) {

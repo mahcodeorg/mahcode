@@ -62,8 +62,10 @@ async fn unreachable_telegram_never_leaks_the_url() {
     let url = "http://127.0.0.1:1";
     let api = TelegramApi::new(url, TOKEN.into()).unwrap();
     let failure = api.get_me().await.unwrap_err();
-    assert!(matches!(failure, ApiError::Failed(_)));
+    assert!(matches!(failure, ApiError::Unreachable));
     assert!(!format!("{failure} {failure:?} {api:?}").contains(SECRET_PART));
+    let failure = api.download("file", 10).await.unwrap_err();
+    assert!(!format!("{failure} {failure:?}").contains(SECRET_PART));
 
     let dir = tempfile::TempDir::new().unwrap();
     let handle = handle_at(dir.path(), url, timing());

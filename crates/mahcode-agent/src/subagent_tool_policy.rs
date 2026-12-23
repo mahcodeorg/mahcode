@@ -25,6 +25,7 @@ pub fn filter_registry(
         let refused = resolve_profile_tool_names(denied, "disallowedTools", &available)?;
         filtered.set_on_demand(OnDemandSettings {
             source: settings.source.clone(),
+            pinned: settings.pinned.clone(),
             policy: ToolPolicy {
                 allowed: restricted.then(|| allowed.iter().cloned().collect()),
                 denied: refused.unwrap_or_default().into_iter().collect(),

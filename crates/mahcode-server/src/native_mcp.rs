@@ -54,7 +54,10 @@ fn tools_for(state: &AppState, caller: Option<SessionId>) -> Vec<Arc<dyn AsyncTo
         .into_iter()
         .filter_map(|entry| {
             let remote = entry["name"].as_str().filter(|n| !excluded(n))?.to_string();
-            if bot && crate::bot_catalog::hidden(&remote) {
+            if bot && crate::bot_catalog::hidden(&remote)
+                || remote == crate::telegram::tool::NAME
+                    && !crate::telegram::tool::listed_for(state, caller)
+            {
                 return None;
             }
             let mut parameters = entry["inputSchema"].clone();

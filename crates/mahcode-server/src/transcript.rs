@@ -82,6 +82,11 @@ impl TranscriptManager {
             .join(session_id.to_string())
     }
 
+    /// Directory holding the attachments of all sessions.
+    pub(crate) fn all_attachments_dir(&self) -> PathBuf {
+        self.base_dir.join("attachments")
+    }
+
     /// Legacy sidecar path retained solely for full session deletion cleanup.
     fn legacy_overseer_path(&self, session_id: &SessionId) -> PathBuf {
         self.base_dir.join(format!("{session_id}.overseer.jsonl"))

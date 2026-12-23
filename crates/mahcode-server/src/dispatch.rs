@@ -446,7 +446,7 @@ pub(crate) async fn dispatch_turn_locked(
     // removed while it runs are picked up by `tool_search` / `tool_call`.
     let mcp = crate::mcp_client::LiveMcpSource::connect(&workspace_root).await;
     let (mcp_tools, mcp_statuses) = (mcp.snapshot(), mcp.statuses());
-    let on_demand = OnDemandSettings { source: Some(mcp), policy: Default::default() };
+    let mut on_demand = OnDemandSettings { source: Some(mcp), ..Default::default() };
     crate::mcp_client::McpStatusCache::global().record(&workspace_root, &mcp_statuses);
     for tool in &mcp_tools {
         tools.register(Arc::clone(tool));
@@ -461,6 +461,7 @@ pub(crate) async fn dispatch_turn_locked(
         crate::native_mcp::register(&mut tools, &state, Some(session_id));
         mcp_statuses.insert(0, crate::native_mcp::status(&state));
     }
+    crate::telegram::tool::load_directly(&state, session_id, &mut tools, &mut on_demand);
     tools.register(crate::mcp_client::status_tool(mcp_statuses));
     register_web_tools(&mut tools, Arc::clone(&state.web_provider));
     #[cfg(all(unix, feature = "browser"))]
@@ -536,6 +537,8 @@ pub(crate) async fn dispatch_turn_locked(
         }
         if self_granted {
             crate::native_mcp::register(&mut reg, &state, None);
+            // Only a bot itself sends Telegram messages.
+            reg.remove(&crate::telegram::tool::native_name());
         }
         reg.register(Arc::clone(&child_mcp_status_tool));
         register_web_tools(&mut reg, Arc::clone(&state.web_provider));

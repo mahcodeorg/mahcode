@@ -76,4 +76,6 @@ impl ToolPolicy {
 pub struct OnDemandSettings {
     pub source: Option<Arc<dyn ToolSource>>,
     pub policy: ToolPolicy,
+    /// Names sent with their schema, on top of the built-in set.
+    pub pinned: HashSet<String>,
 }
