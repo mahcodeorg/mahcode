@@ -154,7 +154,7 @@ async fn authorize(
     }
     if auth.token.is_none()
         && !auth.protect_all_api
-        && path.starts_with("/api/v1/relay/")
+        && (path.starts_with("/api/v1/relay/") || path.starts_with("/api/v1/telegram/"))
         && peer_ip(&request).is_some_and(|ip| crate::client_ip::canonical(ip).is_loopback())
         && loopback_host_header(&request)
     {
@@ -199,7 +199,7 @@ async fn authorize(
 }
 
 /// `Host` names a loopback address (blocks DNS-rebinding reads of the
-/// token-less relay routes).
+/// token-less relay and Telegram routes).
 fn loopback_host_header(request: &Request<Body>) -> bool {
     request
         .headers()

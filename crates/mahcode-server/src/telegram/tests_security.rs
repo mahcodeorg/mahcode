@@ -1,9 +1,11 @@
 //! The token stays in its 0600 file: not in responses, errors, state or logs.
 
 use std::io::Write;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
+use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode, header};
 use axum::{Extension, Router};
 use serde_json::json;
@@ -229,5 +231,50 @@ fn neither_mcp_nor_native_sessions_get_a_telegram_tool() {
             "{}",
             tool.name()
         );
+    }
+}
+
+/// Like the relay routes: a daemon without an API token serves these to
+/// loopback only.
+#[tokio::test]
+async fn a_tokenless_daemon_serves_the_routes_to_loopback_only() {
+    let f = fixture().await;
+    let harness = crate::automation_test_support::harness();
+    let router = build_router_with_api_security(harness.state, None, false)
+        .layer(Extension(f.handle.clone()));
+    for (peer, host, origin, expected) in [
+        ("127.0.0.1:5000", "127.0.0.1:4040", None, StatusCode::OK),
+        (
+            "10.0.0.9:5000",
+            "127.0.0.1:4040",
+            None,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            "127.0.0.1:5000",
+            "evil.example",
+            None,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            "127.0.0.1:5000",
+            "127.0.0.1:4040",
+            Some("https://evil.example"),
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/telegram/disconnect")
+            .header(header::HOST, host);
+        if let Some(origin) = origin {
+            request = request.header(header::ORIGIN, origin);
+        }
+        let mut request = request.body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), expected, "{peer} {host} {origin:?}");
     }
 }

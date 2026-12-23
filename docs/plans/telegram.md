@@ -43,8 +43,9 @@ offset. Nothing goes into the database or the synced UI state.
 ### Routes (`/api/v1/telegram/`)
 
 `status`, `connect`, `disconnect`, `link-code`, `links/{user_id}` (DELETE),
-`test`, `enabled`. Same bearer authentication as the other `/api/v1` routes.
-No response contains the token.
+`test`, `enabled`. Authentication is that of the relay routes: the bearer token
+whenever one is configured; a daemon without one serves them to loopback only
+(loopback peer and `Host`, same origin). No response contains the token.
 
 Relay clients follow the relay-route precedent: they may read status (without
 the linking code), send a test message, unlink and switch the bot off. They get
