@@ -26,6 +26,8 @@ pub(crate) struct Recorded {
     pub edits: Vec<Value>,
     /// Downloadable files by `file_id`.
     pub files: HashMap<String, Vec<u8>>,
+    /// Multipart uploads: method and body.
+    pub uploads: Vec<(String, String)>,
     pub sent: Vec<(i64, String)>,
     pub offsets: Vec<i64>,
     pub calls: Vec<(String, Instant)>,
@@ -65,8 +67,9 @@ fn user(id: i64) -> Value {
 async fn method(
     State(data): State<Arc<Mutex<Recorded>>>,
     Path((bot, method)): Path<(String, String)>,
-    Json(body): Json<Value>,
+    raw: axum::body::Bytes,
 ) -> (StatusCode, Json<Value>) {
+    let body: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
     let scripted = {
         let mut data = data.lock().unwrap();
         data.calls.push((method.clone(), Instant::now()));
@@ -109,6 +112,14 @@ async fn method(
             data.lock().unwrap().edits.push(body);
             json!(true)
         }
+        "sendPhoto" | "sendDocument" => {
+            let mut data = data.lock().unwrap();
+            data.next_message_id += 1;
+            let id = data.next_message_id;
+            data.uploads
+                .push((method.clone(), String::from_utf8_lossy(&raw).into_owned()));
+            json!({ "message_id": id })
+        }
         "getFile" => {
             let id = body["file_id"].as_str().unwrap().to_string();
             if !data.lock().unwrap().files.contains_key(&id) {
@@ -143,6 +154,7 @@ impl FakeTelegram {
         let data = Arc::new(Mutex::new(Recorded::default()));
         let router = Router::new()
             .route("/{bot}/{method}", post(method))
+            .layer(axum::extract::DefaultBodyLimit::disable())
             .route("/file/{bot}/{folder}/{id}", get(file))
             .with_state(Arc::clone(&data));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

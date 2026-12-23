@@ -67,6 +67,11 @@ impl TelegramFiles {
         Self { dir }
     }
 
+    /// The daemon's data directory, which holds this one.
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.dir.parent()
+    }
+
     fn ensure_dir(&self) -> io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         #[cfg(unix)]

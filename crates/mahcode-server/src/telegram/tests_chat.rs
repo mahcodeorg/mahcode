@@ -28,6 +28,8 @@ use crate::{AppState, TranscriptManager};
 
 #[path = "tests_files_in.rs"]
 mod files_in;
+#[path = "tests_files_out.rs"]
+mod files_out;
 #[path = "tests_permissions.rs"]
 mod permissions;
 #[path = "tests_prompts.rs"]
@@ -85,9 +87,12 @@ pub(super) struct Chat {
 
 fn app_state(dir: &TempDir, model: Arc<Model>) -> AppState {
     let db = Arc::new(Database::open_in_memory().unwrap());
+    // The test directory is the data directory; the project is beside it.
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
     db.insert_project(&ProjectRecord {
         id: "p".into(),
-        path: dir.path().to_string_lossy().into_owned(),
+        path: project.to_string_lossy().into_owned(),
         name: "proj".into(),
         created_at: Utc::now(),
     })

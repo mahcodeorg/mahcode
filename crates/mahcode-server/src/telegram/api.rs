@@ -250,11 +250,21 @@ impl TelegramApi {
         body: Value,
         timeout: Duration,
     ) -> Result<T, ApiError> {
-        let response = self
-            .http
+        let request = self.post(method, timeout).json(&body);
+        self.receive(request).await
+    }
+
+    fn post(&self, method: &str, timeout: Duration) -> reqwest::RequestBuilder {
+        self.http
             .post(format!("{}/bot{}/{method}", self.base, self.token))
             .timeout(timeout)
-            .json(&body)
+    }
+
+    async fn receive<T: DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<T, ApiError> {
+        let response = request
             .send()
             .await
             .map_err(|error| self.network_error(error))?;
@@ -378,6 +388,61 @@ impl TelegramApi {
             json!({ "chat_id": chat_id, "message_id": message_id, "reply_markup": keyboard(rows) }),
         )
         .await
+    }
+
+    /// Upload a file as a photo or a document, captioned in HTML. `name`
+    /// must not hold quotes or line breaks. Returns the message id.
+    pub async fn send_file(
+        &self,
+        chat_id: i64,
+        photo: bool,
+        name: &str,
+        bytes: &[u8],
+        caption: &str,
+    ) -> Result<i64, ApiError> {
+        let (method, field) = if photo {
+            ("sendPhoto", "photo")
+        } else {
+            ("sendDocument", "document")
+        };
+        let mut random = [0_u8; 16];
+        getrandom::getrandom(&mut random)
+            .map_err(|_| ApiError::Failed("could not prepare the upload".into()))?;
+        let boundary = format!("mahcode{}", crate::relay_proto::ids::b64url(&random));
+        let mut body = Vec::with_capacity(bytes.len() + 1024);
+        for (key, value) in [
+            ("chat_id", chat_id.to_string()),
+            ("caption", caption.to_string()),
+            ("parse_mode", "HTML".to_string()),
+        ] {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let request = self
+            .post(method, Duration::from_secs(300))
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body);
+        #[derive(Deserialize)]
+        struct Sent {
+            message_id: i64,
+        }
+        let sent: Sent = self.receive(request).await?;
+        Ok(sent.message_id)
     }
 
     /// The bytes of the file `file_id`, at most `limit` of them.
