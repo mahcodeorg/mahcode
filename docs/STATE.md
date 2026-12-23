@@ -6,6 +6,13 @@
 
 ---
 
+### Utility model calls are limited and queued (2026-12-23)
+
+- `mahcode-agent/src/utility_queue.rs`: one process-wide limit (default 3, Settings → Models & providers, `PUT /api/utility/concurrency`, live). A slot is taken per attempt; queue time is outside the timeouts, but inside `COMPACTION_WAIT`. Chat turns are not limited.
+- Waiting calls go first; background (the default for unmarked calls: hourly and first-read Bot Context, scheduled reflection, watchdog, idle compaction) leaves one slot free and, at limit 1, gets every fourth grant under load. A queued job moves up when someone opens or messages its chat, presses Update now / Run now, or a compaction waits for it.
+- Waits over 1 s show "Waiting for a free slot" on the compaction, handoff and migration cards, the combine banner and the Bot Context page.
+- Gates on the tree with `origin/main`: `cargo check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` 2,880 passed, 1 ignored, `check-naming.sh` clean, `tsc -b`, `vitest run` 1,730 passed, production build ok. Setting and compaction card checked in headless Chrome (desktop and 390 px) against a throwaway daemon with a fake provider.
+
 ### Summaries no longer credit automated messages to the user (2026-12-23)
 
 - Worker reports, pings, process notices and other sessions' messages are labelled in the copy each summarizer reads (`mahcode-agent/src/attribution.rs`); a manager's messages to its worker are labelled as from the parent session, and handoff/combine seeds as a summary of earlier work whose user rules still count. Covers compaction (session and bot), handoff, migration and resume replays, combine and memory reflection, plus one rule in their prompts. Stored messages and normal turns are unchanged.
