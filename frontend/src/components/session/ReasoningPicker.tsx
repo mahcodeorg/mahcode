@@ -57,7 +57,8 @@ export function ReasoningPicker({
     setOpen(false);
   }, []);
 
-  const effectiveEffort: ReasoningEffort = currentEffort ?? availableEfforts[0] ?? 'medium';
+  // No effort in the model id: the provider's default applies.
+  const label = currentEffort ? effortLabel(currentEffort, value, models) : 'Default';
 
   // Auto-focus selected effort option when opened
   useEffect(() => {
@@ -113,11 +114,11 @@ export function ReasoningPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         className="flex min-h-[36px] max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-transparent px-2 py-1 text-xs font-medium text-muted hover:bg-fg/[0.07] hover:text-fg"
-        title={`Reasoning effort: ${effortLabel(effectiveEffort, value, models)}`}
-        aria-label={`Reasoning effort: ${effortLabel(effectiveEffort, value, models)}`}
+        title={`Reasoning effort: ${label}`}
+        aria-label={`Reasoning effort: ${label}`}
       >
-        {effortIcon(effectiveEffort)}
-        <span className="whitespace-nowrap">{effortLabel(effectiveEffort, value, models)}</span>
+        {currentEffort ? effortIcon(currentEffort) : <Brain className="h-3.5 w-3.5 shrink-0 text-faint" />}
+        <span className="whitespace-nowrap">{label}</span>
         <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
       </button>
 
@@ -139,7 +140,7 @@ export function ReasoningPicker({
                 key={effort}
                 type="button"
                 role="option"
-                aria-selected={effort === effectiveEffort}
+                aria-selected={effort === currentEffort}
                 onPointerDown={(e) => {
                   if (e.pointerType === 'mouse' && e.button === 0) {
                     e.preventDefault();
@@ -162,7 +163,7 @@ export function ReasoningPicker({
                   <span className="block text-xs font-medium">{effortLabel(effort, value, models)}</span>
                   <span className="block truncate text-[11px] text-faint">{EFFORT_TITLES[effort]?.desc}</span>
                 </span>
-                {effort === effectiveEffort && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
+                {effort === currentEffort && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
               </button>
             ))}
           </div>

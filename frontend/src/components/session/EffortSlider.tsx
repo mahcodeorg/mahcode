@@ -23,15 +23,17 @@ export function EffortSlider({
   className,
 }: {
   efforts: readonly ReasoningEffort[];
-  value: ReasoningEffort;
+  /** null = no effort chosen: no thumb until the user picks a stop. */
+  value: ReasoningEffort | null;
   onChange: (effort: ReasoningEffort) => void;
   className?: string;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
-  const index = Math.max(0, efforts.indexOf(value));
+  const index = value === null ? -1 : efforts.indexOf(value);
   const last = efforts.length - 1;
-  const ratio = last > 0 ? index / last : 0;
+  const ratio = last > 0 ? Math.max(0, index) / last : 0;
+  const text = value === null ? 'Default' : SHORT[value];
 
   const pick = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect();
@@ -61,7 +63,7 @@ export function EffortSlider({
 
   return (
     <div className={clsx('flex items-center gap-3', className)}>
-      <span className="w-9 shrink-0 text-xs font-medium text-fg">{SHORT[value]}</span>
+      <span className={clsx('shrink-0 text-xs font-medium text-fg', value === null ? 'w-11' : 'w-9')}>{text}</span>
       <div
         ref={trackRef}
         role="slider"
@@ -69,8 +71,8 @@ export function EffortSlider({
         aria-label="Reasoning effort"
         aria-valuemin={0}
         aria-valuemax={last}
-        aria-valuenow={index}
-        aria-valuetext={SHORT[value]}
+        aria-valuenow={Math.max(0, index)}
+        aria-valuetext={text}
         onPointerDown={onPointerDown}
         onPointerMove={(e) => dragging.current && pick(e.clientX)}
         onPointerUp={() => (dragging.current = false)}
@@ -80,7 +82,9 @@ export function EffortSlider({
       >
         {/* Stops sit on an inner rail inset by the thumb radius, so the ends line up with the pill's caps. */}
         <div className="pointer-events-none absolute inset-y-0 left-[10px] right-[10px]">
-          <div className="absolute inset-y-0 -left-[10px] rounded-full bg-accent/20" style={{ width: `calc(${ratio * 100}% + 20px)` }} />
+          {index >= 0 && (
+            <div className="absolute inset-y-0 -left-[10px] rounded-full bg-accent/20" style={{ width: `calc(${ratio * 100}% + 20px)` }} />
+          )}
           {efforts.map((effort, i) => (
             <span
               key={effort}
@@ -92,11 +96,14 @@ export function EffortSlider({
               style={{ left: `${last > 0 ? (i / last) * 100 : 0}%` }}
             />
           ))}
-          <span
-            aria-hidden
-            className="absolute top-1/2 h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-md shadow-black/30 ring-2 ring-shell transition-[left] duration-150"
-            style={{ left: `${ratio * 100}%` }}
-          />
+          {index >= 0 && (
+            <span
+              aria-hidden
+              data-thumb
+              className="absolute top-1/2 h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-md shadow-black/30 ring-2 ring-shell transition-[left] duration-150"
+              style={{ left: `${ratio * 100}%` }}
+            />
+          )}
         </div>
       </div>
     </div>
