@@ -8,11 +8,12 @@
 
 use std::time::{Duration, Instant};
 
+use mahcode_core::tool::{PermissionCapability, PermissionDecision};
 use mahcode_core::{MessageId, SessionId, SystemEvent};
 
 use super::api::ApiError;
 use super::chat_store::{Inbound, Target};
-use super::prompts::{Ask, Claim, Prompt, header, new_id, question_html, rows};
+use super::prompts::{Ask, Claim, Prompt, header, new_id, permission_html, question_html, rows};
 use super::{Problem, Shared, TelegramHandle};
 use crate::db_bots::BotRecord;
 use crate::routes::AppState;
@@ -57,7 +58,43 @@ fn wanted(state: &AppState, bot: &BotRecord, head: &str) -> Vec<Wanted> {
             },
         });
     }
+    for request in state.permission_service.pending_for_session(bot.session_id) {
+        // The bot's own session and its direct subagents: what the app shows
+        // on the bot.
+        let worker = (request.session_id != bot.session_id).then(|| {
+            let session = state.db.get_session(&request.session_id).ok().flatten();
+            session.map_or_else(
+                || "a subagent".to_string(),
+                |s| s.title.filter(|t| !t.is_empty()).unwrap_or(s.agent),
+            )
+        });
+        let what = match request.capability {
+            PermissionCapability::Shell => "Command",
+            PermissionCapability::Automation => "Request",
+            PermissionCapability::Read => "Read access to",
+            PermissionCapability::Write => "Write access to",
+        };
+        let target = request.canonical_target.display().to_string();
+        let summary = request
+            .detail
+            .filter(|d| !d.trim().is_empty())
+            .unwrap_or(target);
+        found.push(Wanted {
+            html: permission_html(head, &request.tool_name, worker.as_deref(), what, &summary),
+            ask: Ask::Permission {
+                request_id: request.request_id,
+            },
+        });
+    }
     found
+}
+
+fn still_asking(state: &AppState, session_id: SessionId, request_id: &str) -> bool {
+    state
+        .permission_service
+        .pending_for_session(session_id)
+        .iter()
+        .any(|p| p.request_id == request_id)
 }
 
 /// Why `prompt` is over; `None` while it is still waiting.
@@ -89,6 +126,16 @@ fn over(state: &AppState, prompt: &Prompt) -> Option<&'static str> {
                 ANSWERED_IN_APP
             } else {
                 NOT_NEEDED
+            })
+        }
+        Ask::Permission { request_id } => {
+            if still_asking(state, prompt.session_id, request_id) {
+                return None;
+            }
+            Some(match state.permission_service.decision_of(request_id) {
+                Some(PermissionDecision::Deny) => "Denied in mahcode",
+                Some(_) => "Allowed in mahcode",
+                None => NOT_NEEDED,
             })
         }
     }
@@ -318,6 +365,24 @@ impl TelegramHandle {
             return;
         }
         match (&prompt.ask, claim) {
+            (Ask::Permission { request_id }, claim) => {
+                // Only ever once: never a directory grant or a mode change.
+                let (decision, done) = match claim {
+                    Claim::Allow => (PermissionDecision::AllowOnce, "Allowed"),
+                    _ => (PermissionDecision::Deny, "Denied"),
+                };
+                let outcome =
+                    match state
+                        .permission_service
+                        .resolve(prompt.session_id, request_id, decision)
+                    {
+                        Ok(()) => done,
+                        Err(_) => NOT_NEEDED,
+                    };
+                self.toast(callback_id, outcome).await;
+                self.close(id, outcome).await;
+            }
+            (Ask::Question { .. }, Claim::Allow | Claim::Deny) => self.close(id, NOT_NEEDED).await,
             (
                 Ask::Question {
                     message_id,

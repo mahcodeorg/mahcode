@@ -33,6 +33,9 @@ pub(crate) enum Ask {
         multi: bool,
         selected: Vec<bool>,
     },
+    /// The coordinator's id is new for every request, so an old button can
+    /// never approve a later one.
+    Permission { request_id: String },
 }
 
 impl Ask {
@@ -51,6 +54,13 @@ impl Ask {
                     ..
                 },
             ) => message_id == other_message && call_id == other_call,
+            (
+                Self::Permission { request_id },
+                Self::Permission {
+                    request_id: other_request,
+                },
+            ) => request_id == other_request,
+            _ => false,
         }
     }
 }
@@ -59,6 +69,8 @@ impl Ask {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Claim {
     Answer(String),
+    Allow,
+    Deny,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -152,6 +164,52 @@ pub(crate) fn question_html(
     html
 }
 
+/// Longest command or path shown; more is cut and said so.
+const SUMMARY_CHARS: usize = 700;
+const SUMMARY_LINES: usize = 12;
+
+/// Control and direction characters made visible, so a command cannot read as
+/// something else than it is.
+fn visible(text: &str) -> String {
+    let hidden = |c: char| {
+        (c.is_control() && c != '\n' && c != '\t')
+            || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    };
+    text.chars()
+        .map(|c| match hidden(c) {
+            true => c.escape_unicode().to_string(),
+            false => c.to_string(),
+        })
+        .collect()
+}
+
+/// The message asking for a permission.
+pub(crate) fn permission_html(
+    header: &str,
+    tool: &str,
+    worker: Option<&str>,
+    what: &str,
+    summary: &str,
+) -> String {
+    let mut html = format!(
+        "{header}🔐 <b>Permission needed</b>\nTool: <code>{}</code>\n",
+        escape(&clip(&visible(tool), 80).0)
+    );
+    if let Some(worker) = worker {
+        let name = visible(worker).replace('\n', " ");
+        html.push_str(&format!("Worker: {}\n", escape(&clip(&name, 80).0)));
+    }
+    let summary = visible(summary);
+    let lines: Vec<&str> = summary.lines().take(SUMMARY_LINES).collect();
+    let cut_lines = summary.lines().count() > SUMMARY_LINES;
+    let (shown, cut_chars) = clip(&lines.join("\n"), SUMMARY_CHARS);
+    html.push_str(&format!("{what}:\n<pre>{}</pre>", escape(&shown)));
+    if cut_lines || cut_chars {
+        html.push_str("\n⚠️ Cut here: you are not seeing all of it. The full text is in mahcode.");
+    }
+    html
+}
+
 /// The buttons of an open request.
 pub(crate) fn rows(prompt: &Prompt) -> Vec<Vec<Button>> {
     let button = |text: String, op: &str| Button {
@@ -186,6 +244,10 @@ pub(crate) fn rows(prompt: &Prompt) -> Vec<Vec<Button>> {
             }
             rows
         }
+        Ask::Permission { .. } => vec![vec![
+            button("Allow once".into(), "a"),
+            button("Deny".into(), "d"),
+        ]],
     }
 }
 
@@ -224,9 +286,14 @@ impl Shared {
             .iter()
             .position(|p| p.chat_id == chat_id && p.message_id == Some(replied))?;
         let prompt = &self.chat.prompts[index];
-        let question = matches!(prompt.ask, Ask::Question { .. });
-        if !question {
-            return None;
+        if matches!(prompt.ask, Ask::Permission { .. }) {
+            // Typed text never approves anything.
+            return prompt.open().then(|| {
+                say(
+                    chat_id,
+                    "Use the buttons to allow or deny. Your reply was not sent.",
+                )
+            });
         }
         if !prompt.open() {
             return Some(say(chat_id, CLOSED_REPLY));
@@ -346,6 +413,11 @@ impl Shared {
                     _ => return toast(""),
                 }
             }
+            Ask::Permission { .. } => match op {
+                "a" => Claim::Allow,
+                "d" => Claim::Deny,
+                _ => return toast(""),
+            },
         };
         // A press can arrive before the send returned the message id.
         prompt.message_id.get_or_insert(pressed);
