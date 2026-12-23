@@ -205,6 +205,11 @@ fn static_context_window_for_model(id: &str) -> Option<u64> {
 pub struct ActiveSteerSession {
     pub sender: tokio::sync::mpsc::UnboundedSender<SteerInput>,
     pub skills: SkillRegistry,
+    /// Messages handed to the turn that it has not taken yet.
+    pub waiting: mahcode_agent::WaitingSteers,
+    /// Whether a new one can be forced from the start (the native runner), or
+    /// only once the engine loop says so.
+    pub forceable: bool,
 }
 
 // ---------------------------------------------------------------------------

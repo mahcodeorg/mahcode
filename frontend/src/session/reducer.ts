@@ -22,6 +22,7 @@ import {
   type UserItem,
 } from './state';
 import { settleSteered } from './steering';
+import { applyWaiting, clearWaiting } from './waiting';
 
 export type SessionAction =
   | { type: 'reset'; sessionId: string | null }
@@ -206,7 +207,7 @@ function endCompaction(state: SessionViewState): SessionViewState {
 }
 
 function stopRunning(state: SessionViewState, now: number): SessionViewState {
-  return { ...endCompaction(finalizePending(state, now)), running: false, turnStartedAt: null, retry: null };
+  return { ...clearWaiting(endCompaction(finalizePending(state, now))), running: false, turnStartedAt: null, retry: null };
 }
 
 /**
@@ -461,6 +462,8 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
         },
       };
     }
+    case 'waiting_messages_changed':
+      return applyWaiting(state, event);
     case 'user_message_added': {
       const existingIdx = state.items.findIndex((item) => item.kind === 'user' && item.key === event.message_id);
       if (existingIdx !== -1) {

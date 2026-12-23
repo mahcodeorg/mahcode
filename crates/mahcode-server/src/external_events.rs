@@ -72,6 +72,8 @@ pub struct TurnState {
     /// Top-level tool calls started but not yet finished in the current
     /// engine turn (cleared by `result`).
     pub open_calls: HashSet<String>,
+    /// Calls a forced message interrupted: their error is not a failure.
+    pub cut_calls: HashSet<String>,
     /// The engine streamed turn output (text, thinking, tool calls) since
     /// its last `result`: a turn is in progress.
     pub mid_turn: bool,
@@ -132,6 +134,7 @@ impl TurnState {
             waiting_calls: HashSet::new(),
             background_tasks: 0,
             open_calls: HashSet::new(),
+            cut_calls: HashSet::new(),
             mid_turn: false,
             prev_agy_cumulative_usage: None,
             call_ns: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
@@ -417,6 +420,12 @@ impl TurnState {
                 self.inline.tool_finished(state, &scope, call_id, output, is_error);
             }
             ExternalEngineEvent::CallFinished { call_id, output, is_error, scope: None } => {
+                // The transcript shows this text as interrupted, not failed.
+                let output = if self.cut_calls.remove(&call_id) && is_error {
+                    "interrupted by the user's message".to_string()
+                } else {
+                    output
+                };
                 if self.engine == ExternalEngineKind::ClaudeCode {
                     let args = self
                         .claude_tool_args

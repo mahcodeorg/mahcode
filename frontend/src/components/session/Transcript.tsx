@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, Pencil, RotateCw } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Eye, Info, Layers, Pencil, RotateCw } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { BotView } from '../../api/bots';
 import { splitAttachments } from '../../lib/attachments';
@@ -9,6 +9,8 @@ import { parseWorkerFeedback } from '../../lib/workerFeedback';
 import type { ActivitySource } from '../../session/activity';
 import type { SessionStore } from '../../session/sessionStore';
 import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
+import type { WaitingMessage } from '../../api/types';
+import { WaitingContext, WaitingNote } from './WaitingNote';
 import { projectTurns } from '../../session/turns';
 import { Spinner } from '../ui/primitives';
 import { CopyButton } from '../ui/CopyButton';
@@ -59,6 +61,8 @@ function sameWindow(a: VirtualWindow, b: VirtualWindow): boolean {
   );
 }
 
+const NO_WAITING: WaitingMessage[] = [];
+
 export function Transcript({
   items,
   running,
@@ -81,6 +85,8 @@ export function Transcript({
   bot = null,
   model = null,
   onOpenCompactorSettings,
+  waiting = NO_WAITING,
+  onForceSend,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -113,7 +119,12 @@ export function Transcript({
   model?: string | null;
   /** Optional callback to open the bot's compactor settings modal from the empty state. */
   onOpenCompactorSettings?: () => void;
+  /** Messages the running turn has not picked up yet. */
+  waiting?: WaitingMessage[];
+  /** Interrupt the running work to deliver a waiting message. */
+  onForceSend?: (messageId: string) => boolean;
 }) {
+  const waitingValue = useMemo(() => ({ waiting, onForce: onForceSend }), [waiting, onForceSend]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listWrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -393,6 +404,7 @@ export function Transcript({
           )}
           <div ref={listWrapRef}>
             {topSpacerPx > 0 && <div style={{ height: topSpacerPx }} aria-hidden="true" />}
+            <WaitingContext.Provider value={waitingValue}>
             <div ref={listRef} className="space-y-5">
               {visibleTurns.map((turn) => {
                 const isRunning = turn.status === 'running';
@@ -436,6 +448,7 @@ export function Transcript({
                 );
               })}
             </div>
+            </WaitingContext.Provider>
             {bottomSpacerPx > 0 && <div style={{ height: bottomSpacerPx }} aria-hidden="true" />}
           </div>
           {retry && <RetryRow retry={retry} />}
@@ -560,12 +573,7 @@ const Row = memo(function Row({
             {time && <span className="tabular-nums">{time}</span>}
           </div>
         )}
-        {item.delivery && (
-          <span className="mt-1 flex items-center gap-1 text-xs text-faint">
-            <Clock className="h-3 w-3" />
-            {item.delivery === 'sending' ? 'Sending' : item.delivery === 'steering' ? 'Waiting for the current step to finish' : 'Queued'}
-          </span>
-        )}
+        <WaitingNote item={item} />
       </div>
     );
   }

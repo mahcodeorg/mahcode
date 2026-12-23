@@ -1718,3 +1718,11 @@ non-empty content. Not yet fixed.
 - Bot Context requests: a stuck call is detected by the 90 s idle limit, one attempt is capped at 10 minutes (was 240 s, which cut off calls that were still reasoning); `COMPACTION_WAIT` unchanged. The page shows the true failure time and the progress of the first reading.
 - No effort change for the two Bot Context JSON calls: there is no provider-neutral "low" that every provider accepts or ignores.
 - Gates: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines, `tsc -b`, `vitest run` 1701 passed, production build. Not run against a live daemon or a real provider.
+
+### Interrupt and send now (2026-12-24)
+
+- A waiting steer can be forced: websocket `force_steer {session_id, steer_id}`; the daemon publishes `waiting_messages_changed` (also replayed on subscribe, so reloads and other clients see it).
+- Native: cancels the response or tools (foreground subagents included, background work untouched), keeps the shown text and finished results, closes unfinished calls with "interrupted by the user's message", delivers all waiting steers in order, same turn. Stop wins.
+- Claude Code: sends the interrupt control request, only while a call that was running when the message was written still runs. Codex: ends the process and resumes with the deferred messages. Antigravity: no button (the daemon cannot tell when input is read).
+- Also fixed: a tab reloaded mid-turn never closed a native tool card, because history ids are `<message>:<call>` and live events carry `<call>`.
+- Gates: `cargo test --workspace` 2979 passed, clippy `-D warnings`, `vitest run` 1764 passed, `tsc -b`, production build, `check-naming.sh`, no `.rs` over 1,000 lines. Checked in a browser against a throwaway daemon with a fake model; not against a real provider, a real phone, or real Codex/Antigravity.

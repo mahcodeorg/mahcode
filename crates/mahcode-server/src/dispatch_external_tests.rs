@@ -197,6 +197,8 @@ async fn test_clean_up_active_controls() {
         session_id,
         crate::routes::ActiveSteerSession {
             sender: tx,
+            waiting: Default::default(),
+            forceable: true,
             skills: SkillRegistry::default(),
         },
     );

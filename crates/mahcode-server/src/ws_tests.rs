@@ -687,6 +687,8 @@ async fn active_steer_is_persisted_before_runner_ack_and_carries_skill_context()
         session_id,
         ActiveSteerSession {
             sender: steer_tx,
+            waiting: Default::default(),
+            forceable: true,
             skills: SkillRegistry::discover(skill_root.path()),
         },
     );

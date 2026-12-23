@@ -9,6 +9,8 @@ use mahcode_core::{Message, SystemEvent, ToolCall, ToolResult};
 use super::{CancellationToken, SessionRunner};
 use crate::error::AgentError;
 
+const DELEGATE_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl SessionRunner {
     /// Execute every tool call in `assistant_message` while tracking results
     /// in `completed_results`. Turn cancellation aborts in-flight tools
@@ -60,9 +62,17 @@ impl SessionRunner {
                         None => self.tools.execute(&ctx, &call).await,
                     }
                 };
+                tokio::pin!(run);
                 let exec_result = tokio::select! {
-                    result = run => result,
-                    () = tool_cancel.cancelled() => return Err(AgentError::Cancelled),
+                    result = &mut run => result,
+                    () = tool_cancel.cancelled() => {
+                        // A delegated agent stops on the same flag; give it time
+                        // to record that before its future is dropped.
+                        if matches!(call.name.as_str(), "subagent" | "spawn_agent") {
+                            let _ = tokio::time::timeout(DELEGATE_STOP_GRACE, run).await;
+                        }
+                        return Err(AgentError::Cancelled);
+                    }
                 };
                 let tool_res = match exec_result {
                     Ok(result) => result,
@@ -84,11 +94,8 @@ impl SessionRunner {
                 .enumerate()
                 .map(|(i, call)| execute_one(i, call))
                 .collect();
-            let outcomes = tokio::select! {
-                outcomes = join_all(futures) => outcomes,
-                () = tool_cancel.cancelled() => return Err(AgentError::Cancelled),
-            };
-            for outcome in outcomes {
+            // Each call watches the token itself.
+            for outcome in join_all(futures).await {
                 if let Err(AgentError::Cancelled) = outcome {
                     return Err(AgentError::Cancelled);
                 }

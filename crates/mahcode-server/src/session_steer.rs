@@ -9,7 +9,8 @@
 //! stopped (its cancellation token fired) is refused, so it can never clear
 //! the latch of a stopped session or vanish into a run that is aborting.
 
-use mahcode_agent::{CancellationToken, SteerInput};
+use mahcode_agent::{CancellationToken, SteerInput, WaitingSteers};
+use mahcode_core::event::SystemEvent;
 use mahcode_core::{Message, MessageId, SessionId};
 use tokio::sync::oneshot;
 
@@ -53,6 +54,25 @@ pub(crate) struct PendingSteer {
     ack_rx: oneshot::Receiver<bool>,
 }
 
+/// The waiting-message list of a new turn: every change is announced.
+pub(crate) fn waiting_for(state: &AppState, session_id: SessionId) -> WaitingSteers {
+    let bus = state.event_bus.clone();
+    WaitingSteers::with_listener(move |messages, taken| {
+        let _ = bus.publish(SystemEvent::WaitingMessagesChanged { session_id, messages, taken });
+    })
+}
+
+/// "Interrupt and send now": `false` when the message is no longer waiting.
+pub(crate) fn force_steer(state: &AppState, session_id: SessionId, steer_id: MessageId) -> bool {
+    let waiting = state
+        .active_steers
+        .read()
+        .expect("steer map lock poisoned")
+        .get(&session_id)
+        .map(|active| active.waiting.clone());
+    waiting.is_some_and(|waiting| waiting.force(steer_id))
+}
+
 /// Hand `content` to the session's running turn, if there is a live one.
 ///
 /// Runs inline so callers that must order the steer against later commands
@@ -76,6 +96,7 @@ pub(crate) fn begin_steer(
             (
                 active.sender.clone(),
                 active.skills.selected_context(&content),
+                (active.waiting.clone(), active.forceable),
             )
         });
     let cancel = state
@@ -88,16 +109,24 @@ pub(crate) fn begin_steer(
     let (persistence_tx, persistence_rx) = oneshot::channel();
     let (ack_tx, ack_rx) = oneshot::channel();
     let sent = match active {
-        Some((sender, skill_context)) if !stopped => sender
-            .send(SteerInput {
-                id: steer_id,
-                content: content.clone(),
-                skill_context,
-                persistence_request: persistence_tx,
-                acknowledgment: ack_tx,
-                interrupt,
-            })
-            .is_ok(),
+        Some((sender, skill_context, (waiting, forceable))) if !stopped => {
+            // Listed before the hand-off, so the turn cannot take it first.
+            waiting.add(steer_id, &content, forceable);
+            let sent = sender
+                .send(SteerInput {
+                    id: steer_id,
+                    content: content.clone(),
+                    skill_context,
+                    persistence_request: persistence_tx,
+                    acknowledgment: ack_tx,
+                    interrupt,
+                })
+                .is_ok();
+            if !sent {
+                waiting.remove(&[steer_id], false);
+            }
+            sent
+        }
         _ => false,
     };
     if !sent {

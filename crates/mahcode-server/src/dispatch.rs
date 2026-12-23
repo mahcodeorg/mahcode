@@ -727,7 +727,7 @@ pub(crate) async fn dispatch_turn_locked(
             persistence_observer(message);
         })
     };
-    let mut runner = SessionRunner::new(
+    let runner = SessionRunner::new(
         session,
         provider,
         tools,
@@ -760,6 +760,8 @@ pub(crate) async fn dispatch_turn_locked(
     });
 
     // --- 9. Run the turn -----------------------------------------------------
+    let waiting_steers = crate::session_steer::waiting_for(&state, session_id);
+    let mut runner = runner.with_waiting_steers(waiting_steers.clone());
     let turn_start = Instant::now();
     let (steer_tx, steer_rx) = tokio::sync::mpsc::unbounded_channel();
     state
@@ -771,6 +773,8 @@ pub(crate) async fn dispatch_turn_locked(
             crate::routes::ActiveSteerSession {
                 sender: steer_tx,
                 skills: skills.clone(),
+                waiting: waiting_steers.clone(),
+                forceable: true,
             },
         );
     let note = crate::bot_context_inject::attach_to_inputs(&state, session_id, note_anchor, &mut accepted_inputs);
@@ -778,6 +782,7 @@ pub(crate) async fn dispatch_turn_locked(
         .run_turn_with_inputs(accepted_inputs, cancel_token, steer_rx)
         .await;
     watchdog_finished.cancel();
+    waiting_steers.clear();
     state
         .active_steers
         .write()

@@ -64,3 +64,40 @@ describe('a message waiting to be picked up', () => {
     expect(state.items.at(-1)).toMatchObject({ key: 'u2', delivery: 'sending' });
   });
 });
+
+describe("the daemon's waiting list", () => {
+  const list = (messages: string[], taken: string[] = []) => ({
+    type: 'waiting_messages_changed',
+    messages: messages.map((id) => ({ id, content: 'also', can_force: true, forcing: false })),
+    taken,
+  });
+  const running = () => apply(start(), tool);
+
+  it('shows the message on a client that did not send it, until it is taken', () => {
+    let state = apply(running(), list(['u2']));
+    expect(state.items.at(-1)).toMatchObject({ key: 'u2', delivery: 'steering', mirrored: true });
+    state = apply(state, list([], ['u2']));
+    expect(state.items.at(-1)).toEqual({ kind: 'user', key: 'u2', text: 'also' });
+    expect(state.waiting).toEqual([]);
+  });
+
+  it('drops the copy when the turn ends or refuses it, so it is never sent twice', () => {
+    for (const end of [list([]), { type: 'session_status_changed', status: 'idle' }]) {
+      const state = apply(running(), list(['u2']), end);
+      expect(keys(state)).toEqual(['u1', 'a1']);
+      expect(state.pendingIndex === null || keys(state)[state.pendingIndex] === 'a1').toBe(true);
+    }
+  });
+
+  it('does not add the sender a second bubble, and marks a forced call neutral', () => {
+    const state = apply(steer(running()), list(['u2']), {
+      type: 'tool_completed',
+      message_id: 'a1',
+      call_id: 'c1',
+      is_error: true,
+      output: "interrupted by the user's message",
+    });
+    expect(keys(state)).toEqual(['u1', 'a1', 'u2']);
+    expect(state.items[1]).toMatchObject({ tools: [{ isError: false, steered: 'interrupted' }] });
+  });
+});

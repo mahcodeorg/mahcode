@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MessageRecord, SessionRecord } from '../api/types';
 import { deriveActivity } from './activity';
 import { hydrateSession } from './hydrate';
+import { applyEvent } from './reducer';
 import { initialSessionState, type AssistantItem } from './state';
 
 const S = '22222222-2222-4222-8222-222222222222';
@@ -41,5 +42,15 @@ describe('hydrating an in-flight tool call', () => {
     const activity = deriveActivity(state, true, Date.parse('2026-12-04T11:37:11Z') + 71_000);
     expect(activity).toMatchObject({ kind: 'tool', label: 'Running Bash' });
     expect(activity!.detail).toContain('cargo test');
+  });
+
+  // Native history names a call `<message>:<call>`; live events use `<call>`.
+  it('closes the reloaded card when its live completion arrives', () => {
+    const record = message(M2, null);
+    record.tool_calls![0]!.id = `${M2}:call_1`;
+    const reloaded = hydrateSession(S, [record], session('running'), initialSessionState(S), 0);
+    const event = { kind: 'event', type: 'tool_completed', session_id: S, message_id: M2, call_id: 'call_1', is_error: true, output: "interrupted by the user's message" };
+    const state = applyEvent(reloaded, event as never, 1);
+    expect(tools(state.items)[0]).toMatchObject({ callId: 'call_1', completed: true, interrupted: true, isError: false });
   });
 });

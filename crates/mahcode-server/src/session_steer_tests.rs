@@ -31,6 +31,8 @@ fn register_turn(
         session_id,
         ActiveSteerSession {
             sender: tx,
+            waiting: Default::default(),
+            forceable: true,
             skills: SkillRegistry::discover(harness.dir.path()),
         },
     );

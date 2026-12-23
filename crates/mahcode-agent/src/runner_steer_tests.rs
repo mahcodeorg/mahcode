@@ -10,9 +10,13 @@ use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot};
 
 use super::{MockProvider, MockTool, ScriptedTurn};
+use crate::agent_registry::AgentRegistry;
+use crate::child_control::{ChildControlRegistry, ChildRunState};
 use crate::context::{ContextAssembler, ContextConfig};
+use crate::subagent::SubagentTool;
 use crate::error::AgentError;
 use crate::runner::{CancellationToken, RunnerConfig, SessionRunner, SteerInput, TurnResult};
+use crate::steer_control::WaitingSteers;
 
 struct Harness {
     runner: SessionRunner,
@@ -23,6 +27,10 @@ struct Harness {
 
 /// A runner with a mock tool per `(name, milliseconds)`.
 fn harness(max_steps: usize, tools: &[(&str, u64)]) -> Harness {
+    harness_with(max_steps, tools, WaitingSteers::default())
+}
+
+fn harness_with(max_steps: usize, tools: &[(&str, u64)], waiting: WaitingSteers) -> Harness {
     let dir = TempDir::new().unwrap();
     let provider = MockProvider::new("mock");
     let events = EventBus::default();
@@ -55,7 +63,8 @@ fn harness(max_steps: usize, tools: &[(&str, u64)]) -> Harness {
         events.clone(),
         assembler,
         config,
-    );
+    )
+    .with_waiting_steers(waiting);
     Harness { runner, provider, events, _dir: dir }
 }
 
@@ -81,10 +90,29 @@ type Ack = oneshot::Receiver<bool>;
 
 /// Queue a steer the way the server does, persisting it when asked.
 fn steer(tx: &mpsc::UnboundedSender<SteerInput>, content: &str) -> Ack {
+    send(tx, MessageId::new(), content)
+}
+
+/// Like the server, list the message as waiting, then ask for it now.
+fn forced(tx: &mpsc::UnboundedSender<SteerInput>, waiting: &WaitingSteers, contents: &[&str]) -> Vec<Ack> {
+    let ids: Vec<_> = contents.iter().map(|_| MessageId::new()).collect();
+    let acks = ids
+        .iter()
+        .zip(contents)
+        .map(|(id, content)| {
+            waiting.add(*id, content, true);
+            send(tx, *id, content)
+        })
+        .collect();
+    assert!(waiting.force(ids[0]));
+    acks
+}
+
+fn send(tx: &mpsc::UnboundedSender<SteerInput>, id: MessageId, content: &str) -> Ack {
     let (ack_tx, ack_rx) = oneshot::channel();
     let (persistence_tx, persistence_rx) = oneshot::channel::<oneshot::Sender<bool>>();
     tx.send(SteerInput {
-        id: MessageId::new(),
+        id,
         content: content.into(),
         skill_context: String::new(),
         persistence_request: persistence_tx,
@@ -249,4 +277,157 @@ async fn steer_is_refused_when_the_turn_stops_for_a_question() {
 
     assert!(matches!(result, Ok(TurnResult::QuestionAsked { .. })));
     assert!(!ack.await.unwrap());
+}
+
+/// "Interrupt and send now" during tools: finished results stay, the running
+/// and unstarted calls are closed, and the same turn goes on.
+#[tokio::test]
+async fn forcing_cancels_running_tools_and_delivers_every_waiting_message() {
+    let waiting = WaitingSteers::default();
+    let mut h = harness_with(5, &[("read", 1), ("shell", 30_000)], waiting.clone());
+    h.provider.queue_turn(reply("working", vec![call("c1", "read"), call("c2", "shell")]));
+    h.provider.queue_turn(reply("seen", vec![]));
+
+    let list = waiting.clone();
+    let (result, click) = run_with(&mut h, CancellationToken::new(), tool_started, move |tx| {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            // Let the quick call finish first.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            forced(&tx, &list, &["first", "second"])
+        })
+    })
+    .await;
+
+    assert!(matches!(result, Ok(TurnResult::Completed { steps: 2, .. })), "{result:?}");
+    for ack in click.await.unwrap() {
+        assert!(ack.await.unwrap());
+    }
+    assert!(waiting.list().is_empty());
+    assert_eq!(
+        history(h.runner.messages()),
+        [
+            "user:start",
+            "assistant:working",
+            "tool:read finished",
+            "tool:interrupted by the user's message",
+            "user:first",
+            "user:second",
+            "assistant:seen",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn forcing_during_generation_keeps_the_text_shown_and_drops_the_calls() {
+    let waiting = WaitingSteers::default();
+    let mut h = harness_with(5, &[("read", 1)], waiting.clone());
+    let mut slow = slow_reply("half", vec![call("c1", "read")]);
+    slow.delay_ms = 500;
+    h.provider.queue_turn(slow);
+    h.provider.queue_turn(reply("seen", vec![]));
+
+    let (result, acks) = run_with(&mut h, CancellationToken::new(), first_token, move |tx| {
+        forced(tx, &waiting, &["now"])
+    })
+    .await;
+
+    assert!(result.is_ok());
+    for ack in acks {
+        assert!(ack.await.unwrap());
+    }
+    assert_eq!(history(h.runner.messages()), ["user:start", "assistant:half", "user:now", "assistant:seen"]);
+    assert!(h.runner.messages()[1].tool_calls.is_empty());
+}
+
+#[tokio::test]
+async fn forcing_a_message_already_taken_interrupts_nothing() {
+    let waiting = WaitingSteers::default();
+    let mut h = harness_with(5, &[("read", 1), ("shell", 100)], waiting.clone());
+    h.provider.queue_turn(reply("one", vec![call("c1", "read")]));
+    h.provider.queue_turn(reply("two", vec![call("c2", "shell")]));
+    h.provider.queue_turn(reply("done", vec![]));
+    let id = MessageId::new();
+    let list = waiting.clone();
+    let mut events = h.events.subscribe();
+    let click = tokio::spawn(async move {
+        loop {
+            if let Ok(SystemEvent::ToolStarted { call_id, .. }) = events.recv().await
+                && call_id == "c2"
+            {
+                return list.force(id);
+            }
+        }
+    });
+
+    let (result, ack) = run_with(&mut h, CancellationToken::new(), tool_started, move |tx| {
+        waiting.add(id, "note", true);
+        send(tx, id, "note")
+    })
+    .await;
+
+    assert!(result.is_ok());
+    assert!(ack.await.unwrap());
+    assert!(!click.await.unwrap());
+    assert!(history(h.runner.messages()).contains(&"tool:shell finished".to_string()));
+}
+
+#[tokio::test]
+async fn stop_wins_over_a_forced_message() {
+    let waiting = WaitingSteers::default();
+    let mut h = harness_with(5, &[("shell", 30_000)], waiting.clone());
+    h.provider.queue_turn(reply("working", vec![call("c1", "shell")]));
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+
+    let (result, _acks) = run_with(&mut h, cancel, tool_started, move |tx| {
+        stop.cancel();
+        forced(tx, &waiting, &["now"])
+    })
+    .await;
+
+    assert!(matches!(result, Err(AgentError::Cancelled)));
+    assert!(!history(h.runner.messages()).contains(&"user:now".to_string()));
+}
+
+/// A real foreground subagent: forcing stops the child too, and its end is
+/// recorded before the parent goes on.
+#[tokio::test]
+async fn forcing_stops_a_foreground_subagent() {
+    let waiting = WaitingSteers::default();
+    let mut h = harness_with(5, &[], waiting.clone());
+    let children = ChildControlRegistry::default();
+    let subagent = SubagentTool::new(
+        AgentRegistry::default(),
+        Arc::new(h.provider.clone()),
+        mahcode_core::tool::ToolRegistry::new(),
+        h.events.clone(),
+        h._dir.path().to_path_buf(),
+    )
+    .with_child_control_registry(children.clone());
+    h.runner.tools_mut().register(Arc::new(subagent));
+
+    let mut delegate = call("c1", "subagent");
+    delegate.arguments = serde_json::json!({ "name": "helper", "prompt": "dig", "system_prompt": "Dig.", "model": "mock/test-model" });
+    h.provider.queue_turn(reply("delegating", vec![delegate]));
+    let mut child = slow_reply("digging", vec![]);
+    child.delay_ms = 500;
+    h.provider.queue_turn(child);
+    h.provider.queue_turn(reply("seen", vec![]));
+
+    let child_speaks = |event: &SystemEvent| matches!(event, SystemEvent::TokenDelta { delta, .. } if delta == "digging");
+    let (result, acks) = run_with(&mut h, CancellationToken::new(), child_speaks, move |tx| {
+        forced(tx, &waiting, &["stop digging"])
+    })
+    .await;
+
+    assert!(result.is_ok(), "{result:?}");
+    for ack in acks {
+        assert!(ack.await.unwrap());
+    }
+    let parent = h.runner.session().id;
+    let handles = children.list_authorized(parent).unwrap();
+    assert_eq!(handles.len(), 1);
+    assert_eq!(handles[0].state(), ChildRunState::Stopped, "{:?}", handles[0].latest_outcome().await);
+    assert!(history(h.runner.messages()).contains(&"tool:interrupted by the user's message".to_string()));
 }

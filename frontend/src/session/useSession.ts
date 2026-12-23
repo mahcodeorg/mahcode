@@ -37,6 +37,8 @@ export interface SessionController {
   removeQueued: (key: string) => void;
   /** Steer the running turn with a queued message immediately. */
   steerQueued: (key: string) => void;
+  /** Interrupt the running work to deliver a waiting message. */
+  forceSend: (messageId: string) => boolean;
   /** True while an older-history page is currently being fetched. */
   loadingOlder: boolean;
 }
@@ -173,6 +175,11 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     [socket, store, dispatch],
   );
 
+  const forceSend = useCallback(
+    (messageId: string) => socket.send({ command: 'force_steer', session_id: sessionId, steer_id: messageId }),
+    [socket, sessionId],
+  );
+
   const reload = useCallback(() => syncRef.current?.resync(), []);
 
   const compact = useCallback(
@@ -255,6 +262,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     trimHistory,
     removeQueued,
     steerQueued,
+    forceSend,
     loadingOlder,
   };
 }

@@ -1,7 +1,7 @@
 // Transcript view-model for one session, shared by the reducer, hydration,
 // and the React components that render it.
 
-import type { ModelRetry } from '../api/types';
+import type { ModelRetry, WaitingMessage } from '../api/types';
 import {
   EMPTY_USAGE,
   type ActiveHandoff,
@@ -52,6 +52,8 @@ export interface UserItem {
   text: string;
   /** Present while the message is not yet durably accepted by the daemon. */
   delivery?: Delivery;
+  /** Shown from the daemon's waiting list: another client, or before a reload. */
+  mirrored?: boolean;
   /** ISO timestamp from persisted MessageRecord (or live origin event). */
   createdAt?: string;
   /** Sending session id when delivered by another session. */
@@ -141,6 +143,8 @@ export interface SessionViewState {
   /** Set for subagent child sessions, which are view-only. */
   parentSessionId: string | null;
   subagents: Record<string, ChildLink>;
+  /** The daemon's list of messages the running turn has not picked up yet. */
+  waiting: WaitingMessage[];
   compacting: boolean;
   /** When the running compaction started or was first seen here (ms). */
   compactingSince: number | null;
@@ -194,6 +198,7 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     title: null,
     parentSessionId: null,
     subagents: {},
+    waiting: [],
     compacting: false,
     compactingSince: null,
     phase: null,

@@ -75,6 +75,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionSummaryProgress { session_id, .. }
         | SystemEvent::UtilityRetry { session_id, .. }
         | SystemEvent::UtilityQueued { session_id, .. }
+        | SystemEvent::WaitingMessagesChanged { session_id, .. }
         | SystemEvent::SessionHandoffStarted { session_id, .. }
         | SystemEvent::SessionHandoffFinished { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned {

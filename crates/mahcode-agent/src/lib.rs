@@ -24,6 +24,7 @@ pub mod quota_window;
 pub mod retry;
 pub mod runner;
 pub mod skill_tool;
+pub mod steer_control;
 pub mod subagent;
 mod subagent_args;
 mod subagent_companions;
@@ -51,6 +52,7 @@ pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
 pub use handoff_config::{HandoffSettings, HandoffSettingsError};
 pub use retry::RetryPolicy;
+pub use steer_control::WaitingSteers;
 pub use runner::{
     CancellationToken, MessageObserver, PreparedSteerInput, RunnerConfig, SessionRunner,
     SteerInput, TurnResult,

@@ -20,6 +20,7 @@ use super::SubagentTool;
 use super::background_report::persist_background_completion;
 use super::result_sink::child_terminal_status;
 use crate::agent_registry::AgentProfile;
+use crate::runner::CancellationToken;
 use crate::system_prompts::subagent_system_prompt;
 
 /// One engine turn for an already persisted child session.
@@ -33,6 +34,8 @@ pub struct ExternalChildTurn {
     pub prompt: String,
     /// Effective permission mode inherited from the parent session.
     pub permission_mode: mahcode_core::PermissionMode,
+    /// Set when the parent stops waiting for this child: end the turn.
+    pub cancel: CancellationToken,
 }
 
 /// Final child text on success, an error description otherwise.
@@ -111,6 +114,7 @@ impl SubagentTool {
         parent
     }
 
+    #[allow(clippy::too_many_arguments)] // Mirrors the spawn inputs.
     pub(super) async fn run_external_foreground(
         &self,
         profile: &AgentProfile,
@@ -119,12 +123,13 @@ impl SubagentTool {
         child_session: Session,
         call_id: &str,
         permission_mode: mahcode_core::PermissionMode,
+        cancel: CancellationToken,
     ) -> Result<ToolResult, ToolError> {
         let engine = Arc::clone(self.external_children.as_ref().expect("external engine installed"));
         let child_session_id = child_session.id;
         let parent = self.start_external_child(&model, task, &child_session, call_id);
         let prompt = engine_prompt(profile, task);
-        let result = (engine.run)(ExternalChildTurn { child_session_id, model, prompt, permission_mode }).await;
+        let result = (engine.run)(ExternalChildTurn { child_session_id, model, prompt, permission_mode, cancel }).await;
         let success = result.is_ok();
         if let Some(sink) = &self.result_sink {
             let (status, outcome) = child_terminal_status(success, false);
@@ -165,7 +170,9 @@ impl SubagentTool {
         let result_sink = self.result_sink.clone();
         let agent_name = profile.name.clone();
         tokio::spawn(async move {
-            let result = (engine.run)(ExternalChildTurn { child_session_id, model, prompt, permission_mode }).await;
+            // A background child outlives the call that spawned it.
+            let cancel = CancellationToken::new();
+            let result = (engine.run)(ExternalChildTurn { child_session_id, model, prompt, permission_mode, cancel }).await;
             let success = result.is_ok();
             if let Some(sink) = &result_sink {
                 let (status, outcome) = child_terminal_status(success, false);

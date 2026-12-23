@@ -153,10 +153,14 @@ export function hydrateSession(
     if (message.role !== 'assistant') continue;
 
     const tools: ToolCard[] = (message.tool_calls ?? []).map((call) => {
+      // Native history scopes a call id by its message (`<message>:<call>`);
+      // live events carry the bare id, and must still find the card.
+      const scope = `${message.id}:`;
+      const callId = call.id.startsWith(scope) ? call.id.slice(scope.length) : call.id;
       if (message.id === liveMessageId && call.result == null && !call.is_error && !SUBAGENT_TOOLS.has(call.tool_name)) {
         const created = Date.parse(call.created_at);
         return {
-          callId: call.id,
+          callId,
           name: call.tool_name,
           args: call.arguments,
           output: null,
@@ -166,7 +170,7 @@ export function hydrateSession(
         };
       }
       const card: ToolCard = {
-        callId: call.id,
+        callId,
         name: call.tool_name,
         args: call.arguments,
         output: call.result,
@@ -252,7 +256,9 @@ export function hydrateSession(
   for (const item of previous.items) {
     if (item.kind !== 'user' || !item.delivery || persistedIds.has(item.key)) continue;
     if (!isWaiting(item)) items.push(item);
-    else if (over) items.push({ ...item, delivery: 'queued' });
+    // A copy is not ours to send: its sender does that.
+    else if (over && !item.mirrored) items.push({ ...item, delivery: 'queued' });
+    else if (over) continue;
     else waiting.push(item);
   }
   const running = session?.status === 'running';
@@ -282,6 +288,7 @@ export function hydrateSession(
     seq,
     pendingIndex,
     subagents: { ...previous.subagents, ...subagents },
+    waiting: running ? previous.waiting : [],
     running,
     compacting,
     compactingSince,
