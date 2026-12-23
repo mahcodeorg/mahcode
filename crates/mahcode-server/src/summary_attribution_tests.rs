@@ -1,6 +1,8 @@
 //! Every server summarizer is told who wrote each user-role message.
 
-use mahcode_agent::attribution::{AUTOMATED_LABEL, OTHER_SESSION_LABEL, PARENT_SESSION_LABEL};
+use mahcode_agent::attribution::{
+    AUTOMATED_LABEL, EARLIER_WORK_LABEL, OTHER_SESSION_LABEL, PARENT_SESSION_LABEL,
+};
 use mahcode_core::{
     BackgroundProcess, Message, ProcessEngine, ProcessStatus, Session, SessionId,
 };
@@ -138,4 +140,52 @@ fn combine_and_memory_digests_label_senders() {
         crate::reflection::prompts::EXTRACT_SYSTEM_PROMPT
             .contains("never a user_preference, coding_style or correction")
     );
+}
+
+/// The messages a handoff and a combine really start a session with.
+fn seeds() -> [String; 3] {
+    [
+        handoff_seed(SessionId::new()),
+        combine_seed(3, None),
+        combine_seed(3, Some("kept the sources")),
+    ]
+}
+
+#[test]
+fn briefing_seeds_are_labelled_as_earlier_work() {
+    for seed in seeds() {
+        let message = Message::user(SessionId::new(), seed.clone());
+        let marked = Senders::default().mark(message.role, message.id, &seed);
+        assert_eq!(marked, format!("{EARLIER_WORK_LABEL} {seed}"));
+        // Bot Context still does not count them as the user's own words.
+        assert!(is_automated(&seed));
+    }
+}
+
+#[tokio::test]
+async fn compaction_keeps_a_briefings_rules_as_the_users() {
+    for seed in seeds() {
+        let fx = fixture();
+        let session = Session::new("coder", PROJECT, None);
+        fx.state.db.insert_session(&session).unwrap();
+        let history = [
+            Message::user(session.id, seed.clone()),
+            Message::assistant(session.id, format!("User rule: {USER_RULE}")),
+        ];
+        crate::bot_compactor_summary::summarize_older(
+            &fx.state,
+            session.id,
+            "mock/model",
+            "Summarize.",
+            None,
+            &history,
+        )
+        .await
+        .unwrap();
+        let request = fx.calls(Kind::Summary).remove(0);
+        assert!(request[0].content.contains("still counts as the user's: keep them"));
+        let expected = format!("User: {EARLIER_WORK_LABEL} {}", seed.trim());
+        assert!(request[1].content.contains(&expected), "{}", request[1].content);
+        assert!(!request[1].content.contains(AUTOMATED_LABEL));
+    }
 }

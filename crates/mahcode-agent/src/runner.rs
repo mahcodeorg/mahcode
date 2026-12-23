@@ -255,12 +255,13 @@ impl SessionRunner {
         self
     }
 
-    /// Resolve an optional model override used only for compaction synthesis.
+    /// Label other sessions' messages in what compaction summarizes.
     pub fn with_sender_lookup(mut self, lookup: SenderLookup) -> Self {
         self.sender_lookup = Some(lookup);
         self
     }
 
+    /// Resolve an optional model override used only for compaction synthesis.
     pub fn with_compaction_provider_resolver(
         mut self,
         resolver: CompactionProviderResolver,

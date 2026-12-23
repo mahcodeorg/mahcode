@@ -20,6 +20,9 @@ pub const SCHEDULED_PING_PREFIX: &str = "[Scheduled ping — \"";
 /// Markers and notes mahcode puts in a transcript.
 pub const NOTE_PREFIX: &str = "[mahcode";
 
+/// Label of the message that introduces a handoff or combine briefing, which
+/// carries the user's earlier rules and so is not discounted like a notice.
+pub const EARLIER_WORK_LABEL: &str = "[summary of earlier work]";
 /// Label of a message mahcode wrote itself.
 pub const AUTOMATED_LABEL: &str = "[automated, not from the user]";
 /// Label of a message sent by a session other than the parent.
@@ -41,6 +44,11 @@ pub fn is_automated(content: &str) -> bool {
     ]
     .iter()
     .any(|prefix| content.starts_with(prefix))
+}
+
+fn is_seed(content: &str) -> bool {
+    let content = content.trim_start();
+    content.starts_with(HANDOFF_SEED_PREFIX) || content.starts_with(COMBINE_SEED_PREFIX)
 }
 
 /// The senders of one session's messages. The default knows no other sessions
@@ -66,6 +74,7 @@ impl Senders {
         match self.origins.get(&id) {
             Some(origin) if self.parents.contains(origin) => Some(PARENT_SESSION_LABEL),
             Some(_) => Some(OTHER_SESSION_LABEL),
+            None if is_seed(content) => Some(EARLIER_WORK_LABEL),
             None => is_automated(content).then_some(AUTOMATED_LABEL),
         }
     }

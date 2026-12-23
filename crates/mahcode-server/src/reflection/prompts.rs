@@ -10,6 +10,7 @@ Return strictly valid JSON matching this schema (no markdown fences, no commenta
 Rules:
 - Prefer explicit user statements, preferences, and corrections (e.g. "no, don't...", "always use...").
 - A message marked [automated ...] or [from the parent session] was not written by the user. It may support a fact about the work, but never a user_preference, coding_style or correction, unless the user took it up in a message of their own. This holds even when it says "I prefer" or "we should", as the text of a scheduled ping may.
+- A message marked [summary of earlier work] introduces a briefing, in the reply after it, that restates earlier sessions. The user's rules and preferences in it are still the user's, so never contradict them, but it is not new evidence: output no user_preference, coding_style or correction that rests only on the briefing.
 - "global" = about the user, their habits, or preferences regardless of project.
 - "project" = about this specific codebase, architecture, conventions, build/test tooling, or workflows.
 - Each "content" must be one clear, self-contained sentence.
