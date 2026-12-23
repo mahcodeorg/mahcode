@@ -12,6 +12,7 @@ import {
   resetIn,
   rowTone,
   statusText,
+  worstProvider,
 } from './usageModel';
 
 const allOk = allOkFixture as UsageOverview;
@@ -98,5 +99,34 @@ describe('usageModel', () => {
     const now = Date.parse('2026-12-23T01:50:00Z');
     expect(resetIn('2026-12-26T21:50:00Z', now)).toBe('3d 20h');
     expect(resetIn(null, now)).toBeNull();
+  });
+
+  it('worstProvider picks attention-needing providers first, then highest headline used fraction', () => {
+    expect(worstProvider(allOk, DEFAULT_USAGE_PREFS)?.id).toBe('antigravity');
+
+    const withFailed: UsageOverview = {
+      providers: allOk.providers.map((p) =>
+        p.id === 'codex'
+          ? { ...p, status: 'refresh_failed', groups: [], headline: null }
+          : p,
+      ),
+    };
+    expect(worstProvider(withFailed, DEFAULT_USAGE_PREFS)?.id).toBe('codex');
+
+    const withSignIn: UsageOverview = {
+      providers: allOk.providers.map((p) =>
+        p.id === 'claude'
+          ? { ...p, status: 'sign_in_required', groups: [], headline: null }
+          : p,
+      ),
+    };
+    expect(worstProvider(withSignIn, DEFAULT_USAGE_PREFS)?.id).toBe('claude');
+
+    expect(
+      worstProvider(allOk, {
+        ...DEFAULT_USAGE_PREFS,
+        hidden: ['claude', 'codex', 'antigravity', 'opencode-go'],
+      }),
+    ).toBeNull();
   });
 });

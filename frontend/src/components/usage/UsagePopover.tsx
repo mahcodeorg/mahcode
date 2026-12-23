@@ -10,6 +10,7 @@ export interface UsagePopoverProps {
   prefs: UsagePrefs;
   nowMs?: number;
   refreshing?: Set<UsageProviderId> | boolean;
+  variant?: 'popover' | 'sheet' | 'embedded';
   onRefreshAll: () => void;
   onRefresh: (id: UsageProviderId) => void;
   onOpenSettings: () => void;
@@ -93,6 +94,7 @@ export function UsagePopover({
   prefs,
   nowMs,
   refreshing = false,
+  variant = 'popover',
   onRefreshAll,
   onRefresh,
   onOpenSettings,
@@ -126,12 +128,19 @@ export function UsagePopover({
     });
   };
 
+  const isChromeLess = variant === 'sheet' || variant === 'embedded';
+
   return (
     <div
       role="menu"
       aria-label="Usage · all agents"
       onKeyDown={handleKeyDown}
-      className="w-[380px] max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-border bg-surface shadow-2xl"
+      className={clsx(
+        'overflow-hidden',
+        isChromeLess
+          ? 'w-full'
+          : 'w-[380px] max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-surface shadow-2xl',
+      )}
     >
       <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">
         <div className="flex items-baseline gap-1.5 text-[13px]">
@@ -144,7 +153,10 @@ export function UsagePopover({
             aria-label="Refresh all"
             disabled={isRefreshingAll}
             onClick={onRefreshAll}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-fg/10 hover:text-fg disabled:opacity-50"
+            className={clsx(
+              'inline-flex items-center justify-center rounded-md text-muted transition hover:bg-fg/10 hover:text-fg disabled:opacity-50',
+              variant === 'sheet' ? 'min-h-[44px] min-w-[44px]' : 'h-7 w-7',
+            )}
           >
             <RefreshCw className={clsx('h-3.5 w-3.5', isRefreshingAll && 'animate-spin')} />
           </button>
@@ -152,7 +164,10 @@ export function UsagePopover({
             type="button"
             aria-label="Usage settings"
             onClick={onOpenSettings}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-fg/10 hover:text-fg"
+            className={clsx(
+              'inline-flex items-center justify-center rounded-md text-muted transition hover:bg-fg/10 hover:text-fg',
+              variant === 'sheet' ? 'min-h-[44px] min-w-[44px]' : 'h-7 w-7',
+            )}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
           </button>
@@ -173,6 +188,7 @@ export function UsagePopover({
               nowMs={nowMs}
               refreshing={isProviderRefreshing(provider.id)}
               focused={activeIndex === idx}
+              variant={variant === 'sheet' ? 'sheet' : 'popover'}
               onFocus={() => setFocusedIndex(idx)}
               onHover={onHoverProvider}
               onRefresh={onRefresh}
@@ -189,7 +205,10 @@ export function UsagePopover({
         <button
           type="button"
           onClick={onOpenHistory}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-fg transition hover:bg-fg/[0.06]"
+          className={clsx(
+            'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-fg transition hover:bg-fg/[0.06]',
+            variant === 'sheet' && 'min-h-[44px]',
+          )}
         >
           <span>Usage details &amp; history</span>
           <ChevronRight className="h-3.5 w-3.5 text-muted" aria-hidden />
@@ -198,7 +217,10 @@ export function UsagePopover({
           type="button"
           disabled
           aria-disabled="true"
-          className="flex w-full cursor-not-allowed items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] text-muted opacity-60"
+          className={clsx(
+            'flex w-full cursor-not-allowed items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] text-muted opacity-60',
+            variant === 'sheet' && 'min-h-[44px]',
+          )}
         >
           <span className="flex items-center gap-2">
             <span>Manage accounts</span>

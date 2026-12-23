@@ -21,7 +21,7 @@ Spec: [`../usage-panel.md`](../usage-panel.md) · Rules: [`../workspace-ui-epics
 - [x] **Q6** `UsageDetailCard` + Used/Left toggle (varg-agent)
 - [x] **Q7** usage history view (varg-agent)
 - [x] **Q8** settings: show/hide, order, default mode (varg-agent)
-- [ ] **Q9** mobile bottom sheet (varg-agent)
+- [x] **Q9** mobile bottom sheet (varg-agent)
 - [ ] **QR** milestone review (both)
 
 ## Done when

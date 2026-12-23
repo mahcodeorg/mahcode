@@ -58,6 +58,7 @@ export interface UsageRowProps {
   nowMs?: number;
   refreshing?: boolean;
   focused?: boolean;
+  variant?: 'popover' | 'sheet';
   onFocus?: () => void;
   onHover?: (id: UsageProviderId) => void;
   onRefresh: (id: UsageProviderId) => void;
@@ -71,6 +72,7 @@ export function UsageRow({
   nowMs,
   refreshing = false,
   focused = false,
+  variant = 'popover',
   onFocus,
   onHover,
   onRefresh,
@@ -94,6 +96,7 @@ export function UsageRow({
       onClick={() => onOpenDetails(provider.id)}
       className={clsx(
         'group flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-[13px] outline-none transition-colors',
+        variant === 'sheet' && 'min-h-[44px]',
         focused ? 'bg-fg/[0.08]' : 'hover:bg-fg/[0.06] focus-visible:bg-fg/[0.08]',
       )}
     >

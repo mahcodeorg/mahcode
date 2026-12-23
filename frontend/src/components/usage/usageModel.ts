@@ -114,3 +114,37 @@ export function groupSummary(provider: ProviderUsage, mode: UsageMode): UsageGro
   }
   return items;
 }
+
+function needsAttention(status: UsageStatus): boolean {
+  return status === 'refresh_failed' || status === 'sign_in_required';
+}
+
+/**
+ * Pick the single visible provider that most needs attention for the collapsed
+ * mobile strip: `refresh_failed` / `sign_in_required` providers win over
+ * working ones; otherwise the provider with the highest headline `used_fraction`.
+ */
+export function worstProvider(
+  overview: UsageOverview,
+  prefs: UsagePrefs,
+): ProviderUsage | null {
+  const visible = orderedProviders(overview, prefs);
+  if (visible.length === 0) return null;
+
+  const attention = visible.find((p) => needsAttention(p.status));
+  if (attention) return attention;
+
+  let best = visible[0]!;
+  let bestUsed = headlineWindow(best)?.used_fraction ?? -1;
+
+  for (let i = 1; i < visible.length; i += 1) {
+    const candidate = visible[i]!;
+    const used = headlineWindow(candidate)?.used_fraction ?? -1;
+    if (used > bestUsed) {
+      best = candidate;
+      bestUsed = used;
+    }
+  }
+
+  return best;
+}

@@ -17,6 +17,7 @@ export interface UsageDetailCardProps {
   mode: UsageMode;
   nowMs?: number;
   refreshing?: boolean;
+  variant?: 'popover' | 'sheet';
   onRefresh: (id: UsageProviderId) => void;
   onModeChange: (mode: UsageMode) => void;
   onBack: () => void;
@@ -39,6 +40,7 @@ export function UsageDetailCard({
   mode,
   nowMs,
   refreshing = false,
+  variant = 'popover',
   onRefresh,
   onModeChange,
   onBack,
@@ -53,7 +55,12 @@ export function UsageDetailCard({
       aria-label={`${provider.label} usage details`}
       tabIndex={-1}
       onKeyDown={(e) => handleDetailCardKeyDown(e, onBack)}
-      className="w-[300px] shrink-0 overflow-hidden rounded-xl border border-border bg-surface shadow-2xl outline-none"
+      className={clsx(
+        'overflow-hidden outline-none',
+        variant === 'sheet'
+          ? 'w-full'
+          : 'w-[300px] shrink-0 rounded-xl border border-border bg-surface shadow-2xl',
+      )}
     >
       <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2 text-[13px]">
@@ -154,7 +161,10 @@ export function UsageDetailCard({
           title={modeTooltip}
           aria-label={modeTooltip}
           onClick={() => onModeChange(nextMode)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-fg/[0.04] px-2.5 py-1 text-xs font-medium text-fg transition hover:bg-fg/[0.08]"
+          className={clsx(
+            'inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-fg/[0.04] px-2.5 py-1 text-xs font-medium text-fg transition hover:bg-fg/[0.08]',
+            variant === 'sheet' && 'min-h-[44px] px-3.5',
+          )}
         >
           <span>{mode === 'used' ? 'Used' : 'Left'}</span>
           <ArrowUpDown className="h-3 w-3 text-muted" aria-hidden />

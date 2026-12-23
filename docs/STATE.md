@@ -6,6 +6,12 @@
 
 ---
 
+### E9 Q9 — usage surface: desktop popover + mobile sheet (2026-12-23)
+
+- `UsageSurface.tsx` is the single mount point for the status-bar strip (Q4): `ui/Popover` with the usage list (`UsagePopover variant="embedded"`); desktop detail card is a portalled flyout beside the popover (`data-popover-inside`, flips left near the edge, ←/Esc close only the card). Phones: Popover's own bottom sheet with list ↔ detail drill-in and a 44px back button; rows/buttons get 44px targets (`variant="sheet"`). `UsagePanel` removed (folded into UsageSurface).
+- `usageModel.worstProvider` (failed / sign-in first, then highest used) for the collapsed mobile strip.
+- Gates: `tsc -b` clean, `vitest run` 1,563 passed, `check-naming.sh` clean. No Rust changes. Not checked in a running app.
+
 ### E9 Q8 — usage settings section (2026-12-23)
 
 - `usageSettingsModel.ts` (`normalizeOrder`, `moveProvider`, `toggleHidden`, `setMode`, `resolveSettingsProviders`) and `UsageSettings.tsx` ("Usage panel": default Used/Left, provider list with show/hide `Switch` and ↑/↓ reorder, "Not configured" hint). Standalone: mounting in Settings → Quota and persisting to `ui_state.prefs.usage` wait for nchanged-agent (mailbox #69).
