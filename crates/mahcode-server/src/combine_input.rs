@@ -5,6 +5,7 @@
 //! is kept whole, and the rest of the transcript is split into chunks that are
 //! each summarized. All text is secret-redacted.
 
+use mahcode_agent::attribution::Senders;
 use mahcode_agent::summary_guard::{COMBINE_SEED_PREFIX, HANDOFF_SEED_PREFIX};
 use mahcode_core::{Role, SessionId};
 
@@ -110,7 +111,7 @@ fn latest_checkpoint(
     }))
 }
 
-fn transcript_entry(message: &MessageRecord) -> Option<String> {
+fn transcript_entry(message: &MessageRecord, senders: &Senders) -> Option<String> {
     let content = message.content.trim();
     if is_bot_checkpoint_divider(content) || is_compaction_continuation(content) {
         return None;
@@ -118,7 +119,7 @@ fn transcript_entry(message: &MessageRecord) -> Option<String> {
     let mut block = match message.role {
         Role::System | Role::Tool => return None,
         Role::User if content.is_empty() => return None,
-        Role::User => format!("USER: {content}"),
+        Role::User => format!("USER: {}", senders.mark(message.role, message.id, content)),
         Role::Assistant if content.is_empty() => String::new(),
         Role::Assistant => format!("ASSISTANT: {content}"),
     };
@@ -179,6 +180,7 @@ pub(crate) fn load_combine_source(
     let messages = db.list_messages(&session_id)?;
     let seed = seed_briefing_index(&messages, db.is_combine_target(&session_id)?);
     let checkpoint = latest_checkpoint(db, session_id, &messages)?;
+    let senders = crate::automated_messages::senders(db, session_id);
 
     let mut briefing = Vec::new();
     if let Some(idx) = seed {
@@ -198,7 +200,7 @@ pub(crate) fn load_combine_source(
 
     let entries: Vec<String> = messages[start.min(messages.len())..]
         .iter()
-        .filter_map(transcript_entry)
+        .filter_map(|message| transcript_entry(message, &senders))
         .collect();
     Ok(CombineSource {
         briefing,

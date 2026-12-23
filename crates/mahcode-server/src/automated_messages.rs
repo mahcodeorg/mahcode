@@ -49,3 +49,6 @@ pub(crate) fn combine_seed(total: usize, warning: Option<&str>) -> String {
 #[cfg(test)]
 #[path = "automated_messages_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "summary_attribution_tests.rs"]
+mod summary_attribution_tests;

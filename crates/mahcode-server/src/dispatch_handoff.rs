@@ -443,7 +443,8 @@ async fn synthesize_handoff_summary(
 ) -> Result<String, ServerError> {
     let source_session_id = prepared.source_session_id;
     let selected_model_id = prepared.selected_model_id.as_str();
-    let history = prepared.history.clone();
+    let mut history = prepared.history.clone();
+    crate::automated_messages::senders(&state.db, source_session_id).mark_messages(&mut history);
     // A retry must not append a second document to the live preview.
     let preview = feedback.is_none();
     let stream_tx = stream_tx.filter(|_| preview);

@@ -156,7 +156,7 @@ fn truncated_ctx() -> PortableContext {
         msg(Role::User, "recent task"),
     ];
     // "User: recent task\n\n" is 19 chars, so cap=20 drops the first two messages.
-    portable_context_from_records(&messages, &[], "current", 20).unwrap()
+    portable_context_from_records(&messages, &[], &Default::default(), "current", 20).unwrap()
 }
 
 #[tokio::test]
@@ -170,7 +170,7 @@ async fn direct_short_circuit_makes_no_provider_call() {
         &[("wirellm/main", Some("Main"))],
     );
     let messages = [msg(Role::User, "hello"), msg(Role::Assistant, "hi")];
-    let ctx = portable_context_from_records(&messages, &[], "next", 10_000).unwrap();
+    let ctx = portable_context_from_records(&messages, &[], &Default::default(), "next", 10_000).unwrap();
     assert!(!ctx.truncated);
 
     let calls = Arc::new(AtomicUsize::new(0));

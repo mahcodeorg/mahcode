@@ -4,6 +4,7 @@
 //! engine's stdin. Mahcode's persisted history is never changed.
 
 use chrono::{DateTime, Utc};
+use mahcode_agent::attribution::Senders;
 use mahcode_core::{Role, SessionId};
 
 use crate::AppState;
@@ -22,7 +23,12 @@ const FOOTER: &str = "[end of catch-up]";
 /// with non-empty content, drops exactly one occurrence (the newest) of the
 /// current user prompt, and caps the replayed text at `max_chars`, keeping
 /// the newest messages. `None` when nothing remains.
-pub(crate) fn catch_up_block(messages: &[MessageRecord], current_prompt: &str, max_chars: usize) -> Option<String> {
+pub(crate) fn catch_up_block(
+    messages: &[MessageRecord],
+    senders: &Senders,
+    current_prompt: &str,
+    max_chars: usize,
+) -> Option<String> {
     let current = messages
         .iter()
         .rposition(|m| m.role == Role::User && m.content == current_prompt);
@@ -30,7 +36,7 @@ pub(crate) fn catch_up_block(messages: &[MessageRecord], current_prompt: &str, m
         .iter()
         .enumerate()
         .filter(|(i, _)| Some(*i) != current)
-        .filter_map(|(_, m)| format_entry(m.role, &m.content, &[]))
+        .filter_map(|(_, m)| format_entry(m.role, &senders.mark(m.role, m.id, &m.content), &[]))
         .collect();
     if kept.is_empty() {
         return None;
@@ -58,7 +64,8 @@ pub(crate) fn resume_catch_up(
     let synced_at = synced_at?;
     let messages = state.db.list_messages(&session_id).ok()?;
     let missed: Vec<MessageRecord> = messages.into_iter().filter(|m| m.created_at > synced_at).collect();
-    catch_up_block(&missed, current_prompt, CATCH_UP_MAX_CHARS)
+    let senders = crate::automated_messages::senders(&state.db, session_id);
+    catch_up_block(&missed, &senders, current_prompt, CATCH_UP_MAX_CHARS)
 }
 
 #[cfg(test)]

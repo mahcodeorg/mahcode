@@ -561,6 +561,7 @@ pub(crate) fn build_external_checkpoint_seed(
     {
         tail.pop();
     }
+    crate::automated_messages::senders(&state.db, session_id).mark_messages(&mut tail);
     let seed = crate::bot_context_inject::prefixed(
         crate::bot_context_inject::checkpoint_block(state, &cp),
         format_external_seed_block(&cp.summary, &tail),

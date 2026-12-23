@@ -9,6 +9,7 @@ Return strictly valid JSON matching this schema (no markdown fences, no commenta
 
 Rules:
 - Prefer explicit user statements, preferences, and corrections (e.g. "no, don't...", "always use...").
+- A message marked [automated ...] or [from the parent session] was not written by the user. It may support a fact about the work, but never a user_preference, coding_style or correction, unless the user took it up.
 - "global" = about the user, their habits, or preferences regardless of project.
 - "project" = about this specific codebase, architecture, conventions, build/test tooling, or workflows.
 - Each "content" must be one clear, self-contained sentence.
