@@ -175,7 +175,13 @@ export function SidebarOverlays({
         />
       );
     case 'delete-workspace':
-      return <DeleteWorkspaceDialog workspace={overlay.workspace} onCancel={onClose} onConfirm={() => actions.workspace.remove(overlay.workspace)} />;
+      return (
+        <DeleteWorkspaceDialog
+          workspace={overlay.workspace}
+          onCancel={onClose}
+          onConfirm={(options) => actions.workspace.remove(overlay.workspace, options)}
+        />
+      );
     case 'remove-project':
       return (
         <RemoveProjectDialog
