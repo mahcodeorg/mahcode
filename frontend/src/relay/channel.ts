@@ -85,6 +85,14 @@ export class RelayChannel {
     return this.ready;
   }
 
+  /**
+   * Close an established channel that received nothing for `silentMs` (dead
+   * after a suspend or network change); the next demand reconnects.
+   */
+  resetIfSilent(silentMs: number): void {
+    if (this.ready && Date.now() - this.lastInbound >= silentMs) this.secure?.close(4000, 'silent');
+  }
+
   /** Resolves once the channel is established (connecting if needed). */
   ensureReady(): Promise<void> {
     if (this.disposed) return Promise.reject(new ApiError('Connection closed', 0));

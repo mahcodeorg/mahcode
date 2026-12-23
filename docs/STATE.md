@@ -11,6 +11,13 @@
 - The overview popover covered dialogs opened inside it and unmounted them on the first tap. Dialog state now lives above the popover (`OverviewDialogs.tsx`: managed sessions, schedule, file diff); bot settings use `SessionPane`'s existing modal. Opening any of them closes the popover.
 - Gates: `tsc -b` clean, `vitest run` 1,587 passed, production build ok, `check-naming.sh` clean. No Rust changed, cargo gates skipped. Checked at 390x844 in headless Chrome with a stub-API harness, not on a phone or the full app.
 
+### Open chat catches up after suspend, reconnect or a failed fetch (2026-12-23)
+
+- `session/sessionSync.ts` (out of `useSession`): bounded retry (1–30 s) that keeps buffered events, 4 s ack timeout, re-fetch on resume and `pageshow`, late/replayed events already in history are dropped, one more fetch at turn end after streaming across a resync.
+- `session/resync.ts`: a re-fetch merges into the loaded transcript (scrolled-back pages, row keys, local error notices, `/clear`), paging back up to 5 pages to close a gap.
+- Socket: 20 s connect timeout, silent relay channel is reset, `subscribe` no longer drops other watched panes. Server: a lagged WS client gets prompts plus `session_history_changed`.
+- Gates: `tsc -b` clean, `vitest run` passed, `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace --no-fail-fast` 2,773 passed (`routes_git_pr_tests::checks_mapping_and_error_codes_412` failed once in a first run, passed on rerun), `check-naming.sh` clean. Not checked on a phone.
+
 ### E9 QR — milestone review fixes (2026-12-23)
 
 - Server: background usage poller 60 s with WS clients / 5 min without, skips not-configured and failed-without-data providers for 10 min (no `ps`/`agy` spawn every minute); auth errors matched by HTTP 401/403 word boundaries and explicit phrases (no false hits on ports/PIDs/paths); `usage_updated` only after a real forced refresh; history takes an optional `group` (default = headline group); `sampled_at` index for prune; Claude plan from the already-loaded credentials (`subscriptionType` → "Max"/"Pro"). DB calls stay direct, as in the other routes.

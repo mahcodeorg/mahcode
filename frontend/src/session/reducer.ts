@@ -5,6 +5,7 @@ import type { MessageRecord, ServerMessage, SessionRecord, SessionStatus, System
 import { nextPhase } from './activity';
 import { contextTokensOf } from './contextTokens';
 import { hydrateSession, prependHistory, trimHistory } from './hydrate';
+import { mergeResync } from './resync';
 import {
   addUsage,
   backgroundChildId,
@@ -22,7 +23,15 @@ import {
 
 export type SessionAction =
   | { type: 'reset'; sessionId: string | null }
-  | { type: 'hydrate'; messages: MessageRecord[]; session: SessionRecord | null; now: number; hasMore?: boolean }
+  | {
+      type: 'hydrate';
+      messages: MessageRecord[];
+      session: SessionRecord | null;
+      now: number;
+      hasMore?: boolean;
+      /** The fetch did not follow a (re)subscribe, so no prompts are being re-sent. */
+      keepPrompts?: boolean;
+    }
   | { type: 'prepend_history'; messages: MessageRecord[]; hasMore: boolean; now: number }
   | { type: 'trim_history'; keepLatest: number }
   | { type: 'event'; event: SystemEvent; now: number }
@@ -461,7 +470,12 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
       return initialSessionState(action.sessionId);
     case 'hydrate':
       if (!state.sessionId) return state;
-      return hydrateSession(state.sessionId, action.messages, action.session, state, action.now, action.hasMore ?? false);
+      return mergeResync(
+        state,
+        hydrateSession(state.sessionId, action.messages, action.session, state, action.now, action.hasMore ?? false),
+        action.messages,
+        action.keepPrompts ?? false,
+      );
     case 'prepend_history':
       return prependHistory(state, action.messages, action.hasMore, action.now);
     case 'trim_history':
@@ -503,7 +517,17 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
     case 'local_notice':
       return pushNotice(state, { tone: action.tone ?? 'info', text: action.text });
     case 'local_clear':
-      return { ...state, items: [], pendingIndex: null };
+      return {
+        ...state,
+        items: [],
+        pendingIndex: null,
+        clearedIds: [
+          ...(state.clearedIds ?? []),
+          ...state.items.flatMap((item) =>
+            item.kind === 'assistant' ? [item.messageId] : item.kind === 'user' && !item.delivery ? [item.key] : [],
+          ),
+        ],
+      };
     case 'local_compact':
       return { ...state, running: true, turnStartedAt: state.turnStartedAt ?? action.now, ...awaitingModel(action.now) };
     default:

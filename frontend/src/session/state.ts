@@ -145,6 +145,8 @@ export interface SessionViewState {
   hasMoreHistory: boolean;
   /** Oldest loaded message id used as the `before` cursor for scrollback. */
   oldestMessageId: string | null;
+  /** Messages hidden by `/clear`: a later re-fetch must not bring them back. */
+  clearedIds?: string[];
   /** Active cross-engine migration on the daemon, if one is in flight. */
   migration: ActiveMigration | null;
   /** Active session handoff on the daemon, if one is in flight. */

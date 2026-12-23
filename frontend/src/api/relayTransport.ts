@@ -56,6 +56,10 @@ export class RelayTransport implements Transport {
     return this.channel.openSocket(path, protocols);
   }
 
+  recycle(silentMs: number): void {
+    this.channel.resetIfSilent(silentMs);
+  }
+
   dispose(): void {
     this.channel.dispose();
   }

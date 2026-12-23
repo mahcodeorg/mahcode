@@ -335,7 +335,11 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                         }
                         Err(RecvError::Lagged(skipped)) => {
                             warn!(skipped, "websocket event-bus receiver lagged behind");
-                            continue;
+                            if resync_after_lag(&state, &subscribed_sessions, &mut child_sessions, &out_tx)
+                                .is_err()
+                            {
+                                return;
+                            }
                         }
                         Err(RecvError::Closed) => return,
                     }
@@ -525,6 +529,26 @@ fn prepare_watched_session(
             return Err(());
         }
     }
+    Ok(())
+}
+
+/// Events were dropped for this client: re-send pending prompts and tell it to
+/// re-read each watched session. Both are messages every client already handles.
+fn resync_after_lag(
+    state: &AppState,
+    watched: &Option<Vec<SessionId>>,
+    child_sessions: &mut std::collections::HashSet<SessionId>,
+    out_tx: &mpsc::UnboundedSender<String>,
+) -> Result<(), ()> {
+    for &session_id in watched.as_deref().unwrap_or_default() {
+        prepare_watched_session(state, session_id, child_sessions, out_tx)?;
+        send_json(
+            out_tx,
+            ServerMessage::Event(SystemEvent::SessionHistoryChanged { session_id }),
+        );
+        emit_session_status_snapshot(state, session_id, out_tx);
+    }
+    emit_running_children(state, child_sessions, out_tx);
     Ok(())
 }
 

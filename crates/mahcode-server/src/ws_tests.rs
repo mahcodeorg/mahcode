@@ -32,7 +32,7 @@ const WS_PATH: &str = "/api/ws";
 // ---------------------------------------------------------------------------
 
 /// Build `AppState` backed by an in-memory database and a fresh event bus.
-fn test_state() -> (AppState, EventBus) {
+pub(crate) fn test_state() -> (AppState, EventBus) {
     let db = Arc::new(Database::open_in_memory().expect("in-memory database opens"));
     let temp_dir = TempDir::new().expect("transcript directory is created");
     let transcript_mgr = Arc::new(TranscriptManager::new(temp_dir.path()));
