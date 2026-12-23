@@ -79,6 +79,9 @@ function Harness({ items = noItems, plain = false }: { items?: TranscriptItem[];
         open={settingsTab !== null}
         bot={bot}
         models={[]}
+        api={api}
+        botId={bot.id}
+        projectId={bot.project_id}
         initialTab={settingsTab ?? 'general'}
         onSave={() => undefined}
         onClose={() => setSettingsTab(null)}
@@ -132,7 +135,7 @@ describe('dialogs opened from the overview popover', () => {
     ['Bot settings', 'Bot settings'],
     ['Change bot avatar', 'Bot settings'],
     ['Show all (7)', 'Release Manager managed sessions'],
-    ['Add schedule', 'New schedule'],
+    ['Add', 'New schedule'],
   ])('%s closes the popover and keeps its dialog through taps inside it', async (trigger, label) => {
     await openOverview();
     await tap(button(trigger));
@@ -151,6 +154,19 @@ describe('dialogs opened from the overview popover', () => {
     await tap(button('Close'));
     expect(dialog('Release Manager managed sessions')).toBeNull();
     await openOverview();
+  });
+
+  it('clicking the Schedules summary row opens Bot settings on the Schedules tab', async () => {
+    await openOverview();
+    const schedulesRow = [...overviewPopover()!.querySelectorAll('button')].find((b) =>
+      b.getAttribute('title') === 'Manage schedules in Bot settings',
+    );
+    expect(schedulesRow).toBeDefined();
+    await tap(schedulesRow!);
+    expect(overviewPopover()).toBeNull();
+    const opened = dialog('Bot settings');
+    expect(opened).not.toBeNull();
+    expect(opened!.querySelector('[data-section="schedules"]')).not.toBeNull();
   });
 
   it('Escape closes a popover inside settings before settings itself', async () => {

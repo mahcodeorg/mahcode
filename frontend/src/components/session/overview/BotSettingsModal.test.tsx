@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { ApiClient } from '../../../api/http';
 import type { ModelInfo } from '../../../api/types';
 import { BotSettingsForm, type BotSettingsBot } from './BotSettingsModal';
 
@@ -19,7 +20,7 @@ const testModels: ModelInfo[] = [
 ];
 
 describe('BotSettingsModal (BotSettingsForm)', () => {
-  it('renders all 3 left-nav tabs and defaults to General with Name and Instructions (no Charter, no Compactor prompt)', () => {
+  it('renders all 4 left-nav tabs and defaults to General with Name and Instructions (no Charter, no Compactor prompt)', () => {
     const html = renderToStaticMarkup(
       <BotSettingsForm
         bot={baseBot}
@@ -34,6 +35,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).toContain('>General<');
     expect(html).toContain('>Avatar<');
     expect(html).toContain('>Compaction<');
+    expect(html).toContain('>Schedules<');
 
     // General tab fields
     expect(html).toContain('id="bot-settings-name"');
@@ -48,14 +50,16 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).not.toMatch(/compactor prompt/i);
     expect(html).not.toContain('bot-compactor-prompt');
 
-    // Shared tonal SettingsShell framing & colored icon tiles
+    // Shared tonal SettingsShell framing & colored icon tiles (default taller size)
     expect(html).toContain('role="dialog"');
-    expect(html).toContain('sm:max-w-[880px]');
+    expect(html).toContain('sm:h-[min(780px,86vh)]');
+    expect(html).toContain('sm:max-w-[1040px]');
     expect(html).toContain('md:w-56');
     expect(html).toContain('rounded-r-full bg-accent');
     expect(html).toContain('bg-sky-500/15');
     expect(html).toContain('bg-violet-500/15');
     expect(html).toContain('bg-amber-500/15');
+    expect(html).toContain('bg-emerald-500/15');
     expect(html).toContain('settings-section-enter');
     expect(html).toContain('data-section="general"');
     expect(html).toContain('rounded-2xl bg-fg/[0.028]');
@@ -207,5 +211,30 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
 
     expect(otherTabHtml).not.toContain('Danger zone');
     expect(otherTabHtml).not.toContain('Delete bot');
+  });
+
+  it('opens directly on the Schedules tab with Done footer when clean', () => {
+    const dummyApi = {
+      listAutomations: async () => [],
+    } as unknown as ApiClient;
+
+    const html = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={baseBot}
+        models={testModels}
+        api={dummyApi}
+        botId="bot-1"
+        projectId="p1"
+        initialTab="schedules"
+        initialSchedules={[]}
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('data-section="schedules"');
+    expect(html).toContain('No schedules yet');
+    expect(html).toContain('>Done<');
+    expect(html).not.toContain('>Save settings<');
   });
 });
