@@ -50,6 +50,7 @@ pub struct CreateBotRequest {
     pub auto_compact_tokens: Option<i64>,
     pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
+    pub context_enabled: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -67,6 +68,7 @@ pub struct UpdateBotRequest {
     pub auto_compact_tokens: Option<Option<i64>>,
     pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
+    pub context_enabled: Option<bool>,
 }
 
 /// Enriched bot representation returned by REST endpoints.
@@ -367,6 +369,7 @@ pub async fn create_bot(
         auto_compact_tokens,
         auto_compact_on_idle: req.auto_compact_on_idle.unwrap_or(false),
         keep_recent_turns,
+        context_enabled: req.context_enabled.unwrap_or(false),
         created_at: now,
         updated_at: now,
     };
@@ -476,6 +479,7 @@ pub async fn update_bot(
         auto_compact_tokens,
         auto_compact_on_idle: req.auto_compact_on_idle,
         keep_recent_turns,
+        context_enabled: req.context_enabled,
     };
 
     let updated = match state.db.update_bot(&id, &patch) {
@@ -565,4 +569,5 @@ pub fn router() -> Router<AppState> {
             get(get_bot).patch(update_bot).delete(delete_bot),
         )
         .route("/api/bots/{id}/compact", post(compact_bot))
+        .merge(crate::routes_bot_context::router())
 }

@@ -12,7 +12,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use chrono::Utc;
 use mahcode_agent::{
     AgentRegistry, AgentTool, SkillRegistry, SkillTool, SubagentTool,
     context::{ContextAssembler, ContextConfig},
@@ -27,11 +26,8 @@ use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
     read::ReadTool, shell::ShellTool, todo::TodoTool, write::WriteTool,
 };
-use uuid::Uuid;
 
 use crate::AppState;
-use crate::db::{Database, ProjectRecord, SessionRecord};
-use crate::error::ServerError;
 use crate::web_tools::register_web_tools;
 
 #[cfg(test)]
@@ -44,8 +40,13 @@ mod history;
 mod live_persistence;
 #[path = "dispatch_question.rs"]
 mod question;
+#[path = "dispatch_session.rs"]
+mod session_bootstrap;
+pub(crate) use session_bootstrap::load_or_create_session;
 pub(crate) use question::{event_from_pending_question, question_requested_event};
-pub(crate) use history::{is_compaction_continuation, load_session_history};
+pub(crate) use question::dispatch_answer_question_locked;
+pub use question::dispatch_answer_question;
+pub(crate) use history::{is_compaction_continuation, load_full_history, load_session_history};
 
 // ---------------------------------------------------------------------------
 // dispatch_turn
@@ -70,75 +71,6 @@ pub(crate) use history::{is_compaction_continuation, load_session_history};
 ///    cancellation token.
 ///
 pub(crate) use crate::dispatch_provider::resolve_configured_model;
-
-/// Returns the id of a default project to attach lazily-created sessions to.
-///
-/// Prefers the most recent existing project; when none exist, creates one for
-/// the current working directory so a session can always be persisted.
-fn default_project_id(db: &Database) -> Result<String, ServerError> {
-    let projects = db.list_projects()?;
-    if let Some(project) = projects.into_iter().last() {
-        return Ok(project.id);
-    }
-    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    let name = cwd
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("mahcode-project")
-        .to_string();
-    let project = ProjectRecord {
-        id: Uuid::new_v4().to_string(),
-        path: cwd.to_string_lossy().to_string(),
-        name,
-        created_at: Utc::now(),
-    };
-    db.insert_project(&project)?;
-    Ok(project.id)
-}
-
-/// Provisional title for a lazily created session derived from prompt content.
-fn provisional_title(user_content: &str) -> String {
-    crate::session_titler::smart_provisional_title(user_content)
-}
-
-/// Load `session_id`, creating it (and a default project if the store is
-/// empty) on first reference. Returns the session record and whether it was
-/// just created lazily. The provisional title is derived from `user_content`.
-pub(crate) fn load_or_create_session(
-    state: &AppState,
-    session_id: SessionId,
-    user_content: &str,
-) -> Result<(SessionRecord, bool), ServerError> {
-    match state.db.get_session(&session_id) {
-        Ok(Some(record)) => Ok((record, false)),
-        Ok(None) => {
-            let project_id = default_project_id(&state.db)?;
-            let now = Utc::now();
-            let title = provisional_title(user_content);
-            let session = Session {
-                id: session_id,
-                project_id: project_id.clone(),
-                parent_session_id: None,
-                agent: "Code".to_string(),
-                title: Some(title.clone()),
-                status: SessionStatus::Running,
-                messages: Vec::new(),
-                created_at: now,
-                updated_at: now,
-            };
-            state.db.insert_session(&session)?;
-            let _ = state
-                .event_bus
-                .publish(SystemEvent::SessionCreated { session_id });
-            let record = state
-                .db
-                .get_session(&session_id)?
-                .expect("newly inserted session must be readable");
-            Ok((record, true))
-        }
-        Err(error) => Err(error),
-    }
-}
 
 /// Execute one agent turn triggered by a client `SendMessage` command.
 ///
@@ -317,6 +249,7 @@ pub(crate) async fn dispatch_turn_locked(
     // --- 4. Persist the user message ----------------------------------------
     let mut accepted_inputs = Vec::new();
     let mut accepted_ids = Vec::new();
+    let mut note_anchor = None;
     for (content, message_id) in messages {
         let mut user_message = Message::user(session_id, &content);
         let inserted = if let Some(message_id) = message_id {
@@ -347,6 +280,7 @@ pub(crate) async fn dispatch_turn_locked(
         if inserted {
             let _ = state.db.bump_message_after_latest(&session_id, &user_message.id);
             crate::message_origin::publish_user_message_added(&state, &user_message);
+            note_anchor.get_or_insert(user_message.id);
             accepted_inputs.push(content);
         }
         if let Some(message_id) = message_id {
@@ -805,6 +739,7 @@ pub(crate) async fn dispatch_turn_locked(
                 skills: skills.clone(),
             },
         );
+    let note = crate::bot_context_inject::attach_to_inputs(&state, session_id, note_anchor, &mut accepted_inputs);
     let turn_result = runner
         .run_turn_with_inputs(accepted_inputs, cancel_token, steer_rx)
         .await;
@@ -820,6 +755,7 @@ pub(crate) async fn dispatch_turn_locked(
         runner.close_interrupted_tool_calls("turn was cancelled");
     }
     let persist_result = persistence.finish(runner.messages());
+    crate::bot_context_inject::settle(&state, note, turn_result.is_ok());
 
     if turn_result.is_ok() && persist_result.is_ok() && !reaction_snapshot.is_empty() {
         if let Err(error) = state
@@ -920,58 +856,6 @@ pub(crate) async fn dispatch_turn_locked(
         selected_model_id,
         watchdog_owner,
     );
-}
-
-/// Completes a persisted interactive question call and resumes the original
-/// assistant turn using its stored tool result.
-pub async fn dispatch_answer_question(
-    state: AppState,
-    session_id: SessionId,
-    message_id: MessageId,
-    call_id: String,
-    answer: String,
-) {
-    let lock = state.db.turn_lock(session_id);
-    let _guard = lock.lock().await;
-    dispatch_answer_question_locked(state, session_id, message_id, call_id, answer).await;
-}
-
-pub(crate) async fn dispatch_answer_question_locked(
-    state: AppState,
-    session_id: SessionId,
-    message_id: MessageId,
-    call_id: String,
-    answer: String,
-) {
-    match state
-        .db
-        .answer_question_call(&session_id, message_id, &call_id, &answer)
-    {
-        Ok(true) => {
-            let selected_model = match state.db.get_session(&session_id) {
-                Ok(session) => session.and_then(|session| session.selected_model),
-                Err(error) => {
-                    publish_error(
-                        &state.event_bus,
-                        session_id,
-                        format!("failed to load session model for question continuation: {error}"),
-                    );
-                    return;
-                }
-            };
-            dispatch_turn_locked(state, session_id, Vec::new(), selected_model, None, None).await;
-        }
-        Ok(false) => publish_error(
-            &state.event_bus,
-            session_id,
-            "the question is no longer pending or the answer was already submitted".to_string(),
-        ),
-        Err(error) => publish_error(
-            &state.event_bus,
-            session_id,
-            format!("failed to save question answer: {error}"),
-        ),
-    }
 }
 
 fn fault_turn(state: &AppState, session_id: SessionId, message: String) {

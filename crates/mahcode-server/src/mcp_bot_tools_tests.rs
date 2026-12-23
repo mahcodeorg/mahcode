@@ -97,6 +97,7 @@ fn seed_bot(state: &crate::AppState, bot_id: &str, name: &str) -> BotRecord {
         auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
         auto_compact_on_idle: false,
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
+        context_enabled: false,
         created_at: now,
         updated_at: now,
     };
@@ -522,6 +523,7 @@ async fn list_bots_returns_all_or_filters_by_project_id() {
             auto_compact_tokens: Some(DEFAULT_AUTO_COMPACT_TOKENS),
             auto_compact_on_idle: false,
             keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
+            context_enabled: false,
             created_at: now,
             updated_at: now,
         })

@@ -79,6 +79,20 @@ mod bot_compactor_progress_tests;
 #[path = "db_bots_tests.rs"]
 mod db_bots_tests;
 pub mod routes_bots;
+mod routes_bot_context;
+pub mod db_bot_context;
+pub mod bot_context;
+pub(crate) mod bot_context_edit;
+mod bot_context_extract;
+pub(crate) mod bot_context_inject;
+pub(crate) mod bot_context_update;
+mod mcp_bot_context_tools;
+#[cfg(test)]
+mod bot_context_test_support;
+#[cfg(test)]
+mod bot_context_flow_tests;
+#[cfg(test)]
+mod bot_context_api_tests;
 #[cfg(test)]
 #[path = "routes_bots_tests.rs"]
 mod routes_bots_tests;
