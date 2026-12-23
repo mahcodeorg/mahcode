@@ -673,3 +673,21 @@ fn a_length_finish_reason_is_reported_and_a_normal_stop_is_not() {
     let done = parse_chat_completion_chunk(r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#);
     assert!(done.is_empty());
 }
+
+#[test]
+fn tool_calls_without_an_index_stay_separate_calls() {
+    let mut accumulator = crate::accumulator::StreamAccumulator::new(mahcode_core::SessionId::new());
+    for data in [
+        r#"{"choices":[{"delta":{"tool_calls":[{"id":"a","function":{"name":"read","arguments":"{\"path\":"}}]}}]}"#,
+        r#"{"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"\"x\"}"}}]}}]}"#,
+        r#"{"choices":[{"delta":{"tool_calls":[{"id":"b","function":{"name":"glob","arguments":"{}"}}]}}]}"#,
+    ] {
+        for event in parse_chat_completion_chunk(data) {
+            accumulator.process_chunk(event.unwrap()).unwrap();
+        }
+    }
+    let calls = accumulator.into_message().tool_calls;
+    let seen: Vec<(&str, String)> =
+        calls.iter().map(|c| (c.name.as_str(), c.arguments.to_string())).collect();
+    assert_eq!(seen, [("read", r#"{"path":"x"}"#.to_string()), ("glob", "{}".to_string())]);
+}

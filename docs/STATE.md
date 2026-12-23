@@ -6,6 +6,12 @@
 
 ---
 
+### Tool calls without an index (2026-12-24)
+
+- Gemini behind an OpenAI-compatible gateway streams tool calls with no `index`; the parser failed the turn (`missing field index`). `index` is now optional and unnumbered fragments are matched by call id.
+- On-demand tools checked against real models through a local WireLLM gateway: `wirellm/main` (NVIDIA Nemotron), `claude-haiku-5-5` and `gemini-2.5-flash` (with many upstream 502s) each ran deferred and core tools, with later requests carrying the calls to tools not in the tools array.
+- Gates (after merging `main` f462e6f): `cargo check`, `clippy -D warnings` (also `--all-targets`), `cargo test --workspace` 2,993 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines.
+
 ### Telegram step 2: chatting with Project Bots (2026-12-24)
 
 - The linked owner talks to bots from Telegram (replies, routing, `/bots`, buttons); answers come back; bots have `send_telegram`. Per-bot switches and "via Telegram" marker. See `docs/plans/telegram.md`.
