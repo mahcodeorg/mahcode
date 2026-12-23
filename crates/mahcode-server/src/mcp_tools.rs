@@ -70,7 +70,7 @@ pub fn tools_catalog() -> Vec<Value> {
                     "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main). Append an effort with `#`, e.g. `claude-code/sonnet#medium`; `get_models` lists the ids." },
                     "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." },
                     "prompt": { "type": "string", "description": "Optional initial task. Delivered as the session's first user message; when you call this from a session, it is labelled as a task from your session in the UI." },
-                    "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (from your instructions). Lists the new session in your overview. A Project Bot parent gets the result in its chat automatically each time the session finishes, fails or needs input; other parents aren't notified. Defaults hidden to true, ttl_seconds to 86400." },
+                    "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (from your instructions). Lists the new session in your overview. Defaults hidden to true, ttl_seconds to 86400." },
                     "hidden": { "type": "boolean", "description": "When true, hides the session from the main sidebar and workspace/worktree lists (defaults to true when parent_session_id is provided, false otherwise). Pass hidden: false on attached sessions so they stay visible inside their worktree row while still appearing in the parent's Managed Sessions card." },
                     "workspace": {
                         "description": "Where the session runs: \"current\" (default; the project directory as given), \"new\" (a fresh managed git worktree workspace in your project, named after the title, recorded as a child of your own workspace when parent_session_id is given) or {\"id\": \"<workspace id>\"} (an existing workspace of the same project).",
@@ -92,7 +92,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "wait_for_session",
-            "description": "Block until the session's agent finishes, fails or asks a question. For callers that get no notification: external scripts and clients, sessions without a parent link, non-bot parents. A Project Bot must not wait on sessions it parents; it is notified, so end your turn. Make ONE long call (e.g. timeout_seconds=600), not a polling loop. Returns status, `latest_result`, `error` (when failed), `question` and agents. If `timed_out` is true it is still working: call again. Timeout defaults to 60s, max 600s.",
+            "description": "Block until the session's agent finishes, fails or asks a question, then return. Make ONE long call (e.g. timeout_seconds=600) instead of polling get_session_status in a loop. Returns status, `latest_result`, `error` (when failed), `question` and agents. If `timed_out` is true it is still working: call again. Timeout defaults to 60s, max 600s.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -105,7 +105,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "wait_idle",
-            "description": "Alias for wait_for_session (re-call if `timed_out`). A Project Bot must not wait on sessions it parents: it is notified.",
+            "description": "Alias for wait_for_session (re-call if `timed_out`).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -118,7 +118,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "get_session_status",
-            "description": "One-shot snapshot of a session's status, active subagents and result. Never poll it: a Project Bot is notified about sessions it parents; callers without a notification use wait_for_session.",
+            "description": "One-shot snapshot of a session's status, active subagents and result. Do not poll it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -625,13 +625,6 @@ pub(crate) async fn handle_create_session_in(
     }
 
     let mut out = serde_json::to_value(&record).unwrap_or_default();
-    // Only Project Bot owners are woken (see `session_wake`).
-    if let Some(owner) = owner_session_id
-        && matches!(state.db.get_bot_by_session_id(&owner), Ok(Some(_)))
-        && let Some(obj) = out.as_object_mut()
-    {
-        obj.insert("parent_notified".into(), Value::Bool(true));
-    }
     if let Some(ws) = &workspace
         && let Some(obj) = out.as_object_mut()
     {

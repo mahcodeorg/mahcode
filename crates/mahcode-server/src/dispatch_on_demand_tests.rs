@@ -457,3 +457,51 @@ fn summaries_and_bot_context_leave_schemas_out() {
     let text = crate::bot_compactor_split::format_transcript_for_prompt(&[message]);
     assert!(text.contains("[tool schemas omitted]") && !text.contains("mcp__gh__create_issue"), "{text}");
 }
+
+/// Everything a native Project Bot is sent, plus what it can find on demand,
+/// offers no way to wait and nothing that contradicts its charter.
+#[tokio::test]
+async fn a_bot_is_never_told_about_waiting_or_built_in_agents() {
+    let world = world();
+    let session = world.session().await;
+    let project_id = world.state.db.get_session(&session).unwrap().unwrap().project_id;
+    let now = chrono::Utc::now().timestamp_millis();
+    let bot = crate::db_bots::BotRecord {
+        id: "bot-quiet".into(),
+        project_id,
+        session_id: session,
+        name: "Chief".into(),
+        description: String::new(),
+        icon: "bot".into(),
+        color: "purple".into(),
+        instructions: String::new(),
+        compactor_model: None,
+        compactor_prompt: None,
+        auto_compact_tokens: None,
+        auto_compact_on_idle: false,
+        keep_recent_turns: crate::db_bots::DEFAULT_KEEP_RECENT_TURNS,
+        context_enabled: false,
+        quota_resume_enabled: false,
+        created_at: now,
+        updated_at: now,
+    };
+    world.state.db.insert_bot(&bot).unwrap();
+    world.script.step(search("c1", "wait for a session to finish"));
+    world.script.step(say("done"));
+    world.turn(session).await;
+
+    let request = format!("{:?}", world.script.request(0));
+    let found = world.script.results(1).join("\n");
+    for text in [&request, &found] {
+        for word in ["wait_for_session", "wait_idle", "wait=", "spawn_agent", "child_sessions"] {
+            assert!(!text.contains(word), "{word}: {text}");
+        }
+    }
+    assert!(request.contains("You get a message here when a session finishes or needs input"));
+    for tool in world.script.request(0).tools {
+        if tool.name.starts_with("mcp__local-mahcode__") {
+            let text = serde_json::to_string(&tool).unwrap();
+            assert!(!text.contains("timeout_") && !text.contains("\"wait\""), "{text}");
+        }
+    }
+}
