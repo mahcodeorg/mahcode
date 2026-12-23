@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use futures_util::stream;
 use mahcode_agent::system_prompts::BRIDGE_SUMMARY_PROMPT;
+use mahcode_agent::utility::UtilityCall;
 use mahcode_core::{MessageId, Role, SessionId};
 use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk};
 
@@ -357,8 +358,9 @@ async fn provider_error_and_timeout_fall_back_to_direct_unchanged() {
     // Timeout via collect_summary_with_timeout + injectable bridge_if_truncated_with
     let slow_provider = Arc::new(StubProvider::slow(Duration::from_millis(200)));
     let (out2, method2) = bridge_if_truncated_with(&state, SessionId::new(), ctx, |_, _, req| {
-        let p = slow_provider.clone();
-        Box::pin(collect_summary_with_timeout(p, req, Duration::from_millis(20)))
+        let call = UtilityCall::from_request(slow_provider.clone(), req)
+            .retry(mahcode_agent::RetryPolicy::new(0));
+        Box::pin(collect_summary_with_timeout(call, Duration::from_millis(20), |_| {}))
     })
     .await;
     assert_eq!(method2, MigrationMethod::Direct);

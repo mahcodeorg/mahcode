@@ -27,6 +27,7 @@ pub use crate::bot_compactor_split::{
 use crate::db_bots::{BotCheckpointRecord, BotRecord, DEFAULT_KEEP_RECENT_TURNS};
 use crate::dispatch::{load_session_history, resolve_configured_model};
 use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
+use crate::utility_model::is_cli_model;
 use crate::error::ServerError;
 
 /// Inactivity window after which a bot with `auto_compact_on_idle` enabled
@@ -195,10 +196,6 @@ pub struct BotCompactOutcome {
     pub noop: bool,
 }
 
-fn is_external_cli_model(model: Option<&str>) -> bool {
-    crate::dispatch_external::detect_external_engine(model, "coder", None).is_some()
-}
-
 fn resolve_compactor_model(
     state: &AppState,
     bot_override: Option<&str>,
@@ -214,13 +211,13 @@ fn resolve_compactor_model(
     let bot_candidate = bot_override.map(str::trim).filter(|s| !s.is_empty());
     let caller_candidate = caller_override
         .map(str::trim)
-        .filter(|s| !s.is_empty() && !is_external_cli_model(Some(s)));
+        .filter(|s| !s.is_empty() && !is_cli_model(s));
 
     let candidate = bot_candidate
         .or(caller_candidate)
         .or(handoff_pref.as_deref());
 
-    if is_external_cli_model(candidate) {
+    if candidate.is_some_and(is_cli_model) {
         return Err(ServerError::BadRequest(
             "Compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
         ));
@@ -229,7 +226,7 @@ fn resolve_compactor_model(
     let selected = resolve_configured_model(state, candidate)
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
 
-    if is_external_cli_model(Some(&selected)) {
+    if is_cli_model(&selected) {
         return Err(ServerError::BadRequest(
             "Compaction requires a native LLM model; external CLI engines are not supported for summarization.".into(),
         ));

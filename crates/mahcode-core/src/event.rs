@@ -501,6 +501,24 @@ pub enum SystemEvent {
         #[serde(default)]
         thinking: bool,
     },
+    /// A utility model request behind a progress card (compaction, handoff,
+    /// migration) failed and is repeated. Not a retry of the session's own
+    /// turn, which is [`SystemEvent::ProviderRetry`].
+    UtilityRetry {
+        /// Session whose card reports the retry.
+        session_id: SessionId,
+        /// One-based retry number after the first attempt.
+        attempt: usize,
+        /// Maximum number of retries.
+        max_retries: usize,
+        /// Wait before the next attempt.
+        retry_in_seconds: u64,
+        /// Human-readable transient provider error.
+        error: String,
+        /// Drop the preview text streamed by the failed attempt.
+        #[serde(default)]
+        discard_preview: bool,
+    },
     /// A session started handing its context over to a fresh session.
     SessionHandoffStarted {
         /// Session being handed off.
@@ -549,6 +567,21 @@ pub enum SystemEvent {
         job_id: String,
         /// Source session ids that were unlocked.
         session_ids: Vec<SessionId>,
+    },
+    /// A model request of a combine job failed and is repeated.
+    SessionCombineRetry {
+        /// Combine job id (UUID string).
+        job_id: String,
+        /// Source session ids locked by this job.
+        session_ids: Vec<SessionId>,
+        /// One-based retry number after the first attempt.
+        attempt: usize,
+        /// Maximum number of retries.
+        max_retries: usize,
+        /// Wait before the next attempt.
+        retry_in_seconds: u64,
+        /// Human-readable transient provider error.
+        error: String,
     },
     /// A long-term memory reflection run started.
     ReflectionStarted {

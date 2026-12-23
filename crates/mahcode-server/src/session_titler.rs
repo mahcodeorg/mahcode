@@ -1,12 +1,9 @@
-use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::StreamExt;
 use mahcode_core::{Message, SessionId, SystemEvent};
-use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
 
 use crate::AppState;
-use crate::dispatch_provider::{parse_model_and_effort, resolve_provider_for_model};
+use crate::utility_model::{is_cli_model, utility_call};
 
 const LLM_TITLE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_TITLE_PROMPT_CHARS: usize = 500;
@@ -46,24 +43,18 @@ pub fn apply_provisional_title_if_placeholder(
     true
 }
 
-/// Resolves the provider and API model slug for a native titling request.
-///
-/// Keeps the `provider/` prefix when resolving the provider (so discovered
-/// models like `opencode-go/deepseek-v4.1-flash#high` route to the right
-/// endpoint/headers), then strips the prefix and effort suffix for the
-/// upstream `CompletionRequest`.
-pub(crate) fn resolve_title_provider_and_model(
-    state: &AppState,
-    model_id: Option<&str>,
-) -> (Arc<dyn LlmProvider>, String) {
-    let raw_model = model_id.unwrap_or("default");
-    let (base_model_id, _) = parse_model_and_effort(raw_model);
-    let provider = resolve_provider_for_model(state, &base_model_id);
-    let api_model = base_model_id
-        .split_once('/')
-        .map_or(base_model_id.as_str(), |(_, slug)| slug)
-        .to_string();
-    (provider, api_model)
+/// The API model that writes the title of a chat on `model_id`. A chat on a
+/// CLI engine whose own titling did not work falls back to the configured
+/// default when that is an API model, else keeps its provisional title.
+pub(crate) fn title_model(state: &AppState, model_id: Option<&str>) -> Option<String> {
+    let chat = model_id.unwrap_or("default");
+    if !is_cli_model(chat) {
+        return Some(chat.to_string());
+    }
+    state
+        .default_model
+        .clone()
+        .filter(|default| !is_cli_model(default))
 }
 
 pub(crate) fn clean_generated_title(raw: &str) -> String {
@@ -184,6 +175,31 @@ pub fn smart_provisional_title(prompt: &str) -> String {
     out
 }
 
+/// Ask the model for a title; empty when it cannot give one.
+async fn llm_title(state: &AppState, session_id: SessionId, model: &str, prompt: String) -> String {
+    let call = match utility_call(state, model, vec![Message::user(session_id, prompt)]) {
+        Ok(call) => call,
+        Err(err) => {
+            tracing::debug!(%session_id, error = %err, "auto-title skipped");
+            return String::new();
+        }
+    };
+    // A title needs no reasoning effort, whatever the chat uses.
+    match call
+        .effort(None)
+        .idle_timeout(LLM_TITLE_TIMEOUT)
+        .attempt_timeout(LLM_TITLE_TIMEOUT)
+        .run(|_| {})
+        .await
+    {
+        Ok(reply) => reply.message.content,
+        Err(err) => {
+            tracing::debug!(%session_id, %model, error = %err, "auto-title request failed");
+            String::new()
+        }
+    }
+}
+
 /// Spawns a background task to generate a concise 3-5 word session title via LLM or CLI
 /// and persist it to SQLite + publish `SessionRenamed`.
 pub fn spawn_auto_title_task(
@@ -243,40 +259,13 @@ pub fn spawn_auto_title_task(
             }
         }
 
-        if title.trim().is_empty() {
-            let (provider, api_model) =
-                resolve_title_provider_and_model(&state, model_id.as_deref());
+        if title.trim().is_empty()
+            && let Some(model) = title_model(&state, model_id.as_deref())
+        {
             let prompt = format!(
                 "Generate a concise 3 to 5 word title for a conversation starting with: {excerpt}. Output ONLY the title."
             );
-            let request = CompletionRequest::new(&api_model, vec![Message::user(session_id, prompt)]);
-            let stream_result = tokio::time::timeout(LLM_TITLE_TIMEOUT, async {
-                let mut stream = provider.stream(&request).await?;
-                let mut collected = String::new();
-                while let Some(chunk) = stream.next().await {
-                    match chunk {
-                        Ok(StreamChunk::Content(delta)) => collected.push_str(&delta),
-                        Ok(StreamChunk::Done(_)) => break,
-                        Ok(_) => {}
-                        Err(err) => {
-                            tracing::debug!(%session_id, error = %err, "auto-title stream error");
-                            break;
-                        }
-                    }
-                }
-                Ok::<String, mahcode_provider::ProviderError>(collected)
-            })
-            .await;
-
-            match stream_result {
-                Ok(Ok(collected)) => title = collected,
-                Ok(Err(err)) => {
-                    tracing::debug!(%session_id, model = %api_model, error = %err, "auto-title provider request failed");
-                }
-                Err(_) => {
-                    tracing::debug!(%session_id, model = %api_model, "auto-title provider request timed out");
-                }
-            }
+            title = llm_title(&state, session_id, &model, prompt).await;
         }
 
         let mut clean_title = clean_generated_title(&title);

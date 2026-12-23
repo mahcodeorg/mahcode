@@ -304,6 +304,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                     | SystemEvent::SessionHandoffFinished { .. }
                                     | SystemEvent::SessionCombineUpdated { .. }
                                     | SystemEvent::SessionCombineRemoved { .. }
+                                    | SystemEvent::SessionCombineRetry { .. }
                                     | SystemEvent::WorkspaceCreated { .. }
                                     | SystemEvent::WorkspaceUpdated { .. }
                                     | SystemEvent::WorkspaceDeleted { .. }
@@ -435,6 +436,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionMigrationStarted { session_id, .. }
         | SystemEvent::SessionMigrationFinished { session_id, .. }
         | SystemEvent::SessionSummaryProgress { session_id, .. }
+        | SystemEvent::UtilityRetry { session_id, .. }
         | SystemEvent::SessionHandoffStarted { session_id, .. }
         | SystemEvent::SessionHandoffFinished { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned {
@@ -449,6 +451,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::ReflectionStarted { .. }
         | SystemEvent::SessionCombineUpdated { .. }
         | SystemEvent::SessionCombineRemoved { .. }
+        | SystemEvent::SessionCombineRetry { .. }
         | SystemEvent::WorkspaceCreated { .. }
         | SystemEvent::WorkspaceUpdated { .. }
         | SystemEvent::WorkspaceDeleted { .. }

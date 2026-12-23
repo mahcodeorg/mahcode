@@ -77,6 +77,7 @@ pub async fn run_reflection(
         .filter(|m| !m.is_empty())
         .ok_or_else(|| ServerError::BadRequest("reflection model is not configured".into()))?
         .to_string();
+    crate::utility_model::require_api_model(&model, "Memory reflection")?;
 
     let _guard = RunGuard::try_acquire()?;
     let run = state.db.start_reflection_run(trigger, &model)?;

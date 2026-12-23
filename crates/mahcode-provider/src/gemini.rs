@@ -378,6 +378,10 @@ pub fn parse_gemini_sse(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
 
     let value: serde_json::Value = serde_json::from_str(trimmed).map_err(ProviderError::Json)?;
 
+    if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
+        return Err(crate::error::stream_error(error));
+    }
+
     let mut chunks = Vec::new();
     let mut finish_reason: Option<String> = None;
 

@@ -6,6 +6,7 @@ use std::process::Command as StdCommand;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
+use axum::extract::{Path as RoutePath, State};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use axum::response::IntoResponse;
@@ -18,6 +19,7 @@ use crate::db_workspaces::{NewWorkspace, WorkspaceKind, WorkspaceSetupState};
 use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
 use crate::routes::{AppState, ConfiguredModel, build_router};
 use crate::routes_git_commit::{
+    draft_workspace_commit_message,
     COMMIT_MESSAGE_DIFF_MAX_BYTES, draft_workspace_commit_message_with,
 };
 use crate::terminals::TerminalRegistry;
@@ -361,4 +363,46 @@ async fn unknown_workspace_returns_404() {
         assert_eq!(st, StatusCode::NOT_FOUND, "uri={uri}");
         assert_eq!(resp["error"], "workspace_not_found");
     }
+}
+
+/// The real handler, against a provider that fails once before answering. Real
+/// time (one 3 s wait): a paused clock would expire git's own timeout.
+#[tokio::test]
+async fn commit_message_route_survives_a_temporary_provider_failure() {
+    struct FailsOnce(std::sync::atomic::AtomicBool);
+
+    #[async_trait::async_trait]
+    impl mahcode_provider::LlmProvider for FailsOnce {
+        fn provider_name(&self) -> &'static str {
+            "fails-once"
+        }
+
+        async fn stream(
+            &self,
+            _: &mahcode_provider::CompletionRequest,
+        ) -> Result<mahcode_provider::BoxStreamChunk, mahcode_provider::ProviderError> {
+            if !self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return Err(mahcode_provider::ProviderError::RateLimit("busy".into()));
+            }
+            Ok(Box::pin(futures_util::stream::iter([Ok(
+                mahcode_provider::StreamChunk::Content("feat: add file".into()),
+            )])))
+        }
+    }
+
+    let fx = fixture();
+    std::fs::write(fx.repo_dir.path().join("a.txt"), "a").expect("write file");
+    run_git_sync(fx.repo_dir.path(), &["add", "a.txt"]);
+    let mut state = fx.state.clone();
+    state.provider = Some(Arc::new(FailsOnce(Default::default())));
+    state.default_model = Some("anthropic/claude-haiku".into());
+    state
+        .db
+        .set_preference(HANDOFF_MODEL_PREF_KEY, "anthropic/claude-haiku")
+        .expect("set model");
+
+    let response = draft_workspace_commit_message(State(state), RoutePath(fx.workspace_id.clone()))
+        .await
+        .unwrap_or_else(|err| panic!("draft failed: {err:?}"));
+    assert_eq!(response.0.message, "feat: add file");
 }

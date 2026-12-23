@@ -15,7 +15,8 @@ use crate::error::ServerError;
 use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
 use crate::routes_bots::{
     build_bot_view, normalize_optional_text, validate_auto_compact_tokens, validate_description,
-    validate_instructions, validate_keep_recent_turns, validate_name,
+    validate_compactor_model, validate_instructions, validate_keep_recent_turns,
+    validate_name,
 };
 use crate::routes_workspaces::{CreateWorkspaceRequest, create_workspace_core, delete_workspace_core};
 use crate::session_delete::delete_idle_session_tree;
@@ -458,6 +459,11 @@ fn handle_bot_update(
         Some(_) => return Err(invalid("invalid_instructions", "instructions must be a string")),
     };
     let compactor_model = parse_double_opt_str(arguments, "compactor_model")?;
+    if let Some(Some(model)) = &compactor_model
+        && Some(model) != bot.compactor_model.as_ref()
+    {
+        validate_compactor_model(Some(model)).map_err(|(c, m)| invalid(c, m))?;
+    }
     let compactor_prompt = parse_double_opt_str(arguments, "compactor_prompt")?;
     let auto_compact_tokens = match arguments.get("auto_compact_tokens") {
         None => None,
@@ -540,7 +546,9 @@ async fn handle_bot_compact(
                 "bot_running",
                 "cannot compact a bot while its session is running",
             ),
-            ServerError::BadRequest(msg) => invalid("compaction_failed", msg),
+            ServerError::BadRequest(msg) | ServerError::UtilityModel(msg) => {
+                invalid("compaction_failed", msg)
+            }
             other => db_err(other),
         })?;
     serde_json::to_value(outcome).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))

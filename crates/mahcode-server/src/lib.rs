@@ -192,6 +192,7 @@ pub mod session_attention;
 #[path = "session_attention_tests.rs"]
 mod session_attention_tests;
 pub mod session_titler;
+mod utility_model;
 mod dispatch_provider;
 pub mod error;
 pub mod mcp;

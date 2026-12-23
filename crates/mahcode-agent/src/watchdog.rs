@@ -3,14 +3,18 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use futures_util::StreamExt;
 use mahcode_core::tool::{ToolContext, ToolError, ToolRegistry};
 use mahcode_core::{Message, SessionId};
-use mahcode_provider::{CompletionRequest, LlmProvider, StreamAccumulator, StreamChunk};
+use mahcode_provider::{CompletionRequest, LlmProvider};
 
 use crate::error::AgentError;
+use crate::retry::RetryPolicy;
 use crate::runner::CancellationToken;
+use crate::utility::{ReplyRequirement, UtilityCall, UtilityError, UtilityEvent};
 use crate::watchdog_config::{WatchdogMode, WatchdogSettings};
+
+/// Longest silence tolerated from the watchdog model.
+const WATCHDOG_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
 pub type WatchdogThinkingCallback = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -52,6 +56,7 @@ pub struct WatchdogEvaluator {
     provider: Arc<dyn LlmProvider>,
     tools: ToolRegistry,
     workspace_root: PathBuf,
+    retry: RetryPolicy,
 }
 
 impl WatchdogEvaluator {
@@ -65,7 +70,13 @@ impl WatchdogEvaluator {
             provider,
             tools,
             workspace_root: workspace_root.into(),
+            retry: RetryPolicy::default(),
         }
+    }
+
+    pub fn with_retry_policy(mut self, retry: RetryPolicy) -> Self {
+        self.retry = retry;
+        self
     }
 
     /// Evaluate a bounded transcript snapshot and execute only the supplied tools.
@@ -105,30 +116,38 @@ impl WatchdogEvaluator {
             if cancel_token.is_cancelled() {
                 return Err(AgentError::Cancelled);
             }
-            let stream = tokio::select! {
-                _ = cancel_token.cancelled() => return Err(AgentError::Cancelled),
-                result = self.provider.stream(&request) => result?,
+            // After its tools ran, a model with nothing to add is done.
+            let require = if evaluation.actions_taken == 0 {
+                ReplyRequirement::AnyOutput
+            } else {
+                ReplyRequirement::Nothing
             };
-            tokio::pin!(stream);
-            let mut accumulator = StreamAccumulator::new(session_id);
-            loop {
-                let chunk = tokio::select! {
-                    _ = cancel_token.cancelled() => return Err(AgentError::Cancelled),
-                    chunk = stream.next() => chunk,
-                };
-                let Some(chunk) = chunk else { break };
-                let chunk = chunk?;
-                if let StreamChunk::Thinking(delta) = &chunk {
-                    if let Some(cb) = on_thinking.as_ref() {
-                        cb(delta);
+            let assistant = UtilityCall::from_request(Arc::clone(&self.provider), request.clone())
+                .retry(self.retry)
+                .idle_timeout(WATCHDOG_IDLE_TIMEOUT)
+                .require(require)
+                .cancel(cancel_token.clone())
+                .run(|event| {
+                    let Some(cb) = on_thinking.as_ref() else {
+                        return;
+                    };
+                    match event {
+                        UtilityEvent::Thinking(delta) => cb(delta),
+                        UtilityEvent::Retrying(notice) if notice.discard => {
+                            cb("\n\n[connection failed; starting over]\n\n");
+                        }
+                        _ => {}
                     }
-                }
-                accumulator.process_chunk(chunk)?;
-                if cancel_token.is_cancelled() {
-                    return Err(AgentError::Cancelled);
-                }
-            }
-            let assistant = accumulator.into_message();
+                })
+                .await
+                .map_err(|error| match error {
+                    UtilityError::Cancelled => AgentError::Cancelled,
+                    UtilityError::Empty => AgentError::from(
+                        mahcode_provider::ProviderError::Stream(error.to_string()),
+                    ),
+                    UtilityError::Provider(error) => AgentError::from(error),
+                })?
+                .message;
             if let Some(thinking) = assistant.thinking.as_deref().filter(|text| !text.is_empty()) {
                 evaluation
                     .thinking

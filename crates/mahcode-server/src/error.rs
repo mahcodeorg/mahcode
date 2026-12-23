@@ -69,6 +69,11 @@ pub enum ServerError {
     #[error("bad request: {0}")]
     BadRequest(String),
 
+    /// A utility model call failed for good: its transport retries are used
+    /// up or the failure is permanent, so callers must not restart it.
+    #[error("{0}")]
+    UtilityModel(String),
+
     /// Requested permission mode is not supported by the session's engine.
     #[error("unsupported_permission_mode")]
     UnsupportedPermissionMode,

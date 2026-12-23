@@ -10,6 +10,7 @@ use crate::compaction_config::CompactionSettings;
 use crate::compactor::{CompactionTrigger, CompactorConfig, ContextCompactor};
 use crate::context::ContextAssembler;
 use crate::error::AgentError;
+use crate::retry::RetryPolicy;
 
 const EPHEMERAL_CONTINUATION: &str = "Continue the active task from the compacted checkpoint. Rehydrate relevant details and resume the recent work.";
 
@@ -82,7 +83,9 @@ impl SessionRunner {
         let mut candidate_session = self.session.clone();
         candidate_session.messages = bounded_history;
         // Start and completion are published below; the compactor only streams.
-        let compactor = ContextCompactor::new().with_progress_bus(self.event_bus.clone());
+        let compactor = ContextCompactor::new()
+            .with_progress_bus(self.event_bus.clone())
+            .with_retry_policy(RetryPolicy::new(self.config.max_provider_retries));
         let compactor_config = CompactorConfig {
             token_threshold: threshold,
             keep_recent_messages: 0,

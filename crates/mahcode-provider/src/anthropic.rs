@@ -584,19 +584,8 @@ fn parse_message_delta(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
 }
 
 fn parse_error(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
-    #[derive(Deserialize)]
-    struct Payload {
-        error: Option<ErrorBody>,
-    }
-    #[derive(Deserialize)]
-    struct ErrorBody {
-        message: Option<String>,
-    }
-
-    let payload: Payload = serde_json::from_str(data).map_err(ProviderError::Json)?;
-    let message = payload
-        .error
-        .and_then(|e| e.message)
-        .unwrap_or_else(|| data.to_string());
-    Err(ProviderError::ApiError { status: 0, message })
+    let payload: serde_json::Value = serde_json::from_str(data).map_err(ProviderError::Json)?;
+    Err(crate::error::stream_error(
+        payload.get("error").unwrap_or(&payload),
+    ))
 }

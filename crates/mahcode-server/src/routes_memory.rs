@@ -15,7 +15,6 @@ use crate::db_memories::{
     MemoryFilter, MemoryKind, MemoryPatch, MemoryScope, MemorySource, MemoryStatus, NewMemory,
     ReflectionTrigger,
 };
-use crate::dispatch_external::detect_external_engine;
 use crate::error::ServerError;
 use crate::memory_settings::ReflectionSettings;
 use crate::reflection::{is_reflection_running, run_reflection};
@@ -97,12 +96,7 @@ fn validate_reflection_model(model: Option<&str>) -> ApiResult<Option<String>> {
     let Some(trimmed) = model.map(str::trim).filter(|m| !m.is_empty()) else {
         return Ok(None);
     };
-    if let Some(engine) = detect_external_engine(Some(trimmed), "", None) {
-        return Err(MemoryError::InvalidInput(format!(
-            "reflection model cannot use external CLI engine {} ({trimmed}); choose a direct provider model",
-            engine.display_name()
-        )));
-    }
+    crate::utility_model::require_api_model(trimmed, "Memory reflection")?;
     Ok(Some(trimmed.to_string()))
 }
 

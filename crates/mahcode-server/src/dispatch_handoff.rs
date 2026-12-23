@@ -11,7 +11,6 @@ use std::time::Duration;
 use axum::body::{Body, Bytes};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use futures_util::StreamExt;
 use mahcode_agent::{
     context::ContextAssembler,
     handoff_config::HandoffSettings,
@@ -22,15 +21,20 @@ use mahcode_agent::{
     system_prompts::DEFAULT_HANDOFF_PROMPT,
 };
 use mahcode_agent::summary_request::{
-    TRUNCATED_SUMMARY, publish_summary_progress, open_summary_stream, set_summary_output_limit_for,
+    TRUNCATED_SUMMARY, publish_summary_progress,
 };
+use mahcode_agent::CancellationToken;
+use mahcode_agent::utility::UtilityEvent;
 use mahcode_core::{Message, SessionId, SessionStatus, SystemEvent};
-use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use crate::dispatch::{load_session_history, resolve_configured_model, resolve_provider_for_model};
+use crate::dispatch::{load_session_history, resolve_configured_model};
 use crate::session_launch::{NewSession, create_session_in_project};
+use crate::utility_model::{
+    CancelScope, base_model_id, failure, is_cli_model, publish_retry, require_api_model,
+    utility_call,
+};
 use crate::{AppState, ProjectRecord, ServerError, SessionRecord};
 
 pub const HANDOFF_MODEL_PREF_KEY: &str = "handoff_model";
@@ -71,6 +75,15 @@ pub enum HandoffStreamEvent {
     },
     Delta {
         delta: String,
+    },
+    /// The model request failed and is repeated.
+    Retry {
+        attempt: usize,
+        max_retries: usize,
+        retry_in_seconds: u64,
+        error: String,
+        /// Drop the text and reasoning received so far.
+        discard: bool,
     },
     Done(Box<HandoffResponse>),
     Error {
@@ -122,7 +135,7 @@ fn prepare_handoff(
         .filter(|m| !m.is_empty())
         .or(settings.model.as_deref());
 
-    if is_external_cli_model(candidate_model) {
+    if candidate_model.is_some_and(is_cli_model) {
         return Err(ServerError::BadRequest(
             "Handoff requires a native LLM model; external CLI engines (claude-code, antigravity) are not used for handoff summarization.".into(),
         ));
@@ -131,7 +144,7 @@ fn prepare_handoff(
     let selected_model_id = resolve_configured_model(state, candidate_model)
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
 
-    if is_external_cli_model(Some(&selected_model_id)) {
+    if is_cli_model(&selected_model_id) {
         return Err(ServerError::BadRequest(
             "Handoff requires a native LLM model; external CLI engines (claude-code, antigravity) are not used for handoff summarization.".into(),
         ));
@@ -383,10 +396,6 @@ pub async fn handoff_session_stream(
         .into_response())
 }
 
-fn is_external_cli_model(model: Option<&str>) -> bool {
-    crate::dispatch_external::detect_external_engine(model, "coder", None).is_some()
-}
-
 fn format_handoff_title(source_title: Option<&str>) -> String {
     let trimmed = source_title.map(str::trim).unwrap_or("");
     if trimmed.is_empty() {
@@ -398,22 +407,6 @@ fn format_handoff_title(source_title: Option<&str>) -> String {
     format!("Handoff: {trimmed}")
 }
 
-/// Split a selected handoff model id into `(base_model_id, api_model, effort)`.
-///
-/// The effort suffix (`#high`, `:low`, ...) is a mahcode-side selector, never
-/// part of the upstream model name, so it is stripped before routing and sent
-/// as a reasoning-effort setting instead. The `provider/` prefix is kept for
-/// provider resolution and dropped from the upstream model name.
-fn handoff_request_model(selected_model_id: &str) -> (String, String, Option<String>) {
-    let (base_model_id, effort) =
-        crate::dispatch_provider::parse_model_and_effort(selected_model_id);
-    let api_model = base_model_id
-        .split_once('/')
-        .map_or(base_model_id.as_str(), |(_, slug)| slug)
-        .to_string();
-    (base_model_id, api_model, effort)
-}
-
 /// Synthesize the handoff document, retrying once and carrying over the
 /// earlier checkpoint or briefing when the result loses it.
 async fn summarize_for_handoff(
@@ -423,10 +416,15 @@ async fn summarize_for_handoff(
 ) -> Result<String, ServerError> {
     let baseline = baseline_from_messages(&prepared.history);
     let baselines: Vec<Baseline> = baseline.as_deref().map(Baseline::whole).into_iter().collect();
+    let stop = CancelScope::register(prepared.source_session_id);
     let guarded = guarded_summary(&baselines, CHECKPOINT_BUDGET_CHARS, |feedback| {
-        synthesize_handoff_summary(state, prepared, feedback, stream_tx)
+        synthesize_handoff_summary(state, prepared, feedback, stream_tx, stop.token())
     })
     .await?;
+    // A stop during the quality retry must not commit the first attempt.
+    if stop.token().is_cancelled() {
+        return Err(ServerError::UtilityModel("handoff was stopped".into()));
+    }
     Ok(match (&baseline, &guarded.loss) {
         (Some(baseline), Some(_)) => {
             with_carry_over(&guarded.text, baseline, CHECKPOINT_BUDGET_CHARS)
@@ -440,15 +438,13 @@ async fn synthesize_handoff_summary(
     prepared: &PreparedHandoff,
     feedback: Option<String>,
     stream_tx: Option<&mpsc::UnboundedSender<HandoffStreamEvent>>,
+    cancel: CancellationToken,
 ) -> Result<String, ServerError> {
     let source_session_id = prepared.source_session_id;
     let selected_model_id = prepared.selected_model_id.as_str();
     let history = prepared.history.clone();
     // A retry must not append a second document to the live preview.
     let preview = feedback.is_none();
-    let stream_tx = stream_tx.filter(|_| preview);
-    let (base_model_id, api_model, effort) = handoff_request_model(selected_model_id);
-    let provider = resolve_provider_for_model(state, &base_model_id);
 
     let mut request_messages = Vec::with_capacity(history.len() + 2);
     request_messages.push(Message::system(
@@ -467,75 +463,45 @@ async fn synthesize_handoff_summary(
         request_messages.push(Message::user(source_session_id, feedback));
     }
 
-    let mut request = CompletionRequest::new(api_model, request_messages);
-    request.supports_images = state.model_supports_images(&base_model_id);
-    request.thinking = effort.map(ThinkingConfig::for_effort);
-    set_summary_output_limit_for(&mut request, &base_model_id);
-    let mut stream = tokio::time::timeout(
-        HANDOFF_STREAM_IDLE_TIMEOUT,
-        open_summary_stream(provider.as_ref(), &mut request),
-    )
-        .await
-        .map_err(|_| {
-            ServerError::BadRequest(format!(
-                "handoff provider did not open a response stream within {} seconds",
-                HANDOFF_STREAM_IDLE_TIMEOUT.as_secs()
-            ))
-        })?
-        .map_err(|err| ServerError::BadRequest(format!("handoff provider error: {err}")))?;
-
-    let mut summary_buf = String::new();
-    while let Some(chunk) = tokio::time::timeout(HANDOFF_STREAM_IDLE_TIMEOUT, stream.next())
-        .await
-        .map_err(|_| {
-            ServerError::BadRequest(format!(
-                "handoff provider stream stalled for {} seconds",
-                HANDOFF_STREAM_IDLE_TIMEOUT.as_secs()
-            ))
-        })?
-    {
-        match chunk {
-            Ok(chunk) if chunk.is_truncation() => {
-                return Err(ServerError::BadRequest(TRUNCATED_SUMMARY.into()));
-            }
-            Ok(StreamChunk::Thinking(delta)) => {
-                if !delta.is_empty() {
-                    if let Some(tx) = stream_tx {
-                        let _ = tx.send(HandoffStreamEvent::Thinking { delta: delta.clone() });
-                    }
-                    if preview {
-                        publish_summary_progress(&state.event_bus, source_session_id, &delta, true);
-                    }
+    let reply = utility_call(state, selected_model_id, request_messages)?
+        .output_limit(base_model_id(state, selected_model_id))
+        .idle_timeout(HANDOFF_STREAM_IDLE_TIMEOUT)
+        .cancel(cancel)
+        .run(|event| {
+            publish_retry(state, source_session_id, &event, preview);
+            // Retries reach the requesting client even when its preview is off.
+            let line = match event {
+                UtilityEvent::Retrying(notice) => Some(HandoffStreamEvent::Retry {
+                    attempt: notice.attempt,
+                    max_retries: notice.max_retries,
+                    retry_in_seconds: notice.retry_in_seconds,
+                    error: notice.error.clone(),
+                    discard: preview && notice.discard,
+                }),
+                UtilityEvent::Content(delta) if preview => {
+                    publish_summary_progress(&state.event_bus, source_session_id, delta, false);
+                    Some(HandoffStreamEvent::Delta {
+                        delta: delta.to_string(),
+                    })
                 }
-            }
-            Ok(StreamChunk::Content(delta)) => {
-                if !delta.is_empty() {
-                    summary_buf.push_str(&delta);
-                    if let Some(tx) = stream_tx {
-                        let _ = tx.send(HandoffStreamEvent::Delta { delta: delta.clone() });
-                    }
-                    if preview {
-                        publish_summary_progress(&state.event_bus, source_session_id, &delta, false);
-                    }
+                UtilityEvent::Thinking(delta) if preview => {
+                    publish_summary_progress(&state.event_bus, source_session_id, delta, true);
+                    Some(HandoffStreamEvent::Thinking {
+                        delta: delta.to_string(),
+                    })
                 }
+                _ => None,
+            };
+            if let (Some(tx), Some(line)) = (stream_tx, line) {
+                let _ = tx.send(line);
             }
-            Ok(StreamChunk::Done(_)) => break,
-            Ok(_) => {}
-            Err(err) => {
-                return Err(ServerError::BadRequest(format!(
-                    "handoff provider stream failed: {err}"
-                )));
-            }
-        }
+        })
+        .await
+        .map_err(|error| failure("handoff", error))?;
+    if reply.truncated {
+        return Err(ServerError::BadRequest(TRUNCATED_SUMMARY.into()));
     }
-
-    let trimmed = summary_buf.trim().to_string();
-    if trimmed.is_empty() {
-        return Err(ServerError::BadRequest(
-            "handoff provider returned an empty summary".into(),
-        ));
-    }
-    Ok(trimmed)
+    Ok(reply.text().trim().to_string())
 }
 
 #[cfg(test)]
@@ -572,22 +538,12 @@ pub async fn set_handoff_model_handler(
         return Ok(axum::Json(HandoffPreferenceResponse { model: None }));
     };
 
-    if crate::dispatch_external::detect_external_engine(Some(raw_model), "coder", None).is_some() {
-        return Err(ServerError::BadRequest(
-            "Utility model must be a native LLM model; external CLI engines are not supported for compacting, summarizing, or handoffs."
-                .into(),
-        ));
-    }
+    require_api_model(raw_model, "The utility model")?;
 
     let resolved = resolve_configured_model(&state, Some(raw_model))
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
 
-    if crate::dispatch_external::detect_external_engine(Some(&resolved), "coder", None).is_some() {
-        return Err(ServerError::BadRequest(
-            "Utility model must be a native LLM model; external CLI engines are not supported for compacting, summarizing, or handoffs."
-                .into(),
-        ));
-    }
+    require_api_model(&resolved, "The utility model")?;
 
     state.db.set_preference(HANDOFF_MODEL_PREF_KEY, &resolved)?;
     Ok(axum::Json(HandoffPreferenceResponse {

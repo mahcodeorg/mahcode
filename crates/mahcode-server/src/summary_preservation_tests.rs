@@ -24,7 +24,6 @@ use crate::db_bots::{BotCheckpointRecord, BotRecord};
 use crate::db_combine::{CombineJobWithItems, NewCombineJob, NewCombineJobItem};
 use crate::dispatch_handoff::handoff_session;
 use crate::engine_migration::{MIGRATION_MAX_CHARS, portable_context};
-use crate::reflection::collect_llm;
 use crate::routes::AppState;
 use crate::{Database, TranscriptManager};
 
@@ -600,52 +599,6 @@ async fn a_first_combine_may_shorten_prose_and_ignores_sessions_with_few_identif
             .iter()
             .all(|r| r.max_tokens == Some(SUMMARY_MAX_OUTPUT_TOKENS))
     );
-}
-
-/// Streams `chunks` with a pause before each.
-struct Slow {
-    pause: Duration,
-    chunks: usize,
-}
-
-#[async_trait]
-impl LlmProvider for Slow {
-    fn provider_name(&self) -> &'static str {
-        "slow"
-    }
-
-    async fn stream(&self, _: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
-        let pause = self.pause;
-        Ok(Box::pin(stream::unfold(
-            self.chunks,
-            move |left| async move {
-                if left == 0 {
-                    return None;
-                }
-                tokio::time::sleep(pause).await;
-                Some((Ok(StreamChunk::Content("x".into())), left - 1))
-            },
-        )))
-    }
-}
-
-#[tokio::test]
-async fn combine_calls_time_out_on_silence_not_on_total_length() {
-    let request = || CompletionRequest::new("m", Vec::new());
-    let steady = Slow {
-        pause: Duration::from_millis(20),
-        chunks: 20,
-    };
-    let idle = Some(Duration::from_millis(250));
-    let (response, truncated) = collect_llm(&steady, request(), idle).await.unwrap();
-    assert_eq!((response.text.len(), truncated), (20, false));
-
-    let stalled = Slow {
-        pause: Duration::from_secs(30),
-        chunks: 1,
-    };
-    let error = collect_llm(&stalled, request(), idle).await.unwrap_err();
-    assert!(error.to_string().contains("sent nothing"), "{error}");
 }
 
 #[tokio::test]
