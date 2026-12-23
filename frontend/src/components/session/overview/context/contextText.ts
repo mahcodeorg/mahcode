@@ -58,8 +58,8 @@ export function progressText(
   return `${STAGE_LABELS[progress.stage]}${part}${retry}`;
 }
 
-export function timeAgo(ms: number | null): string {
-  return ms === null ? 'never' : relativeTime(new Date(ms).toISOString());
+export function timeAgo(ms: number | null, now?: number): string {
+  return ms === null ? 'never' : relativeTime(new Date(ms).toISOString(), now);
 }
 
 export function plural(n: number, word: string): string {

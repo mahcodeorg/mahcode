@@ -1,3 +1,4 @@
+import { useNow } from '../../lib/useNow';
 import { clsx } from 'clsx';
 import { Pin, PinOff, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -128,6 +129,7 @@ export function TelemetryPanel({
   onCompact: () => void;
   onWatchdog: (enabled: boolean) => void;
 }) {
+  const now = useNow();
   const { view, usage, live } = data;
   const settings = live.compaction;
   const wd = live.watchdog;
@@ -236,7 +238,7 @@ export function TelemetryPanel({
           <Row label="Subagents">
             {data.subagents.total === 0 ? 'none' : `${data.subagents.running} running · ${data.subagents.total} total`}
           </Row>
-          {data.createdAt && <Row label="Started">{relativeTime(data.createdAt)}</Row>}
+          {data.createdAt && <Row label="Started">{relativeTime(data.createdAt, now)}</Row>}
           {data.projectPath && (
             <div className="mt-1 truncate font-mono text-[11px] text-faint" title={data.projectPath}>
               {data.projectPath}

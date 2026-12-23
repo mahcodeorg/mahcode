@@ -6,6 +6,24 @@
 
 ---
 
+### Relative times no longer freeze (2026-12-23)
+
+- "5m ago" texts took `Date.now()` at render and the React compiler memoized them. `lib/useNow.ts` is one shared 30 s clock (paused in hidden tabs, immediate on return), passed to sidebar rows and used by the context, devices, memory and telemetry views. Ordering does not use it.
+- Gates for this and the two entries below, on the merged tree: `tsc -b` clean, `vitest run` 1,719 passed, production build ok, `cargo check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `check-naming.sh` clean. Checked in headless Chrome against a throwaway daemon, not on a real phone.
+
+### Projects view: rows hold still (2026-12-23)
+
+- `Smart` sort removed; stored or sent `smart` becomes `manual` (daemon and client), now the default. Only `Recent (rows move)` follows activity.
+- Manual: pinned, then never-arranged workspaces newest first, then `sort_order`. Sessions are newest-created first except under Recent. "+N more" keeps running, failed, waiting, unread and open sessions visible in place.
+- Workspaces (and worktrees under one parent) reorder by drag or Move up / Move down, under Manual grouped by project.
+
+### Bots view: user-defined bot order (2026-12-23)
+
+- Bots no longer sort by status, unread or activity. Order: the user's (`bot_order`, a list of bot ids in the daemon's synced UI state), then creation order; Projects view bots stay in creation order.
+- Reorder by dragging, or Move up / Move down from the row's "⋯" button or context menu. Saves rebase onto another client's write (409) and roll back with a toast on failure.
+- Opening a bot no longer expands its session list by itself (that moved the rows below, and collapsing the previous one moved the clicked row).
+- Gates: `tsc -b` clean, `vitest run` 1,652 passed, production build ok, `cargo clippy --workspace --all-targets -- -D warnings` clean, `cargo test --workspace` 2,775 passed, `check-naming.sh` clean. Checked in headless Chrome against a throwaway daemon (drag, reload, second client, failed save, emulated phone, daemon restart).
+
 ### Bot Context — backend (2026-12-23)
 
 - Per-bot page of current facts (`context_enabled`, default off), stored as items with a change log: `bot_context*.rs`, `db_bot_context.rs`, API `/api/bots/{id}/context…`, MCP `bot_context_get` / `bot_context_save`, events `bot_context_*` and `compaction_summary_ready`.

@@ -1,9 +1,11 @@
+import { useNow } from '../../../../lib/useNow';
 import { BookText, ChevronRight, Loader2 } from 'lucide-react';
 import type { BotContextHandle } from '../../../../session/useBotContext';
 import { historyText, plural, progressText, timeAgo } from './contextText';
 
 /** The Overview's entry to a bot's Context page. */
 export function BotContextRow({ context, onOpen }: { context: BotContextHandle; onOpen?: () => void }) {
+  const now = useNow();
   const { data, error, progress } = context;
   const active = data?.items.filter((item) => item.status === 'active').length ?? 0;
   const retrying = Boolean(data?.updating && data.last_error);
@@ -23,7 +25,7 @@ export function BotContextRow({ context, onOpen }: { context: BotContextHandle; 
         </span>
         <span className="mt-1 block text-[12px] text-muted">
           {data
-            ? `${plural(active, 'active item')} · ${data.updated_at === null ? 'never updated' : `updated ${timeAgo(data.updated_at)}`}`
+            ? `${plural(active, 'active item')} · ${data.updated_at === null ? 'never updated' : `updated ${timeAgo(data.updated_at, now)}`}`
             : error
               ? 'Unavailable'
               : 'Loading…'}

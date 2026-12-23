@@ -24,10 +24,9 @@ const GROUP_BY_OPTIONS: { id: SidebarGroupBy; label: string }[] = [
 ];
 
 const SORT_OPTIONS: { id: SidebarSort; label: string }[] = [
-  { id: 'smart', label: 'Smart' },
-  { id: 'recent', label: 'Recent' },
-  { id: 'name', label: 'Name' },
   { id: 'manual', label: 'Manual' },
+  { id: 'name', label: 'Name' },
+  { id: 'recent', label: 'Recent (rows move)' },
 ];
 
 export function AppearanceSection({ ui }: { ui?: UiPrefsAccess }) {
@@ -53,7 +52,7 @@ export function AppearanceSection({ ui }: { ui?: UiPrefsAccess }) {
             <SettingRow title="Group by" hint="How sessions are organised in the tree.">
               <Segmented label="Group by" options={GROUP_BY_OPTIONS} value={sidebar.group_by} onChange={(group_by) => ui.update({ prefs: { sidebar: { group_by } } })} />
             </SettingRow>
-            <SettingRow title="Sort" hint="Order of sessions inside each group.">
+            <SettingRow title="Sort" hint="Order of workspaces and sessions. Only Recent moves them as you work.">
               <Segmented label="Sort" options={SORT_OPTIONS} value={sidebar.sort} onChange={(sort) => ui.update({ prefs: { sidebar: { sort } } })} />
             </SettingRow>
             <SettingRow title="Show archived" hint="Include archived sessions in the tree.">

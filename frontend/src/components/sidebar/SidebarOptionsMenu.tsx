@@ -20,10 +20,9 @@ const GROUP_BY_OPTIONS: readonly { value: SidebarGroupBy; label: string }[] = [
 ];
 
 const SORT_OPTIONS: readonly { value: SidebarSort; label: string }[] = [
-  { value: 'smart', label: 'Smart' },
-  { value: 'recent', label: 'Recent' },
-  { value: 'name', label: 'Name' },
   { value: 'manual', label: 'Manual' },
+  { value: 'name', label: 'Name' },
+  { value: 'recent', label: 'Recent (rows move)' },
 ];
 
 const FILTER_OPTIONS: readonly { value: SidebarSessionFilter; label: string }[] = [

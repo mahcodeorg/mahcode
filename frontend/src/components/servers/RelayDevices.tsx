@@ -1,3 +1,4 @@
+import { useNow } from '../../lib/useNow';
 import { Smartphone, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { ApiClient } from '../../api/http';
@@ -18,6 +19,7 @@ function toIso(value: string | number | null | undefined): string | null {
  * with revoke. Revoking takes effect on the daemon immediately.
  */
 export function RelayDevices({ api, serverName, onClose }: { api: ApiClient; serverName: string; onClose: () => void }) {
+  const now = useNow();
   const [devices, setDevices] = useState<RelayDevice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
@@ -81,7 +83,7 @@ export function RelayDevices({ api, serverName, onClose }: { api: ApiClient; ser
       {devices && devices.length > 0 && (
         <ul className="divide-y divide-border rounded-xl border border-border">
           {devices.map((device) => {
-            const seen = relativeTime(toIso(device.last_seen_at));
+            const seen = relativeTime(toIso(device.last_seen_at), now);
             return (
               <li key={device.id} className="flex items-center gap-3 py-2 pl-4 pr-1">
                 <Smartphone className="h-4 w-4 shrink-0 text-muted" />

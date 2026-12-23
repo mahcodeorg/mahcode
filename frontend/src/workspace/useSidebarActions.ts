@@ -77,6 +77,28 @@ export function useSidebarActions(deps: Deps): SidebarActions {
             .then(upsert)
             .catch((error: unknown) => toast(`Could not update workspace: ${describe(error)}`, 'error'));
         },
+        reorder: (changes) => {
+          const byId = new Map(workspaces.map((w) => [w.id, w]));
+          const known = changes.flatMap((c) => {
+            const before = byId.get(c.id);
+            return before ? [{ before, sort_order: c.sort_order }] : [];
+          });
+          for (const { before, sort_order } of known) upsert({ ...before, sort_order });
+          void Promise.allSettled(
+            known.map(({ before, sort_order }) => updateWorkspace(client, before.id, { sort_order })),
+          ).then((results) => {
+            const failed = results.find((r) => r.status === 'rejected');
+            if (!failed) return;
+            // Put back the whole move, including the writes that did land.
+            for (const { before } of known) {
+              upsert(before);
+              updateWorkspace(client, before.id, { sort_order: before.sort_order })
+                .catch(() => undefined)
+                .finally(refreshTree);
+            }
+            toast(`Could not reorder workspaces: ${describe(failed.reason)}`, 'error');
+          });
+        },
         copyPath: (w) => void copyText(w.path).then(copied('Path')),
         copyBranch: (w) => {
           const branch = w.git?.branch;
