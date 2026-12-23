@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS usage_samples (
 );
 CREATE INDEX IF NOT EXISTS idx_usage_samples_lookup
     ON usage_samples (provider, window_id, sampled_at);
+CREATE INDEX IF NOT EXISTS idx_usage_samples_time
+    ON usage_samples (sampled_at);
 ";
 
 const DEDUPE_WINDOW: TimeDelta = TimeDelta::minutes(5);

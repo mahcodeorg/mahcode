@@ -30,10 +30,13 @@ async function loadAll(api: ApiClient): Promise<Snapshots> {
   return out;
 }
 
-export function useProviderQuotas(api: ApiClient): QuotaMeter[] {
-  const snapshots = usePolled(() => loadAll(api), [api]);
+export function useProviderQuotas(api: ApiClient, enabled = true): QuotaMeter[] {
+  const snapshots = usePolled(
+    () => (enabled ? loadAll(api) : Promise.resolve<Snapshots>({})),
+    [api, enabled],
+  );
   return useMemo(
-    () => QUOTA_PROVIDERS.flatMap((p) => quotaMeter(p, snapshots?.[p]) ?? []),
-    [snapshots],
+    () => (enabled ? QUOTA_PROVIDERS.flatMap((p) => quotaMeter(p, snapshots?.[p]) ?? []) : []),
+    [enabled, snapshots],
   );
 }

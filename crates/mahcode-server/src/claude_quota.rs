@@ -59,6 +59,18 @@ struct OAuthCreds {
     /// Epoch milliseconds.
     #[serde(default)]
     expires_at: Option<i64>,
+    #[serde(default)]
+    subscription_type: Option<String>,
+}
+
+/// Extract the `subscriptionType` field from the Claude Code credentials JSON
+/// when present (e.g. `"max"`, `"pro"`).
+pub(crate) fn plan_from_credentials(json: &str) -> Option<String> {
+    let file: CredentialsFile = serde_json::from_str(json).ok()?;
+    file.claude_ai_oauth?
+        .subscription_type
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// Parse the credentials JSON blob and return a non-expired access token.
@@ -340,12 +352,16 @@ impl ClaudeUsageSource for RealSource {
     fn fetch(&self, now: DateTime<Utc>) -> BoxFuture<'_, Result<QuotaSummary, FetchFailure>> {
         Box::pin(async move {
             let json = load_credentials_json().await;
-            if let Ok(token) = resolve_credentials_token(json.as_deref(), false, now) {
-                return fetch_usage(&token).await;
-            }
-            let has_long_lived = crate::claude_auth::oauth_token().await.is_some();
-            let token = resolve_credentials_token(json.as_deref(), has_long_lived, now)?;
-            fetch_usage(&token).await
+            let plan = json.as_deref().and_then(plan_from_credentials);
+            let token = if let Ok(token) = resolve_credentials_token(json.as_deref(), false, now) {
+                token
+            } else {
+                let has_long_lived = crate::claude_auth::oauth_token().await.is_some();
+                resolve_credentials_token(json.as_deref(), has_long_lived, now)?
+            };
+            let mut summary = fetch_usage(&token).await?;
+            summary.description = plan;
+            Ok(summary)
         })
     }
 }
@@ -446,39 +462,47 @@ impl ClaudeQuotaCache {
     }
 
     pub async fn get(&self) -> QuotaSnapshot {
-        self.get_with_force(false).await
+        self.get_with_plan_force(false).await.0
     }
 
     /// Return the current quota snapshot. When `force` is true, bypasses the
     /// 120s fresh TTL while still respecting active `Retry-After` / backoff.
     pub async fn get_with_force(&self, force: bool) -> QuotaSnapshot {
+        self.get_with_plan_force(force).await.0
+    }
+
+    /// Return the current quota snapshot and optional subscription tier
+    /// (`subscriptionType` from the credentials JSON, if present).
+    pub async fn get_with_plan_force(&self, force: bool) -> (QuotaSnapshot, Option<String>) {
         let mut inner = self.inner.lock().await;
         let now = self.clock.now();
         if !force
             && let Some((summary, at)) = &inner.last_good
             && now < *at + QUOTA_TTL
         {
-            return QuotaSnapshot::from_summary(summary.clone(), *at, false);
+            return (QuotaSnapshot::from_summary(summary.clone(), *at, false), summary.description.clone());
         }
         // Backing off after a failure: serve what we have without refetching.
         if let Some(next) = inner.next_attempt
             && now < next
         {
             return match &inner.last_good {
-                Some((summary, at)) => {
-                    QuotaSnapshot::from_summary_with_error(summary.clone(), *at, true, inner.last_error.clone())
-                }
-                None => QuotaSnapshot::unavailable_with_error(inner.last_error.clone().unwrap_or_default()),
+                Some((summary, at)) => (
+                    QuotaSnapshot::from_summary_with_error(summary.clone(), *at, true, inner.last_error.clone()),
+                    summary.description.clone(),
+                ),
+                None => (QuotaSnapshot::unavailable_with_error(inner.last_error.clone().unwrap_or_default()), None),
             };
         }
         match self.source.fetch(now).await {
             Ok(summary) => {
+                let plan = summary.description.clone();
                 inner.last_good = Some((summary.clone(), now));
                 inner.last_error = None;
                 inner.next_attempt = None;
                 inner.consecutive_failures = 0;
                 self.persist(&summary, now);
-                QuotaSnapshot::from_summary(summary, now, false)
+                (QuotaSnapshot::from_summary(summary, now, false), plan)
             }
             Err(err) => {
                 inner.consecutive_failures += 1;
@@ -486,10 +510,11 @@ impl ClaudeQuotaCache {
                 inner.next_attempt = Some(now + wait);
                 inner.last_error = Some(err.message.clone());
                 match &inner.last_good {
-                    Some((summary, at)) => {
-                        QuotaSnapshot::from_summary_with_error(summary.clone(), *at, true, Some(err.message))
-                    }
-                    None => QuotaSnapshot::unavailable_with_error(err.message),
+                    Some((summary, at)) => (
+                        QuotaSnapshot::from_summary_with_error(summary.clone(), *at, true, Some(err.message)),
+                        summary.description.clone(),
+                    ),
+                    None => (QuotaSnapshot::unavailable_with_error(err.message), None),
                 }
             }
         }

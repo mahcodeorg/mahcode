@@ -139,6 +139,24 @@ fn detects_all_auth_error_forms_per_provider() {
 }
 
 #[test]
+fn auth_error_does_not_false_positive_on_ports_pids_or_paths() {
+    for benign in [
+        "transport error: connect 127.0.0.1:4013 refused",
+        "no Antigravity language_server process found (pid 1401)",
+        "failed to read /Users/me/sign in/credentials.json",
+    ] {
+        for id in [
+            UsageProviderId::Claude,
+            UsageProviderId::Codex,
+            UsageProviderId::Antigravity,
+            UsageProviderId::OpenCodeGo,
+        ] {
+            assert!(!super::is_auth_error(id, benign), "{id:?}: {benign}");
+        }
+    }
+}
+
+#[test]
 fn maps_stale_with_data_and_failed_without_data() {
     let mut stale_with_err = ok_snapshot(vec![QuotaGroup {
         display_name: "System default".to_string(),

@@ -22,7 +22,7 @@ Spec: [`../usage-panel.md`](../usage-panel.md) · Rules: [`../workspace-ui-epics
 - [x] **Q7** usage history view (varg-agent)
 - [x] **Q8** settings: show/hide, order, default mode (varg-agent)
 - [x] **Q9** mobile bottom sheet (varg-agent)
-- [ ] **QR** milestone review (both)
+- [x] **QR** milestone review (both)
 
 ## Done when
 

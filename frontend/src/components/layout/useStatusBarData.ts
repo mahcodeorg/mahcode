@@ -27,8 +27,8 @@ export function useStatusBarData(input: {
   const onChangeHidden = useCallback((next: string[]) => update({ prefs: { panels: { status_bar_hidden: next } } }), [update]);
   const onModeChange = useCallback((mode: UsageMode) => update({ prefs: { usage: { mode } } }), [update]);
   const hostCount = useMemo(() => ({ reachable, total }), [reachable, total]);
-  const quotas = useProviderQuotas(api);
   const usageState = useUsageOverview(api, socket);
+  const quotas = useProviderQuotas(api, usageState.overview === null);
   const relay = useRelayStatus(api);
   const processCount = useRunningProcessCount(api, socket, sessions);
 

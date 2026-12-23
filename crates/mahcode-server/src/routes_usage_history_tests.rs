@@ -140,6 +140,67 @@ async fn manual_refresh_emits_usage_updated_event() {
             provider: "claude".to_string()
         }
     );
+
+    // Rate-limited second refresh within 30 s must NOT emit UsageUpdated.
+    let (status, _) = call(&router, Method::POST, "/api/usage/claude/refresh").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(rx.try_recv().is_err());
+
+    // Refreshing an unconfigured provider must NOT emit UsageUpdated.
+    let (status, _) = call(&router, Method::POST, "/api/usage/codex/refresh").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn poller_scheduling_respects_ws_clients_and_unavailable_backoff() {
+    use std::time::{Duration, Instant};
+
+    assert_eq!(super::poller_interval(true), Duration::from_secs(60));
+    assert_eq!(super::poller_interval(false), Duration::from_secs(300));
+
+    let t0 = Instant::now();
+    // First poll is always due.
+    assert!(super::should_poll_provider(None, false, None, t0));
+    // Healthy provider is always due.
+    assert!(super::should_poll_provider(
+        Some(UsageStatus::Ok),
+        true,
+        Some(t0),
+        t0 + Duration::from_secs(60)
+    ));
+    // Stale/failed provider WITH data is due.
+    assert!(super::should_poll_provider(
+        Some(UsageStatus::RefreshFailed),
+        true,
+        Some(t0),
+        t0 + Duration::from_secs(60)
+    ));
+    // NotConfigured and empty RefreshFailed wait 10 minutes.
+    assert!(!super::should_poll_provider(
+        Some(UsageStatus::NotConfigured),
+        false,
+        Some(t0),
+        t0 + Duration::from_secs(599)
+    ));
+    assert!(super::should_poll_provider(
+        Some(UsageStatus::NotConfigured),
+        false,
+        Some(t0),
+        t0 + Duration::from_secs(600)
+    ));
+    assert!(!super::should_poll_provider(
+        Some(UsageStatus::RefreshFailed),
+        false,
+        Some(t0),
+        t0 + Duration::from_secs(599)
+    ));
+    assert!(super::should_poll_provider(
+        Some(UsageStatus::RefreshFailed),
+        false,
+        Some(t0),
+        t0 + Duration::from_secs(600)
+    ));
 }
 
 #[test]

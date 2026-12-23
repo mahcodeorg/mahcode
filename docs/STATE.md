@@ -6,6 +6,12 @@
 
 ---
 
+### E9 QR — milestone review fixes (2026-12-23)
+
+- Server: background usage poller 60 s with WS clients / 5 min without, skips not-configured and failed-without-data providers for 10 min (no `ps`/`agy` spawn every minute); auth errors matched by HTTP 401/403 word boundaries and explicit phrases (no false hits on ports/PIDs/paths); `usage_updated` only after a real forced refresh; history takes an optional `group` (default = headline group); `sampled_at` index for prune; Claude plan from the already-loaded credentials (`subscriptionType` → "Max"/"Pro"). DB calls stay direct, as in the other routes.
+- Web: legacy `/api/*/quota` polling only while `/api/usage` is unavailable; Settings → Quota refetches on `usage_updated`.
+- Gates: `cargo clippy --workspace -- -D warnings` clean, `cargo test --workspace` all passed, `tsc -b` clean, `vitest run` 1,578 passed, `check-naming.sh` clean.
+
 ### E9 Q2 + Q3 — usage history and `usage_updated` (2026-12-23, taken over, mailbox #72)
 
 - `db_usage.rs`: `usage_samples` table (migration via one line in `migrate_workspaces`), samples on every ok/stale mapping (dedupe: same value < 5 min), 30-day retention pruned at most hourly; `GET /api/usage/history?provider=&window=&since=` (default 7 days, bad `since` → 400, unknown provider → 404).

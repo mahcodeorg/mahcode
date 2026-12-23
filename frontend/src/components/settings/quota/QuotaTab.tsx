@@ -2,6 +2,7 @@ import { AlertCircle, Gauge } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../../api/errors';
 import type { ApiClient } from '../../../api/http';
+import type { MahcodeSocket } from '../../../api/ws';
 import {
   DEFAULT_QUOTA_WARMUP_SETTINGS,
   type QuotaWarmupSettings,
@@ -152,13 +153,14 @@ export function QuotaSection({
 
 export interface QuotaTabProps {
   api?: ApiClient;
+  socket?: MahcodeSocket;
   models?: ModelInfo[];
   ui?: UiPrefsAccess;
   usageProviders?: readonly UsageSettingsProviderItem[];
 }
 
-export function QuotaTab({ api, models = [], ui, usageProviders }: QuotaTabProps) {
-  const usageState = useUsageOverview(api);
+export function QuotaTab({ api, socket, models = [], ui, usageProviders }: QuotaTabProps) {
+  const usageState = useUsageOverview(api, socket);
   const providers: readonly UsageSettingsProviderItem[] =
     usageProviders ?? usageState.overview?.providers ?? [];
   const usagePrefs = ui?.prefs.usage ?? DEFAULT_USAGE_PREFS;

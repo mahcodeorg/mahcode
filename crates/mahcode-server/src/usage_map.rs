@@ -75,14 +75,34 @@ pub fn is_configured(id: UsageProviderId, snapshot: &QuotaSnapshot) -> bool {
     }
 }
 
+fn contains_word(haystack: &str, needle: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = haystack[start..].find(needle) {
+        let idx = start + rel;
+        let end = idx + needle.len();
+        let left_ok = idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+fn has_http_auth_status(lower: &str) -> bool {
+    let has_status_word = lower.contains("http") || lower.contains("status");
+    has_status_word && (contains_word(lower, "401") || contains_word(lower, "403"))
+}
+
 /// Returns `true` when `err` represents an authentication / sign-in failure
 /// for `id`.
 pub fn is_auth_error(id: UsageProviderId, err: &str) -> bool {
     let lower = err.to_ascii_lowercase();
-    let http_auth = lower.contains("401")
-        || lower.contains("403")
-        || lower.contains("unauthorized")
-        || lower.contains("unauthenticated");
+    let http_auth = has_http_auth_status(&lower)
+        || contains_word(&lower, "unauthorized")
+        || contains_word(&lower, "unauthenticated");
 
     match id {
         UsageProviderId::Claude => {
@@ -95,7 +115,7 @@ pub fn is_auth_error(id: UsageProviderId, err: &str) -> bool {
             http_auth || lower.contains("not signed in") || lower.contains("token expired")
         }
         UsageProviderId::Antigravity => {
-            http_auth || lower.contains("not signed in") || lower.contains("sign in")
+            http_auth || lower.contains("not signed in") || lower.contains("sign-in required")
         }
         UsageProviderId::OpenCodeGo => http_auth,
     }

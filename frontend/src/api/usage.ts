@@ -76,6 +76,7 @@ export interface UsageHistoryQuery {
   provider: UsageProviderId;
   window: string;
   since?: string;
+  group?: string;
 }
 
 export const usageRoutes = {
@@ -88,6 +89,7 @@ export const usageRoutes = {
     params.set('provider', query.provider);
     params.set('window', query.window);
     if (query.since !== undefined) params.set('since', query.since);
+    if (query.group !== undefined) params.set('group', query.group);
     return `/api/usage/history?${params.toString()}`;
   },
 } as const;

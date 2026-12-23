@@ -59,14 +59,14 @@ impl UsageSnapshotSource for RealUsageSnapshotSource {
         Box::pin(async move {
             match provider {
                 UsageProviderId::Claude => {
-                    let snapshot = crate::claude_quota::ClaudeQuotaCache::shared()
-                        .get_with_force(force)
+                    let (snapshot, plan) = crate::claude_quota::ClaudeQuotaCache::shared()
+                        .get_with_plan_force(force)
                         .await;
                     let configured = is_configured(UsageProviderId::Claude, &snapshot);
                     ProviderSnapshot {
                         snapshot,
                         configured,
-                        plan: None,
+                        plan,
                     }
                 }
                 UsageProviderId::Codex => {
@@ -152,7 +152,9 @@ struct UsageDeps {
     limiter: Arc<UsageRefreshLimiter>,
 }
 
-const POLL_INTERVAL: Duration = Duration::from_secs(60);
+const POLL_TICK: Duration = Duration::from_secs(60);
+const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(300);
+const UNAVAILABLE_RECHECK_INTERVAL: Duration = Duration::from_secs(600);
 const DEFAULT_HISTORY_DAYS: i64 = 7;
 
 enum UsageRouteError {
@@ -233,7 +235,9 @@ async fn refresh_one(
 ) -> ProviderUsage {
     let force = deps.limiter.try_acquire(id).await;
     let usage = fetch_provider(state, deps, id, force).await;
-    emit_usage_updated(state, id);
+    if force && usage.status != UsageStatus::NotConfigured {
+        emit_usage_updated(state, id);
+    }
     usage
 }
 
@@ -282,10 +286,13 @@ struct HistoryQuery {
     window: String,
     #[serde(default)]
     since: Option<String>,
+    #[serde(default)]
+    group: Option<String>,
 }
 
 async fn get_history(
     State(state): State<AppState>,
+    Extension(deps): Extension<UsageDeps>,
     Query(query): Query<HistoryQuery>,
 ) -> Result<Json<UsageHistory>, UsageRouteError> {
     let id = parse_provider_id(&query.provider)?;
@@ -295,9 +302,26 @@ async fn get_history(
             .map_err(|_| UsageRouteError::InvalidSince(raw.to_string()))?,
         None => Utc::now() - TimeDelta::days(DEFAULT_HISTORY_DAYS),
     };
+    let explicit_group = query
+        .group
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let headline_group = match explicit_group {
+        Some(g) => Some(g),
+        None => {
+            let raw = deps.source.fetch(&state, id, false).await;
+            let mapped = provider_usage(id, &raw.snapshot, raw.configured, raw.plan);
+            mapped
+                .headline
+                .filter(|h| h.window_id == query.window)
+                .map(|h| h.group)
+        }
+    };
     let points = state
         .db
-        .usage_history(id, &query.window, since, None)
+        .usage_history(id, &query.window, since, headline_group.as_deref())
         .map_err(|e| UsageRouteError::Internal(e.to_string()))?;
     Ok(Json(UsageHistory { points }))
 }
@@ -354,8 +378,45 @@ pub(crate) fn detect_changed_providers(
         .collect()
 }
 
-/// Background poller that samples usage every 60 s and broadcasts
-/// `usage_updated` when a provider's status or headline `used_fraction` changes.
+/// Polling cadence: 60 s when at least one WS client is subscribed, 5 min when idle.
+pub(crate) fn poller_interval(has_ws_clients: bool) -> Duration {
+    if has_ws_clients {
+        POLL_TICK
+    } else {
+        IDLE_POLL_INTERVAL
+    }
+}
+
+/// Returns `true` when a provider should be polled on a background tick.
+/// Providers whose last mapped state was `not_configured` or `refresh_failed`
+/// with no cached data are re-checked at most once every 10 minutes to avoid
+/// spawning discovery subprocesses on every tick.
+pub(crate) fn should_poll_provider(
+    last_status: Option<UsageStatus>,
+    last_has_data: bool,
+    last_checked: Option<Instant>,
+    now: Instant,
+) -> bool {
+    let is_unavailable = matches!(last_status, Some(UsageStatus::NotConfigured))
+        || (matches!(last_status, Some(UsageStatus::RefreshFailed)) && !last_has_data);
+    if !is_unavailable {
+        return true;
+    }
+    match last_checked {
+        None => true,
+        Some(prev) => now.saturating_duration_since(prev) >= UNAVAILABLE_RECHECK_INTERVAL,
+    }
+}
+
+struct PollerEntry {
+    fingerprint: ProviderFingerprint,
+    has_data: bool,
+    checked_at: Instant,
+}
+
+/// Background poller that samples usage (60 s with WS clients, 5 min when idle;
+/// skipping `not_configured` / empty `refresh_failed` providers for 10 min) and
+/// broadcasts `usage_updated` when a provider's status or headline `used_fraction` changes.
 pub fn spawn_usage_poller(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         if cfg!(test) {
@@ -365,23 +426,86 @@ pub fn spawn_usage_poller(state: AppState) -> tokio::task::JoinHandle<()> {
             source: Arc::new(RealUsageSnapshotSource),
             limiter: Arc::clone(UsageRefreshLimiter::shared()),
         };
-        let mut prev: HashMap<UsageProviderId, ProviderFingerprint> = HashMap::new();
-        let mut interval = tokio::time::interval(POLL_INTERVAL);
+        let mut entries: HashMap<UsageProviderId, PollerEntry> = HashMap::new();
+        let mut last_poll: Option<Instant> = None;
+        let mut interval = tokio::time::interval(POLL_TICK);
         interval.tick().await;
         loop {
             interval.tick().await;
+            let now = Instant::now();
+            let has_ws = state.event_bus.receiver_count() > 0;
+            if let Some(prev_poll) = last_poll
+                && now.saturating_duration_since(prev_poll) < poller_interval(has_ws)
+            {
+                continue;
+            }
+            last_poll = Some(now);
+
+            let due = |id: UsageProviderId| {
+                let entry = entries.get(&id);
+                should_poll_provider(
+                    entry.map(|e| e.fingerprint.status),
+                    entry.is_some_and(|e| e.has_data),
+                    entry.map(|e| e.checked_at),
+                    now,
+                )
+            };
+
             let (claude, codex, antigravity, opencode) = tokio::join!(
-                fetch_provider(&state, &deps, UsageProviderId::Claude, false),
-                fetch_provider(&state, &deps, UsageProviderId::Codex, false),
-                fetch_provider(&state, &deps, UsageProviderId::Antigravity, false),
-                fetch_provider(&state, &deps, UsageProviderId::OpenCodeGo, false),
+                async {
+                    if due(UsageProviderId::Claude) {
+                        Some(fetch_provider(&state, &deps, UsageProviderId::Claude, false).await)
+                    } else {
+                        None
+                    }
+                },
+                async {
+                    if due(UsageProviderId::Codex) {
+                        Some(fetch_provider(&state, &deps, UsageProviderId::Codex, false).await)
+                    } else {
+                        None
+                    }
+                },
+                async {
+                    if due(UsageProviderId::Antigravity) {
+                        Some(
+                            fetch_provider(&state, &deps, UsageProviderId::Antigravity, false)
+                                .await,
+                        )
+                    } else {
+                        None
+                    }
+                },
+                async {
+                    if due(UsageProviderId::OpenCodeGo) {
+                        Some(
+                            fetch_provider(&state, &deps, UsageProviderId::OpenCodeGo, false).await,
+                        )
+                    } else {
+                        None
+                    }
+                },
             );
-            let current = [claude, codex, antigravity, opencode];
-            for id in detect_changed_providers(&prev, &current) {
+            let polled: Vec<ProviderUsage> = [claude, codex, antigravity, opencode]
+                .into_iter()
+                .flatten()
+                .collect();
+            let prev: HashMap<UsageProviderId, ProviderFingerprint> = entries
+                .iter()
+                .map(|(k, v)| (*k, v.fingerprint.clone()))
+                .collect();
+            for id in detect_changed_providers(&prev, &polled) {
                 emit_usage_updated(&state, id);
             }
-            for usage in &current {
-                prev.insert(usage.id, fingerprint_of(usage));
+            for usage in polled {
+                entries.insert(
+                    usage.id,
+                    PollerEntry {
+                        fingerprint: fingerprint_of(&usage),
+                        has_data: !usage.groups.is_empty(),
+                        checked_at: now,
+                    },
+                );
             }
         }
     })
