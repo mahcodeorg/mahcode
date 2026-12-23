@@ -21,7 +21,7 @@ pub const DEFAULT_KEEP_RECENT_TURNS: i64 = 5;
 
 const BOT_COLUMNS: &str = "id, project_id, session_id, name, icon, color, instructions, \
     compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, \
-    keep_recent_turns, created_at, updated_at, description";
+    keep_recent_turns, created_at, updated_at, description, context_enabled";
 
 const CHECKPOINT_COLUMNS: &str = "id, bot_id, session_id, summary, tail_start_message_id, \
     divider_message_id, compactor_model, context_tokens_before, pending_external_seed, \
@@ -43,6 +43,8 @@ pub struct BotRecord {
     pub auto_compact_tokens: Option<i64>,
     pub auto_compact_on_idle: bool,
     pub keep_recent_turns: i64,
+    /// Whether Bot Context is maintained and given to this bot.
+    pub context_enabled: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -75,6 +77,7 @@ pub struct BotPatch {
     pub auto_compact_tokens: Option<Option<i64>>,
     pub auto_compact_on_idle: Option<bool>,
     pub keep_recent_turns: Option<i64>,
+    pub context_enabled: Option<bool>,
 }
 
 fn bot_from_row(row: &Row<'_>) -> rusqlite::Result<BotRecord> {
@@ -96,6 +99,7 @@ fn bot_from_row(row: &Row<'_>) -> rusqlite::Result<BotRecord> {
         created_at: row.get(12)?,
         updated_at: row.get(13)?,
         description: row.get(14)?,
+        context_enabled: row.get::<_, i64>(15)? != 0,
     })
 }
 
@@ -148,7 +152,7 @@ impl Database {
         conn.execute(
             &format!(
                 "INSERT INTO bots ({BOT_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
             ),
             params![
                 bot.id,
@@ -166,6 +170,7 @@ impl Database {
                 bot.created_at,
                 bot.updated_at,
                 bot.description,
+                i64::from(bot.context_enabled),
             ],
         )?;
         Ok(())
@@ -278,12 +283,16 @@ impl Database {
         if let Some(keep_recent_turns) = patch.keep_recent_turns {
             bot.keep_recent_turns = keep_recent_turns;
         }
+        let was_enabled = bot.context_enabled;
+        if let Some(context_enabled) = patch.context_enabled {
+            bot.context_enabled = context_enabled;
+        }
         bot.updated_at = Utc::now().timestamp_millis();
 
         conn.execute(
             "UPDATE bots SET name = ?1, icon = ?2, color = ?3, instructions = ?4, \
              compactor_model = ?5, compactor_prompt = ?6, auto_compact_tokens = ?7, \
-             auto_compact_on_idle = ?8, keep_recent_turns = ?9, updated_at = ?10, description = ?11 WHERE id = ?12",
+             auto_compact_on_idle = ?8, keep_recent_turns = ?9, updated_at = ?10, description = ?11, context_enabled = ?13 WHERE id = ?12",
             params![
                 bot.name,
                 bot.icon,
@@ -297,8 +306,24 @@ impl Database {
                 bot.updated_at,
                 bot.description,
                 bot.id,
+                i64::from(bot.context_enabled),
             ],
         )?;
+        if bot.context_enabled && !was_enabled {
+            crate::db_bot_context::resume_context(
+                &conn,
+                &bot.id,
+                bot.session_id.0.as_bytes(),
+                2 * crate::bot_context_extract::CHUNK_CHARS,
+            )?;
+        }
+        // Notes queued while the feature was on must not resurface later.
+        if !bot.context_enabled {
+            conn.execute(
+                "DELETE FROM bot_context_notes WHERE bot_id = ?1 AND message_id IS NULL",
+                params![bot.id],
+            )?;
+        }
         Ok(Some(bot))
     }
 

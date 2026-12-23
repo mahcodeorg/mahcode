@@ -493,7 +493,7 @@ pub(crate) async fn run_external_turn(
     let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
     // Decided BEFORE this turn stamps the model (compares to the previous one).
     let mut pending_checkpoint_id: Option<String> = None;
-    let first_prompt = if conversation_id.is_none() {
+    let mut first_prompt = if conversation_id.is_none() {
         if let Some((cp_id, seed_block)) =
             crate::bot_compactor::build_external_checkpoint_seed(&state, session_id, &user_prompt)
         {
@@ -618,6 +618,7 @@ pub(crate) async fn run_external_turn(
         };
         format!("{}{prompt}", catch_up.unwrap_or_default())
     };
+    let note = crate::bot_context_inject::attach_to_external_prompt(&state, session_id, &user_prompt, &mut first_prompt);
     let memory_enabled =
         crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
     let permission_mode =
@@ -704,6 +705,7 @@ pub(crate) async fn run_external_turn(
                 let _ = child.kill().await;
                 if let Some(task) = &stderr_task { task.abort(); }
                 turn.accum.flush(&state, session_id);
+                crate::bot_context_inject::settle(&state, note, false);
                 turn.finish_children(&state, false, Some("Stopped: the parent session was cancelled."));
                 let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
                 set_status(&state, session_id, SessionStatus::Idle, Some("cancelled"));
@@ -799,6 +801,7 @@ pub(crate) async fn run_external_turn(
     turn.finish_children_at_exit(&state, succeeded_turn);
 
     let succeeded = succeeded_turn;
+    crate::bot_context_inject::settle(&state, note, succeeded);
     // Record the model the engine context now runs under, so the next resume
     // can detect a model switch.
     if succeeded_turn {

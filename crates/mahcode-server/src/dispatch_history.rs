@@ -14,12 +14,33 @@ pub(crate) fn load_session_history(
     db: &Database,
     session_id: &SessionId,
 ) -> Result<Vec<Message>, ServerError> {
+    load(db, session_id, true)
+}
+
+/// Like [`load_session_history`], but from the very first message, including
+/// what earlier checkpoints replaced.
+pub(crate) fn load_full_history(
+    db: &Database,
+    session_id: &SessionId,
+) -> Result<Vec<Message>, ServerError> {
+    load(db, session_id, false)
+}
+
+fn load(
+    db: &Database,
+    session_id: &SessionId,
+    from_checkpoint: bool,
+) -> Result<Vec<Message>, ServerError> {
     let all_records = db.list_messages(session_id)?;
     let tool_records = db.list_tool_calls(session_id)?;
 
     let start_idx = all_records
         .iter()
-        .rposition(|r| r.role == Role::System && r.content.starts_with("<conversation-checkpoint>"))
+        .rposition(|r| {
+            from_checkpoint
+                && r.role == Role::System
+                && r.content.starts_with("<conversation-checkpoint>")
+        })
         .unwrap_or(0);
     let records = &all_records[start_idx..];
 

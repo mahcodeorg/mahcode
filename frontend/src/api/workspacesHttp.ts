@@ -27,7 +27,7 @@ import type {
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export interface WorkspaceHttpClient {
-  request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T>;
+  request<T>(method: HttpMethod, path: string, body?: unknown, timeoutMs?: number): Promise<T>;
 }
 
 /** `GET /api/host` */

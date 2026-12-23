@@ -402,7 +402,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
 }
 
 /// The session that `event` is about, if any.
-fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
+pub(crate) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
     match event {
         SystemEvent::TokenDelta { session_id, .. }
         | SystemEvent::WatchdogStatus { session_id, .. }
@@ -415,6 +415,11 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::ThinkingDelta { session_id, .. }
         | SystemEvent::StepProgress { session_id, .. }
         | SystemEvent::ProviderRetry { session_id, .. }
+        | SystemEvent::CompactionSummaryReady { session_id }
+        | SystemEvent::BotContextUpdateStarted { session_id, .. }
+        | SystemEvent::BotContextProgress { session_id, .. }
+        | SystemEvent::BotContextUpdateFinished { session_id, .. }
+        | SystemEvent::BotContextChanged { session_id, .. }
         | SystemEvent::CompactionStarted { session_id }
         | SystemEvent::CompactionCompleted { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }

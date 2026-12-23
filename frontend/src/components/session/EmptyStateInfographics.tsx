@@ -259,6 +259,7 @@ export function BotSetupSummaryCard({
           <p className="mt-1 truncate text-[10.5px] text-muted" title={compactorModelLabel}>
             {compactorModelLabel}
             {hasCompactorPrompt ? ' · custom prompt' : ''}
+            {bot.context_enabled ? ' · keeps Bot Context' : ''}
           </p>
         </div>
 

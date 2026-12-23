@@ -3,6 +3,8 @@ import { ChevronDown, LayoutList } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
+import type { MahcodeSocket } from '../../../api/ws';
+import { useBotContext } from '../../../session/useBotContext';
 import type { BackgroundProcess, ModelInfo, SessionRecord } from '../../../api/types';
 import { BotOverview, type BotOverviewActions } from './BotOverview';
 import type { TranscriptItem } from '../../../session/state';
@@ -67,6 +69,7 @@ function jumpTo(callId: string) {
  */
 export function useSessionOverview({
   api,
+  socket,
   serverId,
   sessionId,
   items,
@@ -86,6 +89,8 @@ export function useSessionOverview({
   compacting = false,
 }: {
   api: ApiClient;
+  /** Keeps the Bot Context row and viewer current. */
+  socket?: MahcodeSocket;
   serverId: string;
   sessionId: string;
   items: TranscriptItem[];
@@ -179,6 +184,7 @@ export function useSessionOverview({
     () => (attachedSessions && bot ? attachedSessions.filter((s) => s.owner_session_id === bot.session_id) : []),
     [attachedSessions, bot],
   );
+  const botContext = useBotContext(api, socket, bot && botActions && bot.context_enabled ? bot.id : null);
   const { dialog, setDialog, closeDialog } = useOverviewDialog(sessionId);
   /** Opening a dialog dismisses the popover, which would otherwise cover it. */
   const openDialog = useCallback(
@@ -207,6 +213,8 @@ export function useSessionOverview({
         onOpenSettings={openSettings}
         onShowAllSessions={() => openDialog({ kind: 'sessions' })}
         onOpenSchedule={(editing, onSaved) => openDialog({ kind: 'schedule', editing, onSaved })}
+        botContext={botContext}
+        onOpenContext={() => openDialog({ kind: 'context' })}
         schedulesRefreshKey={schedulesRefreshKey}
         isCompacting={compacting}
         compacting={compacting}
@@ -290,6 +298,7 @@ export function useSessionOverview({
       bot={bot ?? null}
       botActions={botActions}
       managedSessions={managedSessions}
+      botContext={botContext}
       onJumpToChange={jump}
     />
   );

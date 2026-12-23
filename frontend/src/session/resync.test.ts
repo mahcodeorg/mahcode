@@ -141,3 +141,36 @@ describe('other live state across a re-fetch', () => {
     expect(run(hydrate(), retry, hydrate(history, record('idle'), 1_000)).retry).toBeNull();
   });
 });
+
+describe('a bot compaction opened midway', () => {
+  const context = (type: string, holds = true) =>
+    event({ type, bot_id: 'b1', trigger: 'compaction', holds_chat: holds, stage: 'extracting', chunk: 1, chunks: 2 });
+  const completed = event({
+    type: 'compaction_completed',
+    tokens_before: 10,
+    tokens_after: 1,
+    original_message_count: 2,
+    compacted_message_count: 1,
+    summary: 'sum',
+  });
+  const reloaded = hydrate(history, record('running', { compacting: true }));
+
+  it('locks from the fetched record and shows both steps as events arrive', () => {
+    let state = run(reloaded);
+    expect(state.compacting).toBe(true);
+    state = run(reloaded, context('bot_context_progress'), event({ type: 'compaction_summary_ready' }));
+    expect(state.compactionSteps).toMatchObject({ summary: 'done', context: { status: 'running', stage: 'extracting' } });
+  });
+
+  it('unlocks on completion, and a run that outlives it does not lock again', () => {
+    const state = run(reloaded, completed, context('bot_context_progress', false));
+    expect(state.compacting).toBe(false);
+  });
+
+  it('keeps the steps across a re-fetch of the same run and drops them for a new one', () => {
+    const started = [hydrate(), event({ type: 'compaction_started' }), context('bot_context_progress')];
+    expect(run(...started, reloaded).compactionSteps?.context?.stage).toBe('extracting');
+    const next = hydrate([...history, divider('d1')], record('running', { compacting: true }));
+    expect(run(...started, next)).toMatchObject({ compacting: true, compactionSteps: null });
+  });
+});

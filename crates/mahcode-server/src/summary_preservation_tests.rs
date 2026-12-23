@@ -420,6 +420,7 @@ fn insert_bot(fx: &Fixture, sid: SessionId, prompt: &str) {
             auto_compact_tokens: None,
             auto_compact_on_idle: false,
             keep_recent_turns: 2,
+            context_enabled: false,
             created_at: now,
             updated_at: now,
         })

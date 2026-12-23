@@ -199,7 +199,7 @@ fn is_external_cli_model(model: Option<&str>) -> bool {
     crate::dispatch_external::detect_external_engine(model, "coder", None).is_some()
 }
 
-fn resolve_compactor_model(
+pub(crate) fn resolve_compactor_model(
     state: &AppState,
     bot_override: Option<&str>,
     caller_override: Option<&str>,
@@ -250,7 +250,7 @@ pub async fn compact_session(
         .try_lock()
         .map_err(|_| ServerError::RunningSession(session_id.to_string()))?;
     let bot = state.db.get_bot_by_session_id(&session_id)?;
-    compact_session_inner(state, session_id, bot.as_ref(), model_override, false).await
+    compact_session_inner(state, session_id, bot.as_ref(), model_override, false, true).await
 }
 
 /// Run a non-destructive split-tail compaction on any session when the caller
@@ -266,7 +266,7 @@ pub(crate) async fn compact_session_locked(
     model_override: Option<&str>,
 ) -> Result<BotCompactOutcome, ServerError> {
     let bot = state.db.get_bot_by_session_id(&session_id)?;
-    compact_session_inner(state, session_id, bot.as_ref(), model_override, true).await
+    compact_session_inner(state, session_id, bot.as_ref(), model_override, true, true).await
 }
 
 /// Run a non-destructive split-tail compaction on the bot identified by `bot_id`.
@@ -283,6 +283,15 @@ pub async fn compact_bot_session(
     state: &AppState,
     bot_id: &str,
 ) -> Result<BotCompactOutcome, ServerError> {
+    compact_bot(state, bot_id, true).await
+}
+
+/// `explicit` is a person or bot asking; automatic triggers pass `false`.
+async fn compact_bot(
+    state: &AppState,
+    bot_id: &str,
+    explicit: bool,
+) -> Result<BotCompactOutcome, ServerError> {
     let bot = state
         .db
         .get_bot(bot_id)?
@@ -293,7 +302,7 @@ pub async fn compact_bot_session(
         .try_lock()
         .map_err(|_| ServerError::RunningSession(bot.session_id.to_string()))?;
 
-    compact_session_inner(state, bot.session_id, Some(&bot), None, false).await
+    compact_session_inner(state, bot.session_id, Some(&bot), None, false, explicit).await
 }
 
 async fn compact_session_inner(
@@ -302,6 +311,7 @@ async fn compact_session_inner(
     bot: Option<&BotRecord>,
     model_override: Option<&str>,
     allow_running_status: bool,
+    explicit: bool,
 ) -> Result<BotCompactOutcome, ServerError> {
     let previous_status = match state.db.get_session(&session_id)? {
         Some(session) if session.status == SessionStatus::Running && !allow_running_status => {
@@ -330,7 +340,12 @@ async fn compact_session_inner(
         keep_recent_turns,
     );
 
+    let context_bot = bot.filter(|b| b.context_enabled);
     if split.older.is_empty() {
+        // Nothing to summarize, but an explicit request still refreshes the page.
+        if explicit && let Some(bot) = context_bot {
+            drop(crate::bot_context_update::spawn_update(state, &bot.id, "compaction"));
+        }
         return Ok(BotCompactOutcome {
             checkpoint_id: prev_checkpoint.as_ref().map(|cp| cp.id.clone()),
             summary: prev_checkpoint.map(|cp| cp.summary),
@@ -367,7 +382,23 @@ async fn compact_session_inner(
 
     let run_guard = CompactionRunGuard::start(state, session_id, previous_status);
 
-    let summary = match crate::bot_compactor_summary::summarize_older(
+    // Summary and context update run side by side; a failed or slow update
+    // never fails the compaction, and committed context edits always stay.
+    let context_started = tokio::time::Instant::now();
+    // The first reading of a long history takes too long to hold the chat for.
+    let context_task = context_bot.and_then(|b| {
+        if state.db.context_state(&b.id).is_ok_and(|s| s.built) {
+            Some(crate::bot_context_update::spawn_held_update(state, &b.id))
+        } else {
+            drop(crate::bot_context_update::spawn_update(
+                state,
+                &b.id,
+                "compaction",
+            ));
+            None
+        }
+    });
+    let summarized = crate::bot_compactor_summary::summarize_older(
         state,
         session_id,
         &selected_model_id,
@@ -375,8 +406,18 @@ async fn compact_session_inner(
         prev_checkpoint.as_ref(),
         &split.older,
     )
-    .await
-    {
+    .await;
+    if summarized.is_ok() && context_task.as_ref().is_some_and(|task| !task.is_finished()) {
+        let _ = state
+            .event_bus
+            .publish(SystemEvent::CompactionSummaryReady { session_id });
+    }
+    // The wait is bounded from the start, not from when the summary is ready.
+    let wait = crate::bot_context_update::COMPACTION_WAIT.saturating_sub(context_started.elapsed());
+    if let Some(task) = context_task {
+        task.wait(wait).await;
+    }
+    let summary = match summarized {
         Ok(summary) => summary,
         Err(err) => {
             run_guard.fail(err.to_string());
@@ -384,7 +425,15 @@ async fn compact_session_inner(
         }
     };
 
-    let tokens_after = estimate_post_compaction_tokens(&summary, &split.tail);
+    let (context_page, notes_covered) = match context_bot {
+        Some(b) => state.db.context_snapshot(&b.id).unwrap_or_else(|error| {
+            tracing::warn!(bot_id = %b.id, %error, "failed to snapshot bot context");
+            (None, 0)
+        }),
+        None => (None, 0),
+    };
+    let tokens_after = estimate_post_compaction_tokens(&summary, &split.tail)
+        + context_page.as_ref().map_or(0, |p| p.chars().count() / 4);
     let divider_content = format!(
         "{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted (kept last {} turns verbatim)\n\n{summary}",
         split.kept_turns
@@ -411,6 +460,16 @@ async fn compact_session_inner(
         created_at: Utc::now().timestamp_millis(),
     };
     state.db.insert_bot_checkpoint(&cp)?;
+    if let Some(b) = context_bot
+        && let Err(error) = state.db.context_store_snapshot(
+            &cp_id,
+            &b.id,
+            context_page.as_deref(),
+            notes_covered,
+        )
+    {
+        tracing::warn!(bot_id = %b.id, %error, "failed to store bot context snapshot");
+    }
 
     // Reset external engine bindings so Claude Code, Antigravity, and Codex
     // each start a fresh conversation seeded with the checkpoint + verbatim tail.
@@ -442,15 +501,25 @@ pub(crate) fn apply_bot_checkpoint_to_native_history(
     session_id: SessionId,
     history: Vec<Message>,
 ) -> Vec<Message> {
-    let Ok(Some(cp)) = state.db.latest_bot_checkpoint(&session_id) else {
-        return history;
+    let mut history = match state.db.latest_bot_checkpoint(&session_id) {
+        Ok(Some(cp)) => {
+            let mut history = build_native_checkpoint_history(
+                session_id,
+                &cp.summary,
+                cp.tail_start_message_id.as_deref(),
+                history,
+            );
+            if let Some(anchor) = history.first_mut() {
+                let block = crate::bot_context_inject::checkpoint_block(state, &cp);
+                anchor.content =
+                    crate::bot_context_inject::prefixed(block, std::mem::take(&mut anchor.content));
+            }
+            history
+        }
+        _ => history,
     };
-    build_native_checkpoint_history(
-        session_id,
-        &cp.summary,
-        cp.tail_start_message_id.as_deref(),
-        history,
-    )
+    crate::bot_context_inject::apply_delivered_notes(state, session_id, &mut history);
+    history
 }
 
 /// Build the one-time seed block for a fresh external CLI conversation when the
@@ -487,7 +556,10 @@ pub(crate) fn build_external_checkpoint_seed(
     {
         tail.pop();
     }
-    let seed = format_external_seed_block(&cp.summary, &tail);
+    let seed = crate::bot_context_inject::prefixed(
+        crate::bot_context_inject::checkpoint_block(state, &cp),
+        format_external_seed_block(&cp.summary, &tail),
+    );
     Some((cp.id, seed))
 }
 
@@ -543,7 +615,9 @@ pub(crate) fn effective_context_tokens_for_checkpoint(
         .filter(|m| !is_bot_checkpoint_divider(&m.content))
         .cloned()
         .collect();
-    Some(estimate_post_compaction_tokens(&cp.summary, &tail) as u64)
+    let context = crate::bot_context_inject::checkpoint_block(state, cp)
+        .map_or(0, |block| block.chars().count() / 4);
+    Some((estimate_post_compaction_tokens(&cp.summary, &tail) + context) as u64)
 }
 
 /// Returns `true` when `session_id` has produced a new non-divider assistant
@@ -627,7 +701,7 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             let task_in_flight = in_flight.clone();
             let bot_id = bot.id.clone();
             tokio::spawn(async move {
-                match compact_bot_session(&task_state, &bot_id).await {
+                match compact_bot(&task_state, &bot_id, false).await {
                     Ok(outcome) if !outcome.noop => {
                         tracing::info!(
                             %session_id,
@@ -698,12 +772,56 @@ pub(crate) fn bot_needs_idle_compaction(
     true
 }
 
-/// Run a single idle-compaction sweep over all bots with
-/// `auto_compact_on_idle` enabled.
+/// Whether `bot` should be idle-compacted now.
+fn idle_compaction_due(state: &AppState, bot: &BotRecord, now: chrono::DateTime<Utc>) -> bool {
+    if !bot.auto_compact_on_idle || is_compacting(&bot.session_id) {
+        return false;
+    }
+    let session = match state.db.get_session(&bot.session_id) {
+        Ok(Some(s)) => s,
+        Ok(None) => return false,
+        Err(error) => {
+            tracing::warn!(bot_id = %bot.id, %error, "failed to load bot session for idle sweep");
+            return false;
+        }
+    };
+    if session.status == SessionStatus::Running
+        || state.db.turn_lock(bot.session_id).try_lock().is_err()
+    {
+        return false;
+    }
+    let messages = match state.db.list_messages(&bot.session_id) {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(bot_id = %bot.id, %error, "failed to load messages for idle sweep");
+            return false;
+        }
+    };
+    let latest_cp = match state.db.latest_bot_checkpoint(&bot.session_id) {
+        Ok(cp) => cp,
+        Err(error) => {
+            tracing::warn!(bot_id = %bot.id, %error, "failed to load checkpoint for idle sweep");
+            return false;
+        }
+    };
+    bot_needs_idle_compaction(&messages, latest_cp.as_ref(), now, BOT_IDLE_COMPACT_AFTER_SECS)
+}
+
+/// Start the hourly context update in the background when it is due.
+fn sweep_context(state: &AppState, bot: &BotRecord, now: chrono::DateTime<Utc>) {
+    if crate::bot_context_update::hourly_due(state, bot, now) {
+        crate::bot_context_update::try_spawn_update(state, &bot.id, "hourly");
+    }
+}
+
+/// Run a single background sweep over all bots: idle compaction for
+/// `auto_compact_on_idle` bots and the hourly context update.
 ///
-/// Skips busy sessions, sessions already compacting, sessions idle for less
-/// than [`BOT_IDLE_COMPACT_AFTER_SECS`], sessions with no new non-divider
-/// messages since their latest checkpoint (anti-loop guard), and noop splits.
+/// Idle compaction skips busy sessions, sessions already compacting, sessions
+/// idle for less than [`BOT_IDLE_COMPACT_AFTER_SECS`], sessions with no new
+/// non-divider messages since their latest checkpoint (anti-loop guard), and
+/// noop splits. When it is due it also updates the context, so the hourly
+/// update does not run as well. Context updates are never awaited here.
 /// Returns the number of non-noop compactions completed.
 pub(crate) async fn sweep_idle_bot_compactions(
     state: &AppState,
@@ -717,58 +835,18 @@ pub(crate) async fn sweep_idle_bot_compactions(
         }
     };
 
-    let mut compacted = 0usize;
+    let mut due = Vec::new();
     for bot in bots {
-        if !bot.auto_compact_on_idle {
-            continue;
+        if idle_compaction_due(state, &bot, now) {
+            due.push(bot);
+        } else if !is_compacting(&bot.session_id) {
+            sweep_context(state, &bot, now);
         }
-        if is_compacting(&bot.session_id) {
-            continue;
-        }
-        let session = match state.db.get_session(&bot.session_id) {
-            Ok(Some(s)) => s,
-            Ok(None) => continue,
-            Err(error) => {
-                tracing::warn!(bot_id = %bot.id, %error, "failed to load bot session for idle sweep");
-                continue;
-            }
-        };
-        if session.status == SessionStatus::Running {
-            continue;
-        }
-        {
-            let lock = state.db.turn_lock(bot.session_id);
-            if lock.try_lock().is_err() {
-                continue;
-            }
-        }
-
-        let messages = match state.db.list_messages(&bot.session_id) {
-            Ok(rows) => rows,
-            Err(error) => {
-                tracing::warn!(bot_id = %bot.id, %error, "failed to load messages for idle sweep");
-                continue;
-            }
-        };
-        let latest_cp = match state.db.latest_bot_checkpoint(&bot.session_id) {
-            Ok(cp) => cp,
-            Err(error) => {
-                tracing::warn!(bot_id = %bot.id, %error, "failed to load checkpoint for idle sweep");
-                continue;
-            }
-        };
-        if !bot_needs_idle_compaction(
-            &messages,
-            latest_cp.as_ref(),
-            now,
-            BOT_IDLE_COMPACT_AFTER_SECS,
-        ) {
-            continue;
-        }
-
-        match compact_bot_session(state, &bot.id).await {
+    }
+    // Side by side, so one bot's slow compaction does not delay the others.
+    let compactions = due.iter().map(|bot| async move {
+        match compact_bot(state, &bot.id, false).await {
             Ok(outcome) if !outcome.noop => {
-                compacted += 1;
                 tracing::info!(
                     session_id = %bot.session_id,
                     bot_id = %bot.id,
@@ -776,9 +854,13 @@ pub(crate) async fn sweep_idle_bot_compactions(
                     kept_tail = outcome.kept_tail_messages,
                     "bot idle auto-compaction completed"
                 );
+                1
             }
-            Ok(_) => {}
-            Err(ServerError::RunningSession(_)) => {}
+            Ok(_) => {
+                sweep_context(state, bot, now);
+                0
+            }
+            Err(ServerError::RunningSession(_)) => 0,
             Err(error) => {
                 tracing::warn!(
                     session_id = %bot.session_id,
@@ -786,10 +868,11 @@ pub(crate) async fn sweep_idle_bot_compactions(
                     %error,
                     "bot idle auto-compaction failed"
                 );
+                0
             }
         }
-    }
-    compacted
+    });
+    futures_util::future::join_all(compactions).await.into_iter().sum()
 }
 
 /// Spawn the periodic background sweep for `auto_compact_on_idle` bots.

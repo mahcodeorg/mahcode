@@ -3,6 +3,8 @@
 use mahcode_core::{MessageId, QuestionOption as EventQuestionOption, SessionId, SystemEvent, ToolCall};
 use mahcode_tools::question::{QuestionArgs, QuestionOption};
 
+use super::{dispatch_turn_locked, publish_error};
+use crate::AppState;
 use crate::db::ToolCallRecord;
 
 pub(crate) fn question_requested_event(
@@ -66,4 +68,56 @@ pub(crate) fn event_from_pending_question(
             arguments: record.arguments,
         },
     )
+}
+
+/// Completes a persisted interactive question call and resumes the original
+/// assistant turn using its stored tool result.
+pub async fn dispatch_answer_question(
+    state: AppState,
+    session_id: SessionId,
+    message_id: MessageId,
+    call_id: String,
+    answer: String,
+) {
+    let lock = state.db.turn_lock(session_id);
+    let _guard = lock.lock().await;
+    dispatch_answer_question_locked(state, session_id, message_id, call_id, answer).await;
+}
+
+pub(crate) async fn dispatch_answer_question_locked(
+    state: AppState,
+    session_id: SessionId,
+    message_id: MessageId,
+    call_id: String,
+    answer: String,
+) {
+    match state
+        .db
+        .answer_question_call(&session_id, message_id, &call_id, &answer)
+    {
+        Ok(true) => {
+            let selected_model = match state.db.get_session(&session_id) {
+                Ok(session) => session.and_then(|session| session.selected_model),
+                Err(error) => {
+                    publish_error(
+                        &state.event_bus,
+                        session_id,
+                        format!("failed to load session model for question continuation: {error}"),
+                    );
+                    return;
+                }
+            };
+            dispatch_turn_locked(state, session_id, Vec::new(), selected_model, None, None).await;
+        }
+        Ok(false) => publish_error(
+            &state.event_bus,
+            session_id,
+            "the question is no longer pending or the answer was already submitted".to_string(),
+        ),
+        Err(error) => publish_error(
+            &state.event_bus,
+            session_id,
+            format!("failed to save question answer: {error}"),
+        ),
+    }
 }

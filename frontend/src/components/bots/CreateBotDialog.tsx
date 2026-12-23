@@ -7,6 +7,7 @@ import {
 } from '../../api/bots';
 import type { ModelInfo } from '../../api/types';
 import { ModelPicker } from '../session/ModelPicker';
+import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from '../session/overview/context/contextText';
 import { AutoCompactSlider } from './AutoCompactSlider';
 import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
@@ -16,6 +17,8 @@ export interface CreateBotDialogProps {
   open: boolean;
   projectLabel?: string;
   models?: readonly ModelInfo[];
+  /** False when the daemon predates Bot Context. */
+  contextSupported?: boolean;
   pending?: boolean;
   error?: string | null;
   onSubmit: (request: CreateBotRequest) => void | Promise<void>;
@@ -31,6 +34,7 @@ export function CreateBotDialog({
   open,
   projectLabel,
   models = [],
+  contextSupported = true,
   pending = false,
   error = null,
   onSubmit,
@@ -45,6 +49,7 @@ export function CreateBotDialog({
   const [model, setModel] = useState('');
   const [autoCompactTokens, setAutoCompactTokens] = useState<number>(DEFAULT_AUTO_COMPACT_TOKENS);
   const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(false);
+  const [keepContext, setKeepContext] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -56,6 +61,7 @@ export function CreateBotDialog({
       setModel('');
       setAutoCompactTokens(DEFAULT_AUTO_COMPACT_TOKENS);
       setAutoCompactOnIdle(false);
+      setKeepContext(false);
     }
   }, [open]);
 
@@ -78,6 +84,7 @@ export function CreateBotDialog({
     const trimmedInstructions = instructions.trim();
     if (trimmedInstructions) req.instructions = trimmedInstructions;
     if (model.trim()) req.model = model.trim();
+    if (contextSupported && keepContext) req.context_enabled = true;
     void onSubmit(req);
   };
 
@@ -91,7 +98,7 @@ export function CreateBotDialog({
         if (e.target === e.currentTarget && !pending) onCancel();
       }}
     >
-      <div className="w-full max-w-2xl rounded-xl border border-border bg-[rgb(var(--panel))] shadow-2xl">
+      <div className="scroll-thin max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-[rgb(var(--panel))] shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
             <h2 className="text-[14px] font-semibold text-fg">New bot</h2>
@@ -251,6 +258,26 @@ export function CreateBotDialog({
               </span>
             </span>
           </label>
+
+          {contextSupported ? (
+            <label
+              htmlFor="bot-create-keep-context"
+              className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-surface/50 px-3 py-2 transition-colors hover:border-border"
+            >
+              <input
+                id="bot-create-keep-context"
+                type="checkbox"
+                checked={keepContext}
+                disabled={pending}
+                onChange={(e) => setKeepContext(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[rgb(var(--accent))]"
+              />
+              <span className="min-w-0 space-y-0.5">
+                <span className="block text-[12px] font-medium text-fg">{CONTEXT_SETTING_TITLE}</span>
+                <span className="block text-[10px] leading-snug text-faint">{CONTEXT_SETTING_HELP}</span>
+              </span>
+            </label>
+          ) : null}
 
           {error ? (
             <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger">

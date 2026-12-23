@@ -212,6 +212,22 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(otherTabHtml).not.toContain('Danger zone');
     expect(otherTabHtml).not.toContain('Delete bot');
   });
+  it('offers Keep Bot Context beside the idle setting only when the daemon reports the field', () => {
+    const render = (context_enabled: boolean | undefined) =>
+      renderToStaticMarkup(
+        <BotSettingsForm
+          bot={{ ...baseBot, context_enabled }}
+          models={testModels}
+          initialTab="compaction"
+          onSave={() => undefined}
+          onClose={() => undefined}
+        />,
+      );
+    expect(render(true)).toMatch(/id="bot-keep-context"[^>]*checked=""/);
+    expect(render(false)).toContain('Keep Bot Context');
+    expect(render(false)).not.toMatch(/id="bot-keep-context"[^>]*checked/);
+    expect(render(undefined)).not.toContain('Keep Bot Context');
+  });
 
   it('opens directly on the Schedules tab with Done footer when clean', () => {
     const dummyApi = {

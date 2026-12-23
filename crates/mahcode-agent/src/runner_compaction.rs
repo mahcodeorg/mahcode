@@ -11,7 +11,8 @@ use crate::compactor::{CompactionTrigger, CompactorConfig, ContextCompactor};
 use crate::context::ContextAssembler;
 use crate::error::AgentError;
 
-const EPHEMERAL_CONTINUATION: &str = "Continue the active task from the compacted checkpoint. Rehydrate relevant details and resume the recent work.";
+/// The synthetic user turn that resumes a task after compaction.
+pub const EPHEMERAL_CONTINUATION: &str = "Continue the active task from the compacted checkpoint. Rehydrate relevant details and resume the recent work.";
 
 impl SessionRunner {
     pub(super) async fn assemble_request_with_compaction(
