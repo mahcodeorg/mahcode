@@ -11,6 +11,7 @@ import { UsagePopover, type UsagePopoverProps } from './UsagePopover';
 const FLYOUT_WIDTH = 300;
 const FLYOUT_GAP = 8;
 const VIEWPORT_PAD = 8;
+const DEFAULT_POPOVER_WIDTH = 420;
 
 export interface UsageSurfaceAnchor {
   ref: RefObject<HTMLElement | null>;
@@ -36,23 +37,27 @@ export interface UsageSurfaceProps extends Omit<UsageSurfaceContentProps, 'onClo
 export interface FlyoutPosition {
   left: number;
   top: number;
+  maxHeight: number;
 }
 
 /** Compute fixed position for the desktop detail flyout beside the popover rect. */
 export function placeDetailFlyout(
   popoverRect: { left: number; right: number; top: number },
   viewport: { width: number; height: number },
+  flyoutHeight = 200,
 ): FlyoutPosition {
   const rightLeft = popoverRect.right + FLYOUT_GAP;
   const left =
     rightLeft + FLYOUT_WIDTH <= viewport.width - VIEWPORT_PAD
       ? rightLeft
       : Math.max(VIEWPORT_PAD, popoverRect.left - FLYOUT_GAP - FLYOUT_WIDTH);
+  const maxHeight = Math.max(0, viewport.height - VIEWPORT_PAD * 2);
+  const clampedHeight = Math.min(Math.max(0, flyoutHeight), maxHeight);
   const top = Math.max(
     VIEWPORT_PAD,
-    Math.min(popoverRect.top, viewport.height - VIEWPORT_PAD - 200),
+    Math.min(popoverRect.top, viewport.height - VIEWPORT_PAD - clampedHeight),
   );
-  return { left, top };
+  return { left, top, maxHeight };
 }
 
 function DesktopDetailFlyout({
@@ -74,17 +79,23 @@ function DesktopDetailFlyout({
   onModeChange: (mode: UsageMode) => void;
   onBack: () => void;
 }) {
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<FlyoutPosition | null>(null);
 
   const updatePos = useCallback(() => {
     const dialogEl = anchorContentRef.current?.closest('[role="dialog"]');
     if (!dialogEl) return;
     const rect = dialogEl.getBoundingClientRect();
+    const measuredHeight = flyoutRef.current?.getBoundingClientRect().height ?? 200;
     setPos(
-      placeDetailFlyout(rect, {
-        width: window.innerWidth,
-        height: window.innerHeight,
-      }),
+      placeDetailFlyout(
+        rect,
+        {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        },
+        measuredHeight,
+      ),
     );
   }, [anchorContentRef]);
 
@@ -96,7 +107,7 @@ function DesktopDetailFlyout({
       window.removeEventListener('resize', updatePos);
       window.removeEventListener('scroll', updatePos, true);
     };
-  }, [updatePos]);
+  }, [updatePos, provider.id]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -111,11 +122,12 @@ function DesktopDetailFlyout({
 
   const flyout = (
     <div
+      ref={flyoutRef}
       data-popover-inside="true"
-      className="fixed z-popover"
+      className="fixed z-popover overflow-y-auto rounded-xl"
       style={
         pos
-          ? { left: pos.left, top: pos.top }
+          ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight }
           : { visibility: 'hidden', left: 0, top: 0 }
       }
     >
@@ -217,20 +229,17 @@ export function UsageSheetContent({
   );
 }
 
-export function UsageSurface({
-  open,
+function UsageSurfaceOpen({
   anchor,
   onOpenChange,
   onClose,
   initialSelectedId = null,
   ...panelProps
-}: UsageSurfaceProps) {
+}: Omit<UsageSurfaceProps, 'open'>) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const fallbackAnchorRef = useRef<HTMLElement | null>(null);
   const popoverContentRef = useRef<HTMLDivElement | null>(null);
   const [selectedId, setSelectedId] = useState<UsageProviderId | null>(initialSelectedId);
-
-  if (!open) return null;
 
   const providers = orderedProviders(panelProps.overview, panelProps.prefs);
   const selectedProvider =
@@ -260,22 +269,14 @@ export function UsageSurface({
     focusRow(id);
   };
 
-  const handleDesktopPopoverClose = () => {
-    if (selectedId !== null) {
-      handleBack();
-      return;
-    }
-    handleClose();
-  };
-
   return (
     <>
       <Popover
         anchorRef={anchor?.ref ?? fallbackAnchorRef}
-        onClose={desktop ? handleDesktopPopoverClose : handleClose}
+        onClose={handleClose}
         side={anchor?.side ?? 'up'}
         align={anchor?.align ?? 'end'}
-        width={anchor?.width ?? 380}
+        width={anchor?.width ?? DEFAULT_POPOVER_WIDTH}
         maxHeight={anchor?.maxHeight ?? 520}
         label="Usage · all agents"
         sheetOnMobile
@@ -297,7 +298,7 @@ export function UsageSurface({
               }}
               onHoverProvider={setSelectedId}
               onOpenHistory={panelProps.onOpenHistory}
-              onClose={handleDesktopPopoverClose}
+              onClose={handleClose}
             />
           </div>
         ) : (
@@ -309,7 +310,7 @@ export function UsageSurface({
         )}
       </Popover>
 
-      {desktop && selectedProvider && (
+      {desktop && selectedProvider !== null && (
         <DesktopDetailFlyout
           anchorContentRef={popoverContentRef}
           provider={selectedProvider}
@@ -323,4 +324,9 @@ export function UsageSurface({
       )}
     </>
   );
+}
+
+export function UsageSurface({ open, ...rest }: UsageSurfaceProps) {
+  if (!open) return null;
+  return <UsageSurfaceOpen {...rest} />;
 }

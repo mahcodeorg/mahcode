@@ -48,9 +48,13 @@ export function headlineWindow(provider: ProviderUsage): UsageWindow | null {
   return group.windows.find((w) => w.id === provider.headline?.window_id) ?? null;
 }
 
+function clampUsed(used: number): number {
+  return Number.isFinite(used) ? Math.min(1, Math.max(0, used)) : 0;
+}
+
 /** Convert a `used` fraction (`0..1`) to the displayed fraction for `mode`. */
 export function displayFraction(used: number, mode: UsageMode): number {
-  const clamped = Math.min(1, Math.max(0, used));
+  const clamped = clampUsed(used);
   return mode === 'left' ? 1 - clamped : clamped;
 }
 
@@ -102,14 +106,17 @@ export function groupSummary(provider: ProviderUsage, mode: UsageMode): UsageGro
   const items: UsageGroupSummaryItem[] = [];
   for (const group of provider.groups) {
     if (group.windows.length === 0) continue;
-    const worst = group.windows.reduce((a, b) => (b.used_fraction > a.used_fraction ? b : a));
-    const shown = displayFraction(worst.used_fraction, mode);
+    const worst = group.windows.reduce((a, b) =>
+      clampUsed(b.used_fraction) > clampUsed(a.used_fraction) ? b : a,
+    );
+    const worstUsed = clampUsed(worst.used_fraction);
+    const shown = displayFraction(worstUsed, mode);
     items.push({
       label: group.label,
-      usedFraction: worst.used_fraction,
+      usedFraction: worstUsed,
       displayFraction: shown,
       percent: formatPercent(shown),
-      tone: rowTone(worst.used_fraction),
+      tone: rowTone(worstUsed),
     });
   }
   return items;
@@ -135,11 +142,15 @@ export function worstProvider(
   if (attention) return attention;
 
   let best = visible[0]!;
-  let bestUsed = headlineWindow(best)?.used_fraction ?? -1;
+  const headlineUsed = (p: ProviderUsage): number => {
+    const hw = headlineWindow(p);
+    return hw ? clampUsed(hw.used_fraction) : -1;
+  };
+  let bestUsed = headlineUsed(best);
 
   for (let i = 1; i < visible.length; i += 1) {
     const candidate = visible[i]!;
-    const used = headlineWindow(candidate)?.used_fraction ?? -1;
+    const used = headlineUsed(candidate);
     if (used > bestUsed) {
       best = candidate;
       bestUsed = used;

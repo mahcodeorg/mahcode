@@ -8,7 +8,12 @@ import refreshFailedFixture from '../../test/fixtures/usage/refresh-failed.json'
 import signInRequiredFixture from '../../test/fixtures/usage/sign-in-required.json';
 import staleFixture from '../../test/fixtures/usage/stale.json';
 import { callComponent } from '../../testutil/callComponent';
-import { handlePopoverKeyDown, resolvePopoverKey, UsagePopover } from './UsagePopover';
+import {
+  handlePopoverKeyDown,
+  resolveActiveRowIndex,
+  resolvePopoverKey,
+  UsagePopover,
+} from './UsagePopover';
 import { UsageRow } from './UsageRow';
 
 const allOk = allOkFixture as UsageOverview;
@@ -166,11 +171,23 @@ describe('UsagePopover', () => {
     expect(resolvePopoverKey('Enter', 1, 4)).toEqual({ nextIndex: 1, action: 'details' });
     expect(resolvePopoverKey('ArrowLeft', 1, 4)).toEqual({ nextIndex: 1, action: 'close' });
     expect(resolvePopoverKey('Escape', 1, 4)).toEqual({ nextIndex: 1, action: 'close' });
+    expect(resolveActiveRowIndex(-1, 3)).toBe(0);
+    expect(resolveActiveRowIndex(5, 3)).toBe(2);
+    expect(resolveActiveRowIndex(0, 0)).toBe(-1);
 
     const onFocusIndex = vi.fn();
     const onOpenDetails = vi.fn();
     const onClose = vi.fn();
     const onOpenHistory = vi.fn();
+
+    // Escape calls stopPropagation so Popover's document listener doesn't fire twice
+    const escStop = vi.fn();
+    handlePopoverKeyDown(
+      { key: 'Escape', target: {} as EventTarget, preventDefault: vi.fn(), stopPropagation: escStop },
+      { activeIndex: 0, rowCount: 4, onFocusIndex, onOpenDetails, onClose },
+    );
+    expect(escStop).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
 
     // Enter on the "Usage details & history" button does not hijack into onOpenDetails
     const historyPrevent = vi.fn();
@@ -202,7 +219,27 @@ describe('UsagePopover', () => {
     expect(onOpenDetails).toHaveBeenCalledWith('codex');
   });
 
-  it('invokes row detail and refresh callbacks on click', () => {
+  it('renders No data for ok provider with null headline, keeps refresh button outside menuitem, and supports R shortcut', () => {
+    const noHeadlineOverview: UsageOverview = {
+      providers: [
+        {
+          ...allOk.providers[0]!,
+          groups: [],
+          headline: null,
+        },
+      ],
+    };
+    const noDataHtml = renderToStaticMarkup(
+      <UsagePopover
+        overview={noHeadlineOverview}
+        prefs={DEFAULT_USAGE_PREFS}
+        nowMs={NOW_MS}
+        {...noopHandlers()}
+      />,
+    );
+    expect(noDataHtml).toContain('No data');
+    expect(noDataHtml).not.toContain('>OK<');
+
     const onRefresh = vi.fn();
     const onOpenDetails = vi.fn();
     const codex = allOk.providers.find((p) => p.id === 'codex')!;
@@ -214,6 +251,17 @@ describe('UsagePopover', () => {
       onRefresh,
       onOpenDetails,
     });
+
+    const [menuitem] = findElements(tree, (el) => el.props.role === 'menuitem');
+    expect(menuitem).toBeDefined();
+    expect(menuitem!.props['aria-keyshortcuts']).toBe('R');
+
+    // Refresh button is a sibling of role="menuitem", not nested inside it
+    const nestedRefresh = findElements(
+      menuitem!,
+      (el) => el.type === 'button' && el.props['aria-label'] === 'Refresh Codex',
+    );
+    expect(nestedRefresh).toHaveLength(0);
 
     const stopPropagation = vi.fn();
     const [refreshBtn] = findElements(
@@ -228,7 +276,21 @@ describe('UsagePopover', () => {
     expect(onRefresh).toHaveBeenCalledWith('codex');
     expect(onOpenDetails).not.toHaveBeenCalled();
 
-    (tree.props.onClick as () => void)();
+    // Keyboard shortcut R on focused menuitem triggers refresh
+    const keyPrevent = vi.fn();
+    const keyStop = vi.fn();
+    (
+      menuitem!.props.onKeyDown as (e: {
+        key: string;
+        preventDefault: () => void;
+        stopPropagation: () => void;
+      }) => void
+    )({ key: 'r', preventDefault: keyPrevent, stopPropagation: keyStop });
+    expect(keyPrevent).toHaveBeenCalledTimes(1);
+    expect(keyStop).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+
+    (menuitem!.props.onClick as () => void)();
     expect(onOpenDetails).toHaveBeenCalledWith('codex');
   });
 });

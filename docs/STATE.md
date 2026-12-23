@@ -6,6 +6,11 @@
 
 ---
 
+### E9 review fixes — usage frontend (2026-12-23)
+
+- Independent review of Q0–Q9: outside click closes popover + flyout together; selection resets on close; NaN-safe fractions; flyout clamped by its measured height; first row focused on open, Esc no longer double-fires; valid menu DOM (refresh button beside the menuitem, `R` shortcut); history dialog takes and returns focus; "No data", "resetting now", "Min left"; popover 420px; Used/Left toggle moved top-right like the reference.
+- Gates: `tsc -b` clean, `vitest run` 1,565 passed, `check-naming.sh` clean.
+
 ### E9 Q9 — usage surface: desktop popover + mobile sheet (2026-12-23)
 
 - `UsageSurface.tsx` is the single mount point for the status-bar strip (Q4): `ui/Popover` with the usage list (`UsagePopover variant="embedded"`); desktop detail card is a portalled flyout beside the popover (`data-popover-inside`, flips left near the edge, ←/Esc close only the card). Phones: Popover's own bottom sheet with list ↔ detail drill-in and a 44px back button; rows/buttons get 44px targets (`variant="sheet"`). `UsagePanel` removed (folded into UsageSurface).

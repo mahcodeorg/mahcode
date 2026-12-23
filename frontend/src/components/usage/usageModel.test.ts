@@ -47,6 +47,57 @@ describe('usageModel', () => {
     expect(formatPercent(displayFraction(0.39, 'left'))).toBe('61%');
     expect(formatPercent(displayFraction(1.2, 'used'))).toBe('100%');
     expect(formatPercent(displayFraction(-0.1, 'used'))).toBe('0%');
+    expect(displayFraction(Number.NaN, 'used')).toBe(0);
+    expect(displayFraction(Number.POSITIVE_INFINITY, 'used')).toBe(0);
+    expect(displayFraction(Number.NaN, 'left')).toBe(1);
+  });
+
+  it('guards NaN fractions in groupSummary and worstProvider', () => {
+    const nanOverview: UsageOverview = {
+      providers: [
+        {
+          id: 'claude',
+          label: 'Claude',
+          plan: null,
+          status: 'ok',
+          message: null,
+          fetched_at: null,
+          can_refresh: false,
+          groups: [
+            {
+              label: 'A',
+              windows: [{ id: '5h', label: '5h', used_fraction: Number.NaN, resets_at: null }],
+            },
+            {
+              label: 'B',
+              windows: [{ id: '5h', label: '5h', used_fraction: 0.4, resets_at: null }],
+            },
+          ],
+          headline: { group: 'A', window_id: '5h' },
+        },
+        {
+          id: 'codex',
+          label: 'Codex',
+          plan: null,
+          status: 'ok',
+          message: null,
+          fetched_at: null,
+          can_refresh: false,
+          groups: [
+            {
+              label: 'System default',
+              windows: [{ id: '5h', label: '5h', used_fraction: 0.3, resets_at: null }],
+            },
+          ],
+          headline: { group: 'System default', window_id: '5h' },
+        },
+      ],
+    };
+
+    const summary = groupSummary(nanOverview.providers[0]!, 'used');
+    expect(summary[0]!.usedFraction).toBe(0);
+    expect(summary[1]!.usedFraction).toBeCloseTo(0.4);
+    expect(worstProvider(nanOverview, DEFAULT_USAGE_PREFS)?.id).toBe('codex');
   });
 
   it('resolves headlineWindow', () => {

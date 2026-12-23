@@ -103,16 +103,24 @@ describe('UsageSurface', () => {
     expect(insideShell).not.toContain('aria-label="Codex usage details"');
     expect(outsideShell).toContain('aria-label="Codex usage details"');
     expect(outsideShell).toContain('w-[300px]');
+
+    // Closing Popover (e.g. outside click) closes everything even when flyout is open
+    lastPopoverProps?.onClose();
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('placeDetailFlyout places right when space allows and flips left near right edge', () => {
+  it('placeDetailFlyout places right when space allows, flips left near right edge, and clamps to measured height', () => {
     expect(
-      placeDetailFlyout({ left: 100, right: 480, top: 80 }, { width: 1200, height: 800 }),
-    ).toEqual({ left: 488, top: 80 });
+      placeDetailFlyout({ left: 100, right: 480, top: 80 }, { width: 1200, height: 800 }, 320),
+    ).toEqual({ left: 488, top: 80, maxHeight: 784 });
 
     expect(
-      placeDetailFlyout({ left: 800, right: 1180, top: 80 }, { width: 1200, height: 800 }),
-    ).toEqual({ left: 492, top: 80 });
+      placeDetailFlyout({ left: 800, right: 1180, top: 80 }, { width: 1200, height: 800 }, 320),
+    ).toEqual({ left: 492, top: 80, maxHeight: 784 });
+
+    expect(
+      placeDetailFlyout({ left: 100, right: 480, top: 700 }, { width: 1200, height: 800 }, 400),
+    ).toEqual({ left: 488, top: 392, maxHeight: 784 });
   });
 
   it('renders UsageSheetContent inside Popover on mobile and switches between list and full-width detail card', () => {
@@ -183,7 +191,8 @@ describe('UsageSurface', () => {
       onRefresh: vi.fn(),
       onOpenDetails: vi.fn(),
     });
-    (tree.props.onMouseEnter as () => void)();
+    const menuitem = tree.props.children[0];
+    (menuitem.props.onMouseEnter as () => void)();
     expect(onHover).toHaveBeenCalledWith('codex');
   });
 });

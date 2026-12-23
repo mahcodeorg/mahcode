@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { clsx } from 'clsx';
 import { ChevronRight, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import type { UsageOverview, UsagePrefs, UsageProviderId } from '../../api/usage';
@@ -61,7 +61,9 @@ export function resolvePopoverKey(
 }
 
 export function handlePopoverKeyDown(
-  e: Pick<KeyboardEvent<HTMLDivElement>, 'key' | 'target' | 'preventDefault'>,
+  e: Pick<KeyboardEvent<HTMLDivElement>, 'key' | 'target' | 'preventDefault'> & {
+    stopPropagation?: () => void;
+  },
   ctx: {
     activeIndex: number;
     rowCount: number;
@@ -81,12 +83,20 @@ export function handlePopoverKeyDown(
   }
   e.preventDefault();
   if (res.action === 'close') {
+    if (e.key === 'Escape') {
+      e.stopPropagation?.();
+    }
     ctx.onClose();
     return;
   }
   if (res.action === 'focus') {
     ctx.onFocusIndex(res.nextIndex);
   }
+}
+
+/** Resolve the clamped active menuitem index for `rowCount` rows. */
+export function resolveActiveRowIndex(focusedIndex: number, rowCount: number): number {
+  return rowCount === 0 ? -1 : Math.max(0, Math.min(focusedIndex, rowCount - 1));
 }
 
 export function UsagePopover({
@@ -106,8 +116,14 @@ export function UsagePopover({
   const providers = orderedProviders(overview, prefs);
   const [focusedIndex, setFocusedIndex] = useState<number>(providers.length > 0 ? 0 : -1);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const activeIndex =
-    providers.length === 0 ? -1 : Math.min(focusedIndex, providers.length - 1);
+  const activeIndex = resolveActiveRowIndex(focusedIndex, providers.length);
+
+  useEffect(() => {
+    if (variant === 'sheet' || activeIndex < 0) return;
+    rowRefs.current[activeIndex]?.focus();
+    // Focus initial active row on mount for desktop keyboard navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const isRefreshingAll =
     typeof refreshing === 'boolean' ? refreshing : refreshing.size > 0;
@@ -139,7 +155,7 @@ export function UsagePopover({
         'overflow-hidden',
         isChromeLess
           ? 'w-full'
-          : 'w-[380px] max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-surface shadow-2xl',
+          : 'w-[420px] max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-surface shadow-2xl',
       )}
     >
       <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">

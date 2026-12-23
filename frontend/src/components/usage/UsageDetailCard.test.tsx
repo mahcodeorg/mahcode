@@ -144,4 +144,35 @@ describe('UsageDetailCard', () => {
     expect(staleHtml).toContain('Last refresh timed out; showing cached usage.');
     expect(staleHtml).toContain('role="progressbar"');
   });
+
+  it('renders resetting now when resetIn returns now', () => {
+    const pastReset = {
+      ...grouped,
+      groups: [
+        {
+          label: 'System default',
+          windows: [
+            {
+              id: '5h',
+              label: '5h',
+              used_fraction: 0.5,
+              resets_at: '2026-12-23T01:00:00Z',
+            },
+          ],
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <UsageDetailCard
+        provider={pastReset}
+        mode="used"
+        nowMs={NOW_MS}
+        onRefresh={() => undefined}
+        onModeChange={() => undefined}
+        onBack={() => undefined}
+      />,
+    );
+    expect(html).toContain('resetting now');
+    expect(html).not.toContain('resets in now');
+  });
 });

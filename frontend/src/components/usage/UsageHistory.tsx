@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { clsx } from 'clsx';
 import { X } from 'lucide-react';
 import type {
@@ -144,6 +144,31 @@ function ProviderWindowList({
   );
 }
 
+function UsageHistoryCloseButton({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const prev = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    return () => {
+      prev?.focus?.();
+    };
+  }, []);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-label="Close"
+      onClick={onClose}
+      className="rounded-md p-1 text-muted transition hover:bg-fg/10 hover:text-fg"
+    >
+      <X className="h-4 w-4" aria-hidden />
+    </button>
+  );
+}
+
 export function UsageHistory({
   overview,
   history,
@@ -194,14 +219,7 @@ export function UsageHistory({
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h2 className="text-[14px] font-semibold text-fg">Usage details &amp; history</h2>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="rounded-md p-1 text-muted transition hover:bg-fg/10 hover:text-fg"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
+          <UsageHistoryCloseButton onClose={onClose} />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-[220px_1fr]">
@@ -286,7 +304,7 @@ export function UsageHistory({
                 <div className="mt-0.5 font-semibold tabular-nums text-fg">{latestText}</div>
               </div>
               <div>
-                <div className="text-muted">Peak</div>
+                <div className="text-muted">{mode === 'left' ? 'Min left' : 'Peak'}</div>
                 <div className="mt-0.5 font-semibold tabular-nums text-fg">{peakText}</div>
               </div>
               <div>

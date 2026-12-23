@@ -103,12 +103,47 @@ export function UsageDetailCard({
           </div>
         )}
 
-        {provider.groups.map((group) => (
+        {provider.groups.length === 0 && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              title={modeTooltip}
+              aria-label={modeTooltip}
+              onClick={() => onModeChange(nextMode)}
+              className={clsx(
+                'inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-fg/[0.04] px-2.5 py-1 text-xs font-medium text-fg transition hover:bg-fg/[0.08]',
+                variant === 'sheet' && 'min-h-[44px] px-3.5',
+              )}
+            >
+              <span>{mode === 'used' ? 'Used' : 'Left'}</span>
+              <ArrowUpDown className="h-3 w-3 text-muted" aria-hidden />
+            </button>
+          </div>
+        )}
+
+        {provider.groups.map((group, groupIdx) => (
           <div
             key={group.label}
             className="flex flex-col gap-2.5 rounded-lg border border-border/60 bg-fg/[0.02] p-3"
           >
-            <div className="text-[13px] font-semibold text-fg">{group.label}</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[13px] font-semibold text-fg">{group.label}</div>
+              {groupIdx === 0 && (
+                <button
+                  type="button"
+                  title={modeTooltip}
+                  aria-label={modeTooltip}
+                  onClick={() => onModeChange(nextMode)}
+                  className={clsx(
+                    'inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-fg/[0.04] px-2.5 py-1 text-xs font-medium text-fg transition hover:bg-fg/[0.08]',
+                    variant === 'sheet' && 'min-h-[44px] px-3.5',
+                  )}
+                >
+                  <span>{mode === 'used' ? 'Used' : 'Left'}</span>
+                  <ArrowUpDown className="h-3 w-3 text-muted" aria-hidden />
+                </button>
+              )}
+            </div>
             {group.windows.map((win) => {
               const reset = resetIn(win.resets_at, nowMs);
               const shown = displayFraction(win.used_fraction, mode);
@@ -120,7 +155,9 @@ export function UsageDetailCard({
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="font-medium text-fg">{win.label}</span>
                       {reset && (
-                        <span className="truncate text-muted">· resets in {reset}</span>
+                        <span className="truncate text-muted">
+                          · {reset === 'now' ? 'resetting now' : `resets in ${reset}`}
+                        </span>
                       )}
                       {win.multiplier && (
                         <span className="shrink-0 rounded bg-accent/15 px-1 text-[10px] font-semibold leading-[14px] text-accent">
@@ -153,22 +190,6 @@ export function UsageDetailCard({
             })}
           </div>
         ))}
-      </div>
-
-      <div className="flex items-center justify-end border-t border-border/60 px-3 py-2">
-        <button
-          type="button"
-          title={modeTooltip}
-          aria-label={modeTooltip}
-          onClick={() => onModeChange(nextMode)}
-          className={clsx(
-            'inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-fg/[0.04] px-2.5 py-1 text-xs font-medium text-fg transition hover:bg-fg/[0.08]',
-            variant === 'sheet' && 'min-h-[44px] px-3.5',
-          )}
-        >
-          <span>{mode === 'used' ? 'Used' : 'Left'}</span>
-          <ArrowUpDown className="h-3 w-3 text-muted" aria-hidden />
-        </button>
       </div>
     </div>
   );

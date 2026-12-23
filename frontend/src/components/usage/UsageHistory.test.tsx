@@ -76,6 +76,10 @@ describe('UsageHistory', () => {
     expect(html30).toContain('text-warn');
     expect(html30).toContain('text-danger');
     expect(html30).toContain('<circle');
+
+    const leftHtml = renderToStaticMarkup(<UsageHistory {...baseProps()} range={30} mode="left" />);
+    expect(leftHtml).toContain('Min left');
+    expect(leftHtml).not.toContain('>Peak<');
   });
 
   it('calls onRangeChange, onSelect, and onClose on user interactions and Escape', () => {
@@ -89,11 +93,11 @@ describe('UsageHistory', () => {
     (thirtyBtn.props.onClick as () => void)();
     expect(props.onRangeChange).toHaveBeenCalledWith(30);
 
-    const closeBtn = findElements(
+    const closeEl = findElements(
       tree,
-      (el) => el.type === 'button' && el.props['aria-label'] === 'Close',
+      (el) => typeof el.type === 'function' && el.type.name === 'UsageHistoryCloseButton',
     )[0]!;
-    (closeBtn.props.onClick as () => void)();
+    (closeEl.props.onClose as () => void)();
     expect(props.onClose).toHaveBeenCalledTimes(1);
 
     // Invoke ProviderWindowList to test window selection callback
