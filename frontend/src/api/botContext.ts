@@ -16,7 +16,7 @@ export type BotContextSection = (typeof CONTEXT_SECTIONS)[number];
 
 export type BotContextStatus = 'active' | 'done' | 'outdated';
 export type BotContextTrigger = 'compaction' | 'idle' | 'limit' | 'manual' | 'user';
-export type BotContextStage = 'reading' | 'extracting' | 'verifying' | 'saving';
+export type BotContextStage = 'reading' | 'extracting' | 'verifying' | 'saving' | 'cleaning';
 
 export interface BotContextItem {
   id: string;

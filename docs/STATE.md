@@ -6,6 +6,11 @@
 
 ---
 
+### Bot Context is cleaned up after each update (2026-12-24)
+
+- An update that read new messages ends with a review of all active items (`bot_context_review.rs`): close, merge or shorten, guarded in code, judged by the verify request, at most a third of the page per run, undoable. Undone or reopened items are left alone. Soft target 6,000 characters; the card shows "Cleaning up".
+- Checked with `wirellm/main` on copies of four live pages (report in `.tmp/context-cleanup/report.md`). Removals are mostly right but recall is limited: finished one-off requests, answered questions and some status reports often stay. The stricter decision/duplicate guards and the extraction prompt change were not run against a real model.
+
 ### Bot Context: no hourly update, one ahead of a size compaction (2026-12-24)
 
 - A busy chat is no longer read hourly. A finished turn at 85% or more of `auto_compact_tokens` (below it, with unread messages) starts one update per compaction cycle (`bot_context_trigger.rs`, `bot_context_state.limit_cycle`). The quiet-chat rule is unchanged but for its wait, now 40 minutes (was 30); retries and unfinished first readings only while one of the two holds. Compaction never waits for the new update.

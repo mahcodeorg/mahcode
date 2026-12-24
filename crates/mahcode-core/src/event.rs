@@ -359,7 +359,7 @@ pub enum SystemEvent {
         bot_id: String,
         /// `idle`, `limit` or `manual`.
         trigger: String,
-        /// `reading`, `extracting`, `verifying` or `saving`.
+        /// `reading`, `extracting`, `verifying`, `saving` or `cleaning`.
         stage: String,
         /// One-based transcript chunk being processed.
         chunk: usize,

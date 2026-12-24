@@ -370,6 +370,22 @@ impl Database {
         Ok(())
     }
 
+    /// Items the user brought back, by undo or by making them active again.
+    pub fn context_restored_items(
+        &self,
+        bot_id: &str,
+    ) -> Result<std::collections::HashSet<String>, ServerError> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT item_id FROM bot_context_changes
+             WHERE bot_id = ?1 AND actor = 'user' AND (action = 'undo' OR
+                 (json_extract(before_json, '$.status') != 'active'
+                  AND json_extract(after_json, '$.status') = 'active'))",
+        )?;
+        let rows = stmt.query_map(params![bot_id], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
+    }
+
     /// Newest-first change log.
     pub fn context_changes(
         &self,

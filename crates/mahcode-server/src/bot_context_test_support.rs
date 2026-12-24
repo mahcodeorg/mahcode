@@ -31,6 +31,7 @@ pub(crate) const PROJECT: &str = "auto-project";
 pub(crate) enum Kind {
     Extract,
     Verify,
+    Review,
     Summary,
     Turn,
 }
@@ -52,6 +53,9 @@ pub(crate) struct Model {
     pub extract_delay_ms: AtomicU64,
     /// Raw replies for the next extraction calls.
     pub raw_replies: Mutex<Vec<String>>,
+    /// Replies for the next clean-up calls; none left means no changes.
+    pub review_replies: Mutex<Vec<String>>,
+    pub fail_review: AtomicBool,
 }
 
 fn directives(input: &str) -> Vec<Value> {
@@ -107,6 +111,8 @@ impl LlmProvider for Model {
             .to_string();
         let kind = if system.contains("short page of facts") {
             Kind::Extract
+        } else if system.contains("tidy a page of facts") {
+            Kind::Review
         } else if system.contains("check proposed edits") {
             Kind::Verify
         } else if input.contains("<older-transcript>") {
@@ -150,6 +156,17 @@ impl LlmProvider for Model {
                     json!({ "edits": directives(&input) }).to_string()
                 } else {
                     raw.remove(0)
+                }
+            }
+            Kind::Review => {
+                if let Some(err) = down(&self.fail_review) {
+                    return Err(err);
+                }
+                let mut replies = self.review_replies.lock().unwrap();
+                if replies.is_empty() {
+                    json!({ "changes": [] }).to_string()
+                } else {
+                    replies.remove(0)
                 }
             }
             Kind::Verify => {
@@ -224,6 +241,8 @@ pub(crate) fn fixture() -> Fixture {
         slow_steps: 0.into(),
         extract_delay_ms: 0.into(),
         raw_replies: Mutex::default(),
+        review_replies: Mutex::default(),
+        fail_review: false.into(),
     });
     let mut state = crate::automation_test_support::harness().state;
     state.db = db;

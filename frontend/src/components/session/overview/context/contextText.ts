@@ -23,6 +23,7 @@ export const STAGE_LABELS: Record<BotContextStage, string> = {
   extracting: 'Extracting facts',
   verifying: 'Verifying',
   saving: 'Saving',
+  cleaning: 'Cleaning up',
 };
 
 export const ACTION_LABELS: Record<BotContextAction, string> = {
