@@ -211,32 +211,10 @@ impl ContextCompactor {
         self
     }
 
-    /// Estimate the token count of `messages` using a conservative heuristic
-    /// (one token per four characters, rounded up), covering message
-    /// content, tool calls, tool results, and reasoning traces.
+    /// Estimate the tokens `messages` take in a request: see
+    /// [`crate::context_size::sent_tokens`].
     pub fn estimate_tokens(messages: &[Message]) -> usize {
-        messages.iter().map(Self::estimate_message_tokens).sum()
-    }
-
-    /// Estimate the token count of a single message.
-    fn estimate_message_tokens(message: &Message) -> usize {
-        let mut total = Self::estimate_text_tokens(&message.content);
-        for call in &message.tool_calls {
-            total += Self::estimate_text_tokens(&call.name);
-            total += Self::estimate_text_tokens(&call.arguments.to_string());
-        }
-        for result in &message.tool_results {
-            total += Self::estimate_text_tokens(&result.output);
-        }
-        if let Some(thinking) = &message.thinking {
-            total += Self::estimate_text_tokens(thinking);
-        }
-        total
-    }
-
-    /// Estimate the token count of `text`.
-    fn estimate_text_tokens(text: &str) -> usize {
-        text.chars().count().div_ceil(4)
+        crate::context_size::sent_tokens(messages)
     }
 
     /// Returns `true` when `messages` exceeds `config.token_threshold`.

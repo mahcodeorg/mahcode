@@ -1,6 +1,8 @@
 //! Pure split-tail, token-estimation, and formatting helpers for the generic
 //! bot rolling compactor.
 
+use mahcode_agent::context::ContextAssembler;
+use mahcode_agent::context_size::sent_tokens;
 use mahcode_core::tool_deferral::strip_tool_schemas;
 use mahcode_core::{Message, MessageId, Role, SessionId};
 
@@ -62,22 +64,6 @@ pub fn is_bot_checkpoint_divider(content: &str) -> bool {
     content.starts_with(BOT_CHECKPOINT_DIVIDER_PREFIX)
 }
 
-/// Rough token estimate (`chars / 4`) for a single message including tool metadata.
-pub fn estimate_message_tokens(msg: &Message) -> usize {
-    let mut chars = msg.content.chars().count();
-    if let Some(thinking) = &msg.thinking {
-        chars += thinking.chars().count();
-    }
-    for call in &msg.tool_calls {
-        chars += call.name.chars().count();
-        chars += call.arguments.to_string().chars().count();
-    }
-    for result in &msg.tool_results {
-        chars += result.output.chars().count();
-    }
-    chars / 4
-}
-
 /// Split session messages into an older slice to summarize and a lossless tail.
 ///
 /// - Starts from `prev_tail_start_id` when provided and found in `messages`.
@@ -85,8 +71,8 @@ pub fn estimate_message_tokens(msg: &Message) -> usize {
 /// - Walks backward to keep up to `keep_recent_turns` (clamped to `1..=20`)
 ///   complete turns starting strictly on [`Role::User`] boundaries, so tool
 ///   calls and their results are never split across the checkpoint cut.
-/// - Enforces [`MAX_TAIL_ESTIMATED_TOKENS`] while always preserving at least
-///   the very last complete user turn verbatim.
+/// - Enforces [`MAX_TAIL_ESTIMATED_TOKENS`], measured as a request would carry
+///   the tail, while always preserving the very last complete user turn.
 /// - If there are no older messages before the protected tail, `older` is empty.
 pub fn split_messages_preserving_tail(
     messages: &[Message],
@@ -132,26 +118,17 @@ pub fn split_messages_preserving_tail(
 
     let mut tail_start = *user_boundaries.last().expect("non-empty boundaries");
     let mut kept_turns = 1usize;
-    let mut tail_tokens: usize = eligible[tail_start..]
-        .iter()
-        .map(|m| estimate_message_tokens(m))
-        .sum();
 
-    let mut turn_end = tail_start;
     for &boundary in user_boundaries[..user_boundaries.len() - 1].iter().rev() {
         if kept_turns >= keep_turns {
             break;
         }
-        let turn_tokens: usize = eligible[boundary..turn_end]
-            .iter()
-            .map(|m| estimate_message_tokens(m))
-            .sum();
-        if tail_tokens.saturating_add(turn_tokens) > MAX_TAIL_ESTIMATED_TOKENS {
+        // Sized as a whole: which output is trimmed depends on the history.
+        let candidate: Vec<Message> = eligible[boundary..].iter().copied().cloned().collect();
+        if sent_tokens(&candidate) > MAX_TAIL_ESTIMATED_TOKENS {
             break;
         }
-        tail_tokens = tail_tokens.saturating_add(turn_tokens);
         tail_start = boundary;
-        turn_end = boundary;
         kept_turns += 1;
     }
 
@@ -231,23 +208,24 @@ pub fn build_native_checkpoint_history(
 }
 
 /// Estimate prompt tokens after compaction: the `<compacted-history>` anchor
-/// plus all kept verbatim tail messages.
+/// plus all kept verbatim tail messages, as a request carries them.
 pub fn estimate_post_compaction_tokens(summary: &str, tail: &[Message]) -> usize {
-    let anchor_tokens = format!(
-        "<compacted-history>\n{}\n</compacted-history>",
-        summary.trim()
-    )
-    .chars()
-    .count()
-        / 4;
-    let tail_tokens: usize = tail.iter().map(estimate_message_tokens).sum();
-    anchor_tokens.saturating_add(tail_tokens)
+    let anchor = Message::system(
+        SessionId::new(),
+        format!("<compacted-history>\n{}\n</compacted-history>", summary.trim()),
+    );
+    let mut request = Vec::with_capacity(tail.len() + 1);
+    request.push(anchor);
+    request.extend_from_slice(tail);
+    sent_tokens(&request)
 }
 
 /// Format the one-time external CLI seed block carrying the compacted summary
-/// and the verbatim recent transcript.
+/// and the verbatim recent transcript, its tool output bounded like a request's.
 pub fn format_external_seed_block(summary: &str, tail_messages: &[Message]) -> String {
-    let tail_text = format_transcript_for_prompt(tail_messages);
+    let mut bounded = tail_messages.to_vec();
+    ContextAssembler::bound_tool_history(&mut bounded);
+    let tail_text = format_transcript_for_prompt(&bounded);
     if tail_text.is_empty() {
         format!("<compacted-history>\n{}\n</compacted-history>", summary.trim())
     } else {

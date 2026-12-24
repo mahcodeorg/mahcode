@@ -47,7 +47,7 @@ fn read_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "read");
     assert_eq!(
         tool.description(),
-        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads stream numbered lines with offset/limit pagination and are capped at 2000 lines, 2000 characters per line, and 50 KiB per result; directory reads list entries."
+        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads stream numbered lines with offset/limit pagination and are capped at 2000 lines, 2000 characters per line, and 50 KiB per result; directory reads list entries. PNG, JPEG, GIF and WebP files up to 512 KiB are returned as images."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -343,4 +343,48 @@ async fn read_respects_cancellation() {
         .await
         .unwrap_err();
     assert_eq!(err, ToolError::Cancelled);
+}
+
+// ---------------------------------------------------------------------------
+// Images
+// ---------------------------------------------------------------------------
+
+async fn read(workspace: &Path, path: &str) -> ToolResult {
+    ReadTool
+        .execute(&test_ctx(workspace), "call-1", json!({ "path": path }))
+        .await
+        .expect("read")
+}
+
+#[tokio::test]
+async fn an_image_is_attached_and_its_data_is_not_in_the_text() {
+    let workspace = fresh_workspace("image");
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend([7u8; 300_000]);
+    fs::write(workspace.join("shot.png"), &png).expect("write image");
+
+    let result = read(&workspace, "shot.png").await;
+
+    assert!(result.output.contains("shot.png (image/png, 300008 bytes"), "{}", result.output);
+    assert!(!result.output.contains("Data URL") && !result.output.contains("base64"));
+    assert!(result.output.len() < 1_000);
+    assert_eq!(result.images.len(), 1);
+    assert_eq!(result.images[0].media_type, "image/png");
+    assert!(result.images[0].data.len() > 300_000);
+}
+
+#[tokio::test]
+async fn an_image_that_cannot_be_sent_is_described_only() {
+    let workspace = fresh_workspace("image-unsendable");
+    write_file(&workspace, "fake.png", "not really a picture");
+    let mut large = b"\xff\xd8\xff".to_vec();
+    large.resize(600 * 1024, 0);
+    fs::write(workspace.join("large.jpg"), &large).expect("write image");
+
+    for name in ["fake.png", "large.jpg"] {
+        let result = read(&workspace, name).await;
+
+        assert!(result.images.is_empty(), "{name}");
+        assert!(result.output.contains("Image not attached"), "{}", result.output);
+    }
 }

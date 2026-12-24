@@ -21,11 +21,12 @@ use uuid::Uuid;
 use crate::AppState;
 pub use crate::bot_compactor_split::{
     BOT_CHECKPOINT_DIVIDER_PREFIX, DEFAULT_BOT_COMPACTION_PROMPT, MAX_TAIL_ESTIMATED_TOKENS,
-    SplitResult, build_native_checkpoint_history, estimate_message_tokens,
+    SplitResult, build_native_checkpoint_history,
     estimate_post_compaction_tokens, format_external_seed_block, format_transcript_for_prompt,
     is_bot_checkpoint_divider, split_messages_preserving_tail,
 };
 use crate::db_bots::{BotCheckpointRecord, BotRecord, DEFAULT_KEEP_RECENT_TURNS};
+pub(crate) use crate::bot_context_size::effective_context_tokens_for_checkpoint;
 use crate::dispatch::{load_session_history, resolve_configured_model};
 use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
 use crate::utility_model::is_cli_model;
@@ -383,7 +384,7 @@ async fn compact_session_inner(
         .filter(|s| !s.is_empty())
         .unwrap_or(DEFAULT_BOT_COMPACTION_PROMPT);
 
-    let tokens_before: usize = history.iter().map(estimate_message_tokens).sum();
+    let tokens_before = mahcode_agent::context_size::sent_tokens(&history);
     let raw_context_tokens = state
         .db
         .session_message_stats()
@@ -427,7 +428,8 @@ async fn compact_session_inner(
         None => (None, 0),
     };
     let tokens_after = estimate_post_compaction_tokens(&summary, &split.tail)
-        + context_page.as_ref().map_or(0, |p| p.chars().count() / 4);
+        + context_page.as_ref().map_or(0, |p| p.chars().count() / 4)
+        + crate::bot_context_size::prompt_overhead(state, session_id, &history) as usize;
     let divider_content = format!(
         "{BOT_CHECKPOINT_DIVIDER_PREFIX} Context compacted (kept last {} turns verbatim)\n\n{summary}",
         split.kept_turns
@@ -556,63 +558,6 @@ pub(crate) fn build_external_checkpoint_seed(
         format_external_seed_block(&cp.summary, &tail),
     );
     Some((cp.id, seed))
-}
-
-/// Returns the current context token count for a session, accounting for its
-/// latest bot compaction checkpoint.
-///
-/// Because bot compaction is non-destructive, `session_message_stats()` still
-/// sees pre-compaction assistant messages until a new assistant turn with
-/// `token_usage` lands after the checkpoint divider. When no post-divider
-/// assistant usage exists yet, this returns the post-compaction estimate
-/// (stamped on the divider if present, or computed from summary + kept tail).
-pub(crate) fn effective_context_tokens_for_checkpoint(
-    state: &AppState,
-    cp: &BotCheckpointRecord,
-    stats_context_tokens: Option<u64>,
-) -> Option<u64> {
-    let Ok(messages) = state.db.list_messages(&cp.session_id) else {
-        return stats_context_tokens;
-    };
-    let divider_idx = cp
-        .divider_message_id
-        .as_deref()
-        .and_then(|id| messages.iter().position(|m| m.id.to_string() == id));
-    if let Some(idx) = divider_idx {
-        let has_post_divider_usage = messages[idx + 1..].iter().any(|m| {
-            m.role == Role::Assistant
-                && !is_bot_checkpoint_divider(&m.content)
-                && m.token_usage
-                    .as_ref()
-                    .is_some_and(|u| u.context_tokens.is_some_and(|c| c > 0) || u.input_tokens > 0)
-        });
-        if has_post_divider_usage {
-            return stats_context_tokens;
-        }
-        if let Some(stamped) = messages[idx]
-            .token_usage
-            .as_ref()
-            .and_then(|u| u.context_tokens.filter(|&c| c > 0))
-        {
-            return Some(stamped);
-        }
-    }
-    let Ok(history) = load_session_history(&state.db, &cp.session_id) else {
-        return stats_context_tokens;
-    };
-    let tail_start = cp
-        .tail_start_message_id
-        .as_deref()
-        .and_then(|id| history.iter().position(|m| m.id.to_string() == id))
-        .unwrap_or(0);
-    let tail: Vec<Message> = history[tail_start..]
-        .iter()
-        .filter(|m| !is_bot_checkpoint_divider(&m.content))
-        .cloned()
-        .collect();
-    let context = crate::bot_context_inject::checkpoint_block(state, cp)
-        .map_or(0, |block| block.chars().count() / 4);
-    Some((estimate_post_compaction_tokens(&cp.summary, &tail) + context) as u64)
 }
 
 /// Returns `true` when `session_id` has produced a new non-divider assistant

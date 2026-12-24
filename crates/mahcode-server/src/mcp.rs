@@ -26,6 +26,7 @@ use crate::TranscriptEntry;
 use crate::error::ServerError;
 use crate::routes::AppState;
 use crate::scoped_tokens::ScopedMcpCaller;
+use mahcode_core::stored_output::strip_image_data_urls;
 use mahcode_core::{Message, MessageId, Role, SessionId};
 
 // ---------------------------------------------------------------------------
@@ -588,10 +589,17 @@ fn handle_tool_inspect_session(
         .map(|n| n as usize);
     let messages = state.db.list_messages(&session_id).map_err(sqlite_error)?;
     let total = messages.len();
-    let messages = match limit {
+    let mut messages: Vec<_> = match limit {
         Some(n) => messages.into_iter().skip(total.saturating_sub(n)).collect(),
         None => messages,
     };
+    // The reader is a model: stored image data would only fill its context.
+    for message in &mut messages {
+        message.content = strip_image_data_urls(&message.content).into_owned();
+        for result in message.tool_calls.iter_mut().filter_map(|c| c.result.as_mut()) {
+            *result = strip_image_data_urls(result).into_owned();
+        }
+    }
     let session = state
         .db
         .get_session(&session_id)

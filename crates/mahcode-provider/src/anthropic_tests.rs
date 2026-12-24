@@ -181,17 +181,16 @@ fn request_serializes_user_and_assistant_messages() {
     assert_eq!(blocks[1]["name"], "grep");
     assert_eq!(blocks[1]["input"], json!({"query": "TODO", "path": "/src"}));
 
-    // Tool result becomes a user message with text + tool_result blocks.
+    // Tool result becomes a user message with one tool_result block; the
+    // message text repeats the output, so it is not sent a second time.
     assert_eq!(messages[2]["role"], "user");
     let result_blocks = messages[2]["content"].as_array().unwrap();
-    assert_eq!(result_blocks.len(), 2);
-    assert_eq!(result_blocks[0]["type"], "text");
-    assert_eq!(result_blocks[0]["text"], "3 matches found");
-    assert_eq!(result_blocks[1]["type"], "tool_result");
-    assert_eq!(result_blocks[1]["tool_use_id"], "call_1");
-    assert_eq!(result_blocks[1]["content"], "3 matches found");
+    assert_eq!(result_blocks.len(), 1);
+    assert_eq!(result_blocks[0]["type"], "tool_result");
+    assert_eq!(result_blocks[0]["tool_use_id"], "call_1");
+    assert_eq!(result_blocks[0]["content"], "3 matches found");
     // `is_error` is omitted when false (Anthropic defaults to false).
-    assert!(result_blocks[1].get("is_error").is_none());
+    assert!(result_blocks[0].get("is_error").is_none());
 }
 
 #[test]

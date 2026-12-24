@@ -12,7 +12,7 @@ use serde_json::json;
 
 use crate::path::resolve_path_with_permission;
 
-use mahcode_core::ToolResult;
+use mahcode_core::{ImageAttachment, ToolResult};
 use mahcode_core::tool::{AsyncTool, BoxFuture, PermissionCapability, ToolContext, ToolError};
 
 const DEFAULT_READ_LINES: usize = 2_000;
@@ -56,7 +56,7 @@ impl AsyncTool for ReadTool {
     }
 
     fn description(&self) -> &str {
-        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads stream numbered lines with offset/limit pagination and are capped at 2000 lines, 2000 characters per line, and 50 KiB per result; directory reads list entries."
+        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads stream numbered lines with offset/limit pagination and are capped at 2000 lines, 2000 characters per line, and 50 KiB per result; directory reads list entries. PNG, JPEG, GIF and WebP files up to 512 KiB are returned as images."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -110,13 +110,16 @@ impl AsyncTool for ReadTool {
                 return Err(ToolError::Cancelled);
             }
 
+            let mut images = Vec::new();
             let output = match fs::metadata(&resolved) {
                 Ok(metadata) if metadata.is_dir() => {
                     list_directory(&resolved).map_err(ToolError::ExecutionFailed)?
                 }
                 Ok(metadata) if metadata.is_file() => {
                     if is_image_path(&resolved) {
-                        read_image_file(&resolved)?
+                        let (text, image) = read_image_file(&resolved)?;
+                        images.extend(image);
+                        text
                     } else {
                         let offset = args.offset.unwrap_or(1).max(1);
                         let limit = args
@@ -157,7 +160,7 @@ impl AsyncTool for ReadTool {
                 call_id: call_id.to_string(),
                 output,
                 is_error: false,
-                images: Vec::new(),
+                images,
             })
         })
     }
@@ -349,17 +352,30 @@ fn is_image_path(path: &Path) -> bool {
     )
 }
 
-fn read_image_file(path: &Path) -> Result<String, ToolError> {
-    let metadata = fs::metadata(path).map_err(|e| {
+/// Largest image file attached to the result.
+const MAX_ATTACHED_IMAGE_BYTES: u64 = 512 * 1024;
+
+/// The text describing an image file, and the image itself when a model can be
+/// sent it.
+fn read_image_file(path: &Path) -> Result<(String, Option<ImageAttachment>), ToolError> {
+    let failed = |e: std::io::Error| {
         ToolError::ExecutionFailed(format!("failed to read image file '{}': {e}", path.display()))
-    })?;
-    let size_bytes = metadata.len();
+    };
+    let size_bytes = fs::metadata(path).map_err(failed)?.len();
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("image")
         .to_ascii_lowercase();
-    let mime = match ext.as_str() {
+    let bytes = if size_bytes <= MAX_ATTACHED_IMAGE_BYTES {
+        Some(fs::read(path).map_err(failed)?)
+    } else {
+        None
+    };
+    // Providers reject a whole request over a mislabelled or unknown image, so
+    // the type comes from the content.
+    let sniffed = bytes.as_deref().and_then(sniff_media_type);
+    let mime = sniffed.unwrap_or(match ext.as_str() {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
         "webp" => "image/webp",
@@ -368,7 +384,7 @@ fn read_image_file(path: &Path) -> Result<String, ToolError> {
         "ico" => "image/x-icon",
         "tiff" => "image/tiff",
         _ => "application/octet-stream",
-    };
+    });
 
     let dimensions = get_image_dimensions(path);
     let ocr_text = run_ocr_if_available(path);
@@ -394,16 +410,33 @@ fn read_image_file(path: &Path) -> Result<String, ToolError> {
         }
     }
 
-    // Embed data URI if under 512KB
-    if size_bytes <= 512 * 1024 {
-        if let Ok(bytes) = fs::read(path) {
-            use base64::Engine;
-            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-            out.push_str(&format!("\n[Data URL: data:{};base64,{}]\n", mime, b64));
+    let image = bytes.zip(sniffed).map(|(bytes, media_type)| {
+        use base64::Engine;
+        ImageAttachment {
+            media_type: media_type.to_string(),
+            data: base64::engine::general_purpose::STANDARD.encode(bytes),
         }
+    });
+    if image.is_none() {
+        out.push_str("[Image not attached: only PNG, JPEG, GIF and WebP up to 512 KiB can be viewed.]\n");
     }
 
-    Ok(out)
+    Ok((out, image))
+}
+
+/// The media type of the image formats every provider accepts.
+fn sniff_media_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
 }
 
 fn get_image_dimensions(path: &Path) -> Option<(u32, u32)> {

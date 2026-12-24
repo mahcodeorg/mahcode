@@ -6,6 +6,16 @@
 
 ---
 
+### Context size after compaction matches what is sent (2026-12-24)
+
+- A bot showed "692k / 300k" after compaction. The estimate counted each tool result twice, at full stored length, including `read`'s base64 data URLs and reasoning that no provider sends back. It now uses the request's own bounding (`mahcode_agent::context_size`), for the shown size, the kept tail, the native runner's budget and the engine seed.
+- The system prompt and tool list are added from the first reply's real usage (native sessions; 0 when it cannot be told).
+- Old inflated stamps are not trusted: until a reply lands, the size is recomputed and the divider is served with it (`bot_context_size.rs`). Stored data URLs are replaced by a note on load; rows are not changed.
+- `read` returns PNG/JPEG/GIF/WebP up to 512 KiB through `ToolResult.images`. Images are not persisted, so a later turn sees the path only and reads the file again.
+- Anthropic requests no longer repeat each tool output as a text block.
+- On a copy of the live DB, the reported bot: stamp 691,523, now 38,084 (11,366 history + 26,718 prompt and tools); redoing that compaction keeps 3 turns, not 1.
+- Gates: `cargo check`, `cargo test --workspace`, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines. Not checked against a real model or a running daemon.
+
 ### Bot Context is cleaned up after each update (2026-12-24)
 
 - An update that read new messages ends with a review of all active items (`bot_context_review.rs`): close, merge or shorten, guarded in code, judged by the verify request, at most a third of the page per run, undoable. Undone or reopened items are left alone. Soft target 6,000 characters; the card shows "Cleaning up".
