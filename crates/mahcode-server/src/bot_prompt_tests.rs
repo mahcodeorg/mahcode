@@ -313,7 +313,7 @@ async fn stdin_engines_include_bot_note_on_first_message_and_catch_up_on_edit() 
                 .get_preference(&bot_prompt_hash_key(bot.session_id, engine))
                 .unwrap()
                 .as_deref(),
-            Some(bot_instructions_hash(&ctx).as_str())
+            Some(format!("{}:off", bot_instructions_hash(&ctx)).as_str())
         );
         assert_eq!(
             resume_bot_catch_up(&h.state, bot.session_id, engine, Some(&ctx)),
@@ -358,4 +358,59 @@ async fn stdin_engines_include_bot_note_on_first_message_and_catch_up_on_edit() 
         ),
         None
     );
+}
+
+#[test]
+fn telegram_changes_reach_running_conversations_once() {
+    let h = harness();
+    let bot = insert_bot(&h.state, "Ops Bot", "Monitor deploys");
+    let off = bot_prompt_context(&h.state, bot.session_id).expect("bot context");
+    let engine = ExternalEngineKind::Codex;
+    let with = |telegram| BotPromptContext { telegram, ..off.clone() };
+    let catch_up = |ctx: &BotPromptContext| {
+        resume_bot_catch_up(&h.state, bot.session_id, engine, Some(ctx))
+    };
+    let sync = |ctx: &BotPromptContext| {
+        sync_bot_prompt_hash(&h.state, bot.session_id, engine, Some(ctx));
+    };
+    let asked = "[mahcode: Telegram: messages the user sends from there are answered there automatically, so just reply. Use `send_telegram` only when asked.]";
+    let important = "[mahcode: Telegram: messages the user sends from there are answered there automatically, so just reply. Use `send_telegram` only when asked, or when long work finishes or something needs the user.]";
+    let gone = "[mahcode: Telegram is now off for you]";
+
+    sync(&off);
+    for (telegram, expected) in [
+        (Some(false), asked),
+        (Some(true), important),
+        (Some(false), asked),
+        (None, gone),
+    ] {
+        let ctx = with(telegram);
+        assert_eq!(catch_up(&ctx).as_deref(), Some(expected));
+        sync(&ctx);
+        assert_eq!(catch_up(&ctx), None);
+    }
+
+    // Only the instructions changed: no Telegram line.
+    sync(&with(Some(true)));
+    let mut edited = with(Some(true));
+    edited.instructions = "Roll back failures".into();
+    assert_eq!(catch_up(&edited), Some(bot_instructions_catch_up_note(&edited)));
+
+    // Both changed: both lines.
+    edited.telegram = None;
+    assert_eq!(
+        catch_up(&edited),
+        Some(format!("{}\n{gone}", bot_instructions_catch_up_note(&edited)))
+    );
+
+    // A hash stored before Telegram was covered.
+    h.state
+        .db
+        .set_preference(
+            &bot_prompt_hash_key(bot.session_id, engine),
+            &bot_instructions_hash(&off),
+        )
+        .unwrap();
+    assert_eq!(catch_up(&off), None);
+    assert_eq!(catch_up(&with(Some(false))).as_deref(), Some(asked));
 }

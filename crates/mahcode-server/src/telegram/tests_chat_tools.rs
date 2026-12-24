@@ -155,14 +155,12 @@ async fn the_charter_line_follows_the_switches() {
             crate::engine_prompt::bot_prompt_context(&chat.state, fox.session_id).unwrap();
         crate::engine_prompt::format_bot_prompt_note(&context, fox.session_id)
     };
-    let plain = "- Telegram: use `send_telegram` when the user asks to be told there. They can reply to it.\n";
+    let plain = "- Telegram: messages the user sends from there are answered there automatically, so just reply. Use `send_telegram` only when asked.\n";
     assert!(note(&chat).contains(plain), "{}", note(&chat));
     assert_eq!(note(&chat), note(&chat));
     chat.switch(&fox, true, true);
-    assert!(
-        note(&chat)
-            .contains("told there, or for something important while they're away. They can reply")
-    );
+    let important = "only when asked, or when long work finishes or something needs the user.\n";
+    assert!(note(&chat).contains(important), "{}", note(&chat));
     chat.switch(&fox, false, true);
     assert!(!note(&chat).contains("Telegram"));
     chat.switch(&fox, true, false);

@@ -12,6 +12,7 @@ use crate::db::ToolCallRecord;
 use crate::dispatch_external::ExternalEngineKind;
 use crate::engine_prompt::{
     BotPromptContext, bot_instructions_catch_up_note, bot_instructions_hash,
+    bot_telegram_catch_up_note, bot_telegram_state,
     engine_identity_note_with_bot, model_change_note, model_display_label,
 };
 use crate::external_stream::{ExternalChild, engine_call_id};
@@ -219,14 +220,16 @@ pub(crate) fn resume_model_catch_up(
         .then(|| model_change_note(&model_display_label(state, model)))
 }
 
-/// `app_preferences` key recording the last bot-instructions hash delivered
-/// to a stdin-note external engine for `session_id`.
+/// `app_preferences` key recording what a stdin-note external engine was last
+/// told about its bot in `session_id`: `<instructions hash>:<telegram state>`.
+/// Values stored before Telegram was covered are the hash alone.
 pub(crate) fn bot_prompt_hash_key(session_id: SessionId, engine: ExternalEngineKind) -> String {
     format!("bot_prompt_hash:{session_id}:{}", engine.key())
 }
 
-/// One-time catch-up note to prepend to a RESUMED stdin-note turn when the
-/// bot's name or instructions have changed since the last synced turn.
+/// One-time catch-up notes to prepend to a RESUMED stdin-note turn when the
+/// bot's name, instructions or Telegram switches have changed since the last
+/// synced turn.
 pub(crate) fn resume_bot_catch_up(
     state: &AppState,
     session_id: SessionId,
@@ -237,21 +240,32 @@ pub(crate) fn resume_bot_catch_up(
         return None;
     }
     let bot = bot?;
-    let current = bot_instructions_hash(bot);
     let stored = state
         .db
         .get_preference(&bot_prompt_hash_key(session_id, engine))
         .ok()
         .flatten();
-    if stored.is_none() && bot.instructions.trim().is_empty() {
-        return None;
+    let (hash, telegram) = match stored.as_deref() {
+        Some(value) => {
+            let (hash, telegram) = value.split_once(':').unwrap_or((value, "off"));
+            (Some(hash), telegram)
+        }
+        None => (None, "off"),
+    };
+    let mut notes = Vec::new();
+    let never_had_any = hash.is_none() && bot.instructions.trim().is_empty();
+    if !never_had_any && hash != Some(bot_instructions_hash(bot).as_str()) {
+        notes.push(bot_instructions_catch_up_note(bot));
     }
-    (stored.as_deref() != Some(current.as_str())).then(|| bot_instructions_catch_up_note(bot))
+    if telegram != bot_telegram_state(bot) {
+        notes.push(bot_telegram_catch_up_note(bot));
+    }
+    (!notes.is_empty()).then(|| notes.join("\n"))
 }
 
 /// Best-effort sync point after a turn for a stdin-note external engine:
-/// persist the current bot-instructions hash so subsequent resumed turns only
-/// emit a catch-up note when the charter changes.
+/// persist what it was told so subsequent resumed turns only emit a catch-up
+/// note when that changes.
 pub(crate) fn sync_bot_prompt_hash(
     state: &AppState,
     session_id: SessionId,
@@ -263,8 +277,8 @@ pub(crate) fn sync_bot_prompt_hash(
     }
     let Some(bot) = bot else { return };
     let key = bot_prompt_hash_key(session_id, engine);
-    let hash = bot_instructions_hash(bot);
-    if let Err(error) = state.db.set_preference(&key, &hash) {
+    let value = format!("{}:{}", bot_instructions_hash(bot), bot_telegram_state(bot));
+    if let Err(error) = state.db.set_preference(&key, &value) {
         tracing::warn!(%session_id, engine = engine.key(), error = %error, "failed to store bot prompt hash");
     }
 }
