@@ -1,0 +1,73 @@
+// Two invented projects, written as small real git repositories.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const tidepool = {
+  'README.md': '# tidepool\n\nTide times for surfers. High and low water for the next seven days, per station.\n',
+  'package.json': '{\n  "name": "tidepool",\n  "private": true,\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}\n',
+  'src/format.ts': `// Turns tide events into the strings the list and the chart show.
+import type { TideEvent } from './tides';
+
+export function formatTime(event: TideEvent): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(event.at));
+}
+
+export function formatHeight(metres: number, feet = false): string {
+  return feet ? \`\${(metres * 3.281).toFixed(1)} ft\` : \`\${metres.toFixed(1)} m\`;
+}
+`,
+  'src/stations.ts': `export interface Station {
+  id: string;
+  name: string;
+  timeZone: string;
+}
+
+export const stations: Station[] = [
+  { id: 'lis', name: 'Lisbon', timeZone: 'Europe/Lisbon' },
+  { id: 'pen', name: 'Peniche', timeZone: 'Europe/Lisbon' },
+  { id: 'hos', name: 'Hossegor', timeZone: 'Europe/Paris' },
+];
+`,
+  'src/tides.ts': `import type { Station } from './stations';
+
+export interface TideEvent {
+  station: Station;
+  at: string;
+  metres: number;
+  kind: 'high' | 'low';
+}
+`,
+  'test/format.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert';\nimport { formatHeight } from '../src/format.ts';\n\ntest('formats heights in metres', () => assert.equal(formatHeight(1.24), '1.2 m'));\n",
+};
+
+const harbor = {
+  'README.md': '# harbor-api\n\nServes station data and tide predictions to the apps.\n',
+  'package.json': '{\n  "name": "harbor-api",\n  "private": true,\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}\n',
+  'src/server.ts': "// GET /stations, GET /tides/:station\nexport const routes = ['/stations', '/tides/:station'];\n",
+  'src/stations.ts': "export const stations = ['lisbon', 'peniche', 'hossegor'];\n",
+  'src/tides.ts': `import { stations } from './stations.ts';
+
+export function getTides(station: string) {
+  return { status: 200, body: { station, tides: [] } };
+}
+`,
+  'test/tides.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert';\nimport { getTides } from '../src/tides.ts';\n\ntest('serves a known station', () => assert.equal(getTides('lisbon').status, 200));\ntest('answers for the station asked', () => assert.equal(getTides('peniche').body.station, 'peniche'));\n",
+};
+
+export function writeProjects(home) {
+  for (const [name, files] of Object.entries({ tidepool, 'harbor-api': harbor })) {
+    const root = path.join(home, name);
+    for (const [file, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), body);
+    }
+    const git = (...args) => execFileSync('git', args, { cwd: root, env: { PATH: '/usr/bin', HOME: home } });
+    git('init', '-q');
+    git('add', '.');
+    git('commit', '-qm', 'First version');
+  }
+}
