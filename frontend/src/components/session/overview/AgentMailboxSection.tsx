@@ -159,7 +159,7 @@ export function AgentMailboxSection({ state, disabled }: { state: AgentMailboxSt
             <SettingsGroup title="Status">
               <StatusRow
                 label="Last check"
-                value={mailbox.last_checked_at ? when(mailbox.last_checked_at) : 'Not yet'}
+                value={state.checking ? 'Checking now…' : mailbox.last_checked_at ? when(mailbox.last_checked_at) : 'Not yet'}
               />
               <StatusRow
                 label="Last incoming change"

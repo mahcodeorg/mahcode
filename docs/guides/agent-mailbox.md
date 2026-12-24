@@ -33,6 +33,19 @@ sessions cannot change a mailbox.
 The bot replies by editing the file, committing only that file and pushing, with whatever Git
 access its session has.
 
+## See how it is doing
+
+While the mailbox is on, the bot's overview panel has an **Agent mailbox** row:
+
+- **Checked … ago** with a tick: working. **Last from …** is the latest change by someone else.
+- **Checking now…**: the remote is being fetched.
+- **Waiting for bot**: new entries are held until the bot can take them.
+- **Failed … ago**: the error, in red. Hover for the full text, or open the settings.
+- **Not checked yet**: nothing has been fetched so far.
+
+The button on the right checks now. Clicking the row opens the mailbox settings. The row updates by
+itself.
+
 ## When it fails
 
 Settings show the current error, without credentials, and every check tries again. Git never

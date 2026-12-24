@@ -63,6 +63,9 @@ export interface McpListView {
   enabled: number;
   /** Enabled servers not yet started (no discovery has run). */
   idle: number;
+  failed: number;
+  blocked: number;
+  connecting: number;
   /** True when some servers are hidden from the compact list. */
   hasMore: boolean;
 }
@@ -79,6 +82,9 @@ export function mcpListView(statuses: McpServerStatus[], expanded: boolean, limi
     connected: all.filter((r) => r.kind === 'connected').length,
     enabled: enabled.length,
     idle: all.filter((r) => r.kind === 'idle').length,
+    failed: all.filter((r) => r.kind === 'failed').length,
+    blocked: all.filter((r) => r.kind === 'blocked').length,
+    connecting: all.filter((r) => r.kind === 'connecting').length,
     hasMore: compact.length < all.length,
   };
 }
@@ -282,6 +288,25 @@ export function readCollapsed(store: KeyValue | null): boolean {
 export function writeCollapsed(store: KeyValue | null, collapsed: boolean): void {
   try {
     store?.setItem(COLLAPSE_KEY, collapsed ? '1' : '0');
+  } catch {
+    /* storage blocked */
+  }
+}
+
+export const MCP_OPEN_KEY = 'mahcode.overview.mcp.open';
+
+/** MCP servers stay folded unless the user opened them before. */
+export function readMcpOpen(store: KeyValue | null): boolean {
+  try {
+    return store?.getItem(MCP_OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeMcpOpen(store: KeyValue | null, open: boolean): void {
+  try {
+    store?.setItem(MCP_OPEN_KEY, open ? '1' : '0');
   } catch {
     /* storage blocked */
   }

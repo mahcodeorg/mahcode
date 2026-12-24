@@ -12,6 +12,8 @@ export interface Mailbox {
   last_change: { author: string; at: number } | null;
   /** New entries wait for the bot to be free. */
   waiting: boolean;
+  /** The remote is being looked at now. Absent on older daemons. */
+  checking?: boolean;
 }
 
 export interface MailboxInfo {

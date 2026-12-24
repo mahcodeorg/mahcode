@@ -347,6 +347,7 @@ mod watchdog_context;
 mod watchdog_tools;
 mod watchdog_runtime;
 pub mod ws;
+mod ws_events;
 
 pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
 pub use db::{
