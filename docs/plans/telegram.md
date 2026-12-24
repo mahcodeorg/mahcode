@@ -186,6 +186,23 @@ was off are handled when it starts (Telegram keeps them for 24 hours).
 - The name and content rules catch mistakes. They are not a sandbox: a bot with
   shell access can rename or encode a secret.
 
+### Images in an answer
+
+- `![alt](path or https URL)` in a turn's answer arrives as a photo with the
+  alt as caption, between the text around it (`format_images.rs`,
+  `reply_images.rs`). Images in code are text. At most 10 per answer.
+- Local files pass the `send_telegram` checks above and, in `ask` mode, its
+  approval; the text before the first one does not wait for it. PNG, JPEG, GIF
+  and WebP; GIFs and images over 10 MB go as documents.
+- `https` images are fetched by Telegram, never by the daemon. Other schemes
+  are not sent.
+- An image that cannot be sent leaves "alt: image could not be sent".
+- An image `send_telegram` sent in the same turn is skipped.
+- Only answers: `send_telegram` text and daemon notices keep images as links.
+- As with text, the answer is forgotten before it is sent: a restart repeats
+  nothing, but drops what had not been sent yet (including while waiting for
+  an approval).
+
 ### `/stop` and the tool list
 
 - `/stop` stops the current bot (or the one replied to) like the app's Stop,

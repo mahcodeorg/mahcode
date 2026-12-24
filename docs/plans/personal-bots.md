@@ -73,6 +73,7 @@ The settings page shows the engine's note next to the switch.
 - Settings → Telegram has a **System bot** (Project Bots, unchanged) and **Personal bots**: a second BotFather bot.
 - One person per bot and one bot per Telegram account, joined by a single-use link that lasts 7 days.
 - A paired bot gets `send_telegram` (no switch) and one charter line. Its scheduled runs are answered to its person.
+- Images in an answer arrive as photos, within the bot's folder limits ([`telegram.md`](telegram.md#images-in-an-answer)).
 - The owner can read the chat in the app, and the greeting says so. What the owner types there is answered there only.
 - Unpairing or deleting the bot ends access at once. A turn already running finishes, but nothing more is sent.
 

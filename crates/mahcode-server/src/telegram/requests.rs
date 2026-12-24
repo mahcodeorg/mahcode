@@ -203,7 +203,9 @@ impl TelegramHandle {
                 continue;
             };
             // Always for a turn that came from Telegram, else only if asked.
-            let wants = settings.important || awaited.contains_key(&bot.session_id.0);
+            let wants = settings.important
+                || awaited.contains_key(&bot.session_id.0)
+                || self.lock().approving.contains(&bot.session_id.0);
             if !wants {
                 continue;
             }
