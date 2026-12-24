@@ -12,6 +12,11 @@
 //   and `resume()` also tells listeners to catch up on anything missed.
 // - A connect attempt that never opens (dead relay channel, network switch) is
 //   abandoned after `CONNECT_TIMEOUT_MS`.
+// - Wake (app foreground, network back; see `wake.ts`): backoff is forgotten,
+//   attempts and probes started before are abandoned, a socket that is likely
+//   dead is replaced at once (otherwise a short ping decides), and for
+//   `WAKE_WINDOW_MS` attempts are short and retried quickly. A rejected token
+//   or a throttle still blocks.
 // - Re-sends the current subscription after every reconnect; listeners get an
 //   `open` status so they can re-fetch history.
 // - Auth: a rejected upgrade is invisible to JS (close code 1006), so after a
@@ -23,6 +28,7 @@ import type { ClientCommand, ServerMessage } from './types';
 import { ApiClient } from './http';
 import { authKey, getAuthState } from '../store/authState';
 import { DirectTransport, SOCKET_OPEN, type Transport, type VirtualSocket } from './transport';
+import { onWake, quickRetryDelay, WAKE_WINDOW_MS, type Wake } from './wake';
 import { WatchSet } from './watchSet';
 
 export type ConnectionState = 'connecting' | 'open' | 'closed';
@@ -35,9 +41,16 @@ const MAX_BACKOFF_MS = 15_000;
 /** No inbound frame for this long (two missed pongs + margin) means the socket is dead. */
 export const STALE_AFTER_MS = 60_000;
 /** After an explicit liveness ping (app resume), how long to wait for any reply. */
-export const LIVENESS_PROBE_MS = 5_000;
+export const LIVENESS_PROBE_MS = 2_000;
 /** A socket still not open after this long is abandoned and retried. */
 export const CONNECT_TIMEOUT_MS = 20_000;
+/** Shorter limits for the first attempts after a wake; slow networks get the full one next. */
+export const WAKE_CONNECT_TIMEOUTS_MS = [4_000, 9_000];
+/** An attempt younger than this was started by this wake: keep it. */
+const FRESH_ATTEMPT_MS = 500;
+/** Longest a reconnect waits for the auth probe, after a wake and otherwise. */
+const WAKE_PROBE_GATE_MS = 2_000;
+const PROBE_GATE_MS = 5_000;
 /** At most one auth probe per this interval, however fast reconnects fail. */
 export const PROBE_MIN_INTERVAL_MS = 15_000;
 
@@ -61,6 +74,7 @@ export class MahcodeSocket {
   private attempt = 0;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private livenessTimer: ReturnType<typeof setTimeout> | null = null;
+  private livenessStartedAt = 0;
   private lastInboundAt = 0;
   private connectingSince = 0;
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -76,6 +90,14 @@ export class MahcodeSocket {
   private readonly messageListeners = new Set<MessageListener>();
   private readonly stateListeners = new Set<StateListener>();
   private probing = false;
+  /** Bumped to disown a probe in flight. */
+  private probeGeneration = 0;
+  private probeGate: ReturnType<typeof setTimeout> | null = null;
+  /** End of the quick-retry window that follows a wake. */
+  private quickUntil = 0;
+  private quickAttempts = 0;
+  private quickRetries = 0;
+  private readonly offWake: () => void;
   private lastProbeAt = -Infinity;
   private readonly transport: Transport;
   private readonly authKey: string;
@@ -90,6 +112,7 @@ export class MahcodeSocket {
     this.authKey = authKey({ id: options.serverId, baseUrl });
     this.probe =
       options.probe ?? (() => new ApiClient({ id: options.serverId, baseUrl, token }, this.transport).health());
+    this.offWake = onWake((wake) => this.resume(wake));
   }
 
   get connectionState(): ConnectionState {
@@ -109,7 +132,9 @@ export class MahcodeSocket {
     }
     this.ws = socket;
     this.connectingSince = Date.now();
-    this.connectTimer = setTimeout(() => this.dropStale(), CONNECT_TIMEOUT_MS);
+    const timeout =
+      (Date.now() < this.quickUntil ? WAKE_CONNECT_TIMEOUTS_MS[this.quickAttempts++] : undefined) ?? CONNECT_TIMEOUT_MS;
+    this.connectTimer = setTimeout(() => this.dropStale(), timeout);
     socket.onopen = () => {
       if (this.ws !== socket) return;
       this.clearConnectTimer();
@@ -176,9 +201,10 @@ export class MahcodeSocket {
    * The app returned from the background or the network changed: check the
    * socket and let open views re-fetch what they may have missed.
    */
-  resume(): void {
+  resume(wake: Wake = { replace: false }): void {
     if (this.disposed) return;
-    this.checkLiveness();
+    // Reconnect first, so listeners re-fetch over the new connection.
+    this.wake(wake);
     for (const listener of this.resumeListeners) listener();
   }
 
@@ -196,36 +222,63 @@ export class MahcodeSocket {
   }
 
   /**
-   * Force an immediate reconnect attempt (e.g. when the app regains focus).
+   * Force an immediate reconnect attempt (e.g. the user taps "Retry now").
    * Respects auth state: a rejected token or an active throttle is not retried.
    */
   reconnectNow(): void {
-    if (this.disposed || this.probing || this.state === 'open' || this.state === 'connecting') return;
-    if (getAuthState(this.authKey).kind !== 'ok') return;
-    this.clearRetry();
-    this.connect();
+    if (this.state !== 'open') this.wake({ replace: false });
   }
 
   /**
-   * Verify an open socket still delivers (e.g. when the app returns to the
-   * foreground): ping, and reconnect if nothing arrives within
-   * `LIVENESS_PROBE_MS`. A closed socket reconnects via `reconnectNow`.
+   * Verify an open socket still delivers: ping, and reconnect if nothing
+   * arrives within `LIVENESS_PROBE_MS`. A closed socket reconnects at once.
    */
   checkLiveness(): void {
-    if (this.disposed) return;
-    if (this.state !== 'open') {
-      // An attempt started before a suspend or network change may never finish.
-      if (this.state === 'connecting' && Date.now() - this.connectingSince >= LIVENESS_PROBE_MS) this.dropStale();
-      else this.reconnectNow();
+    this.wake({ replace: false });
+  }
+
+  private wake({ replace }: Wake): void {
+    if (this.disposed || getAuthState(this.authKey).kind !== 'ok') return;
+    const now = Date.now();
+    this.quickUntil = now + WAKE_WINDOW_MS;
+    this.quickRetries = 0;
+    this.quickAttempts = 0;
+    if (this.state === 'open') {
+      const dead = replace || now - this.lastInboundAt >= STALE_AFTER_MS;
+      // A socket opened moments ago is not replaced, only checked.
+      if (!dead || now - this.connectingSince < WAKE_WINDOW_MS) {
+        this.transport.wake?.(false);
+        this.probeLiveness();
+        return;
+      }
+    } else if (this.state === 'connecting' && now - this.connectingSince < FRESH_ATTEMPT_MS) {
+      this.transport.wake?.(replace);
       return;
     }
-    if (this.livenessTimer) return;
+    const attempting = this.state === 'connecting';
+    this.discardSocket();
+    this.clearRetry();
+    this.cancelProbe();
+    this.lastProbeAt = -Infinity;
+    this.attempt = 0;
+    this.transport.wake?.(replace);
+    // An unanswered virtual socket may mean the shared channel is dead.
+    if (attempting) this.transport.recycle?.(LIVENESS_PROBE_MS);
+    this.connect();
+  }
+
+  private probeLiveness(): void {
+    // Keep a running probe; restart only one left over from before a suspend.
+    if (this.livenessTimer && Date.now() - this.livenessStartedAt < LIVENESS_PROBE_MS) return;
+    if (this.livenessTimer) clearTimeout(this.livenessTimer);
+    this.livenessTimer = null;
     const countAtPing = this.inboundCount;
     const socket = this.ws;
     if (!this.rawSend({ command: 'ping' })) {
       this.dropStale();
       return;
     }
+    this.livenessStartedAt = Date.now();
     this.livenessTimer = setTimeout(() => {
       this.livenessTimer = null;
       if (this.ws === socket && this.inboundCount === countAtPing) this.dropStale();
@@ -245,14 +298,11 @@ export class MahcodeSocket {
 
   dispose(): void {
     this.disposed = true;
+    this.offWake();
     this.clearRetry();
+    this.cancelProbe();
     this.watchSet.dispose();
-    const socket = this.ws;
-    this.teardown();
-    if (socket) {
-      socket.onclose = null;
-      socket.close();
-    }
+    this.discardSocket();
     this.messageListeners.clear();
     this.stateListeners.clear();
     this.resumeListeners.clear();
@@ -268,22 +318,28 @@ export class MahcodeSocket {
     }
   }
 
-  /** Abandon a socket that stopped delivering and reconnect right away. */
-  private dropStale(): void {
+  /** Let go of the current socket without waiting for its `onclose`. */
+  private discardSocket(): void {
     const socket = this.ws;
-    if (!socket) return;
-    // A silent relay socket usually means the shared channel under it is dead.
-    this.transport.recycle?.(LIVENESS_PROBE_MS);
-    if (this.ws !== socket) return;
-    socket.onopen = null;
-    socket.onclose = null;
-    socket.onmessage = null;
-    try {
-      socket.close();
-    } catch {
-      /* already closing */
+    if (socket) {
+      socket.onopen = null;
+      socket.onclose = null;
+      socket.onmessage = null;
+      try {
+        socket.close();
+      } catch {
+        /* already closing */
+      }
     }
     this.teardown();
+  }
+
+  /** Abandon a socket that stopped delivering and reconnect right away. */
+  private dropStale(): void {
+    if (!this.ws) return;
+    this.discardSocket();
+    // A silent relay socket usually means the shared channel under it is dead.
+    this.transport.recycle?.(LIVENESS_PROBE_MS);
     this.clearRetry();
     this.connect();
   }
@@ -340,22 +396,50 @@ export class MahcodeSocket {
     }
     this.lastProbeAt = now;
     this.probing = true;
+    const generation = ++this.probeGeneration;
+    // A probe over a dead path must not hold back the next attempt for long.
+    this.probeGate = setTimeout(
+      () => {
+        this.probeGate = null;
+        this.probing = false;
+        this.scheduleReconnect();
+      },
+      now < this.quickUntil ? WAKE_PROBE_GATE_MS : PROBE_GATE_MS,
+    );
     void this.probe()
       .catch(() => {
         /* the probe records 401/429 in the auth store; anything else is a network error */
       })
       .finally(() => {
-        this.probing = false;
-        if (this.disposed || this.authBlocked()) return;
+        if (this.disposed || generation !== this.probeGeneration) return;
+        const gated = this.probeGate !== null;
+        this.cancelProbe();
+        // A verdict after the gate still counts: it stops the scheduled retry.
+        if (!gated) {
+          if (!this.ws) this.authBlocked();
+          return;
+        }
+        if (this.authBlocked()) return;
         this.scheduleReconnect();
       });
   }
 
+  private cancelProbe(): void {
+    if (this.probeGate) clearTimeout(this.probeGate);
+    this.probeGate = null;
+    this.probing = false;
+  }
+
   private scheduleReconnect(): void {
     if (this.disposed) return;
-    this.attempt += 1;
-    const base = Math.min(this.maxBackoffMs, 500 * 2 ** Math.min(this.attempt - 1, 8));
-    const delay = base / 2 + Math.random() * (base / 2);
+    let delay: number;
+    if (Date.now() < this.quickUntil) {
+      delay = quickRetryDelay(this.quickRetries++);
+    } else {
+      this.attempt += 1;
+      const base = Math.min(this.maxBackoffMs, 500 * 2 ** Math.min(this.attempt - 1, 8));
+      delay = base / 2 + Math.random() * (base / 2);
+    }
     this.setState('closed');
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;

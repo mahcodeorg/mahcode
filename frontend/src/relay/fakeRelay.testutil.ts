@@ -17,6 +17,8 @@ export class FakeWs implements WebSocketLike {
   onclose: ((event: { code: number; reason: string }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   closedWith: { code?: number; reason?: string } | null = null;
+  /** Dead network path: nothing gets through either way and nothing closes. */
+  cut = false;
 
   constructor(
     readonly url: string,
@@ -25,6 +27,7 @@ export class FakeWs implements WebSocketLike {
   ) {}
 
   send(data: Uint8Array | ArrayBuffer): void {
+    if (this.cut) return;
     const bytes = data instanceof Uint8Array ? data.slice() : new Uint8Array(data);
     void tick().then(() => this.peer.receive(bytes));
   }
@@ -36,7 +39,7 @@ export class FakeWs implements WebSocketLike {
 
   /** Relay/daemon side: deliver bytes to the client. */
   deliver(bytes: Uint8Array): void {
-    if (this.readyState !== 1) return;
+    if (this.readyState !== 1 || this.cut) return;
     const copy = bytes.slice();
     this.onmessage?.({ data: copy.buffer });
   }
@@ -120,6 +123,8 @@ export class FakeRelay {
   admit?: (staticKey: Uint8Array) => boolean;
   onHandshake?: (peer: DaemonPeer) => void;
   rejectWith?: { code: number; reason?: string };
+  /** While true, new connections hang: no open, no close (radio down). */
+  down = false;
   private readonly purpose: Purpose;
 
   constructor(options: FakeRelayOptions) {
@@ -143,8 +148,9 @@ export class FakeRelay {
       peer.ws = ws;
       this.sockets.push(ws);
       this.peers.push(peer);
+      ws.cut = this.down;
       void tick().then(() => {
-        if (ws.readyState !== 0) return;
+        if (ws.readyState !== 0 || ws.cut) return;
         ws.open();
         if (this.rejectWith) ws.serverClose(this.rejectWith.code, this.rejectWith.reason);
       });
@@ -157,6 +163,11 @@ export class FakeRelay {
     if (!peer) throw new Error('no connection yet');
     return peer;
   }
+}
+
+/** Silently kill every connection made so far (a path lost during a suspend). */
+export function cutAll(relay: FakeRelay): void {
+  for (const ws of relay.sockets) ws.cut = true;
 }
 
 /** Flush the fake's promise-based delivery chain. */

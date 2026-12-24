@@ -81,3 +81,14 @@ describe('MahcodeSocket resume', () => {
     expect(sockets[0]!.sent.at(-1)).toBe(JSON.stringify({ command: 'watch', session_ids: ['b', 'a'] }));
   });
 });
+
+describe('MahcodeSocket repeated resume', () => {
+  it('does not let a later event push the running probe back', async () => {
+    sockets[0]!.open();
+    socket.resume();
+    await vi.advanceTimersByTimeAsync(LIVENESS_PROBE_MS - 100);
+    socket.resume();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sockets).toHaveLength(2);
+  });
+});

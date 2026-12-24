@@ -1,4 +1,3 @@
-import { WifiOff } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { PermissionMode } from '../../api/permissions';
@@ -14,6 +13,7 @@ import { toast } from '../ui/Toast';
 import { Composer } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
+import { ReconnectBanner } from './ReconnectBanner';
 import { SessionEmptyState } from './SessionEmptyState';
 import { SessionHeader } from './SessionHeader';
 
@@ -118,12 +118,7 @@ export function DraftSessionPane({
         onOpenMenu={onOpenMenu}
         onExpandSidebar={onExpandSidebar}
       />}
-      {offline && (
-        <div className="flex items-center justify-center gap-2 border-b border-warn/30 bg-warn/10 px-3 py-1.5 text-xs text-fg">
-          <WifiOff className="h-3.5 w-3.5 text-warn" />
-          {connection === 'connecting' ? 'Connecting to live updates…' : 'Disconnected, reconnecting…'}
-        </div>
-      )}
+      <ReconnectBanner connection={connection} onRetry={() => socket.reconnectNow()} />
       <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-8">
         <div className="flex min-h-full flex-col justify-center">
           <div className="mx-auto w-full max-w-[46rem]">

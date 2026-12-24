@@ -1812,3 +1812,11 @@ non-empty content. Not yet fixed.
 - Gates: `cargo test --workspace` 2979 passed, clippy `-D warnings`, `vitest run` 1764 passed, `tsc -b`, production build, `check-naming.sh`, no `.rs` over 1,000 lines. Checked in a browser against a throwaway daemon with a fake model; not against a real provider, a real phone, or real Codex/Antigravity.
 
 - Re-run on the tree merged with `origin/main` (ee25e03): `cargo test --workspace` 3016 passed, clippy `-D warnings`, `check-naming.sh`; frontend (unchanged by the last merge) `vitest run` 1768 passed, `tsc -b`, production build.
+
+### Fast reconnect when the mobile app wakes (2026-12-24)
+
+- `frontend/src/api/wake.ts` merges `visibilitychange`, `pageshow`, `online` and Capacitor `appStateChange` into one wake signal. Every `MahcodeSocket` (background hosts included) and terminal pane uses it.
+- On wake: backoff in both layers and any older attempt, handshake or auth probe are dropped; a phone away 20 s or more (or a returning network) replaces the socket at once, otherwise a 2 s ping decides; for 15 s attempts are short and retried quickly. Rejected token, throttle and relay busy (4409) still apply; the offline (4503) wait is skipped at most once per 10 s. In-flight HTTP requests are never resent.
+- The reconnect banner appears after 1 s and has "Retry now".
+- No relay or daemon change: an abandoned client stream is held up to 75 s but does not block a new one (limits 32 per machine, 16 per IP). No native project sync needed.
+- Wake to open, before → after. Direct (real daemon, web UI in headless Chrome, silent-cut TCP proxy): 60 s suspend 5.5 s → under 10 ms; 5 s switch 5.9 → 2.9 s; hung reconnect 5.9 s → under 10 ms; network up 2 s late 3.9 → 2.8 s. Relay (real sockets, Noise test responder instead of daemon and relay, Node not a browser): 60 s suspend 5.5 → 0.02 s; mid-handshake 13.5 → 0.02 s; channel backing off 12.7 → 0.02 s; 5 s switch 5.4 → 2.0 s; network up 2 s late 3.3 → 2.3 s. Not tried on a real phone.
