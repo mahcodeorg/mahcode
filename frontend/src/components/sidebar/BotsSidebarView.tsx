@@ -5,14 +5,13 @@ import type { BotView } from '../../api/bots';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { HostSection } from '../../sidebar/hostSections';
 import { BotRow } from '../bots/BotRow';
+import { useBotMenu } from '../bots/useBotMenu';
 import { sortManagedSessions } from '../session/overview/ManagedSessionsModal';
 import { sortByOrder, stepMove, type OrderMove } from '../../sidebar/order';
 import { byCreation } from './botOrder';
 import { BotSessionList } from './BotSessionList';
 import { canFoldSessions } from './botSessionRows';
 import { ReorderDropLine } from './DropLine';
-import { ReorderMenu } from './ReorderMenu';
-import type { MenuPoint } from './sidebarActions';
 import { useDragReorder } from './useDragReorder';
 
 // Bots the user opened or closed by hand. Module-level because the sidebar
@@ -153,12 +152,10 @@ export function BotsSidebarView({
     onMoveBot?.(change, known.map((bot) => bot.id));
   };
   const drag = useDragReorder({ ids: visibleIds, onMove: move });
-  const [menu, setMenu] = useState<{ id: string; name: string; at: MenuPoint } | null>(null);
   const step = (id: string, delta: -1 | 1) => {
     const change = stepMove(visibleIds, id, delta);
     if (!change) return undefined;
     return () => {
-      setMenu(null);
       move(change);
       // The row moves in the DOM; keep the keyboard on it.
       requestAnimationFrame(() =>
@@ -166,6 +163,9 @@ export function BotsSidebarView({
       );
     };
   };
+  const { onMenu, menu } = useBotMenu(
+    onMoveBot ? (id) => ({ onUp: step(id, -1), onDown: step(id, 1) }) : undefined,
+  );
 
   const heading = personal ? (
     <h2 className="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
@@ -282,7 +282,7 @@ export function BotsSidebarView({
               compactingSessionIds={compactingSessionIds}
               onSelect={onSelectBot}
               nowMs={nowMs}
-              onMenu={onMoveBot ? (at) => setMenu({ id: bot.id, name: bot.name, at }) : undefined}
+              onMenu={onMenu(bot)}
               sessionsToggle={
                 canFoldSessions(managed, activeSessionId, compactingSessionIds)
                   ? {
@@ -309,15 +309,7 @@ export function BotsSidebarView({
           </div>
         );
       })}
-      {menu ? (
-        <ReorderMenu
-          at={menu.at}
-          label={`Actions for ${menu.name}`}
-          onClose={() => setMenu(null)}
-          onUp={step(menu.id, -1)}
-          onDown={step(menu.id, 1)}
-        />
-      ) : null}
+      {menu}
     </div>
   );
 }

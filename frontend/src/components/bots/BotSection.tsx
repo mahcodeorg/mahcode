@@ -8,6 +8,7 @@ import { BotRow } from './BotRow';
 import { writeBotDragData } from './botDrag';
 import { botPresence } from './botRowModel';
 import { botStatusDot, botStatusLabel } from './botVisuals';
+import { useBotMenu } from './useBotMenu';
 
 export interface BotSectionProps {
   bots: readonly BotView[];
@@ -46,6 +47,8 @@ export function BotSection({
   // Creation order: the Bots view's arrangement does not apply here.
   const visible = [...bots].sort(byCreation);
   const canAdd = !readOnly && onCreateBot != null;
+  // Creation order only, so the menu has no Move items here.
+  const { onMenu, menu } = useBotMenu();
   if (visible.length === 0 && !canAdd) return null;
 
   return (
@@ -70,6 +73,7 @@ export function BotSection({
               runningManagedCount={runningManagedByBot?.get(bot.session_id) ?? 0}
               compactingSessionIds={compactingSessionIds}
               onSelect={onSelectBot}
+              onMenu={onMenu(bot)}
             />
           ))}
         </div>
@@ -86,10 +90,12 @@ export function BotSection({
               compactingSessionIds={compactingSessionIds}
               onSelect={onSelectBot}
               nowMs={nowMs}
+              onMenu={onMenu(bot)}
             />
           ))}
         </div>
       )}
+      {menu}
     </div>
   );
 }
@@ -100,12 +106,14 @@ function CompactBot({
   runningManagedCount,
   compactingSessionIds,
   onSelect,
+  onMenu,
 }: {
   bot: BotView;
   selected: boolean;
   runningManagedCount: number;
   compactingSessionIds?: ReadonlySet<string>;
   onSelect?: (bot: BotView) => void;
+  onMenu?: (at: { x: number; y: number }) => void;
 }) {
   const presence = botPresence(bot, runningManagedCount, compactingSessionIds);
   const statusText = botStatusLabel(bot, runningManagedCount, presence.compacting);
@@ -124,6 +132,16 @@ function CompactBot({
       data-bot-notice={presence.notice ?? undefined}
       onDragStart={(e) => writeBotDragData(e.dataTransfer, bot)}
       onClick={() => onSelect?.(bot)}
+      onContextMenu={
+        onMenu
+          ? (e) => {
+              e.preventDefault();
+              // The keyboard's menu key gives no pointer position.
+              const rect = e.currentTarget.getBoundingClientRect();
+              onMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: rect.left, y: rect.bottom });
+            }
+          : undefined
+      }
       className={clsx(
         'bot-avatar-host relative flex rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-accent',
         selected ? 'ring-2 ring-accent ring-offset-2 ring-offset-[rgb(var(--panel))]' : 'hover:brightness-110',

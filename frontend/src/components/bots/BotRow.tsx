@@ -183,7 +183,7 @@ export function BotRow({
           data-bot-menu={bot.id}
           aria-haspopup="menu"
           aria-label={`${bot.name} actions`}
-          title="Move up or down"
+          title="Bot actions"
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             onMenu({ x: rect.left, y: rect.bottom + 2 });
