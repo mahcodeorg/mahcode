@@ -174,6 +174,9 @@ impl NativeTool {
             return crate::automation_approval::authorize(&self.state, ctx, call_id, &self.remote, args)
                 .await;
         }
+        if self.remote == "bot_update" && args.contains_key("mailbox") {
+            return crate::automation_approval::authorize_mailbox(ctx, call_id, args).await;
+        }
         if self.remote == "memory_remember" {
             let session = self
                 .state

@@ -432,6 +432,7 @@ pub async fn start_server(
     let usage_poller = crate::routes_usage::spawn_usage_poller(state.clone());
     let process_wake = crate::process_wake::spawn_process_wake(state.clone());
     let session_wake = crate::session_wake::spawn_session_wake(state.clone());
+    let mailbox_checker = crate::mailbox_check::spawn_mailbox_checker(state.clone());
     let bot_auto_compact = crate::bot_compactor::spawn_bot_auto_compact(state.clone());
     let bot_idle_compact = crate::bot_compactor::spawn_bot_idle_compact(state.clone());
     let relay = state.relay.clone();
@@ -464,6 +465,7 @@ pub async fn start_server(
     usage_poller.abort();
     process_wake.abort();
     session_wake.abort();
+    mailbox_checker.abort();
     bot_auto_compact.abort();
     bot_idle_compact.abort();
     relay.stop();

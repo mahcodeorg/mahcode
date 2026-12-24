@@ -5,7 +5,7 @@ pub(crate) mod answers;
 mod api;
 pub(crate) mod bot_settings;
 mod chat_store;
-mod deliver;
+pub(crate) mod deliver;
 mod files_in;
 mod files_out;
 mod format;

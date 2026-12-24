@@ -41,6 +41,16 @@ mod api_auth_relay_tests;
 mod security_tests;
 pub mod assets;
 pub(crate) mod automated_messages;
+mod db_mailboxes;
+mod git_watch;
+mod mailbox;
+mod mailbox_check;
+mod mailbox_message;
+#[cfg(test)]
+mod mailbox_test_support;
+#[cfg(test)]
+mod mailbox_tests;
+mod routes_mailbox;
 pub mod automation_describe;
 pub mod automation_runner;
 pub mod automation_schedule;

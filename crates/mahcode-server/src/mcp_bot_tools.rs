@@ -106,7 +106,7 @@ pub fn tools_catalog() -> Vec<Value> {
         ),
         tool(
             "bot_update",
-            "Update a Project Bot's settings (name, description, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns, context_enabled, quota_resume_enabled). Defaults to the caller session's bot when bot_id is omitted.",
+            "Update a Project Bot's settings (name, description, instructions, compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, keep_recent_turns, context_enabled, quota_resume_enabled, mailbox). Defaults to the caller session's bot when bot_id is omitted.",
             json!({
                 "bot_id": { "type": "string", "description": "Optional bot id (defaults to caller's bot)." },
                 "name": { "type": "string", "description": "Display name (1..=48 chars)." },
@@ -119,6 +119,7 @@ pub fn tools_catalog() -> Vec<Value> {
                 "keep_recent_turns": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Number of recent complete turns preserved verbatim during compaction (1..=20)." },
                 "context_enabled": { "type": "boolean", "description": "Maintain a Bot Context page of current facts and give it to the bot." },
                 "quota_resume_enabled": { "type": "boolean", "description": "Automatically schedule a one-time follow-up after the 5h CLI quota resets when usage reaches 90% while the bot is running or waiting on active/failed work." },
+                "mailbox": { "type": ["object", "null"], "description": "Agent mailbox: a Git-tracked file whose new entries by others are sent to the bot. {enabled, file, branch, instructions}, omitted keys keep their value; null removes it." },
             }),
             &[],
         ),
@@ -152,7 +153,7 @@ pub async fn call(
         "delete_session" => handle_delete_session(state, arguments).await,
         "list_bots" => handle_list_bots(state, arguments),
         "bot_get" => handle_bot_get(state, arguments, caller),
-        "bot_update" => handle_bot_update(state, arguments, caller),
+        "bot_update" => handle_bot_update(state, arguments, caller).await,
         "bot_compact" => handle_bot_compact(state, arguments, caller).await,
         "bot_context_get" | "bot_context_save" => resolve_target_bot(state, arguments, caller)
             .and_then(|bot| crate::mcp_bot_context_tools::call(state, name, arguments, &bot)),
@@ -427,8 +428,14 @@ fn handle_bot_get(
 ) -> Result<Value, MethodError> {
     let bot = resolve_target_bot(state, arguments, caller)?;
     let stats_map = state.db.session_message_stats().unwrap_or_default();
+    let mailbox = state.db.mailbox_of_bot(&bot.id).map_err(db_err)?;
     let view = build_bot_view(state, bot, &stats_map);
-    serde_json::to_value(view).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))
+    let mut out =
+        serde_json::to_value(view).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?;
+    if let Some(mailbox) = mailbox {
+        out["mailbox"] = json!(crate::mailbox::view(&mailbox));
+    }
+    Ok(out)
 }
 
 fn parse_double_opt_str(arguments: &Map<String, Value>, key: &str) -> Result<Option<Option<String>>, MethodError> {
@@ -440,7 +447,7 @@ fn parse_double_opt_str(arguments: &Map<String, Value>, key: &str) -> Result<Opt
     }
 }
 
-fn handle_bot_update(
+async fn handle_bot_update(
     state: &AppState,
     arguments: &Map<String, Value>,
     caller: Option<SessionId>,
@@ -533,6 +540,12 @@ fn handle_bot_update(
         }
     };
 
+    if let Some(mailbox) = arguments.get("mailbox") {
+        crate::mailbox::apply_from_tool(state, &bot, mailbox, caller)
+            .await
+            .map_err(|(code, message)| invalid(code, message))?;
+    }
+
     let patch = BotPatch {
         name: name.clone(),
         description,
@@ -556,8 +569,14 @@ fn handle_bot_update(
         let _ = state.db.update_session_title(&updated.session_id, Some(new_name));
     }
     let stats_map = state.db.session_message_stats().unwrap_or_default();
+    let mailbox = state.db.mailbox_of_bot(&updated.id).map_err(db_err)?;
     let view = build_bot_view(state, updated, &stats_map);
-    serde_json::to_value(view).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))
+    let mut out =
+        serde_json::to_value(view).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?;
+    if let Some(mailbox) = mailbox {
+        out["mailbox"] = json!(crate::mailbox::view(&mailbox));
+    }
+    Ok(out)
 }
 
 async fn handle_bot_compact(

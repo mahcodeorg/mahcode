@@ -207,8 +207,11 @@ fn reregister(held: &HeldMessage) {
     if let Some(origin) = held.origin {
         crate::message_origin::register_pending_origin(held.id, origin);
     }
-    if held.via.as_deref() == Some("telegram") {
-        crate::message_origin::register_pending_via(held.id, "telegram");
+    let via = [crate::telegram::deliver::VIA, crate::mailbox_check::VIA]
+        .into_iter()
+        .find(|via| held.via.as_deref() == Some(*via));
+    if let Some(via) = via {
+        crate::message_origin::register_pending_via(held.id, via);
     }
 }
 

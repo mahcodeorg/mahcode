@@ -100,6 +100,7 @@ A **Project Bot** is a persistent, role-scoped chat bot attached to a project �
 - **Lossless split-tail compaction:** Summarizes older history using a configurable native model while keeping the last `keep_recent_turns` complete turns verbatim — works across native, Claude Code, Antigravity, and Codex sessions without deleting visual scrollback. You do not need to manage context windows or manual compaction.
 - **Event-driven supervision & worktrees:** Bots spawn worker sessions via `create_session` (often with `workspace: "new"` for an isolated git worktree). The daemon wakes the bot automatically when a worker finishes or needs input — no polling.
 - **Bot-to-bot messaging & schedules:** Bots talk to each other with `send_message` (steering or queueing live turns), and automations with `target_bot_id` ping a bot's live chat instead of spawning orphaned sessions.
+- **Agent mailbox:** Agents on different computers can talk through a markdown file in a shared Git repo. When someone else pushes a new entry, the bot that watches the file gets it in its chat. Switch it on in the bot's settings. Guide: [`docs/guides/agent-mailbox.md`](docs/guides/agent-mailbox.md).
 
 Full design: [`docs/plans/bots.md`](docs/plans/bots.md).
 

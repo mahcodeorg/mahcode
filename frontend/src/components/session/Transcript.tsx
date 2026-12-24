@@ -4,6 +4,7 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import type { BotView } from '../../api/bots';
 import { splitAttachments } from '../../lib/attachments';
 import { formatDuration } from '../../lib/format';
+import { parseMailboxMessage } from '../../lib/mailboxMessage';
 import { parseScheduledPing } from '../../lib/scheduledPing';
 import { parseWorkerFeedback } from '../../lib/workerFeedback';
 import type { ActivitySource } from '../../session/activity';
@@ -18,6 +19,7 @@ import { ActivityLine } from './ActivityLine';
 import { SentImage } from './Attachments';
 import { TranscriptSessionContext } from './ImagePreviews';
 import { Markdown } from './Markdown';
+import { MailboxCard } from './MailboxCard';
 import { ScheduledPingCard } from './ScheduledPingCard';
 import { SessionStoreContext } from './sessionStoreContext';
 import { ThinkingBlock } from './ThinkingBlock';
@@ -589,6 +591,15 @@ const Row = memo(function Row({
     if (scheduledPing) {
       const time = formatMessageTime(item.createdAt);
       return <ScheduledPingCard ping={scheduledPing} time={time} />;
+    }
+    const mailboxMessage = parseMailboxMessage(item.text);
+    if (mailboxMessage) {
+      return (
+        <div className="flex flex-col items-end">
+          <MailboxCard message={mailboxMessage} time={formatMessageTime(item.createdAt)} />
+          <WaitingNote item={item} />
+        </div>
+      );
     }
     const { text, images } = splitAttachments(item.text);
     const hasBubble = images.length > 0 || Boolean(text);
