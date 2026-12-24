@@ -10,7 +10,7 @@ import { DEFAULT_USAGE_PREFS, type UsagePrefs } from './usage';
 // Global UI state: `GET/PUT /api/ui-state`
 // ---------------------------------------------------------------------------
 
-export type SidebarView = 'projects' | 'bots';
+export type SidebarView = 'projects' | 'bots' | 'personal';
 export type SidebarGroupBy = 'project' | 'status' | 'none';
 export type SidebarSort = 'recent' | 'name' | 'manual';
 export type SidebarSessionFilter = 'all' | 'active' | 'unread';

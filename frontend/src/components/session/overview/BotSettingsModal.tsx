@@ -1,7 +1,7 @@
-import { CalendarClock, FileText, Loader2, Mailbox, Palette, Send, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { CalendarClock, FileText, Loader2, Mailbox, Palette, Send, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Automation } from '../../../api/automationTypes';
-import type { BotView, PatchBotRequest } from '../../../api/bots';
+import { isPersonalBot, type BotPermissions, type BotView, type PatchBotRequest } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
 import type { ModelInfo } from '../../../api/types';
 import type { MahcodeSocket } from '../../../api/ws';
@@ -12,12 +12,22 @@ import { resolveBotAvatar } from '../../bots/botVisuals';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings/SettingsParts';
 import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
 import { ModelPicker } from '../ModelPicker';
+import { samePermissions } from '../../bots/permissionState';
 import { AgentMailboxSection } from './AgentMailboxSection';
+import { BotPermissionsTab } from './BotPermissionsTab';
+import { DeleteFolderChoice } from './DeleteFolderChoice';
 import { BotSchedulesTab } from './BotSchedulesTab';
 import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from './context/contextText';
 import { useAgentMailbox } from './useAgentMailbox';
 
-export type BotSettingsTab = 'general' | 'avatar' | 'compaction' | 'schedules' | 'mailbox' | 'telegram';
+export type BotSettingsTab =
+  | 'general'
+  | 'avatar'
+  | 'compaction'
+  | 'schedules'
+  | 'permissions'
+  | 'mailbox'
+  | 'telegram';
 
 export type BotSettingsPatch = Pick<
   PatchBotRequest,
@@ -34,6 +44,7 @@ export type BotSettingsPatch = Pick<
   | 'telegram_enabled'
   | 'telegram_important'
   | 'telegram_emoji'
+  | 'permissions'
 >;
 
 export type BotSettingsBot = Pick<
@@ -52,7 +63,12 @@ export type BotSettingsBot = Pick<
   | 'telegram_important'
   | 'telegram_emoji'
   | 'telegram_default_emoji'
->;
+  | 'kind'
+  | 'permissions'
+  | 'folder'
+  | 'folder_created'
+> &
+  Partial<Pick<BotView, 'selected_model'>>;
 
 export interface BotSettingsModalProps {
   open: boolean;
@@ -71,7 +87,7 @@ export interface BotSettingsModalProps {
   saving?: boolean;
   error?: string | null;
   onSave: (patch: BotSettingsPatch) => void | Promise<void>;
-  onDelete?: () => void | Promise<void>;
+  onDelete?: (deleteFolder?: boolean) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -92,7 +108,7 @@ export interface BotSettingsFormProps {
   error?: string | null;
   defaultConfirmDelete?: boolean;
   onSave: (patch: BotSettingsPatch) => void | Promise<void>;
-  onDelete?: () => void | Promise<void>;
+  onDelete?: (deleteFolder?: boolean) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -129,6 +145,13 @@ const BOT_NAV_GROUPS: SettingsNavGroup<BotSettingsTab>[] = [
     ],
   },
 ];
+
+const PERMISSIONS_NAV_ITEM = {
+  id: 'permissions' as const,
+  label: 'Permissions',
+  icon: ShieldCheck,
+  iconClass: 'bg-teal-500/15 text-teal-600 ring-teal-500/25 dark:text-teal-300',
+};
 
 const TELEGRAM_NAV_ITEM = {
   id: 'telegram' as const,
@@ -188,15 +211,19 @@ export function BotSettingsForm({
   const quotaResumeSupported = bot.quota_resume_enabled !== undefined;
   const [keepRecentTurns, setKeepRecentTurns] = useState(String(bot.keep_recent_turns));
   /** Absent on daemons without the Telegram integration. */
-  const telegramSupported = bot.telegram_enabled !== undefined;
+  const personal = isPersonalBot(bot);
+  const telegramSupported = !personal && bot.telegram_enabled !== undefined;
+  const [permissions, setPermissions] = useState<BotPermissions | null>(bot.permissions ?? null);
+  const [deleteFolder, setDeleteFolder] = useState(false);
   const [telegramEnabled, setTelegramEnabled] = useState(Boolean(bot.telegram_enabled));
   const [telegramImportant, setTelegramImportant] = useState(Boolean(bot.telegram_important));
   const [telegramEmoji, setTelegramEmoji] = useState(bot.telegram_emoji ?? '');
-  const mailbox = useAgentMailbox(api, botId, socket);
+  const mailbox = useAgentMailbox(api, personal ? undefined : botId, socket);
   const navGroups = [
     {
       items: [
         ...BOT_NAV_GROUPS[0]!.items,
+        ...(personal ? [PERMISSIONS_NAV_ITEM] : []),
         ...(mailbox.available ? [MAILBOX_NAV_ITEM] : []),
         ...(telegramSupported ? [TELEGRAM_NAV_ITEM] : []),
       ],
@@ -225,6 +252,7 @@ export function BotSettingsForm({
     setTelegramEnabled(Boolean(bot.telegram_enabled));
     setTelegramImportant(Boolean(bot.telegram_important));
     setTelegramEmoji(bot.telegram_emoji ?? '');
+    setPermissions(bot.permissions ?? null);
   }, [
     bot.auto_compact_on_idle,
     bot.auto_compact_tokens,
@@ -239,6 +267,7 @@ export function BotSettingsForm({
     bot.telegram_enabled,
     bot.telegram_important,
     bot.quota_resume_enabled,
+    JSON.stringify(bot.permissions ?? null),
   ]);
 
   const parsedTurns = Number.parseInt(keepRecentTurns, 10);
@@ -251,7 +280,11 @@ export function BotSettingsForm({
   const normalizedThreshold =
     Number.isFinite(autoCompactTokens) && autoCompactTokens > 0 ? autoCompactTokens : null;
 
+  const permissionsDirty =
+    personal && permissions !== null && !samePermissions(permissions, bot.permissions ?? {});
+
   const isDirty =
+    permissionsDirty ||
     trimmedName !== bot.name ||
     normalizedDescription !== (bot.description ?? '') ||
     icon !== bot.icon ||
@@ -275,7 +308,7 @@ export function BotSettingsForm({
     setDeleting(true);
     setDeleteError(null);
     try {
-      await onDelete();
+      await onDelete(deleteFolder);
       onClose();
     } catch (err) {
       setDeleteError((err as Error).message || 'Could not delete bot');
@@ -304,6 +337,7 @@ export function BotSettingsForm({
       ...(contextSupported ? { context_enabled: keepContext } : {}),
       ...(quotaResumeSupported ? { quota_resume_enabled: quotaResumeEnabled } : {}),
       keep_recent_turns: normalizedTurns,
+      ...(permissionsDirty && permissions ? { permissions } : {}),
       ...(telegramSupported
         ? {
             telegram_enabled: telegramEnabled,
@@ -556,6 +590,15 @@ export function BotSettingsForm({
                       <p className="text-[12.5px] text-fg">
                         Permanently delete <span className="font-semibold">{bot.name}</span> and its session?
                       </p>
+                      {personal && bot.folder ? (
+                        <DeleteFolderChoice
+                          folder={bot.folder}
+                          canDelete={Boolean(bot.folder_created)}
+                          checked={deleteFolder}
+                          onChange={setDeleteFolder}
+                          disabled={deleting}
+                        />
+                      ) : null}
                       {deleteError ? (
                         <p role="alert" className="text-[11.5px] text-danger">
                           {deleteError}
@@ -771,6 +814,17 @@ export function BotSettingsForm({
               </SettingRow>
             </SettingsGroup>
           </>
+        ) : null}
+
+        {activeTab === 'permissions' && personal ? (
+          <BotPermissionsTab
+            api={api}
+            model={bot.selected_model}
+            folder={bot.folder}
+            value={permissions}
+            onChange={setPermissions}
+            disabled={saving}
+          />
         ) : null}
 
         {activeTab === 'mailbox' ? <AgentMailboxSection state={mailbox} disabled={saving || deleting} /> : null}

@@ -65,6 +65,7 @@ export interface WorkspaceSidebarPaneProps {
   onCancelCombine?: (jobId: string) => void;
   onSelectBot?: (bot: BotView) => void;
   onCreateBot?: (projectId: string) => void;
+  onCreatePersonalBot?: () => void;
   onNewSession?: (projectId: string) => void;
 }
 
@@ -120,6 +121,7 @@ export function WorkspaceSidebarPane(p: WorkspaceSidebarPaneProps): ReactNode {
           onSelectBot: p.onSelectBot,
           onSelectManagedSession: (session) => p.actions.openSession(session.id, session.workspace_id ?? null),
           onCreateBot: p.onCreateBot,
+          onCreatePersonalBot: p.onCreatePersonalBot,
           onNewSession: p.onNewSession,
         }}
         footer={{

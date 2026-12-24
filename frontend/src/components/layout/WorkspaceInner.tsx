@@ -30,6 +30,7 @@ import { useBotOrder } from '../../workspace/useBotOrder';
 import { useCombineJobs } from '../../hooks/useCombineJobs';
 import { CreateBotDialog } from '../bots/CreateBotDialog';
 import type { BotOverviewActions } from '../session/overview/BotOverview';
+import { usePersonalProjects } from '../bots/usePersonalProjects';
 import { sortManagedSessions } from '../session/overview/ManagedSessionsModal';
 import { useAutomations } from '../automations/useAutomations';
 import { toast, Toaster } from '../ui/Toast';
@@ -95,7 +96,13 @@ export function WorkspaceInner({
   const sidebarWidth = useSidebarWidth();
   const ui = useUiStateSync(api, socket);
   const botOrder = useBotOrder(ui, toastError);
-  const tree = useWorkspaceTree(api, socket, data.projects, data.patchSession);
+  const personal = usePersonalProjects(bots.bots, data.projects);
+  const tree = useWorkspaceTree(api, socket, personal.allProjects, data.patchSession);
+  // Lists and pickers leave out the folders of personal bots.
+  const listedWorkspaces = useMemo(
+    () => tree.workspaces.filter((w) => !personal.ids.has(w.project_id)),
+    [tree.workspaces, personal.ids],
+  );
   const { drawerOpen, setDrawerOpen, closeDrawer, paletteOpen, setPaletteOpen, creating, setCreating } = useShellOverlays();
   const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
   const auth = useAuthState(server.id);
@@ -256,6 +263,7 @@ export function WorkspaceInner({
   }, []);
 
   const [createBotProjectId, setCreateBotProjectId] = useState<string | null>(null);
+  const [creatingPersonalBot, setCreatingPersonalBot] = useState(false);
   const [creatingBot, setCreatingBot] = useState(false);
   const [createBotError, setCreateBotError] = useState<string | null>(null);
 
@@ -264,10 +272,11 @@ export function WorkspaceInner({
       data.sessions.filter(
         (s) =>
           !s.parent_session_id &&
+          !personal.ids.has(s.project_id) &&
           !(s.hidden === true || (Boolean(s.owner_session_id) && s.hidden !== false)) &&
           !bots.botSessionIds.has(s.id),
       ),
-    [data.sessions, bots.botSessionIds],
+    [data.sessions, bots.botSessionIds, personal.ids],
   );
 
   // Bot sessions are filtered out of the tree, but their rows show their activity.
@@ -317,12 +326,15 @@ export function WorkspaceInner({
 
   const handleCreateBotSubmit = useCallback(
     async (req: CreateBotRequest) => {
-      if (!createBotProjectId) return;
+      if (!createBotProjectId && !creatingPersonalBot) return;
       setCreatingBot(true);
       setCreateBotError(null);
       try {
-        const created = await bots.createBot(createBotProjectId, req);
+        const created = createBotProjectId
+          ? await bots.createBot(createBotProjectId, req)
+          : await bots.createPersonalBot(req);
         setCreateBotProjectId(null);
+        setCreatingPersonalBot(false);
         await data.refresh();
         actions.openSession(created.session_id, null);
       } catch (err) {
@@ -331,16 +343,16 @@ export function WorkspaceInner({
         setCreatingBot(false);
       }
     },
-    [createBotProjectId, bots, data, actions],
+    [createBotProjectId, creatingPersonalBot, bots, data, actions],
   );
 
   const botActions = useMemo<BotOverviewActions>(
     () => ({
       onUpdateBot: bots.updateBot,
       onCompactBot: bots.compactBot,
-      onDeleteBot: async (botId: string) => {
+      onDeleteBot: async (botId: string, deleteFolder?: boolean) => {
         const target = bots.bots.find((b) => b.id === botId);
-        await bots.deleteBot(botId);
+        await bots.deleteBot(botId, deleteFolder);
         if (target) {
           layoutShell?.closeSession(target.session_id);
           data.removeSession(target.session_id);
@@ -365,7 +377,7 @@ export function WorkspaceInner({
     connection,
     probes: serverTabs.probes,
     projects: data.projects,
-    workspaces: tree.workspaces,
+    workspaces: listedWorkspaces,
     sessions: data.sessions,
     selectServer,
     selectActive: (workspaceId, sessionId) => actions.openSession(sessionId, workspaceId),
@@ -380,7 +392,7 @@ export function WorkspaceInner({
   });
   const paletteItems = useShellPalette({
     projects: data.projects,
-    workspaces: tree.workspaces,
+    workspaces: listedWorkspaces,
     sessions: data.sessions,
     hostShell,
     desktop,
@@ -444,7 +456,7 @@ export function WorkspaceInner({
       switchable={onSelectServer !== undefined}
       ui={ui}
       projects={data.projects}
-      workspaces={tree.workspaces}
+      workspaces={listedWorkspaces}
       sessions={treeSessions}
       models={data.models}
       activeWorkspaceId={activeWorkspaceId}
@@ -495,6 +507,11 @@ export function WorkspaceInner({
         setCreateBotError(null);
         setCreateBotProjectId(projectId);
       }}
+      onCreatePersonalBot={() => {
+        setCreateBotError(null);
+        setDrawerOpen(false);
+        setCreatingPersonalBot(true);
+      }}
       onNewSession={(projectId) => {
         setDrawerOpen(false);
         draft.openInProject(projectId);
@@ -522,12 +539,12 @@ export function WorkspaceInner({
           : server.name;
   const branch = activeWorkspace?.git?.branch;
   const subtitle =
-    activeWorkspace && !automationsActive && !memoriesActive
+    activeWorkspace && !personal.ids.has(activeWorkspace.project_id) && !automationsActive && !memoriesActive
       ? [activeWorkspace.display_name || activeWorkspace.name, branch].filter(Boolean).join(' · ')
       : undefined;
 
   const tabContext = useMemo(() => {
-    const projectNames = new Map(data.projects.map((proj) => [proj.id, proj.name] as const));
+    const projectNames = new Map(personal.allProjects.map((proj) => [proj.id, proj.name] as const));
     const wsNames = new Map(
       tree.workspaces.map((ws) => [ws.id, ws.display_name || ws.name] as const),
     );
@@ -542,7 +559,7 @@ export function WorkspaceInner({
       tooltips.set(s.id, loc ? `${label} · ${loc}` : label);
     }
     return { subtitles, tooltips };
-  }, [data.projects, data.sessions, tree.workspaces]);
+  }, [personal.allProjects, data.sessions, tree.workspaces]);
 
   const pinnedTabsShell = useMemo<PinnedTabsShell>(
     () => ({
@@ -661,7 +678,7 @@ export function WorkspaceInner({
             automationTabRoute={automationTabRoute}
             memoriesOpen={memoriesOpen}
             automations={automations}
-            projects={data.projects}
+            projects={personal.allProjects}
             sessions={data.sessions}
             models={slash.models}
             commands={slash.commands}
@@ -762,7 +779,9 @@ export function WorkspaceInner({
         onManageServers={onSwitchServer}
       />
       <CreateBotDialog
-        open={createBotProjectId !== null}
+        open={createBotProjectId !== null || creatingPersonalBot}
+        personal={creatingPersonalBot}
+        api={api}
         projectLabel={data.projects.find((p) => p.id === createBotProjectId)?.name}
         models={data.models}
         // Unknown with no bots yet; an older daemon lists them without the field.
@@ -772,7 +791,9 @@ export function WorkspaceInner({
         error={createBotError}
         onSubmit={handleCreateBotSubmit}
         onCancel={() => {
-          if (!creatingBot) setCreateBotProjectId(null);
+          if (creatingBot) return;
+          setCreateBotProjectId(null);
+          setCreatingPersonalBot(false);
         }}
       />
       <Toaster />

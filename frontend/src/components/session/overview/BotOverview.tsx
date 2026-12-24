@@ -16,6 +16,7 @@ import type { ApiClient } from '../../../api/http';
 import type { ModelInfo, SessionRecord } from '../../../api/types';
 import type { MahcodeSocket } from '../../../api/ws';
 import type { SessionMcp } from '../../../session/useSessionMcp';
+import { isPersonalBot } from '../../../api/bots';
 import { BotAvatar } from '../../bots/BotAvatar';
 import {
   botActivityBorderClass,
@@ -40,13 +41,14 @@ import {
 } from './ManagedSessionsModal';
 import { MailboxRow } from './MailboxRow';
 import { McpSection } from './McpSection';
+import { PersonalBotRows } from './PersonalBotRows';
 import type { OverviewData } from './OverviewCard';
 import { QuotaSection } from './QuotaSection';
 
 export interface BotOverviewActions {
   onUpdateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
   onCompactBot: (botId: string) => Promise<BotCompactOutcome>;
-  onDeleteBot: (botId: string) => Promise<void>;
+  onDeleteBot: (botId: string, deleteFolder?: boolean) => Promise<void>;
   onStopSession?: (sessionId: string) => Promise<void> | void;
   onOpenSession?: (sessionId: string) => void;
 }
@@ -112,6 +114,7 @@ export function BotOverview({
   compaction = null,
 }: BotOverviewProps) {
   const floating = mode === 'floating';
+  const personal = isPersonalBot(bot);
 
   const [localCompacting, setLocalCompacting] = useState(false);
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
@@ -333,6 +336,13 @@ export function BotOverview({
 
         <div className="mx-2.5 my-1 h-px bg-border/60" />
 
+        {personal ? (
+          <>
+            <PersonalBotRows bot={bot} onOpenPermissions={() => onOpenSettings?.('permissions')} />
+            <div className="mx-2.5 my-1 h-px bg-border/60" />
+          </>
+        ) : null}
+
         {bot.context_enabled && botContext ? (
           <>
             <BotContextRow context={botContext} onOpen={onOpenContext} />
@@ -352,9 +362,13 @@ export function BotOverview({
 
         <div className="mx-2.5 my-1 h-px bg-border/60" />
 
-        <MailboxRow api={api} socket={socket} botId={bot.id} onOpen={() => onOpenSettings?.('mailbox')} />
+        {personal ? null : (
+          <MailboxRow api={api} socket={socket} botId={bot.id} onOpen={() => onOpenSettings?.('mailbox')} />
+        )}
 
         {/* Managed Sessions */}
+        {personal && !bot.permissions?.mahcode && sortedSessions.length === 0 ? null : (
+        <>
         <section aria-label="Managed sessions" className="px-2 py-1">
           <div className="mb-1 flex items-center gap-2 px-0.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
             <MessageSquare className="h-3.5 w-3.5 text-muted" aria-hidden />
@@ -433,16 +447,20 @@ export function BotOverview({
         </section>
 
         <div className="mx-2.5 my-1 h-px bg-border/60" />
+        </>
+        )}
 
         {/* MCP Servers & Quota */}
-        <McpSection
-          data={mcp.data}
-          loading={mcp.loading}
-          checking={mcp.checking}
-          error={mcp.error}
-          onRetry={mcp.reload}
-          onCheck={mcp.refresh}
-        />
+        {personal && !bot.permissions?.mcp ? null : (
+          <McpSection
+            data={mcp.data}
+            loading={mcp.loading}
+            checking={mcp.checking}
+            error={mcp.error}
+            onRetry={mcp.reload}
+            onCheck={mcp.refresh}
+          />
+        )}
         {quota && (
           <QuotaSection
             provider={quota.provider ?? 'antigravity'}

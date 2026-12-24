@@ -3,8 +3,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   BOT_COLORS,
   DEFAULT_AUTO_COMPACT_TOKENS,
-  type CreateBotRequest,
+  type BotPermissions,
+  type CreatePersonalBotRequest,
 } from '../../api/bots';
+import type { ApiClient } from '../../api/http';
 import type { ModelInfo } from '../../api/types';
 import { ModelPicker } from '../session/ModelPicker';
 import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from '../session/overview/context/contextText';
@@ -12,9 +14,17 @@ import { AutoCompactSlider } from './AutoCompactSlider';
 import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
 import { BOT_AVATAR_FIRST_ID, botColorStyle } from './botVisuals';
+import { PermissionSwitches } from './PermissionSwitches';
+import { defaultPermissions } from './permissionState';
+import { PersonalFolderField } from './PersonalFolderField';
+import { usePermissionList } from './usePermissionList';
 
 export interface CreateBotDialogProps {
   open: boolean;
+  /** Create a personal bot: adds its folder and permission switches. */
+  personal?: boolean;
+  /** Loads the permission switches of a personal bot. */
+  api?: ApiClient;
   projectLabel?: string;
   models?: readonly ModelInfo[];
   /** False when the daemon predates Bot Context. */
@@ -23,7 +33,7 @@ export interface CreateBotDialogProps {
   quotaResumeSupported?: boolean;
   pending?: boolean;
   error?: string | null;
-  onSubmit: (request: CreateBotRequest) => void | Promise<void>;
+  onSubmit: (request: CreatePersonalBotRequest) => void | Promise<void>;
   onCancel: () => void;
 }
 
@@ -31,9 +41,11 @@ const INPUT_CLASS =
   'w-full rounded-lg border border-input-border bg-surface px-2.5 py-1.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/70 focus:outline-none';
 const LABEL_CLASS = 'mb-1 block text-[11px] font-medium text-muted';
 
-/** Modal dialog for creating a Project Bot. */
+/** Modal dialog for creating a project bot or a personal bot. */
 export function CreateBotDialog({
   open,
+  personal = false,
+  api,
   projectLabel,
   models = [],
   contextSupported = true,
@@ -55,8 +67,16 @@ export function CreateBotDialog({
   const [keepContext, setKeepContext] = useState(true);
   const [quotaResumeEnabled, setQuotaResumeEnabled] = useState(true);
 
+  const [folder, setFolder] = useState<string | null>(null);
+  /** Null until a switch is touched, so the daemon's defaults show. */
+  const [chosen, setChosen] = useState<BotPermissions | null>(null);
+  const permissionList = usePermissionList(api, model, open && personal);
+  const permissions = chosen ?? defaultPermissions(permissionList.items);
+
   useEffect(() => {
     if (open) {
+      setFolder(null);
+      setChosen(null);
       setName('');
       setDescription('');
       setIcon(defaultIcon);
@@ -72,12 +92,13 @@ export function CreateBotDialog({
 
   if (!open) return null;
 
-  const canSubmit = name.trim().length > 0 && !pending;
+  const canSubmit =
+    name.trim().length > 0 && !pending && (folder === null || folder.trim().length > 0);
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!canSubmit) return;
-    const req: CreateBotRequest = {
+    const req: CreatePersonalBotRequest = {
       name: name.trim(),
       icon,
       color,
@@ -91,6 +112,10 @@ export function CreateBotDialog({
     if (model.trim()) req.model = model.trim();
     if (contextSupported) req.context_enabled = keepContext;
     if (quotaResumeSupported) req.quota_resume_enabled = quotaResumeEnabled;
+    if (personal) {
+      if (folder !== null) req.folder = folder.trim();
+      if (chosen) req.permissions = chosen;
+    }
     void onSubmit(req);
   };
 
@@ -98,7 +123,7 @@ export function CreateBotDialog({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="New project bot"
+      aria-label={personal ? 'New personal bot' : 'New project bot'}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !pending) onCancel();
@@ -107,7 +132,7 @@ export function CreateBotDialog({
       <div className="scroll-thin max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-[rgb(var(--panel))] shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
-            <h2 className="text-[14px] font-semibold text-fg">New bot</h2>
+            <h2 className="text-[14px] font-semibold text-fg">{personal ? 'New personal bot' : 'New bot'}</h2>
             {projectLabel ? <p className="text-[11px] text-muted">{projectLabel}</p> : null}
           </div>
           <button
@@ -137,7 +162,7 @@ export function CreateBotDialog({
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Release Manager"
+                placeholder={personal ? 'Sam\u2019s assistant' : 'Release Manager'}
                 maxLength={48}
                 autoFocus
                 className={INPUT_CLASS}
@@ -268,7 +293,11 @@ export function CreateBotDialog({
               rows={3}
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
-              placeholder="Track release readiness across workspaces, summarize PRs, and escalate blockers."
+              placeholder={
+                personal
+                  ? 'Help with homework, keep the shopping list, remind me about appointments.'
+                  : 'Track release readiness across workspaces, summarize PRs, and escalate blockers.'
+              }
               className={`${INPUT_CLASS} resize-y`}
             />
             <p className="mt-1 text-[10px] text-faint">How the bot behaves. Included in its context.</p>
@@ -310,6 +339,24 @@ export function CreateBotDialog({
               />
             </div>
           </div>
+
+          {personal ? (
+            <>
+              <PersonalFolderField value={folder} onChange={setFolder} disabled={pending} />
+              <div>
+                <span className={LABEL_CLASS}>Permissions</span>
+                <div className="rounded-lg border border-border/70 bg-surface/50">
+                  <PermissionSwitches
+                    items={permissionList.items}
+                    value={permissions}
+                    onChange={setChosen}
+                    disabled={pending}
+                    error={permissionList.error}
+                  />
+                </div>
+              </div>
+            </>
+          ) : null}
 
           {error ? (
             <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger">
