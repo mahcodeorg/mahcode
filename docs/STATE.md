@@ -10,6 +10,7 @@
 
 - An update that read new messages ends with a review of all active items (`bot_context_review.rs`): close, merge or shorten, guarded in code, judged by the verify request, at most a third of the page per run, undoable. Undone or reopened items are left alone. Soft target 6,000 characters; the card shows "Cleaning up".
 - Checked with `wirellm/main` on copies of four live pages (report in `.tmp/context-cleanup/report.md`). Removals are mostly right but recall is limited: finished one-off requests, answered questions and some status reports often stay. The stricter decision/duplicate guards and the extraction prompt change were not run against a real model.
+- Gates (with `origin/main` 6415416 merged): `cargo check`, `clippy -D warnings --all-targets`, `cargo test --workspace` 3,064 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,768 passed, `tsc -b`, production build.
 
 ### Bot Context: no hourly update, one ahead of a size compaction (2026-12-24)
 
