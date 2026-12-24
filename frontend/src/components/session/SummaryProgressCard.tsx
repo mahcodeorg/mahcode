@@ -1,38 +1,52 @@
 // One progress card for every long-running "the model is writing a summary"
-// operation: engine-migration summarization and session handoff.
+// operation: compaction, engine-migration summarization and session handoff.
 //
-// The card is deliberately larger than the old migration banner: it shows the
-// live text the model produced so far, so the wait is legible.
+// It shows the stage and the elapsed time, not the summary text: all it needs
+// survives a session switch or reload, and no percentage is made up.
 
 import { clsx } from 'clsx';
-import { Brain, TriangleAlert } from 'lucide-react';
-import { useEffect, useRef } from 'react';
-import type { ModelRetry } from '../../api/types';
+import { TriangleAlert } from 'lucide-react';
 import { formatDuration, retryText, WAITING_FOR_SLOT } from '../../lib/format';
-import { Button, Spinner } from '../ui/primitives';
+import { summaryStage, type SummaryProgress, type SummaryStage } from '../../session/summaryProgress';
+import { Button } from '../ui/primitives';
+import { SummaryAnimation } from './SummaryAnimation';
 import { useNow } from './tools/SubagentRow';
 
-export interface SummaryPreview {
-  /** The summary text written so far. */
-  text: string;
-  /** The model's reasoning about the summary, shown until the text arrives. */
-  thinking: string;
-  /** Set while the request behind the preview waits to be repeated. */
-  retry?: ModelRetry | null;
-  /** Set while the request waits for a free slot. */
-  queued?: boolean;
+/** One segment of the stage bar. Waiting and reasoning are not segments of their own. */
+export interface SummaryStep {
+  stage: 'reading' | 'writing' | 'finishing';
+  label: string;
 }
+
+export const SUMMARY_STEPS: SummaryStep[] = [
+  { stage: 'reading', label: 'Read' },
+  { stage: 'writing', label: 'Write' },
+];
+
+const STAGE_LABELS: Record<SummaryStage, string> = {
+  waiting: 'Not started yet',
+  reading: 'Reading the conversation',
+  thinking: 'Thinking it through',
+  writing: 'Writing the summary',
+  finishing: 'Finishing up',
+};
 
 export interface SummaryProgressCardProps {
   /** Ready-to-render headline, e.g. "Summarizing with GLM-5 and migrating…". */
   headline: string;
-  /** Short line under the headline: the current stage. */
-  subline?: string;
   /** When the operation started (ms since epoch). */
   startedAt?: number;
-  /** Live preview of the summary. */
-  preview?: SummaryPreview | null;
-  /** Note under the preview (e.g. a warning about cancelling mid-run). */
+  /** What the events said so far. */
+  progress?: SummaryProgress | null;
+  /** The caller knows the summary is done and the result is being applied. */
+  finishing?: boolean;
+  /** Stage names that differ for this operation. */
+  labels?: Partial<Record<SummaryStage, string>>;
+  /** Segments of the stage bar; an empty list shows one unlabelled segment. */
+  steps?: SummaryStep[];
+  /** Detail line when there is nothing more specific to say. */
+  hint?: string;
+  /** Note under the bar (e.g. a warning about cancelling mid-run). */
   footnote?: string;
   /** Failure message: the card switches to its error state. */
   error?: string | null;
@@ -45,44 +59,43 @@ export interface SummaryProgressCardProps {
   testId?: string;
 }
 
-const EMPTY_PREVIEW: SummaryPreview = { text: '', thinking: '' };
+/** A rounded count of real output, or null while there is too little to mention. */
+export function wordsText(words: number): string | null {
+  if (words < 10) return null;
+  const step = words < 1000 ? 10 : 100;
+  return `About ${(Math.round(words / step) * step).toLocaleString('en-US')} words written`;
+}
 
-/** The live summary text (or the model's reasoning until it arrives). */
-export function SummaryPreviewBox({ preview, testId }: { preview: SummaryPreview; testId: string }) {
-  const ref = useRef<HTMLPreElement>(null);
-  // Follow the stream as it grows.
-  useEffect(() => {
-    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [preview.text, preview.thinking]);
-
+/**
+ * Segments before the current one are full, the current one moves without
+ * claiming how far it is.
+ */
+function StageBar({ steps, stage }: { steps: SummaryStep[]; stage: SummaryStage }) {
+  const segments = steps.length > 0 ? steps : [null];
+  const current = stage === 'thinking' ? 'reading' : stage;
+  const active = steps.length > 0 ? steps.findIndex((s) => s.stage === current) : stage === 'waiting' ? -1 : 0;
   return (
-    <div className="mt-3 overflow-hidden rounded-lg border border-border bg-bg/60">
-      {preview.queued ? (
-        <p data-testid={`${testId}-queued`} className="border-b border-border px-3.5 py-1.5 text-xs text-warn">
-          {WAITING_FOR_SLOT}
-        </p>
-      ) : preview.retry ? (
-        <p
-          data-testid={`${testId}-retry`}
-          title={preview.retry.error}
-          className="border-b border-border px-3.5 py-1.5 text-xs text-warn"
-        >
-          {retryText(preview.retry)}
-        </p>
-      ) : null}
-      <pre
-        ref={ref}
-        data-testid={testId}
-        className="scroll-thin max-h-56 min-h-[6rem] overflow-y-auto whitespace-pre-wrap px-3.5 py-3 font-mono text-xs leading-relaxed text-fg"
-      >
-        {!preview.text && preview.thinking ? (
-          <span className="italic text-muted">{preview.thinking}</span>
-        ) : preview.text ? (
-          preview.text
-        ) : (
-          <span className="text-muted">{preview.queued ? 'Not started yet.' : 'Waiting for model response…'}</span>
-        )}
-      </pre>
+    <div aria-hidden className="mt-3.5 flex gap-1.5">
+      {segments.map((step, index) => {
+        const state = index < active ? 'done' : index === active ? 'active' : 'pending';
+        return (
+          <div key={step?.stage ?? 'only'} data-step={step?.stage} data-state={state} className="min-w-0 flex-1">
+            <div className={clsx('relative h-1 overflow-hidden rounded-full', state === 'done' ? 'bg-progress' : 'bg-fg/[0.08]')}>
+              {state === 'active' ? <span className="stage-sweep absolute inset-0 rounded-full bg-progress" /> : null}
+            </div>
+            {step ? (
+              <p
+                className={clsx(
+                  'mt-1 truncate text-[11px]',
+                  state === 'active' ? 'font-medium text-fg' : state === 'done' ? 'text-muted' : 'text-faint',
+                )}
+              >
+                {step.label}
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -90,15 +103,17 @@ export function SummaryPreviewBox({ preview, testId }: { preview: SummaryPreview
 /**
  * The shared "the model is working on your context" card.
  *
- * It renders three states: running (spinning purple border + live preview),
- * error (plain border, message, dismiss) and everything else is driven by the
- * props, so callers stay free to phrase their own copy.
+ * It renders a running state and an error state (plain border, message,
+ * dismiss); callers stay free to phrase their own copy.
  */
 export function SummaryProgressCard({
   headline,
-  subline,
   startedAt,
-  preview,
+  progress,
+  finishing = false,
+  labels,
+  steps = SUMMARY_STEPS,
+  hint,
   footnote,
   error = null,
   cancelLabel = 'Cancel',
@@ -107,8 +122,6 @@ export function SummaryProgressCard({
   testId = 'summary-progress-card',
 }: SummaryProgressCardProps) {
   const now = useNow(!error);
-  const elapsed = startedAt !== undefined ? formatDuration(Math.max(0, now - startedAt)) : null;
-  const body = preview ?? EMPTY_PREVIEW;
 
   if (error) {
     return (
@@ -139,31 +152,56 @@ export function SummaryProgressCard({
     );
   }
 
-  const showThinking = !body.text && Boolean(body.thinking);
+  const stage: SummaryStage = finishing ? 'finishing' : summaryStage(progress);
+  const label = labels?.[stage] ?? STAGE_LABELS[stage];
+  const elapsed = startedAt !== undefined ? formatDuration(Math.max(0, now - startedAt)) : null;
+  const queued = stage === 'waiting';
+  const retry = queued || finishing ? null : progress?.retry;
+  const detail = queued
+    ? WAITING_FOR_SLOT
+    : retry
+      ? retryText(retry)
+      : ((stage === 'writing' ? wordsText(progress?.words ?? 0) : null) ?? hint ?? '');
+  // Only stage changes and retries are announced, not the clock or the count.
+  const announcement = `${headline} ${label}${retry ? `. Retry ${retry.attempt} of ${retry.max_retries}` : ''}`;
 
   return (
     <div className="shrink-0 px-4 pt-2 sm:px-8">
       <div
-        role="status"
-        aria-live="polite"
         data-testid={testId}
+        data-stage={stage}
         className="mx-auto w-full max-w-3xl rounded-xl border border-border snake-border snake-border-glow shadow-sm"
       >
-        <div className="relative overflow-hidden rounded-[10.5px] bg-panel px-5 py-4 subagent-working">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-1 items-start gap-3">
-              <Spinner className="mt-1 h-4 w-4 shrink-0 text-progress" />
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-medium leading-snug text-fg">
-                  <span className="shimmer-progress">{headline}</span>
-                </p>
-                <div className="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-muted">
-                  <Brain className="pulse-dot h-3.5 w-3.5 shrink-0 text-progress" aria-hidden />
-                  <span className="shimmer-progress min-w-0 truncate">{subline}</span>
-                  {elapsed ? <span className="shrink-0 tabular-nums text-faint">{elapsed}</span> : null}
-                </div>
-              </div>
+        <div className="relative overflow-hidden rounded-[10.5px] bg-panel px-4 py-3.5 sm:px-5 sm:py-4">
+          <p role="status" aria-live="polite" className="sr-only">
+            {announcement}
+          </p>
+          <div className="flex items-center gap-3 sm:gap-4">
+            <SummaryAnimation stage={stage} className="h-12 w-12 shrink-0 sm:h-14 sm:w-14" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-medium leading-snug text-fg">{headline}</p>
+              <p className="mt-1 flex min-w-0 items-baseline gap-2 text-[13px] text-fg">
+                <span key={stage} data-testid={`${testId}-stage`} className="stage-in min-w-0 truncate">
+                  {label}
+                </span>
+                {elapsed ? <span className="shrink-0 text-xs tabular-nums text-faint">{elapsed}</span> : null}
+              </p>
+              <p
+                data-testid={queued ? `${testId}-queued` : retry ? `${testId}-retry` : `${testId}-detail`}
+                title={retry ? retry.error : detail}
+                className={clsx('mt-0.5 h-4 truncate text-xs leading-4', queued || retry ? 'text-warn' : 'text-muted')}
+              >
+                {detail}
+              </p>
             </div>
+          </div>
+
+          <StageBar steps={steps} stage={stage} />
+
+          <div className="mt-2.5 flex items-center justify-between gap-3">
+            <span className="min-w-0 text-[11px] text-faint">
+              {footnote ?? 'The chat is locked until this finishes.'}
+            </span>
             {onCancel ? (
               <Button
                 variant="secondary"
@@ -174,28 +212,8 @@ export function SummaryProgressCard({
               </Button>
             ) : null}
           </div>
-
-          <SummaryPreviewBox preview={body} testId={`${testId}-preview`} />
-
-          <div className="mt-2 flex items-center justify-between gap-3 text-[11px] text-faint">
-            <span className="min-w-0 truncate">
-              {footnote ?? 'The chat is locked until this finishes.'}
-            </span>
-            <span className="shrink-0 tabular-nums">
-              {showThinking
-                ? 'Reasoning…'
-                : body.text
-                  ? `${body.text.length.toLocaleString()} chars`
-                  : 'Waiting…'}
-            </span>
-          </div>
         </div>
       </div>
     </div>
   );
-}
-
-/** Wrapper used where the preview text must be tinted with the progress colour. */
-export function ProgressPreviewText({ children, className }: { children: string; className?: string }) {
-  return <span className={clsx('text-progress', className)}>{children}</span>;
 }

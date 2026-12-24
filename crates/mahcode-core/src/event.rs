@@ -30,6 +30,9 @@ use tokio::sync::broadcast;
 
 use crate::model::{MessageId, SessionId, SessionStatus, TokenUsage};
 use crate::process::BackgroundProcess;
+use crate::summary_progress::{
+    CompactionProgressScope, SummaryProgressSnapshot, SummaryProgressTracker,
+};
 
 /// A selectable option in an interactive question presented by the agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -593,6 +596,9 @@ pub enum SystemEvent {
         /// The chunk belongs to the model's reasoning, not the summary itself.
         #[serde(default)]
         thinking: bool,
+        /// Words of the summary written so far; the bus fills this in.
+        #[serde(default)]
+        words: usize,
     },
     /// A utility model request behind a progress card (compaction, handoff,
     /// migration) failed and is repeated. Not a retry of the session's own
@@ -740,6 +746,7 @@ pub enum EventBusError {
 #[derive(Clone, Debug)]
 pub struct EventBus {
     sender: broadcast::Sender<SystemEvent>,
+    progress: SummaryProgressTracker,
 }
 
 impl EventBus {
@@ -752,7 +759,10 @@ impl EventBus {
     /// [`tokio::sync::broadcast::channel`] panics on a zero-sized buffer.
     pub fn new(capacity: usize) -> Self {
         let (sender, _receiver) = broadcast::channel(capacity.max(1));
-        Self { sender }
+        Self {
+            sender,
+            progress: SummaryProgressTracker::default(),
+        }
     }
 
     /// Publish `event` to every active subscriber.
@@ -762,10 +772,21 @@ impl EventBus {
     /// receivers never block the publisher; they observe
     /// [`tokio::sync::broadcast::error::RecvError::Lagged`] on their own
     /// receive side.
-    pub fn publish(&self, event: SystemEvent) -> Result<usize, EventBusError> {
+    pub fn publish(&self, mut event: SystemEvent) -> Result<usize, EventBusError> {
+        self.progress.observe(&mut event);
         self.sender
             .send(event)
             .map_err(|_send_error| EventBusError::NoReceivers)
+    }
+
+    /// The compaction, handoff or migration running for `session_id`, if any.
+    pub fn summary_progress(&self, session_id: &SessionId) -> Option<SummaryProgressSnapshot> {
+        self.progress.snapshot(session_id)
+    }
+
+    /// Guard for a compaction that may end without a completion event.
+    pub fn compaction_scope(&self, session_id: SessionId) -> CompactionProgressScope {
+        CompactionProgressScope::new(self.progress.clone(), session_id)
     }
 
     /// Register a new subscriber.

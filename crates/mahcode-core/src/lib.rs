@@ -30,6 +30,7 @@ pub mod model;
 pub use model::*;
 
 pub mod event;
+pub mod summary_progress;
 pub use event::*;
 
 pub mod tool;

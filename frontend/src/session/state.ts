@@ -1,7 +1,7 @@
 // Transcript view-model for one session, shared by the reducer, hydration,
 // and the React components that render it.
 
-import type { ModelRetry, WaitingMessage } from '../api/types';
+import type { WaitingMessage } from '../api/types';
 import {
   EMPTY_USAGE,
   type ActiveHandoff,
@@ -11,6 +11,7 @@ import {
   type TokenUsage,
 } from '../api/types';
 
+import type { SummaryProgress } from './summaryProgress';
 export type ChildStatus = 'running' | 'completed' | 'failed' | 'unknown';
 
 export interface ChildLink {
@@ -168,19 +169,11 @@ export interface SessionViewState {
   migration: ActiveMigration | null;
   /** Active session handoff on the daemon, if one is in flight. */
   handoff: ActiveHandoff | null;
-  /** Live preview of the summary being written (handoff or migration). */
-  summaryPreview: SummaryPreview | null;
-}
-
-/** The summary text written so far, split into the answer and the reasoning. */
-export interface SummaryPreview {
-  /** The summary text itself. */
-  text: string;
-  /** The model's reasoning about the summary. */
-  thinking: string;
-  /** Set while the request behind the preview waits to be repeated. */
-  retry?: ModelRetry | null;
-  queued?: boolean;
+  /** When the running handoff and migration started (ms). */
+  handoffSince: number | null;
+  migrationSince: number | null;
+  /** Stage of the summary being written (compaction, handoff or migration). */
+  summaryProgress: SummaryProgress | null;
 }
 
 export function initialSessionState(sessionId: string | null = null): SessionViewState {
@@ -210,7 +203,9 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     oldestMessageId: null,
     migration: null,
     handoff: null,
-    summaryPreview: null,
+    handoffSince: null,
+    migrationSince: null,
+    summaryProgress: null,
   };
 }
 

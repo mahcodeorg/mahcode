@@ -6,12 +6,19 @@ import {
   type CombineJobView,
 } from '../../api/combine';
 import { retryText, WAITING_FOR_SLOT } from '../../lib/format';
-import { Button, Spinner } from '../ui/primitives';
+import type { SummaryStage } from '../../session/summaryProgress';
+import { Button } from '../ui/primitives';
+import { SummaryAnimation } from './SummaryAnimation';
 
 export interface CombineProgressBannerProps {
   job: CombineJobView | ActiveCombine;
   onResume?: (jobId: string) => void;
   onCancel?: (jobId: string) => void;
+}
+
+function combineAnimation(status: string, queued: boolean): SummaryStage {
+  if (queued) return 'waiting';
+  return status === 'summarizing' || status === 'synthesizing' ? 'writing' : 'finishing';
 }
 
 /**
@@ -26,7 +33,7 @@ export function CombineProgressBanner({
   const pausedOrFailed = isCombinePausedOrFailed(job.status);
   const stage = combineStageLabel(job.status, job.completed, job.total);
   const retry = 'retry' in job ? job.retry : null;
-  const queued = 'queued' in job && job.queued;
+  const queued = 'queued' in job && Boolean(job.queued);
   const pct =
     job.total > 0 ? Math.min(100, Math.round((job.completed / job.total) * 100)) : 0;
 
@@ -95,8 +102,8 @@ export function CombineProgressBanner({
         className="mx-auto w-full max-w-3xl rounded-xl bg-panel px-4 py-3.5 shadow-sm ring-1 ring-fg/[0.08]"
       >
         <div className="flex flex-wrap items-center gap-3">
-          <Spinner className="h-4 w-4 shrink-0 text-progress" />
-          <div className="min-w-0 flex-1">
+          <SummaryAnimation stage={combineAnimation(job.status, queued)} className="h-8 w-8 shrink-0 sm:h-12 sm:w-12" />
+          <div className="min-w-[12rem] flex-1">
             <div className="flex items-center gap-2">
               <p className="text-[13.5px] font-medium text-fg">
                 <span className="shimmer-progress">{stage}</span>

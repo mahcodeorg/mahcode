@@ -30,6 +30,7 @@ pub fn publish_summary_progress(bus: &EventBus, session_id: SessionId, delta: &s
         session_id,
         delta: delta.to_string(),
         thinking,
+        words: 0,
     });
 }
 

@@ -108,6 +108,8 @@ export interface SessionRecord
   combining?: ActiveCombine | null;
   /** True while a compaction (bot or `/compact`) is actively running on the daemon. */
   compacting?: boolean;
+  /** Start time and stage of the running progress card, if there is one. */
+  summary_progress?: SummaryProgressSnapshot | null;
   /**
    * Frontend-only marker: the session is being summarized, compacted, handed off, or combined.
    * Derived from the live `session_migration_*` / `compaction_*` / `session_handoff_*` / `session_combine_*` events.
@@ -119,6 +121,19 @@ export interface SessionRecord
 export type SessionActivity = 'migrating' | 'summarizing' | 'handoff' | 'combining' | 'compacting';
 
 export type MigrationStrategy = 'as_is' | 'summarize' | 'fresh';
+
+/** A running compaction, handoff or migration, as the daemon tracks it. */
+export interface SummaryProgressSnapshot {
+  /** Milliseconds since the operation started, one per running operation. */
+  compaction_ms?: number;
+  handoff_ms?: number;
+  migration_ms?: number;
+  words: number;
+  writing: boolean;
+  thinking: boolean;
+  queued: boolean;
+  retry?: ModelRetry | null;
+}
 
 /** A session handoff that is currently running on the daemon. */
 export interface ActiveHandoff {
@@ -466,7 +481,7 @@ export type SystemEvent =
       omitted: number;
       method: string;
     }
-  | { type: 'session_summary_progress'; session_id: Uuid; delta: string; thinking?: boolean }
+  | { type: 'session_summary_progress'; session_id: Uuid; delta: string; thinking?: boolean; words?: number }
   | ({ type: 'utility_retry'; session_id: Uuid; discard_preview: boolean } & ModelRetry)
   | { type: 'utility_queued'; session_id: Uuid; waiting: boolean }
   | { type: 'waiting_messages_changed'; session_id: Uuid; messages: WaitingMessage[]; taken?: Uuid[] }

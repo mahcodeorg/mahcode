@@ -106,6 +106,7 @@ fn progress(events: &mut Receiver<SystemEvent>) -> (usize, usize, Vec<(SessionId
                 session_id,
                 delta,
                 thinking,
+                ..
             } => deltas.push((session_id, delta, thinking)),
             _ => {}
         }

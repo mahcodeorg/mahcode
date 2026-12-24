@@ -432,6 +432,73 @@ body {
   box-shadow: 0 0 28px -8px rgb(var(--progress) / 0.55);
 }
 
+/* ------------------------------------------ Summary card: lines condensing */
+.condense-line,
+.condense-block {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.condense-line { opacity: 0.75; }
+.condense-block { opacity: 0.3; }
+
+/* Waiting: the whole stack rests. */
+@keyframes condense-rest {
+  50% { opacity: 0.2; }
+}
+.condense-waiting .condense-line {
+  opacity: 0.45;
+  animation: condense-rest 3.6s ease-in-out infinite;
+}
+
+/* Reading and thinking: attention passes down the lines. */
+@keyframes condense-read {
+  0%, 60%, 100% { opacity: 0.4; }
+  25% { opacity: 1; }
+}
+.condense-reading .condense-line,
+.condense-thinking .condense-line {
+  animation: condense-read 2.8s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 0.3s);
+}
+.condense-thinking .condense-line { animation-duration: 4.2s; }
+
+/* Writing: each line folds down into the block, then a new one appears. */
+@keyframes condense-fold {
+  0% { opacity: 0; transform: translateY(-3px); }
+  15%, 40% { opacity: 0.85; transform: none; }
+  70%, 100% { opacity: 0; transform: translateY(var(--drop)) scale(0.6, 0.5); }
+}
+@keyframes condense-gather {
+  0%, 35% { opacity: 0.45; transform: none; }
+  75% { opacity: 1; transform: scale(1.06, 1.12); }
+  100% { opacity: 0.45; transform: none; }
+}
+.condense-writing .condense-line {
+  animation: condense-fold 4s ease-in-out infinite both;
+  animation-delay: calc(var(--i) * 0.22s);
+}
+.condense-writing .condense-block { animation: condense-gather 4s ease-in-out infinite; }
+
+/* Finishing: everything is in the block. */
+.condense-finishing .condense-line { opacity: 0.12; }
+.condense-finishing .condense-block {
+  opacity: 1;
+  animation: condense-gather 2.8s ease-in-out infinite;
+}
+
+/* Indeterminate: motion within a stage, never a fill level. */
+@keyframes stage-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.stage-sweep { animation: stage-sweep 2.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .condense-line, .condense-block, .stage-sweep { animation: none !important; }
+  .condense-writing .condense-block { opacity: 0.8; }
+  .stage-sweep { opacity: 0.55; }
+}
+
 /* The Bot Context update card: a stage name easing in as it changes. */
 @keyframes stage-in {
   from { opacity: 0; transform: translateY(4px); }

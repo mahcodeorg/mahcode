@@ -18,6 +18,7 @@ import {
   type UserItem,
 } from './state';
 import { settleSteered } from './steering';
+import { progressFromSnapshot } from './summaryProgress';
 
 const CHECKPOINT_OPEN = '<conversation-checkpoint>';
 const CHECKPOINT_CLOSE = '</conversation-checkpoint>';
@@ -279,8 +280,11 @@ export function hydrateSession(
 
   const changedAt = session?.status_changed_at ? Date.parse(session.status_changed_at) : NaN;
   const compacting = Boolean(session?.compacting);
+  // Elapsed times from the daemon survive a reload; they are the real start.
+  const snapshot = session?.summary_progress ?? null;
+  const since = (elapsed: number | undefined) => (elapsed === undefined ? null : now - elapsed);
   const compactingSince = compacting
-    ? (previous.compactingSince ?? (Number.isNaN(changedAt) ? now : changedAt))
+    ? (since(snapshot?.compaction_ms) ?? previous.compactingSince ?? (Number.isNaN(changedAt) ? now : changedAt))
     : null;
   return {
     ...state,
@@ -306,6 +310,9 @@ export function hydrateSession(
     oldestMessageId: messages[0]?.id ?? null,
     migration: session?.migration ?? null,
     handoff: session?.handoff ?? null,
+    migrationSince: session?.migration ? (since(snapshot?.migration_ms) ?? previous.migrationSince ?? now) : null,
+    handoffSince: session?.handoff ? (since(snapshot?.handoff_ms) ?? previous.handoffSince ?? now) : null,
+    summaryProgress: snapshot ? progressFromSnapshot(snapshot) : null,
     // Pending questions and permission prompts are re-sent by the daemon on
     // every `subscribe`, and are replayed from the subscribe buffer.
   };

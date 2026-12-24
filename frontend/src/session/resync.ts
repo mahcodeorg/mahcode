@@ -50,8 +50,10 @@ function liveState(
   const sameRun = previous.compacting && !finished;
   // The fetched record says so, or this view saw it start and history shows no end.
   const compacting = next.compacting || (sameRun && next.running);
+  // A fetched snapshot knows the real start and stage; prefer it to our own.
+  const snapshot = next.summaryProgress;
   const compactingSince = compacting
-    ? ((sameRun ? previous.compactingSince : null) ?? next.compactingSince)
+    ? ((!snapshot && sameRun ? previous.compactingSince : null) ?? next.compactingSince)
     : null;
   const sameHandoff =
     previous.handoff && next.handoff && previous.handoff.model === next.handoff.model &&
@@ -77,7 +79,9 @@ function liveState(
     compacting,
     compactingSince,
     phase: compacting ? { kind: 'compacting', since: compactingSince ?? now } : next.phase,
-    summaryPreview: compacting || sameHandoff || sameMigration ? previous.summaryPreview : null,
+    handoffSince: sameHandoff && !snapshot ? previous.handoffSince : next.handoffSince,
+    migrationSince: sameMigration && !snapshot ? previous.migrationSince : next.migrationSince,
+    summaryProgress: snapshot ?? (compacting || sameHandoff || sameMigration ? previous.summaryProgress : null),
     retry: next.running && retry && now < retry.at + retry.retryInSeconds * 1000 ? retry : null,
   };
 }

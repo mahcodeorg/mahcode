@@ -9,6 +9,7 @@
 //! - Every exit path (success, failure, cancellation, panic) clears the state
 //!   and emits `SessionMigrationFinished` via [`MigrationGuard`]'s `Drop`.
 
+use mahcode_core::summary_progress::SummaryProgressSnapshot;
 use mahcode_core::{MigrationStrategy, SessionId, SystemEvent};
 use serde::{Deserialize, Serialize};
 
@@ -39,8 +40,11 @@ pub(crate) struct SessionWithMigration {
     pub handoff: Option<crate::handoff_state::ActiveHandoff>,
     /// Live combine job lock, when this session is part of an active/paused combine.
     pub combining: Option<crate::combine_state::ActiveCombine>,
-    /// True while a compaction (bot or `/compact`) is actively running for this session.
+    /// True while a compaction is actively running for this session.
     pub compacting: bool,
+    /// Start time and stage of the running progress card, if there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary_progress: Option<SummaryProgressSnapshot>,
     pub effective_permission_mode: crate::db_migrations_permissions::PermissionMode,
     pub permission_modes: Vec<crate::db_migrations_permissions::PermissionMode>,
 }
@@ -92,7 +96,12 @@ impl SessionWithMigration {
         let migration = active_migration(state, &session.id);
         let handoff = crate::handoff_state::active_handoff(&session.id);
         let combining = crate::combine_state::active_combine(&session.id);
-        let compacting = crate::bot_compactor::is_compacting(&session.id);
+        let summary_progress = state.event_bus.summary_progress(&session.id);
+        // The registry knows bot and `/compact` runs; the bus also knows automatic ones.
+        let compacting = crate::bot_compactor::is_compacting(&session.id)
+            || summary_progress
+                .as_ref()
+                .is_some_and(|p| p.compaction_ms.is_some());
         let (effective_permission_mode, permission_modes) =
             crate::routes_permissions::session_permission_info(state, &session);
         Self {
@@ -101,6 +110,7 @@ impl SessionWithMigration {
             handoff,
             combining,
             compacting,
+            summary_progress,
             effective_permission_mode,
             permission_modes,
         }

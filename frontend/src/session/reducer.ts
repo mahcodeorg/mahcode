@@ -21,6 +21,7 @@ import {
   type TranscriptItem,
   type UserItem,
 } from './state';
+import { addOutput, EMPTY_PROGRESS } from './summaryProgress';
 import { settleSteered } from './steering';
 import { applyWaiting, clearWaiting } from './waiting';
 
@@ -198,12 +199,12 @@ function updateChild(state: SessionViewState, childId: string, fn: (card: ToolCa
 }
 
 /**
- * Close a running compaction and drop its live preview. A no-op otherwise, so a
- * handoff or migration preview is left alone.
+ * Close a running compaction and drop its progress. A no-op otherwise, so a
+ * handoff or migration card is left alone.
  */
 function endCompaction(state: SessionViewState): SessionViewState {
   if (!state.compacting) return state;
-  return { ...state, compacting: false, compactingSince: null, summaryPreview: null };
+  return { ...state, compacting: false, compactingSince: null, summaryProgress: null };
 }
 
 function stopRunning(state: SessionViewState, now: number): SessionViewState {
@@ -267,7 +268,11 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
   return { ...next, lastEventAt: now, phase: nextPhase(next.phase, event, next.running, now) };
 }
 
-function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: number): SessionViewState {
+/** Turn output: an automatic compaction that failed sends no completion event. */
+const RESUMED_TURN_EVENTS = new Set<SystemEvent['type']>(['thinking_delta', 'token_delta', 'tool_started']);
+
+function applyRoutedEvent(previous: SessionViewState, event: SystemEvent, now: number): SessionViewState {
+  const state = RESUMED_TURN_EVENTS.has(event.type) ? endCompaction(previous) : previous;
   switch (event.type) {
     case 'thinking_delta': {
       const [next, pending] = withPending(state, event.message_id, now, (p) => p.messageId !== event.message_id || p.content.length > 0 || p.tools.length > 0);
@@ -377,7 +382,7 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
           ...state,
           compacting: true,
           compactingSince: now,
-          summaryPreview: { text: '', thinking: '' },
+          summaryProgress: EMPTY_PROGRESS,
         },
         { tone: 'info', text: 'Compacting context…' },
       );
@@ -416,48 +421,45 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
           summary_model: event.summary_model ?? null,
           headline: event.headline,
         },
-        summaryPreview: { text: '', thinking: '' },
+        migrationSince: now,
+        summaryProgress: EMPTY_PROGRESS,
       };
     case 'session_migration_finished':
-      return { ...endCompaction(state), migration: null, summaryPreview: null };
+      return { ...endCompaction(state), migration: null, migrationSince: null, summaryProgress: null };
     case 'session_handoff_started':
       return {
         ...state,
         handoff: { model: event.model, override_current: event.override_current ?? false },
-        summaryPreview: { text: '', thinking: '' },
+        handoffSince: now,
+        summaryProgress: EMPTY_PROGRESS,
       };
     case 'session_handoff_finished':
-      return { ...endCompaction(state), handoff: null, summaryPreview: null };
+      return { ...endCompaction(state), handoff: null, handoffSince: null, summaryProgress: null };
     case 'session_summary_progress': {
-      // Fresh output ends any retry notice.
-      const { retry: _retry, queued: _queued, ...current } = state.summaryPreview ?? { text: '', thinking: '' };
-      const summaryPreview = event.thinking
-        ? { ...current, thinking: current.thinking + event.delta }
-        : { ...current, text: current.text + event.delta };
+      const summaryProgress = addOutput(state.summaryProgress, event.delta, event.thinking ?? false, event.words);
       // Unannounced progress in a running session is a compaction whose start
       // this view missed (opened or reloaded midway). Requiring `running` keeps
       // an idle session's handoff out, and guarantees the lock ends with the turn.
       if (state.loaded && state.running && !state.compacting && !state.handoff && !state.migration) {
-        return { ...state, compacting: true, compactingSince: now, summaryPreview };
+        return { ...state, compacting: true, compactingSince: now, summaryProgress };
       }
-      return { ...state, summaryPreview };
+      return { ...state, summaryProgress };
     }
     case 'utility_queued': {
       if (!state.compacting && !state.handoff && !state.migration) return state;
-      const { retry, ...current } = state.summaryPreview ?? { text: '', thinking: '' };
-      const summaryPreview = event.waiting ? { ...current, queued: true } : { ...current, queued: false, retry };
-      return { ...state, summaryPreview };
+      const summaryProgress = { ...(state.summaryProgress ?? EMPTY_PROGRESS), queued: event.waiting };
+      return { ...state, summaryProgress };
     }
     case 'utility_retry': {
       // Only a card shows it. It never locks the chat: a commit message or a
       // bridge summary can retry while no card is open.
       if (!state.compacting && !state.handoff && !state.migration) return state;
-      const current = state.summaryPreview ?? { text: '', thinking: '' };
+      const current = state.summaryProgress ?? EMPTY_PROGRESS;
       const { attempt, max_retries, retry_in_seconds, error } = event;
       return {
         ...state,
-        summaryPreview: {
-          ...(event.discard_preview ? { text: '', thinking: '' } : current),
+        summaryProgress: {
+          ...(event.discard_preview ? EMPTY_PROGRESS : current),
           retry: { attempt, max_retries, retry_in_seconds, error },
         },
       };

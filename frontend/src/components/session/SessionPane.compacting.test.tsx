@@ -104,4 +104,11 @@ describe('SessionPane compaction lock without live WS event', () => {
     const html = renderPane({ ...baseRecord, compacting: false }, { ...baseBot, compacting: false });
     expect(html).not.toContain('data-testid="compaction-progress-card"');
   });
+
+  it('has no text box on the card', () => {
+    stubLocalStorage();
+    const html = renderPane({ ...baseRecord, compacting: true });
+    expect(html).toContain('Reading the conversation');
+    expect(html).not.toContain('<pre');
+  });
 });

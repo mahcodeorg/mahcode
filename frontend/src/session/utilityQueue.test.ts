@@ -12,24 +12,24 @@ const queued = (waiting: boolean): SystemEvent => ({ type: 'utility_queued', ses
 const loaded: SessionViewState = { ...initialSessionState('s1'), loaded: true };
 
 describe('waiting for a free utility slot', () => {
-  it('marks the compaction preview until the call starts', () => {
+  it('marks the compaction progress until the call starts', () => {
     let state = apply(loaded, { type: 'compaction_started', session_id: 's1' });
     state = apply(state, queued(true));
-    expect(state.summaryPreview?.queued).toBe(true);
+    expect(state.summaryProgress?.queued).toBe(true);
     state = apply(state, queued(false));
-    expect(state.summaryPreview?.queued).toBe(false);
+    expect(state.summaryProgress?.queued).toBe(false);
     state = apply(apply(state, queued(true)), {
       type: 'session_summary_progress',
       session_id: 's1',
       delta: 'hi',
       thinking: false,
     });
-    expect(state.summaryPreview).toEqual({ text: 'hi', thinking: '' });
+    expect(state.summaryProgress).toEqual({ words: 1, writing: true, thinking: false, midWord: true });
   });
 
   it('never opens or locks a card by itself', () => {
     const state = apply(loaded, queued(true));
-    expect([state.compacting, state.summaryPreview]).toEqual([false, null]);
+    expect([state.compacting, state.summaryProgress]).toEqual([false, null]);
   });
 
   it('says so in the Bot Context progress', () => {

@@ -96,39 +96,35 @@ describe('MigrationBanner', () => {
     expect(html).toContain(active.headline);
     expect(html).toContain('Cancelling mid-migration may leave the conversation partly moved.');
     expect(html).toContain('Cancel');
-    expect(html).toContain('animate-spin');
     expect(html).toContain('snake-border');
-    expect(html).toContain('shimmer-progress');
-    expect(html).toContain('Summarizing context with Gemini 4 Hydrogen (Medium)…');
-    // The card streams the summary while it is being written.
-    expect(html).toContain('data-testid="migration-banner-active-preview"');
-    expect(html).toContain('Waiting for model response…');
-    // The elapsed timer is present on the very first render.
-    expect(html).toMatch(/tabular-nums text-faint">0s</);
+    expect(html).toContain('Preparing context for Claude Code');
+    expect(html).toContain('Summarizing with Gemini 4 Hydrogen (Medium)');
+    // An external target reports no summary output, so no Read/Write steps.
+    expect(html).not.toContain('data-step=');
   });
 
-  it('streams the summary text into the active banner preview', () => {
+  it('follows the stages of a native summary and shows the real start', () => {
     const active: ActiveMigration = {
       from: 'Codex',
       from_key: 'codex',
-      to: 'Claude Code',
-      to_key: 'claude_code',
-      model: 'Opus (claude-code/opus)',
+      to: 'mahcode',
+      to_key: 'native',
+      model: 'GLM',
       strategy: 'summarize',
-      summary_model: 'Gemini 4 Hydrogen (Medium)',
-      headline: 'Summarizing with Gemini 4 Hydrogen (Medium) and migrating to Claude Code from Codex',
+      summary_model: 'GLM',
+      headline: 'Summarizing with GLM and migrating to mahcode from Codex',
     };
     const html = renderToStaticMarkup(
       <MigrationBanner
         active={active}
-        preview={BASE_PREVIEW}
         models={MODELS}
-        onCancel={vi.fn()}
-        summaryPreview={{ text: '## Handoff\n\n- did the thing', thinking: '' }}
+        startedAt={Date.now() - 65_000}
+        summaryProgress={{ words: 1234, writing: true, thinking: false }}
       />,
     );
-    expect(html).toContain('## Handoff');
-    expect(html).toContain('did the thing');
-    expect(html).not.toContain('Waiting for model response…');
+    expect(html).toContain('Writing the summary');
+    expect(html).toContain('About 1,200 words written');
+    expect(html).toContain('1m 05s');
+    expect(html).toContain('data-step="writing" data-state="active"');
   });
 });
