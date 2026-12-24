@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
-import { CommandPalette } from './components/CommandPalette';
 import { HomePage } from './pages/HomePage';
 import { DownloadPage } from './pages/DownloadPage';
 import { InstallPage } from './pages/InstallPage';
@@ -24,26 +23,13 @@ function ScrollToTop() {
 }
 
 function AppShell() {
-  const [paletteOpen, setPaletteOpen] = useState(false);
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPaletteOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, []);
-
   return (
     <>
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
       <ScrollToTop />
-      <SiteHeader onOpenPalette={() => setPaletteOpen(true)} />
+      <SiteHeader />
       <main id="main-content">
         <Routes>
           <Route path="/" element={<HomePage />} />
@@ -57,7 +43,6 @@ function AppShell() {
         </Routes>
       </main>
       <SiteFooter />
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </>
   );
 }

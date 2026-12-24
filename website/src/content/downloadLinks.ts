@@ -1,31 +1,20 @@
-export interface DownloadLinksConfig {
-  repoUrl: string;
-  releasesUrl: string;
-  relayGuideUrl: string;
-  agentRunbooksUrl: string;
-  installRunbookUrl: string;
-  relayRunbookUrl: string;
-  phoneRunbookUrl: string;
-  containerImage: string;
-  containerRegistryUrl: string;
-  testflightUrl: string | null;
-  testflightStatus: string;
-  androidStoreUrl: string | null;
-  androidStatus: string;
-}
+const REPO = 'https://github.com/mahcodeorg/mahcode';
 
-export const DOWNLOAD_LINKS: DownloadLinksConfig = {
-  repoUrl: 'https://github.com/mahcodeorg/mahcode',
-  releasesUrl: 'https://github.com/mahcodeorg/mahcode/releases',
-  relayGuideUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/guides/relay.md',
-  agentRunbooksUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/agents/README.md',
-  installRunbookUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/agents/install.md',
-  relayRunbookUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/agents/relay.md',
-  phoneRunbookUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/agents/phone.md',
-  containerImage: 'ghcr.io/mahcodeorg/mahcode:latest',
-  containerRegistryUrl: 'https://github.com/mahcodeorg/mahcode/pkgs/container/mahcode',
-  testflightUrl: null,
-  testflightStatus: 'Build with your agent',
-  androidStoreUrl: null,
-  androidStatus: 'Your agent builds & installs it over USB',
+export const DOWNLOAD_LINKS = {
+  repoUrl: REPO,
+  releasesUrl: `${REPO}/releases`,
+  installGuideUrl: `${REPO}/blob/main/docs/agents/install.md`,
+  relayGuideUrl: `${REPO}/blob/main/docs/guides/relay.md`,
+  phoneGuideUrl: `${REPO}/blob/main/docs/agents/phone.md`,
+};
+
+export const INSTALL_COMMAND =
+  'curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh';
+
+export const DOCKER_COMMAND = 'docker pull ghcr.io/mahcodeorg/mahcode:latest';
+
+export const AGENT_PROMPTS = {
+  daemon: `Install mahcode on this machine by following ${REPO}/blob/main/docs/agents/install.md`,
+  relay: `Deploy a mahcode relay on <my server> and connect this machine to it, following ${REPO}/blob/main/docs/agents/relay.md`,
+  phone: `Connect my phone to mahcode by following ${REPO}/blob/main/docs/agents/phone.md`,
 };

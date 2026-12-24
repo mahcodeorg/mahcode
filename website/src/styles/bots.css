@@ -1,477 +1,151 @@
-/* ============================================================================
- * Animated bot avatars (37 six-frame strips, 1536×256 on #12141a)
- * Frames: idle · blink · thinking · happy · question · sleepy
- * ========================================================================== */
-.bot-avatar {
-  position: relative;
-  display: inline-flex;
-  flex-shrink: 0;
-  overflow: hidden;
-  background-color: #12141a;
-  border: 1px solid var(--color-rule-2);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
-    0 6px 18px -10px rgb(0 0 0 / 0.8);
+/*
+ * Animated avatars: 6-frame strips on the page background colour. "lighten"
+ * lets the strip's background vanish wherever a bot overlaps something else.
+ */
+.bot {
+  display: block;
+  width: var(--size, 100%);
+  aspect-ratio: 1;
+  mix-blend-mode: lighten;
 }
 
-.bot-avatar__sprite {
+.bot__sprite {
+  display: block;
   width: 100%;
   height: 100%;
   background-repeat: no-repeat;
   background-size: 600% 100%;
   transform-origin: center 62%;
-  will-change: transform;
 }
 
-.bot-avatar__dot {
+/* The hero stage: bots sit on the top edge of the app window. */
+.stage {
+  --size: 72px;
+  position: relative;
+  padding-top: var(--size);
+}
+
+section > .stage {
+  margin-top: 2.5rem;
+}
+
+/* After the window in the markup, so it paints (and blends) on top of it. */
+.perch {
   position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 10px;
-  height: 10px;
-  border-radius: 999px;
-  border: 2px solid #12141a;
+  top: 0;
+  right: clamp(0.5rem, 5vw, 4rem);
+  display: flex;
 }
 
-.bot-avatar__dot--ok { background: var(--color-ok); }
-.bot-avatar__dot--violet { background: var(--color-violet); }
-.bot-avatar__dot--copper { background: var(--color-accent); }
-.bot-avatar__dot--muted { background: var(--color-faint); }
-
-/* Idle: gentle breathe with blink */
-.bot-avatar[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar__sprite {
-  animation:
-    wb-bot-idle-breathe 3.4s ease-in-out var(--bot-anim-delay, 0s) infinite,
-    wb-bot-idle-blink 9.5s step-end var(--bot-anim-delay, 0s) infinite;
+/*
+ * The empty space under each drawing is cut off at the window edge: the app's
+ * top bar is darker than the page, so the strip background would show there.
+ */
+.perch .bot {
+  translate: 0 calc(var(--sink) * var(--size));
+  clip-path: inset(-12% -6% calc(var(--sink) * 100%) -6%);
 }
 
-/* Thinking: gentle sway with occasional blink */
-.bot-avatar[data-bot-animate='true'][data-bot-mood='thinking'] .bot-avatar__sprite {
-  animation:
-    wb-bot-thinking-sway 2.2s ease-in-out var(--bot-anim-delay, 0s) infinite,
-    wb-bot-thinking-blink 6.5s step-end var(--bot-anim-delay, 0s) infinite;
+.perch .bot:nth-child(2) { margin-left: 26px; }
+.perch .bot:nth-child(3) { margin-left: 4px; }
+.perch .bot:nth-child(4) { margin-left: 38px; }
+.perch .bot:nth-child(5) { margin-left: 12px; }
+
+@media (max-width: 600px) {
+  .perch .bot:nth-child(n + 4) {
+    display: none;
+  }
 }
 
-/* Question: hop burst */
-.bot-avatar[data-bot-animate='true'][data-bot-mood='question'] .bot-avatar__sprite {
-  animation: wb-bot-question-hop 4.4s ease-in-out var(--bot-anim-delay, 0s) infinite;
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 1rem;
 }
 
-/* Happy: bounce burst */
-.bot-avatar[data-bot-animate='true'][data-bot-mood='happy'] .bot-avatar__sprite {
-  animation: wb-bot-happy-bounce 4.5s ease-in-out var(--bot-anim-delay, 0s) infinite;
+@media (max-width: 800px) {
+  .gallery {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
-/* Sleepy: calm drift */
-.bot-avatar[data-bot-animate='true'][data-bot-mood='sleepy'] .bot-avatar__sprite {
-  animation:
-    wb-bot-sleepy-drift 4s ease-in-out var(--bot-anim-delay, 0s) infinite,
-    wb-bot-sleepy-blink 7.5s step-end var(--bot-anim-delay, 0s) infinite;
+/* Mood: still frame first, motion only when it is welcome. */
+.bot[data-mood='thinking'] .bot__sprite { background-position: 40% 0; }
+.bot[data-mood='happy'] .bot__sprite { background-position: 60% 0; }
+.bot[data-mood='question'] .bot__sprite { background-position: 80% 0; }
+.bot[data-mood='sleepy'] .bot__sprite { background-position: 100% 0; }
+.bot:hover .bot__sprite { background-position: 60% 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .bot[data-mood='idle'] .bot__sprite {
+    animation-name: bot-breathe, bot-blink;
+    animation-duration: 3.2s, 10s;
+    animation-timing-function: ease-in-out, step-end;
+    animation-iteration-count: infinite;
+  }
+
+  .bot[data-mood='thinking'] .bot__sprite {
+    animation-name: bot-sway;
+    animation-duration: 2.1s;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+
+  .bot[data-mood='question'] .bot__sprite,
+  .bot[data-mood='happy'] .bot__sprite,
+  .bot:hover .bot__sprite {
+    animation-name: bot-bounce;
+    animation-duration: 4.5s;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+
+  .bot[data-mood='sleepy'] .bot__sprite {
+    animation-name: bot-drift;
+    animation-duration: 3.8s;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+
+  /* Hover starts the bounce at once, whatever the bot's own offset. */
+  .bot:hover .bot__sprite {
+    animation-name: bot-bounce;
+    animation-duration: 4.5s;
+    animation-delay: 0s !important;
+  }
 }
 
-/* Hover / focus on a card flips an idle bot into a happy bounce */
-.bot-avatar-host:hover .bot-avatar[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar__sprite,
-.bot-avatar-host:focus-visible .bot-avatar[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar__sprite {
-  background-position: 60% 0% !important;
-  animation: wb-bot-happy-bounce 4.4s ease-in-out 0s infinite;
-}
-
-@keyframes wb-bot-idle-breathe {
-  0%, 100% { transform: translateY(0%) scale(1, 1); }
+@keyframes bot-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
   50% { transform: translateY(-2.5%) scale(0.99, 1.02); }
 }
 
-@keyframes wb-bot-idle-blink {
-  0% { background-position: 0% 0%; }
-  48% { background-position: 20% 0%; }
-  49.5% { background-position: 0% 0%; }
-  88% { background-position: 20% 0%; }
-  89.5% { background-position: 0% 0%; }
-  91% { background-position: 20% 0%; }
-  92.5% { background-position: 0% 0%; }
-  100% { background-position: 0% 0%; }
+@keyframes bot-blink {
+  0% { background-position: 0 0; }
+  48% { background-position: 20% 0; }
+  49.3% { background-position: 0 0; }
+  88% { background-position: 20% 0; }
+  89.3% { background-position: 0 0; }
+  91% { background-position: 20% 0; }
+  92.3%, 100% { background-position: 0 0; }
 }
 
-@keyframes wb-bot-thinking-sway {
-  0%, 100% { transform: translateY(0%) rotate(-3.5deg); }
-  25% { transform: translateY(-2.5%) rotate(0deg); }
-  50% { transform: translateY(0%) rotate(3.5deg); }
-  75% { transform: translateY(-2.5%) rotate(0deg); }
+@keyframes bot-sway {
+  0%, 100% { transform: translateY(0) rotate(-3.8deg); }
+  25%, 75% { transform: translateY(-2.5%) rotate(0); }
+  50% { transform: translateY(0) rotate(3.8deg); }
 }
 
-@keyframes wb-bot-thinking-blink {
-  0% { background-position: 40% 0%; }
-  84% { background-position: 20% 0%; }
-  86% { background-position: 40% 0%; }
-  100% { background-position: 40% 0%; }
-}
-
-@keyframes wb-bot-question-hop {
-  0%, 100% { transform: translateY(0%) rotate(0deg) scale(1); }
-  5% { transform: translateY(-7%) rotate(-5deg) scale(1.03); }
-  10% { transform: translateY(0%) rotate(-4deg) scale(0.985, 1.015); }
-  18% { transform: translateY(-1.5%) rotate(-4deg) scale(1); }
-  26% { transform: translateY(0%) rotate(0deg) scale(1); }
-  62% { transform: translateY(-1.5%) rotate(-1deg) scale(1); }
-}
-
-@keyframes wb-bot-happy-bounce {
-  0%, 100% { transform: translateY(0%) rotate(0deg) scale(1); }
+@keyframes bot-bounce {
+  0%, 24%, 100% { transform: translateY(0) rotate(0) scale(1); }
   4.5% { transform: translateY(-8%) rotate(-3deg) scale(0.98, 1.035); }
-  9% { transform: translateY(0%) rotate(0deg) scale(1.025, 0.97); }
+  9% { transform: translateY(0) rotate(0) scale(1.025, 0.97); }
   13.5% { transform: translateY(-5%) rotate(3deg) scale(0.985, 1.025); }
-  18% { transform: translateY(0%) rotate(0deg) scale(1.01, 0.99); }
-  24% { transform: translateY(0%) rotate(0deg) scale(1); }
-  62% { transform: translateY(-1.5%) rotate(0deg) scale(1); }
+  18% { transform: translateY(0) rotate(0) scale(1.01, 0.99); }
+  62% { transform: translateY(-1.5%) rotate(0) scale(1); }
 }
 
-@keyframes wb-bot-sleepy-drift {
-  0%, 100% { transform: translateY(2%) rotate(0deg) scale(1, 0.985); }
-  50% { transform: translateY(5.5%) rotate(-3deg) scale(1.015, 0.965); }
-}
-
-@keyframes wb-bot-sleepy-blink {
-  0% { background-position: 100% 0%; }
-  72% { background-position: 20% 0%; }
-  78% { background-position: 100% 0%; }
-  100% { background-position: 100% 0%; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bot-avatar[data-bot-animate='true'][data-bot-mood] .bot-avatar__sprite,
-  .bot-avatar-host:hover .bot-avatar[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar__sprite,
-  .bot-avatar-host:focus-visible .bot-avatar[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar__sprite {
-    animation: none;
-  }
-}
-
-/* ============================================================================
- * Hero Bot Cast Stage
- * ========================================================================== */
-.bot-cast-stage {
-  position: relative;
-  border: 1px solid var(--color-rule-2);
-  border-radius: var(--radius-lg);
-  background:
-    radial-gradient(120% 90% at 100% 0%, rgb(139 92 246 / 0.14), transparent 60%),
-    radial-gradient(120% 90% at 0% 100%, rgb(210 111 66 / 0.12), transparent 60%),
-    linear-gradient(180deg, #171a22, #13151c);
-  overflow: hidden;
-  box-shadow:
-    0 36px 90px -40px rgb(0 0 0 / 0.9),
-    0 0 0 1px rgb(255 255 255 / 0.03) inset,
-    0 0 110px -50px var(--color-violet-glow);
-}
-
-.bot-cast-stage__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.65rem 1rem;
-  border-bottom: 1px solid var(--color-rule);
-  background: rgb(18 20 26 / 0.72);
-}
-
-.bot-cast-stage__title {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--color-ink-2);
-}
-
-.bot-cast-stage__meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  font-family: var(--font-mono);
-  font-size: 0.71875rem;
-  color: var(--color-muted);
-}
-
-.bot-cast-stage__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1px;
-  background: var(--color-rule);
-}
-
-@media (min-width: 64rem) {
-  .bot-cast-stage__body {
-    grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
-  }
-}
-
-.bot-cast-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.6rem;
-  padding: 0.85rem;
-  background: #12141a;
-  align-content: start;
-}
-
-.bot-cast-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
-  width: 100%;
-  padding: 0.65rem;
-  text-align: left;
-  border: 1px solid var(--color-rule);
-  border-radius: 12px;
-  background: linear-gradient(180deg, #1a1d26, #161922);
-  cursor: pointer;
-  transition:
-    border-color var(--dur-micro) var(--ease-out),
-    background-color var(--dur-micro) var(--ease-out),
-    transform var(--dur-micro) var(--ease-out),
-    box-shadow var(--dur-short) var(--ease-out);
-}
-
-.bot-cast-card:hover {
-  border-color: var(--color-rule-2);
-  transform: translateY(-1px);
-  box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.85);
-}
-
-.bot-cast-card--active {
-  border-color: color-mix(in oklch, var(--color-violet) 72%, var(--color-rule-2));
-  background: linear-gradient(180deg, #221f3a, #181a2a);
-  box-shadow:
-    0 0 0 1px color-mix(in oklch, var(--color-violet) 34%, transparent),
-    0 14px 30px -18px var(--color-violet-glow);
-}
-
-.bot-cast-card__info {
-  min-width: 0;
-  flex: 1;
-}
-
-.bot-cast-card__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
-}
-
-.bot-cast-card__name {
-  font-family: var(--font-display);
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: var(--color-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.bot-cast-card__role {
-  font-size: 0.72rem;
-  color: var(--color-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 1px;
-}
-
-.bot-cast-card__activity {
-  margin-top: 0.35rem;
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  color: var(--color-ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.bot-status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.1rem 0.45rem;
-  border-radius: var(--radius-pill);
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
-  font-weight: 500;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.bot-status-pill--ok {
-  color: var(--color-ok);
-  background: var(--color-ok-tint);
-}
-
-.bot-status-pill--violet {
-  color: var(--color-violet-soft);
-  background: var(--color-violet-tint);
-}
-
-.bot-status-pill--copper {
-  color: var(--color-accent-hover);
-  background: var(--color-accent-tint);
-}
-
-.bot-status-pill--muted {
-  color: var(--color-muted);
-  background: var(--color-paper-3);
-}
-
-/* Preview pane beside the cast grid */
-.bot-preview-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 0.8rem;
-  padding: 0.95rem;
-  background: linear-gradient(180deg, #171a23, #14161d);
-  min-width: 0;
-}
-
-.bot-preview-pane__head {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding-bottom: 0.7rem;
-  border-bottom: 1px solid var(--color-rule);
-}
-
-.bot-preview-pane__title {
-  font-family: var(--font-display);
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--color-ink);
-}
-
-.bot-preview-pane__sub {
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  color: var(--color-muted);
-  margin-top: 2px;
-}
-
-.bot-preview-pane__messages {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  flex: 1;
-}
-
-.bot-msg {
-  padding: 0.6rem 0.72rem;
-  border-radius: 10px;
-  border: 1px solid var(--color-rule);
-  background: var(--color-paper-2);
-  font-size: 0.765rem;
-  line-height: 1.48;
-  color: var(--color-ink-2);
-}
-
-.bot-msg--user {
-  border-color: color-mix(in oklch, var(--color-violet) 46%, var(--color-rule));
-  background: #1e1c31;
-}
-
-.bot-msg--worker {
-  border-color: color-mix(in oklch, var(--color-ok) 38%, var(--color-rule));
-  background: #15231f;
-}
-
-.bot-msg--telegram {
-  border-color: color-mix(in oklch, var(--color-sky) 40%, var(--color-rule));
-  background: #142131;
-}
-
-.bot-msg__meta {
-  display: block;
-  margin-top: 0.3rem;
-  font-family: var(--font-mono);
-  font-size: 0.64rem;
-  color: var(--color-faint);
-}
-
-.bot-preview-pane__context {
-  padding: 0.6rem 0.72rem;
-  border-radius: 10px;
-  border: 1px solid color-mix(in oklch, var(--color-accent) 32%, var(--color-rule));
-  background: #1a1714;
-}
-
-.bot-preview-pane__context-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  color: var(--color-accent-hover);
-  margin-bottom: 0.35rem;
-}
-
-.bot-preview-pane__fact {
-  font-size: 0.72rem;
-  color: var(--color-ink-2);
-  line-height: 1.42;
-  display: flex;
-  gap: 0.4rem;
-}
-
-.bot-preview-pane__fact + .bot-preview-pane__fact {
-  margin-top: 0.22rem;
-}
-
-.bot-preview-pane__fact::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  margin-top: 0.42rem;
-  border-radius: 999px;
-  background: var(--color-accent);
-  flex-shrink: 0;
-}
-
-/* Cast grid: single column on narrow phones */
-@media (max-width: 39.99rem) {
-  .bot-cast-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .bot-cast-card__role,
-  .bot-cast-card__activity {
-    white-space: normal;
-  }
-}
-
-/* Avatar parade under hero CTAs */
-.avatar-parade {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 0.55rem;
-  margin-top: 1.35rem;
-}
-
-.avatar-parade__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.25rem 0.7rem 0.25rem 0.3rem;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-rule);
-  background: rgb(26 29 38 / 0.72);
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  color: var(--color-ink-2);
-  transition:
-    border-color var(--dur-micro) var(--ease-out),
-    transform var(--dur-micro) var(--ease-out);
-}
-
-.avatar-parade__chip:hover {
-  border-color: var(--color-rule-2);
-  transform: translateY(-1px);
+@keyframes bot-drift {
+  0%, 100% { transform: translateY(2%) rotate(0) scale(1, 0.985); }
+  50% { transform: translateY(5.5%) rotate(-3.5deg) scale(1.015, 0.965); }
 }

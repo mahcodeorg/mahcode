@@ -13,8 +13,6 @@
     "@fontsource/bricolage-grotesque": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.2.5",
     "@fontsource/jetbrains-mono": "^5.2.5",
-    "@fontsource/space-grotesk": "^5.2.5",
-    "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.6.0"
