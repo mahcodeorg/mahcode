@@ -7,10 +7,12 @@ import factsVideo from '../assets/app/facts.mp4';
 import heroPoster from '../assets/app/hero-poster.webp';
 import heroVideo from '../assets/app/hero.mp4';
 import phone from '../assets/app/phone.webp';
-import workers from '../assets/app/workers.webp';
+import workersPoster from '../assets/app/workers-poster.webp';
+import workersVideo from '../assets/app/workers.mp4';
 import { AppClip } from '../components/AppClip';
 import { BotAvatar } from '../components/BotAvatar';
 import { CopyText } from '../components/CopyText';
+import { frameStyle } from '../components/framing';
 import { BOT_GALLERY, PERCHED_BOTS } from '../content/bots';
 import { AGENT_PROMPTS, INSTALL_COMMAND } from '../content/downloadLinks';
 
@@ -42,6 +44,7 @@ export function HomePage() {
             src={heroVideo}
             poster={heroPoster}
             ratio="16 / 10"
+            narrow={{ ratio: '4 / 5', position: '52% 50%' }}
             alt="The mahcode app: a bot takes a bug report, hands the fix to a worker and reports back."
           />
           <div className="perch">
@@ -70,6 +73,7 @@ export function HomePage() {
           src={compactVideo}
           poster={compactPoster}
           ratio="4 / 3"
+          narrow={{ ratio: '16 / 15', position: '0% 50%' }}
           alt="A bot compacting its chat while the summary is being written."
         />
       </section>
@@ -86,6 +90,7 @@ export function HomePage() {
           src={factsVideo}
           poster={factsPoster}
           ratio="4 / 3"
+          narrow={{ ratio: '17 / 15', position: '100% 50%' }}
           alt="A bot pulling facts out of a chat and saving them to its context page."
         />
       </section>
@@ -97,13 +102,13 @@ export function HomePage() {
           When a worker finishes or gets stuck, the bot wakes up and deals with it. You don't have
           to watch.
         </p>
-        <div className="media media--block" style={{ aspectRatio: '16 / 10' }}>
-          <img
-            src={workers}
-            alt="A bot with several workers, each in its own git worktree."
-            loading="lazy"
-          />
-        </div>
+        <AppClip
+          src={workersVideo}
+          poster={workersPoster}
+          ratio="16 / 10"
+          narrow={{ ratio: '4 / 5', position: '100% 50%' }}
+          alt="An owl bot with its workers finishing one by one, then the code change one of them made."
+        />
         <div className="columns">
           <div>
             <h3>Out of quota? It continues later</h3>
@@ -134,7 +139,7 @@ export function HomePage() {
             and can't read it, and your computer needs no open ports.
           </p>
         </div>
-        <div className="media" style={{ aspectRatio: '390 / 844' }}>
+        <div className="media" style={frameStyle({ ratio: '390 / 844' })}>
           <img src={phone} alt="A bot chat in the mahcode phone app." loading="lazy" />
         </div>
       </section>

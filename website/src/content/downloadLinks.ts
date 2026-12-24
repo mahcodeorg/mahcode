@@ -15,6 +15,6 @@ export const DOCKER_COMMAND = 'docker pull ghcr.io/mahcodeorg/mahcode:latest';
 
 export const AGENT_PROMPTS = {
   daemon: `Install mahcode on this machine by following ${REPO}/blob/main/docs/agents/install.md`,
-  relay: `Deploy a mahcode relay by following ${REPO}/blob/main/docs/agents/relay.md to deploy it on <my server / VPS / cloud> and enroll this machine`,
+  relay: `Deploy a mahcode relay on <my server> and connect this machine to it, following ${REPO}/blob/main/docs/agents/relay.md`,
   phone: `Connect my phone to mahcode by following ${REPO}/blob/main/docs/agents/phone.md`,
 };

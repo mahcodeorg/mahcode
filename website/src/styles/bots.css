@@ -37,8 +37,13 @@ section > .stage {
   display: flex;
 }
 
+/*
+ * The empty space under each drawing is cut off at the window edge: the app's
+ * top bar is darker than the page, so the strip background would show there.
+ */
 .perch .bot {
   translate: 0 calc(var(--sink) * var(--size));
+  clip-path: inset(-12% -6% calc(var(--sink) * 100%) -6%);
 }
 
 .perch .bot:nth-child(2) { margin-left: 26px; }

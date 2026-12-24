@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { frameStyle, type Framing } from './framing';
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
@@ -8,15 +9,13 @@ function subscribe(onChange: () => void) {
   return () => query.removeEventListener('change', onChange);
 }
 
-interface AppClipProps {
+interface AppClipProps extends Framing {
   src: string;
   poster: string;
   alt: string;
-  /** Width over height, so nothing shifts while the media loads. */
-  ratio: string;
 }
 
-export function AppClip({ src, poster, alt, ratio }: AppClipProps) {
+export function AppClip({ src, poster, alt, ...framing }: AppClipProps) {
   const still = useSyncExternalStore(subscribe, () => window.matchMedia(REDUCED_MOTION).matches);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [inView, setInView] = useState(false);
@@ -59,7 +58,7 @@ export function AppClip({ src, poster, alt, ratio }: AppClipProps) {
   };
 
   return (
-    <div className="media" style={{ aspectRatio: ratio }}>
+    <div className="media" style={frameStyle(framing)}>
       {still ? (
         <img src={poster} alt={alt} />
       ) : (

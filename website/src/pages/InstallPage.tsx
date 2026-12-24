@@ -18,8 +18,8 @@ export function InstallPage() {
           For Linux, and Macs with Apple Silicon. You get the background service, the web app and
           the terminal app.
         </p>
-        <CopyText text={INSTALL_COMMAND} command />
-        <CopyText text="mahcode web" command />
+        <CopyText text={`${INSTALL_COMMAND}\nmahcode web`} command />
+        <p>Or paste this into your coding agent:</p>
         <CopyText text={AGENT_PROMPTS.daemon} />
         <a href={DOWNLOAD_LINKS.installGuideUrl}>Read the full guide</a>
       </section>
@@ -30,6 +30,7 @@ export function InstallPage() {
           You only need this to reach your computer from a phone or another network. It runs on any
           small server with Docker.
         </p>
+        <p>Paste this into your coding agent:</p>
         <CopyText text={AGENT_PROMPTS.relay} />
         <a href={DOWNLOAD_LINKS.relayGuideUrl}>Read the relay guide</a>
       </section>
@@ -38,9 +39,10 @@ export function InstallPage() {
         <h2>Your phone or Mac</h2>
         <p>
           Android: your agent builds the app and installs it over USB. iPhone and Mac: the apps are
-          on TestFlight, by invitation for now. You pair a device with a QR code and a six-digit
-          code.
+          on TestFlight, by invitation for now. You pair a device with a QR code and a{' '}
+          <span className="nowrap">six-digit</span> code.
         </p>
+        <p>Paste this into your coding agent:</p>
         <CopyText text={AGENT_PROMPTS.phone} />
         <a href={DOWNLOAD_LINKS.phoneGuideUrl}>Read the phone guide</a>
       </section>
