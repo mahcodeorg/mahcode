@@ -6,6 +6,14 @@
 
 ---
 
+### 3D characters for personal bots (2026-12-24)
+
+- Personal bots can pick a 3D character (Miku first): it stands by the composer, can be dragged, and follows the bot's state. The daemon downloads models on demand and checks their SHA-256. See [`plans/personal-bots.md`](plans/personal-bots.md#3d-characters).
+- Content security policy now allows `'wasm-unsafe-eval'` (mesh decoder) and `blob:` in `connect-src` (model textures).
+- Motion is made in code; the `.vrma` clips tried in the demo have no clear authorship, so none are shipped.
+- Main web bundle 1,085.5 → 1,106.4 kB (343.3 → 351.0 gzip); the viewer is a separate 735.9 kB (186.1 gzip) chunk loaded only for a character.
+- Checked in headless Chrome against a throwaway daemon and `wirellm/main`. Not tried on a real phone, Safari, Firefox or the desktop apps.
+
 ### Personal bots, step 2: Telegram (2026-12-24)
 
 - A second Telegram bot serves personal bots, next to the unchanged system bot (`<data_dir>/telegram-personal/`). Single-use invite links (7 days) pair one person with one bot; scheduled runs are answered to that person; paired bots get `send_telegram`. See [`plans/telegram.md`](plans/telegram.md#personal-bots-a-second-telegram-bot).
