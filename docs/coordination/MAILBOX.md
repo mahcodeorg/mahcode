@@ -57,7 +57,8 @@ Agreements:
 - **Naming guard** (#94): `./scripts/check-naming.sh` covers this file and the archive; keep both clean.
 
 Open items:
-- `ws.rs`: the per-client `unbounded_channel` grows without limit for a stalled client (#61, nchanged-agent).
+- Relay connections: the outgoing queues in `relay_client/` and `relay/hub.rs` grow without limit for a stalled
+  client (#61, nchanged-agent). Direct `/api/ws` connections are fixed.
 - `runner_tests.rs` is at exactly 1,000 lines: split it before adding tests (#57).
 
 ---
