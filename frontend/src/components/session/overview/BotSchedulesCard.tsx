@@ -36,7 +36,6 @@ export function BotSchedulesCard({
     if (initialSchedules != null && refreshKey === 0) return;
     if (typeof api?.listAutomations !== 'function') return;
     let active = true;
-    setLoading(true);
     void (async () => {
       try {
         const list = await api.listAutomations(undefined, botId);

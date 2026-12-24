@@ -56,7 +56,7 @@ Notes:
   - Daylight-saving changes are handled. A time skipped in spring runs right after the jump. A time repeated in autumn runs once.
 - In standard cron, `0 8 1-7 * MON` means "days 1–7 **or** any Monday". Use `MON#1` for "first Monday".
 - Intervals are at least 300 seconds. Without `start_at`, they align to the epoch, so `3600` runs on the hour UTC.
-- `once` needs a UTC offset and a future time. The automation disables itself after it runs.
+- `once` needs a UTC offset and a future time. Once its scheduled run has delivered the prompt and finished, the automation is removed; the sessions it started are kept. If the prompt never arrived (missed, skipped or failed to start), it stays, paused, with the error. **Run now** before the due time does not remove it.
 
 ## Overlap, catch-up and history
 

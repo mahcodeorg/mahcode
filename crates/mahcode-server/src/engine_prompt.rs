@@ -121,14 +121,7 @@ pub fn format_bot_prompt_note_for(
          - Schedules: you have your own, separate from other bots' and project automations. For anything repeated or later, use `create_automation` with `target_bot_id: {bot_id}`, not cron or any other scheduler. It messages you in this chat; that message isn't the user talking. Ask first only if the schedule is your own idea.\n"
     ));
     if let Some(important) = bot.telegram {
-        let important = if important {
-            ", or for something important while they're away"
-        } else {
-            ""
-        };
-        note.push_str(&format!(
-            "- Telegram: use `send_telegram` when the user asks to be told there{important}. They can reply to it.\n"
-        ));
+        note.push_str(&format!("- {}\n", telegram_line(important)));
     }
     if let BotPromptTarget::External(engine) = target {
         let setup = bot.mcp.setup_instruction(engine);
@@ -141,6 +134,36 @@ pub fn format_bot_prompt_note_for(
         ));
     }
     note
+}
+
+/// What a bot with Telegram on is told about it.
+fn telegram_line(important: bool) -> String {
+    let when = if important {
+        ", or when long work finishes or something needs the user"
+    } else {
+        ""
+    };
+    format!(
+        "Telegram: messages the user sends from there are answered there automatically, so just reply. Use `send_telegram` only when asked{when}."
+    )
+}
+
+/// The Telegram state a conversation was told about, stored next to
+/// [`bot_instructions_hash`].
+pub fn bot_telegram_state(bot: &BotPromptContext) -> &'static str {
+    match bot.telegram {
+        None => "off",
+        Some(false) => "on",
+        Some(true) => "important",
+    }
+}
+
+/// [`bot_instructions_catch_up_note`] for a change of the Telegram switches.
+pub fn bot_telegram_catch_up_note(bot: &BotPromptContext) -> String {
+    match bot.telegram {
+        Some(important) => format!("[mahcode: {}]", telegram_line(important)),
+        None => "[mahcode: Telegram is now off for you]".to_string(),
+    }
 }
 
 /// One-time catch-up line prepended to the first resumed stdin message of a

@@ -187,5 +187,25 @@ describe('BotSchedulesTab', () => {
       expect(listAutomations).toHaveBeenCalledTimes(1);
       expect(container.textContent).toContain('Release audit');
     });
+
+    it('drops a schedule removed on the daemon when the refresh key changes', async () => {
+      let list = [multiDaySchedule, cronSchedule];
+      const testApi = { listAutomations: async () => list } as unknown as ApiClient;
+      const changed = vi.fn();
+      const render = (refreshKey: number) =>
+        root.render(
+          <BotSchedulesTab api={testApi} botId="bot-1" projectId="p1" refreshKey={refreshKey} onSchedulesChanged={changed} />,
+        );
+
+      await act(async () => render(0));
+      expect(container.textContent).toContain('Release audit');
+
+      list = [cronSchedule];
+      await act(async () => render(1));
+      expect(container.textContent).not.toContain('Release audit');
+      expect(container.textContent).toContain('Weekday digest');
+      // The host is not notified, which would bump the key again.
+      expect(changed).not.toHaveBeenCalled();
+    });
   });
 });

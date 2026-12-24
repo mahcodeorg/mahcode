@@ -41,7 +41,7 @@ Notes:
 - "First Monday of the month": in standard cron, `0 8 1-7 * MON` means day 1–7 **or** Monday (every Monday). Use the `MON#1` extension shown above instead (`#n` = nth weekday, `L` = last, e.g. `5L` last Friday).
 - `*/30 9-16` ends at 16:30; use `9-17` if 17:00–17:30 should be included.
 - Interval minimum is 300 s. Without `start_at`, intervals align to multiples of `every_seconds` since 1970-01-01 UTC (3600 = on the hour UTC).
-- `once` needs an explicit UTC offset and must be in the future; the automation disables itself after firing.
+- `once` needs an explicit UTC offset and must be in the future; use it for anything that happens once. It is removed automatically after it runs, so don't delete it (one whose prompt never arrived stays, paused).
 - Only 5-field cron; no seconds field.
 
 ## TTL, overlap, catch-up

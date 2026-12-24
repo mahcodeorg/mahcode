@@ -28,7 +28,7 @@ pub(super) const BRIEF: &[(&str, &str, &str)] = &[
     ("send_message", "timeout_ms", "Wait limit (default 60000, max 600000)."),
     ("send_message", "timeout_seconds", "Wait limit (default 60, max 600)."),
     ("create_automation", "", "Schedule a prompt: each firing starts a new session in the project, or with target_bot_id messages that Project Bot's chat."),
-    ("create_automation", "schedule", "{\"type\":\"cron\",\"expr\":\"*/30 9-16 * * 1-5\",\"timezone\":\"Europe/Helsinki\"} (5 fields or @daily etc.; timezone defaults to local), {\"type\":\"interval\",\"every_seconds\":7200} (>=300, optional start_at) or {\"type\":\"once\",\"at\":\"2026-12-01T09:00:00+02:00\"}. cron/interval take optional active_from/active_until. preview_schedule checks one."),
+    ("create_automation", "schedule", "{\"type\":\"cron\",\"expr\":\"*/30 9-16 * * 1-5\",\"timezone\":\"Europe/Helsinki\"} (5 fields or @daily etc.; timezone defaults to local), {\"type\":\"interval\",\"every_seconds\":7200} (>=300, optional start_at) or {\"type\":\"once\",\"at\":\"2026-12-01T09:00:00+02:00\"}. cron/interval take optional active_from/active_until. Use once for anything that happens once; it is removed automatically after it runs. preview_schedule checks one."),
     ("create_automation", "model", "`provider/model#effort`; null uses the default."),
     ("create_automation", "session_ttl_seconds", "Delete produced sessions after this much inactivity; null keeps them."),
     ("create_automation", "overlap", "skip (default) while the last run is busy, or allow."),

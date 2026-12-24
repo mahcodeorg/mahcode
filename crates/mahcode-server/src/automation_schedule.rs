@@ -48,7 +48,7 @@ pub enum Schedule {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         active_until: Option<String>,
     },
-    /// A single run at an absolute time; the automation disables itself after.
+    /// A single run at an absolute time; the automation is removed once it ran.
     Once { at: String },
 }
 

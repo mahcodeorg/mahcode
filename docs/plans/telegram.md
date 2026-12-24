@@ -90,7 +90,9 @@ the linking code), send a test message, unlink and switch the bot off. They get
   unknown) is in the shared MCP catalog. A known caller sends only as its own
   bot; workers are refused. 10 messages a minute and 60 an hour per bot
   (tool only; answers are not limited).
-- Charter line, only while connected, linked and on for the bot.
+- Charter line, only while connected, linked and on for the bot. Antigravity and
+  Codex get the charter once per conversation, so a change of the line (or
+  Telegram going off) is passed on with the next message.
 
 ### Delivery and crashes
 

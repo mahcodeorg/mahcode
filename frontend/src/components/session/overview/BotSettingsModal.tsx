@@ -61,6 +61,8 @@ export interface BotSettingsModalProps {
   initialTab?: BotSettingsTab;
   initialSchedules?: readonly Automation[];
   onSchedulesChanged?: (count: number) => void;
+  /** Increment to reload the Schedules tab. */
+  schedulesRefreshKey?: number;
   saving?: boolean;
   error?: string | null;
   onSave: (patch: BotSettingsPatch) => void | Promise<void>;
@@ -77,6 +79,8 @@ export interface BotSettingsFormProps {
   initialTab?: BotSettingsTab;
   initialSchedules?: readonly Automation[];
   onSchedulesChanged?: (count: number) => void;
+  /** Increment to reload the Schedules tab. */
+  schedulesRefreshKey?: number;
   saving?: boolean;
   error?: string | null;
   defaultConfirmDelete?: boolean;
@@ -143,6 +147,7 @@ export function BotSettingsForm({
   initialTab = 'general',
   initialSchedules,
   onSchedulesChanged,
+  schedulesRefreshKey,
   saving = false,
   error = null,
   defaultConfirmDelete = false,
@@ -747,6 +752,7 @@ export function BotSettingsForm({
               projectId={projectId ?? ''}
               initialSchedules={initialSchedules}
               onSchedulesChanged={onSchedulesChanged}
+              refreshKey={schedulesRefreshKey}
             />
           ) : (
             <>

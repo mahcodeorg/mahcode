@@ -52,6 +52,7 @@ pub mod env_scrub;
 pub use env_scrub::ScrubSensitiveEnv;
 
 pub mod secrets;
+pub mod stored_output;
 
 pub mod browser;
 pub use browser::BrowserSettings;

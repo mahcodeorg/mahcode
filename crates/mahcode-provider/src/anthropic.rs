@@ -378,11 +378,15 @@ impl AnthropicMessage {
     }
 }
 
-/// Turn a tool [`Message`] into content blocks: text (if any) plus one
-/// `tool_result` block per recorded result.
+/// Turn a tool [`Message`] into content blocks: one `tool_result` block per
+/// recorded result, plus its text when that is not a copy of one of them.
 fn tool_result_blocks(message: &Message, include_images: bool) -> Vec<ContentBlock> {
     let mut blocks = Vec::new();
-    if !message.content.is_empty() {
+    let repeated = message
+        .tool_results
+        .iter()
+        .any(|result| result.output == message.content);
+    if !message.content.is_empty() && !repeated {
         blocks.push(ContentBlock::Text {
             text: message.content.clone(),
         });

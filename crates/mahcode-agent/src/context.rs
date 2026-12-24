@@ -198,27 +198,7 @@ impl ContextAssembler {
         let mut total = 0;
         total += Self::estimate_tokens(&request.model);
         for message in &request.messages {
-            if let Some(thinking) = &message.thinking {
-                total += Self::estimate_tokens(thinking);
-            }
-            for call in &message.tool_calls {
-                total += Self::estimate_tokens(&call.name);
-                total += Self::estimate_tokens(&call.arguments.to_string());
-            }
-            if message.role == mahcode_core::Role::Tool {
-                // Some provider serializers emit both fields in the tool
-                // payload (Anthropic), so count both conservatively even
-                // though other providers choose one representation.
-                total += Self::estimate_tokens(&message.content);
-                for result in &message.tool_results {
-                    total += Self::estimate_tokens(&result.output);
-                }
-            } else {
-                total += Self::estimate_tokens(&message.content);
-                for result in &message.tool_results {
-                    total += Self::estimate_tokens(&result.output);
-                }
-            }
+            total += crate::context_size::message_tokens(message);
         }
         for tool in &request.tools {
             total += Self::estimate_tokens(&tool.name);

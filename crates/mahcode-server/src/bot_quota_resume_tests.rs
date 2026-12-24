@@ -374,3 +374,20 @@ fn idle_bot_waiting_on_running_or_faulted_child_or_nested_subagent_triggers() {
         }
     );
 }
+
+#[test]
+fn removed_reminder_is_not_scheduled_again_for_the_same_reset() {
+    let h = harness();
+    let state = &h.state;
+    let now = ts("2026-06-01T01:00:00Z");
+    let bot = seed_bot(state, PROJECT, Some("claude-code/opus-4"), SessionStatus::Running, true);
+    let usage = single_5h_usage(UsageProviderId::Claude, 0.95, "2026-06-01T01:27:00Z");
+    let created = evaluate_bot_with_usage(state, &bot, |_| Some(usage.clone()), None, now);
+
+    // It fires at 01:30 and is removed once run; the cached usage is still the
+    // old snapshot, whose reset is now in the past.
+    state.db.delete_automation(&created[0].id).unwrap();
+    let fired = ts("2026-06-01T01:30:00Z");
+    assert!(evaluate_bot_with_usage(state, &bot, |_| Some(usage.clone()), None, fired).is_empty());
+    assert!(state.db.list_automations_for_bot(&bot.id).unwrap().is_empty());
+}

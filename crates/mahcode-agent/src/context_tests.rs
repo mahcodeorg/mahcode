@@ -304,7 +304,7 @@ fn test_context_under_budget_succeeds() {
 }
 
 #[test]
-fn estimate_includes_thinking_schemas_and_conservatively_counts_tool_payload_fields() {
+fn estimate_includes_schemas_and_counts_tool_output_once() {
     let session = test_session();
     let tool_message = Message::tool(session.id, "call-1", "same output", false);
     let mut assistant = Message::assistant(session.id, "answer").with_thinking("reasoning text");
@@ -342,11 +342,14 @@ fn estimate_includes_thinking_schemas_and_conservatively_counts_tool_payload_fie
         request.model.clone(),
         vec![no_duplicate],
     ));
+    assert_eq!(with_duplicate, without_duplicate);
+    let mut unreasoned = request.messages.clone();
+    unreasoned.iter_mut().for_each(|message| message.thinking = None);
     assert_eq!(
-        with_duplicate,
-        without_duplicate + ContextAssembler::estimate_tokens("same output")
+        ContextAssembler::estimate_request_tokens(&CompletionRequest::new(request.model.clone(), unreasoned)),
+        without_schema,
+        "reasoning traces are not sent back"
     );
-    assert!(estimated >= ContextAssembler::estimate_tokens("reasoning text"));
 }
 
 #[test]

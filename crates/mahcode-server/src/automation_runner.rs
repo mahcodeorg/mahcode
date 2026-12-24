@@ -6,7 +6,8 @@
 //! run row per firing and recomputes `next_run_at` strictly after "now".
 //! A watcher task per run waits until the produced session tree is idle and
 //! stores the outcome; runs left `running` by a daemon restart are reconciled
-//! from the session's persisted status on the next tick.
+//! from the session's persisted status on the next tick. A one-time schedule is
+//! removed once its scheduled run delivered the prompt and finished.
 
 use std::collections::HashSet;
 use std::str::FromStr;
@@ -14,7 +15,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use mahcode_core::{SessionId, SystemEvent};
+use mahcode_core::{MessageId, SessionId, SystemEvent};
 use uuid::Uuid;
 
 use crate::automations::{AutomationError, record_schedule};
@@ -61,11 +62,50 @@ fn publish_run(state: &AppState, run_id: &str) {
     }
 }
 
-fn finish(state: &AppState, run_id: &str, status: &str, error: Option<&str>) {
+fn finish(state: &AppState, run_id: &str, mut status: &str, mut error: Option<&str>) {
+    // `None` when no prompt was ever handed over (or the run predates the check).
+    let delivered = state
+        .db
+        .automation_run_message(run_id)
+        .ok()
+        .flatten()
+        .map(|id| state.db.message_exists(id).unwrap_or(false));
+    if let Some(delivered) = delivered {
+        if let Err(error) = state.db.set_automation_run_delivered(run_id, delivered) {
+            tracing::warn!(%error, run_id, "automation: failed to store prompt delivery");
+        }
+        if !delivered && status == "succeeded" {
+            (status, error) = ("failed", Some("the prompt was never delivered"));
+        }
+    }
     match state.db.finish_automation_run(run_id, status, error, Utc::now()) {
-        Ok(true) => publish_run(state, run_id),
+        Ok(true) => {
+            publish_run(state, run_id);
+            if let Ok(Some(run)) = state.db.get_automation_run(run_id) {
+                remove_if_spent(state, &run.automation_id);
+            }
+        }
         Ok(false) => {}
         Err(error) => tracing::warn!(%error, run_id, "automation: failed to store run outcome"),
+    }
+}
+
+/// Delete the automation if it is a one-time schedule that has run.
+fn remove_if_spent(state: &AppState, automation_id: &str) {
+    let Ok(Some(record)) = state.db.get_automation(automation_id) else { return };
+    match state.db.delete_spent_once_automation(automation_id) {
+        Ok(true) => crate::automations::publish_updated(state, &record, true),
+        Ok(false) => {}
+        Err(error) => tracing::warn!(%error, automation_id, "automation: failed to remove one-time schedule"),
+    }
+}
+
+/// Clear one-time schedules that finished before this daemon started. Enabled
+/// ones are left to the scheduler.
+pub(crate) fn remove_spent(state: &AppState) {
+    let Ok(records) = state.db.list_automations(None) else { return };
+    for record in records.iter().filter(|record| !record.enabled) {
+        remove_if_spent(state, &record.id);
     }
 }
 
@@ -162,7 +202,8 @@ pub(crate) fn start_run(state: &AppState, automation: &AutomationRecord, trigger
     };
     state.db.set_automation_run_session(&run.id, &session.id.to_string())?;
     publish_run(state, &run.id);
-    let (_, turn) = spawn_user_turn(state, session.id, automation.prompt.clone(), automation.model.clone());
+    let (message_id, turn) = spawn_user_turn(state, session.id, automation.prompt.clone(), automation.model.clone());
+    state.db.set_automation_run_message(&run.id, message_id)?;
     let watcher_state = state.clone();
     let run_id = run.id.clone();
     tokio::spawn(async move {
@@ -208,14 +249,17 @@ fn start_bot_ping_run(
         .set_automation_run_session(&run.id, &bot_session_id.to_string())?;
     publish_run(state, &run.id);
     let ping = crate::automated_messages::scheduled_ping(&automation.name, &automation.prompt);
+    let message_id = MessageId::new();
+    state.db.set_automation_run_message(&run.id, message_id)?;
     let watcher_state = state.clone();
     let run_id = run.id.clone();
     tokio::spawn(async move {
         let _guard = guard;
         let mut events = watcher_state.event_bus.subscribe();
-        let delivery = match crate::mcp_send_message::deliver_auto(
+        let delivery = match crate::mcp_send_message::deliver_auto_as(
             &watcher_state,
             bot_session_id,
+            message_id,
             ping,
         )
         .await
@@ -276,7 +320,9 @@ async fn wait_until_idle(state: &AppState, session_id: SessionId) -> Result<Sess
     let mut events = state.event_bus.subscribe();
     loop {
         let report = crate::routes_session_api::status_snapshot(state, session_id)?;
-        if !report.processing || report.question.is_some() {
+        // A prompt still waiting for its turn has not been delivered yet.
+        let queued = state.db.turn_queue_depth(session_id) > 0;
+        if !queued && (!report.processing || report.question.is_some()) {
             return Ok(report);
         }
         let _ = tokio::time::timeout(Duration::from_secs(2), events.recv()).await;
@@ -353,7 +399,10 @@ pub fn tick(state: &AppState, now: DateTime<Utc>) {
         if let Err(error) = state.db.set_automation_next_run(&automation.id, next, next.is_some()) {
             tracing::warn!(%error, automation_id = %automation.id, "automation: failed to store next run");
         }
-        crate::automations::publish_updated(state, &automation, false);
+        // The run may already have finished and removed a one-time schedule.
+        if state.db.get_automation(&automation.id).is_ok_and(|row| row.is_some()) {
+            crate::automations::publish_updated(state, &automation, false);
+        }
     }
 }
 
@@ -367,6 +416,9 @@ fn new_failed(state: &AppState, automation: &AutomationRecord, scheduled_for: Da
 /// Spawn the scheduler loop; abort the handle on shutdown.
 pub fn spawn_automation_scheduler(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        // Finish interrupted runs first, then clear what had already run.
+        reconcile(&state);
+        remove_spent(&state);
         loop {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tick(&state, Utc::now())));
             if outcome.is_err() {
@@ -390,3 +442,6 @@ pub fn spawn_automation_scheduler(state: AppState) -> tokio::task::JoinHandle<()
 #[cfg(test)]
 #[path = "automation_runner_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "automation_spent_tests.rs"]
+mod spent_tests;

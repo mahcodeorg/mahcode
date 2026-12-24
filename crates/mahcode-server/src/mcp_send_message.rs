@@ -374,10 +374,21 @@ pub(crate) async fn deliver_auto(
     session_id: SessionId,
     content: String,
 ) -> Result<&'static str, String> {
+    deliver_auto_as(state, session_id, MessageId::new(), content).await
+}
+
+/// [`deliver_auto`] under a caller-chosen message id, so the caller can check
+/// later that the message reached the transcript.
+pub(crate) async fn deliver_auto_as(
+    state: &AppState,
+    session_id: SessionId,
+    message_id: MessageId,
+    content: String,
+) -> Result<&'static str, String> {
     deliver(
         state,
         session_id,
-        MessageId::new(),
+        message_id,
         content,
         None,
         Mode::Auto,

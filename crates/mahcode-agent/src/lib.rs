@@ -16,6 +16,7 @@ pub mod child_control;
 pub mod compaction_config;
 pub mod compactor;
 pub mod context;
+pub mod context_size;
 pub mod discovery;
 pub mod error;
 pub mod handoff_config;

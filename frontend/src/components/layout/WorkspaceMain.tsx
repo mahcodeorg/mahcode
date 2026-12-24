@@ -172,9 +172,10 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
       projectPath={p.projects.find((x) => x.id === active?.project_id)?.path ?? null}
       commands={p.commands}
       automation={
-        active?.automation_id
+        // A removed schedule has no page left to link to.
+        active?.automation_id && p.automations.names.has(active.automation_id)
           ? {
-              name: p.automations.names.get(active.automation_id) ?? 'an automation',
+              name: p.automations.names.get(active.automation_id)!,
               onOpen: () => p.openAutomations({ kind: 'detail', id: active.automation_id! }),
             }
           : null

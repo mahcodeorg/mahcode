@@ -34,6 +34,7 @@ import { MigrationBanner } from './MigrationBanner';
 import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
+import { automationEventOf } from '../../lib/automations/listState';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
 import { CompactionProgressCard } from './CompactionProgressCard';
 import { SummaryProgressCard } from './SummaryProgressCard';
@@ -301,6 +302,14 @@ export function SessionPane({
   const [botSettingsTab, setBotSettingsTab] = useState<BotSettingsTab>('general');
   const [schedulesRefreshKey, setSchedulesRefreshKey] = useState(0);
   const handleSchedulesChanged = useCallback(() => setSchedulesRefreshKey((k) => k + 1), []);
+  // Schedules also change on the daemon: a one-time one is removed after it runs.
+  useEffect(
+    () =>
+      socket.onMessage((message) => {
+        if (automationEventOf(message)) handleSchedulesChanged();
+      }),
+    [socket, handleSchedulesChanged],
+  );
   const [savingCompactor, setSavingCompactor] = useState(false);
   const [compactorError, setCompactorError] = useState<string | null>(null);
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
@@ -895,6 +904,7 @@ export function SessionPane({
           projectId={bot.project_id}
           initialTab={botSettingsTab}
           onSchedulesChanged={handleSchedulesChanged}
+          schedulesRefreshKey={schedulesRefreshKey}
           saving={savingCompactor}
           error={compactorError}
           onClose={() => {

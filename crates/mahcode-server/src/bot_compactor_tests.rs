@@ -656,7 +656,7 @@ fn effective_context_tokens_ignores_pre_checkpoint_messages_until_new_usage() {
 }
 
 #[test]
-fn effective_context_tokens_prefers_stamped_divider_usage() {
+fn effective_context_tokens_ignores_the_stamped_divider_usage() {
     let h = harness();
     let bot = seed_bot(&h.state, "bot-stamped", SessionStatus::Idle);
     let sid = bot.session_id;
@@ -696,7 +696,7 @@ fn effective_context_tokens_prefers_stamped_divider_usage() {
 
     assert_eq!(
         effective_context_tokens_for_checkpoint(&h.state, &cp, Some(250_000)),
-        Some(12_345)
+        Some(estimate_post_compaction_tokens("Summary", &[u1, a1]) as u64)
     );
 }
 

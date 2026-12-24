@@ -31,7 +31,7 @@ pub fn image_message_indices(messages: &[Message]) -> HashSet<usize> {
 /// Text that replaces `count` tool-result images for a model without image input.
 pub fn omitted_images_note(count: usize, model: &str) -> String {
     format!(
-        "[{count} image(s) omitted: model {model} has no image input. Use browser_read_page / browser_find / browser_get_page_text to inspect the page.]"
+        "[{count} image(s) omitted: model {model} has no image input. Rely on the text of this result; inspect a web page with browser_read_page / browser_find / browser_get_page_text.]"
     )
 }
 

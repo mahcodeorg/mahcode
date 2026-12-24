@@ -49,6 +49,6 @@ fn text_only_messages_replace_images_with_a_note() {
     assert_eq!(stripped[1].content, format!("shot\n{note}"));
     assert_eq!(
         note,
-        "[1 image(s) omitted: model glm-5 has no image input. Use browser_read_page / browser_find / browser_get_page_text to inspect the page.]"
+        "[1 image(s) omitted: model glm-5 has no image input. Rely on the text of this result; inspect a web page with browser_read_page / browser_find / browser_get_page_text.]"
     );
 }
