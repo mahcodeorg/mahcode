@@ -6,6 +6,13 @@
 
 ---
 
+### Personal bots, step 1 (2026-12-24)
+
+- Bots have a kind, `project` or `personal`. A personal bot owns a hidden project and folder, and nine permission switches the daemon enforces. Apps have a Personal tab. No Telegram yet. See [`plans/personal-bots.md`](plans/personal-bots.md).
+- Schema: `bots.kind`, `bots.permissions`, `bots.folder_created`, `projects.kind`, `sessions.restricted_by_bot_id`. Opened twice on a copy of the live database: rows and old bot and project data unchanged.
+- Switches checked against a throwaway daemon with an API model and Claude Code. Antigravity was checked with `agy` alone; Codex not at all.
+- Gates: see the last line of this entry.
+
 ### Idle bot avatars glance through their poses (2026-12-24)
 
 - A web avatar in the `idle` mood shows another pose (thinking, happy, question or sleepy) for 1–2.5 s every 6–15 s, never the same one twice in a row, each on its own timing (`useBotIdlePose.ts`). Only the frame changes (`data-bot-pose`); breathing carries on and hover still turns it happy.

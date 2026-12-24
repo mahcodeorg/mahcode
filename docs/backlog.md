@@ -97,7 +97,8 @@ Seen on 2026-11-15 with the llm_trading workers (wirellm/smart and wirellm/main,
 
 ## Personal bots for family, over a second Telegram bot
 
-**Status:** Idea (2026-12-24). Not planned or approved; do not start without the user's go-ahead.
+**Status:** Approved (2026-12-24). Step 1 (bot kind, folder, permissions) is built; see
+[`plans/personal-bots.md`](plans/personal-bots.md), which wins where the text below differs. Telegram pairing is step 2.
 
 **Why.** The user wants bots for their girlfriend and kid that do not mingle with the project bots. Each person chats with
 their own bot on Telegram.
@@ -120,7 +121,7 @@ their own bot on Telegram.
 - If a personal bot ever needs to run commands, use a real sandbox (for example `bwrap` on Linux). The working directory
   is not one: tools run as the daemon user (`docs/security.md`, "No sandbox for tools").
 
-**Today.** `telegram/poll.rs` accepts more than one linked account, but does not tie an account to a bot: a second person
+**Telegram today.** `telegram/poll.rs` accepts more than one linked account, but does not tie an account to a bot: a second person
 would reach every bot with Telegram on, and bot messages go to all linked accounts. Do not link other people until this is
 built. Existing Telegram design: [`plans/telegram.md`](plans/telegram.md).
 
