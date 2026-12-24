@@ -11,7 +11,7 @@
 - Compaction, handoff and migration cards drop the streamed text/reasoning box for a condensing-lines animation, the stage (waiting, reading, thinking, writing; "finishing" only for a handoff this client started), elapsed time, a real word count and an indeterminate segmented bar. The combine banner uses the same animation.
 - `EventBus` keeps the running operation in memory (`mahcode-core/src/summary_progress.rs`: start times, stage flags, word count, retry; no text). `GET /api/sessions/{id}` returns it as `summary_progress`, so a session switch or reload keeps the stage and the real start, including for automatic in-turn compaction. `session_summary_progress` events now carry `words`.
 - A live view also unlocks when turn output resumes, which covers a failed automatic compaction.
-- Gates: see the commit. Screenshots from mock data only; not checked against a running daemon or a real model.
+- Gates after merging `origin/main`: `cargo check`, `clippy -D warnings`, `cargo test --workspace` 3,095 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,787 passed, `tsc -b`, production build. Screenshots from mock data only; not checked against a running daemon or a real model.
 
 ### One-time schedules are removed after they run (2026-12-24)
 
