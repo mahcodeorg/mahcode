@@ -153,7 +153,7 @@ enum UiPref {
 fn ui_pref_schema(section: &str, key: &str) -> Option<UiPref> {
     use UiPref::*;
     Some(match (section, key) {
-        ("sidebar", "view") => Enum(&["projects", "bots"]),
+        ("sidebar", "view") => Enum(&["projects", "bots", "personal"]),
         ("sidebar", "group_by") => Enum(&["project", "status", "none"]),
         ("sidebar", "sort") => Enum(&["recent", "name", "manual"]),
         ("sidebar", "filter") => Enum(&["all", "active", "unread"]),

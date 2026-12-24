@@ -48,6 +48,7 @@ pub(crate) fn tools(state: &AppState) -> Vec<Arc<dyn AsyncTool>> {
 /// [`tools`] as `caller` sees them (see `bot_catalog`).
 fn tools_for(state: &AppState, caller: Option<SessionId>) -> Vec<Arc<dyn AsyncTool>> {
     let bot = crate::bot_wait::bot_caller(state, caller).is_some();
+    let policy = caller.and_then(|id| crate::personal::policy_for(&state.db, id));
     let catalog = crate::mcp::handle_tools_list(state);
     let entries = catalog["tools"].as_array().cloned().unwrap_or_default();
     entries
@@ -57,6 +58,7 @@ fn tools_for(state: &AppState, caller: Option<SessionId>) -> Vec<Arc<dyn AsyncTo
             if bot && crate::bot_catalog::hidden(&remote)
                 || remote == crate::telegram::tool::NAME
                     && !crate::telegram::tool::listed_for(state, caller)
+                || policy.as_ref().is_some_and(|p| !crate::personal::guard::offers(p, &remote))
             {
                 return None;
             }
@@ -244,6 +246,8 @@ impl AsyncTool for NativeTool {
                 }
             };
             apply_caller_defaults(&self.state, &self.remote, &mut args, ctx.session_id);
+            crate::personal::guard::check(&self.state, Some(ctx.session_id), &self.remote, &mut args)
+                .map_err(ToolError::ExecutionFailed)?;
             let work = async {
                 self.authorize(ctx, call_id, &args).await?;
                 self.run(ctx, args).await

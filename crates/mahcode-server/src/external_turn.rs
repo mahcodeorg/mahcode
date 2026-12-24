@@ -77,6 +77,7 @@ pub fn build_command_with_permissions(
         permission_mode,
         mcp_config_path,
         None,
+        None,
     )
 }
 
@@ -95,17 +96,19 @@ pub fn build_command_with_permissions_and_bot(
     permission_mode: mahcode_core::PermissionMode,
     mcp_config_path: Option<&Path>,
     bot: Option<&BotPromptContext>,
+    // A restricted session's flags, replacing the permission-mode ones.
+    restricted: Option<&[String]>,
 ) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.current_dir(workspace_root);
     // `mahcode mcp serve`, started by the CLI, names the calling bot with this.
     // Removed for others so an outer bot's id is never inherited.
-    match bot {
-        Some(_) => cmd.env(mahcode_core::env_scrub::CALLER_SESSION_ENV, session_id.to_string()),
+    match bot.map(|_| ()).or(restricted.map(|_| ())) {
+        Some(()) => cmd.env(mahcode_core::env_scrub::CALLER_SESSION_ENV, session_id.to_string()),
         None => cmd.env_remove(mahcode_core::env_scrub::CALLER_SESSION_ENV),
     };
     if engine == ExternalEngineKind::Codex {
-        codex_args(&mut cmd, conversation_id, model, permission_mode);
+        codex_args(&mut cmd, conversation_id, model, permission_mode, restricted);
         return finish_command(cmd);
     }
     if let Some(conv_id) = conversation_id {
@@ -117,11 +120,17 @@ pub fn build_command_with_permissions_and_bot(
     }
     cmd.arg("--input-format").arg("stream-json");
     cmd.arg("--output-format").arg("stream-json");
-    cmd.args(crate::external_permissions::permission_args(
-        engine,
-        permission_mode,
-        mcp_config_path,
-    ));
+    match restricted {
+        Some(args) => cmd.args(args),
+        None => cmd.args(crate::external_permissions::permission_args(
+            engine,
+            permission_mode,
+            mcp_config_path,
+        )),
+    };
+    if restricted.is_some() && engine == ExternalEngineKind::ClaudeCode {
+        cmd.env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
+    }
     cmd.args(engine_model_args(engine, model));
     match engine {
         // `agy -p` consumes the next argv token as its prompt; `-p=` selects
@@ -155,17 +164,21 @@ fn codex_args(
     conversation_id: Option<&str>,
     model: Option<&str>,
     permission_mode: mahcode_core::PermissionMode,
+    restricted: Option<&[String]>,
 ) {
     cmd.arg("exec");
     if let Some(conv_id) = conversation_id {
         cmd.arg("resume").arg(conv_id);
     }
     cmd.arg("--json").arg("--skip-git-repo-check");
-    cmd.args(crate::external_permissions::permission_args(
-        ExternalEngineKind::Codex,
-        permission_mode,
-        None,
-    ));
+    match restricted {
+        Some(args) => cmd.args(args),
+        None => cmd.args(crate::external_permissions::permission_args(
+            ExternalEngineKind::Codex,
+            permission_mode,
+            None,
+        )),
+    };
     cmd.args(engine_model_args(ExternalEngineKind::Codex, model));
     cmd.arg("-");
 }

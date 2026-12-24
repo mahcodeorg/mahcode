@@ -559,6 +559,8 @@ async fn handle_bot_update(
         keep_recent_turns,
         context_enabled,
         quota_resume_enabled,
+        // Only the person changes a bot's switches, in the app.
+        permissions: None,
     };
     let updated = state
         .db

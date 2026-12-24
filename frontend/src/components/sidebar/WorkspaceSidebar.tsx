@@ -10,6 +10,7 @@ import type { HostInfo, WorkspaceRecord } from '../../api/workspaces';
 import { filterHosts, formatHostLabel, shouldShowHostHeaders } from '../../sidebar/multiHost';
 import { buildSidebarTree } from '../../sidebar/workspaceTreeModel';
 import { checkCombineEligibility } from '../../workspace/combineEligibility';
+import { botsOfKind, personalProjects } from '../bots/personalProjects';
 import { BotsSidebarView, botsTabIndicator } from './BotsSidebarView';
 import { CombineJobsBanner } from './CombineJobsBanner';
 import type { ClickModifiers } from './SessionMiniRow';
@@ -73,6 +74,7 @@ export interface WorkspaceSidebarProps {
   onSelectBot?: (bot: BotView) => void;
   onSelectManagedSession?: (session: SessionRecord) => void;
   onCreateBot?: (projectId: string) => void;
+  onCreatePersonalBot?: () => void;
   onNewSession?: (projectId: string) => void;
 }
 
@@ -117,6 +119,7 @@ export function WorkspaceSidebar({
   onSelectBot,
   onSelectManagedSession,
   onCreateBot,
+  onCreatePersonalBot,
   onNewSession,
 }: WorkspaceSidebarProps) {
   const showHostHeaders = hosts != null && shouldShowHostHeaders(hosts.map((h) => h.info));
@@ -133,13 +136,17 @@ export function WorkspaceSidebar({
       )
     : [];
 
-  const sidebarView: SidebarView = prefs.view === 'bots' ? 'bots' : 'projects';
-  const botsIndicator = useMemo(
-    () =>
-      sidebarView === 'projects'
-        ? botsTabIndicator(botsByProject, runningManagedByBot, compactingSessionIds)
-        : null,
-    [sidebarView, botsByProject, runningManagedByBot, compactingSessionIds],
+  const sidebarView: SidebarView =
+    prefs.view === 'bots' || prefs.view === 'personal' ? prefs.view : 'projects';
+  const botsView = sidebarView !== 'projects';
+  const tabIndicators = useMemo(() => {
+    const of = (personal: boolean) =>
+      botsTabIndicator(botsOfKind(botsByProject, personal), runningManagedByBot, compactingSessionIds);
+    return { projects: null, bots: of(false), personal: of(true) };
+  }, [botsByProject, runningManagedByBot, compactingSessionIds]);
+  const ownedProjects = useMemo(
+    () => personalProjects([...(botsByProject?.values() ?? [])].flat()),
+    [botsByProject],
   );
 
   // One clock for every row's "5m ago"; display only, never ordering.
@@ -240,9 +247,10 @@ export function WorkspaceSidebar({
             aria-label="Sidebar view"
             className="inline-flex items-center rounded-lg bg-fg/[0.06] p-0.5"
           >
-            {(['projects', 'bots'] as const).map((tab) => {
+            {(['projects', 'bots', 'personal'] as const).map((tab) => {
               const active = sidebarView === tab;
-              const label = tab === 'projects' ? 'Projects' : 'Bots';
+              const label = { projects: 'Projects', bots: 'Bots', personal: 'Personal' }[tab];
+              const indicator = active ? null : tabIndicators[tab];
               return (
                 <button
                   key={tab}
@@ -260,13 +268,13 @@ export function WorkspaceSidebar({
                   )}
                 >
                   <span>{label}</span>
-                  {tab === 'bots' && !active && botsIndicator ? (
+                  {indicator ? (
                     <span
                       aria-hidden="true"
-                      data-testid="bots-tab-indicator"
+                      data-testid={`${tab}-tab-indicator`}
                       className={clsx(
                         'h-1.5 w-1.5 rounded-full',
-                        botsIndicator === 'attention' ? 'bg-working-ink' : 'bg-accent',
+                        indicator === 'attention' ? 'bg-working-ink' : 'bg-accent',
                       )}
                     />
                   ) : null}
@@ -291,6 +299,17 @@ export function WorkspaceSidebar({
                 onClick={() => onNewWorkspace?.()}
                 aria-label="New workspace"
                 title="New workspace"
+                className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
+              >
+                <Plus size={13} />
+              </button>
+            ) : null}
+            {sidebarView === 'personal' && onCreatePersonalBot ? (
+              <button
+                type="button"
+                onClick={onCreatePersonalBot}
+                aria-label="New personal bot"
+                title="New personal bot"
                 className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
               >
                 <Plus size={13} />
@@ -351,14 +370,16 @@ export function WorkspaceSidebar({
 
       {/* Scrollable tree / flat bots list */}
       <nav
-        aria-label={sidebarView === 'bots' ? 'Bots' : 'Workspaces'}
+        aria-label={{ projects: 'Workspaces', bots: 'Bots', personal: 'Personal bots' }[sidebarView]}
         className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-2 pt-1"
       >
-        {sidebarView === 'bots' ? (
+        {botsView ? (
           <BotsSidebarView
-            projects={projects}
+            personal={sidebarView === 'personal'}
+            onCreatePersonalBot={onCreatePersonalBot}
+            projects={sidebarView === 'personal' ? ownedProjects : projects}
             botsByProject={botsByProject}
-            hostSections={hostSections}
+            hostSections={sidebarView === 'personal' ? undefined : hostSections}
             hostFilter={prefs.host_filter}
             botSessionsById={botSessionsById}
             runningManagedByBot={runningManagedByBot}

@@ -55,6 +55,9 @@ fn sample_bot(id: &str, project_id: &str, session_id: SessionId, created_at: i64
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: false,
         quota_resume_enabled: false,
+        kind: Default::default(),
+        permissions: None,
+        folder_created: false,
         created_at,
         updated_at: created_at,
     }
@@ -271,4 +274,29 @@ fn counts_schedules_and_managed_sessions() {
     assert_eq!(db.count_schedules_for_bot("b1").unwrap(), 1);
     assert_eq!(db.delete_schedules_for_bot("b1").unwrap(), 1);
     assert_eq!(db.count_schedules_for_bot("b1").unwrap(), 0);
+}
+
+#[test]
+fn old_bots_migrate_as_project_bots_and_keep_everything() {
+    let db = open_test_db();
+    seed_project(&db, "p1");
+    let session = seed_session(&db, "p1", None);
+    let bot = sample_bot("b1", "p1", session, 1);
+    db.insert_bot(&bot).unwrap();
+    {
+        let conn = db.lock();
+        for (table, column) in [
+            ("bots", "kind"),
+            ("bots", "permissions"),
+            ("bots", "folder_created"),
+            ("projects", "kind"),
+            ("sessions", "restricted_by_bot_id"),
+        ] {
+            conn.execute(&format!("ALTER TABLE {table} DROP COLUMN {column}"), []).unwrap();
+        }
+        migrate_bots(&conn).unwrap();
+        migrate_bots(&conn).unwrap();
+    }
+    assert_eq!(db.get_bot("b1").unwrap(), Some(bot));
+    assert_eq!(db.list_projects().unwrap().len(), 1);
 }

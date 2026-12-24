@@ -22,6 +22,7 @@ use crate::external_turn::{
 
 fn sample_bot(instructions: &str) -> BotPromptContext {
     BotPromptContext {
+        personal: None,
         telegram: None,
         bot_id: "bot-123".into(),
         name: "Release Lead".into(),
@@ -59,6 +60,9 @@ fn insert_bot(state: &crate::AppState, name: &str, instructions: &str) -> BotRec
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: false,
         quota_resume_enabled: false,
+        kind: Default::default(),
+        permissions: None,
+        folder_created: false,
         created_at: now,
         updated_at: now,
     };
@@ -264,6 +268,7 @@ fn claude_code_command_appends_bot_prompt_to_system_prompt_flag() {
         PermissionMode::FullAccess,
         None,
         Some(&bot),
+        None,
     );
     let args: Vec<String> = cmd
         .as_std()

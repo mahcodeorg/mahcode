@@ -38,6 +38,10 @@ pub(crate) fn effective_permission_mode_for_session(
     state: &AppState,
     session: &SessionRecord,
 ) -> PermissionMode {
+    // A personal bot's switches are its permissions: nothing prompts.
+    if crate::personal::policy_for(&state.db, session.id).is_some() {
+        return PermissionMode::FullAccess;
+    }
     let default_mode = state
         .db
         .get_default_permission_mode()

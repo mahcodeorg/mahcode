@@ -97,7 +97,7 @@ async fn scoped_caller_allows_handshake_and_empty_resources_prompts_and_filters_
     let h = harness();
     let caller = ScopedMcpCaller {
         session_id: h.session_id,
-        allowed_tools: &["permission_prompt"],
+        allowed_tools: crate::scoped_tokens::owned(&["permission_prompt"]),
     };
 
     for method in ["initialize", "ping", "notifications/initialized"] {
@@ -143,7 +143,7 @@ async fn scoped_caller_rejects_disallowed_tools_and_header_mismatch() {
     let h = harness();
     let caller = ScopedMcpCaller {
         session_id: h.session_id,
-        allowed_tools: &["permission_prompt"],
+        allowed_tools: crate::scoped_tokens::owned(&["permission_prompt"]),
     };
 
     let send_msg = handle_mcp_request_scoped(

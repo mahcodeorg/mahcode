@@ -3,6 +3,7 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use mahcode_core::{PermissionMode, SessionId};
 use serde_json::{Value, json};
@@ -119,6 +120,43 @@ impl McpConfigFile {
         }
         let mut file = opts.open(&path)?;
         let payload = claude_mcp_config_json(session_id, mcp_url, token.as_str());
+        Self::write(path, &mut file, &payload, token)
+    }
+
+    /// The config of a restricted session: exactly `servers`, plus mahcode's
+    /// own under `local-mahcode` when the daemon's port is known.
+    pub(crate) fn write_restricted(
+        session_id: SessionId,
+        mut servers: serde_json::Map<String, Value>,
+        mcp: Option<(String, ScopedToken)>,
+    ) -> std::io::Result<Self> {
+        let path = std::env::temp_dir()
+            .join(format!("mahcode-mcp-{session_id}-{}.json", Uuid::new_v4()));
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&path)?;
+        let token = match mcp {
+            Some((url, token)) => {
+                let mut own = claude_mcp_config_json(session_id, &url, token.as_str());
+                servers.insert("local-mahcode".into(), own["mcpServers"]["mahcode"].take());
+                token
+            }
+            None => crate::scoped_tokens::issue(session_id, &[], Duration::ZERO),
+        };
+        Self::write(path, &mut file, &json!({ "mcpServers": servers }), token)
+    }
+
+    fn write(
+        path: PathBuf,
+        file: &mut std::fs::File,
+        payload: &Value,
+        token: ScopedToken,
+    ) -> std::io::Result<Self> {
         let encoded = serde_json::to_vec(&payload)
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         file.write_all(&encoded)?;

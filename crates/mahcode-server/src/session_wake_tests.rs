@@ -63,6 +63,9 @@ fn insert_bot(state: &AppState, bot_id: &str, session_id: SessionId, name: &str)
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: false,
         quota_resume_enabled: false,
+        kind: Default::default(),
+        permissions: None,
+        folder_created: false,
         created_at: now,
         updated_at: now,
     };

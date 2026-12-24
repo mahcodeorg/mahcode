@@ -43,6 +43,7 @@ import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import type { BotView } from '../../api/bots';
 import type { BotOverviewActions } from './overview/BotOverview';
 import { BotSettingsModal, type BotSettingsTab } from './overview/BotSettingsModal';
+import { isPersonalBot } from '../../api/bots';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
@@ -800,7 +801,8 @@ export function SessionPane({
                 insert={composerInsert}
                 sendLabel={isCompacting ? 'Send' : undefined}
                 permissionPicker={
-                  <PermissionModePicker
+                  // A personal bot's switches replace the permission mode.
+                  bot && isPersonalBot(bot) ? undefined : <PermissionModePicker
                     value={permissionInfo?.permission_mode}
                     effectiveMode={permissionInfo?.effective_permission_mode}
                     permissionModes={permissionInfo?.permission_modes}
@@ -814,15 +816,17 @@ export function SessionPane({
                 }
                 lowPriorityToolbar={
                   <div className="flex items-center gap-1.5">
-                    <BranchPicker
-                      api={api}
-                      sessionId={sessionId}
-                      disabled={connection !== 'open' || isBusy || isCompacting}
-                      running={state.running}
-                      workingDir={record?.working_dir}
-                      onSessionChanged={onSessionChanged}
-                      onSelectSession={onSelectSession}
-                    />
+                    {bot && isPersonalBot(bot) ? null : (
+                      <BranchPicker
+                        api={api}
+                        sessionId={sessionId}
+                        disabled={connection !== 'open' || isBusy || isCompacting}
+                        running={state.running}
+                        workingDir={record?.working_dir}
+                        onSessionChanged={onSessionChanged}
+                        onSelectSession={onSelectSession}
+                      />
+                    )}
                   </div>
                 }
                 leftToolbar={
@@ -909,7 +913,7 @@ export function SessionPane({
               setSavingCompactor(false);
             }
           }}
-          onDelete={() => botActions.onDeleteBot(bot.id)}
+          onDelete={(deleteFolder) => botActions.onDeleteBot(bot.id, deleteFolder)}
         />
       )}
     </div>

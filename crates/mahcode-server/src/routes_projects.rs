@@ -71,11 +71,30 @@ pub(crate) async fn delete_project(
     if state.db.get_project_by_id(&id)?.is_none() {
         return Err(ServerError::NotFoundProject(id));
     }
-    let roots = project_roots(&state.db.list_sessions(Some(&id))?);
-    ensure_idle(&state, &roots)?;
+    if state.db.is_personal_project(&id)? {
+        return Err(ServerError::BadRequest(
+            "this folder belongs to a personal bot; delete the bot instead".into(),
+        ));
+    }
+    let deleted_sessions = delete_project_sessions(&state, &id).await?;
+    state.db.delete_project(&id)?;
+    state.terminals.kill_for_project(&id);
+    Ok(Json(DeleteProjectResponse {
+        id,
+        deleted_sessions,
+    }))
+}
+
+/// Delete every session of `id`, refusing while any of them is busy.
+pub(crate) async fn delete_project_sessions(
+    state: &AppState,
+    id: &str,
+) -> Result<Vec<mahcode_core::SessionId>, ServerError> {
+    let roots = project_roots(&state.db.list_sessions(Some(id))?);
+    ensure_idle(state, &roots)?;
     let mut deleted_sessions = Vec::new();
     for root in roots {
-        match delete_idle_session_tree(&state, root).await {
+        match delete_idle_session_tree(state, root).await {
             Ok(ids) => deleted_sessions.extend(ids),
             // Already removed as part of another tree or concurrently.
             Err(ServerError::NotFoundSession(_)) => {}
@@ -84,13 +103,8 @@ pub(crate) async fn delete_project(
     }
     // A session created while the trees were being removed would otherwise
     // cascade away without its transcript; refuse instead.
-    if let Some(late) = state.db.list_sessions(Some(&id))?.first() {
+    if let Some(late) = state.db.list_sessions(Some(id))?.first() {
         return Err(ServerError::RunningSession(late.id.to_string()));
     }
-    state.db.delete_project(&id)?;
-    state.terminals.kill_for_project(&id);
-    Ok(Json(DeleteProjectResponse {
-        id,
-        deleted_sessions,
-    }))
+    Ok(deleted_sessions)
 }

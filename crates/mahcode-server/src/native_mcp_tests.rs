@@ -35,6 +35,9 @@ fn bot(state: &crate::AppState) -> BotRecord {
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: true,
         quota_resume_enabled: false,
+        kind: Default::default(),
+        permissions: None,
+        folder_created: false,
         created_at: now,
         updated_at: now,
     };

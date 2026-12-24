@@ -192,6 +192,9 @@ impl Chat {
             keep_recent_turns: 3,
             context_enabled: false,
             quota_resume_enabled: false,
+            kind: Default::default(),
+            permissions: None,
+            folder_created: false,
             created_at: Utc::now().timestamp_millis(),
             updated_at: Utc::now().timestamp_millis(),
         };

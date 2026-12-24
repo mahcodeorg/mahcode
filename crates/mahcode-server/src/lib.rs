@@ -79,6 +79,7 @@ pub mod db_workspaces;
 #[path = "db_workspaces_tests.rs"]
 mod db_workspaces_tests;
 pub mod db_migrations_bots;
+pub mod personal;
 pub mod db_bots;
 pub mod bot_mcp_setup;
 pub mod bot_compactor_split;
@@ -122,7 +123,7 @@ mod bot_context_limit_tests;
 mod bot_context_review_tests;
 #[cfg(test)]
 #[path = "routes_bots_tests.rs"]
-mod routes_bots_tests;
+pub(crate) mod routes_bots_tests;
 #[cfg(test)]
 #[path = "bot_prompt_tests.rs"]
 mod bot_prompt_tests;

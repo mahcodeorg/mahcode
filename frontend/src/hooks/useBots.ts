@@ -4,12 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   compactBot as apiCompactBot,
   createBot as apiCreateBot,
+  createPersonalBot as apiCreatePersonalBot,
   deleteBot as apiDeleteBot,
   listBots as apiListBots,
   updateBot as apiUpdateBot,
   type BotCompactOutcome,
   type BotView,
   type CreateBotRequest,
+  type CreatePersonalBotRequest,
   type PatchBotRequest,
 } from '../api/bots';
 import type { ApiClient } from '../api/http';
@@ -26,7 +28,8 @@ export interface UseBotsResult {
   refreshBots: () => Promise<void>;
   createBot: (projectId: string, body: CreateBotRequest) => Promise<BotView>;
   updateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
-  deleteBot: (botId: string) => Promise<void>;
+  createPersonalBot: (body: CreatePersonalBotRequest) => Promise<BotView>;
+  deleteBot: (botId: string, deleteFolder?: boolean) => Promise<void>;
   compactBot: (botId: string) => Promise<BotCompactOutcome>;
 }
 
@@ -190,6 +193,15 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     [api],
   );
 
+  const createPersonalBot = useCallback(
+    async (body: CreatePersonalBotRequest) => {
+      const created = await apiCreatePersonalBot(api.workspaceClient(), body);
+      setBots((prev) => [...prev.filter((b) => b.id !== created.id), created]);
+      return created;
+    },
+    [api],
+  );
+
   const updateBot = useCallback(
     async (botId: string, patch: PatchBotRequest) => {
       const updated = await apiUpdateBot(api.workspaceClient(), botId, patch);
@@ -200,8 +212,8 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
   );
 
   const deleteBot = useCallback(
-    async (botId: string) => {
-      await apiDeleteBot(api.workspaceClient(), botId);
+    async (botId: string, deleteFolder?: boolean) => {
+      await apiDeleteBot(api.workspaceClient(), botId, deleteFolder);
       setBots((prev) => prev.filter((b) => b.id !== botId));
     },
     [api],
@@ -246,6 +258,7 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     error,
     refreshBots,
     createBot,
+    createPersonalBot,
     updateBot,
     deleteBot,
     compactBot,

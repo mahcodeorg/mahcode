@@ -18,7 +18,9 @@ use crate::db_bots::{
     BotCheckpointRecord, BotPatch, BotRecord, DEFAULT_AUTO_COMPACT_TOKENS,
     DEFAULT_KEEP_RECENT_TURNS,
 };
+use crate::db::ProjectRecord;
 use crate::error::ServerError;
+use crate::personal::{BotKind, BotPermissions};
 use crate::session_attention::{SessionAttention, session_attention_for};
 use crate::session_delete::delete_idle_session_tree;
 use crate::session_launch::{NewSession, create_session_in_project};
@@ -75,6 +77,8 @@ pub struct UpdateBotRequest {
     /// Empty restores the avatar's default.
     pub telegram_emoji: Option<String>,
     pub quota_resume_enabled: Option<bool>,
+    /// The switches of a personal bot.
+    pub permissions: Option<BotPermissions>,
 }
 
 /// Enriched bot representation returned by REST endpoints.
@@ -96,6 +100,8 @@ pub struct BotView {
     /// Custom emoji, empty for the default.
     pub telegram_emoji: String,
     pub telegram_default_emoji: &'static str,
+    /// A personal bot's folder.
+    pub folder: Option<String>,
 }
 
 fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -106,7 +112,7 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
-fn err_resp(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
+pub(crate) fn err_resp(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     (
         status,
         Json(json!({ "error": code, "message": message.into() })),
@@ -240,7 +246,12 @@ pub(crate) fn build_bot_view(
             )
         });
     let telegram = state.db.bot_telegram(&bot.id).unwrap_or_default();
+    let folder = (bot.kind == BotKind::Personal)
+        .then(|| state.db.get_project_by_id(&bot.project_id).ok().flatten())
+        .flatten()
+        .map(|project| project.path);
     BotView {
+        folder,
         telegram_enabled: telegram.enabled,
         telegram_important: telegram.important,
         telegram_emoji: telegram.emoji,
@@ -301,7 +312,27 @@ pub async fn create_bot(
             return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
         }
     };
+    if state.db.is_personal_project(&project_id).unwrap_or(true) {
+        return err_resp(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "personal_project",
+            "that folder belongs to a personal bot",
+        );
+    }
+    create_bot_in(&state, &project, req, None)
+}
 
+/// Personal-bot values of a new bot: its switches and whether mahcode made the
+/// folder.
+pub(crate) type PersonalSetup = Option<(BotPermissions, bool)>;
+
+/// Create a bot and its session in `project`.
+pub(crate) fn create_bot_in(
+    state: &AppState,
+    project: &ProjectRecord,
+    req: CreateBotRequest,
+    personal: PersonalSetup,
+) -> Response {
     if let Err((code, msg)) = validate_compactor_model(req.compactor_model.as_deref()) {
         return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg);
     }
@@ -350,9 +381,9 @@ pub async fn create_bot(
     };
 
     let session = match create_session_in_project(
-        &state,
+        state,
         NewSession {
-            project: &project,
+            project,
             agent: "Code",
             title: Some(name.clone()),
             model: req.model,
@@ -371,7 +402,7 @@ pub async fn create_bot(
     let now = Utc::now().timestamp_millis();
     let bot = BotRecord {
         id: Uuid::new_v4().to_string(),
-        project_id,
+        project_id: project.id.clone(),
         session_id: session.id,
         name,
         description,
@@ -385,6 +416,9 @@ pub async fn create_bot(
         keep_recent_turns,
         context_enabled: req.context_enabled.unwrap_or(true),
         quota_resume_enabled: req.quota_resume_enabled.unwrap_or(true),
+        kind: if personal.is_some() { BotKind::Personal } else { BotKind::Project },
+        permissions: personal.map(|(permissions, _)| permissions.normalized()),
+        folder_created: personal.is_some_and(|(_, created)| created),
         created_at: now,
         updated_at: now,
     };
@@ -398,7 +432,7 @@ pub async fn create_bot(
     }
 
     let stats_map = state.db.session_message_stats().unwrap_or_default();
-    let view = build_bot_view(&state, bot, &stats_map);
+    let view = build_bot_view(state, bot, &stats_map);
     (StatusCode::CREATED, Json(view)).into_response()
 }
 
@@ -487,7 +521,21 @@ pub async fn update_bot(
         None => None,
     };
 
+    let telegram_change = req.telegram_enabled.is_some()
+        || req.telegram_important.is_some()
+        || telegram_emoji.is_some();
+    if telegram_change
+        && state.db.get_bot(&id).ok().flatten().is_some_and(|b| b.kind == BotKind::Personal)
+    {
+        return err_resp(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "personal_bot",
+            "personal bots are not on the owner's Telegram bot",
+        );
+    }
+
     let patch = BotPatch {
+        permissions: req.permissions,
         name: name.clone(),
         description,
         icon,
@@ -510,8 +558,7 @@ pub async fn update_bot(
         }
     };
 
-    if req.telegram_enabled.is_some() || req.telegram_important.is_some() || telegram_emoji.is_some()
-    {
+    if telegram_change {
         let saved = state.db.bot_telegram(&updated.id).and_then(|mut telegram| {
             telegram.enabled = req.telegram_enabled.unwrap_or(telegram.enabled);
             telegram.important = req.telegram_important.unwrap_or(telegram.important);
@@ -539,7 +586,18 @@ pub async fn update_bot(
         .into_response()
 }
 
-pub async fn delete_bot(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+#[derive(Debug, Default, Deserialize)]
+pub struct DeleteBotQuery {
+    /// Also delete a personal bot's folder, when mahcode made it.
+    #[serde(default)]
+    pub delete_folder: bool,
+}
+
+pub async fn delete_bot(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<DeleteBotQuery>,
+) -> Response {
     let bot = match state.db.get_bot(&id) {
         Ok(Some(bot)) => bot,
         Ok(None) => return err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found"),
@@ -547,6 +605,10 @@ pub async fn delete_bot(State(state): State<AppState>, Path(id): Path<String>) -
             return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
         }
     };
+
+    if bot.kind == BotKind::Personal {
+        return crate::personal::routes::delete(&state, &bot, query.delete_folder).await;
+    }
 
     match delete_idle_session_tree(&state, bot.session_id).await {
         Ok(_) | Err(ServerError::NotFoundSession(_)) => {}
@@ -612,4 +674,5 @@ pub fn router() -> Router<AppState> {
         .route("/api/bots/{id}/compact", post(compact_bot))
         .merge(crate::routes_bot_context::router())
         .merge(crate::routes_mailbox::router())
+        .merge(crate::personal::routes::router())
 }

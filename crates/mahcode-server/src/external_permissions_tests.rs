@@ -91,7 +91,7 @@ fn claude_mcp_config_json_shape_and_file_permissions() {
     let scope = crate::scoped_tokens::lookup(&expected_token)
         .expect("scoped token should be active while McpConfigFile lives");
     assert_eq!(scope.session_id, sid);
-    assert_eq!(scope.allowed_tools, &["permission_prompt"]);
+    assert_eq!(*scope.allowed_tools, ["permission_prompt".to_string()]);
 
     drop(file);
     assert!(!path.exists(), "dropping McpConfigFile must remove file");

@@ -482,6 +482,9 @@ async fn a_bot_is_never_told_about_waiting_or_built_in_agents() {
         keep_recent_turns: crate::db_bots::DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: false,
         quota_resume_enabled: false,
+        kind: Default::default(),
+        permissions: None,
+        folder_created: false,
         created_at: now,
         updated_at: now,
     };

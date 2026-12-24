@@ -120,6 +120,9 @@ fn seed_bot(
         keep_recent_turns: 3,
         context_enabled: false,
         quota_resume_enabled,
+        kind: Default::default(),
+        permissions: None,
+        folder_created: false,
         created_at: now,
         updated_at: now,
     };

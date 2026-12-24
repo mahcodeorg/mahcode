@@ -16,8 +16,45 @@ export type BotColor = (typeof BOT_COLORS)[number];
 export const BOT_ICONS = ['bot', 'shield', 'zap', 'compass', 'terminal', 'sparkles'] as const;
 export type BotIcon = (typeof BOT_ICONS)[number];
 
-/** Persisted metadata for a project-scoped manager bot (`BotRecord`). */
+/** What a bot is: it manages a project, or assists one person. */
+export type BotKind = 'project' | 'personal';
+
+export const PERMISSION_KEYS = [
+  'files',
+  'files_elsewhere',
+  'commands',
+  'web',
+  'browser',
+  'schedules',
+  'memory',
+  'mahcode',
+  'mcp',
+] as const;
+export type PermissionKey = (typeof PERMISSION_KEYS)[number];
+
+/** The switches of a personal bot. A missing one is off. */
+export type BotPermissions = Partial<Record<PermissionKey, boolean>>;
+
+/** One switch as the daemon describes it for a model (`GET /api/bot-permissions`). */
+export interface PermissionInfo {
+  key: PermissionKey;
+  label: string;
+  help: string;
+  default: boolean;
+  /** The switch this one needs. */
+  requires: PermissionKey | null;
+  /** Set when the model's engine cannot enforce the switch. */
+  note: string | null;
+}
+
+/** Persisted metadata for a bot (`BotRecord`). */
 export interface BotRecord {
+  /** Missing on older daemons, which only have project bots. */
+  kind?: BotKind;
+  /** Personal bots only. */
+  permissions?: BotPermissions | null;
+  /** True when mahcode made the folder, so it may offer to delete it. */
+  folder_created?: boolean;
   id: string;
   project_id: string;
   session_id: Uuid;
@@ -65,6 +102,8 @@ export interface BotView extends BotRecord {
   managed_session_count: number;
   schedule_count: number;
   latest_checkpoint: BotCheckpointRecord | null;
+  /** A personal bot's folder. */
+  folder?: string | null;
   /** Telegram settings. Missing on daemons without the integration. */
   telegram_enabled?: boolean;
   telegram_important?: boolean;
@@ -90,8 +129,16 @@ export interface CreateBotRequest {
   keep_recent_turns?: number;
 }
 
+/** Body for `POST /api/personal-bots`. */
+export interface CreatePersonalBotRequest extends CreateBotRequest {
+  /** An existing folder; absent makes a new one. */
+  folder?: string;
+  permissions?: BotPermissions;
+}
+
 /** Body for `PATCH /api/bots/{id}` (`UpdateBotRequest`). */
 export interface PatchBotRequest {
+  permissions?: BotPermissions;
   telegram_enabled?: boolean;
   telegram_important?: boolean;
   /** Empty restores the avatar's default. */
@@ -128,7 +175,30 @@ export const botRoutes = {
     `/api/projects/${encodeURIComponent(projectId)}/bots`,
   bot: (botId: string): string => `/api/bots/${encodeURIComponent(botId)}`,
   compact: (botId: string): string => `/api/bots/${encodeURIComponent(botId)}/compact`,
+  personal: '/api/personal-bots',
+  permissions: (model?: string | null): string =>
+    model ? `/api/bot-permissions?model=${encodeURIComponent(model)}` : '/api/bot-permissions',
 } as const;
+
+export function isPersonalBot(bot: Pick<BotRecord, 'kind'>): boolean {
+  return bot.kind === 'personal';
+}
+
+/** `POST /api/personal-bots` */
+export function createPersonalBot(
+  client: WorkspaceHttpClient,
+  body: CreatePersonalBotRequest,
+): Promise<BotView> {
+  return client.request<BotView>('POST', botRoutes.personal, body);
+}
+
+/** `GET /api/bot-permissions` */
+export function listBotPermissions(
+  client: WorkspaceHttpClient,
+  model?: string | null,
+): Promise<PermissionInfo[]> {
+  return client.request<PermissionInfo[]>('GET', botRoutes.permissions(model));
+}
 
 /** `GET /api/bots` (optional `?project_id=...`) */
 export function listBots(client: WorkspaceHttpClient, projectId?: string): Promise<BotView[]> {
@@ -163,12 +233,14 @@ export function updateBot(
   return client.request<BotView>('PATCH', botRoutes.bot(botId), patch);
 }
 
-/** `DELETE /api/bots/{id}` */
+/** `DELETE /api/bots/{id}`. `deleteFolder` applies to a folder mahcode made. */
 export function deleteBot(
   client: WorkspaceHttpClient,
   botId: string,
+  deleteFolder = false,
 ): Promise<{ deleted: boolean; id: string }> {
-  return client.request<{ deleted: boolean; id: string }>('DELETE', botRoutes.bot(botId));
+  const path = deleteFolder ? `${botRoutes.bot(botId)}?delete_folder=true` : botRoutes.bot(botId);
+  return client.request<{ deleted: boolean; id: string }>('DELETE', path);
 }
 
 /** `POST /api/bots/{id}/compact` */

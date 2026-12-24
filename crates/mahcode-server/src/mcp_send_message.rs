@@ -244,6 +244,13 @@ pub(crate) async fn create_session_configured(
         .and_then(Value::as_str)
         .and_then(|raw| SessionId::from_str(raw).ok())
     {
+        // What a restricted session starts stays restricted, before it runs.
+        if let Some(policy) = caller.and_then(|id| crate::personal::policy_for(&state.db, id)) {
+            state
+                .db
+                .restrict_session(&new_id, &policy.bot_id)
+                .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?;
+        }
         configure(new_id)?;
     }
     crate::bot_wait::adopt(state, caller, arguments, &mut created)?;

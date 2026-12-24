@@ -134,6 +134,8 @@ impl Database {
              LEFT JOIN session_reflections sr ON sr.session_id = s.id
              WHERE s.parent_session_id IS NULL
                AND s.automation_id IS NULL
+               AND s.restricted_by_bot_id IS NULL
+               AND s.project_id NOT IN (SELECT id FROM projects WHERE kind <> 'project')
              GROUP BY s.id
              HAVING max_msg_micros < ?1
              ORDER BY max_msg_micros DESC",

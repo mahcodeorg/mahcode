@@ -38,6 +38,9 @@ export interface BotsSidebarViewProps {
   onSelectBot?: (bot: BotView) => void;
   onSelectManagedSession?: (session: SessionRecord) => void;
   onCreateBot?: (projectId: string) => void;
+  /** The "Personal bots" section: `projects` then holds the bots' own folders. */
+  personal?: boolean;
+  onCreatePersonalBot?: () => void;
   nowMs?: number;
 }
 
@@ -89,6 +92,8 @@ export function BotsSidebarView({
   onSelectBot,
   onSelectManagedSession,
   onCreateBot,
+  personal = false,
+  onCreatePersonalBot,
   nowMs,
 }: BotsSidebarViewProps) {
   const [manualOpen, setManualOpen] = useState<ReadonlyMap<string, boolean>>(
@@ -162,6 +167,38 @@ export function BotsSidebarView({
     };
   };
 
+  const heading = personal ? (
+    <h2 className="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+      Personal bots
+    </h2>
+  ) : null;
+
+  if (entries.length === 0 && personal) {
+    return (
+      <div className="flex flex-col items-center gap-3 px-4 py-10 text-center" data-testid="personal-bots-empty">
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-fg/[0.06] text-muted">
+          <Bot size={16} />
+        </span>
+        <div className="space-y-0.5">
+          <p className="text-[12px] font-medium text-fg/90">No personal bots yet</p>
+          <p className="text-[11px] leading-4 text-muted">
+            An assistant for one person, with its own folder and permissions.
+          </p>
+        </div>
+        {onCreatePersonalBot ? (
+          <button
+            type="button"
+            onClick={onCreatePersonalBot}
+            className="inline-flex h-7 items-center justify-center gap-1 rounded-md bg-accent px-2.5 text-[11px] font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            <Plus size={12} />
+            <span>New personal bot</span>
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
   if (entries.length === 0) {
     const canCreate = onCreateBot != null && visibleProjects.length > 0;
     return (
@@ -218,6 +255,7 @@ export function BotsSidebarView({
 
   return (
     <div className="flex flex-col gap-px pt-0.5" data-testid="bots-sidebar-list">
+      {heading}
       {entries.map(({ bot, projectLabel, session, runningManagedCount }) => {
         const managed = sortManagedSessions(managedSessionsByBot?.get(bot.session_id) ?? []);
         const selected = bot.session_id === activeSessionId;
@@ -237,7 +275,7 @@ export function BotsSidebarView({
             <BotRow
               bot={bot}
               session={session}
-              projectLabel={projectLabel}
+              projectLabel={personal ? undefined : projectLabel}
               selected={selected}
               showModel={showModels}
               runningManagedCount={runningManagedCount}

@@ -30,7 +30,7 @@ static REGISTRY: LazyLock<ScopedTokenRegistry> = LazyLock::new(ScopedTokenRegist
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scope {
     pub(crate) session_id: SessionId,
-    pub(crate) allowed_tools: &'static [&'static str],
+    pub(crate) allowed_tools: std::sync::Arc<[String]>,
     pub(crate) expires_at: Instant,
 }
 
@@ -39,7 +39,7 @@ pub(crate) struct Scope {
 #[derive(Clone, Debug)]
 pub struct ScopedMcpCaller {
     pub(crate) session_id: SessionId,
-    pub(crate) allowed_tools: &'static [&'static str],
+    pub(crate) allowed_tools: std::sync::Arc<[String]>,
 }
 
 /// RAII guard owning a freshly issued scoped token.
@@ -85,7 +85,7 @@ impl ScopedTokenRegistry {
     pub(crate) fn insert_at(
         &self,
         session_id: SessionId,
-        allowed_tools: &'static [&'static str],
+        allowed_tools: std::sync::Arc<[String]>,
         ttl: Duration,
         now: Instant,
     ) -> (String, [u8; 32]) {
@@ -130,16 +130,21 @@ impl ScopedTokenRegistry {
 /// Issue a new scoped token in the process-wide registry.
 pub(crate) fn issue(
     session_id: SessionId,
-    allowed_tools: &'static [&'static str],
+    allowed_tools: &[&str],
     ttl: Duration,
 ) -> ScopedToken {
-    let (token, hash) = REGISTRY.insert_at(session_id, allowed_tools, ttl, Instant::now());
+    let (token, hash) = REGISTRY.insert_at(session_id, owned(allowed_tools), ttl, Instant::now());
     ScopedToken { token, hash }
 }
 
 /// Look up an active, non-expired scoped token in the process-wide registry.
 pub(crate) fn lookup(token: &str) -> Option<Scope> {
     REGISTRY.lookup_at(token, Instant::now())
+}
+
+/// Tool names as a scope stores them.
+pub(crate) fn owned(tools: &[&str]) -> std::sync::Arc<[String]> {
+    tools.iter().map(|t| t.to_string()).collect()
 }
 
 fn generate_token() -> String {
