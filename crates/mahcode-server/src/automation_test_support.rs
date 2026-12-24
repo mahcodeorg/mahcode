@@ -17,7 +17,8 @@ pub(crate) struct Harness {
 }
 
 pub(crate) fn harness() -> Harness {
-    let dir = TempDir::new().unwrap();
+    // Stored project paths are canonical, and `$TMPDIR` may be a symlink (macOS).
+    let dir = TempDir::new_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let db = Arc::new(Database::open_in_memory().unwrap());
     db.insert_project(&ProjectRecord {
         id: PROJECT.into(),
