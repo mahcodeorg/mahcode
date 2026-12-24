@@ -236,6 +236,7 @@ pub mod mcp_permission_prompt;
 mod mcp_permission_prompt_tests;
 pub mod mcp_client;
 pub mod mcp_tools;
+mod project_lookup;
 #[cfg(test)]
 mod mcp_tools_tests;
 mod mcp_send_message;

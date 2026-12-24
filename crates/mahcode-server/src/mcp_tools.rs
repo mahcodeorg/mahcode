@@ -561,7 +561,7 @@ pub(crate) async fn handle_create_session_in(
             .unwrap_or_else(|_| "/tmp".to_string()),
     };
 
-    let project = match state.db.get_project_by_path(&directory) {
+    let project = match state.db.find_project_by_directory(&directory) {
         Ok(Some(p)) => p,
         Ok(None) => {
             let p = ProjectRecord {

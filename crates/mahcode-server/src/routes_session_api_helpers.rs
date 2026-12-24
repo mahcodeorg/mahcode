@@ -69,7 +69,7 @@ pub(super) fn get_or_create_project(
     state: &AppState,
     directory: &str,
 ) -> Result<ProjectRecord, ServerError> {
-    if let Some(project) = state.db.get_project_by_path(directory)? {
+    if let Some(project) = state.db.find_project_by_directory(directory)? {
         return Ok(project);
     }
     let path = Path::new(directory);
@@ -87,7 +87,7 @@ pub(super) fn get_or_create_project(
         Ok(()) => Ok(project),
         Err(ServerError::DuplicatePath(_)) => state
             .db
-            .get_project_by_path(directory)?
+            .find_project_by_directory(directory)?
             .ok_or_else(|| ServerError::BadRequest("project creation raced and vanished".into())),
         Err(error) => Err(error),
     }
