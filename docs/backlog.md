@@ -94,3 +94,40 @@ Seen on 2026-11-15 with the llm_trading workers (wirellm/smart and wirellm/main,
 - The idle timeout is configurable, and a 3-minute tool-call stream with no deltas is not cut off at the default.
 - The retry delays grow exponentially and are capped. A `Retry-After` header is respected.
 - `runner_retry_tests.rs` covers progress-resets-counter, the configured timeout, and the backoff sequence.
+
+## Personal bots for family, over a second Telegram bot
+
+**Status:** Idea (2026-12-24). Not planned or approved; do not start without the user's go-ahead.
+
+**Why.** The user wants bots for their girlfriend and kid that do not mingle with the project bots. Each person chats with
+their own bot on Telegram.
+
+**Idea.**
+- The app gets a **Personal bots** section next to Projects and Bots, with name, model and settings.
+- Two BotFather bots: the current one stays with the owner and reaches all project bots. The second serves only personal
+  bots. Everyone opens the same Telegram bot and reaches only their own personal bot.
+- The owner asks their bot for a new personal bot and gets a single-use invite link to forward.
+- A personal bot can pass a message to the owner.
+- It runs on the user's own computer, not on the cloud server, because the better models are there.
+
+**Must be locked down.** Assume that the person or the model will do something stupid by accident:
+- No shell. File tools only inside the bot's own folder, checked after resolving symlinks.
+- No access to projects, other bots and their transcripts, mahcode's settings and data, the owner's memories, MCP servers
+  or the browser.
+- An allowlist of tools, enforced by the daemon and not by the prompt: chat, the bot's own notes, reminders, files in its
+  folder, a message to the owner. Anything new is off by default.
+- Limits on messages and model use per person. Stricter rules for a child's bot.
+- If a personal bot ever needs to run commands, use a real sandbox (for example `bwrap` on Linux). The working directory
+  is not one: tools run as the daemon user (`docs/security.md`, "No sandbox for tools").
+
+**Today.** `telegram/poll.rs` accepts more than one linked account, but does not tie an account to a bot: a second person
+would reach every bot with Telegram on, and bot messages go to all linked accounts. Do not link other people until this is
+built. Existing Telegram design: [`plans/telegram.md`](plans/telegram.md).
+
+**Left out.** Encrypted transcripts with a password: considered and dropped for now.
+
+**Open.**
+- Which engines can enforce the allowlist? Claude Code, Codex and Antigravity bring their own shell and file tools, so
+  API models may be the only safe choice at first.
+- Do the subscriptions allow use by other people?
+- Can the owner read a personal bot's chat? If so, the bot should tell the person.
