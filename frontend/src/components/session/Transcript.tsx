@@ -11,7 +11,7 @@ import type { SessionStore } from '../../session/sessionStore';
 import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
 import type { WaitingMessage } from '../../api/types';
 import { WaitingContext, WaitingNote } from './WaitingNote';
-import { projectTurns } from '../../session/turns';
+import { projectTurns, turnExpandKey } from '../../session/turns';
 import { Spinner } from '../ui/primitives';
 import { CopyButton } from '../ui/CopyButton';
 import { ActivityLine } from './ActivityLine';
@@ -151,15 +151,38 @@ export function Transcript({
   turnIdsRef.current = turnIds;
 
   const autoFillHeightRef = useRef(-1);
+  const autoFillUnchangedRef = useRef(0);
+  const programmaticScrollTopRef = useRef<number | null>(null);
+
+  const setScrollTopProgrammatically = (el: HTMLDivElement, top: number) => {
+    el.scrollTop = top;
+    programmaticScrollTopRef.current = Math.round(el.scrollTop);
+  };
+
   useEffect(() => {
     setExpandedTurns({});
     heightsRef.current.clear();
     autoFillHeightRef.current = -1;
+    autoFillUnchangedRef.current = 0;
+    programmaticScrollTopRef.current = null;
     setWindowState(INITIAL_WINDOW);
   }, [sessionId]);
 
-  const toggleTurn = (id: string) => {
-    setExpandedTurns((prev) => ({ ...prev, [id]: !prev[id] }));
+  const toggleTurn = (expandKey: string) => {
+    setExpandedTurns((prev) => ({ ...prev, [expandKey]: !prev[expandKey] }));
+  };
+
+  const handleLoadMoreClick = () => {
+    if (loadingOlder || !hasMoreHistory) return;
+    const el = scrollRef.current;
+    if (el) {
+      scrollTopRef.current = el.scrollTop;
+      prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
+    }
+    stickRef.current = false;
+    autoFillHeightRef.current = -1;
+    autoFillUnchangedRef.current = 0;
+    onLoadMoreRef.current?.();
   };
 
   const firstOriginKey = useMemo(() => {
@@ -201,6 +224,11 @@ export function Transcript({
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    const isProgrammatic =
+      programmaticScrollTopRef.current !== null &&
+      Math.abs(Math.round(el.scrollTop) - programmaticScrollTopRef.current) <= 1;
+    programmaticScrollTopRef.current = null;
+    const wasNearBottom = stickRef.current;
     scrollTopRef.current = el.scrollTop;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
@@ -210,7 +238,9 @@ export function Transcript({
     if (el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
       onLoadMore?.();
     } else if (
+      !isProgrammatic &&
       shouldTrim({
+        wasNearBottom,
         nearBottom,
         loadingOlder,
         itemCount: items.length,
@@ -228,11 +258,11 @@ export function Transcript({
     pruneHeightCache(heightsRef.current, turnIds);
     const firstKey = items[0]?.key ?? null;
     if (stickRef.current) {
-      el.scrollTop = el.scrollHeight;
+      setScrollTopProgrammatically(el, el.scrollHeight);
     } else if (prevFirstKeyRef.current && firstKey && firstKey !== prevFirstKeyRef.current) {
       // Preserve viewport anchor seamlessly when older messages are prepended or trimmed.
       const delta = el.scrollHeight - prevScrollRef.current.scrollHeight;
-      el.scrollTop = Math.max(0, prevScrollRef.current.scrollTop + delta);
+      setScrollTopProgrammatically(el, Math.max(0, prevScrollRef.current.scrollTop + delta));
     }
     scrollTopRef.current = el.scrollTop;
     prevFirstKeyRef.current = firstKey;
@@ -243,6 +273,9 @@ export function Transcript({
       onScrollbarWidthRef.current?.(sbw);
     }
     syncWindow();
+    if (autoFillHeightRef.current >= 0 && el.scrollHeight > autoFillHeightRef.current) {
+      autoFillUnchangedRef.current = 0;
+    }
     if (
       shouldAutoFill({
         loaded,
@@ -251,8 +284,14 @@ export function Transcript({
         scrollHeight: el.scrollHeight,
         clientHeight: el.clientHeight,
         lastRequestedHeight: autoFillHeightRef.current,
+        unchangedPages: autoFillUnchangedRef.current,
       })
     ) {
+      if (autoFillHeightRef.current >= 0 && el.scrollHeight <= autoFillHeightRef.current) {
+        autoFillUnchangedRef.current += 1;
+      } else {
+        autoFillUnchangedRef.current = 0;
+      }
       autoFillHeightRef.current = el.scrollHeight;
       onLoadMoreRef.current?.();
     }
@@ -265,7 +304,7 @@ export function Transcript({
     const observer = new ResizeObserver(() => {
       viewportHeightRef.current = el.clientHeight;
       if (stickRef.current) {
-        el.scrollTop = el.scrollHeight;
+        setScrollTopProgrammatically(el, el.scrollHeight);
         scrollTopRef.current = el.scrollTop;
       }
       const sbw = Math.max(0, el.offsetWidth - el.clientWidth);
@@ -310,10 +349,10 @@ export function Transcript({
 
       if (!anyChanged) return;
       if (stickRef.current) {
-        scrollEl.scrollTop = scrollEl.scrollHeight;
+        setScrollTopProgrammatically(scrollEl, scrollEl.scrollHeight);
         scrollTopRef.current = scrollEl.scrollTop;
       } else if (scrollDelta !== 0) {
-        scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + scrollDelta);
+        setScrollTopProgrammatically(scrollEl, Math.max(0, scrollEl.scrollTop + scrollDelta));
         scrollTopRef.current = scrollEl.scrollTop;
       }
       prevScrollRef.current = { scrollHeight: scrollEl.scrollHeight, scrollTop: scrollEl.scrollTop };
@@ -385,7 +424,13 @@ export function Transcript({
                   <Spinner className="h-3.5 w-3.5" /> Loading earlier messages…
                 </span>
               ) : (
-                <span>Scroll up to load earlier messages</span>
+                <button
+                  type="button"
+                  onClick={handleLoadMoreClick}
+                  className="rounded-md px-2.5 py-1 text-xs text-muted transition-colors hover:bg-raised hover:text-fg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                >
+                  Load earlier messages
+                </button>
               )}
             </div>
           )}
@@ -408,7 +453,8 @@ export function Transcript({
             <div ref={listRef} className="space-y-5">
               {visibleTurns.map((turn) => {
                 const isRunning = turn.status === 'running';
-                const expanded = isRunning || Boolean(expandedTurns[turn.id]);
+                const expandKey = turnExpandKey(turn);
+                const expanded = isRunning || Boolean(expandedTurns[expandKey]);
                 const showHeader =
                   isRunning ||
                   turn.status === 'failed' ||
@@ -431,7 +477,7 @@ export function Transcript({
                         durationMs={turn.durationMs}
                         expanded={expanded}
                         canToggle={!isRunning && turn.items.length > 0}
-                        onToggle={() => toggleTurn(turn.id)}
+                        onToggle={() => toggleTurn(expandKey)}
                       />
                     )}
                     {expanded &&

@@ -45,6 +45,15 @@ export interface ProjectTurnsOptions {
   now?: number;
 }
 
+/**
+ * Stable key for tracking a turn's UI expanded/collapsed state across history prepends.
+ * Prefers the tail key (`finalAssistantItem` or last folded item) because a headless
+ * leading turn's `id` shifts whenever older steps or its `userItem` are prepended.
+ */
+export function turnExpandKey(turn: Turn): string {
+  return turn.finalAssistantItem?.key ?? turn.items[turn.items.length - 1]?.key ?? turn.id;
+}
+
 /** Format a duration in milliseconds as `4s`, `1m 12s`, or `1h 3m 5s`. */
 export function formatDuration(ms: number): string {
   const total = Math.max(0, Math.floor(Number.isFinite(ms) ? ms / 1000 : 0));

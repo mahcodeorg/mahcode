@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MessageRecord, SessionRecord } from '../api/types';
 import { hydrateSession } from './hydrate';
 import { initialSessionState, type AssistantItem, type TranscriptItem, type UserItem } from './state';
-import { formatDuration, projectTurns } from './turns';
+import { formatDuration, projectTurns, turnExpandKey } from './turns';
 
 function user(key: string, text = 'hello', delivery?: UserItem['delivery']): UserItem {
   return delivery ? { kind: 'user', key, text, delivery } : { kind: 'user', key, text };
@@ -353,5 +353,45 @@ describe('projectTurns', () => {
     expect(turns[0]!.finalAssistantItem?.content).toBe('Looks good.');
     expect(turns[0]!.trailingItems.map((i) => i.key)).toEqual(['n-err']);
     expect(turns[0]!.status).toBe('failed');
+  });
+});
+
+describe('turnExpandKey', () => {
+  it('stays stable for a headless leading turn when older steps and its user message are prepended', () => {
+    const tool = { callId: 'c1', name: 'read', args: {}, output: 'ok', isError: false, completed: true };
+    const initial = projectTurns([
+      assistant('a2', { tools: [tool] }),
+      assistant('a3', { content: 'Done.' }),
+    ]);
+    const withOlderSteps = projectTurns([
+      assistant('a1', { tools: [tool] }),
+      assistant('a2', { tools: [tool] }),
+      assistant('a3', { content: 'Done.' }),
+    ]);
+    const withUserItem = projectTurns([
+      user('u1', 'Do the task'),
+      assistant('a1', { tools: [tool] }),
+      assistant('a2', { tools: [tool] }),
+      assistant('a3', { content: 'Done.' }),
+    ]);
+
+    expect(initial[0]!.id).toBe('a2');
+    expect(withOlderSteps[0]!.id).toBe('a1');
+    expect(withUserItem[0]!.id).toBe('u1');
+
+    expect(turnExpandKey(initial[0]!)).toBe('a3');
+    expect(turnExpandKey(withOlderSteps[0]!)).toBe('a3');
+    expect(turnExpandKey(withUserItem[0]!)).toBe('a3');
+  });
+
+  it('falls back to the last folded item when there is no finalAssistantItem', () => {
+    const tool = { callId: 'c1', name: 'read', args: {}, output: 'ok', isError: false, completed: true };
+    const initial = projectTurns([assistant('a2', { tools: [tool] })]);
+    const withOlderSteps = projectTurns([
+      assistant('a1', { tools: [tool] }),
+      assistant('a2', { tools: [tool] }),
+    ]);
+    expect(turnExpandKey(initial[0]!)).toBe('a2');
+    expect(turnExpandKey(withOlderSteps[0]!)).toBe('a2');
   });
 });

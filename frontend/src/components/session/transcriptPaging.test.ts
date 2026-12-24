@@ -1,15 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { shouldAutoFill, shouldTrim } from './transcriptPaging';
+import { MAX_UNCHANGED_AUTO_FILL_PAGES, shouldAutoFill, shouldTrim } from './transcriptPaging';
 
-const base = { loaded: true, hasMoreHistory: true, loadingOlder: false, scrollHeight: 300, clientHeight: 800, lastRequestedHeight: -1 };
+const base = {
+  loaded: true,
+  hasMoreHistory: true,
+  loadingOlder: false,
+  scrollHeight: 300,
+  clientHeight: 800,
+  lastRequestedHeight: -1,
+  unchangedPages: 0,
+};
 
 describe('shouldAutoFill', () => {
-  it('fires for a short transcript, then stops when the page did not grow the content', () => {
+  it('fires for a short transcript and retries unchanged-height pages up to the cap', () => {
     expect(shouldAutoFill(base)).toBe(true);
-    expect(shouldAutoFill({ ...base, lastRequestedHeight: 300 })).toBe(false);
+    for (let i = 0; i < MAX_UNCHANGED_AUTO_FILL_PAGES; i += 1) {
+      expect(shouldAutoFill({ ...base, lastRequestedHeight: 300, unchangedPages: i })).toBe(true);
+    }
+    expect(
+      shouldAutoFill({ ...base, lastRequestedHeight: 300, unchangedPages: MAX_UNCHANGED_AUTO_FILL_PAGES }),
+    ).toBe(false);
   });
-  it('fires again only when the content grew since the last request', () => {
-    expect(shouldAutoFill({ ...base, scrollHeight: 400, lastRequestedHeight: 300 })).toBe(true);
+  it('fires again when content grows, even if the unchanged-height cap was reached', () => {
+    expect(
+      shouldAutoFill({
+        ...base,
+        scrollHeight: 400,
+        lastRequestedHeight: 300,
+        unchangedPages: MAX_UNCHANGED_AUTO_FILL_PAGES,
+      }),
+    ).toBe(true);
   });
   it('does nothing while loading, without more history, or when content fills the viewport', () => {
     expect(shouldAutoFill({ ...base, loadingOlder: true })).toBe(false);
@@ -19,9 +39,19 @@ describe('shouldAutoFill', () => {
 });
 
 describe('shouldTrim', () => {
-  const t = { nearBottom: true, loadingOlder: false, itemCount: 100, scrollHeight: 5000, clientHeight: 800 };
-  it('trims a long, overflowing transcript at the bottom', () => {
+  const t = {
+    wasNearBottom: false,
+    nearBottom: true,
+    loadingOlder: false,
+    itemCount: 100,
+    scrollHeight: 5000,
+    clientHeight: 800,
+  };
+  it('trims only when returning to the bottom from scrolled away on a long, overflowing transcript', () => {
     expect(shouldTrim(t)).toBe(true);
+  });
+  it('does not trim when already near the bottom (programmatic scroll, auto-fill, expanding a turn)', () => {
+    expect(shouldTrim({ ...t, wasNearBottom: true })).toBe(false);
   });
   it('never trims while an older page is loading', () => {
     expect(shouldTrim({ ...t, loadingOlder: true })).toBe(false);
