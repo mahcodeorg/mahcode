@@ -5,7 +5,8 @@ import { writeHome, startDaemon, stopDaemon, portBusy } from './sandbox.mjs';
 import { launch, clickText } from './browser.mjs';
 import { record, encode, still } from './capture.mjs';
 import { seed, settle, say } from './seed.mjs';
-import { api, sessions, until } from './api.mjs';
+import { workersClip } from './reviewer.mjs';
+import { api, until } from './api.mjs';
 import { LINES } from './script-chat.mjs';
 import { BASE, PORT, sleep } from './config.mjs';
 
@@ -49,27 +50,6 @@ async function hero({ lead }) {
   const seconds = encode('hero', await take.stop(), { width: 1920, height: 1200, crf: 23 });
   console.log(`hero ${seconds.toFixed(1)}s`);
   await settle(lead.session_id);
-  await close();
-}
-
-async function workers() {
-  const worker = (await sessions()).find((s) => s.title === 'Fix tide times timezone');
-  // Narrow enough that nothing floats over the chat.
-  const { page, close } = await launch({ width: 1440, height: 900, scale: 2, sidebar: 380 });
-  // Fold the other project away, so every tidepool worktree fits.
-  await clickText(page, 'harbor-api', 'span,div,button');
-  await page.goto(`${BASE}/#/s/${worker.id}`);
-  await seen(page, 'All tests pass.');
-  await sleep(1000);
-  await clickText(page, 'Worked', 'button');
-  await sleep(800);
-  // Fold the new test file and open the test run, so the whole session fits.
-  await clickText(page, 'test/timezone.test.mjs', 'span');
-  await clickText(page, 'node --test', 'span,code');
-  await sleep(800);
-  await sleep(700);
-  await page.mouse.move(700, 8);
-  await still(page, 'workers', 86, '2560:1600');
   await close();
 }
 
@@ -130,12 +110,13 @@ try {
     );
     await settle(world.lead.session_id);
   }
-  if (wanted('workers')) await workers();
   if (wanted('phone')) await phone(world);
   await say(world.lead, LINES.rule);
   await say(world.lead, LINES.next);
   if (wanted('facts')) await facts();
   if (wanted('compact')) await compact();
+  // Last: it adds a bot, which the other shots must not have in their sidebar.
+  if (wanted('workers')) await workersClip();
 } finally {
   await stopDaemon(daemon);
   model.close();

@@ -10,6 +10,20 @@ import { compaction, contextReply } from './script-memory.mjs';
 /** Pacing, changed by the shots between takes. */
 export const pace = { charsPerSecond: 260, thinkMs: 500, summaryCharsPerSecond: 190, contextMs: 1800 };
 
+/** Replies marked `hold` wait here until the shot releases them. */
+const gates = new Map();
+const held = new Set();
+function gate(name) {
+  if (!gates.has(name)) {
+    let open;
+    const opened = new Promise((resolve) => (open = resolve));
+    gates.set(name, { opened, open });
+  }
+  return gates.get(name);
+}
+export const release = (name) => gate(name).open();
+export const holding = () => [...held];
+
 const textOf = (content) =>
   typeof content === 'string' ? content : (content ?? []).map((part) => part.text ?? '').join('');
 
@@ -29,6 +43,11 @@ async function stream(res, reply, body) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
   const send = (data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
   const delta = (d, finish = null) => send({ choices: [{ index: 0, delta: d, finish_reason: finish }] });
+  if (reply.hold) {
+    held.add(reply.hold);
+    await gate(reply.hold).opened;
+    held.delete(reply.hold);
+  }
   await sleep(reply.think ?? pace.thinkMs);
   const content = reply.content ?? '';
   const step = Math.max(1, Math.round(reply.speed / 30));

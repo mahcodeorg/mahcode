@@ -90,9 +90,9 @@ function contactSheet(name, video) {
   );
 }
 
-export async function still(page, name, quality, size) {
+export async function still(page, name, quality) {
   const png = path.join(WORK, `${name}.png`);
   await page.screenshot({ path: png });
   fs.mkdirSync(OUT, { recursive: true });
-  ffmpeg('-i', png, ...(size ? ['-vf', `scale=${size}:flags=lanczos`] : []), '-c:v', 'libwebp', '-quality', String(quality), '-compression_level', '6', path.join(OUT, `${name}.webp`));
+  ffmpeg('-i', png, '-c:v', 'libwebp', '-quality', String(quality), '-compression_level', '6', path.join(OUT, `${name}.webp`));
 }

@@ -39,24 +39,27 @@ export async function updateContext(bot) {
   await until('context update', async () => !(await api('GET', `/api/bots/${bot.id}/context`)).updating);
 }
 
+export function createBot(projectId, name, slug, description) {
+  return api('POST', `/api/projects/${projectId}/bots`, {
+    name,
+    description,
+    icon: avatarIds(REPO)(slug),
+    model: MODEL,
+    compactor_model: MODEL,
+    auto_compact_tokens: 200_000,
+    auto_compact_on_idle: false,
+    context_enabled: name === 'Tidepool lead',
+  });
+}
+
 export async function seed() {
-  const avatar = avatarIds(REPO);
   const projects = {};
   for (const name of ['tidepool', 'harbor-api'])
     projects[name] = await api('POST', '/api/projects', { name, path: `${DEMO_HOME}/${name}` });
 
   const bots = {};
   for (const [project, name, slug, description] of BOTS) {
-    bots[name] = await api('POST', `/api/projects/${projects[project].id}/bots`, {
-      name,
-      description,
-      icon: avatar(slug),
-      model: MODEL,
-      compactor_model: MODEL,
-      auto_compact_tokens: 200_000,
-      auto_compact_on_idle: false,
-      context_enabled: name === 'Tidepool lead',
-    });
+    bots[name] = await createBot(projects[project].id, name, slug, description);
   }
   await api('POST', '/api/automations', {
     name: 'Morning reports',

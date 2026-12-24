@@ -46,7 +46,16 @@ export interface TideEvent {
 
 const harbor = {
   'README.md': '# harbor-api\n\nServes station data and tide predictions to the apps.\n',
+  'package.json': '{\n  "name": "harbor-api",\n  "private": true,\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}\n',
   'src/server.ts': "// GET /stations, GET /tides/:station\nexport const routes = ['/stations', '/tides/:station'];\n",
+  'src/stations.ts': "export const stations = ['lisbon', 'peniche', 'hossegor'];\n",
+  'src/tides.ts': `import { stations } from './stations.ts';
+
+export function getTides(station: string) {
+  return { status: 200, body: { station, tides: [] } };
+}
+`,
+  'test/tides.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert';\nimport { getTides } from '../src/tides.ts';\n\ntest('serves a known station', () => assert.equal(getTides('lisbon').status, 200));\ntest('answers for the station asked', () => assert.equal(getTides('peniche').body.station, 'peniche'));\n",
 };
 
 export function writeProjects(home) {

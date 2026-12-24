@@ -24,6 +24,9 @@ and an installed `mahcode` (`MAHCODE_BIN`, `CHROME_BIN`, `DEMO_PORT`,
   model". Workers, wake-ups, compaction and Bot Context updates are the
   daemon's own.
 - `projects.mjs` and `seed.mjs` build the invented projects, bots and history.
+- `reviewer.mjs` with `script-reviewer.mjs` films `workers.mp4`: the model
+  holds each worker's last sentence until the shot releases it, so they finish
+  on cue. It runs last, so its bot is not in the other shots.
 - `shoot.mjs` drives the app; `capture.mjs` records screencast frames, encodes
   them and dissolves the end of each clip into its first frame.
 

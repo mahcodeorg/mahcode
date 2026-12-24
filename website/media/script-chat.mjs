@@ -1,6 +1,7 @@
 // What the demo model says in chats and workers. Each scene is picked by the
 // last user message; its steps are taken one per model request.
 import { MODEL } from './config.mjs';
+import { reviewerChat, reviewerWorkers } from './script-reviewer.mjs';
 
 const tool = (name, args) => ({ name, args });
 const read = (path) => tool('read', { path });
@@ -111,7 +112,7 @@ const CONTEXT = [14_000, 38_000, 61_000, 83_000, 104_000, 128_000, 146_000, 153_
 export function chatTurn(system, messages) {
   const lead = system.includes('You are "Tidepool lead"');
   const sessionId = /Session id: ([0-9a-f-]{36})/.exec(system)?.[1];
-  const table = system.includes('Project Bot') ? chat : workers;
+  const table = system.includes('Project Bot') ? [...chat, ...reviewerChat] : [...workers, ...reviewerWorkers];
   // The newest user message that starts a scene; later ones (steers, notes) do not.
   for (let at = messages.length - 1; at >= 0; at--) {
     if (messages[at].role !== 'user') continue;
@@ -125,6 +126,7 @@ export function chatTurn(system, messages) {
       tools: (step.tools ?? []).map((t) => (typeof t === 'function' ? t({ sessionId }) : t)),
       promptTokens: lead ? CONTEXT[Math.min(turn - 1, CONTEXT.length - 1)] + done * 900 : undefined,
       ...(step.slow ? { speed: 1 } : {}),
+      ...(step.hold ? { hold: step.hold } : {}),
     };
   }
   return { content: 'OK.' };
