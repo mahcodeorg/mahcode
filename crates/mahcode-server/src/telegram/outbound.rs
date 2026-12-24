@@ -10,9 +10,9 @@ use super::prompts::header;
 use super::{Problem, Role, TelegramHandle};
 use crate::db_bots::BotRecord;
 
-const RETRIES: usize = 3;
+pub(super) const RETRIES: usize = 3;
 /// Longer waits are reported instead of blocking the sender.
-const MAX_WAIT_SECS: u64 = 60;
+pub(super) const MAX_WAIT_SECS: u64 = 60;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum SendError {
@@ -24,7 +24,7 @@ pub(crate) enum SendError {
     Telegram(String),
 }
 
-async fn send_one(api: &TelegramApi, chat_id: i64, part: &format::Part) -> Result<i64, ApiError> {
+pub(super) async fn send_one(api: &TelegramApi, chat_id: i64, part: &format::Part) -> Result<i64, ApiError> {
     let mut formatted = true;
     let mut waits = 0;
     loop {
@@ -46,7 +46,7 @@ async fn send_one(api: &TelegramApi, chat_id: i64, part: &format::Part) -> Resul
 
 impl TelegramHandle {
     /// The chats of `bot` (only `chat` of them, if given) and the API.
-    fn audience(
+    pub(super) fn audience(
         &self,
         db: &crate::db::Database,
         bot: &BotRecord,
@@ -71,7 +71,7 @@ impl TelegramHandle {
     }
 
     /// The bot's emoji and name; none where the chat has only one bot.
-    fn heading(
+    pub(super) fn heading(
         &self,
         db: &crate::db::Database,
         bot: &BotRecord,
@@ -168,12 +168,13 @@ impl TelegramHandle {
                     }
                 };
                 self.record_sent(chat_id, message_id, &bot.id);
+                self.note_tool_image(chat_id, &bot.id, file);
             }
         }
         Ok(())
     }
 
-    fn record_sent(&self, chat_id: i64, message_id: i64, bot_id: &str) {
+    pub(super) fn record_sent(&self, chat_id: i64, message_id: i64, bot_id: &str) {
         let mut shared = self.lock();
         let now = chrono::Utc::now().timestamp();
         shared.chat.record_sent(chat_id, message_id, bot_id, now);

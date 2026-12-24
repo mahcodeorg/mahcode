@@ -50,6 +50,8 @@ pub(super) struct Model {
     gated: std::sync::atomic::AtomicBool,
     /// Tool calls to make, one per request, before answering with text.
     pub tools: Mutex<VecDeque<(&'static str, Value)>>,
+    /// Texts to answer with, before the numbered ones.
+    pub answers: Mutex<VecDeque<String>>,
     /// Names of the tools offered in the latest request.
     pub offered: Mutex<Vec<String>>,
 }
@@ -74,7 +76,13 @@ impl LlmProvider for Model {
                 name: Some(name.to_string()),
                 arguments_delta: arguments.to_string(),
             }),
-            None => StreamChunk::Content(format!("**reply** {index}")),
+            None => StreamChunk::Content(
+                self.answers
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .unwrap_or_else(|| format!("**reply** {index}")),
+            ),
         };
         let chunks = [chunk, StreamChunk::Done(None)];
         Ok(Box::pin(stream::iter(chunks.map(Ok))))
@@ -146,6 +154,7 @@ impl Chat {
             gate: Arc::new(Semaphore::new(0)),
             gated: Default::default(),
             tools: Default::default(),
+            answers: Default::default(),
             offered: Default::default(),
         });
         let state = app_state(&dir, model.clone());

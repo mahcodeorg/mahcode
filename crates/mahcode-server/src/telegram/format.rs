@@ -21,6 +21,8 @@ struct Style {
     code: bool,
     pre: bool,
     link: Option<String>,
+    /// Marks where the image of this index stands; see [`images`].
+    image: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -76,13 +78,28 @@ fn linkable(url: &str) -> bool {
         .any(|scheme| url.starts_with(scheme))
 }
 
-fn parse(markdown: &str) -> Vec<Run> {
+/// The styled runs of `markdown`. With `images`, each image is collected there
+/// and leaves a marker run; without, it reads as a link.
+fn parse(markdown: &str, mut images: Option<&mut Vec<images::Image>>) -> Vec<Run> {
     let mut runs = Vec::new();
     let mut style = Style::default();
     let mut lists: Vec<Option<u64>> = Vec::new();
     let mut hidden_link: Option<String> = None;
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    let mut alt = images::Alt::default();
     for event in Parser::new_ext(markdown, options) {
+        if let Some(found) = images.as_deref_mut()
+            && alt.take(&event, found)
+        {
+            if alt.ended() {
+                let marker = Style {
+                    image: Some(found.len() - 1),
+                    ..Style::default()
+                };
+                push(&mut runs, &marker, "\u{fffc}");
+            }
+            continue;
+        }
         match event {
             Event::Start(Tag::Strong) => style.bold = true,
             Event::End(TagEnd::Strong) => style.bold = false,
@@ -277,7 +294,7 @@ pub(crate) fn render_bare(markdown: &str) -> Vec<Part> {
 
 fn headed(header_plain: &str, header_html: &str, markdown: &str) -> Vec<Part> {
     let budget = LIMIT - utf16_len(header_plain) - utf16_len(CUT_NOTICE);
-    let mut runs = parse(markdown);
+    let mut runs = parse(markdown, None);
     if runs.iter().all(|r| r.text.trim().is_empty()) {
         runs = vec![Run {
             style: Style::default(),
@@ -289,23 +306,34 @@ fn headed(header_plain: &str, header_html: &str, markdown: &str) -> Vec<Part> {
     chunks.truncate(MAX_PARTS);
     let mut parts: Vec<Part> = chunks
         .iter()
-        .map(|chunk| Part {
-            html: format!(
-                "{header_html}{}",
-                chunk.iter().map(html).collect::<String>()
-            ),
-            plain: format!(
-                "{header_plain}{}",
-                chunk.iter().map(|r| r.text.as_str()).collect::<String>()
-            ),
-        })
+        .map(|chunk| part(header_plain, header_html, chunk))
         .collect();
     if cut_off && let Some(last) = parts.last_mut() {
-        last.html.push_str(CUT_NOTICE);
-        last.plain.push_str(CUT_NOTICE);
+        cut_notice(last);
     }
     parts
 }
+
+fn part(header_plain: &str, header_html: &str, chunk: &[Run]) -> Part {
+    Part {
+        html: format!(
+            "{header_html}{}",
+            chunk.iter().map(html).collect::<String>()
+        ),
+        plain: format!(
+            "{header_plain}{}",
+            chunk.iter().map(|r| r.text.as_str()).collect::<String>()
+        ),
+    }
+}
+
+fn cut_notice(part: &mut Part) {
+    part.html.push_str(CUT_NOTICE);
+    part.plain.push_str(CUT_NOTICE);
+}
+
+#[path = "format_images.rs"]
+pub(crate) mod images;
 
 #[cfg(test)]
 #[path = "format_tests.rs"]

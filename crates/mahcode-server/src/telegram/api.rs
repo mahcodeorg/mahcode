@@ -445,6 +445,30 @@ impl TelegramApi {
         Ok(sent.message_id)
     }
 
+    /// Have Telegram fetch `url` itself and send it as a photo or a document,
+    /// captioned in HTML.
+    pub async fn send_url(
+        &self,
+        chat_id: i64,
+        photo: bool,
+        url: &str,
+        caption: &str,
+    ) -> Result<i64, ApiError> {
+        let (method, field) = if photo {
+            ("sendPhoto", "photo")
+        } else {
+            ("sendDocument", "document")
+        };
+        let mut body = json!({ "chat_id": chat_id, "caption": caption, "parse_mode": "HTML" });
+        body[field] = url.into();
+        #[derive(Deserialize)]
+        struct Sent {
+            message_id: i64,
+        }
+        let sent: Sent = self.call(method, body, Duration::from_secs(60)).await?;
+        Ok(sent.message_id)
+    }
+
     /// The bytes of the file `file_id`, at most `limit` of them.
     pub async fn download(&self, file_id: &str, limit: u64) -> Result<Vec<u8>, ApiError> {
         #[derive(Deserialize)]

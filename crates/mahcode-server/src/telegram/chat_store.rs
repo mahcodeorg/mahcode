@@ -87,6 +87,18 @@ pub(crate) struct ChatData {
     /// Questions and permission requests sent with buttons.
     pub prompts: Vec<Prompt>,
     seen_updates: VecDeque<i64>,
+    /// Images `send_telegram` sent, so a reply showing one does not repeat it.
+    pub tool_images: VecDeque<ToolImage>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct ToolImage {
+    pub chat_id: i64,
+    pub bot_id: String,
+    /// SHA-256 of the bytes sent.
+    pub digest: String,
+    /// Unix milliseconds.
+    pub at: i64,
 }
 
 impl ChatData {
@@ -145,6 +157,7 @@ impl ChatData {
         self.chats.remove(&chat_id);
         self.sent.retain(|s| s.chat_id != chat_id);
         self.inbox.retain(|m| m.chat_id != chat_id);
+        self.tool_images.retain(|i| i.chat_id != chat_id);
         self.prompts.retain(|p| p.chat_id != chat_id);
     }
 }
