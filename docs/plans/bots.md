@@ -177,14 +177,29 @@ Designed as a clean, provider-agnostic module (scoped to bots in v1, reusable fo
 
 ### 6.1 Bot Context updates and compaction
 
-Bots with `context_enabled` keep a page of lasting facts. Updates run silently at background urgency: they never lock the chat, block a message or show a card in it (progress and "Update now" are on the Bot Context page). The 2-minute sweep (`bot_compactor.rs`, `bot_context_update.rs`) starts one, independently of `auto_compact_on_idle`, when:
+Bots with `context_enabled` keep a page of lasting facts. Updates run silently at background urgency: they never lock the chat, block a message or show a card in it (progress and "Update now" are on the Bot Context page). An update starts by itself (`bot_context_trigger.rs`), independently of `auto_compact_on_idle`, from the 2-minute sweep when:
 
-- **Quiet chat:** the last user or assistant message is at least 30 minutes old, no turn is running and there are messages after the bookmark.
-- **Busy chat:** there are completed, unread messages and an hour has passed since the last attempt.
-- **After a failure:** 10 minutes have passed.
-- **First reading of the history:** unfinished, at most every 10 minutes.
+- **Quiet chat:** the last user or assistant message is at least 40 minutes old, no turn is running and there are messages after the bookmark.
 
-Compaction (idle, token threshold, manual, watchdog) starts no update: it snapshots the page as it is into the checkpoint. Messages compacted before being read are read later from the database, from the bookmark. Only idle compaction waits: while an update runs or messages are unread it leaves the bot to a later sweep, until the chat has been idle for 75 minutes.
+and, on the same turn-finished listener as the auto-compaction trigger (§6 step 5), when:
+
+- **Busy chat nearing its limit:** `auto_compact_tokens > 0`, the context tokens are at least 85% of it but below it, and there are completed, unread messages. At most once per compaction cycle (the latest checkpoint at the time of the start is remembered in `bot_context_state.limit_cycle`).
+
+A chat that stays busy below that share is not read, however long it runs. Bots without `auto_compact_tokens` only have the quiet rule.
+
+- **After a failure, or while the first reading of the history is unfinished:** at most every 10 minutes, and only while one of the two rules above still holds. A new bot with nothing to read is marked built by the sweep.
+
+**Clean-up.** Every update that read new messages (automatic or "Update now") ends with one request over all active items, with their age and the newest ~24k characters of the conversation (`bot_context_review.rs`). Per item it may close it (done/outdated), merge it into another or shorten it; keeping is the default. Guards in code:
+
+- Pinned items, items edited by the user and items the user undid or reopened are never touched.
+- Done/outdated needs evidence: a quote from the excerpt, another item that replaces it, or "momentary state" (never for preferences and decisions). A decision is only replaced by a decision. A wish is only replaced by the user's words or a newer preference, and a standing one (always, never, whenever) is never "done". A password or secret reminder needs a quote.
+- Merge and shorten must keep every path, number and identifier.
+- At most a third of the page is removed per run. The proposals then go through the verify request.
+- Nothing is deleted: the change log holds the reason, and undo works. A failed clean-up leaves the page as it is and the update still succeeds.
+
+Above 6,000 characters the request asks to condense harder; 8,000 stays the hard limit with the archiving fallback. The overview card shows the step as "Cleaning up".
+
+Compaction (idle, token threshold, manual, watchdog) starts no update: it snapshots the page as it is into the checkpoint. If the size limit is reached while an update is still running, compaction goes ahead with the page as it is; a turn that jumps from below 85% past the limit simply compacts. Messages compacted before being read are read later from the database, from the bookmark. Only idle compaction waits: while an update runs or messages are unread it leaves the bot to a later sweep, until the chat has been idle for 75 minutes.
 
 ---
 

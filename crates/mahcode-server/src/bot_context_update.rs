@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use mahcode_agent::utility::UtilityEvent;
 use mahcode_agent::utility_queue::Urgency;
 use mahcode_core::{Message, ModelRetry, Role, SessionId, SessionStatus, SystemEvent};
@@ -15,18 +15,17 @@ use tokio::task::JoinHandle;
 
 use crate::AppState;
 use crate::bot_context_extract as extract;
+use crate::bot_context_review as review;
 use crate::db_bot_context::{ContextState, WriteMeta};
 use crate::db_bots::BotRecord;
 use crate::dispatch::load_full_history;
 use crate::error::ServerError;
 use crate::utility_model;
 
-/// Minimum time between updates of a chat that never goes quiet.
-const HOURLY_AFTER_MS: i64 = 3_600_000;
-/// How long the sweep waits after a failed attempt, and between attempts while
-/// the first reading of the history is unfinished.
-const RETRY_AFTER_MS: i64 = 600_000;
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+/// The clean-up reads the whole page at once, and a reasoning model may stay
+/// silent for minutes before its first token.
+const REVIEW_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 /// Upper bound on one attempt of a model request. Reasoning models stream for
 /// minutes, so only silence (the idle timeout) means a call is stuck.
 const CALL_TIMEOUT: Duration = Duration::from_secs(600);
@@ -236,7 +235,7 @@ fn is_running(state: &AppState, session_id: &SessionId) -> bool {
         .is_some_and(|s| s.status == SessionStatus::Running)
 }
 
-fn is_turn_busy(state: &AppState, session_id: &SessionId) -> bool {
+pub(crate) fn is_turn_busy(state: &AppState, session_id: &SessionId) -> bool {
     is_running(state, session_id) || state.db.turn_lock(*session_id).try_lock().is_err()
 }
 
@@ -293,39 +292,6 @@ pub(crate) fn history_read(state: &AppState, bot: &BotRecord) -> (usize, usize) 
     let (start, _) = unprocessed(&rows, &at);
     let read = rows.get(..start).unwrap_or_default();
     (count_messages(read), count_messages(&rows))
-}
-
-/// The trigger of the update the background sweep should start at `now`, if
-/// any. `quiet`: the chat has been idle long enough to be read now.
-pub(crate) fn sweep_trigger(
-    state: &AppState,
-    bot: &BotRecord,
-    now: DateTime<Utc>,
-    quiet: bool,
-) -> Option<&'static str> {
-    if !bot.context_enabled || lock_for(state, &bot.id).try_lock().is_err() {
-        return None;
-    }
-    let at = state.db.context_state(&bot.id).ok()?;
-    let waited = |pause| {
-        at.last_attempt_at
-            .is_none_or(|last| now.timestamp_millis() - last >= pause)
-    };
-    let failed = at.last_error.is_some();
-    if (failed || !at.built) && !waited(RETRY_AFTER_MS) {
-        return None;
-    }
-    // An unbuilt page is due even with nothing to read, to mark it built.
-    if !at.built {
-        return Some("hourly");
-    }
-    if pending_messages(state, bot) == 0 {
-        return None;
-    }
-    if quiet && !is_turn_busy(state, &bot.session_id) {
-        return Some("idle");
-    }
-    (failed || waited(HOURLY_AFTER_MS)).then_some("hourly")
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -415,6 +381,17 @@ impl RunGuard {
             });
     }
 
+    fn count(&mut self, applied: &[crate::bot_context::Mutation]) {
+        for mutation in applied {
+            match mutation.action {
+                "add" => self.stats.added += 1,
+                "archive" => self.stats.archived += 1,
+                "update" | "done" | "outdated" => self.stats.updated += 1,
+                _ => {}
+            }
+        }
+    }
+
     fn finish(&mut self, error: Option<String>) {
         self.finished = true;
         let now = Utc::now().timestamp_millis();
@@ -492,6 +469,21 @@ async fn update(
         }
         return Ok(());
     }
+    let origins: HashSet<String> = state
+        .db
+        .list_message_origins_for_session(bot.session_id)?
+        .keys()
+        .map(ToString::to_string)
+        .collect();
+    let last = &rows[end - 1];
+    let mut upto = history
+        .iter()
+        .position(|m| m.id.to_string() == last.0)
+        .map_or(history.len(), |i| i + 1);
+    while history.get(upto).is_some_and(|m| m.role == Role::Tool) {
+        upto += 1;
+    }
+    let recent = review::recent_sources(&history[..upto], &origins);
     let wanted: HashSet<&str> = rows[start..end].iter().map(|r| r.0.as_str()).collect();
     let mut include = false;
     let selected: Vec<Message> = history
@@ -503,14 +495,7 @@ async fn update(
             include
         })
         .collect();
-    let origins: HashSet<String> = state
-        .db
-        .list_message_origins_for_session(bot.session_id)?
-        .keys()
-        .map(ToString::to_string)
-        .collect();
     let sources = extract::sources(selected, &origins);
-    let last = &rows[end - 1];
     let size = if at.built {
         extract::CHUNK_CHARS
     } else {
@@ -543,7 +528,7 @@ async fn update(
             state,
             bot.session_id,
             &model,
-            extract::EXTRACT_PROMPT,
+            (extract::EXTRACT_PROMPT, STREAM_IDLE_TIMEOUT),
             &input,
             extract::parse_edits,
             |notice| guard.publish_progress("extracting", number, total, notice),
@@ -557,7 +542,7 @@ async fn update(
                 state,
                 bot.session_id,
                 &model,
-                extract::VERIFY_PROMPT,
+                (extract::VERIFY_PROMPT, STREAM_IDLE_TIMEOUT),
                 &extract::verify_input(&edits),
                 extract::parse_supported,
                 |notice| guard.publish_progress("verifying", number, total, notice),
@@ -592,6 +577,84 @@ async fn update(
             guard,
         )?;
     }
+    // The page is saved; a failed clean-up only waits for the next update.
+    if let Err(error) = clean_up(state, bot, trigger, &model, &recent, total, guard).await {
+        tracing::warn!(bot_id = %bot.id, %error, "bot context clean-up failed");
+    }
+    Ok(())
+}
+
+/// Look over the whole page and take off what no longer holds or helps.
+async fn clean_up(
+    state: &AppState,
+    bot: &BotRecord,
+    trigger: &str,
+    model: &str,
+    recent: &[extract::Source],
+    chunks: usize,
+    guard: &mut RunGuard,
+) -> Result<(), ServerError> {
+    let items = state.db.context_items(&bot.id)?;
+    let restored = state.db.context_restored_items(&bot.id)?;
+    let now = Utc::now().timestamp_millis();
+    let (input, aliases) = review::input(&items, &restored, recent, now);
+    let enabled = state.db.get_bot(&bot.id)?.is_some_and(|b| b.context_enabled);
+    if aliases.is_empty() || !enabled {
+        return Ok(());
+    }
+    guard.progress("cleaning", chunks, chunks);
+    let raw = ask(
+        state,
+        bot.session_id,
+        model,
+        (review::REVIEW_PROMPT, REVIEW_IDLE_TIMEOUT),
+        &input,
+        review::parse_changes,
+        |notice| guard.publish_progress("cleaning", chunks, chunks, notice),
+    )
+    .await?;
+    let mut changes = review::validate(&raw, &items, &aliases, &restored, recent, now);
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let supported = ask(
+        state,
+        bot.session_id,
+        model,
+        (review::REVIEW_VERIFY_PROMPT, REVIEW_IDLE_TIMEOUT),
+        &review::verify_input(&changes, recent),
+        extract::parse_supported,
+        |notice| guard.publish_progress("cleaning", chunks, chunks, notice),
+    )
+    .await?;
+    let mut n = 0;
+    changes.retain(|_| {
+        n += 1;
+        supported.contains(&n)
+    });
+    let changes = review::cap(changes, aliases.len());
+    let meta = WriteMeta {
+        actor: "bot",
+        trigger,
+        bookmark: None,
+        completes_build: false,
+        note: false,
+        undoes: None,
+    };
+    let written = state.db.context_write(&bot.id, meta, |current| {
+        // What the user touched while the model was thinking stays.
+        Ok(changes
+            .into_iter()
+            .filter(|c| {
+                c.relies_on.iter().all(|i| current.contains(i))
+                    && c.mutations
+                        .iter()
+                        .all(|m| m.before.as_ref().is_some_and(|i| current.contains(i)))
+            })
+            .flat_map(|c| c.mutations)
+            .collect())
+    })?;
+    guard.count(&written.applied);
     Ok(())
 }
 
@@ -623,14 +686,7 @@ fn commit(
             })
             .collect())
     })?;
-    for mutation in &written.applied {
-        match mutation.action {
-            "add" => guard.stats.added += 1,
-            "archive" => guard.stats.archived += 1,
-            "update" | "done" | "outdated" => guard.stats.updated += 1,
-            _ => {}
-        }
-    }
+    guard.count(&written.applied);
     Ok(())
 }
 
@@ -641,7 +697,7 @@ async fn ask<T>(
     state: &AppState,
     session_id: SessionId,
     model: &str,
-    system: &str,
+    (system, idle): (&str, Duration),
     input: &str,
     parse: impl Fn(&str) -> Option<T>,
     mut on_notice: impl FnMut(Notice) + Send,
@@ -654,7 +710,7 @@ async fn ask<T>(
                 "{input}\n\nYour previous reply was not valid JSON. Reply with the JSON object only."
             )
         };
-        let reply = complete(state, session_id, model, system, input, &mut on_notice).await?;
+        let reply = complete(state, session_id, model, system, input, idle, &mut on_notice).await?;
         if let Some(parsed) = parse(&reply) {
             return Ok(parsed);
         }
@@ -670,6 +726,7 @@ async fn complete(
     model: &str,
     system: &str,
     input: String,
+    idle: Duration,
     on_notice: &mut (impl FnMut(Notice) + Send),
 ) -> Result<String, ServerError> {
     let messages = vec![
@@ -678,7 +735,7 @@ async fn complete(
     ];
     let call = utility_model::utility_call(state, model, messages)?
         .output_limit(utility_model::base_model_id(state, model))
-        .idle_timeout(STREAM_IDLE_TIMEOUT)
+        .idle_timeout(idle)
         .attempt_timeout(CALL_TIMEOUT);
     let mut waiting = false;
     let reply = call

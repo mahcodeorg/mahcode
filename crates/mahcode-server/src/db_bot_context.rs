@@ -24,6 +24,9 @@ pub struct ContextState {
     /// The first reading of the history has finished; until then the page is
     /// never given to the bot.
     pub built: bool,
+    /// Latest checkpoint id (empty before the first) when the update ahead of
+    /// the size limit was last started.
+    pub limit_cycle: Option<String>,
 }
 
 /// Who made a set of changes and what else commits with them.
@@ -305,7 +308,7 @@ impl Database {
         let conn = self.lock();
         let found = conn
             .query_row(
-                "SELECT bookmark_message_id, bookmark_at, version, updated_at, last_attempt_at, last_error, built, failed_at
+                "SELECT bookmark_message_id, bookmark_at, version, updated_at, last_attempt_at, last_error, built, failed_at, limit_cycle
                  FROM bot_context_state WHERE bot_id = ?1",
                 params![bot_id],
                 |row| {
@@ -318,6 +321,7 @@ impl Database {
                         last_error: row.get(5)?,
                         built: row.get(6)?,
                         failed_at: row.get(7)?,
+                        limit_cycle: row.get(8)?,
                     })
                 },
             )
@@ -333,6 +337,17 @@ impl Database {
              SELECT id, ?2 FROM bots WHERE id = ?1
              ON CONFLICT(bot_id) DO UPDATE SET last_attempt_at = ?2",
             params![bot_id, at],
+        )?;
+        Ok(())
+    }
+
+    pub fn context_set_limit_cycle(&self, bot_id: &str, cycle: &str) -> Result<(), ServerError> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO bot_context_state (bot_id, limit_cycle)
+             SELECT id, ?2 FROM bots WHERE id = ?1
+             ON CONFLICT(bot_id) DO UPDATE SET limit_cycle = ?2",
+            params![bot_id, cycle],
         )?;
         Ok(())
     }
@@ -353,6 +368,22 @@ impl Database {
             params![bot_id, at, error],
         )?;
         Ok(())
+    }
+
+    /// Items the user brought back, by undo or by making them active again.
+    pub fn context_restored_items(
+        &self,
+        bot_id: &str,
+    ) -> Result<std::collections::HashSet<String>, ServerError> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT item_id FROM bot_context_changes
+             WHERE bot_id = ?1 AND actor = 'user' AND (action = 'undo' OR
+                 (json_extract(before_json, '$.status') != 'active'
+                  AND json_extract(after_json, '$.status') = 'active'))",
+        )?;
+        let rows = stmt.query_map(params![bot_id], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
     }
 
     /// Newest-first change log.

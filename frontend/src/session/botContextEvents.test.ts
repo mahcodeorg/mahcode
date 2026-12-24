@@ -15,7 +15,7 @@ const run = (list: SystemEvent[], state: SessionViewState) =>
   list.reduce((s, event) => sessionReducer(s, { type: 'event', event, now: 1000 }), state);
 
 describe('background Bot Context updates', () => {
-  it.each(['idle', 'hourly', 'manual'] as const)('a %s update leaves the chat alone', (trigger) => {
+  it.each(['idle', 'limit', 'manual'] as const)('a %s update leaves the chat alone', (trigger) => {
     const compacting = run([{ type: 'compaction_started', session_id: 's1' }], loaded(true));
     for (const before of [loaded(false), loaded(true), compacting]) {
       expect(run(events(trigger), before)).toBe(before);

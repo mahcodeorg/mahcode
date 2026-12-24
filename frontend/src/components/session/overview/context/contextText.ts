@@ -23,6 +23,7 @@ export const STAGE_LABELS: Record<BotContextStage, string> = {
   extracting: 'Extracting facts',
   verifying: 'Verifying',
   saving: 'Saving',
+  cleaning: 'Cleaning up',
 };
 
 export const ACTION_LABELS: Record<BotContextAction, string> = {
@@ -39,14 +40,14 @@ export const ACTION_LABELS: Record<BotContextAction, string> = {
 export const TRIGGER_LABELS: Record<BotContextTrigger, string> = {
   compaction: 'compaction',
   idle: 'background update',
-  hourly: 'hourly update',
+  limit: 'update before compaction',
   manual: 'manual update',
   user: 'hand edit',
 };
 
 export const CONTEXT_SETTING_TITLE = 'Keep Bot Context';
 export const CONTEXT_SETTING_HELP =
-  'Keeps a short page of lasting facts for this bot. It is updated in the background once the chat has been quiet for 30 minutes, and hourly while it stays busy.';
+  'Keeps a short page of lasting facts for this bot. It is updated in the background once the chat has been quiet for 40 minutes, or shortly before a busy chat is compacted for its size.';
 
 /** "Extracting facts · part 2 of 5". */
 export function progressText(

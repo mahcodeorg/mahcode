@@ -19,7 +19,8 @@ const STAGE_SHARE: Record<BotContextStage, number> = {
   reading: 0.05,
   extracting: 0.3,
   verifying: 0.65,
-  saving: 0.9,
+  saving: 0.85,
+  cleaning: 0.92,
 };
 
 export function progressFraction(progress: BotContextProgress | null): number {
