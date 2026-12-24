@@ -22,6 +22,11 @@
 - On a copy of the live DB, the reported bot: stamp 691,523, now 38,084 (11,366 history + 26,718 prompt and tools); redoing that compaction keeps 3 turns, not 1.
 - Gates: `cargo check`, `cargo test --workspace`, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines. Not checked against a real model or a running daemon.
 
+### Bot prompt: clearer Telegram line, switches reach running conversations (2026-12-24)
+
+- The charter says messages from Telegram are answered there automatically, so `send_telegram` is for explicit requests (and, with important events on, finished long work or something needing the user).
+- Antigravity and Codex conversations get one catch-up line when Telegram or important events change (stored as `<instructions hash>:<off|on|important>`; old bare hashes count as off).
+
 ### Bot Context is cleaned up after each update (2026-12-24)
 
 - An update that read new messages ends with a review of all active items (`bot_context_review.rs`): close, merge or shorten, guarded in code, judged by the verify request, at most a third of the page per run, undoable. Undone or reopened items are left alone. Soft target 6,000 characters; the card shows "Cleaning up".
