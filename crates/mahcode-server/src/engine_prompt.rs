@@ -14,6 +14,7 @@
 use mahcode_core::SessionId;
 
 use crate::bot_mcp_setup::McpLaunch;
+use crate::personal::prompt::PersonalPrompt;
 use crate::dispatch_external::ExternalEngineKind;
 use crate::routes::strip_model_effort_suffix;
 
@@ -38,6 +39,8 @@ pub struct BotPromptContext {
     pub telegram: Option<bool>,
     /// How an engine CLI would reach this daemon's MCP server.
     pub mcp: McpLaunch,
+    /// Set for a personal bot, which has its own charter.
+    pub personal: Option<PersonalPrompt>,
 }
 
 /// Resolve [`BotPromptContext`] if `session_id` is the backing session of a
@@ -48,13 +51,20 @@ pub fn bot_prompt_context(
 ) -> Option<BotPromptContext> {
     let bot = state.db.get_bot_by_session_id(&session_id).ok()??;
     let project = state.db.get_project_by_id(&bot.project_id).ok().flatten();
+    let personal = (bot.kind == crate::personal::BotKind::Personal).then(|| PersonalPrompt {
+        folder: project.as_ref().map(|p| p.path.clone()).unwrap_or_default().into(),
+        permissions: bot.permissions.unwrap_or_default(),
+    });
     let git = project.as_ref().is_some_and(|project| {
         crate::workspace_create::is_git_repo_blocking(std::path::Path::new(&project.path))
     });
     let project_name = project
         .map(|project| project.name)
         .unwrap_or_else(|| bot.project_id.clone());
-    let telegram = crate::telegram::TelegramHandle::charter(state, &bot.id);
+    let telegram = match personal {
+        Some(_) => None,
+        None => crate::telegram::TelegramHandle::charter(state, &bot.id),
+    };
     Some(BotPromptContext {
         bot_id: bot.id,
         name: bot.name,
@@ -65,6 +75,7 @@ pub fn bot_prompt_context(
         memory_enabled: crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents,
         telegram,
         mcp: McpLaunch::current(),
+        personal,
     })
 }
 
@@ -91,6 +102,16 @@ pub fn format_bot_prompt_note_for(
     target: BotPromptTarget,
 ) -> String {
     let BotPromptContext { bot_id, name, project_id, project_name, .. } = bot;
+    if let Some(personal) = &bot.personal {
+        return crate::personal::prompt::charter(
+            personal,
+            bot_id,
+            name,
+            &bot.instructions,
+            bot.memory_enabled,
+            matches!(target, BotPromptTarget::External(_)),
+        );
+    }
     let memory = if bot.memory_enabled {
         ", so save lasting facts with `memory_remember`"
     } else {
@@ -169,6 +190,11 @@ pub fn bot_telegram_catch_up_note(bot: &BotPromptContext) -> String {
 /// One-time catch-up line prepended to the first resumed stdin message of a
 /// stdin-note external engine when a bot's name or instructions changed.
 pub fn bot_instructions_catch_up_note(bot: &BotPromptContext) -> String {
+    if bot.personal.is_some() {
+        // Switches changed too: repeat the whole charter.
+        let charter = format_bot_prompt_note(bot, SessionId::new());
+        return format!("[mahcode: your settings changed. From now on:\n{charter}]");
+    }
     let instructions = bot.instructions.trim();
     if instructions.is_empty() {
         format!(
@@ -199,6 +225,12 @@ pub fn bot_instructions_hash(bot: &BotPromptContext) -> String {
     {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    if let Some(personal) = &bot.personal {
+        for byte in serde_json::to_string(&personal.permissions).unwrap_or_default().bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
     }
     format!("{hash:016x}")
 }
@@ -231,6 +263,14 @@ pub fn engine_identity_note_with_bot(
     memory_enabled: bool,
     bot: Option<&BotPromptContext>,
 ) -> String {
+    // A personal assistant is told nothing about projects, sessions or the
+    // shared memory; its charter stands alone.
+    if let Some(bot) = bot.filter(|bot| bot.personal.is_some()) {
+        let mut note = format_bot_prompt_note_for(bot, session_id, BotPromptTarget::External(engine));
+        note.push_str(mahcode_agent::system_prompts::TEMP_FILES_NOTE);
+        note.push_str(mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE);
+        return note;
+    }
     let mut note = identity_note(
         engine.display_name(),
         session_id,

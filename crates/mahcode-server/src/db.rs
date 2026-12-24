@@ -550,6 +550,28 @@ impl Database {
         Ok(())
     }
 
+    /// [`Self::insert_project`] marked as a personal bot's folder.
+    pub(crate) fn insert_personal_project(
+        &self,
+        project: &ProjectRecord,
+    ) -> Result<(), ServerError> {
+        self.insert_project(project)?;
+        self.lock().execute(
+            "UPDATE projects SET kind = 'personal_bot' WHERE id = ?1",
+            params![project.id],
+        )?;
+        Ok(())
+    }
+
+    /// Whether `id` is a personal bot's project.
+    pub(crate) fn is_personal_project(&self, id: &str) -> Result<bool, ServerError> {
+        Ok(self.lock().query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1 AND kind <> 'project')",
+            params![id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Look up a project by its id.
     pub fn get_project_by_id(&self, id: &str) -> Result<Option<ProjectRecord>, ServerError> {
         let conn = self.lock();
@@ -590,11 +612,13 @@ impl Database {
         Ok(())
     }
 
-    /// List every project, oldest first.
+    /// List the projects the user added, oldest first. The folders of personal
+    /// bots are projects too but are reached only through their bot.
     pub fn list_projects(&self) -> Result<Vec<ProjectRecord>, ServerError> {
         let conn = self.lock();
         let mut stmt = conn.prepare(
-            "SELECT id, path, name, created_at FROM projects ORDER BY created_at ASC, id ASC",
+            "SELECT id, path, name, created_at FROM projects WHERE kind = 'project' \
+             ORDER BY created_at ASC, id ASC",
         )?;
         let rows = stmt.query_map(params![], project_from_row)?;
         rows.collect::<rusqlite::Result<Vec<_>>>()

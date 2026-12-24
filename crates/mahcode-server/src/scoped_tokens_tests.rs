@@ -15,7 +15,7 @@ fn issue_lookup_and_revoke_on_drop() {
 
     let scope = lookup(&raw).expect("freshly issued token should resolve");
     assert_eq!(scope.session_id, sid);
-    assert_eq!(scope.allowed_tools, &["permission_prompt"]);
+    assert_eq!(*scope.allowed_tools, ["permission_prompt".to_string()]);
 
     assert!(lookup("mcs_nonexistent").is_none());
     assert!(lookup("invalid_prefix_token").is_none());
@@ -42,9 +42,9 @@ fn expired_tokens_are_rejected_and_pruned() {
     let sid = SessionId::new();
     let t0 = Instant::now();
 
-    let (tok_short, _) = registry.insert_at(sid, &["permission_prompt"], Duration::from_secs(5), t0);
+    let (tok_short, _) = registry.insert_at(sid, crate::scoped_tokens::owned(&["permission_prompt"]), Duration::from_secs(5), t0);
     let (tok_long, _) =
-        registry.insert_at(sid, &["permission_prompt"], Duration::from_secs(60), t0);
+        registry.insert_at(sid, crate::scoped_tokens::owned(&["permission_prompt"]), Duration::from_secs(60), t0);
     assert_eq!(registry.len(), 2);
 
     // Before expiry: both valid.

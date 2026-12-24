@@ -71,7 +71,9 @@ pub(super) fn say(chat_id: i64, text: impl Into<String>) -> Vec<Action> {
 
 /// Bots listed in Telegram, with their button labels.
 fn listed_bots(db: &Database) -> Vec<(BotRecord, String)> {
-    let bots = db.list_bots(None).unwrap_or_default();
+    let mut bots = db.list_bots(None).unwrap_or_default();
+    // Personal bots are not reached through the owner's Telegram bot.
+    bots.retain(|bot| bot.kind == crate::personal::BotKind::Project);
     let mut listed: Vec<(BotRecord, String)> = bots
         .into_iter()
         .filter_map(|bot| {

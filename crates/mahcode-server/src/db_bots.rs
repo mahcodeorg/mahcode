@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::db::Database;
 use crate::error::ServerError;
+use crate::personal::{BotKind, BotPermissions};
 
 /// Default token threshold that triggers automatic split-tail compaction.
 pub const DEFAULT_AUTO_COMPACT_TOKENS: i64 = 300_000;
@@ -18,7 +19,8 @@ pub const DEFAULT_KEEP_RECENT_TURNS: i64 = 3;
 
 const BOT_COLUMNS: &str = "id, project_id, session_id, name, icon, color, instructions, \
     compactor_model, compactor_prompt, auto_compact_tokens, auto_compact_on_idle, \
-    keep_recent_turns, created_at, updated_at, description, context_enabled, quota_resume_enabled";
+    keep_recent_turns, created_at, updated_at, description, context_enabled, quota_resume_enabled, \
+    kind, permissions, folder_created";
 
 const CHECKPOINT_COLUMNS: &str = "id, bot_id, session_id, summary, tail_start_message_id, \
     divider_message_id, compactor_model, context_tokens_before, pending_external_seed, \
@@ -44,6 +46,11 @@ pub struct BotRecord {
     pub context_enabled: bool,
     /// Whether proactive 5h quota-reset follow-up reminders are enabled.
     pub quota_resume_enabled: bool,
+    pub kind: BotKind,
+    /// The switches of a personal bot; `None` for project bots.
+    pub permissions: Option<BotPermissions>,
+    /// Whether mahcode made the personal bot's folder (only then may it delete it).
+    pub folder_created: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -78,6 +85,7 @@ pub struct BotPatch {
     pub keep_recent_turns: Option<i64>,
     pub context_enabled: Option<bool>,
     pub quota_resume_enabled: Option<bool>,
+    pub permissions: Option<BotPermissions>,
 }
 
 fn bot_from_row(row: &Row<'_>) -> rusqlite::Result<BotRecord> {
@@ -101,7 +109,16 @@ fn bot_from_row(row: &Row<'_>) -> rusqlite::Result<BotRecord> {
         description: row.get(14)?,
         context_enabled: row.get::<_, i64>(15)? != 0,
         quota_resume_enabled: row.get::<_, i64>(16)? != 0,
+        kind: BotKind::parse(&row.get::<_, String>(17)?),
+        permissions: row
+            .get::<_, Option<String>>(18)?
+            .map(|raw| serde_json::from_str(&raw).unwrap_or_default()),
+        folder_created: row.get::<_, i64>(19)? != 0,
     })
+}
+
+fn permissions_json(permissions: Option<&BotPermissions>) -> Option<String> {
+    permissions.and_then(|p| serde_json::to_string(p).ok())
 }
 
 fn checkpoint_from_row(row: &Row<'_>) -> rusqlite::Result<BotCheckpointRecord> {
@@ -128,7 +145,7 @@ impl Database {
         conn.execute(
             &format!(
                 "INSERT INTO bots ({BOT_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)"
             ),
             params![
                 bot.id,
@@ -148,6 +165,9 @@ impl Database {
                 bot.description,
                 i64::from(bot.context_enabled),
                 i64::from(bot.quota_resume_enabled),
+                bot.kind.as_str(),
+                permissions_json(bot.permissions.as_ref()),
+                i64::from(bot.folder_created),
             ],
         )?;
         Ok(())
@@ -256,13 +276,19 @@ impl Database {
         if let Some(quota_resume_enabled) = patch.quota_resume_enabled {
             bot.quota_resume_enabled = quota_resume_enabled;
         }
+        // Project bots have no switches.
+        if let Some(permissions) = patch.permissions
+            && bot.kind == BotKind::Personal
+        {
+            bot.permissions = Some(permissions.normalized());
+        }
         bot.updated_at = Utc::now().timestamp_millis();
 
         conn.execute(
             "UPDATE bots SET name = ?1, icon = ?2, color = ?3, instructions = ?4, \
              compactor_model = ?5, compactor_prompt = ?6, auto_compact_tokens = ?7, \
              auto_compact_on_idle = ?8, keep_recent_turns = ?9, updated_at = ?10, \
-             description = ?11, context_enabled = ?13, quota_resume_enabled = ?14 WHERE id = ?12",
+             description = ?11, context_enabled = ?13, quota_resume_enabled = ?14, permissions = ?15 WHERE id = ?12",
             params![
                 bot.name,
                 bot.icon,
@@ -278,6 +304,7 @@ impl Database {
                 bot.id,
                 i64::from(bot.context_enabled),
                 i64::from(bot.quota_resume_enabled),
+                permissions_json(bot.permissions.as_ref()),
             ],
         )?;
         if bot.context_enabled && !was_enabled {

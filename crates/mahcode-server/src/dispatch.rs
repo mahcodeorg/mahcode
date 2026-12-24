@@ -446,6 +446,7 @@ pub(crate) async fn dispatch_turn_locked(
 
     // External MCP servers stay live for the turn: tools added, changed or
     // removed while it runs are picked up by `tool_search` / `tool_call`.
+    let policy = crate::personal::policy_for(&state.db, session_id);
     let mcp = crate::mcp_client::LiveMcpSource::connect(&workspace_root).await;
     let (mcp_tools, mcp_statuses) = (mcp.snapshot(), mcp.statuses());
     let mut on_demand = OnDemandSettings { source: Some(mcp), ..Default::default() };
@@ -456,7 +457,8 @@ pub(crate) async fn dispatch_turn_locked(
     // mahcode's own tools are built in. Subagents (dispatched here or spawned
     // below) get them only when the user's configuration granted them.
     let self_granted = crate::mcp_client::self_granted(&workspace_root);
-    let builtin = session_record.parent_session_id.is_none() || self_granted;
+    let builtin =
+        session_record.parent_session_id.is_none() || self_granted || policy.is_some();
     let child_mcp_status_tool = child_status_tool(&state, &mcp_statuses, self_granted);
     let mut mcp_statuses = mcp_statuses;
     if builtin {
@@ -634,6 +636,10 @@ pub(crate) async fn dispatch_turn_locked(
         }
     }
 
+    if let Some(policy) = &policy {
+        crate::personal::native::restrict(&mut tools, policy);
+    }
+
     if let Some(allowed) = profile_tools.as_deref() {
         match filter_registry(&tools, Some(allowed), None, None) {
             Ok(filtered) => tools = filtered,
@@ -671,7 +677,15 @@ pub(crate) async fn dispatch_turn_locked(
     );
 
     let bot = crate::engine_prompt::bot_prompt_context(&state, session_id);
-    let system_instructions = if bot.is_some() {
+    let personal = bot.as_ref().is_some_and(|bot| bot.personal.is_some());
+    let system_instructions = if personal {
+        // The charter says it all; the manager prompt is about delegating.
+        format!(
+            "{}{}",
+            mahcode_agent::system_prompts::TEMP_FILES_NOTE,
+            mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE
+        )
+    } else if bot.is_some() {
         mahcode_agent::system_prompts::bot_manager_system_prompt()
     } else {
         manager_system_prompt()
@@ -684,7 +698,13 @@ pub(crate) async fn dispatch_turn_locked(
         Some(&selected_model_id),
         Some(&session_id),
     );
-    let selected_skills = skills.selected_context(&skill_selection_input);
+    // Skills live outside a restricted session's folder.
+    let selected_skills = match &policy {
+        Some(p) if !p.allows(crate::personal::permissions::Permission::FilesElsewhere) => {
+            String::new()
+        }
+        _ => skills.selected_context(&skill_selection_input),
+    };
     let model_context_window = state.model_context_window(&base_model_id);
     let thinking = effort.map(|eff| {
         let budget_tokens = match eff.to_ascii_lowercase().as_str() {
@@ -701,7 +721,11 @@ pub(crate) async fn dispatch_turn_locked(
     });
     let config = ContextConfig {
         system_prompt: Some(format!("{system_instructions}{bot_note}\n\n{env_context}{selected_skills}")),
-        instruction_files: instruction_files(&workspace_root, false),
+        // The owner's instruction files are not a personal bot's to read.
+        instruction_files: match &policy {
+            Some(p) if !p.allows(crate::personal::permissions::Permission::Mahcode) => Vec::new(),
+            _ => instruction_files(&workspace_root, false),
+        },
         workspace_root: workspace_root.clone(),
         max_context_tokens: model_context_window.unwrap_or(usize::MAX),
         model: Some(normalized_model.clone()),

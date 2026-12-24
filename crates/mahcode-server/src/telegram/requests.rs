@@ -190,6 +190,9 @@ impl TelegramHandle {
     fn note_new(&self, state: &AppState, chats: &[i64]) {
         let awaited = self.awaiting(&state.db);
         for bot in state.db.list_bots(None).unwrap_or_default() {
+            if bot.kind != crate::personal::BotKind::Project {
+                continue;
+            }
             let Ok(settings) = state.db.bot_telegram(&bot.id) else {
                 continue;
             };

@@ -119,10 +119,18 @@ fn handle_search(state: &AppState, args: &Map<String, Value>) -> Result<Value, M
         .and_then(Value::as_u64)
         .unwrap_or(8)
         .clamp(1, 25) as u32;
-    let records = state
+    // `scope: project` leaves the shared (global) memories out. The handler
+    // over-fetches so they cannot crowd the project's own ones out.
+    let project_only = args.get("scope").and_then(Value::as_str) == Some("project");
+    let fetch = if project_only { 500 } else { limit };
+    let mut records = state
         .db
-        .search_memories(query, project_id.as_deref(), limit)
+        .search_memories(query, project_id.as_deref(), fetch)
         .map_err(map_err)?;
+    if project_only {
+        records.retain(|m| m.scope == MemoryScope::Project);
+        records.truncate(limit as usize);
+    }
     // Compact on purpose: external agents pay for every token of this result.
     let memories: Vec<Value> = records
         .iter()

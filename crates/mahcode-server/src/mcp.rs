@@ -186,14 +186,14 @@ async fn handle_mcp_request_streaming_with_session(
             "resources/templates/list" => Ok(serde_json::json!({ "resourceTemplates": [] })),
             "prompts/list" => Ok(serde_json::json!({ "prompts": [] })),
             "tools/list" => Ok(filter_tools_list(
-                handle_tools_list(state),
-                caller.allowed_tools,
+                crate::bot_catalog::tools_list_for(state, effective_session_id),
+                &caller.allowed_tools,
             )),
             "tools/call" => match request.params.as_ref() {
                 Some(params) => {
                     let tool_name = params.get("name").and_then(Value::as_str);
                     if let Some(name) = tool_name
-                        && !caller.allowed_tools.contains(&name)
+                        && !caller.allowed_tools.iter().any(|t| t == name)
                     {
                         Err((
                             ERR_FORBIDDEN,
@@ -232,6 +232,13 @@ async fn handle_mcp_request_streaming_with_session(
             "resources/list" => Ok(handle_resources_list()),
             "resources/templates/list" => Ok(serde_json::json!({ "resourceTemplates": [] })),
             "prompts/list" => Ok(serde_json::json!({ "prompts": [] })),
+            "resources/read"
+                if effective_session_id
+                    .and_then(|id| crate::personal::policy_for(&state.db, id))
+                    .is_some_and(|p| !p.allows(crate::personal::permissions::Permission::Mahcode)) =>
+            {
+                Err((ERR_FORBIDDEN, "not available to this bot".to_string(), None))
+            }
             "resources/read" => match request.params.as_ref() {
                 Some(params) => handle_resources_read(state, params),
                 None => {
@@ -270,7 +277,7 @@ async fn handle_mcp_request_streaming_with_session(
     }
 }
 
-fn filter_tools_list(list: Value, allowed_tools: &[&str]) -> Value {
+fn filter_tools_list(list: Value, allowed_tools: &[String]) -> Value {
     let tools = list
         .get("tools")
         .and_then(Value::as_array)
@@ -279,7 +286,7 @@ fn filter_tools_list(list: Value, allowed_tools: &[&str]) -> Value {
                 .filter(|tool| {
                     tool.get("name")
                         .and_then(Value::as_str)
-                        .is_some_and(|name| allowed_tools.contains(&name))
+                        .is_some_and(|name| allowed_tools.iter().any(|t| t == name))
                 })
                 .cloned()
                 .collect::<Vec<_>>()
@@ -453,11 +460,14 @@ async fn handle_tools_call(
             None,
         )
     })?;
-    let arguments = params
+    let mut arguments = params
         .get("arguments")
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+    if let Err(message) = crate::personal::guard::check(state, session_id, name, &mut arguments) {
+        return Ok(to_call_tool_error(message));
+    }
 
     let tool_result = match name {
         "debug_inspect_session" => handle_tool_inspect_session(state, &arguments),

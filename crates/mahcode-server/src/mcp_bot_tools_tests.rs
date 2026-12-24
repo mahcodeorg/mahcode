@@ -99,6 +99,9 @@ fn seed_bot(state: &crate::AppState, bot_id: &str, name: &str) -> BotRecord {
         keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
         context_enabled: false,
         quota_resume_enabled: false,
+        kind: Default::default(),
+        permissions: None,
+        folder_created: false,
         created_at: now,
         updated_at: now,
     };
@@ -526,6 +529,9 @@ async fn list_bots_returns_all_or_filters_by_project_id() {
             keep_recent_turns: DEFAULT_KEEP_RECENT_TURNS,
             context_enabled: false,
         quota_resume_enabled: false,
+        kind: Default::default(),
+        permissions: None,
+        folder_created: false,
             created_at: now,
             updated_at: now,
         })

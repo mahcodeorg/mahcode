@@ -307,6 +307,9 @@ impl Fixture {
             keep_recent_turns: 1,
             context_enabled,
             quota_resume_enabled: false,
+            kind: Default::default(),
+            permissions: None,
+            folder_created: false,
             created_at: now.timestamp_millis(),
             updated_at: now.timestamp_millis(),
         };

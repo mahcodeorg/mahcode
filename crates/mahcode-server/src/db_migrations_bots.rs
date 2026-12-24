@@ -108,10 +108,29 @@ pub(crate) fn migrate_bots(conn: &Connection) -> Result<(), ServerError> {
         )?;
     }
 
+    migrate_personal_bots(conn)?;
+
     crate::telegram::bot_settings::migrate(conn)?;
 
     // Must stay after the rebuild above, which copies a fixed column list.
     migrate_bot_context(conn)
+}
+
+/// Personal bots: the bot kind and switches, the marker on their projects, and
+/// the restriction inherited by sessions they create. Additive and idempotent.
+fn migrate_personal_bots(conn: &Connection) -> Result<(), ServerError> {
+    for (table, column, definition) in [
+        ("bots", "kind", "TEXT NOT NULL DEFAULT 'project'"),
+        ("bots", "permissions", "TEXT"),
+        ("bots", "folder_created", "INTEGER NOT NULL DEFAULT 0"),
+        ("projects", "kind", "TEXT NOT NULL DEFAULT 'project'"),
+        ("sessions", "restricted_by_bot_id", "TEXT"),
+    ] {
+        if !table_column_exists(conn, table, column)? {
+            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"), [])?;
+        }
+    }
+    Ok(())
 }
 
 /// Schema for Bot Context: the per-bot flag, the checkpoint snapshot and the

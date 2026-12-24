@@ -14,7 +14,7 @@ use crate::routes::{AppState, build_router};
 use crate::terminals::TerminalRegistry;
 use crate::{Database, ProjectRecord, TranscriptManager};
 
-fn build_test_state(data_dir: &std::path::Path) -> AppState {
+pub(crate) fn build_test_state(data_dir: &std::path::Path) -> AppState {
     let db = Arc::new(Database::open_in_memory().expect("database opens"));
     let terminals = Arc::new(TerminalRegistry::new(Some(data_dir.join("terminals"))));
     AppState {
