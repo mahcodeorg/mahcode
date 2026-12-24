@@ -4,7 +4,7 @@ members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provid
 default-members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provider", "crates/mahcode-agent", "crates/mahcode-server", "crates/mahcode-tui", "crates/mahcode-cli", "crates/mahcode-browser"]
 
 [workspace.package]
-version = "1.6.0"
+version = "1.6.1"
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }

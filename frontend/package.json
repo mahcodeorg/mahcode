@@ -1,7 +1,7 @@
 {
   "name": "@mahcode/web",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "mahcode web client: a mobile-first coding-agent harness UI for the mahcode daemon",
   "type": "module",
   "scripts": {
