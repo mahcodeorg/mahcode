@@ -91,7 +91,11 @@ build_frontend() {
         echo "    The daemon will serve a 'Web UI bundle is not built' page at its root."
         return 0
     fi
-    if [[ ! -d "$frontend_dir/node_modules" ]]; then
+    # Also when package-lock.json changed since the last install (a symlinked
+    # node_modules belongs to another checkout, so it is left alone).
+    local modules="$frontend_dir/node_modules"
+    if [[ ! -d "$modules" ]] ||
+        [[ ! -L "$modules" && "$frontend_dir/package-lock.json" -nt "$modules/.package-lock.json" ]]; then
         echo "==> Installing Web UI dependencies (npm ci)..."
         (cd "$frontend_dir" && npm ci)
     fi
