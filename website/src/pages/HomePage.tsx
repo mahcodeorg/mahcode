@@ -21,7 +21,7 @@ const ALSO_INCLUDED = [
   ['Teams of bots', 'Add as many as you like. They can message each other.'],
   ['MCP', 'Any MCP client can start sessions, send messages and read logs.'],
   ['Terminal', 'A full terminal app, if you prefer to stay there.'],
-  ['Your browser', 'An optional extension lets bots work in your own Chrome.'],
+  ['Your browser', 'Build it from source and bots can also work in your own Chrome.'],
   ['Open source', 'MIT or Apache 2.0, written in Rust.'],
 ] as const;
 
