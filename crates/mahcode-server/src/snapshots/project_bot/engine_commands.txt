@@ -1,0 +1,108 @@
+ClaudeCode bot=true mode=Ask effective=Ask resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--permission-mode", "default", "--permission-prompt-tool", "mcp__mahcode__permission_prompt", "--mcp-config", "/mcp.json", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+ClaudeCode bot=true mode=Ask effective=Ask resume=true
+  args=["--resume", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--permission-mode", "default", "--permission-prompt-tool", "mcp__mahcode__permission_prompt", "--mcp-config", "/mcp.json", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+ClaudeCode bot=true mode=AcceptEdits effective=AcceptEdits resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--permission-mode", "acceptEdits", "--permission-prompt-tool", "mcp__mahcode__permission_prompt", "--mcp-config", "/mcp.json", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+ClaudeCode bot=true mode=AcceptEdits effective=AcceptEdits resume=true
+  args=["--resume", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--permission-mode", "acceptEdits", "--permission-prompt-tool", "mcp__mahcode__permission_prompt", "--mcp-config", "/mcp.json", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+ClaudeCode bot=true mode=FullAccess effective=FullAccess resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+ClaudeCode bot=true mode=FullAccess effective=FullAccess resume=true
+  args=["--resume", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Codex bot=true mode=Ask effective=Ask resume=false
+  args=["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Codex bot=true mode=Ask effective=Ask resume=true
+  args=["exec", "resume", "conv-1", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Codex bot=true mode=AcceptEdits effective=AcceptEdits resume=false
+  args=["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Codex bot=true mode=AcceptEdits effective=AcceptEdits resume=true
+  args=["exec", "resume", "conv-1", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Codex bot=true mode=FullAccess effective=FullAccess resume=false
+  args=["exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Codex bot=true mode=FullAccess effective=FullAccess resume=true
+  args=["exec", "resume", "conv-1", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Antigravity bot=true mode=Ask effective=Ask resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Antigravity bot=true mode=Ask effective=Ask resume=true
+  args=["--conversation", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Antigravity bot=true mode=AcceptEdits effective=AcceptEdits resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Antigravity bot=true mode=AcceptEdits effective=AcceptEdits resume=true
+  args=["--conversation", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Antigravity bot=true mode=FullAccess effective=FullAccess resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+Antigravity bot=true mode=FullAccess effective=FullAccess resume=true
+  args=["--conversation", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=Some(\"<bot-session>\")"]
+ClaudeCode bot=false mode=Ask effective=Ask resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--permission-mode", "default", "--permission-prompt-tool", "mcp__mahcode__permission_prompt", "--mcp-config", "/mcp.json", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=None"]
+ClaudeCode bot=false mode=Ask effective=Ask resume=true
+  args=["--resume", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--permission-mode", "default", "--permission-prompt-tool", "mcp__mahcode__permission_prompt", "--mcp-config", "/mcp.json", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=None"]
+ClaudeCode bot=false mode=AcceptEdits effective=AcceptEdits resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--permission-mode", "acceptEdits", "--permission-prompt-tool", "mcp__mahcode__permission_prompt", "--mcp-config", "/mcp.json", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=None"]
+ClaudeCode bot=false mode=AcceptEdits effective=AcceptEdits resume=true
+  args=["--resume", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--permission-mode", "acceptEdits", "--permission-prompt-tool", "mcp__mahcode__permission_prompt", "--mcp-config", "/mcp.json", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=None"]
+ClaudeCode bot=false mode=FullAccess effective=FullAccess resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=None"]
+ClaudeCode bot=false mode=FullAccess effective=FullAccess resume=true
+  args=["--resume", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "--model", "sonnet", "--effort", "high", "-p", "--verbose", "--include-partial-messages", "--append-system-prompt", "<charter>"]
+  env=["MAHCODE_SESSION_ID=None"]
+Codex bot=false mode=Ask effective=Ask resume=false
+  args=["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=None"]
+Codex bot=false mode=Ask effective=Ask resume=true
+  args=["exec", "resume", "conv-1", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=None"]
+Codex bot=false mode=AcceptEdits effective=AcceptEdits resume=false
+  args=["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=None"]
+Codex bot=false mode=AcceptEdits effective=AcceptEdits resume=true
+  args=["exec", "resume", "conv-1", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=None"]
+Codex bot=false mode=FullAccess effective=FullAccess resume=false
+  args=["exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=None"]
+Codex bot=false mode=FullAccess effective=FullAccess resume=true
+  args=["exec", "resume", "conv-1", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5.1-codex", "-"]
+  env=["MAHCODE_SESSION_ID=None"]
+Antigravity bot=false mode=Ask effective=Ask resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=None"]
+Antigravity bot=false mode=Ask effective=Ask resume=true
+  args=["--conversation", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=None"]
+Antigravity bot=false mode=AcceptEdits effective=AcceptEdits resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=None"]
+Antigravity bot=false mode=AcceptEdits effective=AcceptEdits resume=true
+  args=["--conversation", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=None"]
+Antigravity bot=false mode=FullAccess effective=FullAccess resume=false
+  args=["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=None"]
+Antigravity bot=false mode=FullAccess effective=FullAccess resume=true
+  args=["--conversation", "conv-1", "--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "-p="]
+  env=["MAHCODE_SESSION_ID=None"]

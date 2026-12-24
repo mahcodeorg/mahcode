@@ -50,7 +50,10 @@ fn tools_for(state: &AppState, caller: Option<SessionId>) -> Vec<Arc<dyn AsyncTo
     let bot = crate::bot_wait::bot_caller(state, caller).is_some();
     let policy = caller.and_then(|id| crate::personal::policy_for(&state.db, id));
     let catalog = crate::mcp::handle_tools_list(state);
-    let entries = catalog["tools"].as_array().cloned().unwrap_or_default();
+    let mut entries = catalog["tools"].as_array().cloned().unwrap_or_default();
+    if policy.is_some() {
+        crate::telegram::tool::adapt_for_personal(&mut entries);
+    }
     entries
         .into_iter()
         .filter_map(|entry| {
