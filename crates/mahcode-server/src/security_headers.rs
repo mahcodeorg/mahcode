@@ -29,10 +29,12 @@ use crate::client_ip::{TrustedProxies, peer_ip};
 /// Verified against the Vite bundle: `index.html` loads one module script and
 /// one stylesheet from `./assets/`, has no inline scripts, and uses a
 /// `data:` favicon. React sets inline `style` attributes, hence
-/// `'unsafe-inline'` for styles only.
-pub(crate) const HTML_CSP: &str = "default-src 'self'; script-src 'self'; \
+/// `'unsafe-inline'` for styles only. The 3D character viewer needs
+/// `'wasm-unsafe-eval'` (mesh decoder; WebAssembly only, not `eval`) and
+/// `blob:` in `connect-src` (textures unpacked from the downloaded model).
+pub(crate) const HTML_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
 style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; \
-connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* \
+connect-src 'self' blob: https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* \
 ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'; \
 frame-ancestors 'none'";
 

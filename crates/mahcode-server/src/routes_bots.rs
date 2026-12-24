@@ -431,6 +431,7 @@ pub(crate) fn create_bot_in(
         return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
     }
 
+    crate::avatar3d::prefetch(&bot.icon);
     let stats_map = state.db.session_message_stats().unwrap_or_default();
     let view = build_bot_view(state, bot, &stats_map);
     (StatusCode::CREATED, Json(view)).into_response()
@@ -550,6 +551,9 @@ pub async fn update_bot(
         quota_resume_enabled: req.quota_resume_enabled,
     };
 
+    if let Some(icon) = &patch.icon {
+        crate::avatar3d::prefetch(icon);
+    }
     let updated = match state.db.update_bot(&id, &patch) {
         Ok(Some(bot)) => bot,
         Ok(None) => return err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found"),
@@ -675,4 +679,5 @@ pub fn router() -> Router<AppState> {
         .merge(crate::routes_bot_context::router())
         .merge(crate::routes_mailbox::router())
         .merge(crate::personal::routes::router())
+        .merge(crate::avatar3d::routes::router())
 }
