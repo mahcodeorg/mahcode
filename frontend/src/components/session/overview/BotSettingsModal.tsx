@@ -13,6 +13,7 @@ import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings
 import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
 import { ModelPicker } from '../ModelPicker';
 import { samePermissions } from '../../bots/permissionState';
+import { PersonalTelegramPage } from '../../telegram/PersonalTelegramPage';
 import { AgentMailboxSection } from './AgentMailboxSection';
 import { BotPermissionsTab } from './BotPermissionsTab';
 import { DeleteFolderChoice } from './DeleteFolderChoice';
@@ -213,6 +214,7 @@ export function BotSettingsForm({
   /** Absent on daemons without the Telegram integration. */
   const personal = isPersonalBot(bot);
   const telegramSupported = !personal && bot.telegram_enabled !== undefined;
+  const personalTelegram = personal && api !== undefined && botId !== undefined;
   const [permissions, setPermissions] = useState<BotPermissions | null>(bot.permissions ?? null);
   const [deleteFolder, setDeleteFolder] = useState(false);
   const [telegramEnabled, setTelegramEnabled] = useState(Boolean(bot.telegram_enabled));
@@ -225,7 +227,7 @@ export function BotSettingsForm({
         ...BOT_NAV_GROUPS[0]!.items,
         ...(personal ? [PERMISSIONS_NAV_ITEM] : []),
         ...(mailbox.available ? [MAILBOX_NAV_ITEM] : []),
-        ...(telegramSupported ? [TELEGRAM_NAV_ITEM] : []),
+        ...(telegramSupported || personalTelegram ? [TELEGRAM_NAV_ITEM] : []),
       ],
     },
   ];
@@ -378,7 +380,7 @@ export function BotSettingsForm({
         </div>
       }
       footer={
-        (activeTab === 'schedules' || activeTab === 'mailbox') && !isDirty && !mailbox.dirty ? (
+        (activeTab === 'schedules' || activeTab === 'mailbox' || (personalTelegram && activeTab === 'telegram')) && !isDirty && !mailbox.dirty ? (
           <button
             type="button"
             onClick={onClose}
@@ -742,6 +744,8 @@ export function BotSettingsForm({
             </SettingsGroup>
           </>
         ) : null}
+
+        {activeTab === 'telegram' && personalTelegram ? <PersonalTelegramPage api={api} botId={botId} /> : null}
 
         {activeTab === 'telegram' && telegramSupported ? (
           <>
