@@ -6,6 +6,12 @@
 
 ---
 
+### v1.6.0 released, website rebuilt (2026-12-24)
+
+- **Release:** `v1.6.0` (build 14) is on GitHub from `83ac5eb`. The first run failed because `release.sh` did not commit `linux/Cargo.toml` and `linux/Cargo.lock`; it now stages them and refuses to tag while changes remain. The tag was moved to the fixed commit before anything was published. `install.sh` was tested on Linux x86_64 in an empty folder: it installs 1.6.0, the daemon starts and `/api/bots` answers.
+- **Website:** shorter pages with clips of the real app, live at `https://mahcode.nchanged.eu`. `website/media/` records the clips again with an invented project (`npm ci && npm run shoot`).
+- **Gates:** release CI green; `npm run build`, `check-naming.sh` and `version.sh check` pass; all pages and clips checked live in Chrome. Not tested in Safari or on a real phone.
+
 ### Progress cards show a stage, not the summary text (2026-12-24)
 
 - Compaction, handoff and migration cards drop the streamed text/reasoning box for a condensing-lines animation, the stage (waiting, reading, thinking, writing; "finishing" only for a handoff this client started), elapsed time, a real word count and an indeterminate segmented bar. The combine banner uses the same animation.
