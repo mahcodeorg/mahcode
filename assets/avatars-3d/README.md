@@ -14,6 +14,12 @@ Machine-readable manifest: [`catalog.json`](./catalog.json)
 |---|---|---:|---:|---:|---:|---|---|
 | `miku` | [`models/miku.vrm`](./models/miku.vrm) | ~399 KB | ~240 KB | ~5.9 MB | 41,347 | 0.x | VRoid Hub (`redistribution=allow`, `modification=allow`, `credit=necessary`) |
 
+### Credits
+
+- **Miku** by [Zero](https://hub.vroid.com/en/users/67421447), from [VRoid Hub](https://hub.vroid.com/en/characters/7206655312829254208/models/2776400212384515224). Modified: compressed and textures reduced.
+
+Every model needs its author and source page here and in `catalog.json`. The app must show the title and author with the avatar.
+
 Direct on-demand raw URL pattern:
 ```text
 https://raw.githubusercontent.com/mahcodeorg/mahcode/main/assets/avatars-3d/models/<id>.vrm

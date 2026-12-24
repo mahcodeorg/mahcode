@@ -6,6 +6,11 @@
       "id": "miku",
       "name": "Miku",
       "file": "models/miku.vrm",
+      "author": {
+        "name": "Zero",
+        "url": "https://hub.vroid.com/en/users/67421447"
+      },
+      "source_url": "https://hub.vroid.com/en/characters/7206655312829254208/models/2776400212384515224",
       "vrm_version": "0.x",
       "size_bytes": 408184,
       "triangles": 41347,
