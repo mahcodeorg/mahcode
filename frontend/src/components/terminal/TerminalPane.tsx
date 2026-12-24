@@ -6,10 +6,15 @@ import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { openTerminalSocket } from '../../api/terminals';
 import { SOCKET_OPEN, type Transport, type VirtualSocket } from '../../api/transport';
+import { onWake, quickRetryDelay, WAKE_WINDOW_MS } from '../../api/wake';
 import { applyModifiers, hasModifiers, type Modifiers } from '../../lib/termKeys';
 import { ScrollControls, usePaneScroll } from './ScrollControls';
 import { createTerminalHandle, type TerminalHandle } from './terminalHandle';
 import { useTouchScroll } from './useTouchScroll';
+
+/** A terminal socket still not open after this long is retried (sooner right after a wake). */
+const CONNECT_TIMEOUT_MS = 20_000;
+const WAKE_CONNECT_TIMEOUT_MS = 4_000;
 
 /** Debounce for refits on touch devices, where the keyboard animates the viewport. */
 const TOUCH_FIT_DEBOUNCE_MS = 120;
@@ -151,6 +156,34 @@ export function TerminalPane({
     let hasConnectedOnce = false;
     let reconnectAttempt = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let connectTimer: ReturnType<typeof setTimeout> | null = null;
+    let quickUntil = 0;
+
+    const clearConnectTimer = () => {
+      if (connectTimer !== null) clearTimeout(connectTimer);
+      connectTimer = null;
+    };
+
+    const scheduleReconnect = () => {
+      const delayMs =
+        Date.now() < quickUntil ? quickRetryDelay(reconnectAttempt) : Math.min(1000 * 2 ** reconnectAttempt, 10_000);
+      reconnectAttempt += 1;
+      clearReconnectTimer();
+      reconnectTimer = setTimeout(connectSocket, delayMs);
+    };
+
+    /** Let go of the socket without waiting for its `onclose`. */
+    const dropSocket = () => {
+      clearConnectTimer();
+      const ws = socketRef.current;
+      socketRef.current = null;
+      if (!ws) return;
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = null;
+      ws.close();
+    };
 
     const clearReconnectTimer = () => {
       if (reconnectTimer !== null) {
@@ -168,11 +201,19 @@ export function TerminalPane({
         (ws as unknown as WebSocket).binaryType = 'arraybuffer';
       }
       socketRef.current = ws;
+      connectTimer = setTimeout(
+        () => {
+          dropSocket();
+          scheduleReconnect();
+        },
+        Date.now() < quickUntil ? WAKE_CONNECT_TIMEOUT_MS : CONNECT_TIMEOUT_MS,
+      );
       let clearedOnFirstChunk = false;
       const isReconnect = hasConnectedOnce;
 
       ws.onopen = () => {
         if (socketRef.current !== ws || disposed) return;
+        clearConnectTimer();
         hasConnectedOnce = true;
         reconnectAttempt = 0;
         if (container.clientWidth > 0 && container.clientHeight > 0) {
@@ -219,25 +260,26 @@ export function TerminalPane({
       ws.onclose = () => {
         if (socketRef.current !== ws) return;
         socketRef.current = null;
+        clearConnectTimer();
         if (disposed || exited) return;
-        const delayMs = Math.min(1000 * 2 ** reconnectAttempt, 10_000);
-        reconnectAttempt += 1;
-        clearReconnectTimer();
-        reconnectTimer = setTimeout(connectSocket, delayMs);
+        scheduleReconnect();
       };
     };
 
     connectSocket();
 
-    const onWake = () => {
-      if (document.visibilityState === 'hidden') return;
-      if (!socketRef.current && !disposed && !exited) {
+    // The server replays the scrollback, so replacing a socket loses nothing.
+    const offWake = onWake(({ replace }) => {
+      // After the session socket has dealt with the shared transport.
+      queueMicrotask(() => {
+        if (disposed || exited) return;
+        quickUntil = Date.now() + WAKE_WINDOW_MS;
+        if (socketRef.current?.readyState === SOCKET_OPEN && !replace) return;
+        dropSocket();
         reconnectAttempt = 0;
         connectSocket();
-      }
-    };
-    document.addEventListener('visibilitychange', onWake);
-    window.addEventListener('online', onWake);
+      });
+    });
 
     const dataDisposable = term.onData((data) => {
       const mods = modifiersRef?.current;
@@ -271,20 +313,11 @@ export function TerminalPane({
       if (fitTimer !== null) clearTimeout(fitTimer);
       cancelAnimationFrame(fitFrame);
       scheduleFitRef.current = () => {};
-      document.removeEventListener('visibilitychange', onWake);
-      window.removeEventListener('online', onWake);
+      offWake();
       observer.disconnect();
       dataDisposable.dispose();
       resizeDisposable.dispose();
-      const ws = socketRef.current;
-      socketRef.current = null;
-      if (ws) {
-        ws.onopen = null;
-        ws.onmessage = null;
-        ws.onclose = null;
-        ws.onerror = null;
-        ws.close();
-      }
+      dropSocket();
       term.dispose();
       termRef.current = null;
       fitRef.current = null;

@@ -60,6 +60,10 @@ export class RelayTransport implements Transport {
     this.channel.resetIfSilent(silentMs);
   }
 
+  wake(replace: boolean): void {
+    this.channel.wake(replace);
+  }
+
   dispose(): void {
     this.channel.dispose();
   }

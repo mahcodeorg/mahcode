@@ -43,6 +43,11 @@ export interface Transport {
   openSocket(path: string, protocols: string[]): VirtualSocket;
   /** Drop a shared connection that delivered nothing for `silentMs` (relay only). */
   recycle?(silentMs: number): void;
+  /**
+   * The app woke: drop the shared connection's backoff and unfinished attempt,
+   * and with `replace` an established connection too (relay only).
+   */
+  wake?(replace: boolean): void;
 }
 
 /** `ws(s)://host<path>` derived from the HTTP base URL. */

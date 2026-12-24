@@ -1,4 +1,3 @@
-import { WifiOff } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CombineJobView } from '../../api/combine';
 import type { ApiClient } from '../../api/http';
@@ -36,6 +35,7 @@ import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { automationEventOf } from '../../lib/automations/listState';
+import { ReconnectBanner } from './ReconnectBanner';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
 import { CompactionProgressCard } from './CompactionProgressCard';
 import { SUMMARY_STEPS, SummaryProgressCard } from './SummaryProgressCard';
@@ -637,11 +637,8 @@ export function SessionPane({
       />}
       {auth && auth.state.kind !== 'ok' ? (
         <AuthNotice state={auth.state} now={auth.now} relay={server.kind === 'relay'} onEditServer={onEditServer} />
-      ) : connection !== 'open' && (
-        <div className="flex items-center justify-center gap-2 border-b border-warn/30 bg-warn/10 px-3 py-1.5 text-xs text-fg">
-          <WifiOff className="h-3.5 w-3.5 text-warn" />
-          {connection === 'connecting' ? 'Connecting to live updates…' : 'Disconnected, reconnecting…'}
-        </div>
+      ) : (
+        <ReconnectBanner connection={connection} onRetry={() => socket.reconnectNow()} />
       )}
       {session.loadError && (
         <div className="border-b border-danger/30 bg-danger/5 px-3 py-2 text-center text-xs text-danger">
