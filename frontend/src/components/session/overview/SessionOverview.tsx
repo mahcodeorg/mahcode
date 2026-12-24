@@ -210,6 +210,7 @@ export function useSessionOverview({
       <BotOverview
         key={bot.id}
         api={api}
+        socket={socket}
         bot={bot}
         mcp={mcp}
         quota={quota}

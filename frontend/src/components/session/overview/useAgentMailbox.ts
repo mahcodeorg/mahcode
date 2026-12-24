@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ApiError } from '../../../api/errors';
 import type { ApiClient } from '../../../api/http';
-import { checkMailbox, getMailbox, saveMailbox, type MailboxInfo, type MailboxInput } from '../../../api/mailbox';
+import { saveMailbox, type MailboxInfo, type MailboxInput } from '../../../api/mailbox';
+import type { MahcodeSocket } from '../../../api/ws';
+import { useMailboxInfo } from './useMailboxInfo';
 
 interface Fields {
   enabled: boolean;
@@ -24,52 +26,33 @@ function fieldsOf(info: MailboxInfo): Fields {
  * State of the Agent mailbox settings. It is its own record, saved with the
  * modal's Save button through `save`.
  */
-export function useAgentMailbox(api: ApiClient | undefined, botId: string | undefined) {
-  const [info, setInfo] = useState<MailboxInfo | null>(null);
-  const [fields, setFields] = useState<Fields>({ enabled: false, file: '', branch: '', instructions: '' });
-  /** False on daemons that predate the mailbox: the section is hidden. */
-  const [supported, setSupported] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+export function useAgentMailbox(api: ApiClient | undefined, botId: string | undefined, socket?: MahcodeSocket) {
+  const data = useMailboxInfo(api, socket, botId);
+  const { info, client, apply, clearCheckResult } = data;
+  /** What the user changed and has not saved; the rest follows the daemon. */
+  const [edits, setEdits] = useState<Partial<Fields>>({});
   const [error, setError] = useState<string | null>(null);
   const [takenBy, setTakenBy] = useState<string | null>(null);
   const [takeOver, setTakeOver] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [checkResult, setCheckResult] = useState<string | null>(null);
-
-  const client = useMemo(() => api?.workspaceClient?.(), [api]);
-
-  useEffect(() => {
-    if (!client || !botId) return;
-    let live = true;
-    getMailbox(client, botId)
-      .then((next) => {
-        if (!live || !next || !('mailbox' in next)) return;
-        setInfo(next);
-        setFields(fieldsOf(next));
-      })
-      .catch((err: unknown) => {
-        if (!live) return;
-        if (err instanceof ApiError && err.status === 404) setSupported(false);
-        else setLoadError((err as Error).message || 'Could not load the mailbox');
-      });
-    return () => {
-      live = false;
-    };
-  }, [client, botId]);
-
-  const change = useCallback((patch: Partial<Fields>) => {
-    setFields((current) => ({ ...current, ...patch }));
-    setError(null);
-    setCheckResult(null);
-    // A different file has a different owner.
-    if (patch.file !== undefined) {
-      setTakenBy(null);
-      setTakeOver(false);
-    }
-  }, []);
 
   const saved = info ? fieldsOf(info) : null;
+  const fields: Fields = { ...(saved ?? { enabled: false, file: '', branch: '', instructions: '' }), ...edits };
+
+  const change = useCallback(
+    (patch: Partial<Fields>) => {
+      setEdits((current) => ({ ...current, ...patch }));
+      setError(null);
+      clearCheckResult();
+      // A different file has a different owner.
+      if (patch.file !== undefined) {
+        setTakenBy(null);
+        setTakeOver(false);
+      }
+    },
+    [clearCheckResult],
+  );
+
   const exists = Boolean(info?.mailbox);
   // Without a mailbox only switching it on is a change.
   const dirty = Boolean(
@@ -97,8 +80,8 @@ export function useAgentMailbox(api: ApiClient | undefined, botId: string | unde
     setError(null);
     try {
       const next = await saveMailbox(client, botId, input);
-      setInfo(next);
-      setFields(fieldsOf(next));
+      apply(next);
+      setEdits({});
       setTakenBy(null);
       setTakeOver(false);
       return !next.mailbox?.last_error;
@@ -112,37 +95,21 @@ export function useAgentMailbox(api: ApiClient | undefined, botId: string | unde
     }
   };
 
-  const checkNow = async () => {
-    if (!client || !botId || checking) return;
-    setChecking(true);
-    setCheckResult(null);
-    setError(null);
-    try {
-      const result = await checkMailbox(client, botId);
-      // Only the status: edits not yet saved stay.
-      setInfo(result.info);
-      // A failure's text is already shown in the status.
-      setCheckResult(result.info.mailbox?.last_error ? 'Check failed.' : result.summary);
-    } catch (err) {
-      setError((err as Error).message || 'Could not check the mailbox');
-    } finally {
-      setChecking(false);
-    }
-  };
-
+  const result = data.checkResult;
   return {
-    available: Boolean(api && botId) && supported,
+    available: Boolean(api && botId) && data.supported,
     info,
     fields,
     change,
     dirty,
     save,
     saving,
-    checkNow,
-    checking,
-    checkResult,
-    loadError,
-    error,
+    checkNow: data.checkNow,
+    checking: data.checking,
+    // A failure's text is already shown in the status.
+    checkResult: result && !result.requestFailed ? (result.failed ? 'Check failed.' : result.text) : null,
+    loadError: data.loadError,
+    error: error ?? (result?.requestFailed ? result.text : null),
     takenBy,
     takeOver,
     moveHere: () => setTakeOver(true),

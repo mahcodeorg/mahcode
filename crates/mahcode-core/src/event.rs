@@ -428,6 +428,13 @@ pub enum SystemEvent {
         /// Context version after the change.
         version: i64,
     },
+    /// A bot's agent mailbox changed: its settings or what a check found.
+    /// Clients refetch `GET /api/bots/{id}/mailbox`. It names no session, so
+    /// clients that do not know it drop it.
+    MailboxChanged {
+        /// Bot whose mailbox changed.
+        bot_id: String,
+    },
     /// A runner turn completed for a session; the TUI finalizes its animation.
     TurnCompleted {
         /// Session whose turn completed.

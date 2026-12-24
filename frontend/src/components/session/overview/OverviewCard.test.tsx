@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { contextView } from '../../../session/telemetry';
 import { OverviewCard, type OverviewData } from './OverviewCard';
 
@@ -28,6 +28,10 @@ const render = (d: OverviewData, mode: 'floating' | 'popover' = 'floating') =>
   renderToStaticMarkup(<OverviewCard data={d} mode={mode} onJumpToChange={() => undefined} onOpenChild={() => undefined} onCollapse={() => undefined} />);
 
 describe('OverviewCard', () => {
+  // The MCP list is folded unless the user opened it before.
+  beforeEach(() => vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'mahcode.overview.mcp.open' ? '1' : null), setItem: () => undefined }));
+  afterEach(() => vi.unstubAllGlobals());
+
   it('renders changes, subagent counts, and four MCP rows with see-all without a redundant footer', () => {
     const html = render(data());
     expect(html).toContain('+452');
@@ -74,7 +78,7 @@ describe('OverviewCard', () => {
     expect(html).toContain('aria-label="Not started"');
     expect(html).toContain('bg-faint');
     expect(html).toContain('Check now');
-    expect(html).not.toContain('connected</span>');
+    expect(html).toContain('0/1 connected');
   });
 
   it('shows a checking state instead of Check now while a live check runs', () => {

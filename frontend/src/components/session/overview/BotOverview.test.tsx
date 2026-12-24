@@ -159,7 +159,9 @@ describe('BotOverview', () => {
     expect(html).toContain('Audit PR #42');
     expect(html).toContain('Stop Fix flaky test');
     expect(html).toContain('question');
-    expect(html).toContain('local-mahcode');
+    expect(html).toContain('1/1 connected');
+    // The server list is folded until asked for.
+    expect(html).not.toContain('local-mahcode');
     expect(html).toContain('bg-shell');
     expect(html).not.toContain('Show all (');
     expect(html).not.toContain('quota buckets');
