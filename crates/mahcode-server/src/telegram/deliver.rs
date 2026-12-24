@@ -111,7 +111,7 @@ impl TelegramHandle {
         let bot = state.db.get_bot(&target.bot_id).ok().flatten();
         let usable = bot.is_some_and(|bot| {
             bot.session_id == target.session_id
-                && state.db.bot_telegram(&bot.id).is_ok_and(|s| s.enabled)
+                && self.allowed(&state.db, &bot, message.chat_id)
         });
         if !usable {
             self.drop_inbound(&[message.message_id]);
@@ -126,6 +126,11 @@ impl TelegramHandle {
         let Some((content, saved)) = self.gather(&state, &message, &target).await else {
             return;
         };
+        // Unpaired or unlinked while its files were downloading.
+        if !self.holds(message.message_id) {
+            crate::telegram::files_in::remove(&saved).await;
+            return;
+        }
         let outcome =
             put_into_session(&state, target.session_id, message.message_id, content).await;
         let Outcome::Refused(why) = outcome else {
@@ -143,7 +148,7 @@ impl TelegramHandle {
             .chat
             .inbox
             .iter()
-            .filter(|m| m.target.is_some())
+            .filter(|m| m.target.is_some() && m.scheduled_at.is_none())
             .map(|m| m.message_id)
             .collect();
         for message_id in waiting {
@@ -162,6 +167,11 @@ impl TelegramHandle {
             let handle = self.clone();
             tokio::spawn(async move { handle.respond(prompt_id, None).await });
         }
+    }
+
+    fn holds(&self, message_id: MessageId) -> bool {
+        let shared = self.lock();
+        shared.chat.inbox.iter().any(|m| m.message_id == message_id)
     }
 
     pub(super) fn drop_inbound(&self, ids: &[MessageId]) {

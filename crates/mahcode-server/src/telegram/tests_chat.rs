@@ -32,6 +32,8 @@ mod files_in;
 mod files_out;
 #[path = "tests_permissions.rs"]
 mod permissions;
+#[path = "tests_personal.rs"]
+mod personal;
 #[path = "tests_prompts.rs"]
 mod prompts;
 #[path = "tests_stop.rs"]

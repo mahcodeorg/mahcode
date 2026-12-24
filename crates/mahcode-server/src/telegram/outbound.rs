@@ -7,7 +7,7 @@ use super::api::{ApiError, TelegramApi};
 use super::files_out::Outgoing;
 use super::format;
 use super::prompts::header;
-use super::{Problem, TelegramHandle};
+use super::{Problem, Role, TelegramHandle};
 use crate::db_bots::BotRecord;
 
 const RETRIES: usize = 3;
@@ -45,25 +45,21 @@ async fn send_one(api: &TelegramApi, chat_id: i64, part: &format::Part) -> Resul
 }
 
 impl TelegramHandle {
-    /// Send `markdown` as `bot` to every linked chat (or only `chat`). Nothing
-    /// is sent while the integration or the bot's switch is off.
-    pub(crate) async fn send_as_bot(
+    /// The chats of `bot` (only `chat` of them, if given) and the API.
+    fn audience(
         &self,
+        db: &crate::db::Database,
         bot: &BotRecord,
         chat: Option<i64>,
-        markdown: &str,
-    ) -> Result<(), SendError> {
-        let db = self.app().ok_or(SendError::Unavailable)?.db;
-        let settings = db
-            .bot_telegram(&bot.id)
-            .map_err(|_| SendError::Unavailable)?;
-        if !settings.enabled {
-            return Err(SendError::BotOff);
-        }
-        let parts = format::render(settings.emoji_for(bot), &bot.name, markdown);
-        // Parts of two messages must not interleave.
-        let _order = self.inner.send_order.lock().await;
-        let (api, chats) = self.active_chats().ok_or(SendError::Unavailable)?;
+    ) -> Result<(TelegramApi, Vec<i64>), SendError> {
+        let api = self.api().ok_or(SendError::Unavailable)?;
+        let chats: Vec<i64> = {
+            let shared = self.lock();
+            if !shared.serves(db, bot) {
+                return Err(SendError::BotOff);
+            }
+            shared.recipients(bot)
+        };
         let chats: Vec<i64> = chats
             .into_iter()
             .filter(|c| chat.is_none_or(|wanted| wanted == *c))
@@ -71,8 +67,46 @@ impl TelegramHandle {
         if chats.is_empty() {
             return Err(SendError::Unavailable);
         }
+        Ok((api, chats))
+    }
+
+    /// The bot's emoji and name; none where the chat has only one bot.
+    fn heading(
+        &self,
+        db: &crate::db::Database,
+        bot: &BotRecord,
+    ) -> Result<Option<(String, String)>, SendError> {
+        if self.role() == Role::Personal {
+            return Ok(None);
+        }
+        let settings = db
+            .bot_telegram(&bot.id)
+            .map_err(|_| SendError::Unavailable)?;
+        Ok(Some((settings.emoji_for(bot).to_string(), bot.name.clone())))
+    }
+
+    /// Send `markdown` as `bot` to its chats (or only `chat`). Nothing is sent
+    /// while the integration or the bot's access is off.
+    pub(crate) async fn send_as_bot(
+        &self,
+        bot: &BotRecord,
+        chat: Option<i64>,
+        markdown: &str,
+    ) -> Result<(), SendError> {
+        let db = self.app().ok_or(SendError::Unavailable)?.db;
+        let parts = match self.heading(&db, bot)? {
+            Some((emoji, name)) => format::render(&emoji, &name, markdown),
+            None => format::render_bare(markdown),
+        };
+        // Parts of two messages must not interleave.
+        let _order = self.inner.send_order.lock().await;
+        let (api, chats) = self.audience(&db, bot, chat)?;
         for chat_id in chats {
             for part in &parts {
+                // Access can end between two parts.
+                if !self.allowed(&db, bot, chat_id) {
+                    break;
+                }
                 match send_one(&api, chat_id, part).await {
                     Ok(message_id) => self.record_sent(chat_id, message_id, &bot.id),
                     Err(error) => {
@@ -88,28 +122,24 @@ impl TelegramHandle {
         Ok(())
     }
 
-    /// Send `files` as `bot` to every linked chat, each captioned with the
-    /// bot header.
+    /// Send `files` as `bot` to its chats.
     pub(super) async fn send_files(
         &self,
         bot: &BotRecord,
         files: &[Outgoing],
     ) -> Result<(), SendError> {
         let db = self.app().ok_or(SendError::Unavailable)?.db;
-        let settings = db
-            .bot_telegram(&bot.id)
-            .map_err(|_| SendError::Unavailable)?;
-        if !settings.enabled {
-            return Err(SendError::BotOff);
-        }
-        let caption = header(settings.emoji_for(bot), &bot.name);
+        let caption = self
+            .heading(&db, bot)?
+            .map(|(emoji, name)| header(&emoji, &name))
+            .unwrap_or_default();
         let _order = self.inner.send_order.lock().await;
-        let (api, chats) = self.active_chats().ok_or(SendError::Unavailable)?;
-        if chats.is_empty() {
-            return Err(SendError::Unavailable);
-        }
+        let (api, chats) = self.audience(&db, bot, None)?;
         for chat_id in chats {
             for file in files {
+                if !self.allowed(&db, bot, chat_id) {
+                    break;
+                }
                 let mut photo = file.photo;
                 let mut waits = 0;
                 let message_id = loop {

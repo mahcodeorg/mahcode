@@ -25,7 +25,8 @@ pub(crate) enum Need {
 pub(crate) fn need(name: &str) -> Need {
     use Permission::{Browser, Mahcode, Memory, Schedules};
     match name {
-        "permission_prompt" | "bot_get" => Need::Nothing,
+        // Its own person only; offered and accepted only when the bot is paired.
+        "permission_prompt" | "bot_get" | "send_telegram" => Need::Nothing,
         "bot_context_get" | "bot_context_save" | "memory_search" | "memory_remember" => {
             Need::Switch(Memory)
         }

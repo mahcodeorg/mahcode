@@ -531,15 +531,21 @@ impl TelegramApi {
         .await
     }
 
-    pub async fn set_commands(&self) -> Result<(), ApiError> {
-        self.simple(
-            "setMyCommands",
-            json!({ "commands": [
-                { "command": "bots", "description": "Choose which bot to talk to" },
-                { "command": "stop", "description": "Stop the current bot's running turn" },
-                { "command": "help", "description": "How this works" },
-            ] }),
-        )
-        .await
+    /// Register the command menu; `choosing` adds `/bots`, for a chat with
+    /// several bots.
+    pub async fn set_commands(&self, choosing: bool) -> Result<(), ApiError> {
+        let mut commands = vec![
+            json!({ "command": "stop", "description": "Stop what the bot is doing" }),
+            json!({ "command": "help", "description": "How this works" }),
+        ];
+        if choosing {
+            commands = vec![
+                json!({ "command": "bots", "description": "Choose which bot to talk to" }),
+                json!({ "command": "stop", "description": "Stop the current bot's running turn" }),
+                json!({ "command": "help", "description": "How this works" }),
+            ];
+        }
+        self.simple("setMyCommands", json!({ "commands": commands }))
+            .await
     }
 }

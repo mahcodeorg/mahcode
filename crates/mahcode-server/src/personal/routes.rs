@@ -143,6 +143,9 @@ pub(crate) async fn delete(state: &AppState, bot: &BotRecord, delete_folder: boo
             return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", error.to_string());
         }
     }
+    if let Some(telegram) = crate::telegram::TelegramHandle::for_state(state) {
+        telegram.personal().forget_bot(&bot.id);
+    }
     if let Err(error) = state.db.delete_schedules_for_bot(&bot.id) {
         tracing::warn!(bot_id = %bot.id, %error, "failed to delete bot-targeted schedules");
     }

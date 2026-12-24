@@ -25,16 +25,17 @@ pub(crate) fn telegram_routes() -> Router<AppState> {
         .route("/api/v1/telegram/links/{user_id}", delete(unlink))
         .route("/api/v1/telegram/test", post(test_message))
         .route("/api/v1/telegram/enabled", put(enabled))
+        .merge(super::routes_personal::personal_routes())
 }
 
-type Handle = Option<Extension<TelegramHandle>>;
-type Caller = Option<Extension<RelayCaller>>;
+pub(super) type Handle = Option<Extension<TelegramHandle>>;
+pub(super) type Caller = Option<Extension<RelayCaller>>;
 
-fn error_body(status: StatusCode, code: &str, message: String) -> Response {
+pub(super) fn error_body(status: StatusCode, code: &str, message: String) -> Response {
     (status, Json(json!({ "error": code, "message": message }))).into_response()
 }
 
-fn forbidden() -> Response {
+pub(super) fn forbidden() -> Response {
     error_body(
         StatusCode::FORBIDDEN,
         "relay_forbidden",
@@ -51,6 +52,9 @@ impl IntoResponse for TelegramError {
             Self::NotLinked => (StatusCode::CONFLICT, "not_linked"),
             Self::AlreadyLinked => (StatusCode::CONFLICT, "already_linked"),
             Self::Disabled => (StatusCode::CONFLICT, "disabled"),
+            Self::SameToken(_) => (StatusCode::CONFLICT, "same_token"),
+            Self::NoSuchBot => (StatusCode::NOT_FOUND, "no_such_bot"),
+            Self::BotPaired => (StatusCode::CONFLICT, "bot_paired"),
             Self::Upstream(_) => (StatusCode::BAD_GATEWAY, "telegram_upstream"),
             Self::Storage(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         };
@@ -65,7 +69,7 @@ fn reply(handle: &TelegramHandle, caller: &Caller, result: Result<(), TelegramEr
     }
 }
 
-fn required(handle: Handle) -> Result<TelegramHandle, TelegramError> {
+pub(super) fn required(handle: Handle) -> Result<TelegramHandle, TelegramError> {
     handle
         .map(|Extension(handle)| handle)
         .ok_or(TelegramError::Unavailable)

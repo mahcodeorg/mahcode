@@ -12,6 +12,9 @@ pub struct PersonalPrompt {
     pub permissions: BotPermissions,
 }
 
+/// Added while someone is paired with the bot on Telegram.
+pub(crate) const TELEGRAM_LINE: &str = "The person may write from Telegram. Your answer to such a message or to a scheduled run is delivered to them there automatically, so just answer them; use `send_telegram` only for files or a message apart from that answer.";
+
 /// The whole charter. `external` adds the line about the MCP server.
 pub(crate) fn charter(
     personal: &PersonalPrompt,
@@ -20,6 +23,7 @@ pub(crate) fn charter(
     instructions: &str,
     memory_enabled: bool,
     external: bool,
+    telegram: bool,
 ) -> String {
     let permissions = &personal.permissions;
     let remember = if memory_enabled && permissions.memory {
@@ -52,6 +56,9 @@ pub(crate) fn charter(
         note.push_str(&format!(
             "For a reminder or anything repeated, use `create_automation`. It messages you in this chat; that message isn't the person talking. Ask first only if the schedule is your own idea. (Your schedules use `target_bot_id: {bot_id}`.)\n"
         ));
+    }
+    if telegram {
+        note.push_str(&format!("{TELEGRAM_LINE}\n"));
     }
     if external {
         note.push_str(

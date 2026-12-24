@@ -231,6 +231,7 @@ pub(crate) fn prepare(policy: &Policy, engine: ExternalEngineKind, session_id: S
                     .chain(crate::mcp_automation_tools::tools_catalog().iter())
                     .chain(crate::browser_pin::tools_catalog().iter())
                     .chain(crate::session_ttl::tools_catalog().iter())
+                    .chain(crate::telegram::tool::tools_catalog().iter())
                     .filter_map(|tool| tool["name"].as_str())
                     .chain(["memory_search", "memory_remember"])
                     .filter(|name| super::guard::offers(policy, name))
