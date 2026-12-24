@@ -31,7 +31,7 @@ export function groupToolCards(cards: ToolCardState[]): ToolSegment[] {
 
   for (const card of cards) {
     const renderer = selectRenderer(card.name, card.args);
-    if (toolKind(renderer, card.name) === 'quiet') {
+    if (toolKind(renderer, card.name, card.steered) === 'quiet') {
       quietRun.push(card);
     } else {
       flushQuiet();

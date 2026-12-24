@@ -23,7 +23,7 @@ use futures_util::StreamExt;
 use mahcode_core::{EventBus, Message, MessageId, SessionId, SystemEvent, TokenUsage, ToolCall};
 use serde_json::json;
 
-use crate::{BoxStreamChunk, ProviderError, StreamChunk};
+use crate::{BoxStreamChunk, ProviderError, StreamChunk, ToolCallDelta};
 
 // ---------------------------------------------------------------------------
 // StreamAccumulator
@@ -101,7 +101,8 @@ impl StreamAccumulator {
                 }
             }
             StreamChunk::ToolCall(delta) => {
-                let entry = self.tool_calls_in_progress.entry(delta.index).or_insert((
+                let index = self.slot_of(&delta);
+                let entry = self.tool_calls_in_progress.entry(index).or_insert((
                     None,
                     None,
                     String::new(),
@@ -123,6 +124,26 @@ impl StreamAccumulator {
             StreamChunk::Done(_) => {}
         }
         Ok(())
+    }
+
+    /// The call a fragment belongs to. Unnumbered fragments are matched by
+    /// id; a new id or name starts a call, bare arguments continue the last.
+    fn slot_of(&self, delta: &ToolCallDelta) -> usize {
+        if delta.index != ToolCallDelta::UNNUMBERED {
+            return delta.index;
+        }
+        let calls = &self.tool_calls_in_progress;
+        let known = calls
+            .iter()
+            .find(|(_, call)| delta.id.is_some() && call.0 == delta.id)
+            .map(|(index, _)| *index);
+        let last = calls.keys().next_back().copied();
+        let starts = delta.id.is_some() || delta.name.is_some();
+        match (known, last) {
+            (Some(index), _) => index,
+            (None, Some(last)) if !starts => last,
+            (None, last) => last.map_or(0, |index| index + 1),
+        }
     }
 
     /// Materialize the accumulated buffers into one assistant [`Message`].

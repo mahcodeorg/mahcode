@@ -1,6 +1,6 @@
 # MCP Server Interoperability
 
-Mahcode discovers MCP servers registered in Codex, OpenCode, and Claude Code when it starts an agent turn. Discovered tools are added to the manager and child-agent tool registries under namespaced names such as `mcp__codex__server__tool`. Use the built-in `mcp_status` tool to see which registrations connected or why one was skipped.
+Mahcode discovers MCP servers registered in Codex, OpenCode, and Claude Code when it starts an agent turn. Discovered tools are available to the manager and child agents under namespaced names such as `mcp__server__tool` (loaded on demand, see below). Use the built-in `mcp_status` tool to see which registrations connected or why one was skipped.
 
 ## Built-in mahcode tools (native sessions)
 
@@ -14,6 +14,32 @@ Sessions on an API provider have mahcode's own tools built in, as `mcp__local-ma
 - **Former native tools:** `automations` is replaced by the automation tools; `memory` only keeps `list` and `forget` alongside `memory_search` / `memory_remember`. Agent profiles that name `automations` or `memory` still get the matching tools.
 
 `mcp_status` and `GET /api/sessions/{id}/mcp` show `local-mahcode` as `built in` and connected.
+
+## Project Bots never wait
+
+A Project Bot is woken in its chat when a session it created finishes, fails, is stopped or needs input, so it is given no way to block (`bot_catalog.rs`, applied to the native tools and to `tools/list`):
+
+- `wait_for_session` and `wait_idle` are not listed, and `send_message` has no `wait`, `stream`, `include_thinking` or `timeout_*`. Built-in agent tools (`spawn_agent`, `subagent`, `agents`, child-session controls) are not registered.
+- A bot that calls a wait tool or passes `wait` anyway (old history, a cached list) gets an immediate answer. On a session it does not own this registers a one-time wake (`bot_wakes` table). Two bots cannot watch each other.
+- `create_session` from a bot without `parent_session_id` makes the bot the owner; `hidden` and TTL keep their defaults.
+- A wake the bot cannot take (stopped, or asking the user a question) is kept and delivered later. A daemon restart turns watches and interrupted workers into kept wakes.
+- The caller is known natively, and for external CLIs from `MAHCODE_SESSION_ID`, which the daemon sets on a bot's CLI and `mahcode mcp serve` sends as `X-Mahcode-Session-Id`. Claude Code and Antigravity pass it to their MCP servers. Codex filters the environment of MCP servers, so a Codex bot is likely treated as an unknown caller: it sees the shared list and its wait calls block.
+
+Every other caller keeps the wait tools.
+
+## On-demand tool loading (native sessions)
+
+A request carries full schemas only for the core tools. Everything else is listed by name under "More tools" in the system prompt and reached through `tool_search` and `tool_call`. External CLI sessions are not affected.
+
+- **Always loaded** (`ALWAYS_LOADED` in `mahcode-agent/src/on_demand.rs`): `read`, `write`, `edit`, `patch`, `shell`, `process_*`, `glob`, `grep`, `todo`, `question`, `skill`, `agents`, `spawn_agent`, `web_search`, `web_fetch`, and mahcode's `create_session`, `send_message`, `get_models`, `create_automation`, `list_automations`, `memory_search`, `memory_remember`. The last group has shorter wording than the shared catalog (`native_mcp_brief.rs`).
+- **Deferred:** all other mahcode tools, every external MCP tool, browser tools, child-session controls, `subagent`, `memory`, `mcp_status`, `web_crawl`, `web_screenshot`. Under 6,000 characters of deferrable schemas, they are sent directly instead.
+- **`tool_search`:** keywords (typo-tolerant, over names and descriptions), `select:name1,name2`, or `server:<name>`.
+- **Calls** are resolved to the real tool before anything sees them, so permission prompts, profile allow/deny lists, guards, transcripts and tool cards show the real name. Calling a deferred tool directly by name works too. Arguments that do not fit return the schema.
+- **Live catalog:** `tool_search` re-reads the configuration and re-lists every external server; `tool_call` picks up configuration changes and `notifications/tools/list_changed`; a miss or failure re-reads once (rate-limited). Added, changed and removed tools and servers therefore apply within the running turn, with the same trust and profile rules. The name list in the system prompt updates at the next turn.
+- **Prompt cache:** the tool array and name list are identical between requests while the catalog is unchanged. The list is capped at 3,000 characters; past that, the largest servers are shown as a tool count.
+- `mcp_status` shows the servers as of the start of the turn.
+
+`mahcode mcp serve` (used by external CLIs) declares no `listChanged` capability and sends no `tools/list_changed`, so a CLI keeps the catalog it listed until it lists again.
 
 ## Configuration sources
 
@@ -81,7 +107,7 @@ In addition to consuming external MCP servers, **Mahcode provides first-class na
 | `pin_browser` | `session_id` (string, required), `pid` (integer), `browser_pid` (integer), `user_data_dir` (string) | *(Requires `--features browser`)* Externally pin a session to one connected browser (at least one selector required). Prevents `browser_select` overrides and fails closed if the pinned browser disconnects. |
 | `set_session_ttl` | `session_id` (string, required), `ttl_seconds` (integer 300–7776000, or `null`; required) | Change or clear the inactivity TTL of a top-level session. `null` keeps the session forever. Unknown sessions and subagent sessions are rejected. |
 | `send_message` | `session_id` (string, required), `content` (string, required), `model` (string), `mode` ("auto" \| "steer" \| "queue", default "auto"), `wait` (bool, default false), `timeout_seconds` (number, default 60, max 600), `timeout_ms` (number, default 60000, max 600000) | Send a prompt or user instruction. An idle session starts a turn. A busy session gets the message injected into its **running** turn (seen at the next step boundary), not queued behind it; see [Sending to a busy session](#sending-to-a-busy-session). The result carries `message_id` and `delivery` (`"steered"`, `"started"` or `"queued"`). When `wait: true`, waits for the session to go idle via event bus notifications (for a steered message: the turn that received it). |
-| `wait_for_session` | `session_id` (string, required), `timeout_seconds` (number, default 60, max 600), `timeout_ms` (number, default 60000, max 600000) | Wait for a session turn to finish processing without polling loops. Subscribes to internal event notifications and immediately returns final execution status, `processing: false`, `timed_out` flag, the latest assistant response message (`latest_result`), and `error` (the failure text from `ErrorOccurred`, e.g. a provider 429 / quota message, when `status` is `"failed"`; `null` otherwise). The REST endpoint `GET /api/v1/sessions/{id}/wait` includes the same `error` field. |
+| `wait_for_session` | `session_id` (string, required), `timeout_seconds` (number, default 60, max 600), `timeout_ms` (number, default 60000, max 600000) | Wait for a session turn to finish processing without polling loops. Not offered to Project Bots (see [Project Bots never wait](#project-bots-never-wait)). Subscribes to internal event notifications and immediately returns final execution status, `processing: false`, `timed_out` flag, the latest assistant response message (`latest_result`), and `error` (the failure text from `ErrorOccurred`, e.g. a provider 429 / quota message, when `status` is `"failed"`; `null` otherwise). The REST endpoint `GET /api/v1/sessions/{id}/wait` includes the same `error` field. |
 | `wait_idle` | `session_id` (string, required), `timeout_seconds` (number, default 60, max 600), `timeout_ms` (number) | Alias for `wait_for_session`. |
 | `get_session_status` | `session_id` (string, required) | One-shot snapshot of status, active subagents, pending question, `latest_result`, and `error` (when failed). Not for waiting: use `wait_for_session` (one long call, re-call on `timed_out`) instead of polling this. |
 | `list_automations` | `project_id` (string) | List automations (scheduled prompts that start a new session in a project) with `schedule_description`, `next_run_at` and `last_run`. |
@@ -98,8 +124,9 @@ In addition to consuming external MCP servers, **Mahcode provides first-class na
 
 `send_message` is built for orchestrators that correct an agent while it works:
 
-- **`mode: "auto"` (default):** if the session has a running turn, the message is handed to it as a steer, exactly like the websocket `steer` command. The runner takes it at its next safe step boundary (after the current model response or tool batch), persists it once with the returned `message_id`, and continues the same turn with it. No separate turn runs afterwards. If the session is idle, a new turn starts.
+- **`mode: "auto"` (default):** if the session has a running turn, the message is handed to it as a steer, exactly like the websocket `steer` command. The runner takes it at its next safe step boundary (after the current model response and its tool calls; it cancels neither), persists it once with the returned `message_id`, and continues the same turn with it. No separate turn runs afterwards. If the session is idle, a new turn starts.
 - **Never lost:** if the running turn ends before reaching a step boundary (the steer is refused by its final drain), the message is started as a new turn with the same `message_id`.
+- **Forcing a waiting message:** people can push it through with "Interrupt and send now" in the web app (websocket `force_steer`). It cancels the running response or tools, keeps finished results and continues the same turn with every waiting message. There is deliberately no MCP parameter for it.
 - **Stops win:** a steer is only accepted by a live turn. A turn whose cancellation fired refuses it, and a steer still waiting when `debug_cancel_subagent` / `POST /api/sessions/{id}/cancel` stops the session is discarded together with queued turns (it counts in `discarded_turns`). Neither clears the manual stop latch.
 - **`mode: "steer"`:** only steer. Returns a tool error and sends nothing when no turn is running. Once handed to a running turn it behaves like `auto`.
 - **`mode: "queue"`:** the previous behaviour: always a separate new turn, which waits for the running turn to release the session.

@@ -1,6 +1,6 @@
 //! In-memory permission request coordination and project-local directory grants.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -67,7 +67,12 @@ pub struct PermissionCoordinator {
     prompt_tx: broadcast::Sender<PermissionPrompt>,
     grant_write_lock: Arc<Mutex<()>>,
     prompt_permit: Arc<Semaphore>,
+    /// The latest decisions, so a late answer elsewhere can say what happened.
+    decided: Arc<Mutex<VecDeque<(String, PermissionDecision)>>>,
 }
+
+/// Decisions remembered by [`PermissionCoordinator::decision_of`].
+const DECIDED_LIMIT: usize = 200;
 
 impl PermissionCoordinator {
     pub fn new() -> Self {
@@ -77,7 +82,19 @@ impl PermissionCoordinator {
             prompt_tx,
             grant_write_lock: Arc::default(),
             prompt_permit: Arc::new(Semaphore::new(1)),
+            decided: Arc::default(),
         }
+    }
+
+    /// How a request that is no longer pending was decided; `None` when it was
+    /// cancelled (or decided long ago).
+    pub(crate) fn decision_of(&self, request_id: &str) -> Option<PermissionDecision> {
+        self.decided
+            .lock()
+            .expect("permission lock poisoned")
+            .iter()
+            .find(|(id, _)| id == request_id)
+            .map(|(_, decision)| *decision)
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<PermissionPrompt> {
@@ -173,6 +190,13 @@ impl PermissionCoordinator {
         } else {
             decision
         };
+        {
+            let mut decided = self.decided.lock().expect("permission lock poisoned");
+            decided.push_back((request_id.to_string(), resolved_decision));
+            while decided.len() > DECIDED_LIMIT {
+                decided.pop_front();
+            }
+        }
         request
             .decision_tx
             .send(resolved_decision)

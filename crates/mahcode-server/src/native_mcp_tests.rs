@@ -169,3 +169,28 @@ async fn cancellation_stops_a_waiting_call_and_calls_do_not_block_each_other() {
     let result = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("stops").unwrap();
     assert_eq!(result.unwrap_err(), ToolError::Cancelled);
 }
+
+#[test]
+fn shortened_wording_matches_the_shared_catalog_and_leaves_it_alone() {
+    let h = harness();
+    let catalog = crate::mcp::handle_tools_list(&h.state);
+    let entry = |name: &str| {
+        catalog["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap().clone()
+    };
+    for (name, property, text) in super::brief::BRIEF {
+        let shared = entry(name);
+        if property.is_empty() {
+            assert_ne!(shared["description"], json!(text), "external engines keep the full text");
+        } else {
+            assert!(shared["inputSchema"]["properties"].get(property).is_some(), "{name}.{property}");
+        }
+    }
+    for name in ["create_session", "send_message", "create_automation"] {
+        let shared = entry(name)["inputSchema"]["properties"].clone();
+        let native = tool(&h.state, name).parameters_schema()["properties"].clone();
+        for (key, property) in shared.as_object().unwrap() {
+            assert_eq!(native[key]["type"], property["type"], "{name}.{key}");
+            assert_eq!(native[key]["enum"], property["enum"], "{name}.{key}");
+        }
+    }
+}

@@ -492,6 +492,7 @@ impl Database {
         db_migrations::migrate_provider_charges(&conn)?;
         automations::migrate_automations(&conn)?;
         crate::db_migrations_bots::migrate_bots(&conn)?;
+        crate::db_bot_wakes::migrate_bot_wakes(&conn)?;
         crate::db_memories::migrate_memories(&conn)?;
         crate::db_combine::migrate_combine_jobs(&conn)?;
         processes::migrate_background_processes(&conn)?;
@@ -733,6 +734,23 @@ impl Database {
         )?;
         crate::message_origin::stamp_pending(&conn, message.id);
         Ok(message.id)
+    }
+
+    pub(crate) fn message_exists(&self, id: MessageId) -> Result<bool, ServerError> {
+        Ok(self.lock().query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?1)",
+            params![id.0],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Why the session's last run failed, if it did.
+    pub(crate) fn session_last_error(&self, id: SessionId) -> Result<Option<String>, ServerError> {
+        Ok(self.lock().query_row(
+            "SELECT last_error FROM sessions WHERE id = ?1",
+            params![id.0],
+            |row| row.get(0),
+        )?)
     }
 
     /// Insert a client message exactly once, allowing an identical retry after reconnect.

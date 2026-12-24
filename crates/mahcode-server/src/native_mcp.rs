@@ -18,6 +18,9 @@ use crate::AppState;
 use crate::mcp::{ERR_INTERNAL_ERROR, MethodError};
 use crate::mcp_client::McpServerStatus;
 
+#[path = "native_mcp_brief.rs"]
+mod brief;
+
 /// Server name the tools are exposed under.
 pub(crate) const SERVER: &str = "local-mahcode";
 /// Prefix of every built-in tool name.
@@ -39,20 +42,37 @@ struct NativeTool {
 
 /// The built-in tools, per the current settings (memory may be switched off).
 pub(crate) fn tools(state: &AppState) -> Vec<Arc<dyn AsyncTool>> {
+    tools_for(state, None)
+}
+
+/// [`tools`] as `caller` sees them (see `bot_catalog`).
+fn tools_for(state: &AppState, caller: Option<SessionId>) -> Vec<Arc<dyn AsyncTool>> {
+    let bot = crate::bot_wait::bot_caller(state, caller).is_some();
     let catalog = crate::mcp::handle_tools_list(state);
     let entries = catalog["tools"].as_array().cloned().unwrap_or_default();
     entries
         .into_iter()
         .filter_map(|entry| {
             let remote = entry["name"].as_str().filter(|n| !excluded(n))?.to_string();
+            if bot && crate::bot_catalog::hidden(&remote)
+                || remote == crate::telegram::tool::NAME
+                    && !crate::telegram::tool::listed_for(state, caller)
+            {
+                return None;
+            }
             let mut parameters = entry["inputSchema"].clone();
+            let mut description = entry["description"].as_str().unwrap_or_default().to_string();
+            brief::shorten(&remote, &mut description, &mut parameters);
+            if bot {
+                crate::bot_catalog::adapt(&remote, &mut description, &mut parameters);
+            }
             if remote == "create_automation" {
                 optional_project(&mut parameters);
             }
             Some(Arc::new(NativeTool {
                 state: state.clone(),
                 name: format!("{PREFIX}{remote}"),
-                description: entry["description"].as_str().unwrap_or_default().to_string(),
+                description,
                 parameters,
                 remote,
             }) as Arc<dyn AsyncTool>)
@@ -60,9 +80,9 @@ pub(crate) fn tools(state: &AppState) -> Vec<Arc<dyn AsyncTool>> {
         .collect()
 }
 
-/// Register the built-in tools.
-pub(crate) fn register(registry: &mut ToolRegistry, state: &AppState) {
-    for tool in tools(state) {
+/// Register the built-in tools of `caller`'s session.
+pub(crate) fn register(registry: &mut ToolRegistry, state: &AppState, caller: Option<SessionId>) {
+    for tool in tools_for(state, caller) {
         registry.register(tool);
     }
 }

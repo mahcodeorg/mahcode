@@ -1,25 +1,18 @@
-import {
-  CheckCircle2,
-  Copy,
-  Cpu,
-  Laptop,
-  Lock,
-  Radio,
-  Server,
-  Smartphone,
-  Terminal,
-} from 'lucide-react';
+import { CalendarClock, Plug, Send, Sparkles } from 'lucide-react';
+import { BotAvatar } from './BotAvatar';
+import type { BotAvatarMood, BotSlug } from '../content/bots';
+import { DOWNLOAD_LINKS } from '../content/downloadLinks';
 
 export function HeroFlowGraphic() {
   const steps = [
-    { icon: Copy, label: 'Copy prompt', sub: 'One click' },
-    { icon: Terminal, label: 'Paste in your agent', sub: 'Claude Code, Codex, mahcode…' },
-    { icon: Cpu, label: 'Agent installs', sub: 'Follows the runbook' },
-    { icon: CheckCircle2, label: 'Done', sub: 'Ready to code', done: true },
+    { icon: Sparkles, label: 'Copy prompt', sub: 'One click' },
+    { icon: Send, label: 'Paste in your agent', sub: 'Any coding agent' },
+    { icon: Plug, label: 'Agent installs', sub: 'Follows the runbook' },
+    { icon: CalendarClock, label: 'Create a bot', sub: 'Start chatting', done: true },
   ];
 
   return (
-    <div className="hero-flow" aria-label="Agent-first install workflow">
+    <div className="hero-flow" aria-label="Install workflow">
       {steps.map((step, idx) => {
         const Icon = step.icon;
         return (
@@ -60,7 +53,6 @@ export function ConnectivityGraphic() {
       <div className="conn-diagram__header">
         <span className="conn-diagram__eyebrow">ZERO OPEN PORTS · NOISE IK E2E</span>
         <span className="conn-diagram__badge">
-          <Lock size={12} aria-hidden="true" />
           <span>Noise_IK_25519_ChaChaPoly_BLAKE2s</span>
         </span>
       </div>
@@ -68,10 +60,9 @@ export function ConnectivityGraphic() {
       <div className="conn-diagram__grid">
         <div className="conn-col">
           <div className="conn-node">
-            <Laptop size={16} className="conn-node__icon" aria-hidden="true" />
             <div>
               <div className="conn-node__title">Your machine(s)</div>
-              <div className="conn-node__sub">Home Mac · Work Linux · Cloud pod</div>
+              <div className="conn-node__sub">Daemon + bots · Home Mac · Work Linux · Cloud pod</div>
             </div>
           </div>
           <div className="conn-col__meta">Outbound WSS tunnel · works behind NAT</div>
@@ -79,28 +70,19 @@ export function ConnectivityGraphic() {
 
         <div className="conn-link" aria-hidden="true">
           <svg className="conn-link__svg" viewBox="0 0 120 24" fill="none">
-            <line
-              x1="4"
-              y1="12"
-              x2="116"
-              y2="12"
-              className="conn-link__line"
-            />
+            <line x1="4" y1="12" x2="116" y2="12" className="conn-link__line" />
           </svg>
           <span className="conn-link__label">⇄ WSS</span>
         </div>
 
         <div className="conn-col conn-col--relay">
           <div className="conn-node conn-node--relay">
-            <Server size={16} className="conn-node__icon" aria-hidden="true" />
             <div>
               <div className="conn-node__title">
                 <span className="conn-live-dot" aria-hidden="true" />
                 Your Relay
               </div>
-              <div className="conn-node__sub">
-                VPS · Home server · Container host · k8s
-              </div>
+              <div className="conn-node__sub">VPS · Home server · Container host · k8s</div>
             </div>
           </div>
           <div className="conn-col__meta">Forwards opaque encrypted bytes only</div>
@@ -108,20 +90,13 @@ export function ConnectivityGraphic() {
 
         <div className="conn-link" aria-hidden="true">
           <svg className="conn-link__svg" viewBox="0 0 120 24" fill="none">
-            <line
-              x1="4"
-              y1="12"
-              x2="116"
-              y2="12"
-              className="conn-link__line"
-            />
+            <line x1="4" y1="12" x2="116" y2="12" className="conn-link__line" />
           </svg>
           <span className="conn-link__label">⇄ E2E</span>
         </div>
 
         <div className="conn-col">
           <div className="conn-node">
-            <Smartphone size={16} className="conn-node__icon" aria-hidden="true" />
             <div>
               <div className="conn-node__title">Phone &amp; Mac apps</div>
               <div className="conn-node__sub">iPhone · Android · macOS</div>
@@ -139,21 +114,21 @@ export function JourneyStrip() {
     {
       href: '#daemon',
       num: '01',
-      icon: Terminal,
+      icon: Plug,
       title: 'Install daemon',
       status: 'CLI + TUI + Web UI',
     },
     {
       href: '#relay',
       num: '02',
-      icon: Radio,
+      icon: CalendarClock,
       title: 'Deploy relay',
       status: 'VPS, home, cloud, or k8s',
     },
     {
       href: '#phone',
       num: '03',
-      icon: Smartphone,
+      icon: Send,
       title: 'Connect devices',
       status: 'Android USB · iOS/Mac TestFlight',
     },
@@ -177,3 +152,16 @@ export function JourneyStrip() {
     </nav>
   );
 }
+
+/** Tiny decorative bot strip reused on the download page. */
+export function BotStrip({ bots }: { bots: { slug: BotSlug; mood: BotAvatarMood }[] }) {
+  return (
+    <div className="bot-strip" aria-hidden="true">
+      {bots.map((b, i) => (
+        <BotAvatar key={b.slug} slug={b.slug} size={30} mood={b.mood} delaySeconds={i * 0.4} />
+      ))}
+    </div>
+  );
+}
+
+export const DOWNLOAD_REPO_URL = DOWNLOAD_LINKS.repoUrl;

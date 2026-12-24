@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
@@ -17,6 +17,17 @@ pub(crate) const BOT_USERNAME: &str = "mahcode_test_bot";
 pub(crate) struct Recorded {
     pub updates: Vec<Value>,
     next_update_id: i64,
+    /// One sequence per chat for both sides, as in Telegram.
+    next_message_id: i64,
+    /// Accepted `sendMessage` bodies, with the id each got.
+    pub bodies: Vec<Value>,
+    pub toasts: Vec<String>,
+    /// `editMessageText` and `editMessageReplyMarkup` bodies.
+    pub edits: Vec<Value>,
+    /// Downloadable files by `file_id`.
+    pub files: HashMap<String, Vec<u8>>,
+    /// Multipart uploads: method and body.
+    pub uploads: Vec<(String, String)>,
     pub sent: Vec<(i64, String)>,
     pub offsets: Vec<i64>,
     pub calls: Vec<(String, Instant)>,
@@ -31,6 +42,17 @@ pub(crate) struct FakeTelegram {
     pub data: Arc<Mutex<Recorded>>,
 }
 
+async fn file(
+    State(data): State<Arc<Mutex<Recorded>>>,
+    Path((bot, _, id)): Path<(String, String, String)>,
+) -> (StatusCode, Vec<u8>) {
+    let data = data.lock().unwrap();
+    match data.files.get(&id) {
+        Some(bytes) if bot == format!("bot{TOKEN}") => (StatusCode::OK, bytes.clone()),
+        _ => (StatusCode::NOT_FOUND, Vec::new()),
+    }
+}
+
 pub(crate) fn error(code: u16, description: &str) -> (u16, Value) {
     (
         code,
@@ -38,11 +60,16 @@ pub(crate) fn error(code: u16, description: &str) -> (u16, Value) {
     )
 }
 
+fn user(id: i64) -> Value {
+    json!({ "id": id, "is_bot": false, "first_name": format!("User{id}"), "username": format!("user{id}") })
+}
+
 async fn method(
     State(data): State<Arc<Mutex<Recorded>>>,
     Path((bot, method)): Path<(String, String)>,
-    Json(body): Json<Value>,
+    raw: axum::body::Bytes,
 ) -> (StatusCode, Json<Value>) {
+    let body: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
     let scripted = {
         let mut data = data.lock().unwrap();
         data.calls.push((method.clone(), Instant::now()));
@@ -69,7 +96,37 @@ async fn method(
                 body["chat_id"].as_i64().unwrap(),
                 body["text"].as_str().unwrap().to_string(),
             ));
-            json!({ "message_id": data.sent.len() })
+            data.next_message_id += 1;
+            let id = data.next_message_id;
+            let mut recorded = body.clone();
+            recorded["message_id"] = id.into();
+            data.bodies.push(recorded);
+            json!({ "message_id": id })
+        }
+        "answerCallbackQuery" => {
+            let text = body["text"].as_str().unwrap_or_default().to_string();
+            data.lock().unwrap().toasts.push(text);
+            json!(true)
+        }
+        "editMessageText" | "editMessageReplyMarkup" => {
+            data.lock().unwrap().edits.push(body);
+            json!(true)
+        }
+        "sendPhoto" | "sendDocument" => {
+            let mut data = data.lock().unwrap();
+            data.next_message_id += 1;
+            let id = data.next_message_id;
+            data.uploads
+                .push((method.clone(), String::from_utf8_lossy(&raw).into_owned()));
+            json!({ "message_id": id })
+        }
+        "getFile" => {
+            let id = body["file_id"].as_str().unwrap().to_string();
+            if !data.lock().unwrap().files.contains_key(&id) {
+                let (status, value) = error(400, "Bad Request: invalid file_id");
+                return reply(status, value);
+            }
+            json!({ "file_id": id, "file_path": format!("documents/{id}") })
         }
         "getUpdates" => {
             let offset = body["offset"].as_i64().unwrap_or(0);
@@ -97,6 +154,8 @@ impl FakeTelegram {
         let data = Arc::new(Mutex::new(Recorded::default()));
         let router = Router::new()
             .route("/{bot}/{method}", post(method))
+            .layer(axum::extract::DefaultBodyLimit::disable())
+            .route("/file/{bot}/{folder}/{id}", get(file))
             .with_state(Arc::clone(&data));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -106,19 +165,90 @@ impl FakeTelegram {
 
     /// Queue a text message from user `from` in a chat of the given type.
     pub fn message(&self, from: i64, kind: &str, text: &str) {
+        self.text(from, kind, text, None);
+    }
+
+    /// Like [`Self::message`], as a swipe reply to `(message_id, text)`.
+    pub fn text(&self, from: i64, kind: &str, text: &str, reply: Option<(i64, &str)>) {
         let mut data = self.data.lock().unwrap();
         data.next_update_id += 1;
+        data.next_message_id += 1;
         let chat = if kind == "private" { from } else { -from };
-        let update = json!({
+        let mut update = json!({
             "update_id": data.next_update_id,
             "message": {
-                "message_id": data.next_update_id,
+                "message_id": data.next_message_id,
                 "chat": { "id": chat, "type": kind },
-                "from": { "id": from, "is_bot": false, "first_name": format!("User{from}"), "username": format!("user{from}") },
+                "from": user(from),
                 "text": text,
             }
         });
+        if let Some((message_id, original)) = reply {
+            update["message"]["reply_to_message"] = json!({
+                "message_id": message_id,
+                "chat": { "id": chat, "type": kind },
+                "text": original,
+            });
+        }
         data.updates.push(update);
+    }
+
+    /// Queue a message from `from` in the private chat with the given parts
+    /// (`photo`, `document`, `caption`, `voice`, ...).
+    pub fn media(&self, from: i64, parts: Value) {
+        let mut data = self.data.lock().unwrap();
+        data.next_update_id += 1;
+        data.next_message_id += 1;
+        let mut message = json!({
+            "message_id": data.next_message_id,
+            "chat": { "id": from, "type": "private" },
+            "from": user(from),
+        });
+        for (key, value) in parts.as_object().unwrap() {
+            message[key] = value.clone();
+        }
+        let update = json!({ "update_id": data.next_update_id, "message": message });
+        data.updates.push(update);
+    }
+
+    pub fn file_bytes(&self, id: &str, bytes: &[u8]) {
+        let mut data = self.data.lock().unwrap();
+        data.files.insert(id.into(), bytes.to_vec());
+    }
+
+    /// Queue a press of an inline button by `from` in the chat of user `chat`.
+    pub fn press(&self, from: i64, chat: i64, data_string: &str) {
+        let mut data = self.data.lock().unwrap();
+        data.next_update_id += 1;
+        let update = json!({
+            "update_id": data.next_update_id,
+            "callback_query": {
+                "id": format!("cb{}", data.next_update_id),
+                "from": user(from),
+                "message": { "message_id": data.next_message_id, "chat": { "id": chat, "type": "private" } },
+                "data": data_string,
+            }
+        });
+        data.updates.push(update);
+    }
+
+    /// Callback data of the buttons under the last message that had any.
+    pub fn buttons(&self) -> Vec<(String, String)> {
+        let data = self.data.lock().unwrap();
+        let keyboard = data
+            .bodies
+            .iter()
+            .rev()
+            .find_map(|b| b["reply_markup"]["inline_keyboard"].as_array());
+        keyboard
+            .into_iter()
+            .flatten()
+            .flat_map(|row| row.as_array().into_iter().flatten())
+            .map(|button| {
+                let field = |k: &str| button[k].as_str().unwrap().to_string();
+                (field("text"), field("callback_data"))
+            })
+            .collect()
     }
 
     pub fn sent(&self) -> Vec<(i64, String)> {

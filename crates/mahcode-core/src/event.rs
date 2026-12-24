@@ -58,6 +58,17 @@ pub struct ModelRetry {
     pub error: String,
 }
 
+/// One entry of [`SystemEvent::WaitingMessagesChanged`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WaitingMessage {
+    pub id: MessageId,
+    pub content: String,
+    /// The running work can be interrupted to deliver it now.
+    pub can_force: bool,
+    /// That was asked for and has not happened yet.
+    pub forcing: bool,
+}
+
 /// Lifecycle, streaming, and subagent notifications emitted by the harness.
 ///
 /// Events are immutable value objects; every variant carries the identifiers
@@ -66,6 +77,15 @@ pub struct ModelRetry {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SystemEvent {
+    /// The messages sent into a running turn that the agent has not picked up
+    /// yet. The whole list, replacing the previous one.
+    WaitingMessagesChanged {
+        session_id: SessionId,
+        messages: Vec<WaitingMessage>,
+        /// The entries that just left the list because the agent took them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        taken: Vec<MessageId>,
+    },
     /// A streamed fragment of assistant output for a message.
     TokenDelta {
         /// Session the streamed message belongs to.
@@ -512,6 +532,9 @@ pub enum SystemEvent {
         /// Current title of the originating session, when known.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin_title: Option<String>,
+        /// How it arrived when not from a mahcode client, e.g. `"telegram"`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via: Option<String>,
     },
     /// The Antigravity transcript of a session grew since the last poll: the
     /// followup watcher synced new assistant messages (a self-woken AG reply)

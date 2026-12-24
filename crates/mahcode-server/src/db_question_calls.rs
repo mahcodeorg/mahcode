@@ -25,4 +25,19 @@ impl Database {
         )?;
         Ok(changed == 1)
     }
+
+    /// Whether the question call has its answer.
+    pub(crate) fn question_answered(
+        &self,
+        message_id: MessageId,
+        call_id: &str,
+    ) -> Result<bool, ServerError> {
+        let conn = self.lock();
+        let answered: i64 = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tool_calls WHERE id = ?1 AND result IS NOT NULL)",
+            params![format!("{message_id}:{call_id}")],
+            |row| row.get(0),
+        )?;
+        Ok(answered != 0)
+    }
 }

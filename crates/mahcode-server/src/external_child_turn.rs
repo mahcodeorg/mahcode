@@ -39,7 +39,7 @@ pub(crate) fn run_external_child_turn(state: AppState, turn: ExternalChildTurn) 
             .ok_or_else(|| format!("project {} not found", record.project_id))?;
         let workspace_root = crate::routes_git::resolve_session_workspace(&project, &record);
 
-        crate::dispatch_external::dispatch_external_turn(
+        let run = crate::dispatch_external::dispatch_external_turn(
             state.clone(),
             id,
             &record,
@@ -47,8 +47,25 @@ pub(crate) fn run_external_child_turn(state: AppState, turn: ExternalChildTurn) 
             &turn.prompt,
             Some(&turn.model),
             engine,
-        )
-        .await;
+        );
+        tokio::pin!(run);
+        let mut stopping = false;
+        loop {
+            tokio::select! {
+                () = &mut run => break,
+                () = tokio::time::sleep(std::time::Duration::from_millis(50)), if !stopping => {
+                    if turn.cancel.is_cancelled() {
+                        // The child's own token, registered by its turn: the
+                        // engine process is killed and the child ends as stopped.
+                        let token = state.active_cancellations.read().ok().and_then(|map| map.get(&id).cloned());
+                        if let Some(token) = token {
+                            token.cancel();
+                            stopping = true;
+                        }
+                    }
+                }
+            }
+        }
 
         let finished = state.db.get_session(&id).map_err(|e| e.to_string())?;
         let failed = finished

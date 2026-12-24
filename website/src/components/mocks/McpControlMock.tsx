@@ -4,26 +4,32 @@ import { MCP_SECTION } from '../../content/siteContent';
 
 const MCP_CALL_TRACE = [
   {
-    tool: 'create_session',
-    args: '{ directory: "~/work/api", ttl_seconds: 3600 }',
-    result: 'session_id: "9f4c2a1b" · status: "idle"',
+    tool: 'list_bots',
+    args: '{ project_id: "acme-api" }',
+    result: 'bots list · Repo Maintainer (active), Release Scout (thinking), Docs Keeper (idle), Spec Critic (needs OK)',
     tone: 'ok',
   },
   {
-    tool: 'send_message',
-    args: '{ prompt: "Fix retry check", stream: true }',
-    result: 'notifications/session_stream · tool_start -> text_delta',
+    tool: 'bot_get',
+    args: '{ bot_id: "repo-maintainer" }',
+    result: 'context: 42k / 300k · last_compaction: "lossless-split-tail · kept 3 turns"',
     tone: 'accent',
+  },
+  {
+    tool: 'create_automation',
+    args: '{ name: "PR triage", schedule: "0 9 * * 1-5", target_bot_id: "repo-maintainer" }',
+    result: 'automation: "pr-triage" · next_run_at: "Mon 09:00"',
+    tone: 'violet',
   },
   {
     tool: 'wait_for_session',
     args: '{ session_id: "9f4c2a1b", timeout_seconds: 600 }',
-    result: 'status: "idle" · 0 polls · latest_result: "14 tests pass"',
+    result: 'status: "idle" · 0 polls · latest_result: "28 tests pass"',
     tone: 'ok',
   },
   {
     tool: 'get_session_logs',
-    args: '{ session_id: "9f4c2a1b", query: "rate_limit" }',
+    args: '{ session_id: "9f4c2a1b", query: "retry" }',
     result: '3 matching steps returned with around_index context',
     tone: 'muted',
   },
@@ -36,10 +42,10 @@ export function McpControlMock() {
 
   return (
     <div className="mock-mcp-stack">
-      <div className="mock-shell mock-mcp-trace" aria-label="External MCP session lifecycle trace">
+      <div className="mock-shell mock-mcp-trace" aria-label="External MCP bot lifecycle trace">
         <div className="mock-mcp-trace__head">
-          <span>External MCP Lifecycle</span>
-          <span className="mock-chip mock-chip--accent">mc mcp serve</span>
+          <span>External MCP · Bots &amp; Sessions</span>
+          <span className="mock-chip mock-chip--accent">mahcode mcp serve</span>
         </div>
 
         <div className="mock-mcp-trace__rows">
@@ -56,7 +62,9 @@ export function McpControlMock() {
                     ? 'mock-mcp-step__res mock-mcp-step__res--ok'
                     : step.tone === 'accent'
                       ? 'mock-mcp-step__res mock-mcp-step__res--accent'
-                      : 'mock-mcp-step__res'
+                      : step.tone === 'violet'
+                        ? 'mock-mcp-step__res mock-mcp-step__res--accent'
+                        : 'mock-mcp-step__res'
                 }
               >
                 → {step.result}

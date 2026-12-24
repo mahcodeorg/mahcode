@@ -20,7 +20,7 @@ daemon needs no public address: it long-polls `getUpdates`.
 
 `<data_dir>/telegram/` (0700): `token` and `state.json` (0600). `state.json`
 holds the bot, the on/off switch, linked accounts by user id and the update
-offset. Nothing goes into the database or the synced UI state.
+offset. None of these go into the database or the synced UI state.
 
 ### Behaviour
 
@@ -28,12 +28,8 @@ offset. Nothing goes into the database or the synced UI state.
   changes start and stop it; no daemon restart is needed.
 - The linking code is 128 random bits, kept in memory only, single use, valid
   for 10 minutes. A daemon restart drops it; the page offers a new one.
-- The offset is saved before an update is handled, so a restart never repeats
-  one (a crash mid-handling loses that one update).
 - Only private chats. An unlinked sender gets no reply, except one rate-limited
   answer to a wrong or expired `/start <code>`.
-- A linked account gets a short help for `/start` and `/help`, and "coming
-  next" for other text. Nothing from Telegram reaches a session.
 - 401 stops polling until the token is replaced. 409 is explained (another
   poller, or a webhook, which is never deleted) and retried. 429 waits for
   `retry_after`. Network errors back off from 1 s to 60 s. 403 is shown as
@@ -55,21 +51,151 @@ the linking code), send a test message, unlink and switch the bot off. They get
 
 - The token is part of every Bot API URL: errors drop the URL and are
   scrubbed, redirects and referers are off.
-- There is no Telegram MCP tool, for external or native sessions.
 - As with other secret files (`docs/security.md`, "No sandbox for tools"),
   agent tools running as the daemon user can read the token file.
 - `MAHCODE_TELEGRAM_API_URL` points a daemon at a local fake server; only
   loopback hosts are accepted.
 
-## Step 2 (outline): talking to bots
+## Step 2 (built): chatting with Project Bots
 
-- Bots send with a `send_telegram` tool. The daemon prefixes the bot's emoji
-  and bold name.
-- Store `(chat_id, message_id) -> bot` (`send_message` already returns the id).
-  A swipe-reply goes to the bot that sent that message.
-- Plain text goes to the last bot that wrote, or the daemon asks with buttons
-  when several bots wrote since the user's last message (needs
-  `callback_query` in `allowed_updates`).
-- Answers to Telegram messages go back to Telegram.
-- Decide what happens to messages that queued while the daemon was off, and
-  whether delivery must survive a crash (step 1 is at-most-once).
+### Behaviour
+
+- Per bot (Bot settings → Telegram), both off by default: **Telegram** (listed,
+  may send and receive) and **Also message me about important events** (charter
+  wording only). Optional emoji; the default follows the avatar.
+- Every bot message is headed `emoji **name**` by the daemon, on every part of a
+  split message. The limit is counted in UTF-16 units, which is never below
+  Telegram's count. An answer is cut after 10 parts with a notice. Help and the
+  bot list are the daemon's own messages and have no header.
+- Markdown becomes Telegram HTML (bold, italic, strike, code, code blocks,
+  http/https/tg/mailto links; tables become ` | ` rows). If Telegram cannot
+  parse it, the part is sent as plain text. 429 waits for `retry_after`.
+- Routing: a swipe reply goes to the sender of that message and quotes up to 200
+  characters of it, marked as data. Otherwise: the only bot that wrote since the
+  user's last message; several → "Who is this for?" with a button each (10
+  minutes, single use); none → the bot last talked to; never → the bot list.
+  "Since" compares Telegram message ids, so send timing cannot reorder it.
+  Automatic answers count as the bot writing.
+- `/bots` picks the current bot, `/help` explains; both are registered with
+  `setMyCommands`.
+- A message enters the session like one from the app: it steers a running turn,
+  else starts or queues one (behind compaction too). The transcript marks it
+  `messages.via = 'telegram'` and the app shows "via Telegram". While the
+  session is being combined, or a question is pending that the message does not
+  answer, it is refused with a reason.
+- The final assistant text of that turn is sent back, with "typing" shown
+  meanwhile. Tool steps, thinking and turns without a Telegram message are not
+  sent. A failed or stopped turn sends one short line.
+- `send_telegram` (`text`, plus `bot_id` / `session_id` when the caller is
+  unknown) is in the shared MCP catalog. A known caller sends only as its own
+  bot; workers are refused. 10 messages a minute and 60 an hour per bot
+  (tool only; answers are not limited).
+- Charter line, only while connected, linked and on for the bot.
+
+### Delivery and crashes
+
+`telegram/chat.json` (0600) holds who sent each message (last 5000, 90 days),
+recent update ids and the accepted, unanswered messages. A message is stored
+there, with the id it will have in the transcript, **before** the update offset
+moves. So:
+
+- a crash before the offset is saved repeats the update, which is recognised;
+- a crash before delivery delivers it at the next start;
+- the transcript accepts an id once, so a command never runs twice.
+
+An answer is forgotten just before it is sent: a crash there loses that answer
+(it is in mahcode) rather than sending it twice. Messages sent while the daemon
+was off are handled when it starts (Telegram keeps them for 24 hours).
+
+### Security notes
+
+- Only a linked account in its private chat, for messages and button presses.
+- Telegram text has the rights of text typed in the app; the session's
+  permission mode applies.
+- Message text and the token are not logged. `chat.json` holds message text only
+  until it is answered.
+- The bot switches are set over the HTTP API (not the `bot_update` MCP tool).
+  As in step 1, a tool running as the daemon user can reach that API and the
+  token file.
+- An MCP client that sends no session header can name any bot whose switch is
+  on.
+
+### Code
+
+`telegram/`: `inbound.rs` (routing), `deliver.rs`, `answers.rs` (watcher),
+`outbound.rs`, `format.rs`, `tool.rs`, `chat_store.rs`, `bot_settings.rs`
+(table `bot_telegram`). Tests: `tests_chat.rs`, `tests_chat_tools.rs`,
+`format_tests.rs`.
+
+## Step 3 (built): questions, approvals, files, stop
+
+### Questions and permission requests
+
+- Sent for the bot's own session and, for permissions, its direct subagents
+  (named): what the app shows on the bot. Requests of worker sessions the bot
+  created are not sent, because the app does not show them on the bot.
+- Sent when the turn came from Telegram; otherwise only with "Also message me
+  about important events". Each request is sent once per chat.
+- Questions: a button per option; multiple choice toggles, then **Done**. A
+  reply to the message answers with typed text, and so does just typing when
+  that bot is the one the message goes to. More than 12 options have no
+  buttons. The only answerable questions are those of the `question` tool; the
+  CLI engines' own question tools are not answerable in the app either.
+- Permissions: **Allow once** and **Deny** only; never a directory grant or a
+  mode change. The command or path is cut after 12 lines or 700 characters,
+  and the message says so. Control and direction characters are shown as
+  escapes. Typed text never approves.
+- Answers go the app's way (turn lock, then the same dispatch or
+  `PermissionCoordinator::resolve`), and the continued turn's final answer is
+  sent back.
+- Button data is `r:<128 random bits>:<choice>`. A press is saved in
+  `chat.json` before the offset moves and carried out once.
+- When a request ends elsewhere (answered or decided in the app, turn stopped,
+  daemon restarted, bot switched off or deleted, Telegram switched off or
+  unlinked) the message is edited to say so and loses its buttons. A question
+  survives a restart; a permission request does not. A request closed by a
+  switch is not sent again when it is switched back on.
+
+### Files from the user
+
+- Photos and documents, with or without captions; an album is one message (it
+  waits 1.5 s for the next part). At most 8 files, 20 MB each (the Bot API's
+  download limit).
+- Stored in the session's attachment directory, where app uploads live, and
+  removed with the session. Images up to 10 MB are handed over like app
+  attachments (the path on its own line); other files as a named path with a
+  note that they are data. Telegram's file path is never used as a path.
+- Voice, video, video notes, audio, stickers, locations, contacts and anything
+  else get a one-line answer. There is no speech-to-text on the server
+  (dictation runs in the client).
+
+### Files from a bot
+
+- `send_telegram` takes `files` (at most 10, 50 MB each; images up to 10 MB go
+  as photos, the rest as documents). Each file counts against the rate limit.
+- Only regular files inside the bot's project, its workspaces or mahcode's
+  attachment directory, judged after resolving symlinks. Refused: the data
+  directory outside those, `.env*`, keys, credential and database files and
+  directories, files holding a private key or the bot token, and files with
+  several hard links. One refusal sends nothing.
+- In `ask` permission mode the user approves the files first (once).
+- The name and content rules catch mistakes. They are not a sandbox: a bot with
+  shell access can rename or encode a secret.
+
+### `/stop` and the tool list
+
+- `/stop` stops the current bot (or the one replied to) like the app's Stop,
+  and only when something is running or on its way.
+- `send_telegram` is listed for bots with Telegram on and for callers that
+  cannot be identified. API-provider bots get its schema directly.
+
+### Code
+
+`telegram/`: `prompts.rs`, `requests.rs`, `files_in.rs`, `files_out.rs`,
+`stop.rs`. Tests: `tests_prompts.rs`, `tests_permissions.rs`,
+`tests_files_in.rs`, `tests_files_out.rs`, `tests_stop.rs`.
+
+### Left out
+
+Several people, groups, voice (and the other media above), "always allow" or
+mode changes from Telegram, requests of worker sessions.

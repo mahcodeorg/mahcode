@@ -22,6 +22,7 @@ use mahcode_agent::{
     system_prompts::manager_system_prompt,
 };
 use mahcode_core::{EventBus, Message, MessageId, Session, SessionId, SessionStatus, SystemEvent, tool::ToolRegistry};
+use mahcode_core::tool_deferral::{OnDemandSettings, ToolSource};
 use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
     read::ReadTool, shell::ShellTool, todo::TodoTool, write::WriteTool,
@@ -441,7 +442,11 @@ pub(crate) async fn dispatch_turn_locked(
     tools.register(Arc::new(state.todo_tool_for_session(&session_id)));
     tools.register(Arc::new(QuestionTool));
 
-    let (mcp_tools, mcp_statuses) = crate::mcp_client::discover_tools(&workspace_root).await;
+    // External MCP servers stay live for the turn: tools added, changed or
+    // removed while it runs are picked up by `tool_search` / `tool_call`.
+    let mcp = crate::mcp_client::LiveMcpSource::connect(&workspace_root).await;
+    let (mcp_tools, mcp_statuses) = (mcp.snapshot(), mcp.statuses());
+    let mut on_demand = OnDemandSettings { source: Some(mcp), ..Default::default() };
     crate::mcp_client::McpStatusCache::global().record(&workspace_root, &mcp_statuses);
     for tool in &mcp_tools {
         tools.register(Arc::clone(tool));
@@ -453,9 +458,10 @@ pub(crate) async fn dispatch_turn_locked(
     let child_mcp_status_tool = child_status_tool(&state, &mcp_statuses, self_granted);
     let mut mcp_statuses = mcp_statuses;
     if builtin {
-        crate::native_mcp::register(&mut tools, &state);
+        crate::native_mcp::register(&mut tools, &state, Some(session_id));
         mcp_statuses.insert(0, crate::native_mcp::status(&state));
     }
+    crate::telegram::tool::load_directly(&state, session_id, &mut tools, &mut on_demand);
     tools.register(crate::mcp_client::status_tool(mcp_statuses));
     register_web_tools(&mut tools, Arc::clone(&state.web_provider));
     #[cfg(all(unix, feature = "browser"))]
@@ -511,6 +517,7 @@ pub(crate) async fn dispatch_turn_locked(
     // subagents.
     let build_child_base_tools = || {
         let mut reg = ToolRegistry::new();
+        reg.set_on_demand(on_demand.clone());
         reg.register(Arc::new(ReadTool));
         reg.register(Arc::new(WriteTool));
         reg.register(Arc::new(EditTool));
@@ -529,7 +536,9 @@ pub(crate) async fn dispatch_turn_locked(
             reg.register(Arc::clone(tool));
         }
         if self_granted {
-            crate::native_mcp::register(&mut reg, &state);
+            crate::native_mcp::register(&mut reg, &state, None);
+            // Only a bot itself sends Telegram messages.
+            reg.remove(&crate::telegram::tool::native_name());
         }
         reg.register(Arc::clone(&child_mcp_status_tool));
         register_web_tools(&mut reg, Arc::clone(&state.web_provider));
@@ -615,6 +624,13 @@ pub(crate) async fn dispatch_turn_locked(
         move |turn| crate::external_child_turn::run_external_child_turn(state.clone(), turn)
     });
     tools.register(Arc::new(subagent_tool));
+    tools.set_on_demand(on_demand.clone());
+    // A Project Bot's agents are mahcode sessions, as its charter says.
+    if matches!(state.db.get_bot_by_session_id(&session_id), Ok(Some(_))) {
+        for name in crate::bot_catalog::BOT_DROPPED_TOOLS {
+            tools.remove(name);
+        }
+    }
 
     if let Some(allowed) = profile_tools.as_deref() {
         match filter_registry(&tools, Some(allowed), None, None) {
@@ -720,7 +736,7 @@ pub(crate) async fn dispatch_turn_locked(
             persistence_observer(message);
         })
     };
-    let mut runner = SessionRunner::new(
+    let runner = SessionRunner::new(
         session,
         provider,
         tools,
@@ -753,6 +769,8 @@ pub(crate) async fn dispatch_turn_locked(
     });
 
     // --- 9. Run the turn -----------------------------------------------------
+    let waiting_steers = crate::session_steer::waiting_for(&state, session_id);
+    let mut runner = runner.with_waiting_steers(waiting_steers.clone());
     let turn_start = Instant::now();
     let (steer_tx, steer_rx) = tokio::sync::mpsc::unbounded_channel();
     state
@@ -764,6 +782,8 @@ pub(crate) async fn dispatch_turn_locked(
             crate::routes::ActiveSteerSession {
                 sender: steer_tx,
                 skills: skills.clone(),
+                waiting: waiting_steers.clone(),
+                forceable: true,
             },
         );
     let note = crate::bot_context_inject::attach_to_inputs(&state, session_id, note_anchor, &mut accepted_inputs);
@@ -771,6 +791,7 @@ pub(crate) async fn dispatch_turn_locked(
         .run_turn_with_inputs(accepted_inputs, cancel_token, steer_rx)
         .await;
     watchdog_finished.cancel();
+    waiting_steers.clear();
     state
         .active_steers
         .write()

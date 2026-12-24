@@ -118,3 +118,7 @@ impl ScrubSensitiveEnv for tokio::process::Command {
 #[cfg(test)]
 #[path = "env_scrub_tests.rs"]
 mod tests;
+
+/// Set by the daemon on a Project Bot's engine CLI and forwarded by
+/// `mahcode mcp serve`, so the daemon knows which session is calling.
+pub const CALLER_SESSION_ENV: &str = "MAHCODE_SESSION_ID";

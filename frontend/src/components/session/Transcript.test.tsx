@@ -285,3 +285,15 @@ describe('Transcript scheduled ping cards', () => {
     expect(html).toContain('Thanks, keep monitoring');
   });
 });
+
+describe('Transcript Telegram marker', () => {
+  const html = (via?: 'telegram') =>
+    renderToStaticMarkup(
+      <Transcript items={[{ kind: 'user', key: 'u1', text: 'deploy', via }]} running={false} retry={null} loaded />,
+    );
+
+  it('marks only messages sent from Telegram', () => {
+    expect(html('telegram')).toContain('via Telegram');
+    expect(html()).not.toContain('via Telegram');
+  });
+});

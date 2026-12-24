@@ -49,6 +49,7 @@ pub mod automations;
 mod native_mcp;
 mod routes_mcp_status;
 mod background_reaction;
+mod external_steer;
 pub(crate) mod browser_direct;
 pub(crate) mod browser_direct_errors;
 pub(crate) mod browser_pin;
@@ -256,6 +257,9 @@ pub mod process_registry;
 mod process_signals;
 mod process_wake;
 mod session_wake;
+mod bot_wait;
+mod bot_catalog;
+mod db_bot_wakes;
 pub(crate) mod routes_processes;
 pub(crate) mod charges_observer;
 #[cfg(test)]

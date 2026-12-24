@@ -92,7 +92,11 @@ export function PermissionPrompt({
         <div className="mb-2 flex gap-2">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
           <div className="min-w-0 text-sm">
-            <p className="font-medium">The agent wants to change an automation</p>
+            <p className="font-medium">
+              {prompt.tool_name === 'send_telegram'
+                ? 'The bot wants to send files to Telegram'
+                : 'The agent wants to change an automation'}
+            </p>
             <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-raised p-2 font-mono text-xs text-muted">
               {prompt.detail || prompt.canonical_target}
             </pre>

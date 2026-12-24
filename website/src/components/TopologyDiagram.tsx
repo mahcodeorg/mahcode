@@ -1,5 +1,6 @@
-import { Lock, Monitor, Server, Terminal, Workflow } from 'lucide-react';
-import { TOPOLOGY_ENGINES, TOPOLOGY_PHONE_SESSIONS } from '../content/mockData';
+import { Lock, Monitor, Server, Sparkles, Terminal, Workflow } from 'lucide-react';
+import { BotAvatar } from './BotAvatar';
+import { TOPOLOGY_BOTS, TOPOLOGY_PHONE_SESSIONS } from '../content/mockData';
 
 function HorizontalConnector({
   variant,
@@ -108,7 +109,7 @@ export function TopologyDiagram() {
       <div
         className="topology__canvas"
         role="img"
-        aria-label="mahcode architecture: iPhone and Android apps connect over end-to-end encrypted WSS through your own Noise IK relay. Your PC daemon dials out with no open ports, running Claude Code, Codex, Antigravity, and the native Rust agent in one harness, alongside local TUI, Web/macOS GUI, and any agent over MCP on localhost."
+        aria-label="mahcode architecture: iPhone and Android apps connect over end-to-end encrypted WSS through your own Noise IK relay. Your daemon dials out with zero open ports, hosting Project Bots with their own Bot Context and worker sessions in isolated git worktrees, alongside local TUI, Web and macOS surfaces, and any MCP client on localhost."
       >
         {/* 1. Mobile clients */}
         <div className="topo-col topo-col--phones">
@@ -131,30 +132,36 @@ export function TopologyDiagram() {
           </div>
         </div>
 
-        <HorizontalConnector variant="dialout" label="dials out — no open ports" />
-        <VerticalConnector direction="up" label="dials out — no open ports" />
+        <HorizontalConnector variant="dialout" label="dials out — zero open ports" />
+        <VerticalConnector direction="up" label="dials out — zero open ports" />
 
-        {/* 3. PC Daemon (centerpiece) */}
+        {/* 3. Daemon + bots (centerpiece) */}
         <div className="topo-col topo-col--daemon">
           <div className="topo-node topo-node--daemon">
             <div className="topo-daemon__top">
               <div>
-                <span className="topo-daemon__kicker">One harness</span>
-                <h2 className="topo-daemon__title">Daemon on your PC</h2>
+                <span className="topo-daemon__kicker">Project Bots</span>
+                <h2 className="topo-daemon__title">Daemon on your machine</h2>
               </div>
               <span className="topo-badge topo-badge--accent">Single Rust binary</span>
             </div>
 
             <div className="topo-engines">
-              {TOPOLOGY_ENGINES.map((engine) => (
-                <span key={engine} className="topo-engine-chip">
-                  {engine}
+              {TOPOLOGY_BOTS.map((bot, i) => (
+                <span key={bot.name} className="topo-bot-chip">
+                  <BotAvatar
+                    slug={bot.slug}
+                    size={20}
+                    mood={bot.mood}
+                    delaySeconds={i * 0.4}
+                  />
+                  <span>{bot.name}</span>
                 </span>
               ))}
             </div>
 
             <p className="topo-daemon__meta">
-              Same sessions · tool cards · subagents · switch mid-thread
+              Bot Context · lossless compaction · worker worktrees · Telegram
             </p>
           </div>
         </div>
@@ -169,33 +176,41 @@ export function TopologyDiagram() {
               <Terminal size={13} aria-hidden="true" />
               <span>TUI</span>
             </div>
-            <span className="topo-local-card__meta">mc · Terminal UI</span>
+            <span className="topo-local-card__meta">mahcode · Terminal UI</span>
           </div>
 
           <div className="topo-local-card">
             <div className="topo-local-card__head">
               <Monitor size={13} aria-hidden="true" />
-              <span>GUI</span>
+              <span>Web UI &amp; macOS</span>
             </div>
-            <span className="topo-local-card__meta">Web UI · macOS</span>
+            <span className="topo-local-card__meta">Bot workspace · overview</span>
           </div>
 
           <div className="topo-local-card topo-local-card--mcp">
             <div className="topo-local-card__head">
               <Workflow size={13} aria-hidden="true" />
-              <span>Any agent via MCP</span>
+              <span>Any MCP client</span>
             </div>
-            <span className="topo-local-card__meta">mc mcp serve · /api/mcp</span>
+            <span className="topo-local-card__meta">mahcode mcp serve · /api/mcp</span>
+          </div>
+
+          <div className="topo-local-card topo-local-card--telegram">
+            <div className="topo-local-card__head">
+              <Sparkles size={13} aria-hidden="true" />
+              <span>Telegram</span>
+            </div>
+            <span className="topo-local-card__meta">send_telegram · swipe-reply</span>
           </div>
         </div>
       </div>
 
       <figcaption className="sr-only">
         Topology: iPhone and Android apps connect over end-to-end encrypted WebSockets (Noise IK)
-        to your self-hosted relay, which forwards opaque bytes. The mahcode daemon on your PC dials
-        out to the relay with no open ports, unifying Claude Code, Codex, Antigravity, and the
-        native Rust agent in one harness, while serving the local TUI, Web/macOS GUI, and any
-        external agent over MCP on localhost.
+        to your self-hosted relay, which forwards opaque bytes. The mahcode daemon on your machine
+        dials out to the relay with zero open ports, hosting Project Bots with Bot Context, lossless
+        split-tail compaction, and worker sessions in isolated git worktrees. Locally it serves the
+        TUI, the Web UI, the macOS app, and any MCP client on localhost; bots reach you on Telegram.
       </figcaption>
     </figure>
   );

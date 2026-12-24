@@ -62,8 +62,10 @@ async fn unreachable_telegram_never_leaks_the_url() {
     let url = "http://127.0.0.1:1";
     let api = TelegramApi::new(url, TOKEN.into()).unwrap();
     let failure = api.get_me().await.unwrap_err();
-    assert!(matches!(failure, ApiError::Failed(_)));
+    assert!(matches!(failure, ApiError::Unreachable));
     assert!(!format!("{failure} {failure:?} {api:?}").contains(SECRET_PART));
+    let failure = api.download("file", 10).await.unwrap_err();
+    assert!(!format!("{failure} {failure:?}").contains(SECRET_PART));
 
     let dir = tempfile::TempDir::new().unwrap();
     let handle = handle_at(dir.path(), url, timing());
@@ -214,24 +216,6 @@ async fn relay_clients_may_view_and_revoke_but_not_grant() {
     let (code, _) = call(&router, Method::PUT, "/api/v1/telegram/enabled", off, true).await;
     assert_eq!(code, StatusCode::OK);
     eventually("switched off", || status(&f.handle)["enabled"] == false).await;
-}
-
-/// The MCP catalog is also built into every native session.
-#[test]
-fn neither_mcp_nor_native_sessions_get_a_telegram_tool() {
-    let harness = crate::automation_test_support::harness();
-    let catalog = crate::mcp::handle_tools_list(&harness.state).to_string();
-    assert!(catalog.contains("create_session"));
-    assert!(!catalog.to_lowercase().contains("telegram"));
-    let native = crate::native_mcp::tools(&harness.state);
-    assert!(!native.is_empty());
-    for tool in native {
-        assert!(
-            !tool.name().to_lowercase().contains("telegram"),
-            "{}",
-            tool.name()
-        );
-    }
 }
 
 /// Like the relay routes: a daemon without an API token serves these to

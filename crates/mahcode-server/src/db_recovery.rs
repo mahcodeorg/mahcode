@@ -23,6 +23,7 @@ pub(crate) fn recover_interrupted_sessions(db: &Database) -> Result<usize, Serve
     // persisted in the transcript remain inert until a new turn is requested.
     tx.execute("DELETE FROM watchdog_processing", params![])?;
     tx.execute("DELETE FROM watchdog_stop_reservations", params![])?;
+    crate::db_bot_wakes::owe_interrupted(&tx)?;
     let count = tx.execute(
         "UPDATE sessions SET status = 'faulted', updated_at = ?1, status_changed_at = ?1 WHERE status = 'running'",
         params![Utc::now().timestamp_micros()],

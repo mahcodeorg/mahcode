@@ -1,71 +1,89 @@
-import { useState } from 'react';
-import { MOCK_AUTOMATIONS, type MockAutomationRow } from '../../content/mockData';
+import { CalendarClock, Check, Pause, Play } from 'lucide-react';
+import { BotAvatar } from '../BotAvatar';
+
+const BOT_SCHEDULES = [
+  {
+    id: 'pr-triage',
+    bot: 'Repo Maintainer',
+    avatar: 'shiba' as const,
+    schedule: 'Daily · 09:00',
+    nextRun: 'in 14h',
+    target: 'target_bot_id: repo-maintainer',
+    enabled: true,
+    runs: ['ok', 'ok', 'ok', 'ok', 'ok'] as const,
+  },
+  {
+    id: 'release-notes',
+    bot: 'Release Scout',
+    avatar: 'arctic-fox' as const,
+    schedule: 'Weekdays · 18:00',
+    nextRun: 'in 2h 10m',
+    target: 'target_bot_id: release-scout',
+    enabled: true,
+    runs: ['ok', 'err', 'ok', 'ok', 'ok'] as const,
+  },
+  {
+    id: 'digest',
+    bot: 'Field Notes',
+    avatar: 'capybara' as const,
+    schedule: 'Fridays · 16:00',
+    nextRun: 'Paused',
+    target: 'target_bot_id: field-notes',
+    enabled: false,
+    runs: ['ok', 'ok', 'ok'] as const,
+  },
+];
 
 export function AutomationsMock() {
-  const [rows, setRows] = useState<MockAutomationRow[]>(MOCK_AUTOMATIONS);
-
-  const toggleRow = (id: string) => {
-    setRows((prev) =>
-      prev.map((row) =>
-        row.id === id
-          ? {
-              ...row,
-              enabled: !row.enabled,
-              nextRun: !row.enabled ? 'scheduled' : 'Paused',
-            }
-          : row,
-      ),
-    );
-  };
-
-  const active = rows.filter((a) => a.enabled);
-  const paused = rows.filter((a) => !a.enabled);
-
-  const renderGroup = (label: string, items: MockAutomationRow[]) => (
-    <>
-      <div className="mock-group-label">
-        {label} · {items.length}
+  return (
+    <div className="mock-automations" aria-label="Schedules that deliver into specific bots">
+      <div className="mock-automations__head">
+        <span>
+          <CalendarClock size={13} aria-hidden="true" /> Bot schedules
+        </span>
+        <span className="mock-chip mock-chip--accent">create_automation</span>
       </div>
-      <div className="mock-auto-list">
-        {items.map((item) => (
-          <div key={item.id} className="mock-auto-row">
-            <div className="mock-auto-row__info">
-              <div className="mock-auto-row__name">{item.name}</div>
-              <div className="mock-auto-row__meta">
-                {item.project} · {item.schedule} · {item.enabled ? `next ${item.nextRun}` : 'Paused'}
+
+      <div className="mock-automations__rows">
+        {BOT_SCHEDULES.map((row) => (
+          <div key={row.id} className="mock-automation-row">
+            <BotAvatar slug={row.avatar} size={32} mood={row.enabled ? 'idle' : 'sleepy'} />
+            <div className="mock-automation-row__main">
+              <div className="mock-automation-row__top">
+                <span className="mock-automation-row__name">{row.bot}</span>
+                <span className="mock-automation-row__next">{row.nextRun}</span>
               </div>
+              <div className="mock-automation-row__schedule">{row.schedule}</div>
+              <code className="mock-automation-row__target">{row.target}</code>
             </div>
-            <div className="mock-auto-row__right">
-              <div className="mock-run-dots" aria-label="Recent runs">
-                {item.runs.map((run, idx) => (
-                  <span
-                    key={idx}
-                    className={run === 'ok' ? 'mock-dot mock-dot--ok' : 'mock-dot mock-dot--err'}
-                    aria-hidden="true"
-                  />
-                ))}
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={item.enabled}
-                aria-label={`Toggle ${item.name}`}
-                className={item.enabled ? 'mock-toggle mock-toggle--on' : 'mock-toggle'}
-                onClick={() => toggleRow(item.id)}
+            <div className="mock-automation-row__side">
+              <span
+                className={
+                  row.enabled
+                    ? 'mock-automation-row__toggle mock-automation-row__toggle--on'
+                    : 'mock-automation-row__toggle'
+                }
               >
-                <span className="mock-toggle__thumb" />
-              </button>
+                {row.enabled ? <Play size={11} aria-hidden="true" /> : <Pause size={11} aria-hidden="true" />}
+              </span>
+              <span className="mock-automation-row__runs" aria-hidden="true">
+                {row.runs.map((r, i) => (
+                  <span
+                    key={i}
+                    className={
+                      r === 'ok'
+                        ? 'mock-automation-run mock-automation-run--ok'
+                        : 'mock-automation-run mock-automation-run--err'
+                    }
+                  >
+                    {r === 'ok' ? <Check size={9} /> : <span>!</span>}
+                  </span>
+                ))}
+              </span>
             </div>
           </div>
         ))}
       </div>
-    </>
-  );
-
-  return (
-    <div className="mock-shell mock-automations" aria-label="Scheduled automations list preview">
-      {renderGroup('Active', active)}
-      {paused.length > 0 ? renderGroup('Paused', paused) : null}
     </div>
   );
 }

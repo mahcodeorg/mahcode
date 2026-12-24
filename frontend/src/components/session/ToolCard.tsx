@@ -13,7 +13,7 @@ import { SubagentRow } from './tools/SubagentRow';
  */
 export function ToolCard({ card }: { card: ToolCardState }) {
   const renderer = useMemo(() => selectRenderer(card.name, card.args), [card.name, card.args]);
-  const kind = toolKind(renderer, card.name);
+  const kind = toolKind(renderer, card.name, card.steered);
   if (kind === 'diff' && renderer.kind === 'diff') return <DiffToolCard card={card} diff={renderer.diff} />;
   if (kind === 'subagent') return <SubagentRow card={card} />;
   if (kind === 'session') return <AttachedSessionRow card={card} />;

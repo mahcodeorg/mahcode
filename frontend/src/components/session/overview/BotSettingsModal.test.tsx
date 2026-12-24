@@ -329,3 +329,31 @@ describe('BotSettingsForm saved compaction values', () => {
     expect(html).toMatch(new RegExp(`id="bot-keep-turns"[^>]*value="${turns}"`));
   });
 });
+
+describe('Bot Telegram settings', () => {
+  const render = (bot: BotSettingsBot) =>
+    renderToStaticMarkup(
+      <BotSettingsForm bot={bot} models={testModels} initialTab="telegram" onSave={() => undefined} onClose={() => undefined} />,
+    );
+
+  it('shows the switches and the avatar emoji as placeholder', () => {
+    const html = render({
+      ...baseBot,
+      telegram_enabled: false,
+      telegram_important: false,
+      telegram_emoji: '',
+      telegram_default_emoji: '🦊',
+    });
+    expect(html).toContain('id="bot-telegram-enabled"');
+    expect(html).toContain('Also message me about important events');
+    expect(html).toContain('placeholder="🦊"');
+    // Important events need Telegram on.
+    expect(html).toMatch(/id="bot-telegram-important"[^>]*disabled/);
+  });
+
+  it('is hidden for daemons without the integration', () => {
+    const html = render(baseBot);
+    expect(html).not.toContain('bot-telegram-enabled');
+    expect(html).not.toContain('>Telegram<');
+  });
+});

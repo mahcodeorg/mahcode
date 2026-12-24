@@ -16,6 +16,59 @@
 - A busy chat is no longer read hourly. A finished turn at 85% or more of `auto_compact_tokens` (below it, with unread messages) starts one update per compaction cycle (`bot_context_trigger.rs`, `bot_context_state.limit_cycle`). The quiet-chat rule is unchanged but for its wait, now 40 minutes (was 30); retries and unfinished first readings only while one of the two holds. Compaction never waits for the new update.
 - Gates: `cargo check`, `clippy -D warnings --all-targets`, `cargo test --workspace` 2,954 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,741 passed, `tsc -b`, production build. Not checked against a real model or a running daemon.
 
+### A steer no longer skips or cancels tools (2026-12-24)
+
+- Native sessions record a steer at the next step boundary, after the response and every tool result; only Stop cancels. With no step left, or on a `question`, the steer is refused and re-sent as a new message.
+- Web: a waiting message stays at the bottom ("Waiting for the current step to finish") and is queued again if its turn disappears (daemon restart).
+
+### No false "Failed" label on turns cut short by a steer (2026-12-24)
+
+- A turn followed by a sent user message is no longer `failed` for ending on an errored tool; error notices and a last turn that ended on a failed tool still are.
+- The two stored steering results ("skipped"/"interrupted") show as neutral "Skipped"/"Interrupted" lines (`session/steering.ts`), not as failed or applied edits. Stored data and model input are unchanged.
+- Limit: error notices are not persisted, so after a reload a faulted turn the user replied to reads "Worked"; its failed tool card stays red.
+- Gates: `vitest` 1,750 passed, `tsc -b`, production build, `check-naming.sh` clean.
+
+### Telegram step 3: questions, approvals, files, /stop (2026-12-24)
+
+- Bot questions and permission requests (Allow once / Deny only) are answered from Telegram; photos, documents and albums reach the bot; `send_telegram` takes project files; `/stop` stops the current bot. `send_telegram` is listed only for bots with Telegram on and unidentified callers. See `docs/plans/telegram.md`.
+- Gates (with `origin/main` 09f4be7 merged): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 3,034 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,745 passed, `tsc -b`, production build.
+- Checked with a throwaway daemon, fake Bot API and fake model: linking, a question, a permission, an incoming document, outgoing file approval, voice, `/stop`, `/help`; no token in the trace log. Not checked: the real Telegram API or app, a real model, the CLI engines.
+
+### Project Bots never block on a session (2026-12-24)
+
+- A bot's tool list has no `wait_for_session` / `wait_idle` and no wait options on `send_message`; built-in agent tools are not registered for it. Other callers keep the wait tools, with neutral wording.
+- Server safety net by caller: a bot that waits anyway returns at once. It is woken for its own sessions, gets a one-time wake (`bot_wakes`) for others, and wakes it cannot take are kept, also across a restart. A bot's `create_session` without `parent_session_id` makes it the owner.
+- External CLI bots are identified by `MAHCODE_SESSION_ID`, forwarded by `mahcode mcp serve`. Verified for Claude Code and Antigravity; Codex not (not installed here).
+- Trial: throwaway daemon, `wirellm/main`, 3 runs: each created a worker, ended its turn without waiting or polling, and was woken.
+- Not covered: a running worker deleted while the bot is stopped or asking loses that notice; a wake queued behind a turn is lost if the daemon restarts before it runs.
+
+### Tool calls without an index (2026-12-24)
+
+- Gemini behind an OpenAI-compatible gateway streams tool calls with no `index`; the parser failed the turn (`missing field index`). `index` is now optional and unnumbered fragments are matched by call id.
+- On-demand tools checked against real models through a local WireLLM gateway: `wirellm/main` (NVIDIA Nemotron), `claude-haiku-5-5` and `gemini-2.5-flash` (with many upstream 502s) each ran deferred and core tools, with later requests carrying the calls to tools not in the tools array.
+- Gates (after merging `main` 265dde3): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,992 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines.
+
+### No limit on bots per project (2026-12-24)
+
+- Removed `MAX_BOTS_PER_PROJECT`, both create checks, `insert_bot_checked` (its only job was the limit), `409 bot_limit_reached`, the sidebar's 4-row cut and the disabled "+".
+- Checked with 1, 5 and 20 bots on a throwaway daemon (desktop dark, 390 px): everything lists and scrolls, the BOTS section collapses to faces, a 21st was created through "+".
+- Left as is: the idle sweep reads each bot's history several times every 2 minutes; bot lists read compacted bots' histories on every refresh; quota reminders for many bots share one reset time; the expanded BOTS section pushes Sessions below the fold.
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest`, `tsc -b`, production build.
+
+### Telegram step 2: chatting with Project Bots (2026-12-24)
+
+- The linked owner talks to bots from Telegram (replies, routing, `/bots`, buttons); answers come back; bots have `send_telegram`. Per-bot switches and "via Telegram" marker. See `docs/plans/telegram.md`.
+- Gates (after merging `main` 4eb81db): `cargo check`, `clippy -D warnings`, `cargo test --workspace` 2,992 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,745 passed, `tsc -b`, production build.
+- Checked with a throwaway daemon and a fake Bot API: linking, `/bots`, a message, the answer. Not checked: the real Telegram API or app, the CLI engines.
+
+### On-demand tool loading for API-provider sessions (2026-12-24)
+
+- Native requests carry core schemas only; the rest are named in the system prompt and reached via `tool_search` / `tool_call` (`mahcode-agent/src/on_demand.rs`, `mcp_client/source.rs`). MCP changes apply within the running turn. Details in `docs/mcp-interoperability.md`.
+- Tool definitions plus name list, fresh install: 52,322 -> 23,569 chars (~13.1k -> ~5.9k tokens). 27-tool MCP server: 69,980 -> 24,201. 100 extra tools: 117,322 -> 25,680. Browser build: 62,055 -> 23,915.
+- External CLI sessions unchanged.
+- Checked with a throwaway daemon (own port, data dir, `HOME`), a fake OpenAI-compatible provider and stdio MCP servers: `list_changed` and a server added to `~/.claude.json` mid-turn were called in the same turn. Not checked: a real model or provider.
+- Gates (after merging `main` 328fad7 and the README redesign): `cargo check`, `clippy -D warnings` (also `--all-targets`, with and without `browser`), `cargo test --workspace` 2,968 passed, 1 ignored, server lib with `browser` 1,361 passed, `check-naming.sh` clean, no `.rs` over 1,000 lines. Frontend not touched.
+
 ### Bot Context is updated before idle compaction, not by it (2026-12-23)
 
 - The sweep reads a quiet chat into Bot Context after 30 minutes (hourly while busy, 10 minutes after a failure). Idle compaction (60 minutes) waits for it, at most until 75.
@@ -1708,3 +1761,13 @@ non-empty content. Not yet fixed.
 - Bot Context requests: a stuck call is detected by the 90 s idle limit, one attempt is capped at 10 minutes (was 240 s, which cut off calls that were still reasoning); `COMPACTION_WAIT` unchanged. The page shows the true failure time and the progress of the first reading.
 - No effort change for the two Bot Context JSON calls: there is no provider-neutral "low" that every provider accepts or ignores.
 - Gates: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines, `tsc -b`, `vitest run` 1701 passed, production build. Not run against a live daemon or a real provider.
+
+### Interrupt and send now (2026-12-24)
+
+- A waiting steer can be forced: websocket `force_steer {session_id, steer_id}`; the daemon publishes `waiting_messages_changed` (also replayed on subscribe, so reloads and other clients see it).
+- Native: cancels the response or tools (foreground subagents included, background work untouched), keeps the shown text and finished results, closes unfinished calls with "interrupted by the user's message", delivers all waiting steers in order, same turn. Stop wins.
+- Claude Code: sends the interrupt control request, only while a call that was running when the message was written still runs. Codex: ends the process and resumes with the deferred messages. Antigravity: no button (the daemon cannot tell when input is read).
+- Also fixed: a tab reloaded mid-turn never closed a native tool card, because history ids are `<message>:<call>` and live events carry `<call>`.
+- Gates: `cargo test --workspace` 2979 passed, clippy `-D warnings`, `vitest run` 1764 passed, `tsc -b`, production build, `check-naming.sh`, no `.rs` over 1,000 lines. Checked in a browser against a throwaway daemon with a fake model; not against a real provider, a real phone, or real Codex/Antigravity.
+
+- Re-run on the tree merged with `origin/main` (ee25e03): `cargo test --workspace` 3016 passed, clippy `-D warnings`, `check-naming.sh`; frontend (unchanged by the last merge) `vitest run` 1768 passed, `tsc -b`, production build.

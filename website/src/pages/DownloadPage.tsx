@@ -50,7 +50,7 @@ export function DownloadPage() {
           </p>
           <div className="subpage-head__actions">
             <Link className="btn btn--primary" to="/install">
-              Agent-first install
+              Install mahcode
             </Link>
             <Link className="btn" to="/install#relay">
               Deploy a relay

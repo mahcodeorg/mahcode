@@ -31,7 +31,7 @@ const INPUT_CLASS =
   'w-full rounded-lg border border-input-border bg-surface px-2.5 py-1.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/70 focus:outline-none';
 const LABEL_CLASS = 'mb-1 block text-[11px] font-medium text-muted';
 
-/** Modal dialog for creating a Project Bot (up to 4 per project). */
+/** Modal dialog for creating a Project Bot. */
 export function CreateBotDialog({
   open,
   projectLabel,

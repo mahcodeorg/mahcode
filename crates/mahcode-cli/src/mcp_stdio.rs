@@ -87,10 +87,14 @@ async fn forward_request(
 ) {
     let is_notification = is_jsonrpc_notification(&body);
     let request_id = request_id_from_body(&body);
-    let res = client
+    let mut request = client
         .post(mcp_url)
         .header("Content-Type", "application/json")
-        .header("Accept", "application/json, application/x-ndjson")
+        .header("Accept", "application/json, application/x-ndjson");
+    if let Ok(session) = std::env::var(mahcode_core::env_scrub::CALLER_SESSION_ENV) {
+        request = request.header("X-Mahcode-Session-Id", session);
+    }
+    let res = request
         .body(body)
         .send()
         .await;

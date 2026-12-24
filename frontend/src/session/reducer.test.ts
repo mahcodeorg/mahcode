@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MessageRecord, ServerMessage, SystemEvent } from '../api/types';
 import { composeAnswer } from './answer';
 import { nextQueued, sessionReducer, type SessionAction } from './reducer';
+import { hydrateSession } from './hydrate';
 import { initialSessionState, type AssistantItem, type SessionViewState } from './state';
 import { subagentEntries } from './overviewModel';
 
@@ -504,5 +505,20 @@ describe('composeAnswer', () => {
     ];
     expect(composeAnswer(options, [0, 1], ' extra ')).toBe('Selected options:\n- A\n- B\n\nFree-text answer:\nextra');
     expect(composeAnswer(options, [], '')).toBe('');
+  });
+});
+
+describe('via Telegram', () => {
+  it('keeps the marker from live events and hydrated history', () => {
+    const live = run(
+      [{ type: 'user_message_added', session_id: S, message_id: 't1', content: 'hi', via: 'telegram' }],
+      initialSessionState(S),
+    );
+    expect(live.items[0]).toMatchObject({ kind: 'user', key: 't1', via: 'telegram' });
+
+    const hydrated = hydrateSession(S, [
+      { id: 't2', session_id: S, role: 'user', content: 'hi', thinking: null, token_usage: null, created_at: '2026-01-01T00:00:00Z', via: 'telegram' },
+    ], null, initialSessionState(S));
+    expect(hydrated.items[0]).toMatchObject({ kind: 'user', via: 'telegram' });
   });
 });

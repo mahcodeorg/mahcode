@@ -3,14 +3,11 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use super::api::{ApiError, Message, TelegramApi, Update};
+use super::api::{ApiError, TelegramApi, Update};
 use super::store::Link;
 use super::{Problem, TelegramHandle, Timing};
 
-const HELP: &str =
-    "This bot connects you to your mahcode Project Bots. Talking to them here is coming next.";
 const LINKED: &str = "Linked. This account is now connected to mahcode.";
-const COMING_NEXT: &str = "Talking to bots from Telegram is coming next.";
 const BAD_CODE: &str = "This link is not valid or has expired. Create a new one in mahcode: Settings, Integrations, Telegram.";
 
 /// Wrong-code answers allowed per window, across all senders.
@@ -42,6 +39,7 @@ pub(super) async fn run(handle: TelegramHandle, api: TelegramApi, timing: Timing
     let mut backoff = timing.backoff_start;
     let mut limit = ReplyLimit::default();
     let mut confirmed = false;
+    let mut commands_set = false;
     loop {
         let Some(offset) = handle.offset(generation) else {
             return;
@@ -53,13 +51,29 @@ pub(super) async fn run(handle: TelegramHandle, api: TelegramApi, timing: Timing
                 confirmed = true;
                 backoff = timing.backoff_start;
                 handle.poll_succeeded(generation);
+                if !commands_set {
+                    commands_set = true;
+                    if let Err(error) = api.set_commands().await {
+                        tracing::debug!(%error, "telegram: could not register the commands");
+                    }
+                }
                 for update in updates {
-                    // Saved before handling: a restart never repeats an update.
+                    // A message is stored before the offset moves past it, so a
+                    // crash repeats the update (recognised by its id) instead of
+                    // losing it.
+                    let Some(actions) = handle.intake(generation, timing, &update) else {
+                        tokio::time::sleep(timing.backoff_max).await;
+                        break;
+                    };
+                    let answer = handle.answer(generation, &mut limit, timing, &update);
                     if !handle.advance(generation, update.update_id) {
                         tokio::time::sleep(timing.backoff_max).await;
                         break;
                     }
-                    handle_update(&handle, &api, generation, &mut limit, timing, update).await;
+                    handle.perform(actions);
+                    if let Some((chat_id, reply)) = answer {
+                        handle.say(chat_id, reply, &[]).await;
+                    }
                 }
             }
             Err(error) => {
@@ -72,7 +86,10 @@ pub(super) async fn run(handle: TelegramHandle, api: TelegramApi, timing: Timing
                     ApiError::Unauthorized => return,
                     ApiError::OtherPoller | ApiError::Webhook => timing.conflict_retry,
                     ApiError::RateLimited(secs) => retry_after(secs),
-                    ApiError::Blocked | ApiError::Failed(_) => {
+                    ApiError::Blocked
+                    | ApiError::BadFormatting
+                    | ApiError::Unreachable
+                    | ApiError::Failed(_) => {
                         let wait = backoff;
                         backoff = (backoff * 2).min(timing.backoff_max);
                         wait
@@ -81,32 +98,6 @@ pub(super) async fn run(handle: TelegramHandle, api: TelegramApi, timing: Timing
                 tokio::time::sleep(wait).await;
             }
         }
-    }
-}
-
-async fn handle_update(
-    handle: &TelegramHandle,
-    api: &TelegramApi,
-    generation: u64,
-    limit: &mut ReplyLimit,
-    timing: Timing,
-    update: Update,
-) {
-    let Some(message) = update.message else {
-        return;
-    };
-    let chat_id = message.chat.id;
-    let Some(reply) = handle.answer(generation, limit, timing, message) else {
-        return;
-    };
-    let mut result = api.send_message(chat_id, reply).await;
-    if let Err(ApiError::RateLimited(secs)) = result {
-        tokio::time::sleep(retry_after(secs)).await;
-        result = api.send_message(chat_id, reply).await;
-    }
-    if let Err(error) = result {
-        tracing::warn!(%error, "telegram: could not send a reply");
-        handle.send_failed(generation, &error);
     }
 }
 
@@ -149,31 +140,20 @@ impl TelegramHandle {
         }
     }
 
-    fn send_failed(&self, generation: u64, error: &ApiError) {
-        let mut shared = self.lock();
-        if shared.generation == generation {
-            shared.problem = Some(Problem::from_api(error, false));
-        }
-    }
-
-    /// Decide the reply, linking the sender on a valid code. `None` means
-    /// silence: groups, bots and unlinked senders.
+    /// The linking answer, for senders that are not linked yet (and the
+    /// "unblocked" proof for those that are). `None` means nothing to say here.
     fn answer(
         &self,
         generation: u64,
         limit: &mut ReplyLimit,
         timing: Timing,
-        message: Message,
-    ) -> Option<&'static str> {
-        let from = message.from.filter(|from| !from.is_bot)?;
+        update: &Update,
+    ) -> Option<(i64, &'static str)> {
+        let message = update.message.as_ref()?;
+        let from = message.from.as_ref().filter(|from| !from.is_bot)?;
         if message.chat.kind != "private" {
             return None;
         }
-        let text = message.text?;
-        let mut words = text.split_whitespace();
-        // `/start@name_bot` is the same command.
-        let first = words.next()?;
-        let command = first.split_once('@').map_or(first, |(command, _)| command);
         let mut shared = self.lock();
         if shared.generation != generation {
             return None;
@@ -183,12 +163,14 @@ impl TelegramHandle {
             if shared.problem.as_ref().is_some_and(|p| p.code == "blocked") {
                 shared.problem = None;
             }
-            return Some(match command {
-                "/start" | "/help" => HELP,
-                _ => COMING_NEXT,
-            });
+            return None;
         }
+        let mut words = message.text.as_deref()?.split_whitespace();
+        // `/start@name_bot` is the same command.
+        let first = words.next()?;
+        let command = first.split_once('@').map_or(first, |(command, _)| command);
         let code = words.next().filter(|_| command == "/start")?;
+        let chat_id = message.chat.id;
         let valid = shared
             .pending
             .as_ref()
@@ -196,10 +178,10 @@ impl TelegramHandle {
         if !valid {
             return limit
                 .allow(from.id, timing.reply_window)
-                .then_some(BAD_CODE);
+                .then_some((chat_id, BAD_CODE));
         }
         let link = Link {
-            chat_id: message.chat.id,
+            chat_id,
             name: from.display_name(),
             username: from.username.clone(),
             linked_at: chrono::Utc::now().timestamp(),
@@ -211,6 +193,6 @@ impl TelegramHandle {
             return None;
         }
         shared.pending = None;
-        Some(LINKED)
+        Some((chat_id, LINKED))
     }
 }

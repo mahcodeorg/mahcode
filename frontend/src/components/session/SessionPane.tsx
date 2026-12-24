@@ -703,6 +703,8 @@ export function SessionPane({
             sessionId={sessionId}
             sessionStore={session.store}
             items={state.items}
+            waiting={state.waiting}
+            onForceSend={session.forceSend}
             running={state.running}
             retry={state.retry}
             loaded={state.loaded}
