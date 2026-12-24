@@ -17,6 +17,8 @@ pub const WORKER_WAKE_PREFIX: &str = "[worker \"";
 pub const PROCESS_WAKE_PREFIX: &str = "[background process ";
 /// An automation or bot schedule fired.
 pub const SCHEDULED_PING_PREFIX: &str = "[Scheduled ping — \"";
+/// New entries in a bot's agent mailbox.
+pub const MAILBOX_PREFIX: &str = "[Agent mailbox — ";
 /// Markers and notes mahcode puts in a transcript.
 pub const NOTE_PREFIX: &str = "[mahcode";
 
@@ -37,6 +39,7 @@ pub fn is_automated(content: &str) -> bool {
         WORKER_WAKE_PREFIX,
         PROCESS_WAKE_PREFIX,
         SCHEDULED_PING_PREFIX,
+        MAILBOX_PREFIX,
         NOTE_PREFIX,
         HANDOFF_SEED_PREFIX,
         COMBINE_SEED_PREFIX,

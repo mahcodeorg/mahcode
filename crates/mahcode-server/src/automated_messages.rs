@@ -4,7 +4,7 @@
 
 use mahcode_agent::attribution::{NOTE_PREFIX, Senders};
 pub(crate) use mahcode_agent::attribution::{
-    PROCESS_WAKE_PREFIX, SCHEDULED_PING_PREFIX, WORKER_WAKE_PREFIX, is_automated,
+    MAILBOX_PREFIX, PROCESS_WAKE_PREFIX, SCHEDULED_PING_PREFIX, WORKER_WAKE_PREFIX, is_automated,
 };
 use mahcode_agent::summary_guard::{COMBINE_SEED_PREFIX, HANDOFF_SEED_PREFIX};
 use mahcode_core::SessionId;

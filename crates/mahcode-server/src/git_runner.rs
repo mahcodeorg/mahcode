@@ -208,6 +208,16 @@ pub async fn run_git_raw<S: AsRef<OsStr>>(
     args: &[S],
     options: &GitRunOptions,
 ) -> Result<GitOutput, GitError> {
+    run_git_env(repo, args, options, &[]).await
+}
+
+/// [`run_git_raw`] with extra environment variables.
+pub async fn run_git_env<S: AsRef<OsStr>>(
+    repo: &Path,
+    args: &[S],
+    options: &GitRunOptions,
+    envs: &[(&str, String)],
+) -> Result<GitOutput, GitError> {
     let mut cmd = Command::new("git");
     // Pin diff prefixes to `a/` / `b/`: a user's `diff.mnemonicPrefix` or
     // `diff.noprefix` would otherwise change the headers the UI parses.
@@ -219,6 +229,7 @@ pub async fn run_git_raw<S: AsRef<OsStr>>(
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
         .env("LC_ALL", "C")
+        .envs(envs.iter().map(|(key, value)| (*key, value.as_str())))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

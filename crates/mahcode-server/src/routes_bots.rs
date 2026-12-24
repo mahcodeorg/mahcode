@@ -611,4 +611,5 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/bots/{id}/compact", post(compact_bot))
         .merge(crate::routes_bot_context::router())
+        .merge(crate::routes_mailbox::router())
 }
