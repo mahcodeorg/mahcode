@@ -68,4 +68,32 @@ describe('WaitingNote', () => {
     expect(sending.button()).toBeNull();
     expect(sending.host.textContent).toContain('Waiting');
   });
+
+  it('says a held message follows the compaction, counts the time, and can take it back', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100_000);
+    const onRemove = vi.fn();
+    const onEdit = vi.fn();
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    act(() =>
+      root.render(
+        <WaitingContext.Provider
+          value={{ waiting: [{ ...entry, can_force: false, after_compaction: true }], compacting: true, compactingSince: 88_000, onRemove, onEdit }}
+        >
+          <WaitingNote item={{ ...item, held: true }} />
+        </WaitingContext.Provider>,
+      ),
+    );
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Sending after compaction');
+    expect(host.textContent).toContain('12s');
+    const [edit, remove] = [...host.querySelectorAll('button')];
+    act(() => edit!.click());
+    act(() => remove!.click());
+    expect(onEdit).toHaveBeenCalledWith('u2', 'also');
+    expect(onRemove).toHaveBeenCalledWith('u2');
+    act(() => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  });
 });

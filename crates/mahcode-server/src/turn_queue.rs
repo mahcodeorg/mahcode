@@ -19,6 +19,8 @@ pub(crate) struct QueuedTurn {
     db: Arc<Database>,
     session_id: SessionId,
     epoch: u64,
+    /// Set when the turn's messages wait for a compaction (`held_messages`).
+    held: Option<MessageId>,
 }
 
 impl QueuedTurn {
@@ -32,7 +34,30 @@ impl QueuedTurn {
             db: Arc::clone(db),
             session_id,
             epoch,
+            held: None,
         }
+    }
+
+    /// Keep this turn's messages when they have to wait for a compaction.
+    /// Call before spawning, so messages wait in the order they arrived.
+    pub(crate) fn hold(
+        &mut self,
+        state: &AppState,
+        messages: &[(String, Option<MessageId>)],
+        model: Option<&str>,
+        ack_tx: Option<&UnboundedSender<String>>,
+        batch_id: Option<MessageId>,
+    ) {
+        if self.held.is_none() {
+            self.held = crate::held_messages::hold(state, self.session_id, messages, model, ack_tx, batch_id);
+        }
+    }
+
+    /// A ticket for messages that were waiting when the daemon stopped.
+    pub(crate) fn resume(db: &Arc<Database>, session_id: SessionId, group: MessageId) -> Self {
+        let mut ticket = Self::enter(db, session_id);
+        ticket.held = Some(group);
+        ticket
     }
 
     /// Whether no stop happened since this ticket was taken.
@@ -56,12 +81,19 @@ pub(crate) async fn dispatch_turn_queued(
     model: Option<String>,
     ack_tx: Option<UnboundedSender<String>>,
     batch_id: Option<MessageId>,
-    ticket: QueuedTurn,
+    mut ticket: QueuedTurn,
 ) {
+    ticket.hold(&state, &messages, model.as_deref(), ack_tx.as_ref(), batch_id);
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
     let current = ticket.is_current();
+    let held = ticket.held;
     drop(ticket);
+    // Held messages ignore the epoch: a full stop has already released them.
+    if let Some(group) = held {
+        crate::held_messages::deliver_through(state, session_id, group).await;
+        return;
+    }
     if !current {
         discard_queued_turn(&state, session_id, &messages, ack_tx.as_ref(), batch_id);
         return;

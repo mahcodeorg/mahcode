@@ -641,6 +641,12 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             if !has_assistant_turn_since_checkpoint(&state, &session_id) {
                 continue;
             }
+            // Stop cancelled it: do not start it again before the next message.
+            if state.db.stop_latch_source(&session_id).ok().flatten()
+                == Some(crate::db::SessionStopSource::ManualUser)
+            {
+                continue;
+            }
             {
                 let mut guard = in_flight.lock().await;
                 if !guard.insert(session_id) {

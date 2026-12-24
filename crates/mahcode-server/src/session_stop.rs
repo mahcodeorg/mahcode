@@ -58,10 +58,21 @@ pub(crate) async fn stop_session(
     Ok(finish_stop(state, pending).await)
 }
 
+/// The Stop button. During a compaction it cancels the compaction, and the
+/// messages waiting for it are still answered; otherwise it is [`begin_stop`].
+pub(crate) fn begin_user_stop(state: &AppState, id: SessionId) -> Result<PendingStop, ServerError> {
+    let keep = crate::bot_compactor::is_compacting(&id).then_some(id);
+    stop_tree(state, id, keep)
+}
+
 /// Synchronous half of a stop: latch, epoch bump and main-runner tokens.
 /// Callers that must order the stop against later commands on the same
 /// connection (the websocket) run this inline and spawn [`finish_stop`].
 pub(crate) fn begin_stop(state: &AppState, id: SessionId) -> Result<PendingStop, ServerError> {
+    stop_tree(state, id, None)
+}
+
+fn stop_tree(state: &AppState, id: SessionId, keep: Option<SessionId>) -> Result<PendingStop, ServerError> {
     let tree = state.db.list_session_tree(&id)?;
     if tree.is_empty() {
         return Err(ServerError::NotFoundSession(id.to_string()));
@@ -72,6 +83,9 @@ pub(crate) fn begin_stop(state: &AppState, id: SessionId) -> Result<PendingStop,
     let mut sessions = Vec::with_capacity(tree.len());
     for session in &tree {
         let discarded_turns = state.db.bump_turn_epoch(session.id);
+        if keep != Some(session.id) {
+            crate::held_messages::release_unanswered(state, session.id, None, "the session was stopped");
+        }
         let dispatching = state.db.turn_lock(session.id).try_lock().is_err()
             || state
                 .active_cancellations

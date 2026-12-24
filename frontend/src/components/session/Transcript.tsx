@@ -87,6 +87,10 @@ export function Transcript({
   onOpenCompactorSettings,
   waiting = NO_WAITING,
   onForceSend,
+  compacting = false,
+  compactingSince = null,
+  onRemoveWaiting,
+  onEditWaiting,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -123,8 +127,17 @@ export function Transcript({
   waiting?: WaitingMessage[];
   /** Interrupt the running work to deliver a waiting message. */
   onForceSend?: (messageId: string) => boolean;
+  /** A compaction runs: waiting messages say so, with its elapsed time. */
+  compacting?: boolean;
+  compactingSince?: number | null;
+  /** Take back, or take back to edit, a message held for a compaction. */
+  onRemoveWaiting?: (messageId: string) => void;
+  onEditWaiting?: (messageId: string, text: string) => void;
 }) {
-  const waitingValue = useMemo(() => ({ waiting, onForce: onForceSend }), [waiting, onForceSend]);
+  const waitingValue = useMemo(
+    () => ({ waiting, onForce: onForceSend, compacting, compactingSince, onRemove: onRemoveWaiting, onEdit: onEditWaiting }),
+    [waiting, onForceSend, compacting, compactingSince, onRemoveWaiting, onEditWaiting],
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const listWrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -588,7 +601,7 @@ const Row = memo(function Row({
             className={clsx(
               'min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface text-[14.5px] leading-[1.6]',
               images.length > 0 && !text ? 'p-2' : 'px-3.5 py-2.5',
-              item.delivery && 'opacity-70',
+              (item.delivery || item.held) && 'opacity-70',
             )}
           >
             {images.length > 0 && (

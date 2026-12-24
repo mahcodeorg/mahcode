@@ -1,5 +1,5 @@
-// One progress card for every long-running "the model is writing a summary"
-// operation: compaction, engine-migration summarization and session handoff.
+// The chat-locking progress card of a long-running "the model is writing a
+// summary" operation: engine-migration summarization and session handoff.
 //
 // It shows the stage and the elapsed time, not the summary text: all it needs
 // survives a session switch or reload, and no percentage is made up.
@@ -23,7 +23,7 @@ export const SUMMARY_STEPS: SummaryStep[] = [
   { stage: 'writing', label: 'Write' },
 ];
 
-const STAGE_LABELS: Record<SummaryStage, string> = {
+export const STAGE_LABELS: Record<SummaryStage, string> = {
   waiting: 'Not started yet',
   reading: 'Reading the conversation',
   thinking: 'Thinking it through',

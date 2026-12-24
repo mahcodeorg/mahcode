@@ -28,6 +28,7 @@ import { shortModelName } from '../ModelPicker';
 import type { BotContextHandle } from '../../../session/useBotContext';
 import { BotContextRow } from './context/BotContextRow';
 import { BotContextUpdateCard } from './context/BotContextUpdateCard';
+import { CompactionCard, type CompactionView } from './CompactionCard';
 import { BotSchedulesCard, type BotSchedulesCardProps } from './BotSchedulesCard';
 import type { BotSettingsTab } from './BotSettingsModal';
 import {
@@ -73,6 +74,8 @@ export interface BotOverviewProps {
   isCompacting?: boolean;
   /** Live compaction state alias from the bot's active session. */
   compacting?: boolean;
+  /** Stage and start of the running compaction, from the session stream. */
+  compaction?: CompactionView | null;
 }
 
 const headerButton =
@@ -101,6 +104,7 @@ export function BotOverview({
   schedulesRefreshKey,
   isCompacting: compactingProp = false,
   compacting: sessionCompacting = false,
+  compaction = null,
 }: BotOverviewProps) {
   const floating = mode === 'floating';
 
@@ -259,6 +263,7 @@ export function BotOverview({
           {bot.context_enabled && botContext ? (
             <BotContextUpdateCard context={botContext} onOpen={onOpenContext} />
           ) : null}
+          <CompactionCard compaction={isCompacting ? (compaction ?? { since: null, progress: null }) : null} />
 
           {/* Context Meter + Compact now */}
           <div className="space-y-1.5 border-t border-border/50 pt-2">
@@ -283,16 +288,6 @@ export function BotOverview({
                   className={clsx('h-full rounded-full transition-all', ratio >= 0.85 ? 'bg-[rgb(var(--working))]' : 'bg-accent')}
                   style={{ width: `${Math.round(ratio * 100)}%` }}
                 />
-              </div>
-            ) : null}
-            {isCompacting ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-2 py-1 text-[10px] font-medium text-accent"
-              >
-                <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden />
-                <span>Compacting session… chat is locked.</span>
               </div>
             ) : null}
             {compactMsg ? <p role="status" className="text-[11px] text-muted">{compactMsg}</p> : null}

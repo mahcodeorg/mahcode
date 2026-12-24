@@ -77,6 +77,8 @@ export function Composer({
   loadMentions,
   searchFiles,
   clearSeq = 0,
+  insert = null,
+  sendLabel,
 }: {
   running: boolean;
   disabled?: boolean;
@@ -110,6 +112,10 @@ export function Composer({
   searchFiles?: (q: string) => Promise<FileMatch[]>;
   /** Incrementing this clears the composer draft and attachments externally. */
   clearSeq?: number;
+  /** Text to add to the draft, once per `seq` (a waiting message being edited). */
+  insert?: { seq: number; text: string } | null;
+  /** Name of the send button while running, when it does not steer. */
+  sendLabel?: string;
 }) {
   const [text, setText] = useState(() => loadDraft(draftKey));
   const historyKey = draftKey.includes('.draft.') ? draftKey.replace('.draft.', '.history.') : `${draftKey}.history`;
@@ -252,6 +258,13 @@ export function Composer({
       el.setSelectionRange(cursor, cursor);
     });
   };
+
+  const insertedRef = useRef(insert?.seq);
+  useEffect(() => {
+    if (!insert || insert.seq === insertedRef.current) return;
+    insertedRef.current = insert.seq;
+    setBuffer(text.trim() ? `${text}\n${insert.text}` : insert.text);
+  });
 
   const accept = (suggestion: CommandSuggestion) => {
     const action = acceptOnEnter(suggestion);
@@ -570,8 +583,8 @@ export function Composer({
               type="button"
               onClick={() => submit(running ? 'steer' : 'send')}
               disabled={!canSend}
-              aria-label={running ? 'Steer' : 'Send'}
-              title={running ? 'Steer' : 'Send'}
+              aria-label={sendLabel ?? (running ? 'Steer' : 'Send')}
+              title={sendLabel ?? (running ? 'Steer' : 'Send')}
               className={clsx(
                 'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors',
                 canSend ? 'bg-accent text-accent-fg hover:bg-accent/90' : 'bg-raised text-faint',

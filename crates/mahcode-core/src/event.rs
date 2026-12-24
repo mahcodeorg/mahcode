@@ -70,6 +70,9 @@ pub struct WaitingMessage {
     pub can_force: bool,
     /// That was asked for and has not happened yet.
     pub forcing: bool,
+    /// Held until a compaction ends; it runs as a turn of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_compaction: bool,
 }
 
 /// Lifecycle, streaming, and subagent notifications emitted by the harness.

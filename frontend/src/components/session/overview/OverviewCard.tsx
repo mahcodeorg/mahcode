@@ -12,6 +12,7 @@ import { DiffStatsBadge } from '../tools/DiffToolCard';
 import { DiffView } from '../tools/DiffView';
 import type { ChildRef } from '../tools/subagent';
 import { STATUS_TEXT, SubagentGlyph } from '../tools/SubagentRow';
+import { CompactionCard, type CompactionView } from './CompactionCard';
 import { McpSection } from './McpSection';
 import { ProcessesSection, type ProcessesOverview } from './ProcessesSection';
 import { QuotaSection } from './QuotaSection';
@@ -37,6 +38,8 @@ export interface OverviewData {
   processes?: ProcessesOverview;
   /** Session facts moved out of the desktop header (context, terminal, project). */
   info?: SessionInfo | null;
+  /** The running compaction, if any. */
+  compaction?: CompactionView | null;
 }
 
 const headerButton =
@@ -308,6 +311,7 @@ export function OverviewCard({
       </header>
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-1 pb-1">
+        <CompactionCard compaction={data.compaction ?? null} />
         {data.info && <SessionInfoRows info={data.info} />}
         <OverviewRow
           icon={<FileDiff className="h-4 w-4" />}
