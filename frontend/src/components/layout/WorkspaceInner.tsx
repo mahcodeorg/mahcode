@@ -134,6 +134,8 @@ export function WorkspaceInner({
   const active = data.sessions.find((s) => s.id === activeId) ?? null;
   const activeWorkspaceId = active?.workspace_id ?? ui.activeWorkspaceId;
   const activeWorkspace = tree.workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
+  // The review panel is all git, so a personal bot's folder has none.
+  const reviewWorkspaceId = activeWorkspace && personal.ids.has(activeWorkspace.project_id) ? null : activeWorkspaceId;
 
   // The layout stays anchored to the active workspace while a foreign session
   // (a worker split next to its coordinator) is focused as a tab inside it.
@@ -554,12 +556,13 @@ export function WorkspaceInner({
       const label = s.title?.trim() || s.agent || 'Untitled session';
       const projName = s.project_id ? projectNames.get(s.project_id) : undefined;
       const wsName = s.workspace_id ? wsNames.get(s.workspace_id) : undefined;
-      if (projName) subtitles.set(s.id, projName);
+      // A personal bot's project is named after the bot: no second label.
+      if (projName && !personal.ids.has(s.project_id)) subtitles.set(s.id, projName);
       const loc = [projName, wsName].filter(Boolean).join(' / ');
       tooltips.set(s.id, loc ? `${label} · ${loc}` : label);
     }
     return { subtitles, tooltips };
-  }, [personal.allProjects, data.sessions, tree.workspaces]);
+  }, [personal, data.sessions, tree.workspaces]);
 
   const pinnedTabsShell = useMemo<PinnedTabsShell>(
     () => ({
@@ -702,7 +705,7 @@ export function WorkspaceInner({
                 <TrailingWindowControls
                   onOpenPalette={() => setPaletteOpen(true)}
                   rightPanelOpen={panels.right_panel_open}
-                  onToggleRightPanel={activeWorkspaceId ? toggleRightPanel : undefined}
+                  onToggleRightPanel={reviewWorkspaceId ? toggleRightPanel : undefined}
                 />
               ),
             }}
@@ -726,15 +729,15 @@ export function WorkspaceInner({
           />
         }
         rightPanel={
-          activeWorkspaceId ? (
+          reviewWorkspaceId ? (
             <WorkspaceRightPanel
-              workspaceId={activeWorkspaceId}
+              workspaceId={reviewWorkspaceId}
               api={api}
               baseBranch={activeWorkspace?.base_ref ?? undefined}
               initialTab={panels.right_panel_tab}
               onClose={toggleRightPanel}
               focusedSessionId={activeId}
-              onOpenSession={(id) => actions.openSession(id, activeWorkspaceId)}
+              onOpenSession={(id) => actions.openSession(id, reviewWorkspaceId)}
               onSendToAgent={active ? actions.sendToAgent : undefined}
             />
           ) : null

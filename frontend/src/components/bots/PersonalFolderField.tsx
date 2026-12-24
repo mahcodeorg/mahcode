@@ -19,7 +19,9 @@ export function PersonalFolderField({ value, onChange, disabled }: PersonalFolde
           onChange={() => onChange(null)}
           className="accent-[rgb(var(--accent))]"
         />
-        Make a new folder in <code className="text-[11.5px]">mahcode-bots</code> in your home folder
+        <span>
+          Make a new folder in <code className="text-[11.5px]">mahcode-bots</code> in your home folder
+        </span>
       </label>
       <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-fg">
         <input
