@@ -11,7 +11,7 @@
 - Bots have a kind, `project` or `personal`. A personal bot owns a hidden project and folder, and nine permission switches the daemon enforces. Apps have a Personal tab. No Telegram yet. See [`plans/personal-bots.md`](plans/personal-bots.md).
 - Schema: `bots.kind`, `bots.permissions`, `bots.folder_created`, `projects.kind`, `sessions.restricted_by_bot_id`. Opened twice on a copy of the live database: rows and old bot and project data unchanged.
 - Switches checked against a throwaway daemon with an API model and Claude Code. Antigravity was checked with `agy` alone; Codex not at all.
-- Gates: see the last line of this entry.
+- Gates: `cargo check`, `cargo test --workspace` 3,159 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run` 1886 passed, `tsc -b`, production build.
 
 ### Idle bot avatars glance through their poses (2026-12-24)
 
