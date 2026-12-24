@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::api::{ApiError, TelegramApi, Update};
 use super::store::Link;
-use super::{Problem, TelegramHandle, Timing};
+use super::{Problem, Role, TelegramHandle, Timing};
 
 const LINKED: &str = "Linked. This account is now connected to mahcode.";
 const BAD_CODE: &str = "This link is not valid or has expired. Create a new one in mahcode: Settings, Integrations, Telegram.";
@@ -17,10 +17,10 @@ const MAX_RETRY_AFTER: u64 = 3600;
 
 /// Limits the only answer an unlinked sender can get.
 #[derive(Default)]
-struct ReplyLimit(VecDeque<(i64, Instant)>);
+pub(super) struct ReplyLimit(VecDeque<(i64, Instant)>);
 
 impl ReplyLimit {
-    fn allow(&mut self, sender: i64, window: Duration) -> bool {
+    pub(super) fn allow(&mut self, sender: i64, window: Duration) -> bool {
         let now = Instant::now();
         self.0.retain(|(_, at)| now.duration_since(*at) < window);
         if self.0.len() >= BAD_CODE_REPLIES || self.0.iter().any(|(id, _)| *id == sender) {
@@ -53,7 +53,7 @@ pub(super) async fn run(handle: TelegramHandle, api: TelegramApi, timing: Timing
                 handle.poll_succeeded(generation);
                 if !commands_set {
                     commands_set = true;
-                    if let Err(error) = api.set_commands().await {
+                    if let Err(error) = api.set_commands(handle.role() == Role::System).await {
                         tracing::debug!(%error, "telegram: could not register the commands");
                     }
                 }
@@ -65,14 +65,21 @@ pub(super) async fn run(handle: TelegramHandle, api: TelegramApi, timing: Timing
                         tokio::time::sleep(timing.backoff_max).await;
                         break;
                     };
-                    let answer = handle.answer(generation, &mut limit, timing, &update);
+                    let answer = match handle.role() {
+                        Role::System => handle
+                            .answer(generation, &mut limit, timing, &update)
+                            .map(|(chat_id, reply)| (chat_id, reply.to_string())),
+                        Role::Personal => {
+                            handle.answer_invite(generation, &mut limit, timing, &update)
+                        }
+                    };
                     if !handle.advance(generation, update.update_id) {
                         tokio::time::sleep(timing.backoff_max).await;
                         break;
                     }
                     handle.perform(actions);
                     if let Some((chat_id, reply)) = answer {
-                        handle.say(chat_id, reply, &[]).await;
+                        handle.say(chat_id, &reply, &[]).await;
                     }
                 }
             }
@@ -185,6 +192,7 @@ impl TelegramHandle {
             name: from.display_name(),
             username: from.username.clone(),
             linked_at: chrono::Utc::now().timestamp(),
+            bot_id: None,
         };
         shared.stored.links.insert(from.id, link);
         if let Err(error) = shared.save() {

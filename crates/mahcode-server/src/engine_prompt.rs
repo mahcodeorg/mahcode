@@ -61,10 +61,7 @@ pub fn bot_prompt_context(
     let project_name = project
         .map(|project| project.name)
         .unwrap_or_else(|| bot.project_id.clone());
-    let telegram = match personal {
-        Some(_) => None,
-        None => crate::telegram::TelegramHandle::charter(state, &bot.id),
-    };
+    let telegram = crate::telegram::TelegramHandle::charter(state, &bot.id);
     Some(BotPromptContext {
         bot_id: bot.id,
         name: bot.name,
@@ -110,6 +107,7 @@ pub fn format_bot_prompt_note_for(
             &bot.instructions,
             bot.memory_enabled,
             matches!(target, BotPromptTarget::External(_)),
+            bot.telegram.is_some(),
         );
     }
     let memory = if bot.memory_enabled {
@@ -182,6 +180,9 @@ pub fn bot_telegram_state(bot: &BotPromptContext) -> &'static str {
 /// [`bot_instructions_catch_up_note`] for a change of the Telegram switches.
 pub fn bot_telegram_catch_up_note(bot: &BotPromptContext) -> String {
     match bot.telegram {
+        Some(_) if bot.personal.is_some() => {
+            format!("[mahcode: {}]", crate::personal::prompt::TELEGRAM_LINE)
+        }
         Some(important) => format!("[mahcode: {}]", telegram_line(important)),
         None => "[mahcode: Telegram is now off for you]".to_string(),
     }

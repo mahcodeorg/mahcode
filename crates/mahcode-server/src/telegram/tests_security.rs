@@ -18,7 +18,7 @@ use super::{connected, fixture, handle_at, status, timing, wait_state};
 use crate::relay_client::RelayCaller;
 use crate::routes::build_router_with_api_security;
 
-const BEARER: &str = "api-token-for-tests";
+pub(crate) const BEARER: &str = "api-token-for-tests";
 const SECRET_PART: &str = "SECRET-fake_token";
 
 #[derive(Clone, Default)]
@@ -114,7 +114,7 @@ async fn the_token_file_is_private_and_the_only_copy() {
     assert!(!state.contains(SECRET_PART));
 }
 
-async fn call(
+pub(crate) async fn call(
     router: &Router,
     method: Method,
     uri: &str,

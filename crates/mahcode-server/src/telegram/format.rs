@@ -267,7 +267,16 @@ fn html(run: &Run) -> String {
 pub(crate) fn render(emoji: &str, name: &str, markdown: &str) -> Vec<Part> {
     let header_plain = format!("{emoji} {name}\n");
     let header_html = format!("{} <b>{}</b>\n", escape(emoji), escape(name));
-    let budget = LIMIT - utf16_len(&header_plain) - utf16_len(CUT_NOTICE);
+    headed(&header_plain, &header_html, markdown)
+}
+
+/// The messages for `markdown` without a header, for a chat with one bot.
+pub(crate) fn render_bare(markdown: &str) -> Vec<Part> {
+    headed("", "", markdown)
+}
+
+fn headed(header_plain: &str, header_html: &str, markdown: &str) -> Vec<Part> {
+    let budget = LIMIT - utf16_len(header_plain) - utf16_len(CUT_NOTICE);
     let mut runs = parse(markdown);
     if runs.iter().all(|r| r.text.trim().is_empty()) {
         runs = vec![Run {

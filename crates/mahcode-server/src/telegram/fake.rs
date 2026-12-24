@@ -12,6 +12,9 @@ use serde_json::{Value, json};
 
 pub(crate) const TOKEN: &str = "123456:SECRET-fake_token_AbCdEf0123456789";
 pub(crate) const BOT_USERNAME: &str = "mahcode_test_bot";
+/// The second bot of the same server, for personal bots.
+pub(crate) const TOKEN2: &str = "654321:SECRET-second_token_ZyXwVu9876543210";
+pub(crate) const BOT_USERNAME2: &str = "mahcode_personal_bot";
 
 #[derive(Default)]
 pub(crate) struct Recorded {
@@ -40,15 +43,33 @@ pub(crate) struct Recorded {
 pub(crate) struct FakeTelegram {
     pub url: String,
     pub data: Arc<Mutex<Recorded>>,
+    /// What the second bot records.
+    second: Arc<Mutex<Recorded>>,
+}
+
+/// Both bots' records; an unknown token is counted on the first.
+#[derive(Clone)]
+struct Bots(Arc<Mutex<Recorded>>, Arc<Mutex<Recorded>>);
+
+impl Bots {
+    /// The records and token of the bot named in the path.
+    fn of(&self, path: &str) -> (&Arc<Mutex<Recorded>>, &'static str) {
+        if path == format!("bot{TOKEN2}") {
+            (&self.1, TOKEN2)
+        } else {
+            (&self.0, TOKEN)
+        }
+    }
 }
 
 async fn file(
-    State(data): State<Arc<Mutex<Recorded>>>,
+    State(bots): State<Bots>,
     Path((bot, _, id)): Path<(String, String, String)>,
 ) -> (StatusCode, Vec<u8>) {
+    let (data, token) = bots.of(&bot);
     let data = data.lock().unwrap();
     match data.files.get(&id) {
-        Some(bytes) if bot == format!("bot{TOKEN}") => (StatusCode::OK, bytes.clone()),
+        Some(bytes) if bot == format!("bot{token}") => (StatusCode::OK, bytes.clone()),
         _ => (StatusCode::NOT_FOUND, Vec::new()),
     }
 }
@@ -65,10 +86,11 @@ fn user(id: i64) -> Value {
 }
 
 async fn method(
-    State(data): State<Arc<Mutex<Recorded>>>,
+    State(bots): State<Bots>,
     Path((bot, method)): Path<(String, String)>,
     raw: axum::body::Bytes,
 ) -> (StatusCode, Json<Value>) {
+    let (data, token) = bots.of(&bot);
     let body: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
     let scripted = {
         let mut data = data.lock().unwrap();
@@ -82,13 +104,17 @@ async fn method(
     if let Some((status, value)) = scripted {
         return reply(status, value);
     }
-    if bot != format!("bot{TOKEN}") {
+    if bot != format!("bot{token}") {
         let (status, value) = error(401, "Unauthorized");
         return reply(status, value);
     }
     let result = match method.as_str() {
         "getMe" => {
-            json!({ "id": 123456, "is_bot": true, "first_name": "Mahcode", "username": BOT_USERNAME })
+            if token == TOKEN2 {
+                json!({ "id": 654321, "is_bot": true, "first_name": "Pal", "username": BOT_USERNAME2 })
+            } else {
+                json!({ "id": 123456, "is_bot": true, "first_name": "Mahcode", "username": BOT_USERNAME })
+            }
         }
         "sendMessage" => {
             let mut data = data.lock().unwrap();
@@ -152,15 +178,29 @@ async fn method(
 impl FakeTelegram {
     pub async fn start() -> Self {
         let data = Arc::new(Mutex::new(Recorded::default()));
+        let second = Arc::new(Mutex::new(Recorded::default()));
         let router = Router::new()
             .route("/{bot}/{method}", post(method))
             .layer(axum::extract::DefaultBodyLimit::disable())
             .route("/file/{bot}/{folder}/{id}", get(file))
-            .with_state(Arc::clone(&data));
+            .with_state(Bots(Arc::clone(&data), Arc::clone(&second)));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, router).await });
-        Self { url, data }
+        Self {
+            url,
+            data,
+            second,
+        }
+    }
+
+    /// The same server as seen by the second bot.
+    pub fn second(&self) -> Self {
+        Self {
+            url: self.url.clone(),
+            data: self.second.clone(),
+            second: self.second.clone(),
+        }
     }
 
     /// Queue a text message from user `from` in a chat of the given type.

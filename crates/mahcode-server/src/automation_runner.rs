@@ -251,6 +251,7 @@ fn start_bot_ping_run(
     let ping = crate::automated_messages::scheduled_ping(&automation.name, &automation.prompt);
     let message_id = MessageId::new();
     state.db.set_automation_run_message(&run.id, message_id)?;
+    crate::telegram::TelegramHandle::await_scheduled(state, &bot, message_id);
     let watcher_state = state.clone();
     let run_id = run.id.clone();
     tokio::spawn(async move {
@@ -266,6 +267,7 @@ fn start_bot_ping_run(
         {
             Ok(delivery) => delivery,
             Err(error) => {
+                crate::telegram::TelegramHandle::forget_scheduled(&watcher_state, &bot, message_id);
                 finish(
                     &watcher_state,
                     &run_id,

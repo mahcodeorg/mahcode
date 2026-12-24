@@ -1,5 +1,6 @@
 //! Telegram integration: connection, account linking and settings routes, and
-//! the linked owner's chat with Project Bots. See `docs/plans/telegram.md`.
+//! the chats with Project Bots and (on a second bot) personal bots. See
+//! `docs/plans/telegram.md`.
 
 pub(crate) mod answers;
 mod api;
@@ -11,10 +12,17 @@ mod files_out;
 mod format;
 mod inbound;
 mod outbound;
+mod pairing;
+mod personal_chat;
 mod poll;
+mod problem;
 mod prompts;
 mod requests;
+mod roles;
 pub(crate) mod routes;
+mod routes_personal;
+mod scheduled;
+mod status;
 mod stop;
 mod store;
 pub(crate) mod tool;
@@ -32,13 +40,15 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use mahcode_core::MessageId;
-use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
 use crate::db::Database;
 use crate::routes::AppState;
 
 use api::{ApiError, Button, Chat, TelegramApi, is_plausible_token};
+pub(crate) use problem::TelegramError;
+use problem::Problem;
+pub(crate) use roles::Role;
 use chat_store::ChatData;
 use store::{BotInfo, Stored, TelegramFiles};
 
@@ -56,6 +66,8 @@ pub(crate) struct Timing {
     pub backoff_max: Duration,
     pub conflict_retry: Duration,
     pub code_ttl: Duration,
+    /// Life of an invitation to a personal bot.
+    pub invite_ttl: Duration,
     /// Window of the wrong-code answer limit.
     pub reply_window: Duration,
     /// Life of the "Who is this for?" buttons.
@@ -74,79 +86,11 @@ impl Default for Timing {
             backoff_max: Duration::from_secs(60),
             conflict_retry: Duration::from_secs(15),
             code_ttl: Duration::from_secs(600),
+            invite_ttl: Duration::from_secs(7 * 24 * 3600),
             reply_window: Duration::from_secs(60),
             choice_ttl: Duration::from_secs(600),
             tick: Duration::from_secs(1),
             album_wait: Duration::from_millis(1500),
-        }
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum TelegramError {
-    #[error("Telegram is not available on this daemon")]
-    Unavailable,
-    #[error("That does not look like a bot token. Copy the whole line @BotFather sent you.")]
-    MalformedToken,
-    #[error("Telegram rejected this token. Copy it again from @BotFather.")]
-    BadToken,
-    #[error("Telegram is not connected")]
-    NotConnected,
-    #[error("No Telegram account is linked")]
-    NotLinked,
-    #[error("A Telegram account is already linked; unlink it first")]
-    AlreadyLinked,
-    #[error("The Telegram bot is switched off")]
-    Disabled,
-    #[error("{0}")]
-    Upstream(String),
-    #[error("could not save the Telegram settings: {0}")]
-    Storage(#[from] std::io::Error),
-}
-
-/// Why the integration is not (fully) working, in plain words.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Problem {
-    pub code: &'static str,
-    pub message: String,
-    /// `true` when receiving messages is broken, not only one send.
-    pub receiving: bool,
-}
-
-impl Problem {
-    fn from_api(error: &ApiError, receiving: bool) -> Self {
-        let (code, message) = match error {
-            ApiError::Unauthorized => (
-                "token_rejected",
-                "Telegram rejected the bot token. It was probably revoked in @BotFather; paste the new one.".to_string(),
-            ),
-            ApiError::OtherPoller => (
-                "conflict",
-                "Another program is receiving this bot's messages with the same token. Stop it, or create a separate bot for mahcode.".to_string(),
-            ),
-            ApiError::Webhook => (
-                "webhook",
-                "This bot has a webhook set, so another service receives its messages. mahcode will not remove it: delete it in that service, or create a separate bot.".to_string(),
-            ),
-            ApiError::Blocked => (
-                "blocked",
-                "The linked account has blocked the bot. Unblock it in Telegram and try again.".to_string(),
-            ),
-            ApiError::RateLimited(secs) => (
-                "rate_limited",
-                format!("Telegram asked to slow down. Trying again in {secs} seconds."),
-            ),
-            ApiError::BadFormatting => ("network", "Telegram could not read a message.".to_string()),
-            ApiError::Unreachable => (
-                "network",
-                "Problem talking to Telegram: could not reach Telegram.".to_string(),
-            ),
-            ApiError::Failed(text) => ("network", format!("Problem talking to Telegram: {text}.")),
-        };
-        Self {
-            code,
-            message,
-            receiving,
         }
     }
 }
@@ -165,6 +109,7 @@ struct Runtime {
 
 #[derive(Default)]
 struct Shared {
+    role: Role,
     runtime: Option<Runtime>,
     stored: Stored,
     pending: Option<PendingCode>,
@@ -247,23 +192,27 @@ impl Shared {
     }
 }
 
-#[derive(Default)]
 struct Inner {
     shared: Mutex<Shared>,
-    /// Serialises connect, disconnect and the on/off switch.
-    ops: tokio::sync::Mutex<()>,
+    /// Serialises connect, disconnect and the on/off switch of both bots.
+    ops: Arc<tokio::sync::Mutex<()>>,
     /// Keeps the parts of outgoing messages together.
     send_order: tokio::sync::Mutex<()>,
     /// Keeps a message from overtaking the download of an earlier one.
     delivery_order: tokio::sync::Mutex<()>,
+    /// Set on the system bot's handle.
+    personal: std::sync::OnceLock<TelegramHandle>,
+    /// Set on the personal bot's handle.
+    system: std::sync::OnceLock<Weak<Inner>>,
 }
 
 /// Which handle serves which daemon (by its database).
 type Handles = Vec<(Weak<Database>, TelegramHandle)>;
 static HANDLES: LazyLock<Mutex<Handles>> = LazyLock::new(Mutex::default);
 
-/// Cheap-to-clone handle to the integration; reaches routes as an `Extension`.
-#[derive(Clone, Default)]
+/// Cheap-to-clone handle to one Telegram bot. The default one is the system
+/// bot's, which reaches routes as an `Extension` and leads to the personal one.
+#[derive(Clone)]
 pub(crate) struct TelegramHandle {
     inner: Arc<Inner>,
 }
@@ -293,6 +242,11 @@ impl TelegramHandle {
             handles.retain(|(db, _)| db.strong_count() > 0);
             handles.push((Arc::downgrade(&state.db), self.clone()));
         }
+        self.watch(state.clone());
+        self.personal().watch(state);
+    }
+
+    fn watch(&self, state: AppState) {
         let watcher = tokio::spawn(answers::watch(self.clone(), state.clone()));
         let mut shared = self.lock();
         shared.app = Some(state);
@@ -310,18 +264,22 @@ impl TelegramHandle {
             .map(|(_, handle)| handle.clone())
     }
 
-    /// The charter's view of a bot: `Some(report_important_events)` when
-    /// Telegram is connected, linked and on for it.
+    /// The charter's view of a bot: `Some(report_important_events)` when its
+    /// Telegram bot is connected and it has someone to talk to there.
     pub(crate) fn charter(state: &AppState, bot_id: &str) -> Option<bool> {
-        let handle = Self::for_state(state)?;
+        let bot = state.db.get_bot(bot_id).ok().flatten()?;
+        let handle = Self::for_bot(state, &bot)?;
         {
             let shared = handle.lock();
-            if !shared.active() || shared.stored.links.is_empty() {
+            if !shared.active() || !shared.serves(&state.db, &bot) {
+                return None;
+            }
+            if shared.recipients(&bot).is_empty() {
                 return None;
             }
         }
         let settings = state.db.bot_telegram(bot_id).ok()?;
-        settings.enabled.then_some(settings.important)
+        Some(settings.important)
     }
 
     fn app(&self) -> Option<AppState> {
@@ -340,18 +298,6 @@ impl TelegramHandle {
     fn api(&self) -> Option<TelegramApi> {
         let shared = self.lock();
         shared.active().then(|| shared.api().ok()).flatten()
-    }
-
-    fn active_chats(&self) -> Option<(TelegramApi, Vec<i64>)> {
-        let api = self.api()?;
-        let chats = self
-            .lock()
-            .stored
-            .links
-            .values()
-            .map(|l| l.chat_id)
-            .collect();
-        Some((api, chats))
     }
 
     fn note_problem(&self, problem: Problem) {
@@ -401,6 +347,13 @@ impl TelegramHandle {
     }
 
     pub(crate) fn configure_with(&self, dir: PathBuf, base_url: String, timing: Timing) {
+        let beside = dir.with_file_name(roles::PERSONAL_DIR);
+        self.personal()
+            .load(beside, base_url.clone(), timing);
+        self.load(dir, base_url, timing);
+    }
+
+    fn load(&self, dir: PathBuf, base_url: String, timing: Timing) {
         let files = TelegramFiles::new(dir);
         let mut shared = self.lock();
         shared.stored = files.state();
@@ -414,6 +367,11 @@ impl TelegramHandle {
 
     /// Start polling when a bot is connected and switched on.
     pub fn start_if_enabled(&self) {
+        self.personal().start();
+        self.start();
+    }
+
+    fn start(&self) {
         {
             let mut shared = self.lock();
             if !shared.active() {
@@ -442,6 +400,11 @@ impl TelegramHandle {
 
     /// Stop polling and watching (daemon shutdown).
     pub fn stop(&self) {
+        self.personal().halt();
+        self.halt();
+    }
+
+    fn halt(&self) {
         let mut shared = self.lock();
         shared.stop_task();
         if let Some(watcher) = shared.watcher.take() {
@@ -456,6 +419,27 @@ impl TelegramHandle {
         if !is_plausible_token(token) {
             return Err(TelegramError::MalformedToken);
         }
+        let same = TelegramError::SameToken(match self.role() {
+            Role::System => {
+                "That is the personal bots' Telegram bot. Create another bot in @BotFather for the system bot."
+            }
+            Role::Personal => {
+                "That is the system bot's Telegram bot. Create a second bot in @BotFather for personal bots."
+            }
+        });
+        // Two pollers of one bot would take each other's messages.
+        let taken = |id: Option<i64>| {
+            self.other().is_some_and(|other| {
+                let shared = other.lock();
+                let stored = shared.runtime.as_ref().and_then(|r| r.files.token());
+                stored.is_some_and(|stored| {
+                    stored == token || (id.is_some() && shared.stored.bot.as_ref().map(|b| b.id) == id)
+                })
+            })
+        };
+        if taken(None) {
+            return Err(same);
+        }
         let base_url = self.lock().runtime()?.base_url.clone();
         let api = TelegramApi::new(&base_url, token.to_string())
             .map_err(|error| TelegramError::Upstream(error.to_string()))?;
@@ -466,6 +450,9 @@ impl TelegramHandle {
         let Some(username) = me.username.clone().filter(|_| me.is_bot) else {
             return Err(TelegramError::BadToken);
         };
+        if taken(Some(me.id)) {
+            return Err(same);
+        }
         let mut shared = self.lock();
         shared.stop_task();
         shared.runtime()?.files.save_token(token)?;
@@ -476,6 +463,7 @@ impl TelegramHandle {
         }
         if shared.stored.bot.as_ref().is_none_or(|bot| bot.id != me.id) {
             shared.stored.links.clear();
+            shared.stored.invites.clear();
             // Message ids belong to one Telegram bot.
             shared.chat = ChatData::default();
             shared.save_chat()?;
@@ -488,7 +476,7 @@ impl TelegramHandle {
         shared.stored.enabled = true;
         shared.pending = None;
         shared.save()?;
-        if shared.stored.links.is_empty() {
+        if shared.role == Role::System && shared.stored.links.is_empty() {
             Self::new_code_locked(&mut shared)?;
         }
         self.start_locked(&mut shared);
@@ -507,6 +495,7 @@ impl TelegramHandle {
         shared.stored.enabled = false;
         shared.stored.bot = None;
         shared.stored.links.clear();
+        shared.stored.invites.clear();
         shared.chat = ChatData::default();
         shared.save_chat()?;
         shared.save()
@@ -605,78 +594,4 @@ impl TelegramHandle {
         }
         Ok(())
     }
-
-    /// Settings view. `can_manage` is false for relay callers, who never see
-    /// the linking code.
-    pub fn status_json(&self, can_manage: bool) -> Value {
-        let shared = self.lock();
-        let connected = shared.connected();
-        let enabled = connected && shared.stored.enabled;
-        let linked = !shared.stored.links.is_empty();
-        let state = if !connected {
-            "not_connected"
-        } else if enabled && shared.problem.as_ref().is_some_and(|p| p.receiving) {
-            "error"
-        } else if enabled && !shared.polling {
-            "connecting"
-        } else if linked {
-            "linked"
-        } else {
-            "connected"
-        };
-        let bot = shared
-            .stored
-            .bot
-            .as_ref()
-            .filter(|_| connected)
-            .map(|b| json!({ "name": b.name, "username": b.username }));
-        let accounts: Vec<Value> = shared
-            .stored
-            .links
-            .iter()
-            .filter(|_| connected)
-            .map(|(id, link)| {
-                json!({
-                    "user_id": id.to_string(),
-                    "name": link.name,
-                    "username": link.username,
-                    "linked_at": link.linked_at,
-                })
-            })
-            .collect();
-        let link = shared
-            .pending
-            .as_ref()
-            .filter(|p| can_manage && connected && !linked && p.expires > Instant::now())
-            .zip(shared.stored.bot.as_ref())
-            .map(|(pending, bot)| {
-                let url = format!("https://t.me/{}?start={}", bot.username, pending.code);
-                json!({ "qr": qr_rows(&url), "url": url, "expires_at": pending.expires_at })
-            });
-        json!({
-            "state": state,
-            "enabled": enabled,
-            "can_manage": can_manage,
-            "bot": bot,
-            "accounts": accounts,
-            "link": link,
-            "error": shared.problem.as_ref().filter(|_| connected)
-                .map(|p| json!({ "code": p.code, "message": p.message })),
-        })
-    }
-}
-
-/// QR modules as rows of `0`/`1`, drawn by the client.
-fn qr_rows(text: &str) -> Vec<String> {
-    let Ok(code) = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::M) else {
-        return Vec::new();
-    };
-    code.to_colors()
-        .chunks(code.width())
-        .map(|row| {
-            row.iter()
-                .map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' })
-                .collect()
-        })
-        .collect()
 }

@@ -6,6 +6,12 @@
 
 ---
 
+### Personal bots, step 2: Telegram (2026-12-24)
+
+- A second Telegram bot serves personal bots, next to the unchanged system bot (`<data_dir>/telegram-personal/`). Single-use invite links (7 days) pair one person with one bot; scheduled runs are answered to that person; paired bots get `send_telegram`. See [`plans/telegram.md`](plans/telegram.md#personal-bots-a-second-telegram-bot).
+- Checked in a throwaway daemon with a fake Telegram server, both bots at once and `wirellm/main`: pairing, chat, reminder, files, restart. Not checked against real Telegram or with a CLI engine. Upgrade checked by test with files in the old format.
+- Gates (with `origin/main` merged): `cargo check`, `cargo test --workspace` 3,179 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run` 1892 passed, `tsc -b`, production build.
+
 ### Personal bots, step 1 (2026-12-24)
 
 - Bots have a kind, `project` or `personal`. A personal bot owns a hidden project and folder, and nine permission switches the daemon enforces. Apps have a Personal tab. No Telegram yet. See [`plans/personal-bots.md`](plans/personal-bots.md).

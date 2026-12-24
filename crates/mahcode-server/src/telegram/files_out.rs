@@ -19,6 +19,7 @@ use tokio::io::AsyncReadExt as _;
 use super::TelegramHandle;
 use super::files_in::safe_name;
 use crate::db_bots::BotRecord;
+use crate::personal::BotKind;
 use crate::routes::AppState;
 use crate::routes_attachments::sniff_image;
 
@@ -72,19 +73,21 @@ fn secret_name(name: &str) -> bool {
         || SECRET_EXTENSIONS.contains(&extension)
 }
 
-fn secret_content(bytes: &[u8], token: Option<&str>) -> bool {
+fn secret_content(bytes: &[u8], tokens: &[String]) -> bool {
     let holds = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
     bytes.starts_with(b"SQLite format 3\0")
         || holds(b"PRIVATE KEY-----")
         || holds(b"PRIVATE KEY BLOCK-----")
-        || token.is_some_and(|t| holds(t.as_bytes()))
+        || tokens.iter().any(|t| holds(t.as_bytes()))
 }
 
 struct Policy {
     /// Resolved directories files may come from.
     roots: Vec<PathBuf>,
+    /// A personal bot allowed to use files elsewhere.
+    anywhere: bool,
     data_dir: Option<PathBuf>,
-    token: Option<String>,
+    tokens: Vec<String>,
 }
 
 impl Policy {
@@ -94,7 +97,7 @@ impl Policy {
         const SECRET: &str = "it looks like a secret or credential file";
         const PRIVATE: &str = "it is in mahcode's private data";
         let roots: Vec<&PathBuf> = self.roots.iter().filter(|r| path.starts_with(r)).collect();
-        if roots.is_empty() {
+        if roots.is_empty() && !self.anywhere {
             return Some(OUTSIDE);
         }
         if let Some(data) = self.data_dir.as_deref().filter(|d| path.starts_with(d)) {
@@ -105,6 +108,7 @@ impl Policy {
                 .any(|r| r.starts_with(data) && r.as_path() != data);
             if !opened
                 || path.starts_with(data.join("telegram"))
+                || path.starts_with(data.join(super::roles::PERSONAL_DIR))
                 || path.starts_with(data.join("relay"))
             {
                 return Some(PRIVATE);
@@ -124,15 +128,20 @@ impl Policy {
     }
 }
 
-fn policy(state: &AppState, handle: &TelegramHandle, bot: &BotRecord) -> (Policy, PathBuf) {
+/// Where a bot may take files from: resolved roots and "anywhere".
+fn roots(state: &AppState, bot: &BotRecord, working: Option<PathBuf>) -> (Vec<PathBuf>, bool) {
     let project = state.db.get_project_by_id(&bot.project_id).ok().flatten();
-    let session = state.db.get_session(&bot.session_id).ok().flatten();
     let project = project.map(|p| PathBuf::from(p.path));
-    let working = session.and_then(|s| s.working_dir).map(PathBuf::from);
-    let base = working
-        .clone()
-        .or_else(|| project.clone())
-        .unwrap_or_default();
+    if bot.kind == BotKind::Personal {
+        // Its folder and what its person sent, as far as its switches go.
+        let permissions = bot.permissions.unwrap_or_default().normalized();
+        if !permissions.files {
+            return (Vec::new(), false);
+        }
+        let mut roots = vec![state.transcript_mgr.attachments_dir(&bot.session_id)];
+        roots.extend(project);
+        return (roots, permissions.files_elsewhere);
+    }
     let workspaces = state.db.list_workspaces(&bot.project_id, false, false);
     let mut roots: Vec<PathBuf> = workspaces
         .unwrap_or_default()
@@ -142,14 +151,26 @@ fn policy(state: &AppState, handle: &TelegramHandle, bot: &BotRecord) -> (Policy
     roots.extend(project);
     roots.extend(working);
     roots.push(state.transcript_mgr.all_attachments_dir());
-    let (data_dir, token) = {
+    (roots, false)
+}
+
+fn policy(state: &AppState, handle: &TelegramHandle, bot: &BotRecord) -> (Policy, PathBuf) {
+    let project = state.db.get_project_by_id(&bot.project_id).ok().flatten();
+    let session = state.db.get_session(&bot.session_id).ok().flatten();
+    let project = project.map(|p| PathBuf::from(p.path));
+    let working = session.and_then(|s| s.working_dir).map(PathBuf::from);
+    let base = working.clone().or(project).unwrap_or_default();
+    let (roots, anywhere) = roots(state, bot, working);
+    let data_dir = {
         let shared = handle.lock();
         let files = shared.runtime.as_ref().map(|r| &r.files);
-        (
-            files.and_then(|f| f.data_dir()).map(Path::to_path_buf),
-            files.and_then(|f| f.token()),
-        )
+        files.and_then(|f| f.data_dir()).map(Path::to_path_buf)
     };
+    let tokens = [Some(handle.clone()), handle.other()]
+        .into_iter()
+        .flatten()
+        .filter_map(|h| h.lock().runtime.as_ref().and_then(|r| r.files.token()))
+        .collect();
     let policy = Policy {
         roots: roots
             .iter()
@@ -158,8 +179,9 @@ fn policy(state: &AppState, handle: &TelegramHandle, bot: &BotRecord) -> (Policy
             // A root of `/` would allow everything.
             .filter(|r| r.parent().is_some())
             .collect(),
+        anywhere,
         data_dir: data_dir.and_then(|d| d.canonicalize().ok()),
-        token,
+        tokens,
     };
     (policy, base)
 }
@@ -214,7 +236,7 @@ async fn read(policy: &Policy, base: &Path, raw: &str) -> Result<Outgoing, Strin
     if bytes.len() as u64 > MAX_FILE {
         return Err(refused("it is larger than 50 MB"));
     }
-    if secret_content(&bytes, policy.token.as_deref()) {
+    if secret_content(&bytes, &policy.tokens) {
         return Err(refused("it holds a key, token or database"));
     }
     let photo = bytes.len() as u64 <= MAX_PHOTO

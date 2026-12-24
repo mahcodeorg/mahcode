@@ -9,7 +9,7 @@ use mahcode_core::MessageId;
 
 use super::api::{Button, CallbackQuery, Message, Update};
 use super::chat_store::{Choice, Inbound, Target};
-use super::{Shared, TelegramHandle, Timing};
+use super::{Role, Shared, TelegramHandle, Timing};
 use crate::db::Database;
 use crate::db_bots::BotRecord;
 
@@ -124,7 +124,7 @@ fn bot_list(db: &Database, chat_id: i64, current: Option<&str>, intro: &str) -> 
 }
 
 /// The replied-to text, marked as data.
-fn quoted(replied: Option<&Message>, text: &str) -> String {
+pub(super) fn quoted(replied: Option<&Message>, text: &str) -> String {
     let Some(original) = replied.and_then(|m| m.text.as_deref()) else {
         return text.to_string();
     };
@@ -154,6 +154,7 @@ impl Shared {
             choice: None,
             files: Vec::new(),
             album: None,
+            scheduled_at: None,
         });
         vec![Action::Deliver(message_id)]
     }
@@ -168,6 +169,9 @@ impl Shared {
         text: &str,
         files: bool,
     ) -> Vec<Action> {
+        if self.role == Role::Personal {
+            return self.route_personal(db, message, text, files);
+        }
         let chat_id = message.chat.id;
         let current = self
             .chat
@@ -294,6 +298,7 @@ impl Shared {
             }),
             files: Vec::new(),
             album: None,
+            scheduled_at: None,
         });
         vec![Action::Say {
             chat_id,
@@ -310,6 +315,10 @@ impl Shared {
         let data = query.data.as_deref().unwrap_or_default();
         if let Some(press) = data.strip_prefix("r:") {
             return self.on_press(db, query, chat_id, press);
+        }
+        // There is no bot to choose in a personal chat.
+        if self.role == Role::Personal {
+            return vec![toast("")];
         }
         if let Some(bot_id) = data.strip_prefix("b:") {
             return match usable_bot(db, bot_id) {

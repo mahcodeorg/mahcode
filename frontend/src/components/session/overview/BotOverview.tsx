@@ -338,7 +338,13 @@ export function BotOverview({
 
         {personal ? (
           <>
-            <PersonalBotRows bot={bot} onOpenPermissions={() => onOpenSettings?.('permissions')} />
+            <PersonalBotRows
+              bot={bot}
+              api={api}
+              botId={bot.id}
+              onOpenPermissions={() => onOpenSettings?.('permissions')}
+              onOpenTelegram={() => onOpenSettings?.('telegram')}
+            />
             <div className="mx-2.5 my-1 h-px bg-border/60" />
           </>
         ) : null}

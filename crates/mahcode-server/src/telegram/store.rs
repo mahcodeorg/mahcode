@@ -27,6 +27,16 @@ pub(crate) struct Link {
     #[serde(default)]
     pub username: Option<String>,
     pub linked_at: i64,
+    /// The one personal bot this account is paired to; `None` on the system bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot_id: Option<String>,
+}
+
+/// A single-use invitation to a personal bot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Invite {
+    pub code: String,
+    pub expires_at: i64,
 }
 
 /// `state.json`.
@@ -39,6 +49,9 @@ pub(crate) struct Stored {
     /// Next `getUpdates` offset, valid for `offset_bot_id` only.
     pub offset: i64,
     pub offset_bot_id: Option<i64>,
+    /// Open invitations by personal bot id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub invites: BTreeMap<String, Invite>,
 }
 
 #[derive(Clone, Debug)]

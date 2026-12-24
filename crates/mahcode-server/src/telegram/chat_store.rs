@@ -66,6 +66,10 @@ pub(crate) struct Inbound {
     /// Set while more messages of an album may still arrive.
     #[serde(default)]
     pub album: Option<Album>,
+    /// Set for a scheduled run of a personal bot: nothing to deliver, only
+    /// its answer to send. When it was registered (unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,7 +1,8 @@
 # Personal bots
 
 A personal bot is a bot that belongs to a person instead of a project. Step 1 (built) adds the kind, its folder and its
-permission switches. Step 2 (not built) reaches each bot over a second Telegram bot.
+permission switches. Step 2 (built) reaches each bot over a second Telegram bot; see
+[`telegram.md`](telegram.md#personal-bots-a-second-telegram-bot).
 
 ## What is built
 
@@ -12,7 +13,8 @@ permission switches. Step 2 (not built) reaches each bot over a second Telegram 
   the files. A folder can be deleted only when mahcode made it and the user ticks the box.
 - Apps: a **Personal** tab with a "Personal bots" list. The bot overview and settings are the shared ones, with a
   folder row and a Permissions page. `PersonalBotRows.tsx` is where a personal overview would plug in.
-- No review panel, branch picker, permission-mode picker, agent mailbox or Telegram page.
+- No review panel, branch picker, permission-mode picker or agent mailbox.
+- A Telegram page and an overview row to invite, see and unpair the one person who may chat with the bot.
 - HTTP: `POST /api/personal-bots`, `GET /api/bot-permissions?model=`, `DELETE /api/bots/{id}?delete_folder=true`.
 - Code: `crates/mahcode-server/src/personal/`.
 
@@ -49,13 +51,17 @@ called, and arguments are narrowed to the bot's own schedules, notes and folder.
 
 The settings page shows the engine's note next to the switch.
 
-## What step 2 needs
+## Telegram (step 2)
 
-- A second Telegram bot token and poller. Today's owner bot lists only project bots and refuses Telegram settings on a
-  personal one; keep it that way.
-- Single-use invite links, and a table tying a Telegram account to one personal bot. Route both directions by it:
-  today bot messages go to every linked account.
+- Settings → Telegram has a **System bot** (Project Bots, unchanged) and **Personal bots**: a second BotFather bot.
+- One person per bot and one bot per Telegram account, joined by a single-use link that lasts 7 days.
+- A paired bot gets `send_telegram` (no switch) and one charter line. Its scheduled runs are answered to its person.
+- The owner can read the chat in the app, and the greeting says so. What the owner types there is answered there only.
+- Unpairing or deleting the bot ends access at once. A turn already running finishes, but nothing more is sent.
+
+## Not built
+
 - A way for a personal bot to pass a message to the owner (a new tool, listed in `guard.rs` and `native.rs`, or it
   stays off).
-- Limits on messages and model use per person, if wanted.
-- Decide whether the owner can read a personal bot's chat, and have the bot say so.
+- Limits on messages and model use per person.
+- Groups, several people per bot, voice.

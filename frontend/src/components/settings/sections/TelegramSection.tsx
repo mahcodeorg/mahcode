@@ -1,11 +1,15 @@
 import { ExternalLink } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../../../api/errors';
 import type { ApiClient } from '../../../api/http';
 import { telegramApi, type TelegramStatus } from '../../../api/telegram';
 import { Button, Spinner, inputClass } from '../../ui/primitives';
 import { Switch } from '../../ui/Switch';
+import { QrImage } from '../../telegram/QrImage';
+import { PersonalTelegramPart } from '../../telegram/PersonalTelegramPart';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../SettingsParts';
+
+export { QrImage };
 
 export type TelegramAction =
   | { type: 'connect'; token: string }
@@ -22,25 +26,6 @@ export function pollInterval(state: TelegramStatus['state'] | undefined): number
 
 const problemText = (problem: unknown) =>
   (problem instanceof ApiError && problem.detail) || (problem as Error).message;
-
-/** QR code from the daemon's module rows, with the required quiet zone. */
-export function QrImage({ rows }: { rows: string[] }) {
-  const size = rows.length + 8;
-  const path = rows
-    .flatMap((row, y) => [...row].map((cell, x) => (cell === '1' ? `M${x + 4} ${y + 4}h1v1h-1z` : '')))
-    .join('');
-  return (
-    <svg
-      viewBox={`0 0 ${size} ${size}`}
-      role="img"
-      aria-label="QR code that opens the bot in Telegram"
-      shapeRendering="crispEdges"
-      className="h-48 w-48 shrink-0 rounded-xl bg-white"
-    >
-      <path d={path} fill="#000" />
-    </svg>
-  );
-}
 
 function TokenForm({ busy, label, onSubmit }: { busy: boolean; label: string; onSubmit: (token: string) => void }) {
   const [token, setToken] = useState('');
@@ -130,12 +115,33 @@ export interface TelegramViewProps {
   failure: string | null;
   notice: string | null;
   onAction: (action: TelegramAction) => void;
+  /** Which of the two Telegram bots this is; the system bot by default. */
+  variant?: 'system' | 'personal';
+  /** Shown above the Remove group. */
+  children?: ReactNode;
 }
 
-export function TelegramView({ status, busy, failure, notice, onAction }: TelegramViewProps) {
-  const header = (
-    <SectionHeader title="Telegram" description="Connect a Telegram bot of your own, in front of your mahcode Project Bots." />
+const PARTS = {
+  system: { title: 'System bot', description: 'Your own Telegram bot, in front of your mahcode Project Bots.' },
+  personal: {
+    title: 'Personal bots',
+    description: 'A second Telegram bot, shared by your personal bots. Each invited person reaches only their own.',
+  },
+};
+
+export function PartHeader({ variant }: { variant: 'system' | 'personal' }) {
+  const { title, description } = PARTS[variant];
+  return (
+    <header className="px-1">
+      <h3 className="text-[16px] font-semibold tracking-tight text-fg">{title}</h3>
+      <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">{description}</p>
+    </header>
   );
+}
+
+export function TelegramView({ status, busy, failure, notice, onAction, variant = 'system', children }: TelegramViewProps) {
+  const header = <PartHeader variant={variant} />;
+  const system = variant === 'system';
   if (!status) {
     return (
       <div className="space-y-6">
@@ -152,7 +158,7 @@ export function TelegramView({ status, busy, failure, notice, onAction }: Telegr
   }
   const { state, bot, accounts, error, can_manage: canManage } = status;
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {header}
       {failure && <Notice tone="danger">{failure}</Notice>}
       {error && error.message !== failure && <Notice tone="danger">{error.message}</Notice>}
@@ -213,7 +219,7 @@ export function TelegramView({ status, busy, failure, notice, onAction }: Telegr
         </SettingsGroup>
       )}
 
-      {bot && state !== 'not_connected' && accounts.length === 0 && state !== 'connecting' && (
+      {system && bot && state !== 'not_connected' && accounts.length === 0 && state !== 'connecting' && (
         <LinkGroup status={status} busy={busy} onAction={onAction} />
       )}
 
@@ -234,9 +240,11 @@ export function TelegramView({ status, busy, failure, notice, onAction }: Telegr
         </SettingsGroup>
       )}
 
+      {children}
+
       {bot && state !== 'not_connected' && canManage && (
         <SettingsGroup title="Remove">
-          <SettingRow title="Disconnect" hint="Removes the token and every linked account from this computer.">
+          <SettingRow title="Disconnect" hint={system ? 'Removes the token and every linked account from this computer.' : 'Removes the token, every pairing and every invitation.'}>
             <Button variant="danger" disabled={busy} onClick={() => onAction({ type: 'disconnect' })}>
               Disconnect
             </Button>
@@ -311,5 +319,11 @@ export function TelegramSection({ api }: { api?: ApiClient }) {
   };
 
   if (!api) return <Notice>Connect to a server to set up Telegram.</Notice>;
-  return <TelegramView status={status} busy={busy} failure={failure} notice={notice} onAction={(action) => void onAction(action)} />;
+  return (
+    <div className="space-y-8">
+      <SectionHeader title="Telegram" description="Chat with your bots from Telegram." />
+      <TelegramView status={status} busy={busy} failure={failure} notice={notice} onAction={(action) => void onAction(action)} />
+      <PersonalTelegramPart api={api} />
+    </div>
+  );
 }

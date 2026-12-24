@@ -25,6 +25,9 @@ impl TelegramHandle {
         let Ok(Some(bot)) = state.db.get_bot(bot_id) else {
             return;
         };
+        if !self.allowed(&state.db, &bot, chat_id) {
+            return;
+        }
         // A stop of an idle session would still silence its automatic work.
         // A message still on its way (a download) is stopped too.
         let on_the_way = {

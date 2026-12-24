@@ -13,8 +13,9 @@ use mahcode_core::{MessageId, SessionId, SystemEvent};
 use super::api::ApiError;
 use super::chat_store::{Inbound, Target};
 use super::prompts::{Ask, Claim, Prompt, header, new_id, permission_html, question_html, rows};
-use super::{Problem, Shared, TelegramHandle};
+use super::{Problem, Role, Shared, TelegramHandle};
 use crate::db_bots::BotRecord;
+use crate::personal::BotKind;
 use crate::routes::AppState;
 
 const NOT_NEEDED: &str = "No longer needed";
@@ -57,7 +58,12 @@ fn wanted(state: &AppState, bot: &BotRecord, head: &str) -> Vec<Wanted> {
             },
         });
     }
-    for request in state.permission_service.pending_for_session(bot.session_id) {
+    // A personal bot's switches decide; it has no permission prompts.
+    let requests = match bot.kind {
+        BotKind::Project => state.permission_service.pending_for_session(bot.session_id),
+        BotKind::Personal => Vec::new(),
+    };
+    for request in requests {
         // The bot's own session and its direct subagents: what the app shows
         // on the bot.
         let worker = (request.session_id != bot.session_id).then(|| {
@@ -97,11 +103,10 @@ fn still_asking(state: &AppState, session_id: SessionId, request_id: &str) -> bo
 }
 
 /// Why `prompt` is over; `None` while it is still waiting.
-fn over(state: &AppState, prompt: &Prompt) -> Option<&'static str> {
+fn over(handle: &TelegramHandle, state: &AppState, prompt: &Prompt) -> Option<&'static str> {
     let bot = state.db.get_bot(&prompt.bot_id).ok().flatten();
     let usable = bot.is_some_and(|bot| {
-        bot.session_id == prompt.session_id
-            && state.db.bot_telegram(&bot.id).is_ok_and(|s| s.enabled)
+        bot.session_id == prompt.session_id && handle.allowed(&state.db, &bot, prompt.chat_id)
     });
     if !usable {
         return Some(NOT_NEEDED);
@@ -187,10 +192,11 @@ impl TelegramHandle {
     }
 
     /// Store a record for every new request that should reach Telegram.
-    fn note_new(&self, state: &AppState, chats: &[i64]) {
+    fn note_new(&self, state: &AppState) {
         let awaited = self.awaiting(&state.db);
+        let role = self.role();
         for bot in state.db.list_bots(None).unwrap_or_default() {
-            if bot.kind != crate::personal::BotKind::Project {
+            if !role.serves_kind(bot.kind) || !self.serves(&state.db, &bot) {
                 continue;
             }
             let Ok(settings) = state.db.bot_telegram(&bot.id) else {
@@ -198,12 +204,16 @@ impl TelegramHandle {
             };
             // Always for a turn that came from Telegram, else only if asked.
             let wants = settings.important || awaited.contains_key(&bot.session_id.0);
-            if !settings.enabled || !wants {
+            if !wants {
                 continue;
             }
-            let head = header(settings.emoji_for(&bot), &bot.name);
+            let head = match role {
+                Role::System => header(settings.emoji_for(&bot), &bot.name),
+                Role::Personal => String::new(),
+            };
+            let chats = self.lock().recipients(&bot);
             for request in wanted(state, &bot, &head) {
-                for &chat_id in chats {
+                for &chat_id in &chats {
                     let mut shared = self.lock();
                     let known = shared
                         .chat
@@ -303,10 +313,10 @@ impl TelegramHandle {
     }
 
     pub(super) async fn sync_prompts(&self, state: &AppState) {
-        let Some((_, chats)) = self.active_chats() else {
+        if self.api().is_none() {
             return;
-        };
-        self.note_new(state, &chats);
+        }
+        self.note_new(state);
         let prompts = self.lock().chat.prompts.clone();
         for prompt in prompts {
             if prompt.outcome.is_some() {
@@ -316,7 +326,7 @@ impl TelegramHandle {
                 }
             } else if prompt.claim.is_some() {
                 // Being carried out by `respond`.
-            } else if let Some(outcome) = over(state, &prompt) {
+            } else if let Some(outcome) = over(self, state, &prompt) {
                 self.close(&prompt.id, outcome).await;
             } else if prompt.message_id.is_none() && !prompt.unsendable && self.may_try(&prompt.id)
             {
@@ -352,7 +362,7 @@ impl TelegramHandle {
         if prompt.outcome.is_some() {
             return;
         }
-        if let Some(outcome) = over(&state, &prompt) {
+        if let Some(outcome) = over(self, &state, &prompt) {
             self.toast(callback_id, outcome).await;
             self.close(id, outcome).await;
             if callback_id.is_none() {
@@ -433,7 +443,7 @@ impl TelegramHandle {
             .await
             .map_err(|_| BUSY)?;
         // The app may have answered while we waited.
-        if over(state, prompt).is_some() {
+        if over(self, state, prompt).is_some() {
             return Err("That question was already answered.");
         }
         self.watch_answer(state, prompt, message_id);
@@ -467,6 +477,7 @@ impl TelegramHandle {
             choice: None,
             files: Vec::new(),
             album: None,
+            scheduled_at: None,
         });
         shared.save_chat_logged();
     }

@@ -299,8 +299,7 @@ impl Shared {
         if !prompt.open() {
             return Some(say(chat_id, CLOSED_REPLY));
         }
-        let on = db.bot_telegram(&prompt.bot_id).is_ok_and(|s| s.enabled);
-        if !on {
+        if !self.serves_id(db, &prompt.bot_id) {
             return Some(say(
                 chat_id,
                 "That bot has Telegram switched off, so nothing was sent.",
@@ -358,6 +357,12 @@ impl Shared {
         let Some((id, op)) = press.split_once(':') else {
             return toast("");
         };
+        let off = self
+            .chat
+            .prompts
+            .iter()
+            .find(|p| p.id == id && p.chat_id == chat_id)
+            .is_some_and(|p| !self.serves_id(db, &p.bot_id));
         let Some(prompt) = self
             .chat
             .prompts
@@ -375,7 +380,7 @@ impl Shared {
         if !prompt.open() {
             return toast("Already handled.");
         }
-        if !db.bot_telegram(&prompt.bot_id).is_ok_and(|s| s.enabled) {
+        if off {
             return toast("That bot has Telegram switched off.");
         }
         let claim = match &mut prompt.ask {

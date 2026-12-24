@@ -42,10 +42,14 @@ async fn mahcode_tools_follow_the_switches() {
     let (state, _router, _dir, session, _) = setup(json!({ "schedules": true })).await;
     let names = offered(&state, session);
     assert!(names.contains(&"create_automation".to_string()));
-    for name in ["create_session", "memory_search", "send_telegram", "debug_inject_message"] {
+    for name in ["create_session", "memory_search", "debug_inject_message"] {
         assert!(!names.contains(&name.to_string()), "{name}");
         assert!(guard::check(&state, Some(session), name, &mut Map::new()).is_err(), "{name}");
     }
+    // Telegram is not a switch: hidden and refused until someone is paired.
+    assert!(!names.contains(&"send_telegram".to_string()));
+    let message = args(json!({ "text": "hi" }));
+    assert!(crate::telegram::tool::call(&state, &message, Some(session)).await.is_err());
     // Unknown names are refused.
     assert!(guard::check(&state, Some(session), "brand_new_tool", &mut Map::new()).is_err());
     // An unrestricted caller is untouched.
