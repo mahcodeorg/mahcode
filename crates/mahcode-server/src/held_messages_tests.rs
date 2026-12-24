@@ -188,6 +188,7 @@ async fn a_failed_compaction_still_answers() {
 async fn the_stop_button_cancels_the_compaction_and_answers() {
     let c = compacting("held-stop-button").await;
     let sid = c.bot.session_id;
+    let mut events = c.fx.state.event_bus.subscribe();
     let (_, turn) = send(&c.fx, sid, "after stop");
     let pending = crate::session_stop::begin_user_stop(&c.fx.state, sid).unwrap();
     assert_eq!(waiting(&c.fx, sid), ["after stop"]);
@@ -197,6 +198,7 @@ async fn the_stop_button_cancels_the_compaction_and_answers() {
     assert!(!is_compacting(&sid));
     assert_eq!(requests(&c.fx, Kind::Turn).len(), 1);
     position(&transcript(&c.fx, sid), "Understood.");
+    assert_eq!(errors(&mut events), Vec::<String>::new());
 }
 
 #[tokio::test]

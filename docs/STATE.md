@@ -6,6 +6,14 @@
 
 ---
 
+### A compaction no longer locks the chat (2026-12-24)
+
+- The composer stays usable while only a compaction runs. A message sent then is kept in the `held_messages` table (outside `messages`, so it is never summarized) and runs as an ordinary turn once the compaction ends, in order and once. It shows as "Sending after compaction" with Edit and Remove (websocket `remove_waiting`; `WaitingMessage.after_compaction`). Held messages survive a daemon restart and are answered at startup.
+- The web Stop button cancels only the compaction, and held messages are still answered. A full session stop (HTTP, MCP, Telegram) writes them into the chat and says they were not answered. A stopped compaction no longer reports an error.
+- Progress moved from above the composer to a card in the session and bot overviews. Handoff, engine migration and combine still lock the chat.
+- Unchanged: `POST /api/v1/sessions/{id}/messages` still answers busy during a compaction.
+- Checked in headless Chrome against a throwaway daemon with a fake model and a fake `claude` CLI, including a daemon kill and restart. Not against a real provider or CLI engine, a real phone, or Telegram.
+
 ### Projects under a symlinked path are no longer duplicated (2026-12-24)
 
 - Mailbox #82: `create_session_is_attributed_to_the_caller` failed on macOS because the test harness stored a project under the symlinked `$TMPDIR`. The harness now uses the canonical temp dir.

@@ -140,7 +140,8 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     const sent = socket.send({ command: 'cancel', session_id: sessionId });
     // During a compaction Stop cancels only that, over the socket. The HTTP
     // stop would also drop the messages waiting for it.
-    if (!(sent && store.getState().compacting)) void api.cancelSession(sessionId).catch(() => undefined);
+    const { compacting } = store.getState();
+    if (!(sent && compacting)) void api.cancelSession(sessionId).catch(() => undefined);
     dispatch({
       type: 'server',
       message: { kind: 'event', type: 'session_status_changed', session_id: sessionId, status: 'idle' },
