@@ -6,6 +6,12 @@
 
 ---
 
+### Agent mailbox (2026-12-24)
+
+- A bot can watch a markdown file on a remote branch (bot settings → Agent mailbox, or `bot_update` `mailbox`). Every 10 minutes the daemon fetches it into `refs/mahcode/watch/…` and sends the text others added as one labelled message (`[Agent mailbox — …]`, `messages.via = mailbox`). Commits with the project's `user.email` are ignored.
+- Table `bot_mailboxes` (`db_mailboxes.rs`); git reading in `git_watch.rs`, checker in `mailbox_check.rs`, settings in `mailbox.rs`. The last handled commit moves only once the message is in the transcript or held for a compaction. A running turn is never steered into.
+- Guide: `docs/guides/agent-mailbox.md`. It is meant to replace the `mahcode-mailbox-watch` timer, which was left untouched.
+
 ### A compaction no longer locks the chat (2026-12-24)
 
 - The composer stays usable while only a compaction runs. A message sent then is kept in the `held_messages` table (outside `messages`, so it is never summarized) and runs as an ordinary turn once the compaction ends, in order and once. It shows as "Sending after compaction" with Edit and Remove (websocket `remove_waiting`; `WaitingMessage.after_compaction`). Held messages survive a daemon restart and are answered at startup.
