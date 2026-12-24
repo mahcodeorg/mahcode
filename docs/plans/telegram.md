@@ -1,9 +1,11 @@
 # Telegram integration
 
-One Telegram bot, created by the user in @BotFather, stands in front of all
-mahcode Project Bots. For now only the owner uses it; other people with
-restricted bots may come later, so links are keyed by Telegram user id. The
-daemon needs no public address: it long-polls `getUpdates`.
+Up to two Telegram bots, created by the user in @BotFather. The **system bot**
+stands in front of all mahcode Project Bots and is used by the owner. The
+**personal bot** is shared by all personal bots, each with one invited person
+(see the last section). Links are keyed by Telegram user id. The daemon needs
+no public address: it long-polls `getUpdates`. Steps 1–3 below describe the
+system bot; the personal one works the same except where said.
 
 ## Step 1 (built): settings, connection, linking
 
@@ -201,3 +203,55 @@ was off are handled when it starts (Telegram keeps them for 24 hours).
 
 Several people, groups, voice (and the other media above), "always allow" or
 mode changes from Telegram, requests of worker sessions.
+
+## Personal bots: a second Telegram bot
+
+### One connection, twice
+
+`TelegramHandle` has a role (`roles.rs`), and the daemon runs one of each: own
+token, `state.json`, offset, `chat.json`, poll loop, answer watcher and
+problems, in `<data_dir>/telegram-personal/` (0700). `telegram/` and its file
+format are unchanged, so an upgrade needs no relinking. Either works without
+the other. The same Telegram bot (token or id) is refused in both places.
+
+### Who hears what
+
+Every message, file, answer and request goes to `Shared::recipients(bot)`: the
+system bot returns its linked accounts for Project Bots only, the personal bot
+the one account paired to that personal bot only. Delivery, button presses and
+`/stop` check the same thing, also again after file downloads and between the
+parts of a long message.
+
+### Invitations and pairing (`pairing.rs`)
+
+- `https://t.me/<bot>?start=<code>`: 128 random bits, single use, 7 days, one
+  per bot (a new one replaces it), kept in `state.json` so it survives a restart.
+- One person per bot, one bot per account. An account that is already paired is
+  told so and nothing changes. A bad, used or expired link gets one plain,
+  rate-limited answer; other messages from strangers get none.
+- After pairing the bot greets by name and says the owner can read the chat.
+- Unpair, disconnect and deleting the bot remove the pairing, its waiting
+  messages and its open requests.
+
+### Chat
+
+- No bot list, `/bots` or name header. `/stop` and `/help` work.
+- Questions have buttons. There are no permission requests.
+- A scheduled run of the bot registers its ping as awaited (`scheduled.rs`), so
+  its final answer is sent. It is never redelivered after a restart.
+- The owner can type in the same chat. The answer sent to the person ends where
+  their turn ends, so a later turn of the owner's is not sent. A message the
+  owner steers into the person's running turn shares that turn's answer.
+- `send_telegram` is offered to a paired bot, without approval prompts. Files
+  come from its folder and its own attachments, or from elsewhere with that
+  switch; secrets and mahcode's data are refused as for Project Bots.
+
+### Routes (`/api/v1/telegram/personal/`)
+
+`status`, `connect`, `disconnect`, `enabled`, `bots/{id}/invite` (POST, DELETE),
+`bots/{id}/pairing` (DELETE). Status carries `bots` with each pairing and open
+link. Relay clients may read it (links included), invite, cancel, unpair and
+switch off; connect, disconnect and switching on are `403 relay_forbidden`.
+
+UI: `frontend/src/components/telegram/`. Tests: `tests_personal*.rs`,
+`answers_tests.rs`.

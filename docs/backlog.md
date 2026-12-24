@@ -97,8 +97,9 @@ Seen on 2026-11-15 with the llm_trading workers (wirellm/smart and wirellm/main,
 
 ## Personal bots for family, over a second Telegram bot
 
-**Status:** Approved (2026-12-24). Step 1 (bot kind, folder, permissions) is built; see
-[`plans/personal-bots.md`](plans/personal-bots.md), which wins where the text below differs. Telegram pairing is step 2.
+**Status:** Steps 1 (bot kind, folder, permissions) and 2 (second Telegram bot, invitations, chat) are built
+(2026-12-24); see [`plans/personal-bots.md`](plans/personal-bots.md), which wins where the text below differs. Not
+built: passing a message to the owner, and limits per person.
 
 **Why.** The user wants bots for their girlfriend and kid that do not mingle with the project bots. Each person chats with
 their own bot on Telegram.
@@ -121,14 +122,9 @@ their own bot on Telegram.
 - If a personal bot ever needs to run commands, use a real sandbox (for example `bwrap` on Linux). The working directory
   is not one: tools run as the daemon user (`docs/security.md`, "No sandbox for tools").
 
-**Telegram today.** `telegram/poll.rs` accepts more than one linked account, but does not tie an account to a bot: a second person
-would reach every bot with Telegram on, and bot messages go to all linked accounts. Do not link other people until this is
-built. Existing Telegram design: [`plans/telegram.md`](plans/telegram.md).
-
 **Left out.** Encrypted transcripts with a password: considered and dropped for now.
 
 **Open.**
 - Which engines can enforce the allowlist? Claude Code, Codex and Antigravity bring their own shell and file tools, so
   API models may be the only safe choice at first.
 - Do the subscriptions allow use by other people?
-- Can the owner read a personal bot's chat? If so, the bot should tell the person.
