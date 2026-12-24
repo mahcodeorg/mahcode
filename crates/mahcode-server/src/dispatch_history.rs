@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use mahcode_core::stored_output::strip_image_data_urls;
 use mahcode_core::{Message, MessageId, Role, SessionId, ToolCall};
 
 use crate::db::{Database, ToolCallRecord};
@@ -83,10 +84,11 @@ fn load(
             let output = call
                 .result
                 .unwrap_or_else(|| "Interactive prompt presented to user.".to_string());
+            let output = strip_image_data_urls(&output);
             tool_messages.push(Message::tool(
                 record.session_id,
                 &call_id,
-                &output,
+                output,
                 call.is_error,
             ));
         }

@@ -1,5 +1,6 @@
 //! Bounded, flattened transcript snapshots for watchdog evaluations.
 
+use mahcode_core::stored_output::strip_image_data_urls;
 use mahcode_core::{Message, MessageId, SessionId};
 
 use crate::{Database, ServerError};
@@ -30,9 +31,10 @@ pub(crate) fn transcript_snapshot(
             mahcode_core::Role::Assistant => "assistant",
             mahcode_core::Role::Tool => "tool",
         };
-        append_bounded(&mut record, &format!("[{role}] {}\n", message.content), MAX_MESSAGE_BYTES);
+        let content = strip_image_data_urls(&message.content);
+        append_bounded(&mut record, &format!("[{role}] {content}\n"), MAX_MESSAGE_BYTES);
         for call in &message.tool_calls {
-            let result = call.result.as_deref().unwrap_or("still running or unavailable");
+            let result = strip_image_data_urls(call.result.as_deref().unwrap_or("still running or unavailable"));
             let remaining_message_bytes = MAX_MESSAGE_BYTES.saturating_sub(record.len());
             append_bounded(
                 &mut record,

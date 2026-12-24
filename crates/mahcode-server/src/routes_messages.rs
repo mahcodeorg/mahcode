@@ -78,7 +78,7 @@ pub(super) async fn list_messages(
         })
         .transpose()?;
 
-    let (messages, has_more): (Vec<MessageRecord>, bool) = match query.limit {
+    let (mut messages, has_more): (Vec<MessageRecord>, bool) = match query.limit {
         Some(limit) => state.db.list_messages_page(
             &session_id,
             limit.clamp(1, 500),
@@ -86,6 +86,8 @@ pub(super) async fn list_messages(
         )?,
         None => (state.db.list_messages(&session_id)?, false),
     };
+
+    crate::bot_context_size::correct_divider_usage(&state, session_id, &mut messages);
 
     // Foreground subagent results carry no child id; link them so clients
     // can open the child transcript (`tool_calls[].child_session_id`).

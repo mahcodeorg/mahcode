@@ -33,7 +33,7 @@ fn request(messages: Vec<Message>) -> CompletionRequest {
 fn anthropic_puts_image_blocks_inside_tool_result() {
     let provider = AnthropicProvider::new(AnthropicConfig::new("k".to_string()));
     let body = provider.build_request_body(&request(screenshot_turn()));
-    let result = &body["messages"][2]["content"][1];
+    let result = &body["messages"][2]["content"][0];
     assert_eq!(result["type"], "tool_result");
     assert_eq!(result["content"][0], json!({"type": "text", "text": "Screenshot taken"}));
     assert_eq!(
@@ -47,7 +47,9 @@ fn anthropic_keeps_plain_string_content_without_images() {
     let provider = AnthropicProvider::new(AnthropicConfig::new("k".to_string()));
     let session = SessionId::new();
     let body = provider.build_request_body(&request(vec![Message::tool(session, "c", "ok", false)]));
-    assert_eq!(body["messages"][0]["content"][1]["content"], "ok");
+    assert_eq!(body["messages"][0]["content"][0]["content"], "ok");
+    // The output is carried once, not repeated as a text block.
+    assert_eq!(body["messages"][0]["content"].as_array().map(Vec::len), Some(1));
 }
 
 #[test]
@@ -105,7 +107,7 @@ fn chatgpt_sends_images_as_input_image_after_outputs() {
     assert_eq!(images["content"][1]["image_url"], "data:image/png;base64,iVBOR");
 }
 
-const NOTE: &str = "[1 image(s) omitted: model model has no image input. Use browser_read_page / browser_find / browser_get_page_text to inspect the page.]";
+const NOTE: &str = "[1 image(s) omitted: model model has no image input. Rely on the text of this result; inspect a web page with browser_read_page / browser_find / browser_get_page_text.]";
 
 fn text_only_request() -> CompletionRequest {
     let mut request = request(screenshot_turn());
@@ -129,7 +131,7 @@ fn anthropic_replaces_images_with_note_for_text_only_model() {
     let body = provider.build_request_body(&text_only_request());
     assert_text_only(&body);
     assert_eq!(
-        body["messages"][2]["content"][1]["content"],
+        body["messages"][2]["content"][0]["content"],
         format!("Screenshot taken\n{NOTE}")
     );
 }
