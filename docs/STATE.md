@@ -6,6 +6,12 @@
 
 ---
 
+### Idle bot avatars glance through their poses (2026-12-24)
+
+- A web avatar in the `idle` mood shows another pose (thinking, happy, question or sleepy) for 1–2.5 s every 6–15 s, never the same one twice in a row, each on its own timing (`useBotIdlePose.ts`). Only the frame changes (`data-bot-pose`); breathing carries on and hover still turns it happy.
+- No timers for other moods, compacting, `animate={false}`, reduced motion (followed live) or a hidden page. Picker tiles opt out with `idlePoses={false}`.
+- Gates: `vitest run`, `tsc -b`, production build, `check-naming.sh`; frames, hover and reduced motion checked in headless Chrome with the production CSS. Frontend only, so no cargo gates.
+
 ### Stalled WebSocket clients no longer grow the daemon's memory (2026-12-24)
 
 - Each direct `/api/ws` connection may queue at most 8 MiB (`ws_outbox.rs`). Past that the daemon logs a warning and closes that connection; no single message is dropped. Web and TUI clients reconnect and re-read history. Reply helpers moved from `ws.rs` to `ws_replies.rs`.

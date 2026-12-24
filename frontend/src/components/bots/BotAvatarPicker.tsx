@@ -72,7 +72,12 @@ export function BotAvatarPicker({ value, onChange, className, gridClassName }: B
                   : 'opacity-90 hover:opacity-100 hover:brightness-110',
               )}
             >
-              <BotAvatar icon={icon} sizeClass="h-full w-full" className="border-0" />
+              <BotAvatar
+                icon={icon}
+                sizeClass="h-full w-full"
+                className="border-0"
+                idlePoses={false}
+              />
             </button>
           );
         })}

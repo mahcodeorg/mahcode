@@ -7,6 +7,7 @@ import {
   resolveBotAvatar,
   type BotAvatarMood,
 } from './botVisuals';
+import { useBotIdlePose } from './useBotIdlePose';
 
 export interface BotAvatarProps {
   icon: string;
@@ -20,6 +21,8 @@ export interface BotAvatarProps {
   mood?: BotAvatarMood;
   /** Enable CSS motion and blinking (default true). */
   animate?: boolean;
+  /** Let an idle robot glance through other poses now and then (default true). */
+  idlePoses?: boolean;
 }
 
 /**
@@ -35,8 +38,10 @@ export function BotAvatar({
   compacting = false,
   mood = 'idle',
   animate = true,
+  idlePoses = true,
 }: BotAvatarProps) {
   const resolved = resolveBotAvatar(icon);
+  const pose = useBotIdlePose(idlePoses && animate && !compacting && mood === 'idle');
   const tileSizeClass = compacting ? 'h-full w-full' : sizeClass;
 
   const avatar = (
@@ -60,6 +65,7 @@ export function BotAvatar({
       <span
         aria-hidden
         className="bot-avatar-sprite pointer-events-none absolute inset-0"
+        data-bot-pose={pose ?? undefined}
         style={
           {
             backgroundImage: `url(${resolved.src})`,
@@ -67,6 +73,7 @@ export function BotAvatar({
             backgroundPosition: `${BOT_AVATAR_MOOD_FRAME[mood] * 20}% 0%`,
             backgroundRepeat: 'no-repeat',
             '--bot-anim-delay': `${-(resolved.index * 0.47).toFixed(2)}s`,
+            '--bot-pose-frame': pose ? `${BOT_AVATAR_MOOD_FRAME[pose] * 20}%` : undefined,
           } as CSSProperties
         }
       />

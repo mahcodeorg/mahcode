@@ -41,6 +41,17 @@
     bot-sleepy-blink 7s step-end var(--bot-anim-delay, 0s) infinite;
 }
 
+/*
+ * Idle glance at another pose. Only the frame changes: `!important` beats the blink
+ * keyframes while the `animation` list stays put, so breathing does not restart.
+ * The hover rule below is more specific and still wins.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite[data-bot-pose] {
+    background-position: var(--bot-pose-frame) 0% !important;
+  }
+}
+
 /* Hover or keyboard-focus on an opted-in host button turns an idle robot happy. */
 .bot-avatar-host:hover .bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite,
 .bot-avatar-host:focus-visible .bot-avatar-animated[data-bot-animate='true'][data-bot-mood='idle'] .bot-avatar-sprite {
