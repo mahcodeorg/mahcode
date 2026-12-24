@@ -28,6 +28,7 @@ import type { BotView, CreateBotRequest } from '../../api/bots';
 import { useBots } from '../../hooks/useBots';
 import { useBotOrder } from '../../workspace/useBotOrder';
 import { useCombineJobs } from '../../hooks/useCombineJobs';
+import { BotPreferencesProvider } from '../bots/BotPreferences';
 import { CreateBotDialog } from '../bots/CreateBotDialog';
 import type { BotOverviewActions } from '../session/overview/BotOverview';
 import { usePersonalProjects } from '../bots/usePersonalProjects';
@@ -631,7 +632,7 @@ export function WorkspaceInner({
     desktop && !autoRoute && !memoriesOpen && hasTabShell(layoutShell?.layout ?? null, ui.pinnedTabs.length);
 
   return (
-    <>
+    <BotPreferencesProvider bots={bots.bots} api={api} socket={socket} models={slash.models} actions={botActions}>
       <WorkspaceView
         desktop={desktop}
         sidebarOpen={panels.sidebar_open}
@@ -800,6 +801,6 @@ export function WorkspaceInner({
         }}
       />
       <Toaster />
-    </>
+    </BotPreferencesProvider>
   );
 }
