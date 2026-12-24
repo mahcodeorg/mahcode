@@ -12,6 +12,8 @@ export interface BotSchedulesTabProps {
   projectId: string;
   onSchedulesChanged?: (count: number) => void;
   initialSchedules?: readonly Automation[];
+  /** Increment to reload after changes made elsewhere. */
+  refreshKey?: number;
 }
 
 const ISO_TIMESTAMP_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})/g;
@@ -56,6 +58,7 @@ export function BotSchedulesTab({
   projectId,
   onSchedulesChanged,
   initialSchedules,
+  refreshKey = 0,
 }: BotSchedulesTabProps) {
   const [schedules, setSchedules] = useState<Automation[]>(() =>
     initialSchedules ? [...initialSchedules] : [],
@@ -104,6 +107,24 @@ export function BotSchedulesTab({
       active = false;
     };
   }, [api, botId, initialSchedules]);
+
+  // Silent reload: notifying the host would bump the key again.
+  const seenKey = useRef(refreshKey);
+  useEffect(() => {
+    if (seenKey.current === refreshKey) return;
+    seenKey.current = refreshKey;
+    void (async () => {
+      try {
+        const list = await api.listAutomations(undefined, botId);
+        const filtered = list.filter((a) => a.target_bot_id === botId);
+        setSchedules(filtered);
+        // Close the editor when its schedule is gone.
+        if (editing && !filtered.some((a) => a.id === editing.id)) setModalOpen(false);
+      } catch (err) {
+        setError((err as Error).message || 'Could not load schedules');
+      }
+    })();
+  }, [api, botId, refreshKey, editing]);
 
   const openCreate = () => {
     setEditing(null);

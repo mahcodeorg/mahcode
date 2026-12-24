@@ -168,7 +168,7 @@ export function ScheduleBuilder({
       )}
 
       {state.mode === 'once' && (
-        <FieldRow label="Run at" htmlFor="sched-once" hint="In the time zone below. Runs a single time.">
+        <FieldRow label="Run at" htmlFor="sched-once" hint="In the time zone below. Runs a single time, then it is removed.">
           <input id="sched-once" type="datetime-local" className={`${fieldClass} w-full max-w-xs`} value={state.onceAt} onChange={(e) => set({ onceAt: e.target.value })} />
         </FieldRow>
       )}

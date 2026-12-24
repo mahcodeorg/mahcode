@@ -6,6 +6,12 @@
 
 ---
 
+### One-time schedules are removed after they run (2026-12-24)
+
+- A `once` schedule is deleted when its scheduled or catch-up run finishes, if the prompt reached the chat (whatever the turn's result). Missed, skipped, failed-to-start and discarded prompts leave it paused with the error; manual runs, edits made during the run and recurring schedules are never affected. Sessions stay.
+- Runs store the prompt's message id and a `delivered` flag (two new columns). On start the daemon clears old finished ones; a run without the flag counts only if it succeeded.
+- Gates: `cargo check`, `clippy -D warnings --all-targets`, `cargo test --workspace` 3,077 passed, 1 ignored (one Telegram test failed once and passed on rerun), `check-naming.sh` clean, no `.rs` over 1,000 lines, `vitest` 1,769 passed, `tsc -b`, production build. Not checked against a running daemon.
+
 ### Bot Context is cleaned up after each update (2026-12-24)
 
 - An update that read new messages ends with a review of all active items (`bot_context_review.rs`): close, merge or shorten, guarded in code, judged by the verify request, at most a third of the page per run, undoable. Undone or reopened items are left alone. Soft target 6,000 characters; the card shows "Cleaning up".

@@ -61,9 +61,10 @@ function WatchedSessionPane({
       projectPath={p.projects.find((x) => x.id === record?.project_id)?.path ?? null}
       commands={p.commands}
       automation={
-        record?.automation_id
+        // A removed schedule has no page left to link to.
+        record?.automation_id && p.automations.names.has(record.automation_id)
           ? {
-              name: p.automations.names.get(record.automation_id) ?? 'an automation',
+              name: p.automations.names.get(record.automation_id)!,
               onOpen: () => p.openAutomations({ kind: 'detail', id: record.automation_id! }),
             }
           : null

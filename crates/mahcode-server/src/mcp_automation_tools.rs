@@ -13,7 +13,7 @@ use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_st
 /// Schedule JSON guidance shared by tool descriptions (MCP and agent tool).
 pub const SCHEDULE_HELP: &str = "Schedule JSON (tagged by \"type\"): \
 cron = standard 5-field cron (minute hour day-of-month month day-of-week; ranges, lists, steps, MON-FRI/JAN names, @hourly @daily @weekly @monthly) in an IANA timezone (defaults to the daemon's local zone), DST-correct; \
-interval = every_seconds >= 300 with optional start_at anchor; once = single ISO 8601 time with offset, after which the automation disables itself. \
+interval = every_seconds >= 300 with optional start_at anchor; once = single ISO 8601 time with offset; use it for anything that happens once, it is removed automatically after it runs. \
 cron/interval accept optional active_from/active_until (YYYY-MM-DD or ISO date-time). Examples: \
 hourly {\"type\":\"cron\",\"expr\":\"0 * * * *\"}; \
 weekdays 9-17 every 30 min {\"type\":\"cron\",\"expr\":\"*/30 9-16 * * 1-5\",\"timezone\":\"Europe/Helsinki\"}; \

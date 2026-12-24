@@ -91,6 +91,18 @@ pub(crate) fn migrate_automations(conn: &Connection) -> Result<(), ServerError> 
          CREATE INDEX IF NOT EXISTS idx_automation_runs_automation ON automation_runs(automation_id, started_at DESC);
          CREATE INDEX IF NOT EXISTS idx_automation_runs_status ON automation_runs(status);",
     )?;
+    // The prompt's message id in the run's session, and whether it got there.
+    // Older rows have neither.
+    for (column, kind) in [("prompt_message_id", "BLOB"), ("delivered", "INTEGER")] {
+        let exists: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('automation_runs') WHERE name = ?1",
+            params![column],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            conn.execute(&format!("ALTER TABLE automation_runs ADD COLUMN {column} {kind}"), [])?;
+        }
+    }
     Ok(())
 }
 
@@ -268,6 +280,60 @@ impl Database {
             params![run_id, session_id],
         )?;
         Ok(())
+    }
+
+    /// Remember which message carries a run's prompt.
+    pub fn set_automation_run_message(&self, run_id: &str, message_id: MessageId) -> Result<(), ServerError> {
+        self.lock().execute(
+            "UPDATE automation_runs SET prompt_message_id = ?2 WHERE id = ?1",
+            params![run_id, message_id.0],
+        )?;
+        Ok(())
+    }
+
+    pub fn automation_run_message(&self, run_id: &str) -> Result<Option<MessageId>, ServerError> {
+        let id: Option<uuid::Uuid> = self
+            .lock()
+            .query_row(
+                "SELECT prompt_message_id FROM automation_runs WHERE id = ?1",
+                params![run_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(id.map(MessageId))
+    }
+
+    pub fn set_automation_run_delivered(&self, run_id: &str, delivered: bool) -> Result<(), ServerError> {
+        self.lock().execute(
+            "UPDATE automation_runs SET delivered = ?2 WHERE id = ?1",
+            params![run_id, delivered as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Delete a one-time automation that has run: its latest scheduled firing
+    /// delivered the prompt for the current `at`, nothing is still running and
+    /// the user has not edited it since. One statement, so a concurrent edit
+    /// cannot slip in between check and delete. Rows without a `delivered`
+    /// value count only when they succeeded. Returns whether it was deleted.
+    pub fn delete_spent_once_automation(&self, id: &str) -> Result<bool, ServerError> {
+        Ok(self.lock().execute(
+            "DELETE FROM automations WHERE id = ?1
+               AND json_extract(schedule_json, '$.type') = 'once'
+               AND NOT EXISTS (SELECT 1 FROM automation_runs
+                               WHERE automation_id = ?1 AND status = 'running')
+               AND EXISTS (
+                 SELECT 1 FROM (
+                   SELECT status, delivered, started_at, scheduled_for FROM automation_runs
+                   WHERE automation_id = ?1 AND trigger IN ('schedule', 'catch_up')
+                   ORDER BY started_at DESC, rowid DESC LIMIT 1) AS run
+                 WHERE (run.delivered = 1 OR (run.delivered IS NULL AND run.status = 'succeeded'))
+                   AND automations.updated_at <= run.started_at
+                   AND ABS(julianday(run.scheduled_for)
+                       - julianday(json_extract(automations.schedule_json, '$.at'))) < 1.0 / 86400.0)",
+            params![id],
+        )? > 0)
     }
 
     /// Mark a still-running run finished. Returns `false` when the run is
