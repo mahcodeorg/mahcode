@@ -64,7 +64,7 @@ describe('sessionReducer migration events and hydration', () => {
     expect(state.migration).toEqual(SAMPLE_MIGRATION);
   });
 
-  it('tracks handoff events and the streamed summary preview', () => {
+  it('tracks handoff events and the summary progress', () => {
     let state = initialSessionState('s1');
     state = sessionReducer(state, {
       type: 'event',
@@ -77,21 +77,21 @@ describe('sessionReducer migration events and hydration', () => {
       },
     });
     expect(state.handoff).toEqual({ model: 'glm-5.3-flash', override_current: false });
-    expect(state.summaryPreview).toEqual({ text: '', thinking: '' });
+    expect(state.summaryProgress).toEqual({ words: 0, writing: false, thinking: false });
 
     state = sessionReducer(state, {
       type: 'event',
       now: 1100,
       event: { type: 'session_summary_progress', session_id: 's1', delta: 'thinking hard', thinking: true },
     });
-    expect(state.summaryPreview).toEqual({ text: '', thinking: 'thinking hard' });
+    expect(state.summaryProgress).toEqual({ words: 0, writing: false, thinking: true });
 
     state = sessionReducer(state, {
       type: 'event',
       now: 1200,
       event: { type: 'session_summary_progress', session_id: 's1', delta: 'the summary', thinking: false },
     });
-    expect(state.summaryPreview).toEqual({ text: 'the summary', thinking: 'thinking hard' });
+    expect(state.summaryProgress).toMatchObject({ words: 2, writing: true, thinking: true });
 
     state = sessionReducer(state, {
       type: 'event',
@@ -99,17 +99,17 @@ describe('sessionReducer migration events and hydration', () => {
       event: { type: 'session_handoff_finished', session_id: 's1', new_session_id: 's2' },
     });
     expect(state.handoff).toBeNull();
-    expect(state.summaryPreview).toBeNull();
+    expect(state.summaryProgress).toBeNull();
   });
 
-  it('resets the preview when a migration starts', () => {
+  it('resets the progress when a migration starts', () => {
     let state = initialSessionState('s1');
     state = sessionReducer(state, {
       type: 'event',
       now: 1000,
       event: { type: 'session_summary_progress', session_id: 's1', delta: 'stale', thinking: false },
     });
-    expect(state.summaryPreview?.text).toBe('stale');
+    expect(state.summaryProgress?.words).toBe(1);
 
     state = sessionReducer(state, {
       type: 'event',
@@ -120,6 +120,6 @@ describe('sessionReducer migration events and hydration', () => {
         ...SAMPLE_MIGRATION,
       },
     });
-    expect(state.summaryPreview).toEqual({ text: '', thinking: '' });
+    expect(state.summaryProgress).toEqual({ words: 0, writing: false, thinking: false });
   });
 });

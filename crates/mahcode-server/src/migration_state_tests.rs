@@ -238,7 +238,23 @@ fn session_with_migration_and_list_entry_report_active_compaction() {
         );
         assert!(detail.compacting);
         assert_eq!(entry.activity, Some("compacting"));
+        // A client opening now learns the elapsed time and what has been written.
+        mahcode_agent::summary_request::publish_summary_progress(
+            &state.event_bus,
+            session_id,
+            "two words",
+            false,
+        );
+        let json = serde_json::to_value(
+            crate::migration_state::SessionWithMigration::for_session(&state, record.clone()),
+        )
+        .expect("json");
+        assert!(json["summary_progress"]["compaction_ms"].is_u64());
+        assert_eq!(json["summary_progress"]["words"], 2);
+        assert_eq!(json["summary_progress"]["writing"], true);
     }
+    // A run dropped without finishing (failure, cancel) leaves nothing behind.
+    assert_eq!(state.event_bus.summary_progress(&session_id), None);
 
     // After guard drops: cleared again.
     let detail = crate::migration_state::SessionWithMigration::for_session(&state, record.clone());

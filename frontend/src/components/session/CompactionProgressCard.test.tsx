@@ -3,26 +3,25 @@ import { describe, expect, it } from 'vitest';
 import { CompactionProgressCard } from './CompactionProgressCard';
 
 describe('CompactionProgressCard', () => {
-  it('shows the streamed checkpoint text and the elapsed time', () => {
+  it('shows the stage, the word count and the elapsed time, not the text', () => {
     const html = renderToStaticMarkup(
-      <CompactionProgressCard preview={{ text: 'checkpoint so far', thinking: '' }} startedAt={Date.now() - 5000} />,
+      <CompactionProgressCard
+        progress={{ words: 212, writing: true, thinking: false }}
+        startedAt={Date.now() - 5000}
+      />,
     );
     expect(html).toContain('data-testid="compaction-progress-card"');
-    expect(html).toContain('checkpoint so far');
-    expect(html).toContain('tabular-nums text-faint');
-    expect(html).not.toContain('Waiting for model response…');
-  });
-
-  it('shows the reasoning while no text has arrived', () => {
-    const html = renderToStaticMarkup(
-      <CompactionProgressCard preview={{ text: '', thinking: 'weighing the history' }} startedAt={null} />,
-    );
-    expect(html).toContain('weighing the history');
+    expect(html).toContain('Writing the summary');
+    expect(html).toContain('About 210 words written');
+    expect(html).toContain('>5s<');
+    expect(html).not.toContain('<pre');
   });
 
   it('has no Bot Context step', () => {
-    const html = renderToStaticMarkup(<CompactionProgressCard preview={null} startedAt={null} />);
+    const html = renderToStaticMarkup(<CompactionProgressCard progress={null} startedAt={null} />);
     expect(html).toContain('Compacting session…');
+    expect(html).toContain('Reading the conversation');
+    expect(html).toContain('The chat is locked until compaction finishes.');
     expect(html).not.toContain('Bot Context');
     expect(html).not.toContain('compaction-step-');
   });

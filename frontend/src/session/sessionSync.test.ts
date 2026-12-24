@@ -231,7 +231,7 @@ describe('resume', () => {
     h.emit(progress('ry'));
     await tick();
     expect(h.store.getState().compacting).toBe(true);
-    expect(h.store.getState().summaryPreview?.text).toBe('Summary');
+    expect(h.store.getState().summaryProgress).toMatchObject({ writing: true });
   });
 
   it('does not bring back a cleared transcript', async () => {

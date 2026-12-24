@@ -38,17 +38,17 @@ describe('compaction across a re-fetch', () => {
   it('keeps the card, its text and the lock while the session runs', () => {
     const state = run(...compacting, hydrate(), progress('mary'));
     expect(state).toMatchObject({ compacting: true, compactingSince: 50 });
-    expect(state.summaryPreview?.text).toBe('Summary');
+    expect(state.summaryProgress).toMatchObject({ writing: true });
   });
 
   it('drops them when the session is no longer running', () => {
     const state = run(...compacting, hydrate(history, record('idle')));
-    expect(state).toMatchObject({ compacting: false, compactingSince: null, summaryPreview: null });
+    expect(state).toMatchObject({ compacting: false, compactingSince: null, summaryProgress: null });
   });
 
   it('drops them when history shows it finished, although a new turn runs', () => {
     const state = run(...compacting, hydrate([...history, divider('d1'), msg('m2', 'user')]));
-    expect(state).toMatchObject({ compacting: false, summaryPreview: null });
+    expect(state).toMatchObject({ compacting: false, summaryProgress: null });
   });
 
   it('is not fooled by the divider of an earlier compaction', () => {
@@ -60,9 +60,9 @@ describe('compaction across a re-fetch', () => {
 
   it('ends on a replayed completion, and on turn end if nothing else told', () => {
     const done = event({ type: 'compaction_completed', tokens_before: 9, tokens_after: 3 });
-    expect(run(...compacting, hydrate(), done)).toMatchObject({ compacting: false, summaryPreview: null });
+    expect(run(...compacting, hydrate(), done)).toMatchObject({ compacting: false, summaryProgress: null });
     const ended = run(...compacting, hydrate(), event({ type: 'turn_completed', duration_ms: 1 }));
-    expect(ended).toMatchObject({ compacting: false, summaryPreview: null });
+    expect(ended).toMatchObject({ compacting: false, summaryProgress: null });
   });
 
   it('hydrates and resyncs compacting state directly from session.compacting', () => {
@@ -106,15 +106,15 @@ describe('handoff and migration previews across a re-fetch', () => {
 
   it('keeps the preview while the same handoff is active', () => {
     const state = run(...started, hydrate(history, record('idle', { handoff })), progress('ing'));
-    expect(state.summaryPreview?.text).toBe('Briefing');
+    expect(state.summaryProgress).toMatchObject({ writing: true });
     const finished = event({ type: 'session_handoff_finished' });
-    expect(run(...started, hydrate(history, record('idle', { handoff })), finished).summaryPreview).toBeNull();
+    expect(run(...started, hydrate(history, record('idle', { handoff })), finished).summaryProgress).toBeNull();
   });
 
   it('drops it when the handoff ended or changed', () => {
-    expect(run(...started, hydrate(history, record('idle'))).summaryPreview).toBeNull();
+    expect(run(...started, hydrate(history, record('idle'))).summaryProgress).toBeNull();
     const other = { ...handoff, model: 'p/other' };
-    expect(run(...started, hydrate(history, record('idle', { handoff: other }))).summaryPreview).toBeNull();
+    expect(run(...started, hydrate(history, record('idle', { handoff: other }))).summaryProgress).toBeNull();
   });
 
   it('keeps the preview of the same migration', () => {
@@ -123,7 +123,7 @@ describe('handoff and migration previews across a re-fetch', () => {
     };
     const begin = event({ type: 'session_migration_started', ...migration });
     const state = run(hydrate(history, record('idle')), begin, progress('x'), hydrate(history, record('idle', { migration })));
-    expect(state.summaryPreview?.text).toBe('x');
+    expect(state.summaryProgress).toMatchObject({ writing: true });
   });
 });
 

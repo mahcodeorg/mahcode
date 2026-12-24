@@ -57,7 +57,9 @@ function isInPlaceStreamingDelta(
     prev.hasMoreHistory === next.hasMoreHistory &&
     prev.oldestMessageId === next.oldestMessageId &&
     prev.subagents === next.subagents &&
-    prev.summaryPreview === next.summaryPreview &&
+    prev.summaryProgress === next.summaryProgress &&
+    prev.handoffSince === next.handoffSince &&
+    prev.migrationSince === next.migrationSince &&
     prev.parentSessionId === next.parentSessionId
   );
 }

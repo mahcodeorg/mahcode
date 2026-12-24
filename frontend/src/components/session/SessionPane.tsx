@@ -6,7 +6,7 @@ import { searchWorkspaceFiles } from '../../api/filesHttp';
 import type { SessionPermissionInfo } from '../../api/permissions';
 import { updateSessionPermission } from '../../api/permissionsHttp';
 import { transportFor } from '../../api/transportFor';
-import type { MigrationPreviewResponse, ModelInfo, SessionRecord, ModelRetry } from '../../api/types';
+import type { MigrationPreviewResponse, ModelInfo, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { queuedMessages } from '../../session/reducer';
 import { contextView } from '../../session/telemetry';
@@ -30,6 +30,7 @@ import { SessionImageFetcherContext } from './ImagePreviews';
 import { BranchPicker } from './BranchPicker';
 import { CombineProgressBanner } from './CombineProgressBanner';
 import { Composer } from './Composer';
+import { addOutput, EMPTY_PROGRESS, type SummaryProgress } from '../../session/summaryProgress';
 import { MigrationBanner } from './MigrationBanner';
 import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
@@ -37,7 +38,7 @@ import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { automationEventOf } from '../../lib/automations/listState';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
 import { CompactionProgressCard } from './CompactionProgressCard';
-import { SummaryProgressCard } from './SummaryProgressCard';
+import { SUMMARY_STEPS, SummaryProgressCard } from './SummaryProgressCard';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import type { BotView } from '../../api/bots';
@@ -66,20 +67,14 @@ interface HandoffRun {
   model: string;
   /** Whether the current session is replaced instead of a new one created. */
   overrideCurrent: boolean;
-  /** Current stage line shown under the headline. */
-  stage: string;
+  /** The summary is written and the session is being created or replaced. */
+  finishing: boolean;
   /** When the run started (ms since epoch). */
   startedAt: number;
-  /** The summary text written so far. */
-  text: string;
-  /** The model's reasoning about the summary. */
-  thinking: string;
+  /** Stage of the summary being written. */
+  progress: SummaryProgress;
   /** Failure message, when the run failed. */
   error: string | null;
-  /** Set while the request waits to be repeated. */
-  retry?: ModelRetry | null;
-  /** Set while the request waits for a free slot. */
-  queued?: boolean;
 }
 
 export interface SessionPaneProps {
@@ -212,14 +207,6 @@ export function SessionPane({
   useEffect(() => {
     if (state.migration) setPendingMigration(null);
   }, [state.migration]);
-
-  // When a daemon-announced handoff (no local run) was first seen here, so the
-  // card can show elapsed time.
-  const [announcedSince, setAnnouncedSince] = useState<number | null>(null);
-  const hasAnnouncedHandoff = state.handoff !== null;
-  useEffect(() => {
-    setAnnouncedSince(hasAnnouncedHandoff ? Date.now() : null);
-  }, [hasAnnouncedHandoff, sessionId]);
 
   const applyModelChange = useCallback(
     (id: string) => {
@@ -494,40 +481,24 @@ export function SessionPane({
       setHandoffRun({
         model: selected,
         overrideCurrent,
-        stage: `Summarizing with ${selected}…`,
+        finishing: false,
         startedAt: Date.now(),
-        text: '',
-        thinking: '',
+        progress: EMPTY_PROGRESS,
         error: null,
       });
       void (commands ?? noop)
         .handoff(selected, overrideCurrent, (event) => {
+          const update = (change: (run: HandoffRun) => Partial<HandoffRun>) =>
+            setHandoffRun((prev) => (prev ? { ...prev, ...change(prev) } : prev));
           if (event.type === 'status') {
-            if (event.stage === 'replacing_session') {
-              setHandoffRun((prev) => (prev ? { ...prev, stage: 'Replacing current session…' } : prev));
-            } else if (event.stage === 'creating_session') {
-              setHandoffRun((prev) => (prev ? { ...prev, stage: 'Creating new session…' } : prev));
-            } else if (event.stage === 'streaming') {
-              setHandoffRun((prev) =>
-                prev ? { ...prev, stage: `Summarizing with ${event.model ?? selected}…` } : prev,
-              );
-            }
-          } else if (event.type === 'thinking') {
-            setHandoffRun((prev) => (prev ? { ...prev, thinking: prev.thinking + event.delta, retry: null, queued: false } : prev));
-          } else if (event.type === 'delta') {
-            setHandoffRun((prev) => (prev ? { ...prev, text: prev.text + event.delta, retry: null, queued: false } : prev));
+            if (event.stage === 'streaming') update((run) => ({ model: event.model ?? run.model }));
+            else update(() => ({ finishing: true }));
+          } else if (event.type === 'thinking' || event.type === 'delta') {
+            update((run) => ({ progress: addOutput(run.progress, event.delta, event.type === 'thinking') }));
           } else if (event.type === 'queued') {
-            setHandoffRun((prev) => (prev ? { ...prev, queued: event.waiting } : prev));
+            update((run) => ({ progress: { ...run.progress, queued: event.waiting } }));
           } else if (event.type === 'retry') {
-            setHandoffRun((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    ...(event.discard ? { text: '', thinking: '' } : {}),
-                    retry: event,
-                  }
-                : prev,
-            );
+            update((run) => ({ progress: { ...(event.discard ? EMPTY_PROGRESS : run.progress), retry: event } }));
           }
         })
         .then(() => {
@@ -536,7 +507,7 @@ export function SessionPane({
         .catch((error: Error) => {
           if (handoffSeqRef.current !== runId) return;
           setHandoffRun((prev) =>
-            prev ? { ...prev, error: error.message || 'Handoff failed', stage: '' } : prev,
+            prev ? { ...prev, error: error.message || 'Handoff failed' } : prev,
           );
         });
     },
@@ -559,31 +530,29 @@ export function SessionPane({
   const handoffCard = useMemo(() => {
     const run = handoffRun;
     if (!run && !state.handoff) return null;
-    const headline = run
-      ? run.overrideCurrent
-        ? 'Replacing this session with a handoff summary'
-        : 'Handing off to a new session'
-      : state.handoff?.override_current
-        ? 'Replacing this session with a handoff summary'
-        : 'Handing off to a new session';
-    const modelLabel = run?.model ?? state.handoff?.model ?? '';
-    const stage = run?.stage ?? `Summarizing with ${modelLabel}…`;
-    const preview = run
-      ? { text: run.text, thinking: run.thinking, retry: run.retry, queued: run.queued }
-      : (state.summaryPreview ?? { text: '', thinking: '' });
+    const replacing = run ? run.overrideCurrent : Boolean(state.handoff?.override_current);
+    const headline = replacing ? 'Replacing this session with a handoff summary' : 'Handing off to a new session';
+    const modelLabel = run?.model ?? state.handoff?.model;
+    // Only the client that started the run hears that the summary is done.
+    const steps = run
+      ? [...SUMMARY_STEPS, { stage: 'finishing' as const, label: replacing ? 'Replace' : 'Create' }]
+      : SUMMARY_STEPS;
     return (
       <SummaryProgressCard
         testId="handoff-progress-card"
         headline={headline}
-        subline={stage}
-        startedAt={run?.startedAt ?? announcedSince ?? undefined}
-        preview={preview}
+        labels={{ finishing: replacing ? 'Replacing the current session' : 'Creating the new session' }}
+        steps={steps}
+        finishing={run?.finishing}
+        hint={modelLabel ? `Summarizing with ${modelLabel}` : undefined}
+        startedAt={run?.startedAt ?? state.handoffSince ?? undefined}
+        progress={run ? run.progress : state.summaryProgress}
         error={run?.error ?? null}
         footnote="The chat is locked until the handoff finishes."
         onDismiss={() => setHandoffRun(null)}
       />
     );
-  }, [handoffRun, announcedSince, state.handoff, state.summaryPreview]);
+  }, [handoffRun, state.handoff, state.handoffSince, state.summaryProgress]);
 
   const telemetryData: TelemetryPanelData = {
     view,
@@ -763,7 +732,8 @@ export function SessionPane({
             onConfirm={confirmMigration}
             onDismiss={() => setPendingMigration(null)}
             onCancel={session.cancel}
-            summaryPreview={state.summaryPreview}
+            summaryProgress={state.summaryProgress}
+            startedAt={state.migrationSince}
           />
           {activeCombine ? (
             <CombineProgressBanner
@@ -780,7 +750,7 @@ export function SessionPane({
             />
           )}
           {isCompacting ? (
-            <CompactionProgressCard preview={state.summaryPreview} startedAt={compactingSince} />
+            <CompactionProgressCard progress={state.summaryProgress} startedAt={compactingSince} />
           ) : null}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {

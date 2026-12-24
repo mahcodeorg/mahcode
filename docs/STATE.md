@@ -6,6 +6,13 @@
 
 ---
 
+### Progress cards show a stage, not the summary text (2026-12-24)
+
+- Compaction, handoff and migration cards drop the streamed text/reasoning box for a condensing-lines animation, the stage (waiting, reading, thinking, writing; "finishing" only for a handoff this client started), elapsed time, a real word count and an indeterminate segmented bar. The combine banner uses the same animation.
+- `EventBus` keeps the running operation in memory (`mahcode-core/src/summary_progress.rs`: start times, stage flags, word count, retry; no text). `GET /api/sessions/{id}` returns it as `summary_progress`, so a session switch or reload keeps the stage and the real start, including for automatic in-turn compaction. `session_summary_progress` events now carry `words`.
+- A live view also unlocks when turn output resumes, which covers a failed automatic compaction.
+- Gates: see the commit. Screenshots from mock data only; not checked against a running daemon or a real model.
+
 ### One-time schedules are removed after they run (2026-12-24)
 
 - A `once` schedule is deleted when its scheduled or catch-up run finishes, if the prompt reached the chat (whatever the turn's result). Missed, skipped, failed-to-start and discarded prompts leave it paused with the error; manual runs, edits made during the run and recurring schedules are never affected. Sessions stay.

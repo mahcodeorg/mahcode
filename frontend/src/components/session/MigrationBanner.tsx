@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ActiveMigration, MigrationPreviewResponse, ModelInfo } from '../../api/types';
 import { Button } from '../ui/primitives';
 import { isNativeModel, ModelPicker } from './ModelPicker';
-import { SummaryProgressCard, type SummaryPreview } from './SummaryProgressCard';
+import type { SummaryProgress } from '../../session/summaryProgress';
+import { SUMMARY_STEPS, SummaryProgressCard } from './SummaryProgressCard';
 
 function pickDefaultSummaryModel(preview: MigrationPreviewResponse, nativeModels: ModelInfo[]): string | null {
   if (preview.remembered_model && nativeModels.some((m) => m.id === preview.remembered_model)) {
@@ -22,7 +23,8 @@ export function MigrationBanner({
   onConfirm,
   onDismiss,
   onCancel,
-  summaryPreview = null,
+  summaryProgress = null,
+  startedAt = null,
 }: {
   /** Active in-progress migration (takes precedence over pre-switch preview). */
   active?: ActiveMigration | null;
@@ -34,8 +36,10 @@ export function MigrationBanner({
   onConfirm?: (strategy: 'as_is' | 'summarize', summaryModel: string | null) => void;
   onDismiss?: () => void;
   onCancel?: () => void;
-  /** Live preview of the summary being written. */
-  summaryPreview?: SummaryPreview | null;
+  /** Stage of the summary being written. */
+  summaryProgress?: SummaryProgress | null;
+  /** When the running migration started (ms since epoch). */
+  startedAt?: number | null;
 }) {
   const nativeModels = useMemo(() => models.filter(isNativeModel), [models]);
   const canSummarize = Boolean(preview?.summary_available && nativeModels.length > 0);
@@ -46,11 +50,6 @@ export function MigrationBanner({
     preview ? pickDefaultSummaryModel(preview, nativeModels) : null,
   );
 
-  const activeKey = active ? `${active.from_key}->${active.to_key}:${active.strategy}` : null;
-  // Computed synchronously so the very first render already has a start time.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const startedAt = useMemo(() => (activeKey ? Date.now() : undefined), [activeKey]);
-
   useEffect(() => {
     if (!preview) return;
     const summarizeAllowed = preview.summary_available && nativeModels.length > 0;
@@ -59,17 +58,17 @@ export function MigrationBanner({
   }, [preview, nativeModels]);
 
   if (active) {
-    const thinkingLine =
-      active.strategy === 'summarize'
-        ? `Summarizing context${active.summary_model ? ` with ${active.summary_model}` : ''}…`
-        : `Preparing context for ${active.to}…`;
+    // Only a native target writes its summary where the card can follow it.
+    const followable = active.strategy === 'summarize' && active.to_key === 'native';
     return (
       <SummaryProgressCard
         testId="migration-banner-active"
         headline={active.headline}
-        subline={thinkingLine}
-        startedAt={startedAt}
-        preview={summaryPreview}
+        labels={followable ? undefined : { reading: `Preparing context for ${active.to}` }}
+        steps={followable ? SUMMARY_STEPS : []}
+        hint={active.summary_model ? `Summarizing with ${active.summary_model}` : undefined}
+        startedAt={startedAt ?? undefined}
+        progress={summaryProgress}
         footnote="Cancelling mid-migration may leave the conversation partly moved."
         onCancel={onCancel}
       />

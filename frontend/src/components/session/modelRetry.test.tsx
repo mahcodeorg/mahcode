@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { CombineProgressBanner } from './CombineProgressBanner';
-import { SummaryPreviewBox } from './SummaryProgressCard';
+import { SummaryProgressCard } from './SummaryProgressCard';
 
 const retry = { attempt: 3, max_retries: 10, retry_in_seconds: 5, error: 'overloaded' };
 
@@ -17,8 +17,8 @@ async function render(node: React.ReactNode): Promise<string> {
 }
 
 describe('a waiting model retry', () => {
-  it('is shown above the summary preview', async () => {
-    const text = await render(<SummaryPreviewBox testId="p" preview={{ text: '', thinking: '', retry }} />);
+  it('is shown on the summary card', async () => {
+    const text = await render(<SummaryProgressCard headline="Compacting" progress={{ words: 0, writing: false, thinking: false, retry }} />);
     expect(text).toContain('Retrying 3 of 10 in 5s');
   });
 

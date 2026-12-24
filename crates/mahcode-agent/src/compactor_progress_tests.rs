@@ -66,6 +66,7 @@ fn drain(events: &mut Receiver<SystemEvent>) -> Seen {
                 session_id,
                 delta,
                 thinking,
+                ..
             } => seen.progress.push((session_id, delta, thinking)),
             _ => {}
         }

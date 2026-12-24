@@ -18,19 +18,19 @@ const started: SystemEvent = { type: 'compaction_started', session_id: 's1' };
 
 const loaded = (): SessionViewState => ({ ...initialSessionState('s1'), loaded: true });
 
-describe('sessionReducer compaction preview', () => {
-  it('resets the preview and records the start time', () => {
-    const state = apply({ ...loaded(), summaryPreview: { text: 'stale', thinking: 'old' } }, started, 500);
-    expect(state.summaryPreview).toEqual({ text: '', thinking: '' });
+describe('sessionReducer compaction progress', () => {
+  it('resets the progress and records the start time', () => {
+    const state = apply({ ...loaded(), summaryProgress: { words: 9, writing: true, thinking: true } }, started, 500);
+    expect(state.summaryProgress).toEqual({ words: 0, writing: false, thinking: false });
     expect(state.compactingSince).toBe(500);
   });
 
-  it('accumulates text and thinking while compacting', () => {
+  it('tracks the stage and counts words while compacting', () => {
     let state = apply(loaded(), started, 500);
     state = apply(state, progress('hm ', true));
     state = apply(state, progress('## Check'));
     state = apply(state, progress('point'));
-    expect(state.summaryPreview).toEqual({ text: '## Checkpoint', thinking: 'hm ' });
+    expect(state.summaryProgress).toMatchObject({ words: 2, writing: true, thinking: true });
     expect(state.compactingSince).toBe(500);
   });
 
@@ -51,20 +51,26 @@ describe('sessionReducer compaction preview', () => {
     ['turn end', { type: 'turn_completed', session_id: 's1', duration_ms: 1 }],
   ];
 
-  it.each(endings)('clears the preview on %s', (_name, ending) => {
+  it.each(endings)('clears the progress on %s', (_name, ending) => {
     let state = apply(loaded(), started);
     state = apply(state, progress('text'));
     state = apply(state, ending);
     expect(state.compacting).toBe(false);
     expect(state.compactingSince).toBeNull();
-    expect(state.summaryPreview).toBeNull();
+    expect(state.summaryProgress).toBeNull();
+  });
+
+  it('unlocks when the turn resumes, as after a failed automatic compaction', () => {
+    let state = apply({ ...loaded(), running: true }, started);
+    state = apply(state, { type: 'token_delta', session_id: 's1', message_id: 'm1', delta: 'answer' });
+    expect(state).toMatchObject({ compacting: false, compactingSince: null, summaryProgress: null });
   });
 
   it('shows the card to a running view that missed the start', () => {
     const state = apply({ ...loaded(), running: true }, progress('tail'), 700);
     expect(state.compacting).toBe(true);
     expect(state.compactingSince).toBe(700);
-    expect(state.summaryPreview?.text).toBe('tail');
+    expect(state.summaryProgress).toMatchObject({ words: 1, writing: true });
   });
 
   const record = (extra: Partial<SessionRecord>): SessionRecord => ({
@@ -98,7 +104,7 @@ describe('sessionReducer compaction preview', () => {
     expect(state.compacting).toBe(false);
     state = apply(state, handoffFinished(error));
     expect(state.compacting).toBe(false);
-    expect(state.summaryPreview).toBeNull();
+    expect(state.summaryProgress).toBeNull();
   });
 
   it('does not infer a compaction in an idle session', () => {
@@ -126,7 +132,7 @@ describe('sessionReducer compaction preview', () => {
     state = apply(state, finished);
     expect(state.compacting).toBe(false);
     expect(state.compactingSince).toBeNull();
-    expect(state.summaryPreview).toBeNull();
+    expect(state.summaryProgress).toBeNull();
   });
 
   it('unlocks on idle when a delta arrives after the end event', () => {
@@ -143,7 +149,7 @@ describe('sessionReducer compaction preview', () => {
     state = apply(state, progress('doc'));
     state = apply(state, { type: 'turn_completed', session_id: 's1', duration_ms: 1 });
     expect(state.compacting).toBe(false);
-    expect(state.summaryPreview?.text).toBe('doc');
+    expect(state.summaryProgress).toMatchObject({ words: 1, writing: true });
   });
 
   it('shows an info notice for zero-compacted compaction_completed instead of 0 → 0 tokens', () => {
@@ -176,21 +182,22 @@ describe('sessionReducer utility retry', () => {
   });
   const compacting = () => apply(apply(loaded(), started), progress('half a doc'));
 
-  it('discards only the preview and shows the wait until output resumes', () => {
+  it('discards only the output and shows the wait until output resumes', () => {
     let state = apply(compacting(), retry(true));
-    expect(state.summaryPreview).toMatchObject({ text: '', thinking: '', retry: { attempt: 3 } });
+    expect(state.summaryProgress).toMatchObject({ words: 0, writing: false, retry: { attempt: 3 } });
     expect(state.retry).toBeNull();
     state = apply(state, progress('new'));
-    expect(state.summaryPreview).toEqual({ text: 'new', thinking: '' });
+    expect(state.summaryProgress).toMatchObject({ words: 1, writing: true });
+    expect(state.summaryProgress?.retry).toBeUndefined();
   });
 
-  it('keeps the preview when nothing of the failed attempt was shown', () => {
-    expect(apply(compacting(), retry(false)).summaryPreview?.text).toBe('half a doc');
+  it('keeps the count when nothing of the failed attempt was shown', () => {
+    expect(apply(compacting(), retry(false)).summaryProgress?.words).toBe(3);
   });
 
   it('never locks a view with no card', () => {
     const state = apply({ ...loaded(), running: true }, retry(true));
     expect(state.compacting).toBe(false);
-    expect(state.summaryPreview).toBeNull();
+    expect(state.summaryProgress).toBeNull();
   });
 });

@@ -99,6 +99,8 @@ impl SessionRunner {
             .as_deref()
             .map(|model| model.split_once('/').map_or(model, |(_, name)| name))
             .or_else(|| self.context_assembler.model());
+        // Drops the card's record on every exit, including the failures below.
+        let _progress = self.event_bus.compaction_scope(self.session.id);
         let _ = self.event_bus.publish(SystemEvent::CompactionStarted {
             session_id: self.session.id,
         });
