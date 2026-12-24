@@ -69,6 +69,7 @@ pub(crate) fn tools_list_for(state: &AppState, caller: Option<SessionId>) -> Val
         tools.retain(|tool| {
             tool["name"].as_str().is_some_and(|name| crate::personal::guard::offers(&policy, name))
         });
+        crate::telegram::tool::adapt_for_personal(tools);
     }
     if crate::bot_wait::bot_caller(state, caller).is_none() {
         return list;

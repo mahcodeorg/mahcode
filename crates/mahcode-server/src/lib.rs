@@ -128,6 +128,9 @@ pub(crate) mod routes_bots_tests;
 #[path = "bot_prompt_tests.rs"]
 mod bot_prompt_tests;
 #[cfg(test)]
+#[path = "project_bot_snapshot_tests.rs"]
+mod project_bot_snapshot_tests;
+#[cfg(test)]
 #[path = "bot_schedule_tests.rs"]
 mod bot_schedule_tests;
 pub mod db_migrations_review;

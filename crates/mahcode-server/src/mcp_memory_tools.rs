@@ -119,9 +119,16 @@ fn handle_search(state: &AppState, args: &Map<String, Value>) -> Result<Value, M
         .and_then(Value::as_u64)
         .unwrap_or(8)
         .clamp(1, 25) as u32;
-    // `scope: project` leaves the shared (global) memories out. The handler
-    // over-fetches so they cannot crowd the project's own ones out.
-    let project_only = args.get("scope").and_then(Value::as_str) == Some("project");
+    // A restricted bot without access to mahcode gets its own notes only (the
+    // guard sets `scope` and `session_id`); for everyone else `scope` is not a
+    // search filter. Over-fetch so shared ones cannot crowd them out.
+    let project_only = args.get("scope").and_then(Value::as_str) == Some("project")
+        && args
+            .get("session_id")
+            .and_then(Value::as_str)
+            .and_then(|raw| SessionId::from_str(raw).ok())
+            .and_then(|id| crate::personal::policy_for(&state.db, id))
+            .is_some_and(|p| !p.allows(crate::personal::permissions::Permission::Mahcode));
     let fetch = if project_only { 500 } else { limit };
     let mut records = state
         .db

@@ -84,7 +84,7 @@ pub(crate) fn load_directly(
 pub(crate) fn tools_catalog() -> Vec<Value> {
     vec![json!({
         "name": NAME,
-        "description": "Send a Telegram message and/or files to your user. For a Project Bot with Telegram switched on (the message is headed with your name automatically) or a personal bot paired with its person. Markdown is formatted. The user can reply to it.",
+        "description": "Send a Telegram message and/or files to the user. Only Project Bots with Telegram switched on can use it; the message is headed with your name automatically. Markdown is formatted. The user can reply to it.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -92,7 +92,7 @@ pub(crate) fn tools_catalog() -> Vec<Value> {
                 "files": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "Paths of files to send (images as photos), inside your project, workspaces or own folder. At most 10, 50 MB each. Secrets are refused.",
+                    "description": "Paths of files to send (images as photos), inside your project or workspaces. At most 10, 50 MB each. Secrets are refused.",
                 },
                 "bot_id": { "type": "string", "description": "Your bot id; only needed when your session cannot be identified." },
                 "session_id": { "type": "string", "description": "Your mahcode session id; alternative to bot_id." },
@@ -100,6 +100,17 @@ pub(crate) fn tools_catalog() -> Vec<Value> {
             "required": [],
         },
     })]
+}
+
+/// Reword the catalog for a personal bot, which has a folder, not a project.
+/// The wording above is what Project Bots have always read; keep it unchanged.
+pub(crate) fn adapt_for_personal(tools: &mut [Value]) {
+    let Some(tool) = tools.iter_mut().find(|tool| tool["name"] == NAME) else {
+        return;
+    };
+    tool["description"] = "Send a Telegram message and/or files to the person you are paired with. Markdown is formatted. They can reply to it.".into();
+    tool["inputSchema"]["properties"]["files"]["description"] =
+        "Paths of files to send (images as photos), inside your own folder. At most 10, 50 MB each. Secrets are refused.".into();
 }
 
 fn text_arg<'a>(args: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
