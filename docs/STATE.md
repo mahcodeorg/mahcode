@@ -14,6 +14,12 @@
 - Main web bundle 1,085.5 → 1,106.4 kB (343.3 → 351.0 gzip); the viewer is a separate 735.9 kB (186.1 gzip) chunk loaded only for a character.
 - Checked in headless Chrome against a throwaway daemon and `wirellm/main`. Not tried on a real phone, Safari, Firefox or the desktop apps.
 
+### Preferences in the sidebar bot menu (2026-12-24)
+
+- Every sidebar bot (Bots and Personal tabs, a project's Bots section, collapsed faces on right-click) has "Preferences" first in its menu; it opens the settings window on General over the current view. Move up / Move down follow where the list can be reordered. `components/bots/BotPreferences.tsx` hosts the window above the sidebar, because the sidebar unmounts with the phone drawer. Frontend only.
+- Checked in headless Chrome at 1280px and 390px against a throwaway daemon. Long press not checked: headless Chrome raised no `contextmenu` for it.
+- Gates (`origin/main` had nothing new): `vitest run` 1900 passed, `tsc -b`, production build, `check-naming.sh`.
+
 ### Personal bots, step 2: Telegram (2026-12-24)
 
 - A second Telegram bot serves personal bots, next to the unchanged system bot (`<data_dir>/telegram-personal/`). Single-use invite links (7 days) pair one person with one bot; scheduled runs are answered to that person; paired bots get `send_telegram`. See [`plans/telegram.md`](plans/telegram.md#personal-bots-a-second-telegram-bot).
