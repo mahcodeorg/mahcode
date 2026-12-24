@@ -6,6 +6,12 @@
 
 ---
 
+### Stalled WebSocket clients no longer grow the daemon's memory (2026-12-24)
+
+- Each direct `/api/ws` connection may queue at most 8 MiB (`ws_outbox.rs`). Past that the daemon logs a warning and closes that connection; no single message is dropped. Web and TUI clients reconnect and re-read history. Reply helpers moved from `ws.rs` to `ws_replies.rs`.
+- Not covered: relay connections. `proxy_ws.rs` drains the local socket into unbounded queues in `relay_client/session.rs` and `tunnel.rs`, and `relay/hub.rs` has its own.
+- Gates: `clippy -D warnings`, `cargo test --workspace` 3,145 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines.
+
 ### Mailbox status and folded MCP list in the overview (2026-12-24)
 
 - The bot overview has an Agent mailbox row (`MailboxRow.tsx`) while the mailbox is on: status, last check, last incoming change, Check now, and a click opens its settings tab. It shares `useMailboxInfo.ts` with the tab.
