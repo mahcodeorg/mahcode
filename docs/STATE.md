@@ -6,6 +6,12 @@
 
 ---
 
+### Projects under a symlinked path are no longer duplicated (2026-12-24)
+
+- Mailbox #82: `create_session_is_attributed_to_the_caller` failed on macOS because the test harness stored a project under the symlinked `$TMPDIR`. The harness now uses the canonical temp dir.
+- The same mismatch affected real projects: `POST /api/projects` stores the path as given, while session creation looks up the canonical one. `find_project_by_directory` (`project_lookup.rs`) tries the exact path, then compares canonical paths, oldest project first. MCP `create_session` and the sessions API use it. Existing rows are unchanged, and duplicates already made are not merged.
+- Gates: `cargo check`, `clippy -D warnings`, `cargo test --workspace` 3,100 passed, 1 ignored, `check-naming.sh` clean, no `.rs` over 1,000 lines. macOS was simulated with a symlinked `$TMPDIR` on Linux, not run on a Mac.
+
 ### v1.6.0 released, website rebuilt (2026-12-24)
 
 - **Release:** `v1.6.0` (build 14) is on GitHub from `83ac5eb`. The first run failed because `release.sh` did not commit `linux/Cargo.toml` and `linux/Cargo.lock`; it now stages them and refuses to tag while changes remain. The tag was moved to the fixed commit before anything was published. `install.sh` was tested on Linux x86_64 in an empty folder: it installs 1.6.0, the daemon starts and `/api/bots` answers.
