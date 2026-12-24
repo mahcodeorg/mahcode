@@ -48,6 +48,8 @@ pub(crate) struct Model {
     pub fail_on: Mutex<Option<String>>,
     /// Extraction waits for one permit each time this is set.
     pub gate: Mutex<Option<Arc<Semaphore>>>,
+    /// The compaction summary waits for one permit each time this is set.
+    pub summary_gate: Mutex<Option<Arc<Semaphore>>>,
     /// Extraction reasons for this many 60 s steps before answering.
     pub slow_steps: AtomicUsize,
     pub extract_delay_ms: AtomicU64,
@@ -181,6 +183,10 @@ impl LlmProvider for Model {
                 format!("Sure:\n```json\n{}\n```", json!({ "supported": supported }))
             }
             Kind::Summary => {
+                let gate = self.summary_gate.lock().unwrap().clone();
+                if let Some(gate) = gate {
+                    gate.acquire().await.expect("gate").forget();
+                }
                 if let Some(err) = down(&self.fail_summary) {
                     return Err(err);
                 }
@@ -238,6 +244,7 @@ pub(crate) fn fixture() -> Fixture {
         panic_extract: false.into(),
         fail_on: Mutex::default(),
         gate: Mutex::default(),
+        summary_gate: Mutex::default(),
         slow_steps: 0.into(),
         extract_delay_ms: 0.into(),
         raw_replies: Mutex::default(),

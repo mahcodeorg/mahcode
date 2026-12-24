@@ -7,12 +7,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { BotContextProgress, BotContextStage } from '../../../../api/botContext';
 import { retryText, WAITING_FOR_SLOT } from '../../../../lib/format';
 import type { BotContextHandle } from '../../../../session/useBotContext';
+import { SlideIn } from '../SlideIn';
 import { STAGE_LABELS } from './contextText';
 
 /** How long "Bot Context updated" stays. */
 export const DONE_MS = 3000;
-/** The open and close transition. */
-const SLIDE_MS = 300;
 
 /** How far into its part each stage is. */
 const STAGE_SHARE: Record<BotContextStage, number> = {
@@ -60,22 +59,9 @@ export function BotContextUpdateCard({ context, onOpen }: { context: BotContextH
     return () => clearTimeout(timer);
   }, [phase]);
 
-  // Mounted closed and opened a frame later, and kept until it has closed.
   const visible = phase !== 'hidden';
-  const [mounted, setMounted] = useState(visible);
-  const [open, setOpen] = useState(visible);
   const shown = useRef<Exclude<Phase, 'hidden'>>('running');
   if (phase !== 'hidden') shown.current = phase;
-  useEffect(() => {
-    if (visible) {
-      setMounted(true);
-      const frame = requestAnimationFrame(() => setOpen(true));
-      return () => cancelAnimationFrame(frame);
-    }
-    setOpen(false);
-    const timer = setTimeout(() => setMounted(false), SLIDE_MS);
-    return () => clearTimeout(timer);
-  }, [visible]);
 
   furthest.current = Math.max(furthest.current, progressFraction(progress));
 
@@ -84,25 +70,16 @@ export function BotContextUpdateCard({ context, onOpen }: { context: BotContextH
       <span role="status" className="sr-only">
         {announcement}
       </span>
-      {mounted ? (
-        <div
-          className={clsx(
-            'grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none',
-            open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
-          )}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <Card
-              phase={shown.current}
-              progress={progress}
-              fraction={furthest.current}
-              error={lastError}
-              onOpen={onOpen}
-              onDismiss={() => setPhase('hidden')}
-            />
-          </div>
-        </div>
-      ) : null}
+      <SlideIn visible={visible}>
+        <Card
+          phase={shown.current}
+          progress={progress}
+          fraction={furthest.current}
+          error={lastError}
+          onOpen={onOpen}
+          onDismiss={() => setPhase('hidden')}
+        />
+      </SlideIn>
     </>
   );
 }

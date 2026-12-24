@@ -23,7 +23,7 @@ import {
 } from './state';
 import { addOutput, EMPTY_PROGRESS } from './summaryProgress';
 import { settleSteered } from './steering';
-import { applyWaiting, clearWaiting } from './waiting';
+import { applyWaiting, clearWaiting, dropHeld, placeDelivered } from './waiting';
 
 export type SessionAction =
   | { type: 'reset'; sessionId: string | null }
@@ -469,6 +469,8 @@ function applyRoutedEvent(previous: SessionViewState, event: SystemEvent, now: n
     case 'user_message_added': {
       const existingIdx = state.items.findIndex((item) => item.kind === 'user' && item.key === event.message_id);
       if (existingIdx !== -1) {
+        const existing = state.items[existingIdx];
+        if (existing?.kind === 'user' && existing.held) return placeDelivered(state, event.message_id);
         return setDelivery(state, event.message_id, undefined);
       }
       const next = finalizePending(state, now);
@@ -532,15 +534,18 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
   switch (action.type) {
     case 'reset':
       return initialSessionState(action.sessionId);
-    case 'hydrate':
+    case 'hydrate': {
       if (!state.sessionId) return state;
+      // After a (re)subscribe the daemon has just re-sent what still waits.
+      const previous = action.keepPrompts ? state : dropHeld(state);
       return mergeResync(
-        state,
-        hydrateSession(state.sessionId, action.messages, action.session, state, action.now, action.hasMore ?? false),
+        previous,
+        hydrateSession(state.sessionId, action.messages, action.session, previous, action.now, action.hasMore ?? false),
         action.messages,
         action.keepPrompts ?? false,
         action.now,
       );
+    }
     case 'prepend_history':
       return prependHistory(state, action.messages, action.hasMore, action.now);
     case 'trim_history':
@@ -590,7 +595,7 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
         clearedIds: [
           ...(state.clearedIds ?? []),
           ...state.items.flatMap((item) =>
-            item.kind === 'assistant' ? [item.messageId] : item.kind === 'user' && !item.delivery ? [item.key] : [],
+            item.kind === 'assistant' ? [item.messageId] : item.kind === 'user' && !item.delivery && !item.held ? [item.key] : [],
           ),
         ],
       };

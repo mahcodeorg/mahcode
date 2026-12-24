@@ -9,7 +9,7 @@ import type { SessionViewState, TranscriptItem } from './state';
 /** Persisted message id behind a row; null for rows that exist only locally. */
 function recordId(item: TranscriptItem): string | null {
   if (item.kind === 'assistant') return item.messageId;
-  if (item.kind === 'user') return item.delivery ? null : item.key;
+  if (item.kind === 'user') return item.delivery || item.held ? null : item.key;
   return item.key.startsWith('notice-') ? null : item.key.replace(/-c$/, '');
 }
 
@@ -108,7 +108,7 @@ export function mergeResync(
   // Undelivered messages are already re-appended by hydration.
   const prefix = previous.items
     .slice(0, Math.max(anchor, 0))
-    .filter((item) => !(item.kind === 'user' && item.delivery));
+    .filter((item) => !(item.kind === 'user' && (item.delivery || item.held)));
 
   // Reusing keys and timings keeps React rows mounted: no flicker or scroll jump.
   const shown = new Map<string, TranscriptItem>();

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use mahcode_core::{SessionId, SessionStatus, SystemEvent};
 
-use crate::AppState;
+use crate::{AppState, ServerError};
 use crate::dispatch::publish_error;
 
 async fn wait_for_watchdog_compact_change(
@@ -169,9 +169,10 @@ async fn dispatch_compact_locked(
                 duration_ms: turn_start.elapsed().as_millis() as u64,
             });
         }
+        // The compaction itself reports a failed or stopped summary.
+        Err(ServerError::UtilityModel(_)) => {}
         Err(error) => {
-            // `CompactionRunGuard::fail` emits `ErrorOccurred` during synthesis;
-            // pre-guard errors (e.g. invalid model or busy session) need an event.
+            // Pre-guard errors (e.g. invalid model or busy session) need an event.
             publish_error(&state.event_bus, session_id, error.to_string());
         }
     }

@@ -255,8 +255,15 @@ export function hydrateSession(
   // under the same id, which the daemon stores only once.
   const over = session !== null && session.status !== 'running';
   const waiting: TranscriptItem[] = [];
+  const held: TranscriptItem[] = [];
   for (const item of previous.items) {
-    if (item.kind !== 'user' || !item.delivery || persistedIds.has(item.key)) continue;
+    if (item.kind !== 'user' || persistedIds.has(item.key)) continue;
+    // Held by the daemon whether or not the session is running right now.
+    if (item.held) {
+      held.push(item);
+      continue;
+    }
+    if (!item.delivery) continue;
     if (!isWaiting(item)) items.push(item);
     // A copy is not ours to send: its sender does that.
     else if (over && !item.mirrored) items.push({ ...item, delivery: 'queued' });
@@ -275,7 +282,7 @@ export function hydrateSession(
     pendingIndex = items.length;
     items.push(streaming);
   }
-  items.push(...waiting);
+  items.push(...waiting, ...held);
   seq = Math.max(items.length, previous.seq);
 
   const changedAt = session?.status_changed_at ? Date.parse(session.status_changed_at) : NaN;
@@ -293,7 +300,7 @@ export function hydrateSession(
     seq,
     pendingIndex,
     subagents: { ...previous.subagents, ...subagents },
-    waiting: running ? previous.waiting : [],
+    waiting: running ? previous.waiting : previous.waiting.filter((m) => m.after_compaction),
     running,
     compacting,
     compactingSince,

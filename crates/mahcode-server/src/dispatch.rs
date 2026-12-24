@@ -288,6 +288,7 @@ pub(crate) async fn dispatch_turn_locked(
             accepted_ids.push(message_id);
         }
     }
+    crate::held_messages::delivered(&state, session_id, &accepted_ids);
     if let (Some(ack_tx), Some(batch_id)) = (&ack_tx, batch_id) {
         crate::ws::send_messages_accepted(ack_tx, batch_id);
     } else if let Some(ack_tx) = &ack_tx {

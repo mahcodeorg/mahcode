@@ -55,6 +55,8 @@ export interface UserItem {
   delivery?: Delivery;
   /** Shown from the daemon's waiting list: another client, or before a reload. */
   mirrored?: boolean;
+  /** Waits in the daemon for a compaction to finish. */
+  held?: boolean;
   /** ISO timestamp from persisted MessageRecord (or live origin event). */
   createdAt?: string;
   /** Sending session id when delivered by another session. */
@@ -67,7 +69,7 @@ export interface UserItem {
 
 /** A message sent into a running turn that the agent has not picked up yet. */
 export function isWaiting(item: TranscriptItem): boolean {
-  return item.kind === 'user' && item.delivery === 'steering';
+  return item.kind === 'user' && (item.delivery === 'steering' || Boolean(item.held));
 }
 
 export interface AssistantItem {

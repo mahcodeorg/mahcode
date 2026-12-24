@@ -75,40 +75,20 @@ function renderPane(record: SessionRecord, bot: BotView | null = null): string {
   );
 }
 
-describe('SessionPane compaction lock without live WS event', () => {
+describe('SessionPane during a compaction known only from the record', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('shows CompactionProgressCard, Compacting header, and disabled composer when record.compacting is true', () => {
+  it.each([
+    ['record.compacting', { ...baseRecord, compacting: true }, null],
+    ['bot.compacting', { ...baseRecord, compacting: false }, { ...baseBot, compacting: true }],
+  ])('keeps the composer usable and shows no card above it (%s)', (_name, record, bot) => {
     stubLocalStorage();
-    const html = renderPane({ ...baseRecord, compacting: true });
-    expect(html).toContain('data-testid="compaction-progress-card"');
-    expect(html).toContain('Compacting session…');
-    expect(html).toContain('placeholder="Compacting session… chat is locked until it finishes"');
-    expect(html).toMatch(/<textarea[^>]*disabled=""/);
-    expect(html).toContain('cursor-not-allowed');
-  });
-
-  it('shows CompactionProgressCard, Compacting header, and disabled composer when bot.compacting is true', () => {
-    stubLocalStorage();
-    const html = renderPane({ ...baseRecord, compacting: false }, { ...baseBot, compacting: true });
-    expect(html).toContain('data-testid="compaction-progress-card"');
-    expect(html).toContain('Compacting session…');
-    expect(html).toContain('placeholder="Compacting session… chat is locked until it finishes"');
-    expect(html).toMatch(/<textarea[^>]*disabled=""/);
-  });
-
-  it('does not show CompactionProgressCard when neither record nor bot is compacting', () => {
-    stubLocalStorage();
-    const html = renderPane({ ...baseRecord, compacting: false }, { ...baseBot, compacting: false });
-    expect(html).not.toContain('data-testid="compaction-progress-card"');
-  });
-
-  it('has no text box on the card', () => {
-    stubLocalStorage();
-    const html = renderPane({ ...baseRecord, compacting: true });
-    expect(html).toContain('Reading the conversation');
-    expect(html).not.toContain('<pre');
+    const html = renderPane(record, bot);
+    expect(html).toContain('placeholder="Message sends after compaction"');
+    expect(html).not.toMatch(/<textarea[^>]*disabled=""/);
+    expect(html).not.toContain('chat is locked');
+    expect(html).not.toContain('progress-card');
   });
 });

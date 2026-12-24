@@ -208,6 +208,8 @@ export interface WaitingMessage {
   content: string;
   can_force: boolean;
   forcing: boolean;
+  /** Held until a compaction ends; it then runs as a turn of its own. */
+  after_compaction?: boolean;
 }
 
 export interface MessageRecord {
@@ -582,6 +584,7 @@ export type ClientCommand =
     }
   | { command: 'steer'; session_id: Uuid; steer_id: Uuid; content: string }
   | { command: 'force_steer'; session_id: Uuid; steer_id: Uuid }
+  | { command: 'remove_waiting'; session_id: Uuid; message_id: Uuid }
   | { command: 'compact'; session_id: Uuid; model?: string | null }
   | { command: 'set_watchdog_enabled'; session_id: Uuid; enabled: boolean };
 
