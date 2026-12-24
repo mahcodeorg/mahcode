@@ -7,9 +7,9 @@
 
 use mahcode_core::event::WaitingMessage;
 use mahcode_core::{Message, MessageId, SessionId, SystemEvent};
-use tokio::sync::mpsc::UnboundedSender;
 
 use crate::AppState;
+use crate::ws_outbox::WsOutbox;
 use crate::db_held_messages::HeldMessage;
 
 /// Whether a message arriving now has to wait: a compaction is running, or
@@ -33,7 +33,7 @@ pub(crate) fn hold(
     session_id: SessionId,
     messages: &[(String, Option<MessageId>)],
     model: Option<&str>,
-    ack_tx: Option<&UnboundedSender<String>>,
+    ack_tx: Option<&WsOutbox>,
     batch_id: Option<MessageId>,
 ) -> Option<MessageId> {
     if messages.is_empty() || !should_hold(state, session_id) {

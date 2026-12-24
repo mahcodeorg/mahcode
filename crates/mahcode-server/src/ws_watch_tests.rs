@@ -69,7 +69,7 @@ fn lag_tells_the_client_to_reread_each_watched_session() {
     use super::resync_after_lag;
     let state = crate::ws_tests::test_state().0;
     let watched = SessionId::new();
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (tx, mut rx) = crate::ws_outbox::channel(crate::ws_outbox::MAX_QUEUED_BYTES);
     let mut children = std::collections::HashSet::new();
 
     resync_after_lag(&state, &None, &mut children, &tx).unwrap();

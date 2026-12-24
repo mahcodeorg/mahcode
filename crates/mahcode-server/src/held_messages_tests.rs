@@ -107,7 +107,7 @@ fn errors(events: &mut Receiver<SystemEvent>) -> Vec<String> {
 async fn a_message_waits_and_is_answered_after_the_summary() {
     let c = compacting("held-one").await;
     let sid = c.bot.session_id;
-    let (ack_tx, mut acks) = tokio::sync::mpsc::unbounded_channel();
+    let (ack_tx, mut acks) = crate::ws_outbox::channel(crate::ws_outbox::MAX_QUEUED_BYTES);
     let id = MessageId::new();
     let messages = vec![("while compacting".to_string(), Some(id))];
     let mut ticket = crate::turn_queue::QueuedTurn::enter(&c.fx.state.db, sid);

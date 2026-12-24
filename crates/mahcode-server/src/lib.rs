@@ -347,6 +347,8 @@ mod watchdog_context;
 mod watchdog_tools;
 mod watchdog_runtime;
 pub mod ws;
+mod ws_outbox;
+mod ws_replies;
 
 pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
 pub use db::{
@@ -363,6 +365,7 @@ pub use permissions::{PermissionCoordinator, PermissionPrompt};
 pub use routes::{AppState, build_router};
 pub use transcript::{TranscriptEntry, TranscriptManager};
 pub use ws::{ClientCommand, ServerMessage, ws_handler};
+pub use ws_outbox::{OutboxClosed, WsOutbox};
 
 #[cfg(test)]
 mod assets_tests;

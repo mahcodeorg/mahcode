@@ -12,7 +12,7 @@ async fn repeated_stable_message_id_is_acknowledged_without_duplicate_dispatch()
     state.default_model = None;
     let session_id = SessionId::new();
     let message_id = MessageId::new();
-    let (ack_tx, mut ack_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (ack_tx, mut ack_rx) = crate::ws_outbox::channel(crate::ws_outbox::MAX_QUEUED_BYTES);
 
     for _ in 0..2 {
         dispatch_turn_with_message_id(

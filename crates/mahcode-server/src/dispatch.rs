@@ -29,6 +29,7 @@ use mahcode_tools::{
 };
 
 use crate::AppState;
+use crate::ws_outbox::WsOutbox;
 use crate::web_tools::register_web_tools;
 
 #[cfg(test)]
@@ -95,7 +96,7 @@ pub async fn dispatch_turn_with_message_id(
     user_content: String,
     model: Option<String>,
     message_id: Option<MessageId>,
-    ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    ack_tx: Option<WsOutbox>,
 ) {
     dispatch_turn_with_messages(
         state,
@@ -114,7 +115,7 @@ pub async fn dispatch_turn_with_messages(
     session_id: SessionId,
     messages: Vec<(String, Option<MessageId>)>,
     model: Option<String>,
-    ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    ack_tx: Option<WsOutbox>,
     batch_id: Option<MessageId>,
 ) {
     let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
@@ -129,7 +130,7 @@ pub(crate) async fn dispatch_turn_locked(
     session_id: SessionId,
     messages: Vec<(String, Option<MessageId>)>,
     model: Option<String>,
-    ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    ack_tx: Option<WsOutbox>,
     batch_id: Option<MessageId>,
 ) {
     let is_question_resume = messages.is_empty();

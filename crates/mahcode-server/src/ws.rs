@@ -25,15 +25,16 @@ use axum::{
     http::{HeaderMap, Uri, header::HOST, header::ORIGIN, uri::Authority},
     response::{IntoResponse, Response},
 };
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use mahcode_core::tool::{PermissionCapability, PermissionDecision};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use crate::AppState;
-use crate::permissions::PermissionPrompt;
+use crate::ws_outbox::{self, WsOutbox};
+pub(crate) use crate::ws_replies::{send_message_accepted, send_messages_accepted};
+use crate::ws_replies::{send_json, send_permission_prompt, send_steer_outcome};
 use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent};
 
 // ---------------------------------------------------------------------------
@@ -183,7 +184,7 @@ pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> 
     ws.protocols([crate::cors::WS_PROTOCOL])
         .max_message_size(MAX_WS_MESSAGE_BYTES)
         .max_frame_size(MAX_WS_MESSAGE_BYTES)
-        .on_upgrade(move |socket| connection_task(socket, state))
+        .on_upgrade(move |socket| connection_task(socket, state, ws_outbox::MAX_QUEUED_BYTES))
         .into_response()
 }
 
@@ -251,26 +252,21 @@ fn authorities_match(origin: &Authority, request: &Authority, scheme: &str) -> b
 /// One live WebSocket connection.
 ///
 /// Multiplexes the event-bus receive stream and the client frame stream with
-/// [`tokio::select!`]. Socket writes are funnelled through an unbounded MPSC
-/// channel owned by a dedicated writer task, so the sink is never borrowed
-/// from both select arms at once.
-async fn connection_task(socket: WebSocket, state: AppState) {
-    let (mut sink, mut stream) = socket.split();
+/// [`tokio::select!`]. Socket writes are funnelled through a [`WsOutbox`]
+/// drained by a dedicated writer task, so the sink is never borrowed from both
+/// select arms at once. The connection ends once more than `queue_limit` bytes
+/// wait for a client that does not read.
+pub(crate) async fn connection_task(socket: WebSocket, state: AppState, queue_limit: usize) {
+    let (sink, mut stream) = socket.split();
     let mut bus_rx = state.event_bus.subscribe();
     let mut permission_rx = state.permission_service.subscribe();
     let mut subscribed_sessions: Option<Vec<SessionId>> = None;
     let mut legacy_subscribe = false;
     let mut child_sessions: std::collections::HashSet<SessionId> = std::collections::HashSet::new();
 
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
-
-    let writer = tokio::spawn(async move {
-        while let Some(payload) = out_rx.recv().await {
-            if sink.send(Message::Text(payload.into())).await.is_err() {
-                return;
-            }
-        }
-    });
+    let (out_tx, out_rx) = ws_outbox::channel(queue_limit);
+    let overflowed = out_tx.overflowed();
+    let writer = tokio::spawn(out_rx.write_to(sink));
 
     let run = async {
         loop {
@@ -343,7 +339,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                 continue;
                             };
                             if out_tx.send(json).is_err() {
-                                return; // the writer task is gone
+                                return; // overflow, or the writer is gone
                             }
                         }
                         Err(RecvError::Lagged(skipped)) => {
@@ -409,7 +405,12 @@ async fn connection_task(socket: WebSocket, state: AppState) {
         }
     };
 
-    run.await;
+    // Senders elsewhere (spawned turns, steer outcomes) can overflow the queue
+    // too, so watch the signal rather than only this loop's send results.
+    tokio::select! {
+        () = run => {}
+        () = overflowed => {}
+    }
     writer.abort();
     let _ = writer.await;
 }
@@ -513,7 +514,7 @@ fn prepare_watched_session(
     state: &AppState,
     session_id: SessionId,
     child_sessions: &mut std::collections::HashSet<SessionId>,
-    out_tx: &mpsc::UnboundedSender<String>,
+    out_tx: &WsOutbox,
 ) -> Result<(), ()> {
     let routed = state
         .db
@@ -565,7 +566,7 @@ fn resync_after_lag(
     state: &AppState,
     watched: &Option<Vec<SessionId>>,
     child_sessions: &mut std::collections::HashSet<SessionId>,
-    out_tx: &mpsc::UnboundedSender<String>,
+    out_tx: &WsOutbox,
 ) -> Result<(), ()> {
     for &session_id in watched.as_deref().unwrap_or_default() {
         prepare_watched_session(state, session_id, child_sessions, out_tx)?;
@@ -582,7 +583,7 @@ fn resync_after_lag(
 fn emit_session_status_snapshot(
     state: &AppState,
     session_id: SessionId,
-    out_tx: &mpsc::UnboundedSender<String>,
+    out_tx: &WsOutbox,
 ) {
     send_json(
         out_tx,
@@ -603,7 +604,7 @@ fn emit_session_status_snapshot(
 fn emit_running_children(
     state: &AppState,
     child_sessions: &std::collections::HashSet<SessionId>,
-    out_tx: &mpsc::UnboundedSender<String>,
+    out_tx: &WsOutbox,
 ) {
     for child_id in child_sessions.iter() {
         if let Ok(Some(child)) = state.db.get_session(child_id)
@@ -641,7 +642,7 @@ fn process_command(
     subscribed_sessions: &mut Option<Vec<SessionId>>,
     legacy_subscribe: &mut bool,
     child_sessions: &mut std::collections::HashSet<SessionId>,
-    out_tx: &mpsc::UnboundedSender<String>,
+    out_tx: &WsOutbox,
 ) -> Result<(), ()> {
     let command: ClientCommand = match serde_json::from_str(text) {
         Ok(command) => command,
@@ -931,63 +932,6 @@ fn process_command(
     }
 
     Ok(())
-}
-
-fn send_permission_prompt(
-    out_tx: &mpsc::UnboundedSender<String>,
-    prompt: PermissionPrompt,
-) -> bool {
-    send_json(
-        out_tx,
-        ServerMessage::PermissionRequested {
-            request_id: prompt.request_id,
-            session_id: prompt.session_id,
-            prompt_session_id: prompt.prompt_session_id,
-            message_id: prompt.message_id,
-            call_id: prompt.call_id,
-            tool_name: prompt.tool_name,
-            canonical_target: prompt.canonical_target,
-            suggested_directory: prompt.suggested_directory,
-            capability: prompt.capability,
-            detail: prompt.detail,
-        },
-    )
-}
-
-/// Serialize `message` to JSON and hand it to the writer channel.
-///
-/// Returns `false` when the channel is closed (the socket writer is gone).
-fn send_json(out_tx: &mpsc::UnboundedSender<String>, message: ServerMessage) -> bool {
-    serde_json::to_string(&message)
-        .ok()
-        .and_then(|payload| out_tx.send(payload).ok())
-        .is_some()
-}
-
-pub(super) fn send_message_accepted(out_tx: &mpsc::UnboundedSender<String>, message_id: MessageId) {
-    send_json(out_tx, ServerMessage::MessageAccepted { message_id });
-}
-
-pub(super) fn send_messages_accepted(out_tx: &mpsc::UnboundedSender<String>, batch_id: MessageId) {
-    send_json(out_tx, ServerMessage::MessagesAccepted { batch_id });
-}
-
-/// Report a settled steer to the client that sent it.
-fn send_steer_outcome(
-    out_tx: &mpsc::UnboundedSender<String>,
-    steer_id: MessageId,
-    outcome: crate::session_steer::SteerOutcome,
-) {
-    use crate::session_steer::{NO_ACTIVE_TURN, SteerOutcome};
-    let message = match outcome {
-        SteerOutcome::Accepted => ServerMessage::SteerAccepted { steer_id },
-        SteerOutcome::NoActiveTurn => ServerMessage::SteerRejected {
-            steer_id,
-            reason: NO_ACTIVE_TURN.to_string(),
-        },
-        SteerOutcome::Rejected(reason) => ServerMessage::SteerRejected { steer_id, reason },
-    };
-    send_json(out_tx, message);
 }
 
 #[cfg(test)]

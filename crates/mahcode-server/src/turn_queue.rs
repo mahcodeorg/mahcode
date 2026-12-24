@@ -9,9 +9,9 @@
 use std::sync::Arc;
 
 use mahcode_core::{MessageId, SessionId, SystemEvent};
-use tokio::sync::mpsc::UnboundedSender;
 use tracing::info;
 
+use crate::ws_outbox::WsOutbox;
 use crate::{AppState, Database};
 
 /// A turn's place in a session queue, valid until the next stop.
@@ -45,7 +45,7 @@ impl QueuedTurn {
         state: &AppState,
         messages: &[(String, Option<MessageId>)],
         model: Option<&str>,
-        ack_tx: Option<&UnboundedSender<String>>,
+        ack_tx: Option<&WsOutbox>,
         batch_id: Option<MessageId>,
     ) {
         if self.held.is_none() {
@@ -79,7 +79,7 @@ pub(crate) async fn dispatch_turn_queued(
     session_id: SessionId,
     messages: Vec<(String, Option<MessageId>)>,
     model: Option<String>,
-    ack_tx: Option<UnboundedSender<String>>,
+    ack_tx: Option<WsOutbox>,
     batch_id: Option<MessageId>,
     mut ticket: QueuedTurn,
 ) {
@@ -109,7 +109,7 @@ fn discard_queued_turn(
     state: &AppState,
     session_id: SessionId,
     messages: &[(String, Option<MessageId>)],
-    ack_tx: Option<&UnboundedSender<String>>,
+    ack_tx: Option<&WsOutbox>,
     batch_id: Option<MessageId>,
 ) {
     info!(

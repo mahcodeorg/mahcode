@@ -24,7 +24,7 @@ async fn queued_batch_persists_distinct_messages_and_runs_once_before_idle() {
     let first_id = mahcode_core::MessageId::new();
     let second_id = mahcode_core::MessageId::new();
     let batch_id = mahcode_core::MessageId::new();
-    let (ack_tx, mut ack_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (ack_tx, mut ack_rx) = crate::ws_outbox::channel(crate::ws_outbox::MAX_QUEUED_BYTES);
 
     dispatch_turn_with_messages(
         state.clone(),
