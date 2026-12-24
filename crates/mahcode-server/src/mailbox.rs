@@ -126,8 +126,15 @@ pub(crate) async fn save(
     input: MailboxInput,
 ) -> Result<(), MailboxError> {
     let own = state.db.mailbox_of_bot(&bot.id)?;
-    let Some(file) = input.file.clone().or_else(|| own.as_ref().map(|m| m.file_path.clone())) else {
-        return Err(MailboxError::Invalid("mailbox_file_required", "choose the mailbox file".into()));
+    let Some(file) = input
+        .file
+        .clone()
+        .or_else(|| own.as_ref().map(|m| m.file_path.clone()))
+    else {
+        return Err(MailboxError::Invalid(
+            "mailbox_file_required",
+            "choose the mailbox file".into(),
+        ));
     };
     let file = git_watch::clean_path(&file).map_err(repo_error)?;
 
@@ -153,7 +160,10 @@ pub(crate) async fn save(
         .unwrap_or_else(|| base.as_ref().is_none_or(|m| m.enabled));
     let instructions = match &input.instructions {
         Some(text) => text.trim().to_string(),
-        None => base.as_ref().map(|m| m.instructions.clone()).unwrap_or_default(),
+        None => base
+            .as_ref()
+            .map(|m| m.instructions.clone())
+            .unwrap_or_default(),
     };
     if instructions.chars().count() > MAX_INSTRUCTIONS_CHARS {
         return Err(MailboxError::Invalid(
@@ -172,7 +182,9 @@ pub(crate) async fn save(
             let root = git_watch::repo_root(&dir).await.map_err(repo_error)?;
             let (remote, branch) = match (&current, spec) {
                 (Some(pair), None) => pair.clone(),
-                _ => git_watch::resolve_branch(&root, spec).await.map_err(repo_error)?,
+                _ => git_watch::resolve_branch(&root, spec)
+                    .await
+                    .map_err(repo_error)?,
             };
             (Some(root), remote, branch)
         }
@@ -230,10 +242,15 @@ pub(crate) async fn save(
         // Take the starting point now; offline, the first good check takes it.
         match git_watch::fetch(root, &remote, &branch, Instant::now()).await {
             Ok(tip) => {
-                if !git_watch::is_file(root, &tip, &file).await.map_err(repo_error)? {
+                if !git_watch::is_file(root, &tip, &file)
+                    .await
+                    .map_err(repo_error)?
+                {
                     return Err(MailboxError::Invalid(
                         "mailbox_file_missing",
-                        format!("`{file}` is not a file on {remote}/{branch}; it must exist and be pushed"),
+                        format!(
+                            "`{file}` is not a file on {remote}/{branch}; it must exist and be pushed"
+                        ),
                     ));
                 }
                 next.last_commit = Some(tip);

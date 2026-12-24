@@ -22,12 +22,21 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -51,8 +60,18 @@ impl World {
         let dir = TempDir::new().unwrap();
         let remote = dir.path().join("remote.git");
         let theirs = dir.path().join("theirs");
-        let ours = PathBuf::from(fx.state.db.get_project_by_id(PROJECT).unwrap().unwrap().path);
-        git(dir.path(), &["init", "-q", "--bare", "-b", "main", "remote.git"]);
+        let ours = PathBuf::from(
+            fx.state
+                .db
+                .get_project_by_id(PROJECT)
+                .unwrap()
+                .unwrap()
+                .path,
+        );
+        git(
+            dir.path(),
+            &["init", "-q", "--bare", "-b", "main", "remote.git"],
+        );
         git(dir.path(), &["clone", "-q", "remote.git", "theirs"]);
         identity(&theirs, "Them", THEM);
         git(&theirs, &["checkout", "-q", "-B", "main"]);
@@ -64,10 +83,20 @@ impl World {
         git(&theirs, &["push", "-q", "origin", "main"]);
         git(&ours, &["init", "-q", "-b", "main"]);
         identity(&ours, "Us", US);
-        git(&ours, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        git(
+            &ours,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        );
         git(&ours, &["pull", "-q", "origin", "main"]);
         let bot = fx.bot("b1", false);
-        Self { fx, bot, ours, theirs, remote, _dir: dir }
+        Self {
+            fx,
+            bot,
+            ours,
+            theirs,
+            remote,
+            _dir: dir,
+        }
     }
 
     pub async fn save(&self, bot: &BotRecord, input: MailboxInput) -> Result<(), MailboxError> {
@@ -79,12 +108,20 @@ impl World {
     }
 
     pub fn record(&self) -> Mailbox {
-        self.fx.state.db.mailbox_of_bot(&self.bot.id).unwrap().unwrap()
+        self.fx
+            .state
+            .db
+            .mailbox_of_bot(&self.bot.id)
+            .unwrap()
+            .unwrap()
     }
 
     pub async fn check(&self) -> Report {
         self.settled(self.bot.session_id).await;
-        let source = Source::Fetch { since: Instant::now(), scheduled: true };
+        let source = Source::Fetch {
+            since: Instant::now(),
+            scheduled: true,
+        };
         mailbox_check::check(&self.fx.state, &self.record().id, source).await
     }
 
@@ -92,8 +129,12 @@ impl World {
     pub async fn settled(&self, session: SessionId) {
         let db = &self.fx.state.db;
         for _ in 0..1000 {
-            let running = db.get_session(&session).unwrap().unwrap().status == SessionStatus::Running;
-            if db.turn_queue_depth(session) == 0 && db.turn_lock(session).try_lock().is_ok() && !running {
+            let running =
+                db.get_session(&session).unwrap().unwrap().status == SessionStatus::Running;
+            if db.turn_queue_depth(session) == 0
+                && db.turn_lock(session).try_lock().is_ok()
+                && !running
+            {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -124,17 +165,31 @@ impl World {
 }
 
 pub(crate) fn push_entry(clone: &Path, text: &str) -> String {
-    git(clone, &["pull", "-q", "--rebase", "--autostash", "origin", "main"]);
+    git(
+        clone,
+        &["pull", "-q", "--rebase", "--autostash", "origin", "main"],
+    );
     let path = clone.join(FILE);
     let mut body = std::fs::read_to_string(&path).unwrap();
     body.push_str(&format!("\n{text}\n"));
     std::fs::write(&path, body).unwrap();
     git(clone, &["add", FILE]);
-    git(clone, &["commit", "-qm", &format!("mailbox: {}", text.lines().next().unwrap_or_default())]);
+    git(
+        clone,
+        &[
+            "commit",
+            "-qm",
+            &format!("mailbox: {}", text.lines().next().unwrap_or_default()),
+        ],
+    );
     git(clone, &["push", "-q", "origin", "HEAD:main"]);
     git(clone, &["rev-parse", "HEAD"])
 }
 
 pub(crate) fn on(file: &str) -> MailboxInput {
-    MailboxInput { enabled: Some(true), file: Some(file.into()), ..MailboxInput::default() }
+    MailboxInput {
+        enabled: Some(true),
+        file: Some(file.into()),
+        ..MailboxInput::default()
+    }
 }

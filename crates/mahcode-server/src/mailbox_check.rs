@@ -63,7 +63,9 @@ impl Report {
             Self::Sent(n) => format!("Sent {n} new commit(s) to the chat."),
             Self::Waiting(n) => format!("{n} new commit(s); they are sent when the bot is free."),
             Self::Sending => "An earlier message is still on its way to the chat.".into(),
-            Self::Rewritten => "The branch history was rewritten; the bot is told to check the file.".into(),
+            Self::Rewritten => {
+                "The branch history was rewritten; the bot is told to check the file.".into()
+            }
             Self::Failed(error) => format!("Check failed: {error}"),
         }
     }
@@ -117,7 +119,10 @@ pub(crate) fn start_due(state: &AppState, now_ms: i64, running: &mut JoinSet<Rep
             .last_checked_at
             .is_none_or(|at| now_ms - at >= CHECK_EVERY_MS || now_ms < at);
         let source = if due {
-            Source::Fetch { since, scheduled: true }
+            Source::Fetch {
+                since,
+                scheduled: true,
+            }
         } else if m.pending_message_id.is_some()
             || m.waiting && bot_session(state, &m).is_some_and(|id| is_free(state, id))
         {
@@ -141,7 +146,12 @@ pub(crate) async fn check(state: &AppState, id: &str, source: Source) -> Report 
 }
 
 fn bot_session(state: &AppState, m: &Mailbox) -> Option<SessionId> {
-    state.db.get_bot(&m.bot_id).ok().flatten().map(|b| b.session_id)
+    state
+        .db
+        .get_bot(&m.bot_id)
+        .ok()
+        .flatten()
+        .map(|b| b.session_id)
 }
 
 /// Whether a message can be handed over now: the bot is not stopped or asking,
@@ -238,7 +248,11 @@ enum Found {
     Start(String),
     OwnOnly(String),
     Rewritten(String),
-    New { tip: String, shown: Vec<Incoming>, total: usize },
+    New {
+        tip: String,
+        shown: Vec<Incoming>,
+        total: usize,
+    },
 }
 
 async fn look(state: &AppState, m: &Mailbox, source: Source) -> Result<Found, String> {
@@ -250,7 +264,10 @@ async fn look(state: &AppState, m: &Mailbox, source: Source) -> Result<Found, St
         .path
         .into();
     let root = git_watch::repo_root(&dir).await?;
-    let ours = git_watch::user_email(&dir).await.ok_or(NO_EMAIL)?.to_lowercase();
+    let ours = git_watch::user_email(&dir)
+        .await
+        .ok_or(NO_EMAIL)?
+        .to_lowercase();
     let tip = match source {
         Source::Fetch { since, .. } => git_watch::fetch(&root, &m.remote, &m.branch, since).await?,
         Source::Local => git_watch::tip(&root, &m.remote, &m.branch)
@@ -258,7 +275,10 @@ async fn look(state: &AppState, m: &Mailbox, source: Source) -> Result<Found, St
             .ok_or("the branch has not been fetched yet")?,
     };
     if !git_watch::is_file(&root, &tip, &m.file_path).await? {
-        return Err(format!("{} is not a file on {}/{}", m.file_path, m.remote, m.branch));
+        return Err(format!(
+            "{} is not a file on {}/{}",
+            m.file_path, m.remote, m.branch
+        ));
     }
     let Some(last) = m.last_commit.as_deref() else {
         return Ok(Found::Start(tip));
@@ -303,7 +323,11 @@ async fn act(state: &AppState, bot: &BotRecord, mut m: Mailbox, found: Found) ->
         }
         Found::Start(tip) => {
             // Also a branch that moved without touching the file.
-            let report = if m.last_commit.is_none() { Report::Started } else { Report::NothingNew };
+            let report = if m.last_commit.is_none() {
+                Report::Started
+            } else {
+                Report::NothingNew
+            };
             (tip, report)
         }
         Found::OwnOnly(tip) => (tip, Report::OwnOnly),
@@ -361,7 +385,9 @@ async fn deliver(
     crate::message_origin::register_pending_via(message_id, VIA);
     let messages = [(text.clone(), Some(message_id))];
     ticket.hold(state, &messages, None, None, None);
-    crate::session_launch::spawn_user_turn_with_ticket(state, session, message_id, text, None, ticket);
+    crate::session_launch::spawn_user_turn_with_ticket(
+        state, session, message_id, text, None, ticket,
+    );
     let started = Instant::now();
     while started.elapsed() < ACCEPT_WAIT {
         if settle(state, &mut m) {
@@ -384,7 +410,13 @@ async fn fail(
     tracing::info!(mailbox = %m.id, %error, "mailbox check failed");
     m.last_error = Some(error.clone());
     m.waiting = false;
-    if matches!(source, Source::Fetch { scheduled: true, .. }) {
+    if matches!(
+        source,
+        Source::Fetch {
+            scheduled: true,
+            ..
+        }
+    ) {
         m.failures += 1;
         if m.failures >= NOTIFY_AFTER
             && !m.notified

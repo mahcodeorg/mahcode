@@ -15,7 +15,11 @@ use crate::mailbox::{self, MailboxError, MailboxInput};
 use crate::mailbox_check::{self, Source};
 
 fn err_resp(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
-    (status, Json(json!({ "error": code, "message": message.into() }))).into_response()
+    (
+        status,
+        Json(json!({ "error": code, "message": message.into() })),
+    )
+        .into_response()
 }
 
 fn mailbox_error(error: MailboxError) -> Response {
@@ -30,11 +34,15 @@ fn mailbox_error(error: MailboxError) -> Response {
     }
 }
 
-fn bot(state: &AppState, id: &str) -> Result<BotRecord, Response> {
+fn bot(state: &AppState, id: &str) -> Result<BotRecord, Box<Response>> {
     match state.db.get_bot(id) {
         Ok(Some(bot)) => Ok(bot),
-        Ok(None) => Err(err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found")),
-        Err(error) => Err(mailbox_error(error.into())),
+        Ok(None) => Err(Box::new(err_resp(
+            StatusCode::NOT_FOUND,
+            "bot_not_found",
+            "bot not found",
+        ))),
+        Err(error) => Err(Box::new(mailbox_error(error.into()))),
     }
 }
 
@@ -48,7 +56,7 @@ async fn respond(state: &AppState, bot: &BotRecord) -> Response {
 async fn read(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     match bot(&state, &id) {
         Ok(bot) => respond(&state, &bot).await,
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 
@@ -59,7 +67,7 @@ async fn write(
 ) -> Response {
     let bot = match bot(&state, &id) {
         Ok(bot) => bot,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match mailbox::save(&state, &bot, input).await {
         Ok(()) => respond(&state, &bot).await,
@@ -70,7 +78,7 @@ async fn write(
 async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let bot = match bot(&state, &id) {
         Ok(bot) => bot,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match mailbox::remove(&state, &bot) {
         Ok(_) => respond(&state, &bot).await,
@@ -81,17 +89,26 @@ async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Respon
 async fn check_now(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let bot = match bot(&state, &id) {
         Ok(bot) => bot,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     let record = match state.db.mailbox_of_bot(&bot.id) {
         Ok(Some(record)) => record,
-        Ok(None) => return err_resp(StatusCode::NOT_FOUND, "no_mailbox", "this bot has no mailbox"),
+        Ok(None) => {
+            return err_resp(
+                StatusCode::NOT_FOUND,
+                "no_mailbox",
+                "this bot has no mailbox",
+            );
+        }
         Err(error) => return mailbox_error(error.into()),
     };
     // Its own task: a client that stops waiting must not abandon the check.
     let task_state = state.clone();
     let task = tokio::spawn(async move {
-        let source = Source::Fetch { since: Instant::now(), scheduled: false };
+        let source = Source::Fetch {
+            since: Instant::now(),
+            scheduled: false,
+        };
         mailbox_check::check(&task_state, &record.id, source).await
     });
     let report = match task.await {
@@ -106,6 +123,9 @@ async fn check_now(State(state): State<AppState>, Path(id): Path<String>) -> Res
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/bots/{id}/mailbox", get(read).put(write).delete(delete))
+        .route(
+            "/api/bots/{id}/mailbox",
+            get(read).put(write).delete(delete),
+        )
         .route("/api/bots/{id}/mailbox/check", post(check_now))
 }

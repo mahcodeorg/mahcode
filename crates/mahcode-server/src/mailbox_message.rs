@@ -46,7 +46,8 @@ fn clean(text: &str) -> String {
         })
         .filter(|c| {
             matches!(c, '\n' | '\t')
-                || !(c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+                || !(c.is_control()
+                    || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
         })
         .collect()
 }
@@ -81,7 +82,10 @@ pub(crate) fn new_entries(mailbox: &Mailbox, incoming: &[Incoming], total: usize
         if change.rewrote {
             text.push_str("\n(This commit also changed or removed existing text.)");
         }
-        for line in clean(&change.added.join("\n")).split('\n').filter(|_| !change.added.is_empty()) {
+        for line in clean(&change.added.join("\n"))
+            .split('\n')
+            .filter(|_| !change.added.is_empty())
+        {
             let length = line.chars().count() + 1;
             if length > room {
                 text.push_str("\n> ");

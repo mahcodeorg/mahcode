@@ -79,7 +79,11 @@ async fn git(dir: &Path, args: &[&str]) -> WatchResult<String> {
 
 /// The line of git's stderr that says what went wrong.
 fn git_error(stderr: &str) -> String {
-    let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     let pick = lines
         .iter()
         .find(|l| l.starts_with("fatal:") || l.starts_with("error:") || l.starts_with("ssh:"))
@@ -87,9 +91,14 @@ fn git_error(stderr: &str) -> String {
         .copied()
         .unwrap_or("git failed");
     // ssh says why; git only says that it could not read.
-    let ssh = lines.iter().find(|l| l.contains("Permission denied") || l.starts_with("ssh:"));
+    let ssh = lines
+        .iter()
+        .find(|l| l.contains("Permission denied") || l.starts_with("ssh:"));
     let line = ssh.copied().unwrap_or(pick);
-    let line = line.strip_prefix("fatal: ").or_else(|| line.strip_prefix("error: ")).unwrap_or(line);
+    let line = line
+        .strip_prefix("fatal: ")
+        .or_else(|| line.strip_prefix("error: "))
+        .unwrap_or(line);
     scrub(line)
 }
 
@@ -136,7 +145,11 @@ pub(crate) async fn user_email(dir: &Path) -> Option<String> {
 }
 
 async fn remotes(root: &Path) -> WatchResult<Vec<String>> {
-    Ok(git(root, &["remote"]).await?.lines().map(str::to_string).collect())
+    Ok(git(root, &["remote"])
+        .await?
+        .lines()
+        .map(str::to_string)
+        .collect())
 }
 
 fn default_remote(remotes: &[String]) -> WatchResult<&str> {
@@ -147,21 +160,27 @@ fn default_remote(remotes: &[String]) -> WatchResult<&str> {
             .iter()
             .find(|r| *r == "origin")
             .map(String::as_str)
-            .ok_or_else(|| "several remotes and none is `origin`; set the branch as remote/branch".into()),
+            .ok_or_else(|| {
+                "several remotes and none is `origin`; set the branch as remote/branch".into()
+            }),
     }
 }
 
 fn valid_remote_name(name: &str) -> bool {
     !name.starts_with('-')
         && !name.is_empty()
-        && name.chars().all(|c| c.is_alphanumeric() || "._-/".contains(c))
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || "._-/".contains(c))
 }
 
 async fn valid_branch_name(root: &Path, branch: &str) -> bool {
     !branch.starts_with('-')
         && !branch.starts_with('+')
         && !branch.chars().any(|c| c.is_control() || c.is_whitespace())
-        && git(root, &["check-ref-format", &format!("refs/heads/{branch}")]).await.is_ok()
+        && git(root, &["check-ref-format", &format!("refs/heads/{branch}")])
+            .await
+            .is_ok()
 }
 
 /// Turn `spec` (`branch`, `remote/branch` or nothing) into a remote and a
@@ -206,13 +225,19 @@ async fn remote_head(root: &Path, remote: &str) -> WatchResult<String> {
     }
     let local = format!("refs/remotes/{remote}/HEAD");
     if let Ok(target) = git(root, &["symbolic-ref", "--quiet", &local]).await
-        && let Some(branch) = target.trim().strip_prefix(&format!("refs/remotes/{remote}/"))
+        && let Some(branch) = target
+            .trim()
+            .strip_prefix(&format!("refs/remotes/{remote}/"))
     {
         return Ok(branch.to_string());
     }
     let out = git_network(root, &["ls-remote", "--symref", remote, "HEAD"]).await?;
     out.lines()
-        .find_map(|l| l.strip_prefix("ref: refs/heads/")?.split_whitespace().next())
+        .find_map(|l| {
+            l.strip_prefix("ref: refs/heads/")?
+                .split_whitespace()
+                .next()
+        })
         .map(str::to_string)
         .ok_or_else(|| "cannot tell the remote's default branch; set the branch".into())
 }
@@ -226,13 +251,18 @@ async fn git_network(root: &Path, args: &[&str]) -> WatchResult<String> {
             _ => std::env::var("GIT_SSH")
                 .ok()
                 .filter(|s| !s.is_empty())
-                .map_or_else(|| "ssh".into(), |p| format!("'{}'", p.replace('\'', "'\\''"))),
+                .map_or_else(
+                    || "ssh".into(),
+                    |p| format!("'{}'", p.replace('\'', "'\\''")),
+                ),
         },
     };
     let envs = [
         (
             "GIT_SSH_COMMAND",
-            format!("{ssh} -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"),
+            format!(
+                "{ssh} -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
+            ),
         ),
         ("GIT_ASKPASS", "true".to_string()),
         ("SSH_ASKPASS_REQUIRE", "never".to_string()),
@@ -252,8 +282,10 @@ fn private_ref(remote: &str, branch: &str) -> String {
 
 type FetchSlot = Arc<tokio::sync::Mutex<Option<(Instant, WatchResult<String>)>>>;
 
-static FETCHES: LazyLock<Mutex<HashMap<(PathBuf, String, String), FetchSlot>>> =
-    LazyLock::new(Mutex::default);
+/// Repository, remote and branch.
+type FetchKey = (PathBuf, String, String);
+
+static FETCHES: LazyLock<Mutex<HashMap<FetchKey, FetchSlot>>> = LazyLock::new(Mutex::default);
 
 /// The tip of `remote`'s `branch`. Callers that pass the same `since` share
 /// one fetch per repository and branch.
@@ -315,7 +347,9 @@ async fn fetch_now(root: &Path, remote: &str, branch: &str) -> WatchResult<Strin
 /// The tip as of the last fetch.
 pub(crate) async fn tip(root: &Path, remote: &str, branch: &str) -> Option<String> {
     let spec = format!("{}^{{commit}}", private_ref(remote, branch));
-    let sha = git(root, &["rev-parse", "--verify", "--quiet", &spec]).await.ok()?;
+    let sha = git(root, &["rev-parse", "--verify", "--quiet", &spec])
+        .await
+        .ok()?;
     Some(sha.trim().to_string())
 }
 
@@ -328,9 +362,13 @@ pub(crate) fn clean_path(path: &str) -> WatchResult<String> {
     let bad = path.starts_with('-')
         || path.contains(['\\', ':'])
         || path.chars().any(char::is_control)
-        || path.split('/').any(|part| part.is_empty() || part == "." || part == ".git");
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == ".git");
     if bad || validate_repo_relative_path(path).is_err() {
-        return Err("the file must be a path inside the repository, such as docs/MAILBOX.md".into());
+        return Err(
+            "the file must be a path inside the repository, such as docs/MAILBOX.md".into(),
+        );
     }
     Ok(path.to_string())
 }
@@ -347,7 +385,13 @@ pub(crate) async fn is_file(root: &Path, rev: &str, path: &str) -> WatchResult<b
 
 /// Whether `old` still exists and `new` descends from it.
 pub(crate) async fn is_ancestor(root: &Path, old: &str, new: &str) -> WatchResult<bool> {
-    let out = git_full(root, &["merge-base", "--is-ancestor", old, new], LOCAL_TIMEOUT, &[]).await?;
+    let out = git_full(
+        root,
+        &["merge-base", "--is-ancestor", old, new],
+        LOCAL_TIMEOUT,
+        &[],
+    )
+    .await?;
     Ok(out.ok)
 }
 

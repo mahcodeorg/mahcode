@@ -122,7 +122,10 @@ impl Database {
         file_path: &str,
     ) -> Result<Option<Mailbox>, ServerError> {
         Ok(self
-            .mailbox_where("project_id = ?1 AND file_path = ?2", &[project_id, file_path])?
+            .mailbox_where(
+                "project_id = ?1 AND file_path = ?2",
+                &[project_id, file_path],
+            )?
             .pop())
     }
 
@@ -196,6 +199,9 @@ impl Database {
     }
 
     pub(crate) fn delete_mailbox(&self, id: &str) -> Result<bool, ServerError> {
-        Ok(self.lock().execute("DELETE FROM bot_mailboxes WHERE id = ?1", [id])? > 0)
+        Ok(self
+            .lock()
+            .execute("DELETE FROM bot_mailboxes WHERE id = ?1", [id])?
+            > 0)
     }
 }
