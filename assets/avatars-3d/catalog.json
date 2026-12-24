@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "base_url": "https://raw.githubusercontent.com/mahcodeorg/mahcode/main/assets/avatars-3d",
+  "models": [
+    {
+      "id": "miku",
+      "name": "Miku",
+      "file": "models/miku.vrm",
+      "vrm_version": "0.x",
+      "size_bytes": 408184,
+      "triangles": 41347,
+      "est_vram_mb": 5.9,
+      "expressions": [
+        "Neutral",
+        "A",
+        "I",
+        "U",
+        "E",
+        "O",
+        "Blink",
+        "Blink_L",
+        "Blink_R",
+        "Angry",
+        "Fun",
+        "Joy",
+        "Sorrow",
+        "Surprised"
+      ],
+      "license": {
+        "source": "VRoid Hub",
+        "redistribution": "allow",
+        "modification": "allow",
+        "credit": "necessary",
+        "url": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=necessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow"
+      }
+    }
+  ]
+}
