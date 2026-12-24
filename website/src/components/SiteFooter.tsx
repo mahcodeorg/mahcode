@@ -1,47 +1,19 @@
 import { Link } from 'react-router-dom';
 import { DOWNLOAD_LINKS } from '../content/downloadLinks';
+import { Brand } from './SiteHeader';
 
 export function SiteFooter() {
   return (
-    <footer className="site-footer">
-      <div className="container">
-        <p className="footer-statement">
-          Hire a bot. Keep chatting. It remembers.
-        </p>
-
-        <div className="footer-meta">
-          <div className="footer-left">
-            <Link className="wordmark" to="/">
-              <span className="wordmark-mark" aria-hidden="true" />
-              <span>mahcode</span>
-            </Link>
-            <span>Pure Rust 2024 · MIT OR Apache-2.0</span>
-          </div>
-
-          <nav className="footer-links" aria-label="Footer">
-            <Link className="foot__link" to="/download">Download</Link>
-            <Link className="foot__link" to="/install">Install</Link>
-            <Link className="foot__link" to="/eula">EULA</Link>
-            <Link className="foot__link" to="/privacy">Privacy Policy</Link>
-            <a
-              className="foot__link"
-              href={DOWNLOAD_LINKS.releasesUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Releases
-            </a>
-            <a
-              className="foot__link"
-              href={DOWNLOAD_LINKS.repoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              GitHub
-            </a>
-          </nav>
-        </div>
-      </div>
+    <footer className="container footer">
+      <Brand />
+      <nav aria-label="Footer">
+        <Link to="/download">Download</Link>
+        <Link to="/install">Install</Link>
+        <a href={DOWNLOAD_LINKS.repoUrl}>GitHub</a>
+        <a href={DOWNLOAD_LINKS.releasesUrl}>Releases</a>
+        <Link to="/privacy">Privacy</Link>
+        <Link to="/eula">EULA</Link>
+      </nav>
     </footer>
   );
 }

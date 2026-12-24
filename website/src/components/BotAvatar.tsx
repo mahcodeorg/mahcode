@@ -1,64 +1,31 @@
 import type { CSSProperties } from 'react';
-import {
-  BOT_ASSETS,
-  BOT_AVATAR_MOOD_FRAME,
-  type BotAvatarMood,
-  type BotSlug,
-} from '../content/bots';
+import type { Bot } from '../content/bots';
 
 interface BotAvatarProps {
-  slug: BotSlug;
-  size?: number;
-  mood?: BotAvatarMood;
-  animate?: boolean;
-  delaySeconds?: number;
-  statusTone?: 'ok' | 'violet' | 'copper' | 'muted';
-  alt?: string;
-  className?: string;
+  bot: Bot;
+  delaySeconds: number;
+  /** Set for avatars that carry meaning; decorative ones stay hidden. */
+  label?: string;
+  style?: CSSProperties;
 }
 
-export function BotAvatar({
-  slug,
-  size = 56,
-  mood = 'idle',
-  animate = true,
-  delaySeconds = 0,
-  statusTone,
-  alt,
-  className = '',
-}: BotAvatarProps) {
-  const asset = BOT_ASSETS[slug];
-  const frame = BOT_AVATAR_MOOD_FRAME[mood];
-  const positionX = `${frame * 20}%`;
-
-  const containerStyle: CSSProperties = {
-    width: size,
-    height: size,
-    borderRadius: Math.max(8, Math.round(size * 0.24)),
-    ['--bot-anim-delay' as string]: `${delaySeconds}s`,
-  };
-
-  const spriteStyle: CSSProperties = {
-    backgroundImage: `url(${asset.src})`,
-    backgroundPosition: `${positionX} 0%`,
-  };
-
+export function BotAvatar({ bot, delaySeconds, label, style }: BotAvatarProps) {
   return (
     <span
-      className={`bot-avatar ${className}`.trim()}
-      data-bot-animate={animate ? 'true' : 'false'}
-      data-bot-mood={mood}
-      style={containerStyle}
-      role="img"
-      aria-label={alt ?? asset.label}
+      className="bot"
+      data-mood={bot.mood}
+      style={style}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
     >
-      <span className="bot-avatar__sprite" style={spriteStyle} />
-      {statusTone ? (
-        <span
-          className={`bot-avatar__dot bot-avatar__dot--${statusTone}`}
-          aria-hidden="true"
-        />
-      ) : null}
+      <span
+        className="bot__sprite"
+        style={{
+          backgroundImage: `url(${bot.src})`,
+          animationDelay: `${-delaySeconds}s`,
+        }}
+      />
     </span>
   );
 }
