@@ -882,6 +882,7 @@ export function SessionPane({
           bot={bot}
           models={models}
           api={api}
+          socket={socket}
           botId={bot.id}
           projectId={bot.project_id}
           initialTab={botSettingsTab}

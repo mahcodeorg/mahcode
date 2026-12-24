@@ -6,7 +6,7 @@
 //! transcript, so a restart or a failed delivery neither loses a change nor
 //! sends it twice. A busy, stopped or asking bot gets it later.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -21,6 +21,7 @@ use crate::AppState;
 use crate::db_bots::BotRecord;
 use crate::db_mailboxes::Mailbox;
 use crate::git_watch::{self, CommitInfo};
+use crate::mailbox;
 use crate::mailbox_message::{self, Incoming, MAX_COMMITS};
 
 /// Milliseconds between checks of one mailbox.
@@ -83,6 +84,36 @@ pub(crate) enum Source {
 
 static LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(Mutex::default);
+
+/// Mailboxes whose remote is being looked at right now.
+static CHECKING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
+pub(crate) fn is_checking(id: &str) -> bool {
+    CHECKING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(id)
+}
+
+/// Marks a mailbox as being checked until dropped.
+struct Checking(String);
+
+impl Checking {
+    fn start(id: &str) -> Self {
+        let mut set = CHECKING.lock().unwrap_or_else(|e| e.into_inner());
+        set.insert(id.to_string());
+        Self(id.to_string())
+    }
+}
+
+impl Drop for Checking {
+    fn drop(&mut self) {
+        CHECKING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
 
 fn lock_of(id: &str) -> Arc<tokio::sync::Mutex<()>> {
     LOCKS
@@ -197,15 +228,35 @@ fn settle(state: &AppState, m: &mut Mailbox) -> bool {
     arrived
 }
 
+/// Run one check and tell clients what it changed. Looking at the remote is
+/// announced from start to end; a delivery retry only when it changed what is
+/// shown, so the tick stays silent while nothing happens.
 async fn check_locked(
     state: &AppState,
     id: &str,
     source: Source,
     _guard: OwnedMutexGuard<()>,
 ) -> Report {
-    let Some(mut m) = state.db.mailbox(id).ok().flatten().filter(|m| m.enabled) else {
+    let Some(m) = state.db.mailbox(id).ok().flatten().filter(|m| m.enabled) else {
         return Report::Off;
     };
+    let (bot_id, before) = (m.bot_id.clone(), mailbox::view(&m));
+    let fetching = matches!(source, Source::Fetch { .. });
+    let checking = fetching.then(|| Checking::start(id));
+    if fetching {
+        mailbox::changed(state, &bot_id);
+    }
+    let report = run_check(state, m, source).await;
+    drop(checking);
+    let after = state.db.mailbox(id).ok().flatten();
+    // A mailbox removed or moved meanwhile was announced by that change.
+    if fetching || after.is_some_and(|m| mailbox::view(&m) != before) {
+        mailbox::changed(state, &bot_id);
+    }
+    report
+}
+
+async fn run_check(state: &AppState, mut m: Mailbox, source: Source) -> Report {
     let Some(bot) = state.db.get_bot(&m.bot_id).ok().flatten() else {
         return fail(state, m, None, source, "the bot is gone".into()).await;
     };
@@ -466,3 +517,7 @@ async fn tell_user(state: &AppState, bot: &BotRecord, text: String) {
 #[cfg(test)]
 #[path = "mailbox_check_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mailbox_events_tests.rs"]
+mod events_tests;

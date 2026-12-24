@@ -75,6 +75,7 @@ export function eventSessionId(event: SystemEvent): string | null {
     case 'ui_state_changed':
     case 'workspace_layout_changed':
     case 'usage_updated':
+    case 'mailbox_changed':
       return null;
     default:
       return event.session_id;

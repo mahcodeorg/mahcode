@@ -347,6 +347,7 @@ mod watchdog_context;
 mod watchdog_tools;
 mod watchdog_runtime;
 pub mod ws;
+mod ws_events;
 mod ws_outbox;
 mod ws_replies;
 

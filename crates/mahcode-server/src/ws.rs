@@ -32,6 +32,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tracing::{debug, warn};
 
 use crate::AppState;
+pub(crate) use crate::ws_events::{event_session_id, is_global_event};
 use crate::ws_outbox::{self, WsOutbox};
 pub(crate) use crate::ws_replies::{send_message_accepted, send_messages_accepted};
 use crate::ws_replies::{send_json, send_permission_prompt, send_steer_outcome};
@@ -296,35 +297,8 @@ pub(crate) async fn connection_task(socket: WebSocket, state: AppState, queue_li
                             {
                                 child_sessions.insert(*created);
                             }
-                            let is_global_session_meta = matches!(
-                                event,
-                                SystemEvent::SessionCreated { .. }
-                                    | SystemEvent::SessionRenamed { .. }
-                                    | SystemEvent::SessionStatusChanged { .. }
-                                    | SystemEvent::SessionReadChanged { .. }
-                                    | SystemEvent::SessionMetadataChanged { .. }
-                                    | SystemEvent::SessionModelChanged { .. }
-                                    | SystemEvent::SessionDeleted { .. }
-                                    | SystemEvent::SessionMigrationStarted { .. }
-                                    | SystemEvent::SessionMigrationFinished { .. }
-                                    | SystemEvent::SessionHandoffStarted { .. }
-                                    | SystemEvent::SessionHandoffFinished { .. }
-                                    | SystemEvent::SessionCombineUpdated { .. }
-                                    | SystemEvent::SessionCombineRemoved { .. }
-                                    | SystemEvent::SessionCombineRetry { .. }
-                                    | SystemEvent::SessionCombineQueued { .. }
-                                    | SystemEvent::WorkspaceCreated { .. }
-                                    | SystemEvent::WorkspaceUpdated { .. }
-                                    | SystemEvent::WorkspaceDeleted { .. }
-                                    | SystemEvent::UiStateChanged { .. }
-                                    | SystemEvent::UsageUpdated { .. }
-                                    | SystemEvent::WorkspaceLayoutChanged { .. }
-                                    | SystemEvent::AutomationUpdated { .. }
-                                    | SystemEvent::AutomationRun { .. }
-                                    | SystemEvent::ReflectionStarted { .. }
-                                    | SystemEvent::ReflectionFinished { .. }
-                            );
-                            if !is_global_session_meta && subscribed_sessions.is_some() {
+                            let global = is_global_event(&event);
+                            if !global && subscribed_sessions.is_some() {
                                 let ev_sid = event_session_id(&event);
                                 let matches_parent = ev_sid
                                     .is_some_and(|sid| watched_contains(&subscribed_sessions, sid));
@@ -413,73 +387,6 @@ pub(crate) async fn connection_task(socket: WebSocket, state: AppState, queue_li
     }
     writer.abort();
     let _ = writer.await;
-}
-
-/// The session that `event` is about, if any.
-pub(crate) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
-    match event {
-        SystemEvent::TokenDelta { session_id, .. }
-        | SystemEvent::WatchdogStatus { session_id, .. }
-        | SystemEvent::ProjectCompactionSettings { session_id, .. }
-        | SystemEvent::WatchdogThinkingDelta { session_id, .. }
-        | SystemEvent::WatchdogMessage { session_id, .. }
-        | SystemEvent::ToolStarted { session_id, .. }
-        | SystemEvent::ToolCallPending { session_id, .. }
-        | SystemEvent::ToolCompleted { session_id, .. }
-        | SystemEvent::ThinkingDelta { session_id, .. }
-        | SystemEvent::StepProgress { session_id, .. }
-        | SystemEvent::ProviderRetry { session_id, .. }
-        | SystemEvent::BotContextUpdateStarted { session_id, .. }
-        | SystemEvent::BotContextProgress { session_id, .. }
-        | SystemEvent::BotContextUpdateFinished { session_id, .. }
-        | SystemEvent::BotContextChanged { session_id, .. }
-        | SystemEvent::CompactionStarted { session_id }
-        | SystemEvent::CompactionCompleted { session_id, .. }
-        | SystemEvent::TurnCompleted { session_id, .. }
-        | SystemEvent::QuestionRequested { session_id, .. }
-        | SystemEvent::SessionIdle { session_id }
-        | SystemEvent::SessionRenamed { session_id, .. }
-        | SystemEvent::SessionCreated { session_id }
-        | SystemEvent::SessionMetadataChanged { session_id, .. }
-        | SystemEvent::SessionModelChanged { session_id, .. }
-        | SystemEvent::SessionDeleted { session_id }
-        | SystemEvent::SessionStatusChanged { session_id, .. }
-        | SystemEvent::SessionReadChanged { session_id, .. }
-        | SystemEvent::ProcessStarted { session_id, .. }
-        | SystemEvent::ProcessOutput { session_id, .. }
-        | SystemEvent::ProcessFinished { session_id, .. }
-        | SystemEvent::UserMessageAdded { session_id, .. }
-        | SystemEvent::SessionHistoryChanged { session_id }
-        | SystemEvent::SessionMigrationStarted { session_id, .. }
-        | SystemEvent::SessionMigrationFinished { session_id, .. }
-        | SystemEvent::SessionSummaryProgress { session_id, .. }
-        | SystemEvent::UtilityRetry { session_id, .. }
-        | SystemEvent::UtilityQueued { session_id, .. }
-        | SystemEvent::WaitingMessagesChanged { session_id, .. }
-        | SystemEvent::SessionHandoffStarted { session_id, .. }
-        | SystemEvent::SessionHandoffFinished { session_id, .. } => Some(*session_id),
-        SystemEvent::SubagentSpawned {
-            parent_session_id, ..
-        }
-        | SystemEvent::SubagentCompleted {
-            parent_session_id, ..
-        } => Some(*parent_session_id),
-        SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
-        SystemEvent::AutomationUpdated { .. }
-        | SystemEvent::AutomationRun { .. }
-        | SystemEvent::ReflectionStarted { .. }
-        | SystemEvent::SessionCombineUpdated { .. }
-        | SystemEvent::SessionCombineRemoved { .. }
-        | SystemEvent::SessionCombineRetry { .. }
-        | SystemEvent::SessionCombineQueued { .. }
-        | SystemEvent::WorkspaceCreated { .. }
-        | SystemEvent::WorkspaceUpdated { .. }
-        | SystemEvent::WorkspaceDeleted { .. }
-        | SystemEvent::UiStateChanged { .. }
-        | SystemEvent::UsageUpdated { .. }
-        | SystemEvent::WorkspaceLayoutChanged { .. }
-        | SystemEvent::ReflectionFinished { .. } => None,
-    }
 }
 
 /// Interpret one client text frame as a [`ClientCommand`] and act on it.

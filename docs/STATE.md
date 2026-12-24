@@ -6,6 +6,13 @@
 
 ---
 
+### Mailbox status and folded MCP list in the overview (2026-12-24)
+
+- The bot overview has an Agent mailbox row (`MailboxRow.tsx`) while the mailbox is on: status, last check, last incoming change, Check now, and a click opens its settings tab. It shares `useMailboxInfo.ts` with the tab.
+- New global event `mailbox_changed { bot_id }`: start and end of every fetch, settings changes, and a delivery retry only when what is shown changed. The 5-second tick is silent otherwise. It has no session id, so older web clients drop it. The mailbox view has a new `checking` field.
+- `event_session_id` and the global-event list moved from `ws.rs` to `ws_events.rs`.
+- The overview's MCP servers list is folded by default (remembered per browser); failed, blocked and connecting counts show in the header.
+
 ### Agent mailbox (2026-12-24)
 
 - A bot can watch a markdown file on a remote branch (bot settings → Agent mailbox, or `bot_update` `mailbox`). Every 10 minutes the daemon fetches it into `refs/mahcode/watch/…` and sends the text others added as one labelled message (`[Agent mailbox — …]`, `messages.via = mailbox`). Commits with the project's `user.email` are ignored.

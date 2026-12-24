@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use chrono::Utc;
-use mahcode_core::SessionId;
+use mahcode_core::{SessionId, SystemEvent};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -44,13 +44,13 @@ impl From<crate::ServerError> for MailboxError {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct LastChange {
     pub author: String,
     pub at: i64,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct MailboxView {
     pub enabled: bool,
     pub file: String,
@@ -62,6 +62,8 @@ pub(crate) struct MailboxView {
     pub last_change: Option<LastChange>,
     /// New entries wait for the bot to be free.
     pub waiting: bool,
+    /// The remote is being looked at now.
+    pub checking: bool,
 }
 
 pub(crate) fn view(m: &Mailbox) -> MailboxView {
@@ -78,7 +80,15 @@ pub(crate) fn view(m: &Mailbox) -> MailboxView {
             .zip(m.last_change_at)
             .map(|(author, at)| LastChange { author, at }),
         waiting: m.waiting || m.pending_message_id.is_some(),
+        checking: crate::mailbox_check::is_checking(&m.id),
     }
+}
+
+/// Tell clients to read `bot_id`'s mailbox again.
+pub(crate) fn changed(state: &AppState, bot_id: &str) {
+    let _ = state.event_bus.publish(SystemEvent::MailboxChanged {
+        bot_id: bot_id.to_string(),
+    });
 }
 
 #[derive(Debug, Serialize)]
@@ -109,7 +119,11 @@ pub(crate) async fn info(state: &AppState, bot: &BotRecord) -> Result<MailboxInf
 
 pub(crate) fn remove(state: &AppState, bot: &BotRecord) -> Result<bool, MailboxError> {
     match state.db.mailbox_of_bot(&bot.id)? {
-        Some(m) => Ok(state.db.delete_mailbox(&m.id)?),
+        Some(m) => {
+            let removed = state.db.delete_mailbox(&m.id)?;
+            changed(state, &bot.id);
+            Ok(removed)
+        }
         None => Ok(false),
     }
 }
@@ -153,7 +167,8 @@ pub(crate) async fn save(
             "`{file}` is already the mailbox of the bot \"{name}\""
         )));
     }
-    let moved = holder.is_some();
+    let moved_from = holder.as_ref().map(|m| m.bot_id.clone());
+    let moved = moved_from.is_some();
     let base = holder.or_else(|| own.clone());
     let enabled = input
         .enabled
@@ -270,6 +285,10 @@ pub(crate) async fn save(
         state.db.delete_mailbox(&own.id)?;
     }
     state.db.put_mailbox(&next)?;
+    changed(state, &bot.id);
+    if let Some(previous) = &moved_from {
+        changed(state, previous);
+    }
     Ok(())
 }
 

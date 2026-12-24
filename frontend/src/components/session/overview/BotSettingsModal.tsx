@@ -4,6 +4,7 @@ import type { Automation } from '../../../api/automationTypes';
 import type { BotView, PatchBotRequest } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
 import type { ModelInfo } from '../../../api/types';
+import type { MahcodeSocket } from '../../../api/ws';
 import { AutoCompactSlider, snapAutoCompactTokens } from '../../bots/AutoCompactSlider';
 import { BotAvatar } from '../../bots/BotAvatar';
 import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
@@ -58,6 +59,8 @@ export interface BotSettingsModalProps {
   bot: BotSettingsBot;
   models: readonly ModelInfo[];
   api?: ApiClient;
+  /** Keeps the Agent mailbox page current. */
+  socket?: MahcodeSocket;
   botId?: string;
   projectId?: string;
   initialTab?: BotSettingsTab;
@@ -76,6 +79,8 @@ export interface BotSettingsFormProps {
   bot: BotSettingsBot;
   models: readonly ModelInfo[];
   api?: ApiClient;
+  /** Keeps the Agent mailbox page current. */
+  socket?: MahcodeSocket;
   botId?: string;
   projectId?: string;
   initialTab?: BotSettingsTab;
@@ -151,6 +156,7 @@ export function BotSettingsForm({
   bot,
   models,
   api,
+  socket,
   botId,
   projectId,
   initialTab = 'general',
@@ -186,7 +192,7 @@ export function BotSettingsForm({
   const [telegramEnabled, setTelegramEnabled] = useState(Boolean(bot.telegram_enabled));
   const [telegramImportant, setTelegramImportant] = useState(Boolean(bot.telegram_important));
   const [telegramEmoji, setTelegramEmoji] = useState(bot.telegram_emoji ?? '');
-  const mailbox = useAgentMailbox(api, botId);
+  const mailbox = useAgentMailbox(api, botId, socket);
   const navGroups = [
     {
       items: [

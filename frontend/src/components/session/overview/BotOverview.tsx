@@ -14,6 +14,7 @@ import type { Automation } from '../../../api/automationTypes';
 import type { BotCompactOutcome, BotView, PatchBotRequest } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
 import type { ModelInfo, SessionRecord } from '../../../api/types';
+import type { MahcodeSocket } from '../../../api/ws';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { BotAvatar } from '../../bots/BotAvatar';
 import {
@@ -37,6 +38,7 @@ import {
   managedSessionLabel,
   sortManagedSessions,
 } from './ManagedSessionsModal';
+import { MailboxRow } from './MailboxRow';
 import { McpSection } from './McpSection';
 import type { OverviewData } from './OverviewCard';
 import { QuotaSection } from './QuotaSection';
@@ -51,6 +53,8 @@ export interface BotOverviewActions {
 
 export interface BotOverviewProps {
   api: ApiClient;
+  /** Keeps the Agent mailbox row current. */
+  socket?: MahcodeSocket;
   bot: BotView;
   mcp: SessionMcp;
   /** Quota state from `useQuota`; null when polling is disabled. */
@@ -87,6 +91,7 @@ const headerButton =
  */
 export function BotOverview({
   api,
+  socket,
   bot,
   mcp,
   quota,
@@ -346,6 +351,8 @@ export function BotOverview({
         />
 
         <div className="mx-2.5 my-1 h-px bg-border/60" />
+
+        <MailboxRow api={api} socket={socket} botId={bot.id} onOpen={() => onOpenSettings?.('mailbox')} />
 
         {/* Managed Sessions */}
         <section aria-label="Managed sessions" className="px-2 py-1">
