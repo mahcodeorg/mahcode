@@ -58,6 +58,7 @@ import { findModelInfo, modelNeedsPersist } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
 import { useQuota } from '../../session/useQuota';
+import { useCharacter3d } from '../avatar3d/useCharacter3d';
 
 type Dialog = 'help' | 'rename' | 'delete' | 'handoff' | null;
 
@@ -378,6 +379,20 @@ export function SessionPane({
   });
 
 
+  const lastItem = state.items[state.items.length - 1];
+  const character3d = useCharacter3d({
+    api,
+    serverId: server.id,
+    bot,
+    running: state.running,
+    compacting: isCompacting,
+    asking: state.permissions.length > 0 || state.question !== null,
+    waitingOn: runningManaged.length,
+    streamed: lastItem?.kind === 'assistant' && lastItem.streaming ? lastItem.content.length : 0,
+    inset: overview.inset,
+    transcriptRef: columnRef,
+  });
+
   const rename = useCallback(
     (next: string) => api.updateSession(sessionId, { title: next }).then(onSessionChanged),
     [api, sessionId, onSessionChanged],
@@ -682,7 +697,7 @@ export function SessionPane({
         </Suspense>
       )}
       <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
       <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col">
         <AttachedSessionsContext.Provider value={attachedHost}>
         <OpenChildContext.Provider value={openFromMain}>
@@ -701,7 +716,7 @@ export function SessionPane({
             retry={state.retry}
             loaded={state.loaded}
             footer={hasPrompts ? prompts : undefined}
-            insetRight={overview.inset}
+            insetRight={overview.inset + character3d.reserve}
             activity={
               processes.list.length > 0
                 ? { ...state, compacting: isCompacting, processes: processes.list }
@@ -839,6 +854,7 @@ export function SessionPane({
         </>
       )}
       </div>
+      {character3d.layer}
       </div>
       {panel.docked && <aside className="flex w-80 shrink-0 flex-col border-l border-border/60 bg-panel">{telemetryPanel}</aside>}
       </div>

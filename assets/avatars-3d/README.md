@@ -2,7 +2,19 @@
 
 Optional, ultra-lightweight `.vrm` 3D companion models for Personal Bots in `mahcode`.
 
-**Important:** This directory intentionally lives **outside** `frontend/` and `crates/`. Models here are **not** bundled into the `mahcode` web build or binary — clients download them on demand from GitHub (or a user-configured URL) and cache them locally.
+**Important:** This directory intentionally lives **outside** `frontend/` and `crates/`. Models here are **not** bundled into the `mahcode` web build or binary. The **daemon** downloads a model the first time a personal bot needs it, checks its size and SHA-256 against `catalog.json` (built into the binary), keeps it in `<data dir>/avatars-3d/` and serves it to every client at `GET /api/avatars-3d/<id>/model`. Only catalog ids can be requested. `MAHCODE_AVATARS_3D_URL` replaces the catalog's base URL (a mirror).
+
+---
+
+## Adding a character
+
+1. Check the model's licence allows redistribution in a public repository; note the author and source page.
+2. Shrink it (below) to `models/<id>.vrm`.
+3. Add it to `catalog.json`: `id`, `name`, `file`, `author`, `source_url`, `size_bytes`, `sha256` (`sha256sum models/<id>.vrm`), `license`.
+4. Make its small picture: `node scripts/screenshot-avatar-3d.mjs <id>` (needs Chrome and `npm ci` in `frontend/`). It writes `frontend/src/assets/avatars-3d/<id>.webp`, six mood frames like the 2D avatars. Look at it; `--head=0.9` zooms in, `--drop=0.05` moves the view down.
+5. Rebuild the web app and the daemon, and add the credit here. `cargo test -p mahcode-server avatar3d` checks the size and checksum.
+
+The pose and moods are made in code (`frontend/src/components/avatar3d/viewer/motion.ts`); no animation clips are used. Look at a new character in every mood: wide sleeves or skirts may need a different arm angle.
 
 ---
 
@@ -59,38 +71,13 @@ Benchmark on `miku.vrm`:
 
 ---
 
-## Loading & Animating in the Browser (Three.js + `three-vrm`)
+## Loading in the browser
 
-Because optimized models use `EXT_meshopt_compression`, register `MeshoptDecoder` on `GLTFLoader` alongside `VRMLoaderPlugin`:
+The viewer is `frontend/src/components/avatar3d/viewer/viewer.ts` (three.js and `@pixiv/three-vrm`, loaded only when a character is shown). Things to keep in mind:
 
-```ts
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import { createVRMAnimationClip, VRMAnimationLoaderPlugin } from '@pixiv/three-vrm-animation';
-
-const loader = new GLTFLoader();
-loader.setMeshoptDecoder(MeshoptDecoder);
-loader.register((parser) => new VRMLoaderPlugin(parser));
-loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
-
-const gltf = await loader.loadAsync(modelUrl);
-const vrm = gltf.userData.vrm;
-VRMUtils.rotateVRM0(vrm); // No-op on VRM 1.0; rotates VRM 0.x to face +Z
-scene.add(vrm.scene);
-```
-
-### Implementation notes for mahcode integration
-- **Lazy-load Three.js:** Dynamically `import()` the 3D viewer only when a Personal Bot has a 3D avatar enabled so regular coding sessions pay zero JS bundle cost.
-- **VRM 0.x vs VRM 1.0 normalized bone axes:**
-  - `createVRMAnimationClip(vrmAnim, vrm)` handles VRM 0.x conjugation automatically for `.vrma` clips.
-  - For procedural poses or shoulder-clearance offsets on normalized bones, conjugate X and Z when `vrm.meta?.metaVersion === '0'` (`const v0 = vrm.meta?.metaVersion === '0' ? -1 : 1`).
-- **Preventing puffy-sleeve / skirt clipping:** Apply a small outward shoulder abduction offset (`~10°–14°`) around local Z using quaternion `premultiply` on `leftUpperArm` (`v0 * rad`) and `rightUpperArm` (`-v0 * rad`).
-- **Mobile WebView hygiene:**
-  - Always call `VRMUtils.deepDispose(vrm.scene)` when switching bots or unmounting.
-  - Pause `requestAnimationFrame` when the tab/app is hidden (`document.hidden`).
-  - Cap `renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))` and keep transparent canvas (`alpha: true`, `setClearColor(0x000000, 0)`).
+- Optimized models use `EXT_meshopt_compression`, so `MeshoptDecoder` is set on `GLTFLoader`. It is WebAssembly, and textures are unpacked through `blob:` URLs; the daemon's content security policy allows both.
+- `VRMUtils.rotateVRM0` turns VRM 0.x models to face +Z. Their normalized bones also need X and Z conjugated.
+- On switching bots: `VRMUtils.deepDispose`, `renderer.dispose()` and `forceContextLoss()`.
 
 ---
 

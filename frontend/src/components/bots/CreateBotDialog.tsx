@@ -255,7 +255,7 @@ export function CreateBotDialog({
 
           <div>
             <span className={LABEL_CLASS}>Avatar</span>
-            <BotAvatarPicker value={icon} onChange={setIcon} />
+            <BotAvatarPicker value={icon} onChange={setIcon} threeD={personal} />
           </div>
 
           <div>

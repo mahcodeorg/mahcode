@@ -6,6 +6,15 @@
 
 ---
 
+### 3D characters for personal bots (2026-12-24)
+
+- Personal bots can pick a 3D character (Miku first): it stands by the composer, can be dragged, and follows the bot's state. The daemon downloads models on demand and checks their SHA-256. See [`plans/personal-bots.md`](plans/personal-bots.md#3d-characters).
+- Content security policy now allows `'wasm-unsafe-eval'` (mesh decoder) and `blob:` in `connect-src` (model textures).
+- Motion is made in code; the `.vrma` clips tried in the demo have no clear authorship, so none are shipped.
+- Main web bundle 1,085.5 → 1,106.4 kB (343.3 → 351.0 gzip); the viewer is a separate 735.9 kB (186.1 gzip) chunk loaded only for a character.
+- Checked in headless Chrome against a throwaway daemon and `wirellm/main`. Not tried on a real phone, Safari, Firefox or the desktop apps.
+- Gates (with `origin/main` merged): `cargo check`, `cargo test --workspace` 3,186 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run` 1930 passed, `tsc -b`, production build.
+
 ### Preferences in the sidebar bot menu (2026-12-24)
 
 - Every sidebar bot (Bots and Personal tabs, a project's Bots section, collapsed faces on right-click) has "Preferences" first in its menu; it opens the settings window on General over the current view. Move up / Move down follow where the list can be reordered. `components/bots/BotPreferences.tsx` hosts the window above the sidebar, because the sidebar unmounts with the phone drawer. Frontend only.

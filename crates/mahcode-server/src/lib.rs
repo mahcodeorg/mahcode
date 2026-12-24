@@ -20,6 +20,7 @@
 //! - the daemon lifecycle ([`start_server`]) that binds the router,
 //!   upgrades `/api/ws`, and mounts `/api/mcp`.
 
+mod avatar3d;
 mod api_auth;
 pub(crate) mod scoped_tokens;
 #[cfg(test)]

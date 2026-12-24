@@ -1,0 +1,15 @@
+.character-heart {
+  font-size: 22px;
+  opacity: 0;
+  animation: character-heart 1.6s ease-out forwards;
+}
+
+@keyframes character-heart {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(0.5); }
+  20% { opacity: 1; transform: translate(-50%, -16px) scale(1.1); }
+  100% { opacity: 0; transform: translate(-20%, -70px) scale(1.2); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .character-heart { display: none; }
+}
