@@ -18,6 +18,23 @@ permission switches. Step 2 (built) reaches each bot over a second Telegram bot;
 - HTTP: `POST /api/personal-bots`, `GET /api/bot-permissions?model=`, `DELETE /api/bots/{id}?delete_folder=true`.
 - Code: `crates/mahcode-server/src/personal/`.
 
+## 3D characters
+
+A personal bot's avatar may be a 3D character (icon `3d:<id>`, catalog in [`assets/avatars-3d`](../../assets/avatars-3d/README.md)).
+Project bots are not offered them. Older apps and Telegram treat the icon as unknown and show their default.
+
+- Small places (sidebar, tabs, headers, overview) use a rendered portrait in the ordinary avatar component.
+- On a screen 768 px or wider the character stands at the right end of the composer. It can be dragged, resized
+  (small, medium, large), hidden and brought back; double-click puts it back. Each device remembers this per bot.
+- It follows the bot's state (thinking, asking, happy after a reply, sleepy while compacting) and moves its mouth while
+  the reply streams. Only one character is drawn at a time.
+- The daemon downloads the model on first use and serves it. Until then, if that fails, or without WebGL, the portrait
+  stands in.
+- Code: `frontend/src/components/avatar3d/` (entry `useCharacter3d.tsx`), `crates/mahcode-server/src/avatar3d/`.
+- Phones show the portrait only. Adding it needs: a smaller size that does not cover a narrow chat, a place for the
+  controls without hover, testing drag against scrolling and the keyboard, and checking memory and battery in the
+  Capacitor WebViews.
+
 ## Permissions
 
 | Switch | Default |

@@ -5,6 +5,8 @@ WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend ./
+# The list of 3D characters (the models themselves are downloaded on demand).
+COPY assets/avatars-3d/catalog.json /assets/avatars-3d/catalog.json
 RUN npm run build
 
 # Build stage using official Rust on Debian Bookworm for glibc compatibility with DonSeTch
@@ -21,6 +23,7 @@ WORKDIR /workspace
 # Copy dependency manifests, project code, and the Web UI bundle to embed
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY assets/avatars-3d/catalog.json ./assets/avatars-3d/catalog.json
 COPY --from=frontend /frontend/dist ./frontend/dist
 
 # Build optimized release binary

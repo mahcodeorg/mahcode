@@ -36,6 +36,7 @@ import tangerineTvSrc from '../../assets/bot-animated/tangerine-tv.webp';
 import tealAstronautSrc from '../../assets/bot-animated/teal-astronaut.webp';
 import whiteWolfSrc from '../../assets/bot-animated/white-wolf.webp';
 import type { BotView } from '../../api/bots';
+import { characterOfIcon } from '../avatar3d/catalog';
 
 export interface BotAvatarDefinition {
   slug: string;
@@ -134,6 +135,11 @@ export const BOT_AVATAR_MOOD_FRAME: Readonly<Record<BotAvatarMood, number>> = {
  */
 export function resolveBotAvatar(icon: string): ResolvedBotAvatar {
   const trimmed = icon.trim();
+  // A 3D character is shown small as its own picture strip.
+  const character = characterOfIcon(trimmed);
+  if (character) {
+    return { slug: character.id, label: character.name, src: character.portrait, index: 0, id: character.icon };
+  }
   const raw = trimmed.startsWith('avatar:') ? trimmed.slice('avatar:'.length) : trimmed;
   let index = 0;
 

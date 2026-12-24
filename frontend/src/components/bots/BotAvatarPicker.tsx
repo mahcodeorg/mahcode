@@ -1,5 +1,7 @@
 import { clsx } from 'clsx';
 import { Shuffle } from 'lucide-react';
+import { characterOfIcon } from '../avatar3d/catalog';
+import { Character3dChoices } from '../avatar3d/Character3dChoices';
 import { BotAvatar } from './BotAvatar';
 import {
   BOT_ANIMATED_AVATARS,
@@ -12,13 +14,15 @@ export interface BotAvatarPickerProps {
   onChange: (icon: string) => void;
   className?: string;
   gridClassName?: string;
+  /** Also offer the 3D characters (personal bots only). */
+  threeD?: boolean;
 }
 
 /**
  * Grid picker for the animated robot avatars (`avatar:200..`).
  * Retired ids resolve to their matching robot for display without mutating `value`.
  */
-export function BotAvatarPicker({ value, onChange, className, gridClassName }: BotAvatarPickerProps) {
+export function BotAvatarPicker({ value, onChange, className, gridClassName, threeD = false }: BotAvatarPickerProps) {
   const selected = resolveBotAvatar(value);
 
   const pickRandom = () => {
@@ -33,8 +37,11 @@ export function BotAvatarPicker({ value, onChange, className, gridClassName }: B
 
   return (
     <div className={clsx('space-y-1.5', className)}>
+      {threeD ? <Character3dChoices value={value} onChange={onChange} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-muted">{selected.label}</span>
+        <span className="text-[11px] font-medium text-muted">
+          {characterOfIcon(value) ? 'None selected' : selected.label}
+        </span>
         <button
           type="button"
           onClick={pickRandom}
@@ -55,7 +62,7 @@ export function BotAvatarPicker({ value, onChange, className, gridClassName }: B
       >
         {BOT_ANIMATED_AVATARS.map((robot, idx) => {
           const icon = `avatar:${BOT_AVATAR_FIRST_ID + idx}`;
-          const isSelected = selected.index === idx;
+          const isSelected = selected.id === icon;
           return (
             <button
               key={robot.slug}

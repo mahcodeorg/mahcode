@@ -670,6 +670,7 @@ export function BotSettingsForm({
             <SettingsGroup title="Choose an avatar">
               <div className="p-4 sm:p-5">
                 <BotAvatarPicker
+                  threeD={personal}
                   value={icon}
                   onChange={setIcon}
                   gridClassName="max-h-72 grid-cols-[repeat(auto-fill,minmax(72px,1fr))]"

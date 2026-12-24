@@ -278,6 +278,13 @@ export class ApiClient {
     return new Blob([await response.arrayBuffer()], { type });
   }
 
+  /** The model of a catalog 3D character; the daemon downloads it on first use. */
+  async getCharacterModel(id: string): Promise<ArrayBuffer> {
+    const path = `/api/avatars-3d/${encodeURIComponent(id)}/model`;
+    const response = await this.send('GET', path, undefined, 90_000, 'model/gltf-binary');
+    return response.arrayBuffer();
+  }
+
   cancelSession(id: string): Promise<CancelResponse> {
     return this.request('POST', `/api/sessions/${encodeURIComponent(id)}/cancel`);
   }
