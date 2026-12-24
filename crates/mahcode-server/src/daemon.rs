@@ -422,6 +422,7 @@ pub async fn start_server(
             }
         }
     });
+    crate::held_messages::resume(&state);
     let session_sweeper = crate::session_ttl::spawn_session_ttl_sweeper(state.clone());
     let automation_scheduler = crate::automation_runner::spawn_automation_scheduler(state.clone());
     let reflection_scheduler = crate::reflection_scheduler::spawn_reflection_scheduler(state.clone());

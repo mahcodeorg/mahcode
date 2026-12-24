@@ -484,7 +484,7 @@ describe('BotOverview', () => {
     expect(currentHtml).toContain('data-bot-mood="thinking"');
   });
 
-  it('shows locked compacting status and disables Compact button while compacting', () => {
+  it('shows the progress card and disables Compact button while compacting', () => {
     const html = renderToStaticMarkup(
       <BotOverview
         api={{} as ApiClient}
@@ -507,7 +507,8 @@ describe('BotOverview', () => {
         }}
       />,
     );
-    expect(html).toContain('Compacting session… chat is locked.');
+    expect(html).toContain('data-testid="compaction-card"');
+    expect(html).not.toContain('chat is locked');
     expect(html).toContain('Compacting…');
     expect(html).toContain('disabled=""');
   });

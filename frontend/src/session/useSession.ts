@@ -39,6 +39,8 @@ export interface SessionController {
   steerQueued: (key: string) => void;
   /** Interrupt the running work to deliver a waiting message. */
   forceSend: (messageId: string) => boolean;
+  /** Take back a message that waits for a compaction. */
+  removeWaiting: (messageId: string) => boolean;
   /** True while an older-history page is currently being fetched. */
   loadingOlder: boolean;
 }
@@ -135,14 +137,17 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   }, [queued?.key, queued?.text, state.loaded, sendNow]);
 
   const cancel = useCallback(() => {
-    socket.send({ command: 'cancel', session_id: sessionId });
-    void api.cancelSession(sessionId).catch(() => undefined);
+    const sent = socket.send({ command: 'cancel', session_id: sessionId });
+    // During a compaction Stop cancels only that, over the socket. The HTTP
+    // stop would also drop the messages waiting for it.
+    const { compacting } = store.getState();
+    if (!(sent && compacting)) void api.cancelSession(sessionId).catch(() => undefined);
     dispatch({
       type: 'server',
       message: { kind: 'event', type: 'session_status_changed', session_id: sessionId, status: 'idle' },
       now: Date.now(),
     });
-  }, [api, socket, sessionId]);
+  }, [api, socket, sessionId, store]);
 
   const answerQuestion = useCallback(
     (answer: string) => {
@@ -177,6 +182,11 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
 
   const forceSend = useCallback(
     (messageId: string) => socket.send({ command: 'force_steer', session_id: sessionId, steer_id: messageId }),
+    [socket, sessionId],
+  );
+
+  const removeWaiting = useCallback(
+    (messageId: string) => socket.send({ command: 'remove_waiting', session_id: sessionId, message_id: messageId }),
     [socket, sessionId],
   );
 
@@ -263,6 +273,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     removeQueued,
     steerQueued,
     forceSend,
+    removeWaiting,
     loadingOlder,
   };
 }

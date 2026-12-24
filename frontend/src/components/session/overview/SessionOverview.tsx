@@ -8,6 +8,7 @@ import { useBotContext } from '../../../session/useBotContext';
 import type { BackgroundProcess, ModelInfo, SessionRecord } from '../../../api/types';
 import { BotOverview, type BotOverviewActions } from './BotOverview';
 import type { TranscriptItem } from '../../../session/state';
+import type { SummaryProgress } from '../../../session/summaryProgress';
 import {
   attachedSessionEntries,
   BOT_CARD_WIDTH,
@@ -87,6 +88,8 @@ export function useSessionOverview({
   schedulesRefreshKey,
   models,
   compacting = false,
+  compactingSince = null,
+  compactionProgress = null,
 }: {
   api: ApiClient;
   /** Keeps the Bot Context row and viewer current. */
@@ -111,6 +114,8 @@ export function useSessionOverview({
   schedulesRefreshKey?: number;
   models?: readonly ModelInfo[];
   compacting?: boolean;
+  compactingSince?: number | null;
+  compactionProgress?: SummaryProgress | null;
 }) {
   const width = useWidth(columnRef);
   const mode = width > 0 ? overviewMode(width) : 'popover';
@@ -142,7 +147,9 @@ export function useSessionOverview({
     },
     [onOpenAttachedSession],
   );
+  const compaction = compacting ? { since: compactingSince, progress: compactionProgress } : null;
   const data: OverviewData = {
+    compaction,
     changes,
     fileChanges,
     subagents,
@@ -218,6 +225,7 @@ export function useSessionOverview({
         schedulesRefreshKey={schedulesRefreshKey}
         isCompacting={compacting}
         compacting={compacting}
+        compaction={compaction}
         onCollapse={onCollapse}
       />
     ) : (

@@ -37,7 +37,6 @@ import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { automationEventOf } from '../../lib/automations/listState';
 import { ReconnectBanner } from './ReconnectBanner';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
-import { CompactionProgressCard } from './CompactionProgressCard';
 import { SUMMARY_STEPS, SummaryProgressCard } from './SummaryProgressCard';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
@@ -166,6 +165,8 @@ export function SessionPane({
     error: string | null;
   } | null>(null);
   const [composerClearSeq, setComposerClearSeq] = useState(0);
+  const [composerInsert, setComposerInsert] = useState<{ seq: number; text: string } | null>(null);
+  useEffect(() => setComposerInsert(null), [sessionId]);
   const previewSeqRef = useRef(0);
 
   // The handoff run this client started (the daemon also announces it to every
@@ -241,7 +242,8 @@ export function SessionPane({
   // events. The record and bot flags are older snapshots, good only until then.
   const isCompacting = state.compacting || (!state.loaded && Boolean(record?.compacting || bot?.compacting));
   const compactingSince = state.compactingSince ?? (isCompacting ? state.turnStartedAt : null);
-  const isBusy = isCombining || isMigrating || isHandingOff || isCompacting;
+  // A compaction does not lock the chat: messages wait for it in the daemon.
+  const isBusy = isCombining || isMigrating || isHandingOff;
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -358,6 +360,8 @@ export function SessionPane({
     schedulesRefreshKey,
     models,
     compacting: isCompacting,
+    compactingSince,
+    compactionProgress: state.summaryProgress,
     info: desktopTabs
       ? {
           view,
@@ -512,6 +516,14 @@ export function SessionPane({
         });
     },
     [commands, noop],
+  );
+
+  const { removeWaiting } = session;
+  const editWaiting = useCallback(
+    (messageId: string, text: string) => {
+      if (removeWaiting(messageId)) setComposerInsert((prev) => ({ seq: (prev?.seq ?? 0) + 1, text }));
+    },
+    [removeWaiting],
   );
 
   const loadMentions = useCallback(() => loadMentionCatalog(api, sessionId), [api, sessionId]);
@@ -680,6 +692,10 @@ export function SessionPane({
             items={state.items}
             waiting={state.waiting}
             onForceSend={session.forceSend}
+            compacting={isCompacting}
+            compactingSince={compactingSince}
+            onRemoveWaiting={isChild ? undefined : session.removeWaiting}
+            onEditWaiting={isChild ? undefined : editWaiting}
             running={state.running}
             retry={state.retry}
             loaded={state.loaded}
@@ -746,9 +762,6 @@ export function SessionPane({
               onOpenSession={onSelectSession ? showAttachedSession : undefined}
             />
           )}
-          {isCompacting ? (
-            <CompactionProgressCard progress={state.summaryProgress} startedAt={compactingSince} />
-          ) : null}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {
             const permissionInfo = record as (SessionRecord & Partial<SessionPermissionInfo>) | null;
@@ -762,14 +775,14 @@ export function SessionPane({
                 placeholder={
                   isCombining
                     ? 'Combining sessions… chat is locked until it finishes or is cancelled'
-                    : isCompacting
-                      ? 'Compacting session… chat is locked until it finishes'
-                      : isHandingOff
-                        ? 'Handing off… chat is locked until it finishes'
-                        : isMigrating
-                          ? 'Migrating session… chat is locked until it finishes'
-                          : connection !== 'open'
-                            ? 'Waiting for connection…'
+                    : isHandingOff
+                      ? 'Handing off… chat is locked until it finishes'
+                      : isMigrating
+                        ? 'Migrating session… chat is locked until it finishes'
+                        : connection !== 'open'
+                          ? 'Waiting for connection…'
+                          : isCompacting
+                            ? 'Message sends after compaction'
                             : undefined
                 }
                 onSend={sendMessage}
@@ -784,12 +797,14 @@ export function SessionPane({
                 loadMentions={loadMentions}
                 searchFiles={searchFiles}
                 clearSeq={composerClearSeq}
+                insert={composerInsert}
+                sendLabel={isCompacting ? 'Send' : undefined}
                 permissionPicker={
                   <PermissionModePicker
                     value={permissionInfo?.permission_mode}
                     effectiveMode={permissionInfo?.effective_permission_mode}
                     permissionModes={permissionInfo?.permission_modes}
-                    disabled={connection !== 'open' || isBusy}
+                    disabled={connection !== 'open' || isBusy || isCompacting}
                     onChange={(mode) => {
                       void updateSessionPermission(api, sessionId, { permission_mode: mode })
                         .then(onSessionChanged)
@@ -802,7 +817,7 @@ export function SessionPane({
                     <BranchPicker
                       api={api}
                       sessionId={sessionId}
-                      disabled={connection !== 'open' || isBusy}
+                      disabled={connection !== 'open' || isBusy || isCompacting}
                       running={state.running}
                       workingDir={record?.working_dir}
                       onSessionChanged={onSessionChanged}
@@ -811,7 +826,7 @@ export function SessionPane({
                   </div>
                 }
                 leftToolbar={
-                  <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy} className="min-w-0 shrink" />
+                  <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy || isCompacting} className="min-w-0 shrink" />
                 }
               />
             );

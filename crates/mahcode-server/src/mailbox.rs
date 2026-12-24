@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use chrono::Utc;
+use mahcode_core::SessionId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -253,4 +254,40 @@ pub(crate) async fn save(
     }
     state.db.put_mailbox(&next)?;
     Ok(())
+}
+
+/// The `mailbox` argument of the `bot_update` tool: an object changes it,
+/// `null` removes it. Automation and subagent sessions may not, as with
+/// automations.
+pub(crate) async fn apply_from_tool(
+    state: &AppState,
+    bot: &BotRecord,
+    value: &serde_json::Value,
+    caller: Option<SessionId>,
+) -> Result<(), (&'static str, String)> {
+    let session = match caller {
+        Some(id) => state
+            .db
+            .get_session(&id)
+            .map_err(|e| ("internal_error", e.to_string()))?,
+        None => None,
+    };
+    if session.is_some_and(|s| s.automation_id.is_some() || s.parent_session_id.is_some()) {
+        return Err((
+            "mailbox_forbidden",
+            "automation and subagent sessions cannot change a mailbox".into(),
+        ));
+    }
+    let done = if value.is_null() {
+        remove(state, bot).map(drop)
+    } else {
+        let input = MailboxInput::deserialize(value)
+            .map_err(|e| ("invalid_mailbox", format!("mailbox: {e}")))?;
+        save(state, bot, input).await
+    };
+    done.map_err(|error| match error {
+        MailboxError::Invalid(code, message) => (code, message),
+        MailboxError::InUse(message) => ("mailbox_in_use", message),
+        MailboxError::Internal(message) => ("internal_error", message),
+    })
 }

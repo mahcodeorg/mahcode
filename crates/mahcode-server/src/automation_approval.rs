@@ -172,6 +172,22 @@ pub(crate) async fn authorize(
     approve(ctx, call_id, &tool_name, args, summary, detail, path).await
 }
 
+/// In Ask mode, changing a bot's mailbox is approved like an automation: it
+/// lets others send the bot messages. Who may not do it at all is checked by
+/// `mailbox::apply_from_tool`.
+pub(crate) async fn authorize_mailbox(
+    ctx: &ToolContext,
+    call_id: &str,
+    args: &Map<String, Value>,
+) -> Result<(), ToolError> {
+    if ctx.permission_mode != PermissionMode::Ask {
+        return Ok(());
+    }
+    let tool_name = format!("{}bot_update", crate::native_mcp::PREFIX);
+    let detail = format!("Change the agent mailbox: {}", args["mailbox"]);
+    approve(ctx, call_id, &tool_name, args, "change the agent mailbox".into(), detail, None).await
+}
+
 fn project_path(state: &AppState, record: &AutomationRecord) -> Option<String> {
     state.db.get_project_by_id(&record.project_id).ok().flatten().map(|p| p.path)
 }

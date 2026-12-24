@@ -48,6 +48,13 @@ pub(crate) fn register_pending_origin(message_id: MessageId, origin: SessionId) 
     pending.insert(message_id, (origin, now));
 }
 
+/// What is registered for a message not yet inserted: origin and `via`.
+pub(crate) fn pending(message_id: MessageId) -> (Option<SessionId>, Option<&'static str>) {
+    let origin = PENDING.lock().unwrap_or_else(|e| e.into_inner()).get(&message_id).map(|(id, _)| *id);
+    let via = PENDING_VIA.lock().unwrap_or_else(|e| e.into_inner()).get(&message_id).map(|(via, _)| *via);
+    (origin, via)
+}
+
 /// Stamp `message_id` with its registered origin, if any. Called by the insert
 /// hook while the database connection is already locked.
 pub(crate) fn stamp_pending(conn: &Connection, message_id: MessageId) {

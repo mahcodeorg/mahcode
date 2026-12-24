@@ -96,6 +96,11 @@ pub enum ClientCommand {
         steer_id: MessageId,
         content: String,
     },
+    /// Take back a message that waits for a compaction to finish.
+    RemoveWaiting {
+        session_id: SessionId,
+        message_id: MessageId,
+    },
     /// Interrupt the running work and deliver a steer that is still waiting.
     /// A no-op once the agent has taken it.
     ForceSteer {
@@ -546,12 +551,7 @@ fn prepare_watched_session(
             return Err(());
         }
     }
-    let waiting = state
-        .active_steers
-        .read()
-        .ok()
-        .and_then(|map| map.get(&session_id).map(|active| active.waiting.list()))
-        .unwrap_or_default();
+    let waiting = crate::held_messages::waiting_list(state, session_id);
     if !waiting.is_empty() {
         let event = SystemEvent::WaitingMessagesChanged { session_id, messages: waiting, taken: Vec::new() };
         send_json(out_tx, ServerMessage::Event(event));
@@ -708,7 +708,7 @@ fn process_command(
             }
             // Latch and epoch bump run inline so a SendMessage that follows
             // this Cancel on the same socket is not discarded by it.
-            match crate::session_stop::begin_stop(state, session_id) {
+            match crate::session_stop::begin_user_stop(state, session_id) {
                 Ok(pending) => {
                     let state = state.clone();
                     tokio::spawn(async move {
@@ -747,12 +747,14 @@ fn process_command(
             // bus as [`SystemEvent`]s.
             let state = state.clone();
             let ack_tx = out_tx.clone();
-            let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
+            let mut ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
+            let messages = vec![(content, message_id)];
+            ticket.hold(&state, &messages, model.as_deref(), Some(&ack_tx), None);
             tokio::spawn(async move {
                 crate::turn_queue::dispatch_turn_queued(
                     state,
                     session_id,
-                    vec![(content, message_id)],
+                    messages,
                     model,
                     Some(ack_tx),
                     None,
@@ -782,15 +784,14 @@ fn process_command(
             }
             let state = state.clone();
             let ack_tx = out_tx.clone();
-            let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
+            let mut ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
+            let messages: Vec<_> = messages.into_iter().map(|(id, content)| (content, Some(id))).collect();
+            ticket.hold(&state, &messages, model.as_deref(), Some(&ack_tx), Some(batch_id));
             tokio::spawn(async move {
                 crate::turn_queue::dispatch_turn_queued(
                     state,
                     session_id,
-                    messages
-                        .into_iter()
-                        .map(|(id, content)| (content, Some(id)))
-                        .collect(),
+                    messages,
                     model,
                     Some(ack_tx),
                     Some(batch_id),
@@ -849,6 +850,10 @@ fn process_command(
             content,
         } => {
             use crate::session_steer::{SteerStart, begin_steer};
+            if crate::held_messages::hold_steer(state, session_id, steer_id, &content) {
+                send_steer_outcome(out_tx, steer_id, crate::session_steer::SteerOutcome::Accepted);
+                return Ok(());
+            }
             match begin_steer(state, session_id, steer_id, content, true) {
                 SteerStart::Pending(pending) => {
                     let out_tx = out_tx.clone();
@@ -862,6 +867,9 @@ fn process_command(
         }
         ClientCommand::ForceSteer { session_id, steer_id } => {
             crate::session_steer::force_steer(state, session_id, steer_id);
+        }
+        ClientCommand::RemoveWaiting { session_id, message_id } => {
+            crate::held_messages::remove(state, session_id, message_id);
         }
         ClientCommand::Compact { session_id, model } => {
             maybe_retarget_single_subscription(subscribed_sessions, *legacy_subscribe, session_id);

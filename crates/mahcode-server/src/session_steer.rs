@@ -56,9 +56,10 @@ pub(crate) struct PendingSteer {
 
 /// The waiting-message list of a new turn: every change is announced.
 pub(crate) fn waiting_for(state: &AppState, session_id: SessionId) -> WaitingSteers {
-    let bus = state.event_bus.clone();
-    WaitingSteers::with_listener(move |messages, taken| {
-        let _ = bus.publish(SystemEvent::WaitingMessagesChanged { session_id, messages, taken });
+    let state = state.clone();
+    WaitingSteers::with_listener(move |mut messages, taken| {
+        messages.extend(crate::held_messages::entries(&state, session_id));
+        let _ = state.event_bus.publish(SystemEvent::WaitingMessagesChanged { session_id, messages, taken });
     })
 }
 

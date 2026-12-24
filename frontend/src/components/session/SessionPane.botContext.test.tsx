@@ -131,7 +131,7 @@ describe('SessionPane during a Bot Context update', () => {
     await emit({ type: 'bot_context_progress', stage: 'verifying', chunk: 8, chunks: 9 });
     // Overview closed: nothing anywhere.
     expect(document.body.textContent).not.toContain('Updating Bot Context');
-    expect(document.querySelector('[data-testid="compaction-progress-card"]')).toBeNull();
+    expect(document.querySelector('[data-testid="compaction-card"]')).toBeNull();
     expect(composer().disabled).toBe(false);
 
     const open = host.querySelector<HTMLButtonElement>('button[aria-label*="verview"]')!;
@@ -149,7 +149,7 @@ describe('SessionPane during a Bot Context update', () => {
     await emit({ type: 'bot_context_update_finished', ok: false, error: 'model refused' });
     expect(card()?.getAttribute('data-state')).toBe('failed');
     expect(row()).toContain('model refused');
-    expect(document.querySelector('[data-testid="compaction-progress-card"]')).toBeNull();
+    expect(document.querySelector('[data-testid="compaction-card"]')).toBeNull();
     expect(composer().disabled).toBe(false);
   });
 });

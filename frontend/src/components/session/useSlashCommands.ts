@@ -48,6 +48,7 @@ export function useSlashCommands({
 }): (content: string) => boolean {
   const { notify } = session;
   const running = session.state.running;
+  const compacting = session.state.compacting;
 
   return useCallback(
     (content: string) => {
@@ -55,6 +56,10 @@ export function useSlashCommands({
       if (!parsed) return false;
       if (parsed.kind === 'unknown') {
         notify(`Unknown command '${parsed.raw}'. Type /help for available commands.`);
+        return true;
+      }
+      if (compacting && ['model', 'compact', 'handoff'].includes(parsed.name)) {
+        notify(`/${parsed.name} is available once the compaction finishes.`);
         return true;
       }
       switch (parsed.name) {
@@ -111,6 +116,6 @@ export function useSlashCommands({
       }
       return true;
     },
-    [notify, running, session, model, watchdog, workspace, ui],
+    [notify, running, compacting, session, model, watchdog, workspace, ui],
   );
 }

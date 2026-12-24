@@ -151,6 +151,22 @@ impl CompactionRunGuard {
             });
     }
 
+    /// The user stopped it: the compaction ends, and nothing went wrong.
+    fn stopped(mut self) {
+        self.finished = true;
+        if let Ok(mut set) = ACTIVE_COMPACTIONS.write() {
+            set.remove(&self.session_id);
+        }
+        restore_session_status(&self.state, self.session_id, self.previous_status);
+        let _ = self
+            .state
+            .event_bus
+            .publish(SystemEvent::SessionStatusChanged {
+                session_id: self.session_id,
+                status: self.previous_status,
+            });
+    }
+
     fn fail(mut self, message: String) {
         self.finished = true;
         finish_compaction_error(
@@ -401,6 +417,7 @@ async fn compact_session_inner(
 
     // Compaction never starts or waits for a Bot Context update: the page as it
     // is now goes into the checkpoint. The idle sweep keeps it fresh.
+    let epoch = state.db.turn_epoch(session_id);
     let summarized = urgency
         .clone()
         .scope(crate::bot_compactor_summary::summarize_older(
@@ -415,7 +432,11 @@ async fn compact_session_inner(
     let summary = match summarized {
         Ok(summary) => summary,
         Err(err) => {
-            run_guard.fail(err.to_string());
+            if state.db.turn_epoch(session_id) == epoch {
+                run_guard.fail(err.to_string());
+            } else {
+                run_guard.stopped();
+            }
             return Err(err);
         }
     };
@@ -639,6 +660,12 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
                 continue;
             }
             if !has_assistant_turn_since_checkpoint(&state, &session_id) {
+                continue;
+            }
+            // Stop cancelled it: do not start it again before the next message.
+            if state.db.stop_latch_source(&session_id).ok().flatten()
+                == Some(crate::db::SessionStopSource::ManualUser)
+            {
                 continue;
             }
             {

@@ -1,7 +1,7 @@
 //! Agent mailboxes: one watched file per bot (see `mailbox`).
 
 use chrono::Utc;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, Row, params};
 
 use crate::db::Database;
 use crate::error::ServerError;
@@ -197,15 +197,5 @@ impl Database {
 
     pub(crate) fn delete_mailbox(&self, id: &str) -> Result<bool, ServerError> {
         Ok(self.lock().execute("DELETE FROM bot_mailboxes WHERE id = ?1", [id])? > 0)
-    }
-
-    /// Whether a mailbox exists in the database, for tests and diagnostics.
-    #[cfg(test)]
-    pub(crate) fn mailbox_count(&self) -> Result<i64, ServerError> {
-        Ok(self
-            .lock()
-            .query_row("SELECT COUNT(*) FROM bot_mailboxes", [], |r| r.get(0))
-            .optional()?
-            .unwrap_or(0))
     }
 }

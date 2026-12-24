@@ -46,6 +46,10 @@ mod git_watch;
 mod mailbox;
 mod mailbox_check;
 mod mailbox_message;
+#[cfg(test)]
+mod mailbox_test_support;
+#[cfg(test)]
+mod mailbox_tests;
 mod routes_mailbox;
 pub mod automation_describe;
 pub mod automation_runner;
@@ -268,6 +272,7 @@ mod session_wake;
 mod bot_wait;
 mod bot_catalog;
 mod db_bot_wakes;
+mod db_held_messages;
 pub(crate) mod routes_processes;
 pub(crate) mod charges_observer;
 #[cfg(test)]
@@ -323,6 +328,7 @@ mod model_favorites_tests;
 mod session_launch;
 mod session_steer;
 mod session_stop;
+mod held_messages;
 mod turn_queue;
 mod routes_relay;
 pub(crate) mod telegram;

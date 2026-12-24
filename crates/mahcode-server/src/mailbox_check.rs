@@ -144,17 +144,17 @@ fn bot_session(state: &AppState, m: &Mailbox) -> Option<SessionId> {
     state.db.get_bot(&m.bot_id).ok().flatten().map(|b| b.session_id)
 }
 
-/// Whether the bot can start a turn now: not stopped, asking, running,
-/// compacting or with turns in line.
+/// Whether a message can be handed over now: the bot is not stopped or asking,
+/// and is either idle or compacting, which keeps the message for afterwards
+/// (`held_messages`). A running turn is left alone.
 fn is_free(state: &AppState, session: SessionId) -> bool {
     !state.db.has_stop_latch(&session).unwrap_or(true)
         && matches!(state.db.pending_question_call(&session), Ok(None))
-        && !is_working(state, session)
+        && (crate::held_messages::should_hold(state, session) || !is_working(state, session))
 }
 
 fn is_working(state: &AppState, session: SessionId) -> bool {
-    crate::bot_compactor::is_compacting(&session)
-        || state.db.turn_queue_depth(session) > 0
+    state.db.turn_queue_depth(session) > 0
         || state.db.turn_lock(session).try_lock().is_err()
         || matches!(state.db.get_session(&session), Ok(Some(s)) if s.status == SessionStatus::Running)
 }
@@ -166,13 +166,19 @@ fn save(state: &AppState, m: &Mailbox) -> bool {
     })
 }
 
-/// Advance past the pending message if it is in the transcript.
+/// Advance past the pending message once it is accepted: in the transcript, or
+/// kept until a compaction ends.
 fn settle(state: &AppState, m: &mut Mailbox) -> bool {
     let arrived = m
         .pending_message_id
         .as_deref()
         .and_then(|id| Uuid::parse_str(id).ok())
-        .is_some_and(|id| state.db.message_exists(MessageId(id)).unwrap_or(false));
+        .map(MessageId)
+        .is_some_and(|id| {
+            // Held first: it moves from there into the transcript.
+            matches!(state.db.held_group(id), Ok(Some(_)))
+                || state.db.message_exists(id).unwrap_or(false)
+        });
     if arrived {
         m.last_commit = m.pending_commit.take();
         m.pending_message_id = None;
@@ -344,7 +350,7 @@ async fn deliver(
         return Report::NothingNew;
     }
     // The ticket comes before the latch check, so a later stop discards it.
-    let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session);
+    let mut ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session);
     if state.db.has_stop_latch(&session).unwrap_or(true) {
         m.pending_message_id = None;
         m.pending_commit = None;
@@ -353,6 +359,8 @@ async fn deliver(
         return commits.map_or(Report::Rewritten, Report::Waiting);
     }
     crate::message_origin::register_pending_via(message_id, VIA);
+    let messages = [(text.clone(), Some(message_id))];
+    ticket.hold(state, &messages, None, None, None);
     crate::session_launch::spawn_user_turn_with_ticket(state, session, message_id, text, None, ticket);
     let started = Instant::now();
     while started.elapsed() < ACCEPT_WAIT {
