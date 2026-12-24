@@ -1,4 +1,4 @@
-import { CalendarClock, FileText, Loader2, Palette, Send, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { CalendarClock, FileText, Loader2, Mailbox, Palette, Send, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Automation } from '../../../api/automationTypes';
 import type { BotView, PatchBotRequest } from '../../../api/bots';
@@ -11,10 +11,12 @@ import { resolveBotAvatar } from '../../bots/botVisuals';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings/SettingsParts';
 import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
 import { ModelPicker } from '../ModelPicker';
+import { AgentMailboxSection } from './AgentMailboxSection';
 import { BotSchedulesTab } from './BotSchedulesTab';
 import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from './context/contextText';
+import { useAgentMailbox } from './useAgentMailbox';
 
-export type BotSettingsTab = 'general' | 'avatar' | 'compaction' | 'schedules' | 'telegram';
+export type BotSettingsTab = 'general' | 'avatar' | 'compaction' | 'schedules' | 'mailbox' | 'telegram';
 
 export type BotSettingsPatch = Pick<
   PatchBotRequest,
@@ -130,6 +132,13 @@ const TELEGRAM_NAV_ITEM = {
   iconClass: 'bg-sky-500/15 text-sky-600 ring-sky-500/25 dark:text-sky-300',
 };
 
+const MAILBOX_NAV_ITEM = {
+  id: 'mailbox' as const,
+  label: 'Agent mailbox',
+  icon: Mailbox,
+  iconClass: 'bg-rose-500/15 text-rose-600 ring-rose-500/25 dark:text-rose-300',
+};
+
 function initialThreshold(value: number | null | undefined): number {
   return value != null && value > 0 ? value : snapAutoCompactTokens(null);
 }
@@ -177,13 +186,20 @@ export function BotSettingsForm({
   const [telegramEnabled, setTelegramEnabled] = useState(Boolean(bot.telegram_enabled));
   const [telegramImportant, setTelegramImportant] = useState(Boolean(bot.telegram_important));
   const [telegramEmoji, setTelegramEmoji] = useState(bot.telegram_emoji ?? '');
-  const navGroups = telegramSupported
-    ? [{ items: [...BOT_NAV_GROUPS[0]!.items, TELEGRAM_NAV_ITEM] }]
-    : BOT_NAV_GROUPS;
+  const mailbox = useAgentMailbox(api, botId);
+  const navGroups = [
+    {
+      items: [
+        ...BOT_NAV_GROUPS[0]!.items,
+        ...(mailbox.available ? [MAILBOX_NAV_ITEM] : []),
+        ...(telegramSupported ? [TELEGRAM_NAV_ITEM] : []),
+      ],
+    },
+  ];
   const [confirmDelete, setConfirmDelete] = useState(defaultConfirmDelete);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const busy = saving || deleting;
+  const busy = saving || deleting || mailbox.saving;
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -245,7 +261,7 @@ export function BotSettingsForm({
         telegramImportant !== Boolean(bot.telegram_important) ||
         telegramEmoji.trim() !== (bot.telegram_emoji ?? '')));
 
-  const canSave = !busy && trimmedName.length > 0 && isDirty;
+  const canSave = !busy && trimmedName.length > 0 && (isDirty || mailbox.dirty);
   const resolvedAvatar = resolveBotAvatar(icon);
 
   const handleConfirmDelete = async () => {
@@ -261,9 +277,16 @@ export function BotSettingsForm({
     }
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canSave) return;
+    if (mailbox.dirty) {
+      const ok = await mailbox.save();
+      if (!ok) setActiveTab('mailbox');
+      // Saved with nothing else to do: close, unless there is an error to read.
+      if (!isDirty && ok) onClose();
+      if (!ok || !isDirty) return;
+    }
     void onSave({
       name: trimmedName,
       description: normalizedDescription,
@@ -296,7 +319,7 @@ export function BotSettingsForm({
       onSelect={setActiveTab}
       onClose={onClose}
       closeDisabled={busy}
-      onSubmit={handleSubmit}
+      onSubmit={(event) => void handleSubmit(event)}
       showEyebrow
       header={
         <div className="flex min-w-0 items-center gap-2.5">
@@ -315,7 +338,7 @@ export function BotSettingsForm({
         </div>
       }
       footer={
-        activeTab === 'schedules' && !isDirty ? (
+        (activeTab === 'schedules' || activeTab === 'mailbox') && !isDirty && !mailbox.dirty ? (
           <button
             type="button"
             onClick={onClose}
@@ -339,7 +362,7 @@ export function BotSettingsForm({
               disabled={!canSave}
               className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-[12.5px] font-medium text-accent-fg shadow-xs transition-opacity hover:opacity-90 disabled:opacity-50"
             >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+              {saving || mailbox.saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
               Save settings
             </button>
           </>
@@ -743,6 +766,8 @@ export function BotSettingsForm({
             </SettingsGroup>
           </>
         ) : null}
+
+        {activeTab === 'mailbox' ? <AgentMailboxSection state={mailbox} disabled={saving || deleting} /> : null}
 
         {activeTab === 'schedules' ? (
           api && botId ? (
