@@ -121,7 +121,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
 [dry-run] would run: cargo test --workspace
 [dry-run] would run: cargo clippy --workspace -- -D warnings
 [dry-run] would run: ./scripts/check-naming.sh
-[dry-run] would stage version files: VERSION BUILD_NUMBER Cargo.toml Cargo.lock crates/*/Cargo.toml frontend/package.json frontend/package-lock.json website/package.json website/package-lock.json frontend/android/app/build.gradle frontend/ios/App/App.xcodeproj/project.pbxproj
+[dry-run] would stage version files: VERSION BUILD_NUMBER Cargo.toml Cargo.lock crates/*/Cargo.toml frontend/package.json frontend/package-lock.json website/package.json website/package-lock.json frontend/android/app/build.gradle frontend/ios/App/App.xcodeproj/project.pbxproj linux/Cargo.toml linux/Cargo.lock
 [dry-run] would run: git commit -m "chore(release): ${TAG} (build ${NEW_BUILD})"
 [dry-run] would run: git tag -a "${TAG}" -m "Release ${TAG} (build ${NEW_BUILD})"
 [dry-run] would run: git push origin main "${TAG}"
@@ -150,9 +150,18 @@ git add \
     website/package.json \
     website/package-lock.json \
     frontend/android/app/build.gradle \
-    frontend/ios/App/App.xcodeproj/project.pbxproj
+    frontend/ios/App/App.xcodeproj/project.pbxproj \
+    linux/Cargo.toml \
+    linux/Cargo.lock
 
 git commit -m "chore(release): ${TAG} (build ${NEW_BUILD})"
+
+# CI checks the committed files, so a version file left out must stop the tag.
+if ! git diff --quiet; then
+    echo "error: uncommitted changes remain after the release commit; not tagging:" >&2
+    git diff --name-only >&2
+    exit 1
+fi
 git tag -a "$TAG" -m "Release ${TAG} (build ${NEW_BUILD})"
 
 echo "==> Pushing main and $TAG to origin"
