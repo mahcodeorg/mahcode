@@ -88,7 +88,9 @@ fn git_error(stderr: &str) -> String {
         .unwrap_or("git failed");
     // ssh says why; git only says that it could not read.
     let ssh = lines.iter().find(|l| l.contains("Permission denied") || l.starts_with("ssh:"));
-    scrub(ssh.copied().unwrap_or(pick))
+    let line = ssh.copied().unwrap_or(pick);
+    let line = line.strip_prefix("fatal: ").or_else(|| line.strip_prefix("error: ")).unwrap_or(line);
+    scrub(line)
 }
 
 /// Remove credentials from every URL in `text` and cap its length.

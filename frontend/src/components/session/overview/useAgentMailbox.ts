@@ -121,7 +121,8 @@ export function useAgentMailbox(api: ApiClient | undefined, botId: string | unde
       const result = await checkMailbox(client, botId);
       // Only the status: edits not yet saved stay.
       setInfo(result.info);
-      setCheckResult(result.summary);
+      // A failure's text is already shown in the status.
+      setCheckResult(result.info.mailbox?.last_error ? 'Check failed.' : result.summary);
     } catch (err) {
       setError((err as Error).message || 'Could not check the mailbox');
     } finally {
