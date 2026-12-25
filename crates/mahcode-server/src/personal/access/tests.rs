@@ -133,6 +133,10 @@ async fn only_a_locked_bots_own_chat_is_offered_the_tool() {
     assert!(bot.tools(bot.session).get(tool::NAME).is_some());
     let listed = mcp::schemas(&bot.state, Some(bot.session));
     assert!(listed.iter().any(|t| t["name"] == tool::NAME));
+    // Antigravity is told the tool's arguments in words.
+    let engine = crate::dispatch_external::ExternalEngineKind::Antigravity;
+    let note = crate::personal::engine_home::tool_note(engine, &listed, false).unwrap();
+    assert!(note.contains("- request_access("), "{note}");
 
     // A session it started.
     let project = bot.state.db.get_bot(&bot.id).unwrap().unwrap().project_id;

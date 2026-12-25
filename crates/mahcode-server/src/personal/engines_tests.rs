@@ -64,51 +64,66 @@ fn claude_gets_only_the_switched_on_tools() {
 }
 
 #[test]
-fn antigravity_gets_deny_rules_and_no_skip_flag() {
+fn unlocked_antigravity_gets_rules_its_own_server_and_no_skip_flag() {
     let list = args(
         ExternalEngineKind::Antigravity,
-        &policy(BotPermissions::new_bot()),
+        &policy(BotPermissions { files: true, files_elsewhere: true, ..Default::default() }),
         SessionId::new(),
         &Host { mcp_servers: vec!["other".into()], ..Host::default() },
     );
-    assert_eq!(list.len(), 2);
+    assert_eq!(list.len(), 3);
+    assert_eq!(list[0], "--no-server");
     let settings: Value = serde_json::from_str(after(&list, "--settings")).unwrap();
     let rules = |k: &str| settings["permissions"][k].to_string();
-    assert!(rules("allow").contains("write_file(/home/x/bot)"));
-    assert!(!rules("allow").contains("command"));
+    assert!(rules("allow").contains("write_file(*)") && !rules("allow").contains("command"));
     assert!(rules("deny").contains("command(*)") && rules("deny").contains("mcp(other/*)"));
-    assert_eq!(settings["allowNonWorkspaceAccess"], false);
 }
 
 #[test]
-fn codex_is_sandboxed_and_says_what_it_cannot_do() {
-    let list = args(
+fn locked_antigravity_has_its_own_config_and_no_tool_of_its_own() {
+    let session = SessionId::new();
+    let everything =
+        BotPermissions { commands: true, browser: true, mcp: true, ..BotPermissions::new_bot() };
+    let list = args(ExternalEngineKind::Antigravity, &policy(everything), session, &Host::default());
+    let dir = list.iter().find_map(|a| a.strip_prefix("--gemini_dir=")).unwrap();
+    assert!(dir.ends_with(&format!("locked-engines/{session}/gemini")), "{dir}");
+    assert!(list.contains(&"--no-server".to_string()));
+    assert_eq!(after(&list, "--agent"), "locked");
+    assert!(!list.iter().any(|a| a == "--dangerously-skip-permissions"));
+    let settings: Value = serde_json::from_str(after(&list, "--settings")).unwrap();
+    assert_eq!(settings["allowNonWorkspaceAccess"], false);
+    assert_eq!(settings["permissions"]["allow"], serde_json::json!(["mcp(local-mahcode/*)"]));
+    let deny = settings["permissions"]["deny"].to_string();
+    for rule in ["read_file(*)", "write_file(*)", "command(*)", "execute_url(*)", "read_url(*)"] {
+        assert!(deny.contains(rule), "{rule}");
+    }
+    assert!(!deny.contains("/home/x/bot"));
+}
+
+#[test]
+fn codex_locked_takes_no_sandbox_flag_and_unlocked_stays_as_it_was() {
+    let locked = args(
         ExternalEngineKind::Codex,
         &policy(BotPermissions::new_bot()),
         SessionId::new(),
         &Host::default(),
     );
-    assert!(list.contains(&"sandbox_mode=\"workspace-write\"".to_string()), "{list:?}");
-    assert!(list.iter().all(|a| !a.contains("bypass")));
-    let weak = unenforced(Some("codex/default"), &BotPermissions::new_bot());
-    assert!(weak.contains_key("commands") && !weak.contains_key("files"));
-    assert!(unenforced(Some("wirellm/main"), &BotPermissions::default()).is_empty());
+    assert_eq!(locked, ["--strict-config", "--ignore-rules"]);
+    let open = BotPermissions { files: true, files_elsewhere: true, ..Default::default() };
+    let unlocked =
+        args(ExternalEngineKind::Codex, &policy(open), SessionId::new(), &Host::default());
+    assert!(unlocked.contains(&"sandbox_mode=\"danger-full-access\"".to_string()), "{unlocked:?}");
 }
 
 #[test]
-fn locked_notes_warn_without_refusing_antigravity_or_codex() {
-    for model in ["antigravity/gemini-4-hydrogen-medium", "codex/default"] {
-        let notes = locked_notes(Some(model));
-        let note = notes
-            .get("files_elsewhere")
-            .unwrap_or_else(|| panic!("missing files_elsewhere note for {model}"));
-        assert!(note.contains("prompt-instructed"), "{model}: {note}");
-        assert!(!note.contains("can't use"), "{model}: {note}");
-        assert!(notes.contains_key("commands"), "{model}: {notes:?}");
-        assert!(notes.contains_key("browser"), "{model}: {notes:?}");
+fn a_locked_bot_is_held_the_same_on_every_engine() {
+    for model in ["antigravity/gemini-4-hydrogen-medium", "codex/default", "claude-code/sonnet"] {
+        assert!(unenforced(Some(model), &BotPermissions::new_bot()).is_empty(), "{model}");
     }
-    let claude_notes = locked_notes(Some("claude-code/sonnet"));
-    assert!(!claude_notes.contains_key("files_elsewhere"));
-    assert!(claude_notes.contains_key("commands"));
-    assert!(claude_notes.contains_key("browser"));
+    let open = BotPermissions { files_elsewhere: true, files: true, ..Default::default() };
+    assert!(unenforced(Some("codex/default"), &open).contains_key("commands"));
+    assert!(unenforced(Some("wirellm/main"), &BotPermissions::default()).is_empty());
+    let notes = locked_notes();
+    assert!(!notes.contains_key("files_elsewhere"));
+    assert!(notes.contains_key("commands") && notes.contains_key("browser"));
 }

@@ -90,7 +90,14 @@ Unlocked, a bot behaves as before; with commands on, its file limits cannot hold
 - A background process started while unlocked that detached itself (`setsid`, `nohup`) survives locking.
 - A running turn keeps its old switches until the next message.
 - Attachments stored outside the folder, such as files added in the app, cannot be read by file tools.
-- Claude Code's web search runs at Anthropic; it is allowed with the web switch.
+- Claude Code's, Antigravity's and Codex's web search runs at their provider; it is allowed with the web switch.
+- While unlocked, `agy` runs in the folder and loads `.agents/` (hooks, plugins) and `AGENTS.md` from it. A bot with
+  "files elsewhere" on can already change anything; after locking, your own `agy` run in that folder would still load
+  what the bot wrote there.
+- Locking or unlocking an Antigravity or Codex bot starts a new engine conversation; the chat history is carried into it.
+- Antigravity and Codex keep a locked session's conversations in mahcode's data directory (`locked-engines/`), not in
+  `~/.gemini` or `~/.codex`, so their own history lists and mahcode's Antigravity import do not show them. Deleting the
+  bot or session deletes them.
 
 ## Folders the owner gives a locked bot
 
@@ -133,14 +140,47 @@ Limits:
 mahcode's own tools are filtered by the daemon for every engine (`guard.rs`): what is off is not listed, is refused when
 called, and arguments are narrowed to the bot's own schedules, notes and folder.
 
-| Engine | Locked | Unlocked: how, and what it cannot enforce | Checked |
-| --- | --- | --- | --- |
-| API models | Enforced: the daemon builds and runs the tools | Daemon tool list; nothing | real model |
-| Claude Code | Enforced: `--restricted`, no native file or shell tools (the sandboxed ones are served over MCP), no settings, CLAUDE.md, `@` mentions or git | `--tools`, `--allowedTools`; nothing | real model |
-| Antigravity | **Refused**: the bot cannot reply; its tools are not verified to stay in the folder | allow and deny rules; web search and some browser tools may stay | `agy` alone, not through mahcode |
-| Codex | **Refused**: the bot cannot reply; Codex reads any file | `sandbox_mode`, `web_search`, `approval_policy`; outside reads, commands, user MCP servers | not run (not installed) |
+While locked, every CLI engine gets the same tools mahcode sandboxes (`lock/mcp.rs`), over `/api/mcp` under a token
+that names the session and lists what it may call. No engine or model is refused.
 
-The settings page shows the engine's note next to the switch.
+| Engine | Locked | Unlocked: how, and what it cannot enforce | Checked (locked) |
+| --- | --- | --- | --- |
+| API models | The daemon builds and runs the tools | Daemon tool list; nothing | real model |
+| Claude Code | `--restricted`, no native file or shell tools, no settings, CLAUDE.md, `@` mentions or git | `--tools`, `--allowedTools`; nothing | real model |
+| Antigravity | Own config directory and empty working directory; an agent with no built-in tools but web search, plus deny rules | allow and deny rules; web search and some browser tools may stay | real model (Gemini Helium Low), `agy` 1.6.2 |
+| Codex | Own `CODEX_HOME` and empty working directory; no shell, image viewer or subagents; a permission profile that denies the whole disk | `sandbox_mode`, `web_search`, `approval_policy`; outside reads, commands, user MCP servers | real CLI 0.180.0 with a scripted model; no OpenAI sign-in |
+
+While unlocked, the settings page shows the engine's note next to the switch.
+
+### Antigravity and Codex while locked
+
+Both run hooks and start MCP servers found in their working directory and config directory, with the owner's rights,
+and the bot can write in its folder. So neither runs there. `personal/engine_home.rs`, `agy.rs` and `codex.rs` write,
+at every launch, under `<data>/locked-engines/<session>/`:
+
+- an empty working directory;
+- a config directory with mahcode as the only MCP server. The user's hooks, rules, `AGENTS.md`, skills, plugins and
+  other servers are not in it. Only the sign-in file is linked and, for Codex, the model and account settings copied.
+
+A resumed conversation can bring back the directory it started in, so only conversations made there are resumed.
+
+- **Antigravity**: `--gemini_dir`, `--no-server` (a shared server would not know the calling session), `--agent` with
+  `tools: [search_web]` or `[]`, and deny rules for files, commands and URLs. `permissions.allow` rules and
+  `allowNonWorkspaceAccess` alone do not confine its reads. It shows the model MCP tools without their arguments, so
+  the first message lists them.
+- **Codex**: `config.toml` with `default_permissions` denying `:root`, features off, `--strict-config`. `apply_patch`
+  stays declared and is refused. `sandbox_mode` is not set: it would override the profile.
+
+Not verified:
+
+- `--gemini_dir` is not in `agy --help`. An `agy` without it, or without the agent's tool list, fails to start or keeps
+  the deny rules.
+- Codex with a real OpenAI sign-in and its real models. A sign-in kept in the keyring may be tied to `CODEX_HOME`.
+- Sign-in to either CLI other than the desktop keyring (`agy`) or a token file, for example enterprise settings kept in
+  `agy`'s `settings.json`.
+- macOS. `send_telegram` with a file from these two engines.
+- `agy`'s built-in `manage_task`, `list_resources` and `read_resource` remain. With one server they reach mahcode only,
+  which refuses resources to this token.
 
 ## Skills
 
@@ -164,8 +204,7 @@ instructions say which skills it has and how to call them; the tool knows nothin
 - Code: `crates/mahcode-server/src/personal/skills/`.
 
 Limits: an unlocked bot runs as the owner and can start a program with another profile itself. A program that leaves
-its process group (`setsid`) is not reached. The engine rules above still apply: a locked bot on Codex or Antigravity
-cannot reply at all.
+its process group (`setsid`) is not reached.
 
 ## Telegram (step 2)
 

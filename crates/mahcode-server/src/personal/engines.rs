@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 use crate::bot_mcp_setup::McpLaunch;
 use crate::dispatch_external::{ExternalEngineKind, detect_external_engine};
 
+use super::engine_home::Home;
 use super::permissions::{BotPermissions, Permission};
+use crate::scoped_tokens::ScopedToken;
 use super::policy::Policy;
 
 /// Switches the engine behind `model` cannot fully enforce: key to a short
@@ -34,24 +36,10 @@ pub(crate) fn notes(model: Option<&str>) -> BTreeMap<&'static str, &'static str>
     entries.iter().map(|(p, note)| (p.key(), *note)).collect()
 }
 
-/// What the settings page says about a switch while the bot is locked.
-pub(crate) fn locked_notes(model: Option<&str>) -> BTreeMap<&'static str, String> {
+/// What the settings page says about a switch while the bot is locked. The
+/// lock holds the same on every engine.
+pub(crate) fn locked_notes() -> BTreeMap<&'static str, String> {
     let mut notes = BTreeMap::new();
-    match detect_external_engine(model, "", None) {
-        Some(ExternalEngineKind::Antigravity) => {
-            notes.insert(
-                Permission::FilesElsewhere.key(),
-                "While locked, Antigravity's own tools are only prompt-instructed to stay in the folder, not kernel-sandboxed.".into(),
-            );
-        }
-        Some(ExternalEngineKind::Codex) => {
-            notes.insert(
-                Permission::FilesElsewhere.key(),
-                "While locked, Codex's own tools are only prompt-instructed and workspace-write sandboxed, not read-locked to the folder.".into(),
-            );
-        }
-        None | Some(ExternalEngineKind::ClaudeCode) => {}
-    }
     if let Some(why) = super::lock::sandbox::unavailable() {
         notes.insert(
             Permission::Commands.key(),
@@ -75,6 +63,10 @@ pub(crate) fn unenforced(
     model: Option<&str>,
     permissions: &BotPermissions,
 ) -> BTreeMap<&'static str, &'static str> {
+    // The lock is enforced by every engine.
+    if permissions.locked() {
+        return BTreeMap::new();
+    }
     let mut notes = notes(model);
     notes.retain(|key, _| {
         !super::permissions::ALL.iter().any(|p| p.key() == *key && permissions.allows(*p))
@@ -102,7 +94,11 @@ pub(crate) fn args(
 ) -> Vec<String> {
     match engine {
         ExternalEngineKind::ClaudeCode => claude_args(policy, host),
+        ExternalEngineKind::Antigravity if policy.locked() => {
+            super::agy::args(&Home::current(session_id))
+        }
         ExternalEngineKind::Antigravity => agy_args(policy, host),
+        ExternalEngineKind::Codex if policy.locked() => super::codex::args(),
         ExternalEngineKind::Codex => codex_args(policy, session_id, host),
     }
 }
@@ -214,7 +210,7 @@ fn claude_args(policy: &Policy, host: &Host) -> Vec<String> {
     args
 }
 
-/// `agy` without `--dangerously-skip-permissions`: in print mode whatever
+/// Unlocked `agy` without `--dangerously-skip-permissions`: in print mode whatever
 /// would prompt is refused, and deny rules hold in every mode.
 fn agy_args(policy: &Policy, host: &Host) -> Vec<String> {
     let on = |p| policy.allows(p);
@@ -250,7 +246,8 @@ fn agy_args(policy: &Policy, host: &Host) -> Vec<String> {
         "trustedWorkspaces": [folder],
         "permissions": { "allow": allow, "deny": deny },
     });
-    vec!["--settings".into(), settings.to_string()]
+    // A shared server would not know which session calls mahcode.
+    vec!["--no-server".into(), "--settings".into(), settings.to_string()]
 }
 
 /// A TOML basic string (JSON escaping is compatible).
@@ -294,56 +291,84 @@ fn codex_args(policy: &Policy, session_id: SessionId, host: &Host) -> Vec<String
     overrides.into_iter().flat_map(|value| ["-c".to_string(), value]).collect()
 }
 
-/// The flags of one restricted launch and the files they point at.
+/// One restricted launch: its flags and what they point at.
 pub(crate) struct Launch {
     pub args: Vec<String>,
+    pub env: Vec<(&'static str, std::ffi::OsString)>,
+    /// Where to run instead of the folder.
+    pub cwd: Option<std::path::PathBuf>,
+    /// What a new conversation is told about its tools.
+    pub note: Option<String>,
     _mcp_config: Option<crate::external_permissions::McpConfigFile>,
+    /// Revoked when the turn ends.
+    _token: Option<ScopedToken>,
 }
 
-/// Write what a restricted launch needs and build its flags.
+/// The daemon's MCP URL and a token for `session_id` limited to the tools the
+/// policy offers it, with those tools' names. `None` without a known port.
+fn mcp_grant(
+    state: &crate::AppState,
+    policy: &Policy,
+    session_id: SessionId,
+) -> Option<(String, ScopedToken, Vec<String>)> {
+    let port = crate::mcp_client::listen_port()?;
+    let locked_tools: Vec<String> = super::lock::mcp::schemas(state, Some(session_id))
+        .iter()
+        .filter_map(|tool| tool["name"].as_str().map(String::from))
+        .collect();
+    let allowed: Vec<String> = crate::mcp_bot_tools::tools_catalog()
+        .iter()
+        .chain(crate::mcp_tools::tools_catalog().iter())
+        .chain(crate::mcp_automation_tools::tools_catalog().iter())
+        .chain(crate::browser_pin::tools_catalog().iter())
+        .chain(crate::session_ttl::tools_catalog().iter())
+        .chain(crate::telegram::tool::tools_catalog().iter())
+        .filter_map(|tool| tool["name"].as_str())
+        .chain(["memory_search", "memory_remember"])
+        .chain(crate::personal::messages::tool::offered(state, session_id))
+        .chain(crate::personal::skills::tool::offered(state, session_id))
+        .filter(|name| super::guard::offers(policy, name))
+        .map(str::to_string)
+        .chain(locked_tools)
+        .collect();
+    let names: Vec<&str> = allowed.iter().map(String::as_str).collect();
+    let token = crate::scoped_tokens::issue(
+        session_id,
+        &names,
+        crate::scoped_tokens::DEFAULT_SCOPED_TOKEN_TTL,
+    );
+    Some((format!("http://127.0.0.1:{port}/api/mcp"), token, allowed))
+}
+
+/// The entries `tools/list` gives a token allowed `names`.
+fn listed(state: &crate::AppState, session_id: SessionId, names: &[String]) -> Vec<Value> {
+    let mut tools = crate::bot_catalog::tools_list_for(state, Some(session_id))["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    tools.extend(super::lock::mcp::schemas(state, Some(session_id)));
+    tools.retain(|tool| tool["name"].as_str().is_some_and(|n| names.iter().any(|a| a == n)));
+    tools
+}
+
+/// Write what a restricted launch needs and build its flags. An error means the
+/// engine must not be started.
 pub(crate) fn prepare(
     state: &crate::AppState,
     policy: &Policy,
     engine: ExternalEngineKind,
     session_id: SessionId,
-) -> Launch {
+) -> std::io::Result<Launch> {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
     let mcp_on = policy.allows(Permission::Mcp);
     let mut host = Host { launch: Some(McpLaunch::current()), ..Host::default() };
-    let mut config = None;
+    let (mut config, mut token, mut env, mut cwd, mut note) = (None, None, Vec::new(), None, None);
     match engine {
         ExternalEngineKind::ClaudeCode => {
             let servers = if mcp_on { claude_user_servers(&home) } else { Default::default() };
             host.mcp_servers = servers.keys().cloned().collect();
-            let locked_tools: Vec<String> = super::lock::mcp::schemas(state, Some(session_id))
-                .iter()
-                .filter_map(|tool| tool["name"].as_str().map(String::from))
-                .collect();
             // Without a known port the bot gets no mahcode tools.
-            let mcp = crate::mcp_client::listen_port().map(|port| {
-                let allowed: Vec<String> = crate::mcp_bot_tools::tools_catalog()
-                    .iter()
-                    .chain(crate::mcp_tools::tools_catalog().iter())
-                    .chain(crate::mcp_automation_tools::tools_catalog().iter())
-                    .chain(crate::browser_pin::tools_catalog().iter())
-                    .chain(crate::session_ttl::tools_catalog().iter())
-                    .chain(crate::telegram::tool::tools_catalog().iter())
-                    .filter_map(|tool| tool["name"].as_str())
-                    .chain(["memory_search", "memory_remember"])
-                    .chain(crate::personal::messages::tool::offered(state, session_id))
-                    .chain(crate::personal::skills::tool::offered(state, session_id))
-                    .filter(|name| super::guard::offers(policy, name))
-                    .map(str::to_string)
-                    .chain(locked_tools)
-                    .collect();
-                let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
-                let token = crate::scoped_tokens::issue(
-                    session_id,
-                    &allowed,
-                    crate::scoped_tokens::DEFAULT_SCOPED_TOKEN_TTL,
-                );
-                (format!("http://127.0.0.1:{port}/api/mcp"), token)
-            });
+            let mcp = mcp_grant(state, policy, session_id).map(|(url, token, _)| (url, token));
             match crate::external_permissions::McpConfigFile::write_restricted(session_id, servers, mcp)
             {
                 Ok(file) => {
@@ -355,10 +380,36 @@ pub(crate) fn prepare(
                 }
             }
         }
+        ExternalEngineKind::Antigravity | ExternalEngineKind::Codex if policy.locked() => {
+            let private = Home::current(session_id);
+            let grant = mcp_grant(state, policy, session_id);
+            let server = grant.as_ref().map(|(url, token, _)| (url.as_str(), token.as_str()));
+            if engine == ExternalEngineKind::Antigravity {
+                super::agy::write(&private, &home.join(".gemini"), policy, session_id, server)?;
+            } else {
+                let user = crate::codex_discovery::codex_home().unwrap_or_default();
+                super::codex::write(&private, &user, policy, session_id, server)?;
+                env.push(("CODEX_HOME", private.codex().into_os_string()));
+            }
+            cwd = Some(private.workspace());
+            if let Some((_, grant, names)) = grant {
+                let tools = listed(state, session_id, &names);
+                let web = policy.allows(Permission::Web);
+                note = super::engine_home::tool_note(engine, &tools, web);
+                token = Some(grant);
+            }
+        }
         ExternalEngineKind::Antigravity => host.mcp_servers = agy_user_servers(&home),
         ExternalEngineKind::Codex => {}
     }
-    Launch { args: args(engine, policy, session_id, &host), _mcp_config: config }
+    Ok(Launch {
+        args: args(engine, policy, session_id, &host),
+        env,
+        cwd,
+        note,
+        _mcp_config: config,
+        _token: token,
+    })
 }
 
 /// Claude Code's user-scope MCP servers, without ones that are mahcode itself.

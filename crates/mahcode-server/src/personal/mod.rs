@@ -4,6 +4,9 @@
 //! permission switches that the daemon enforces on every tool it offers.
 
 pub(crate) mod access;
+pub(crate) mod agy;
+pub(crate) mod codex;
+pub(crate) mod engine_home;
 pub(crate) mod engines;
 pub(crate) mod guard;
 pub(crate) mod home;
@@ -29,3 +32,6 @@ mod policy_tests;
 #[cfg(test)]
 #[path = "engines_tests.rs"]
 mod engines_tests;
+#[cfg(test)]
+#[path = "engine_home_tests.rs"]
+mod engine_home_tests;

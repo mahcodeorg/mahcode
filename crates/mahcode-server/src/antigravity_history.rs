@@ -82,13 +82,18 @@ pub struct ParsedToolCall {
 /// Prefers `transcript_full.jsonl` for complete, untruncated content.
 pub fn transcript_path(conv_id: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    let base = PathBuf::from(home)
+    let mut base = PathBuf::from(home)
         .join(".gemini")
         .join("antigravity-cli")
         .join("brain")
         .join(conv_id)
         .join(".system_generated")
         .join("logs");
+    if !base.is_dir() {
+        // A locked bot's conversations are kept in its session's directory.
+        let data = crate::daemon::default_data_dir();
+        base = crate::personal::engine_home::transcript_dir(&data, conv_id)?;
+    }
     let full = base.join("transcript_full.jsonl");
     if full.exists() {
         return Some(full);

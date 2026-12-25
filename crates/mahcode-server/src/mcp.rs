@@ -878,6 +878,10 @@ pub async fn mcp_handler(
         ))
         .into_response();
     }
+    // A notification gets no body; strict clients (Codex) drop one that does.
+    if request.id.is_none() && request.method.starts_with("notifications/") {
+        return StatusCode::ACCEPTED.into_response();
+    }
     if !should_stream_ndjson(&headers, &request) {
         return Json(
             handle_mcp_request_streaming_with_session(

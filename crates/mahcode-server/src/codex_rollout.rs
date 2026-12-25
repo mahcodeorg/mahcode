@@ -91,7 +91,12 @@ pub fn find_rollout(thread_id: &str) -> Option<PathBuf> {
     {
         return Some(path.clone());
     }
-    let path = find_rollout_in(&sessions_dir()?, thread_id)?;
+    let path = sessions_dir()
+        .and_then(|sessions| find_rollout_in(&sessions, thread_id))
+        // A locked bot's threads are kept in its session's directory.
+        .or_else(|| {
+            crate::personal::engine_home::rollout(&crate::daemon::default_data_dir(), thread_id)
+        })?;
     if let Ok(mut cache) = path_cache().lock() {
         cache.insert(thread_id.to_string(), path.clone());
     }

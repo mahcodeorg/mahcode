@@ -251,3 +251,19 @@ async fn scoped_caller_allows_permission_prompt_and_binds_scope_session_id() {
     let bad_rpc: JsonRpcResponse = serde_json::from_slice(&bad_bytes).unwrap();
     assert_eq!(bad_rpc.error.unwrap().code, ERR_FORBIDDEN);
 }
+
+#[tokio::test]
+async fn a_notification_over_http_is_accepted_without_a_body() {
+    let h = harness();
+    let mut request = rpc("notifications/initialized", None);
+    request.id = None;
+    let response = crate::mcp::mcp_handler(
+        axum::extract::State(h.state),
+        axum::http::HeaderMap::new(),
+        None,
+        axum::Json(request),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    assert!(to_bytes(response.into_body(), 1024).await.unwrap().is_empty());
+}

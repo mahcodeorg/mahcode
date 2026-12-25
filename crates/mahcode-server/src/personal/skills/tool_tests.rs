@@ -317,7 +317,12 @@ async fn no_switch_and_no_engine_takes_it_away() {
         let flags = |engine| args(engine, &policy, bot.session_id, &Host::default()).join(" ");
         assert!(flags(ClaudeCode).contains("mcp__local-mahcode"), "{name}");
         assert!(flags(Antigravity).contains("mcp(local-mahcode/*)"), "{name}");
-        assert!(flags(Codex).contains("approval_policy=\"never\""), "{name}");
+        if policy.locked() {
+            let config = crate::personal::codex::config("", &policy, bot.session_id, None);
+            assert!(config.contains("approval_policy = \"never\""), "{name}");
+        } else {
+            assert!(flags(Codex).contains("approval_policy=\"never\""), "{name}");
+        }
     }
 }
 
