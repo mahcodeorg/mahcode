@@ -37,21 +37,22 @@ fn filters_empty_tool_and_system_messages_and_keeps_order() {
         msg(Role::Tool, "tool out"),
         msg(Role::Assistant, " second "),
     ];
-    let block = catch_up_block(&messages, &Default::default(), "now", 40_000).unwrap();
+    let block = catch_up_block(&messages, &Default::default(), "now", 40_000).unwrap().text;
     assert_eq!(block, format!("{HEAD}User: first\n\nAssistant: second\n\n{TAIL}"));
 }
 
 #[test]
 fn excludes_exactly_one_occurrence_of_the_current_prompt() {
     let messages = [msg(Role::User, "again"), msg(Role::Assistant, "ok"), msg(Role::User, "again")];
-    let block = catch_up_block(&messages, &Default::default(), "again", 40_000).unwrap();
+    let block = catch_up_block(&messages, &Default::default(), "again", 40_000).unwrap().text;
     assert_eq!(block, format!("{HEAD}User: again\n\nAssistant: ok\n\n{TAIL}"));
 }
 
 #[test]
 fn cap_keeps_the_newest_messages_and_notes_the_omission() {
     let messages = [msg(Role::User, "old message"), msg(Role::Assistant, "newer"), msg(Role::User, "newest")];
-    // "Assistant: newer\n\n" (18) + "User: newest\n\n" (14) fit in 32.
-    let block = catch_up_block(&messages, &Default::default(), "prompt", 32).unwrap();
-    assert_eq!(block, format!("{HEAD}[earlier messages omitted]\n\nAssistant: newer\n\nUser: newest\n\n{TAIL}"));
+    // "Assistant: newer\n\n" (5 tokens) + "User: newest\n\n" (4) fit in 9.
+    let block = catch_up_block(&messages, &Default::default(), "prompt", 9).unwrap();
+    assert_eq!((block.included, block.omitted), (2, 1));
+    assert_eq!(block.text, format!("{HEAD}[earlier messages omitted]\n\nAssistant: newer\n\nUser: newest\n\n{TAIL}"));
 }

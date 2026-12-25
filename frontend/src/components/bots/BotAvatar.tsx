@@ -17,6 +17,8 @@ export interface BotAvatarProps {
   alt?: string;
   /** Shows an animated compacting ring and corner spinner badge on the avatar. */
   compacting?: boolean;
+  /** What the badge is named while `compacting`. */
+  compactingLabel?: string;
   /** Expression/motion mood for the animated robot avatar. */
   mood?: BotAvatarMood;
   /** Enable CSS motion and blinking (default true). */
@@ -36,6 +38,7 @@ export function BotAvatar({
   className,
   alt,
   compacting = false,
+  compactingLabel = 'Compacting…',
   mood = 'idle',
   animate = true,
   idlePoses = true,
@@ -92,12 +95,12 @@ export function BotAvatar({
     <div
       className={clsx('relative inline-flex shrink-0', sizeClass)}
       data-bot-compacting="true"
-      title="Compacting…"
+      title={compactingLabel}
     >
       {avatar}
       <span
         role="img"
-        aria-label="Compacting…"
+        aria-label={compactingLabel}
         className="absolute -bottom-1 -right-1 z-20 flex h-5 w-5 items-center justify-center rounded-full border-2 border-[rgb(var(--panel))] bg-accent text-accent-fg shadow-sm"
       >
         <Loader2 className="h-3 w-3 animate-spin" aria-hidden />

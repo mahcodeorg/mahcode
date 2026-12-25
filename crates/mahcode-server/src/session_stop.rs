@@ -60,8 +60,10 @@ pub(crate) async fn stop_session(
 
 /// The Stop button. During a compaction it cancels the compaction, and the
 /// messages waiting for it are still answered; otherwise it is [`begin_stop`].
+/// A summary for a model switch is part of sending, so stopping it stops that.
 pub(crate) fn begin_user_stop(state: &AppState, id: SessionId) -> Result<PendingStop, ServerError> {
-    let keep = crate::bot_compactor::is_compacting(&id).then_some(id);
+    let switching = crate::migration_state::active_migration(state, &id).is_some();
+    let keep = (crate::bot_compactor::is_compacting(&id) && !switching).then_some(id);
     stop_tree(state, id, keep)
 }
 

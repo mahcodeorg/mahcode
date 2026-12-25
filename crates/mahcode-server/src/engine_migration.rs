@@ -13,9 +13,7 @@ use mahcode_core::{MessageId, Role, SessionId};
 use crate::AppState;
 use crate::db::{MessageRecord, ToolCallRecord};
 use crate::dispatch::is_compaction_continuation;
-
-/// Upper bound on a migrated transcript; the newest messages are kept.
-pub(crate) const MIGRATION_MAX_CHARS: usize = 60_000;
+use crate::engine_switch::{SwitchPlan, estimate_tokens};
 
 const HEADER: &str = "[mahcode: this conversation started with another model. The prior conversation from this session follows so you can continue it.]";
 pub(crate) const OMITTED: &str = "[earlier messages omitted]";
@@ -36,10 +34,6 @@ pub(crate) struct PortableContext {
     pub omitted: usize,
     /// True when `omitted > 0`.
     pub truncated: bool,
-    /// Formatted entries that were dropped because the cap was reached (oldest first).
-    pub dropped: Vec<String>,
-    /// Display label of the native model that summarized `dropped`, when bridged.
-    pub bridge_model: Option<String>,
 }
 
 /// Render the session's prior conversation for an engine that has no
@@ -48,13 +42,13 @@ pub(crate) fn portable_context(
     state: &AppState,
     session_id: SessionId,
     current_prompt: &str,
-    max_chars: usize,
+    max_tokens: usize,
 ) -> Option<PortableContext> {
     let messages = state.db.list_messages(&session_id).ok()?;
     let tool_calls = state.db.list_tool_calls(&session_id).unwrap_or_default();
     let messages = crate::engine_checkpoint::with_bot_checkpoint(state, session_id, messages);
     let senders = crate::automated_messages::senders(&state.db, session_id);
-    portable_context_from_records(&messages, &tool_calls, &senders, current_prompt, max_chars)
+    portable_context_from_records(&messages, &tool_calls, &senders, current_prompt, max_tokens)
 }
 
 /// Pure implementation of [`portable_context`] operating on pre-loaded records.
@@ -63,7 +57,7 @@ pub(crate) fn portable_context_from_records(
     tool_calls: &[ToolCallRecord],
     senders: &Senders,
     current_prompt: &str,
-    max_chars: usize,
+    max_tokens: usize,
 ) -> Option<PortableContext> {
     let checkpoint_idx = messages
         .iter()
@@ -75,7 +69,7 @@ pub(crate) fn portable_context_from_records(
             let block = if body.is_empty() {
                 None
             } else {
-                Some(crate::engine_checkpoint::summary_block(body, max_chars))
+                Some(body.to_string())
             };
             (block, &messages[idx + 1..])
         }
@@ -117,10 +111,14 @@ pub(crate) fn portable_context_from_records(
         return None;
     }
 
-    let mut summary_block = summary_block;
+    // Everything goes as it is when it fits; only then is anything condensed.
+    let whole: usize = summary_block.iter().chain(&kept).map(|part| estimate_tokens(part)).sum();
+    let summary_cap = if whole <= max_tokens { usize::MAX } else { max_tokens.saturating_mul(2) };
+    let render = |body: &str| crate::engine_checkpoint::summary_block(body, summary_cap);
+    let mut summary_block = summary_block.map(|body| render(&body));
     let fit = |block: &Option<String>| {
-        let used = block.as_ref().map_or(0, |s| s.chars().count());
-        fit_newest(&kept, max_chars.saturating_sub(used))
+        let used = block.as_deref().map_or(0, estimate_tokens);
+        fit_newest(&kept, max_tokens.saturating_sub(used))
     };
     let (mut start, mut omitted) = fit(&summary_block);
     // A handoff or combine briefing is already a summary: when it would fall
@@ -128,12 +126,11 @@ pub(crate) fn portable_context_from_records(
     if summary_block.is_none()
         && let Some(briefing) = crate::engine_checkpoint::omitted_briefing(tail, &kept[start..])
     {
-        summary_block = Some(crate::engine_checkpoint::summary_block(&briefing, max_chars));
+        summary_block = Some(render(&briefing));
         (start, omitted) = fit(&summary_block);
     }
     let included = kept.len() - start;
     let truncated = omitted > 0;
-    let dropped = kept[..start].to_vec();
 
     let mut text = format!("{HEADER}\n\n");
     if let Some(summary) = summary_block {
@@ -152,8 +149,6 @@ pub(crate) fn portable_context_from_records(
         included,
         omitted,
         truncated,
-        dropped,
-        bridge_model: None,
     })
 }
 
@@ -184,12 +179,12 @@ pub(crate) fn format_entry(
 }
 
 /// Walk backwards from the newest entry, accumulating whole entries while their
-/// total character count fits within `max_chars`. Returns `(start_index, omitted_count)`.
-pub(crate) fn fit_newest(entries: &[String], max_chars: usize) -> (usize, usize) {
+/// estimated token count fits within `max_tokens`. Returns `(start_index, omitted_count)`.
+pub(crate) fn fit_newest(entries: &[String], max_tokens: usize) -> (usize, usize) {
     let mut used = 0;
     let mut start = entries.len();
-    while start > 0 && used + entries[start - 1].chars().count() <= max_chars {
-        used += entries[start - 1].chars().count();
+    while start > 0 && used + estimate_tokens(&entries[start - 1]) <= max_tokens {
+        used += estimate_tokens(&entries[start - 1]);
         start -= 1;
     }
     (start, start)
@@ -263,7 +258,7 @@ fn truncate_end(text: &str, max_chars: usize) -> String {
     format!("{head}...")
 }
 
-/// Human-facing description of a session moving between engines.
+/// What the switch card says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MigrationNotice {
     /// Engine key the session last ran on (`antigravity`, `claude_code`, `codex`, `native`).
@@ -274,14 +269,9 @@ pub(crate) struct MigrationNotice {
     pub to_model: Option<String>,
     /// Messages carried into the new engine.
     pub carried: usize,
-    /// Messages dropped because the transcript did not fit.
+    /// Older messages the new engine did not receive.
     pub omitted: usize,
-    /// Whether the dropped turns were left out (`Direct`) or summarized (`Bridged`).
-    pub method: crate::engine_bridge_summary::MigrationMethod,
-    /// Display label of the native model that generated the bridge summary, if any.
-    pub bridge_model: Option<String>,
-    /// Strategy chosen for this migration (`as_is`, `summarize`, `fresh`).
-    pub strategy: mahcode_core::MigrationStrategy,
+    pub plan: SwitchPlan,
 }
 
 /// Display name for an engine key (`antigravity` -> `Antigravity`,
@@ -297,7 +287,6 @@ pub(crate) fn engine_display(key: &str) -> &str {
 }
 
 /// Decide whether a turn is migrating between engines and build its notice.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn migration_notice(
     last_engine: Option<&str>,
     to_engine: &str,
@@ -305,9 +294,7 @@ pub(crate) fn migration_notice(
     carried: usize,
     omitted: usize,
     has_prior_context: bool,
-    method: crate::engine_bridge_summary::MigrationMethod,
-    bridge_model: Option<String>,
-    strategy: mahcode_core::MigrationStrategy,
+    plan: SwitchPlan,
 ) -> Option<MigrationNotice> {
     let from = last_engine?;
     if from == to_engine || !has_prior_context {
@@ -319,69 +306,67 @@ pub(crate) fn migration_notice(
         to_model,
         carried,
         omitted,
-        method,
-        bridge_model,
-        strategy,
+        plan,
     })
+}
+
+/// One short line, and a detail only when something was not carried as it was.
+fn migration_card_text(notice: &MigrationNotice) -> (String, Vec<String>) {
+    let to = engine_display(&notice.to);
+    let left_out = match notice.omitted {
+        1 => "1 older message left out".to_string(),
+        n => format!("{n} older messages left out"),
+    };
+    let mut notes = Vec::new();
+    let detail = if notice.plan.fresh {
+        Some("started fresh".to_string())
+    } else if let Some(model) = &notice.plan.summarized_by {
+        notes.push(format!("Summary written by {model}."));
+        Some("earlier messages summarized".to_string())
+    } else if notice.plan.summary_failed {
+        Some(match notice.omitted {
+            0 => "summary failed".to_string(),
+            _ => format!("summary failed, {left_out}"),
+        })
+    } else {
+        (notice.omitted > 0).then_some(left_out)
+    };
+    if notice.omitted > 0 {
+        notes.push("Older messages stay in this chat; the new model did not receive them.".to_string());
+    }
+    let headline = match detail {
+        Some(detail) => format!("Switched to {to} · {detail}"),
+        None => format!("Switched to {to}"),
+    };
+    (headline, notes)
 }
 
 /// Format `(args, output)` JSON payloads for a `session_migration` tool card.
 pub(crate) fn migration_card_payloads(notice: &MigrationNotice) -> (serde_json::Value, String) {
     let from_name = engine_display(&notice.from);
     let to_name = engine_display(&notice.to);
-    let method_str = match notice.method {
-        crate::engine_bridge_summary::MigrationMethod::Direct => "direct",
-        crate::engine_bridge_summary::MigrationMethod::Bridged => "bridged",
+    let strategy = if notice.plan.fresh {
+        mahcode_core::MigrationStrategy::Fresh
+    } else if notice.plan.summarized_by.is_some() {
+        mahcode_core::MigrationStrategy::Summarize
+    } else {
+        mahcode_core::MigrationStrategy::AsIs
     };
+    let (headline, notes) = migration_card_text(notice);
+    // The card's one line in a client: the move, and what was not as it was.
+    let note = headline.split_once(" · ").map(|(_, detail)| detail);
     let args = serde_json::json!({
         "from": from_name,
         "to": to_name,
         "model": notice.to_model,
+        "note": note,
     });
-    let mut notes = vec![
-        "The previous engine's own conversation state (its todo list, running subagents and open tool calls) stays behind.".to_string(),
-    ];
-    if notice.strategy == mahcode_core::MigrationStrategy::Fresh {
-        notes.push(
-            "The prior conversation was intentionally not carried over (fresh start).".to_string(),
-        );
-    } else if notice.strategy == mahcode_core::MigrationStrategy::Summarize {
-        let by = notice
-            .bridge_model
-            .as_deref()
-            .map(|m| format!(" by {m}"))
-            .unwrap_or_default();
-        notes.push(format!(
-            "The prior conversation was summarized{by} before migrating."
-        ));
-    } else if notice.method == crate::engine_bridge_summary::MigrationMethod::Bridged {
-        let by = notice
-            .bridge_model
-            .as_deref()
-            .map(|m| format!(" by {m}"))
-            .unwrap_or_default();
-        notes.push(format!(
-            "The earlier part of the conversation ({} older messages) was summarized{by} instead of being dropped.",
-            notice.omitted
-        ));
-    } else if notice.omitted > 0 {
-        notes.push(format!(
-            "{} older messages did not fit and were left out; a summary of the earlier conversation is included when one exists.",
-            notice.omitted
-        ));
-    }
-    let headline = crate::migration_state::migration_headline(
-        notice.strategy,
-        notice.bridge_model.as_deref(),
-        from_name,
-        to_name,
-    );
     let output = serde_json::json!({
         "status": "migrated",
         "headline": headline,
-        "method": method_str,
-        "strategy": notice.strategy.as_str(),
-        "summary_model": notice.bridge_model,
+        "method": if notice.plan.summarized_by.is_some() { "bridged" } else { "direct" },
+        "strategy": strategy.as_str(),
+        "summary_model": notice.plan.summarized_by,
         "from": from_name,
         "to": to_name,
         "model": notice.to_model,
@@ -407,144 +392,16 @@ pub(crate) fn emit_migration_card(
     card.flush(state, session_id);
 }
 
-/// Emit a migration card when a native turn takes over from an external engine,
-/// summarizing the session in-place via `handoff_session(..., override_current: true)`
-/// when the session's strategy is `Summarize`. Returns `false` if cancelled
-/// mid-migration.
-pub(crate) async fn prepare_native_migration(
+/// Register a [`mahcode_agent::CancellationToken`] for the session and, when a
+/// native turn takes over from an external engine, note it in the transcript.
+/// The history itself is already whole (or compacted by the switch).
+pub(crate) fn start_native_turn(
     state: &AppState,
     session_record: &crate::db::SessionRecord,
-    history: &mut Vec<mahcode_core::Message>,
-    user_content: &str,
+    carried: usize,
     model_id: &str,
-    cancel_token: &mahcode_agent::CancellationToken,
-) -> bool {
-    let Some(from_key) = session_record
-        .last_engine
-        .as_deref()
-        .filter(|from| *from != "native")
-    else {
-        return true;
-    };
-    if history.is_empty() {
-        return true;
-    }
-    let requested = session_record
-        .migration_strategy
-        .as_deref()
-        .and_then(|s| s.parse::<mahcode_core::MigrationStrategy>().ok())
-        .unwrap_or_default();
-    let summary_model_id = if requested == mahcode_core::MigrationStrategy::Summarize {
-        crate::engine_bridge_summary::resolve_bridge_model(state, Some(session_record))
-    } else {
-        None
-    };
-    let preview_summary_label = summary_model_id
-        .as_deref()
-        .map(|id| crate::engine_prompt::model_display_label(state, id));
-    let from_name = engine_display(from_key);
-    let to_name = engine_display("native");
-    let to_model = Some(crate::engine_prompt::model_display_label(state, model_id));
-    let headline = crate::migration_state::migration_headline(
-        requested,
-        preview_summary_label.as_deref(),
-        from_name,
-        to_name,
-    );
-    let guard = crate::migration_state::MigrationGuard::start(
-        state.clone(),
-        session_record.id,
-        crate::migration_state::ActiveMigration {
-            from: from_name.to_string(),
-            from_key: from_key.to_string(),
-            to: to_name.to_string(),
-            to_key: "native".to_string(),
-            model: to_model,
-            strategy: requested.as_str().to_string(),
-            summary_model: preview_summary_label,
-            headline,
-        },
-    );
-    let (effective, summary_model) = match requested {
-        mahcode_core::MigrationStrategy::AsIs => (mahcode_core::MigrationStrategy::AsIs, None),
-        mahcode_core::MigrationStrategy::Summarize => {
-            if let Some(summary_model_id) = summary_model_id {
-                let handoff = tokio::select! {
-                    _ = cancel_token.cancelled() => {
-                        drop(guard);
-                        return false;
-                    }
-                    res = crate::dispatch_handoff::handoff_session(
-                        state,
-                        session_record.id,
-                        Some(summary_model_id),
-                        true,
-                        true,
-                    ) => res,
-                };
-                match handoff {
-                    Ok(resp) => {
-                        *history = crate::dispatch::load_session_history(&state.db, &session_record.id)
-                            .unwrap_or_default();
-                        let _ = state.db.insert_message(&mahcode_core::Message::user(
-                            session_record.id,
-                            user_content,
-                        ));
-                        let label = crate::engine_prompt::model_display_label(state, &resp.model);
-                        (mahcode_core::MigrationStrategy::Summarize, Some(label))
-                    }
-                    Err(error) => {
-                        tracing::warn!(
-                            session_id = %session_record.id,
-                            error = %error,
-                            "native migration handoff failed; falling back to as_is"
-                        );
-                        (mahcode_core::MigrationStrategy::AsIs, None)
-                    }
-                }
-            } else {
-                tracing::warn!(
-                    session_id = %session_record.id,
-                    "native migration summarize skipped: no native summarizing model available; falling back to as_is"
-                );
-                (mahcode_core::MigrationStrategy::AsIs, None)
-            }
-        }
-        mahcode_core::MigrationStrategy::Fresh => {
-            // Native Fresh falls back to AsIs: handoff/compaction has no empty-checkpoint
-            // primitive and we do not invent a new transcript-hiding mechanism.
-            tracing::warn!(
-                session_id = %session_record.id,
-                "fresh migration strategy is not supported for native targets; falling back to as_is"
-            );
-            (mahcode_core::MigrationStrategy::AsIs, None)
-        }
-    };
-    maybe_emit_native_migration(
-        state,
-        session_record,
-        history.len(),
-        model_id,
-        effective,
-        summary_model,
-    );
-    // Record native before finishing the migration guard so mid-turn follow-ups
-    // never re-trigger migration preview for the previous engine.
-    record_last_engine(state, session_record.id, "native");
-    guard.finish(history.len(), 0, "direct");
-    true
-}
-
-/// Register a [`mahcode_agent::CancellationToken`] for `session_id`, run
-/// [`prepare_native_migration`], and settle the session as `Idle`/`cancelled`
-/// if cancelled mid-migration (returning `None`).
-pub(crate) async fn prepare_native_migration_or_cancel(
-    state: &AppState,
-    session_record: &crate::db::SessionRecord,
-    history: &mut Vec<mahcode_core::Message>,
-    user_content: &str,
-    model_id: &str,
-) -> Option<mahcode_agent::CancellationToken> {
+    plan: SwitchPlan,
+) -> mahcode_agent::CancellationToken {
     let cancel_token = mahcode_agent::CancellationToken::new();
     let session_id = session_record.id;
     state
@@ -552,51 +409,28 @@ pub(crate) async fn prepare_native_migration_or_cancel(
         .write()
         .expect("cancellation map lock poisoned")
         .insert(session_id, cancel_token.clone());
-    if prepare_native_migration(state, session_record, history, user_content, model_id, &cancel_token).await {
-        record_last_engine(state, session_id, "native");
-        return Some(cancel_token);
-    }
-    let _ = state.db.finish_session_run(&session_id, mahcode_core::SessionStatus::Idle, "cancelled");
-    let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionStatusChanged {
-        session_id,
-        status: mahcode_core::SessionStatus::Idle,
-    });
-    state
-        .active_cancellations
-        .write()
-        .expect("cancellation map lock poisoned")
-        .remove(&session_id);
-    None
-}
-
-/// Emit a migration card when a native turn takes over from an external engine.
-pub(crate) fn maybe_emit_native_migration(
-    state: &AppState,
-    session_record: &crate::db::SessionRecord,
-    carried: usize,
-    model_id: &str,
-    strategy: mahcode_core::MigrationStrategy,
-    summary_model: Option<String>,
-) {
-    let has_messages = carried > 0 && state.db.session_has_messages(&session_record.id).unwrap_or(false);
     let to_model = Some(crate::engine_prompt::model_display_label(state, model_id));
     if let Some(notice) = migration_notice(
         session_record.last_engine.as_deref(),
         "native",
         to_model,
         carried,
-        0,
-        has_messages,
-        crate::engine_bridge_summary::MigrationMethod::Direct,
-        summary_model,
-        strategy,
+        plan.left_out,
+        carried > 0,
+        plan,
     ) {
-        emit_migration_card(state, session_record.id, &notice);
+        emit_migration_card(state, session_id, &notice);
     }
+    record_last_engine(state, session_id, "native");
+    cancel_token
 }
 
-/// Best-effort recording of the engine key that most recently ran a turn.
+/// Best-effort recording of the engine key that most recently ran a turn. A
+/// choice made for switching to it is used up.
 pub(crate) fn record_last_engine(state: &AppState, session_id: SessionId, engine: &str) {
+    if crate::engine_switch::pending_choice(state, session_id, engine).is_some() {
+        crate::engine_switch::forget_choice(state, session_id);
+    }
     if let Err(error) = state.db.set_last_engine(&session_id, engine) {
         tracing::warn!(%session_id, %engine, error = %error, "failed to record last_engine");
     }

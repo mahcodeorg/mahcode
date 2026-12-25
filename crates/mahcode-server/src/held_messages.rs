@@ -36,7 +36,22 @@ pub(crate) fn hold(
     ack_tx: Option<&WsOutbox>,
     batch_id: Option<MessageId>,
 ) -> Option<MessageId> {
-    if messages.is_empty() || !should_hold(state, session_id) {
+    if !should_hold(state, session_id) {
+        return None;
+    }
+    keep(state, session_id, messages, model, ack_tx, batch_id)
+}
+
+/// [`hold`] for work that is about to start: the messages wait from now on.
+pub(crate) fn keep(
+    state: &AppState,
+    session_id: SessionId,
+    messages: &[(String, Option<MessageId>)],
+    model: Option<&str>,
+    ack_tx: Option<&WsOutbox>,
+    batch_id: Option<MessageId>,
+) -> Option<MessageId> {
+    if messages.is_empty() {
         return None;
     }
     // A replay of a message already delivered takes the normal path, which

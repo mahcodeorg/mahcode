@@ -2,7 +2,7 @@
 
 import type { BotView } from '../../api/bots';
 import { firstInstructionLine, summarizeInstructions } from './instructionSummary';
-import { botActivityBorderClass, botActivityState, botAvatarNotice } from './botVisuals';
+import { botActivityBorderClass, botActivityState, botAvatarNotice, compactingLabel } from './botVisuals';
 
 export interface BotRowStatus {
   label: string;
@@ -15,11 +15,11 @@ export interface BotRowStatus {
  * `botAvatarMood`, with a failed session right after attention.
  */
 export function botRowStatus(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'access_waiting'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'summarizing' | 'access_waiting'>,
   runningManagedCount = 0,
   compacting = false,
 ): BotRowStatus | null {
-  if (compacting || bot.compacting) return { label: 'Compacting…', className: 'text-accent' };
+  if (compacting || bot.compacting) return { label: compactingLabel(bot), className: 'text-accent' };
   if (bot.attention) {
     return {
       label: bot.attention === 'permission' ? 'Needs permission' : 'Needs answer',
@@ -67,7 +67,8 @@ export function botPresence(
   runningManagedCount: number,
   compactingSessionIds?: ReadonlySet<string>,
 ) {
-  const compacting = Boolean(bot.compacting) || (compactingSessionIds?.has(bot.session_id) ?? false);
+  const compacting =
+    Boolean(bot.compacting || bot.summarizing) || (compactingSessionIds?.has(bot.session_id) ?? false);
   const activity = botActivityState(bot, runningManagedCount, compacting);
   const notice = botAvatarNotice(bot, compacting);
   const borderClass = notice ? null : botActivityBorderClass(activity);

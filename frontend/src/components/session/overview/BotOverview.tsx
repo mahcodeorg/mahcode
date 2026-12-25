@@ -27,6 +27,7 @@ import {
   botStatusLabel,
   countRunningManagedSessions,
   formatTokenCount,
+  compactingLabel,
 } from '../../bots/botVisuals';
 import { shortModelName } from '../ModelPicker';
 import type { BotContextHandle } from '../../../session/useBotContext';
@@ -125,7 +126,7 @@ export function BotOverview({
 
   const [error, setError] = useState<string | null>(null);
 
-  const isCompacting = sessionCompacting || compactingProp || localCompacting || Boolean(bot.compacting);
+  const isCompacting = sessionCompacting || compactingProp || localCompacting || Boolean(bot.compacting || bot.summarizing);
   const runningManagedCount = countRunningManagedSessions(managedSessions);
   const activity = botActivityState(bot, runningManagedCount, isCompacting);
   const mood = botAvatarMood(bot, runningManagedCount, isCompacting);
@@ -225,7 +226,7 @@ export function BotOverview({
             <button
               type="button"
               aria-label="Change bot avatar"
-              title={isCompacting ? 'Compacting…' : 'Change avatar'}
+              title={isCompacting ? compactingLabel(bot) : 'Change avatar'}
               data-bot-activity={activity}
               onClick={() => onOpenSettings?.('avatar')}
               className="bot-avatar-host group relative h-24 w-24 shrink-0 rounded-2xl transition-transform hover:ring-2 hover:ring-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]"
@@ -241,6 +242,7 @@ export function BotOverview({
                   sizeClass="h-full w-full"
                   roundedClass="rounded-2xl"
                   compacting={isCompacting}
+                  compactingLabel={compactingLabel(bot)}
                   mood={mood}
                   className={clsx(avatarBorderClass && 'border-transparent')}
                 />
@@ -276,7 +278,7 @@ export function BotOverview({
           {bot.context_enabled && !bot.private && botContext ? (
             <BotContextUpdateCard context={botContext} onOpen={onOpenContext} />
           ) : null}
-          <CompactionCard compaction={isCompacting ? (compaction ?? { since: null, progress: null }) : null} />
+          <CompactionCard compaction={isCompacting && !bot.summarizing ? (compaction ?? { since: null, progress: null }) : null} />
 
           {/* Context Meter + Compact now */}
           <div className="space-y-1.5 border-t border-border/50 pt-2">
@@ -292,7 +294,7 @@ export function BotOverview({
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-fg transition-colors hover:bg-fg/[0.05] disabled:opacity-40"
               >
                 {isCompacting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Minimize2 className="h-3 w-3" />}
-                {isCompacting ? 'Compacting…' : 'Compact now'}
+                {isCompacting ? compactingLabel(bot) : 'Compact now'}
               </button>
             </div>
             {threshold > 0 ? (

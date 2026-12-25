@@ -108,9 +108,8 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   const send = useCallback(
     (text: string, model: string | null) => {
       const current = store.getState();
-      // Subagent child sessions are view-only; migrating or handing-off
-      // sessions lock input.
-      if (current.parentSessionId || current.migration || current.handoff) return false;
+      // Subagent child sessions are view-only; handing-off sessions lock input.
+      if (current.parentSessionId || current.handoff) return false;
       modelRef.current = model;
       if (current.running) {
         const steerId = newId();

@@ -608,7 +608,6 @@ async fn update_session(
         session.title = Some(title.clone());
         let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionRenamed { session_id, title });
     }
-    crate::routes_migration::apply_migration_patch(&state, &mut session, payload.migration_strategy, payload.migration_summary_model.as_deref())?;
     if let Some(selected_model) = payload.selected_model.as_deref() {
         crate::dispatch_external::check_external_model_available(selected_model)?;
         if !state.model_is_available(selected_model) {
@@ -619,6 +618,8 @@ async fn update_session(
         let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionModelChanged { session_id, selected_model: session.selected_model.clone() });
         let _ = state.event_bus.publish(crate::watchdog_runtime::compaction_settings_event(&state, session_id));
     }
+    // After the model: a switch choice is filed under the engine of the model just chosen.
+    crate::routes_migration::apply_migration_patch(&state, &mut session, payload.migration_strategy, payload.migration_summary_model.as_deref())?;
     crate::routes_session_meta::apply_session_flags(&state, &mut session, payload.pinned, payload.archived)?;
     crate::routes_permissions::apply_permission_patch(&state, &mut session, payload.permission_mode)?;
     crate::workspace_move::apply_workspace_move(&state, &mut session, payload.workspace_id.as_deref())?;

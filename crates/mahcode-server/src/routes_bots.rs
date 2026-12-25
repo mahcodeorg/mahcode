@@ -90,6 +90,8 @@ pub struct BotView {
     pub bot: BotRecord,
     pub status: SessionStatus,
     pub compacting: bool,
+    /// The chat is being summarized for a model switch.
+    pub summarizing: bool,
     pub unread: bool,
     pub attention: Option<SessionAttention>,
     pub context_tokens: Option<u64>,
@@ -237,6 +239,7 @@ pub(crate) fn build_bot_view(
         .map(|s| s.status)
         .unwrap_or(SessionStatus::Idle);
     let compacting = crate::bot_compactor::is_compacting(&bot.session_id);
+    let summarizing = crate::migration_state::active_migration(state, &bot.session_id).is_some();
     let unread = session.as_ref().is_some_and(|s| s.unread);
     let selected_model = session.as_ref().and_then(|s| s.selected_model.clone());
     let attention = session_attention_for(state, bot.session_id);
@@ -284,6 +287,7 @@ pub(crate) fn build_bot_view(
         bot,
         status,
         compacting,
+        summarizing,
         unread,
         attention,
         context_tokens,

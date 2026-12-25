@@ -378,16 +378,16 @@ function applyRoutedEvent(previous: SessionViewState, event: SystemEvent, now: n
     }
     case 'step_progress':
       return { ...state, usage: addUsage(state.usage, event.token_usage), lastInputTokens: contextTokensOf(event.token_usage), lastContextWindow: event.token_usage.context_window || null };
-    case 'compaction_started':
-      return pushNotice(
-        {
-          ...state,
-          compacting: true,
-          compactingSince: now,
-          summaryProgress: EMPTY_PROGRESS,
-        },
-        { tone: 'info', text: 'Compacting context…' },
-      );
+    case 'compaction_started': {
+      const next = {
+        ...state,
+        compacting: true,
+        compactingSince: now,
+        summaryProgress: EMPTY_PROGRESS,
+      };
+      // A model switch says what it is doing in its own line.
+      return state.migration ? next : pushNotice(next, { tone: 'info', text: 'Compacting context…' });
+    }
     case 'compaction_completed': {
       let next: SessionViewState = {
         ...endCompaction(state),

@@ -66,7 +66,7 @@ const TOOL_SPECS: Record<string, ToolSpec> = {
   skill: { verbs: ['Loading skill', 'Loaded skill', "Couldn't load skill"], icon: 'other', mono: false },
   agents: { verbs: ['Listing', 'Listed', "Couldn't list"], icon: 'subagent', mono: false },
   child_sessions: { verbs: ['Checking subagents', 'Checked subagents', "Couldn't check subagents"], icon: 'subagent', mono: false },
-  session_migration: { verbs: ['Migrating session', 'Migrated session', "Couldn't migrate session"], icon: 'other', mono: false },
+  session_migration: { verbs: ['Switching', 'Switched', "Couldn't switch"], icon: 'other', mono: false },
 };
 
 export function toolPhase(card: Pick<ToolCard, 'completed' | 'isError'>): ToolPhase {
@@ -187,7 +187,8 @@ function extractTarget(name: string, args: unknown): string {
     case 'session_migration': {
       const from = str(record, 'from');
       const to = str(record, 'to');
-      return from && to ? `${from} → ${to}` : from || to;
+      const move = from && to ? `${from} → ${to}` : from || to;
+      return [move, str(record, 'note')].filter(Boolean).join(' · ');
     }
     default:
       return summarizeToolArgs(args, 80);

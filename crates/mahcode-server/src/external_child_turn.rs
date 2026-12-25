@@ -47,6 +47,7 @@ pub(crate) fn run_external_child_turn(state: AppState, turn: ExternalChildTurn) 
             &turn.prompt,
             Some(&turn.model),
             engine,
+            Default::default(),
         );
         tokio::pin!(run);
         let mut stopping = false;

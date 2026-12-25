@@ -215,26 +215,6 @@ async fn final_failure_clears_the_compaction_mark() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn migration_bridge_summary_recovers() {
-    let fx = fixture(false);
-    let session = fx.session(0);
-    for text in ["old task", "recent task"] {
-        fx.state
-            .db
-            .insert_message(&Message::user(session, text))
-            .unwrap();
-    }
-    let records = fx.state.db.list_messages(&session).unwrap();
-    let context =
-        crate::engine_migration::portable_context_from_records(&records, &[], &Default::default(), "current", 20)
-            .unwrap();
-    let (bridged, method) =
-        crate::engine_bridge_summary::bridge_if_truncated(&fx.state, session, context).await;
-    assert_eq!(method, crate::engine_bridge_summary::MigrationMethod::Bridged);
-    assert!(bridged.text.contains("Fixed Login Flow"));
-}
-
-#[tokio::test(start_paused = true)]
 async fn pull_request_draft_request_recovers() {
     use crate::engine_bridge_summary::{call_for_request, collect_summary_with_timeout};
     let fx = fixture(false);
