@@ -463,3 +463,37 @@ async fn in_workspace_write_denies_without_permission_service_in_ask_mode() {
         other => panic!("expected PermissionDenied, got {other:?}"),
     }
 }
+
+/// `..` after a missing name must not skip the links it lands on.
+#[cfg(unix)]
+#[test]
+fn a_link_reached_back_through_a_missing_directory_is_followed() {
+    use std::os::unix::fs::symlink;
+    let workspace = fresh_workspace("link-after-dotdot");
+    let outside = fresh_workspace("link-after-dotdot-outside");
+    fs::write(outside.join("secret"), "s").unwrap();
+    fs::write(workspace.join("plain.txt"), "p").unwrap();
+    fs::write(workspace.join(".env"), "k").unwrap();
+    symlink(&outside, workspace.join("dir")).unwrap();
+    symlink(outside.join("secret"), workspace.join("file")).unwrap();
+    symlink(outside.join("not-yet"), workspace.join("dangling")).unwrap();
+    symlink("nope/../dir", workspace.join("chained")).unwrap();
+    symlink(".env", workspace.join("settings")).unwrap();
+    let resolve = |input: &str| resolve_path(&workspace, input, PermissionCapability::Read);
+    let asked = |input: &str| match resolve(input) {
+        Err(ToolError::PermissionRequired { canonical_path, .. }) => PathBuf::from(canonical_path),
+        other => panic!("{input}: {other:?}"),
+    };
+
+    assert_eq!(asked("nope/../dir/secret"), outside.join("secret"));
+    assert_eq!(asked("nope/../file"), outside.join("secret"));
+    assert_eq!(asked("nope/../dangling"), outside.join("not-yet"));
+    assert_eq!(asked("plain.txt/../file"), outside.join("secret"));
+    assert_eq!(asked("a/b/../../dir/new"), outside.join("new"));
+    assert_eq!(asked("chained/secret"), outside.join("secret"));
+    assert_eq!(asked("nope/../settings"), workspace.join(".env"));
+    // As before where no link is involved.
+    assert_eq!(resolve("nope/../plain.txt").unwrap(), workspace.join("plain.txt"));
+    assert_eq!(resolve("nope/../new/file").unwrap(), workspace.join("new/file"));
+    assert_eq!(resolve("nope/..").unwrap(), workspace);
+}

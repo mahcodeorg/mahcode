@@ -23,6 +23,7 @@ pub mod image_policy;
 pub mod model_catalog;
 pub mod model_registry;
 pub mod openai;
+pub mod text_files;
 pub mod traits;
 pub mod types;
 pub mod vision;
@@ -38,6 +39,7 @@ pub use model_catalog::{
 };
 pub use model_registry::{ModelMetadata, lookup_model_metadata};
 pub use openai::{OpenAiConfig, OpenAiProvider};
+pub use text_files::TextFiles;
 pub use traits::{BoxStreamChunk, LlmProvider};
 pub use types::{CompletionRequest, StreamChunk, ThinkingConfig, ToolCallDelta};
 pub use vision::{default_vision_for_model, resolve_vision};
@@ -62,3 +64,5 @@ mod types_tests;
 mod vision_tests;
 #[cfg(test)]
 mod stream_error_tests;
+#[cfg(test)]
+mod text_files_tests;

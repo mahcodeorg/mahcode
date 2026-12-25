@@ -8,6 +8,7 @@ pub(crate) mod bot_settings;
 mod chat_store;
 pub(crate) mod deliver;
 mod files_in;
+mod files_keep;
 mod files_out;
 mod format;
 mod inbound;

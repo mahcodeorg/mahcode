@@ -77,6 +77,9 @@ pub struct CompletionRequest {
     /// (see [`crate::image_policy::text_only_messages`]).
     #[serde(default = "default_supports_images")]
     pub supports_images: bool,
+    /// Files named in message text that are sent with it.
+    #[serde(skip)]
+    pub text_files: crate::TextFiles,
 }
 
 fn default_supports_images() -> bool {
@@ -95,6 +98,7 @@ impl CompletionRequest {
             thinking: None,
             inference_session_id: None,
             supports_images: true,
+            text_files: crate::TextFiles::None,
         }
     }
 

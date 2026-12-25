@@ -34,6 +34,7 @@ use crate::web_tools::register_web_tools;
 
 #[cfg(test)]
 use crate::dispatch_provider::resolve_provider;
+use crate::personal::lock::attach::provider_for;
 pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
 
 #[path = "dispatch_history.rs"]
@@ -208,6 +209,10 @@ pub(crate) async fn dispatch_turn_locked(
     if let Some(policy) = &locked {
         workspace_root = policy.folder.clone();
     }
+    // What a path written in a message may send to the model.
+    let file_roots: Option<Arc<[std::path::PathBuf]>> = locked.as_ref().map(|policy| {
+        Arc::from([policy.folder.clone(), state.transcript_mgr.attachments_dir(&session_id)])
+    });
     let locked = locked.is_some();
 
     // --- 3. Snapshot history before the user message is appended ------------
@@ -510,7 +515,7 @@ pub(crate) async fn dispatch_turn_locked(
     }
 
     // --- 8. Provider + context assembler ------------------------------------
-    let provider = resolve_provider_for_model(&state, &base_model_id);
+    let provider = provider_for(&state, &base_model_id, file_roots.as_ref());
     tracing::info!(
         %session_id,
         model = %base_model_id,
@@ -596,10 +601,11 @@ pub(crate) async fn dispatch_turn_locked(
     .with_available_models(state.available_model_ids())
     .with_provider_resolver({
         let state = subagent_provider_state.clone();
+        let roots = file_roots.clone();
         move |model_id| {
             state
                 .model_is_available(model_id)
-                .then(|| resolve_provider_for_model(&state, model_id))
+                .then(|| provider_for(&state, model_id, roots.as_ref()))
         }
     })
     .with_model_context_window_resolver({
@@ -631,10 +637,11 @@ pub(crate) async fn dispatch_turn_locked(
     .with_available_models(state.available_model_ids())
     .with_provider_resolver({
         let state = subagent_provider_state;
+        let roots = file_roots.clone();
         move |model_id| {
             state
                 .model_is_available(model_id)
-                .then(|| resolve_provider_for_model(&state, model_id))
+                .then(|| provider_for(&state, model_id, roots.as_ref()))
         }
     })
     .with_model_context_window_resolver({
@@ -811,7 +818,7 @@ pub(crate) async fn dispatch_turn_locked(
                 .model_is_available(model_id)
                 .then_some(model_id)
                 .filter(|model_id| !crate::utility_model::is_cli_model(model_id))
-                .map(|model_id| resolve_provider_for_model(&state, model_id))
+                .map(|model_id| provider_for(&state, model_id, file_roots.as_ref()))
         })
     });
 

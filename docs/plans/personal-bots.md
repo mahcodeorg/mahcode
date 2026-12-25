@@ -65,6 +65,7 @@ While locked:
 | What | Rule |
 | --- | --- |
 | File tools, `send_telegram` files | Resolved component by component inside the folder (symlinks, `..`, absolute paths). On Linux the tool also runs on a thread under Landlock. |
+| Images named by path in a message | Sent to the model only from the folder or the chat's attachments, judged by the file opened. Background model calls attach no files. |
 | Run commands | bubblewrap: folder read-write, `/usr` and a few `/etc` files read-only, private `/tmp`, `/proc`, `/dev`, new user, pid, ipc and network namespaces, clean environment, dies with the daemon. No home, sockets or network. |
 | No bwrap, or not Linux | Commands are refused; the settings page says why. |
 | Web fetch | Public http(s) addresses only, checked after DNS and on every redirect; the connection is pinned to the checked address. |
@@ -88,7 +89,7 @@ Unlocked, a bot behaves as before; with commands on, its file limits cannot hold
 - Files the bot writes are untrusted: opening or running them yourself is outside the lock.
 - A background process started while unlocked that detached itself (`setsid`, `nohup`) survives locking.
 - A running turn keeps its old switches until the next message.
-- Attachments stored outside the folder, such as documents sent over Telegram, cannot be read by file tools.
+- Attachments stored outside the folder, such as files added in the app, cannot be read by file tools.
 - Claude Code's web search runs at Anthropic; it is allowed with the web switch.
 
 ## How each engine enforces them
@@ -114,6 +115,10 @@ The settings page shows the engine's note next to the switch.
 - Unless the chat is private, the owner can read it in the app, and the greeting says which applies. What the owner
   types there is answered there only.
 - Unpairing or deleting the bot ends access at once. A turn already running finishes, but nothing more is sent.
+
+Files the person sends are written to `Telegram files/` in the bot's folder, under a new name if one is taken, and the bot
+is told that path. A picture is also kept as a chat attachment, so the apps show it. If the folder cannot take a file
+(for example `Telegram files` is a link), the file stays an attachment and both the bot and the person are told.
 
 ## Private chat
 

@@ -1886,6 +1886,7 @@ dependencies = [
  "eventsource-stream",
  "futures-util",
  "jsonwebtoken",
+ "libc",
  "mahcode-core",
  "reqwest",
  "serde",

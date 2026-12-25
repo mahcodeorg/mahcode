@@ -6,6 +6,14 @@
 
 ---
 
+### Folder lock follow-ups (2026-12-25)
+
+- **Hole closed:** the API provider sent the model any image whose path was written in a user message, so a locked bot's person could ask for any picture. A request now attaches no files unless it is a conversation turn (background title, summary and compaction calls no longer do), and a locked turn only files under its folder or attachments.
+- On macOS, image OCR no longer puts the file name into Swift source (not run on a Mac).
+- A personal bot gets Telegram files in `Telegram files/` in its folder ([`plans/personal-bots.md`](plans/personal-bots.md)).
+- `resolve_path` follows links reached through `missing/../`, so they ask for permission.
+- Gates: `cargo check`, `cargo test --workspace` 3,234 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines. No frontend change.
+
 ### Private chat for personal bots (2026-12-25)
 
 - A per-bot switch hides the chat from the owner in the app and from other personal bots; hidden, not encrypted. The paired person is told on Telegram when it goes on, and before it goes off. See [`plans/personal-bots.md`](plans/personal-bots.md#private-chat).

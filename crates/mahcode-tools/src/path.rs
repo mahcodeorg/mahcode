@@ -289,6 +289,11 @@ fn canonicalize_allow_missing_suffix(
             _ => resolved.push(component),
         }
     }
+    // `..` can step back out of the missing part onto something that exists,
+    // a link included, so what it arrives at is resolved again.
+    if suffix.iter().any(|component| component == "..") {
+        return canonicalize_allow_missing_suffix(&resolved, symlink_depth + 1);
+    }
     Ok(resolved)
 }
 
