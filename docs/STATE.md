@@ -6,6 +6,12 @@
 
 ---
 
+### Skills for personal bots (2026-12-25)
+
+- One tool, `run_skill`, for a personal bot with a profile file in `~/.config/mahcode/bot-skills/profiles/<bot_id>.toml`; works locked. See [`plans/personal-bots.md`](plans/personal-bots.md#skills). No settings, HTTP routes, database or web changes.
+- Checked in a throwaway daemon with a fake skill and a locked bot: Claude Code 2.1.355 against a fake Anthropic server (listed, called, gone without the profile), and a real free model through the local proxy (called and answered). Antigravity and Codex flags are unit-tested only; not checked: macOS.
+- Gates: `cargo check`, `clippy --all-targets -D warnings`, `cargo test --workspace` 3,326 passed, `check-naming.sh`, no `.rs` over 1,000 lines. Project Bot snapshots and `frontend/` unchanged.
+
 ### Swipe the phone sidebar (2026-12-25)
 
 - Below 900px the sidebar drawer follows the finger: swipe left on the drawer or backdrop closes it, swipe right from the left half of the chat opens it. `lib/drawerSwipeGuard.ts` lists what keeps its own drag (text fields and composer, sideways-scrolling code and tables, terminal and `touch-action: none` surfaces, sliders, tabs, dialogs, menus, selections, long presses). Its content mounts when the drag starts and stays until the drawer has slid out.
