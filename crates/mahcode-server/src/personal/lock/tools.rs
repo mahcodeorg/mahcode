@@ -4,11 +4,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mahcode_core::ToolResult;
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
+use mahcode_core::tool::{
+    AsyncTool, BoxFuture, PermissionCapability, PermissionDecision, PermissionRequest, ToolContext,
+    ToolError, ToolPermissionService,
+};
 use serde_json::Value;
 
+use crate::personal::access::{self, Shared, folders, tool::HINT};
+
 use super::blocks::BlockLog;
-use super::{landlock, paths, sandbox};
+use super::{git, landlock, paths, sandbox};
 
 /// What every locked tool needs to know.
 #[derive(Clone)]
@@ -31,6 +36,54 @@ impl Lock {
                 )))
             }
         }
+    }
+
+    /// The folders the owner shared; none while answering another bot.
+    pub(crate) fn shared(&self) -> Vec<Shared> {
+        match self.bot_turn {
+            true => Vec::new(),
+            false => folders::usable(self.log.state(), self.log.bot_id()),
+        }
+    }
+
+    /// Where `path` leads for a file tool that may change it (`write`), when
+    /// that is in the own folder or a shared one.
+    fn reach(&self, tool: &str, path: &str, write: bool, shared: &[Shared]) -> Result<String, ToolError> {
+        let led_to = match paths::confine(&self.folder, path) {
+            Ok(real) => return Ok(real.to_string_lossy().into_owned()),
+            Err(led_to) => led_to,
+        };
+        let text = led_to.to_string_lossy().into_owned();
+        // `confine` answers an unresolvable path as asked, which may hold `..`.
+        let plain = !led_to.components().any(|c| c == std::path::Component::ParentDir);
+        let inside: Vec<&Shared> =
+            shared.iter().filter(|s| plain && led_to.starts_with(&s.path)).collect();
+        if inside.is_empty() {
+            return Err(self.outside(tool, &text));
+        }
+        if !write {
+            return Ok(text);
+        }
+        let Some(root) = inside.iter().find(|s| s.write) else {
+            self.log.record(tool, &text);
+            return Err(ToolError::ExecutionFailed(format!(
+                "{text} is in a folder you may only read. Nothing there can be changed."
+            )));
+        };
+        if git::kept(&root.path, &led_to) {
+            self.log.record(tool, &text);
+            return Err(ToolError::ExecutionFailed(format!(
+                "{text}: hidden, settings and instruction files can't be changed in a shared folder."
+            )));
+        }
+        Ok(text)
+    }
+
+    fn outside(&self, tool: &str, led_to: &str) -> ToolError {
+        self.log.record(tool, led_to);
+        ToolError::ExecutionFailed(format!(
+            "{led_to} is outside this bot's folder: the bot is locked to it (\"Files elsewhere on the computer\" is switched off)."
+        ))
     }
 
     /// Refuse files that later turns, with more rights, read as instructions
@@ -57,13 +110,7 @@ impl Lock {
     pub(crate) fn inside(&self, tool: &str, path: &str) -> Result<String, ToolError> {
         match paths::confine(&self.folder, path) {
             Ok(real) => Ok(real.to_string_lossy().into_owned()),
-            Err(led_to) => {
-                let led_to = led_to.display().to_string();
-                self.log.record(tool, &led_to);
-                Err(ToolError::ExecutionFailed(format!(
-                    "{led_to} is outside this bot's folder: the bot is locked to it (\"Files elsewhere on the computer\" is switched off)."
-                )))
-            }
+            Err(led_to) => Err(self.outside(tool, &led_to.display().to_string())),
         }
     }
 }
@@ -95,11 +142,22 @@ impl AsyncTool for LockedFileTool {
     ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
         Box::pin(async move {
             self.lock.usable(self.name())?;
+            let writes = matches!(self.name(), "write" | "edit" | "patch");
+            let shared = self.lock.shared();
             // The tool gets the path that was judged, not the one asked for.
             if let Some(path) = params.get("path").and_then(Value::as_str) {
                 // `.env` stays protected by the tool itself under either name.
-                let real = self.lock.inside(self.name(), path)?;
-                if self.lock.bot_turn && matches!(self.name(), "write" | "edit" | "patch") {
+                let real = self.lock.reach(self.name(), path, writes, &shared).map_err(|error| {
+                    match error {
+                        ToolError::ExecutionFailed(why)
+                            if access::tool::may_ask(self.lock.log.state(), ctx.session_id) =>
+                        {
+                            ToolError::ExecutionFailed(format!("{why}{HINT}"))
+                        }
+                        other => other,
+                    }
+                })?;
+                if self.lock.bot_turn && writes {
                     self.lock.not_settings(self.name(), &real)?;
                 }
                 if std::path::Path::new(path).file_name().is_none_or(|n| n != ".env") {
@@ -108,18 +166,45 @@ impl AsyncTool for LockedFileTool {
             }
             let mut ctx = ctx.clone();
             ctx.workspace_dir = self.lock.folder.clone();
-            ctx.permission_service = None;
+            // The tools ask before leaving the own folder.
+            ctx.permission_service = (!shared.is_empty())
+                .then(|| Arc::new(SharedAccess(shared.clone())) as Arc<dyn ToolPermissionService>);
+            let own = self.lock.folder.canonicalize().unwrap_or_else(|_| self.lock.folder.clone());
+            let mut reachable = vec![(own, true)];
+            reachable.extend(shared.into_iter().map(|s| (s.path, s.write)));
             let tool = Arc::clone(&self.inner);
-            match landlock::execute(self.lock.folder.clone(), tool, ctx, call_id.into(), params)
-                .await
-            {
-                Err(ToolError::PermissionRequired { canonical_path, .. }) => {
+            match landlock::execute(reachable, tool, ctx, call_id.into(), params).await {
+                Err(
+                    ToolError::PermissionRequired { canonical_path, .. }
+                    | ToolError::PermissionDenied { canonical_path, .. },
+                ) => {
                     Err(ToolError::ExecutionFailed(format!(
                         "{canonical_path} is protected, and \"Files elsewhere on the computer\" is switched off."
                     )))
                 }
                 other => other,
             }
+        })
+    }
+}
+
+/// Says yes to a shared folder and nothing else: never to a protected file.
+struct SharedAccess(Vec<Shared>);
+
+impl ToolPermissionService for SharedAccess {
+    fn request_permission<'a>(
+        &'a self,
+        request: PermissionRequest,
+        _cancellation_flag: Arc<std::sync::atomic::AtomicBool>,
+    ) -> BoxFuture<'a, Result<PermissionDecision, ToolError>> {
+        let write = request.capability == PermissionCapability::Write;
+        let shared = !request.protected_path
+            && folders::covering(&self.0, &request.canonical_target, write).is_some();
+        Box::pin(async move {
+            Ok(match shared {
+                true => PermissionDecision::AllowOnce,
+                false => PermissionDecision::Deny,
+            })
         })
     }
 }
@@ -151,7 +236,7 @@ impl AsyncTool for LockedShellTool {
     ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
         Box::pin(async move {
             self.lock.usable(self.name())?;
-            let prefix = sandbox::command_prefix(&self.lock.folder).map_err(|why| {
+            let prefix = sandbox::command_prefix(&self.lock.folder, &self.lock.shared()).map_err(|why| {
                 self.lock.log.record(self.name(), &format!("no sandbox: {why}"));
                 ToolError::ExecutionFailed(format!(
                     "Commands are refused while this bot is locked, because {why}."

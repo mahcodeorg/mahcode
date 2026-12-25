@@ -106,12 +106,19 @@ pub struct BotView {
     pub folder: Option<String>,
     /// Who a personal bot belongs to; empty when not said.
     pub belongs_to: String,
+    /// Folder requests of a personal bot that wait for the owner.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub access_waiting: usize,
     /// A personal bot's private chat setting.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub private: Option<bool>,
     /// The person has not been told yet that the chat is private.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub private_notice_pending: bool,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -266,6 +273,7 @@ pub(crate) fn build_bot_view(
         && state.db.told(&bot.id).unwrap_or_default().iter().any(|t| t.private_due);
     BotView {
         belongs_to: state.db.bot_owner(&bot.id).unwrap_or_default(),
+        access_waiting: state.db.waiting_access_count(&bot.id).unwrap_or_default(),
         private,
         private_notice_pending,
         folder,

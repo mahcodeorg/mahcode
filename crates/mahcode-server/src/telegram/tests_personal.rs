@@ -16,6 +16,8 @@ use crate::telegram::fake::{BOT_USERNAME2, FakeTelegram, TOKEN, TOKEN2, eventual
 use crate::telegram::tests::{handle_at, timing, wait_state};
 use crate::telegram::{TelegramError, TelegramHandle, Timing, tool};
 
+#[path = "tests_access.rs"]
+mod access;
 #[path = "tests_bot_messages.rs"]
 mod bot_messages;
 #[path = "tests_personal_chat.rs"]

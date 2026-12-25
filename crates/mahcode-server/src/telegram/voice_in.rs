@@ -135,7 +135,7 @@ impl Shared {
                 .find(|p| p.chat_id == chat_id && p.message_id == Some(replied))
         });
         if let Some(prompt) = request {
-            if matches!(prompt.ask, Ask::Permission { .. }) {
+            if matches!(prompt.ask, Ask::Permission { .. } | Ask::Access { .. }) {
                 if prompt.open() {
                     return say(
                         chat_id,

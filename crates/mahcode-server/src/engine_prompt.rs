@@ -55,6 +55,10 @@ pub fn bot_prompt_context(
         folder: project.as_ref().map(|p| p.path.clone()).unwrap_or_default().into(),
         permissions: bot.permissions.unwrap_or_default().effective(),
         owner: state.db.bot_owner(&bot.id).unwrap_or_default(),
+        folders: crate::personal::access::folders::usable(state, &bot.id)
+            .into_iter()
+            .map(|folder| (folder.path, folder.write))
+            .collect(),
         others: crate::personal::messages::tool::others(state, &bot.id)
             .into_iter()
             .map(|(other, owner)| (crate::personal::messages::plain(&other.name), owner))

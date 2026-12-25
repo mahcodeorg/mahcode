@@ -294,7 +294,7 @@ async fn the_kernel_holds_file_tools_to_the_folder() {
         let mut ctx = ToolContext::new(bot.session, MessageId::new(), bot.folder.clone());
         ctx.permission_service = None;
         super::landlock::execute(
-            bot.folder.clone(),
+            vec![(bot.folder.clone(), true)],
             Arc::new(mahcode_tools::read::ReadTool),
             ctx,
             "c".into(),

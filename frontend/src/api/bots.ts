@@ -120,6 +120,8 @@ export interface BotView extends BotRecord {
   folder?: string | null;
   /** Who a personal bot belongs to, e.g. "Dad"; empty when not said. */
   belongs_to?: string;
+  /** Folder requests of a personal bot that wait for the owner. */
+  access_waiting?: number;
   /** A personal bot's chat is hidden from the apps. */
   private?: boolean;
   /** Private, and the paired person has not been told yet. */

@@ -36,6 +36,13 @@ pub(crate) enum Ask {
     /// The coordinator's id is new for every request, so an old button can
     /// never approve a later one.
     Permission { request_id: String },
+    /// A personal bot asks for a folder; `via` delivers the message.
+    Access {
+        request_id: String,
+        write: bool,
+        #[serde(default)]
+        via: Option<String>,
+    },
 }
 
 impl Ask {
@@ -60,6 +67,13 @@ impl Ask {
                     request_id: other_request,
                 },
             ) => request_id == other_request,
+            (
+                Self::Access { request_id, .. },
+                Self::Access {
+                    request_id: other_request,
+                    ..
+                },
+            ) => request_id == other_request,
             _ => false,
         }
     }
@@ -70,6 +84,8 @@ impl Ask {
 pub(crate) enum Claim {
     Answer(String),
     Allow,
+    /// Folder access, but nothing may be changed.
+    ReadOnly,
     Deny,
 }
 
@@ -170,7 +186,7 @@ const SUMMARY_LINES: usize = 12;
 
 /// Control and direction characters made visible, so a command cannot read as
 /// something else than it is.
-fn visible(text: &str) -> String {
+pub(super) fn visible(text: &str) -> String {
     let hidden = |c: char| {
         (c.is_control() && c != '\n' && c != '\t')
             || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
@@ -248,6 +264,14 @@ pub(crate) fn rows(prompt: &Prompt) -> Vec<Vec<Button>> {
             button("Allow once".into(), "a"),
             button("Deny".into(), "d"),
         ]],
+        Ask::Access { write, .. } => {
+            let mut row = vec![button("Allow".into(), "a")];
+            if *write {
+                row.push(button("Read only".into(), "r"));
+            }
+            row.push(button("Deny".into(), "d"));
+            vec![row]
+        }
     }
 }
 
@@ -287,7 +311,7 @@ impl Shared {
             .iter()
             .position(|p| p.chat_id == chat_id && p.message_id == Some(replied))?;
         let prompt = &self.chat.prompts[index];
-        if matches!(prompt.ask, Ask::Permission { .. }) {
+        if matches!(prompt.ask, Ask::Permission { .. } | Ask::Access { .. }) {
             // Typed text never approves anything.
             return prompt.open().then(|| {
                 say(
@@ -384,7 +408,10 @@ impl Shared {
             .prompts
             .iter()
             .find(|p| p.id == id && p.chat_id == chat_id)
-            .is_some_and(|p| !self.serves_id(db, &p.bot_id));
+            // Who delivers a folder request is checked when it is carried out.
+            .is_some_and(|p| {
+                !matches!(p.ask, Ask::Access { .. }) && !self.serves_id(db, &p.bot_id)
+            });
         let Some(prompt) = self
             .chat
             .prompts
@@ -443,6 +470,12 @@ impl Shared {
             }
             Ask::Permission { .. } => match op {
                 "a" => Claim::Allow,
+                "d" => Claim::Deny,
+                _ => return toast(""),
+            },
+            Ask::Access { write, .. } => match op {
+                "a" => Claim::Allow,
+                "r" if *write => Claim::ReadOnly,
                 "d" => Claim::Deny,
                 _ => return toast(""),
             },

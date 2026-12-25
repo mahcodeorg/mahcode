@@ -3,6 +3,7 @@
 //! `docs/plans/telegram.md`.
 
 pub(crate) mod answers;
+mod access;
 mod api;
 pub(crate) mod bot_settings;
 mod chat_store;
@@ -56,6 +57,7 @@ use problem::Problem;
 pub(crate) use roles::Role;
 use chat_store::ChatData;
 use store::{BotInfo, Stored, TelegramFiles};
+pub(crate) use prompts::new_id;
 
 /// Loopback-only override of the Bot API base URL, for local end-to-end runs
 /// against a fake server.

@@ -6,6 +6,10 @@
 
 ---
 
+### Folder access requests for locked personal bots (2026-12-25)
+
+- A locked bot asks with `request_access`; the owner answers in the app or on Telegram (Allow / Read only / Deny) through a bot they choose; folders are stored per bot and enforced by the path check, Landlock and bubblewrap. See `docs/plans/personal-bots.md`.
+
 ### Allow any model on locked personal bots (2026-12-25)
 
 - Removed `personal::lock::engine_refusal` and its call sites in `dispatch.rs`, `personal/engines.rs`, and `personal/messages/deliver.rs` so locked personal bots can run on Antigravity and Codex instead of faulting. They still receive the normal personal-bot prompt (`LOCK_LINE`), MCP restrictions (`local-mahcode` only), and permission flags.

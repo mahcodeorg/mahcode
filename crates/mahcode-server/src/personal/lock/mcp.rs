@@ -34,6 +34,13 @@ pub(crate) fn registry(state: &AppState, policy: &Policy) -> ToolRegistry {
     tools
 }
 
+/// [`registry`] plus what only the bot's own chat has.
+fn tools_of(state: &AppState, policy: &Policy, session_id: Option<SessionId>) -> ToolRegistry {
+    let mut tools = registry(state, policy);
+    crate::personal::access::tool::register(&mut tools, state, session_id);
+    tools
+}
+
 fn locked(state: &AppState, session_id: Option<SessionId>) -> Option<(SessionId, Policy)> {
     let session_id = session_id?;
     let policy = policy_for(&state.db, session_id)?;
@@ -45,7 +52,7 @@ pub(crate) fn schemas(state: &AppState, session_id: Option<SessionId>) -> Vec<Va
     let Some((_, policy)) = locked(state, session_id) else {
         return Vec::new();
     };
-    registry(state, &policy)
+    tools_of(state, &policy, session_id)
         .list()
         .iter()
         .map(|tool| {
@@ -66,7 +73,7 @@ pub(crate) async fn call(
     arguments: Value,
 ) -> Option<Value> {
     let (session_id, policy) = locked(state, session_id)?;
-    let tool = registry(state, &policy).get(name)?;
+    let tool = tools_of(state, &policy, Some(session_id)).get(name)?;
     let mut ctx = ToolContext::new(session_id, MessageId::new(), policy.folder.clone())
         .with_permission_mode(PermissionMode::FullAccess);
     ctx.process_host = Some(Arc::new(state.processes.clone()));

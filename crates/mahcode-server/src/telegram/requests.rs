@@ -104,6 +104,9 @@ fn still_asking(state: &AppState, session_id: SessionId, request_id: &str) -> bo
 
 /// Why `prompt` is over; `None` while it is still waiting.
 fn over(handle: &TelegramHandle, state: &AppState, prompt: &Prompt) -> Option<&'static str> {
+    if let Ask::Access { request_id, .. } = &prompt.ask {
+        return handle.access_over(state, request_id, prompt.chat_id);
+    }
     let bot = state.db.get_bot(&prompt.bot_id).ok().flatten();
     let usable = bot.is_some_and(|bot| {
         bot.session_id == prompt.session_id && handle.allowed(&state.db, &bot, prompt.chat_id)
@@ -132,6 +135,7 @@ fn over(handle: &TelegramHandle, state: &AppState, prompt: &Prompt) -> Option<&'
                 NOT_NEEDED
             })
         }
+        Ask::Access { .. } => None,
         Ask::Permission { request_id } => {
             if still_asking(state, prompt.session_id, request_id) {
                 return None;
@@ -256,9 +260,15 @@ impl TelegramHandle {
                 self.update_prompt(&prompt.id, |p| p.message_id = Some(message_id));
                 let mut shared = self.lock();
                 let now = chrono::Utc::now().timestamp();
-                shared
-                    .chat
-                    .record_sent(prompt.chat_id, message_id, &prompt.bot_id, now);
+                // A reply to a folder request belongs to the bot delivering
+                // it, never to the one asking.
+                let from = match &prompt.ask {
+                    Ask::Access { via, .. } => via.as_deref(),
+                    _ => Some(prompt.bot_id.as_str()),
+                };
+                if let Some(from) = from {
+                    shared.chat.record_sent(prompt.chat_id, message_id, from, now);
+                }
                 shared.save_chat_logged();
             }
             Err(error) => {
@@ -319,6 +329,7 @@ impl TelegramHandle {
             return;
         }
         self.note_new(state);
+        self.note_access(state);
         let prompts = self.lock().chat.prompts.clone();
         for prompt in prompts {
             if prompt.outcome.is_some() {
@@ -378,6 +389,11 @@ impl TelegramHandle {
             return;
         }
         match (&prompt.ask, claim) {
+            (Ask::Access { request_id, .. }, claim) => {
+                let outcome = self.access_answer(&state, request_id, &claim);
+                self.toast(callback_id, outcome).await;
+                self.close(id, outcome).await;
+            }
             (Ask::Permission { request_id }, claim) => {
                 // Only ever once: never a directory grant or a mode change.
                 let (decision, done) = match claim {
@@ -395,7 +411,9 @@ impl TelegramHandle {
                 self.toast(callback_id, outcome).await;
                 self.close(id, outcome).await;
             }
-            (Ask::Question { .. }, Claim::Allow | Claim::Deny) => self.close(id, NOT_NEEDED).await,
+            (Ask::Question { .. }, Claim::Allow | Claim::ReadOnly | Claim::Deny) => {
+                self.close(id, NOT_NEEDED).await
+            }
             (
                 Ask::Question {
                     message_id,

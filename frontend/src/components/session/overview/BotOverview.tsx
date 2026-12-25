@@ -17,6 +17,8 @@ import type { ModelInfo, SessionRecord } from '../../../api/types';
 import type { MahcodeSocket } from '../../../api/ws';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { isPersonalBot } from '../../../api/bots';
+import { useBotAccess } from '../../../hooks/useBotAccess';
+import { AccessCards } from '../../bots/access/AccessCards';
 import { BotAvatar } from '../../bots/BotAvatar';
 import {
   botActivityBorderClass,
@@ -115,6 +117,7 @@ export function BotOverview({
 }: BotOverviewProps) {
   const floating = mode === 'floating';
   const personal = isPersonalBot(bot);
+  const access = useBotAccess(api, personal ? bot.id : undefined, socket, bot.private);
 
   const [localCompacting, setLocalCompacting] = useState(false);
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
@@ -267,6 +270,8 @@ export function BotOverview({
               </div>
             </div>
           </div>
+
+          {personal ? <AccessCards bot={bot} state={access} className="space-y-2" /> : null}
 
           {bot.context_enabled && !bot.private && botContext ? (
             <BotContextUpdateCard context={botContext} onOpen={onOpenContext} />

@@ -44,6 +44,9 @@ import type { BotView } from '../../api/bots';
 import type { BotOverviewActions } from './overview/BotOverview';
 import { BotSettingsModal, type BotSettingsTab } from './overview/BotSettingsModal';
 import { isPersonalBot } from '../../api/bots';
+import { useBotAccess } from '../../hooks/useBotAccess';
+import { AccessCards, openRequests } from '../bots/access/AccessCards';
+import { AccessNoticesContext } from '../bots/access/accessNotices';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
@@ -158,6 +161,24 @@ export function SessionPane({
   const session = useSession(api, socket, sessionId);
   const { state } = session;
   const isPrivate = usePrivateChat({ api, socket, sessionId, bot, record, reload: session.reload, onSessionChanged });
+  const access = useBotAccess(
+    api,
+    bot && isPersonalBot(bot) && bot.session_id === sessionId ? bot.id : undefined,
+    socket,
+    bot?.private,
+  );
+  const accessNotices = useMemo(
+    () =>
+      bot && access.access
+        ? {
+            bot,
+            byMessage: new Map(
+              access.access.requests.flatMap((r) => (r.notice_id ? [[r.notice_id, r] as const] : [])),
+            ),
+          }
+        : null,
+    [bot, access.access],
+  );
   const [model, setModel] = useState<string | null>(() => pickDefaultModel(record, models, server.id));
   const [userPicked, setUserPicked] = useState(false);
   const lastRecordModelRef = useRef<string | null>(record?.selected_model ?? null);
@@ -622,15 +643,19 @@ export function SessionPane({
     />
   );
 
+  const shownMessages = new Set(state.items.flatMap((i) => (i.kind === 'user' ? [i.key] : [])));
+  const openAccess = openRequests(access, shownMessages);
+
   const prompts = (
     <>
       {state.permissions.map((prompt) => (
         <PermissionPrompt key={prompt.request_id} prompt={prompt} onDecide={(d) => session.answerPermission(prompt.request_id, d)} />
       ))}
       {state.question && <QuestionPrompt key={state.question.callId} question={state.question} onAnswer={session.answerQuestion} />}
+      {bot && openAccess.length > 0 ? <AccessCards bot={bot} state={access} shown={shownMessages} /> : null}
     </>
   );
-  const hasPrompts = state.permissions.length > 0 || state.question !== null;
+  const hasPrompts = state.permissions.length > 0 || state.question !== null || openAccess.length > 0;
 
   return (
     <AttachmentFetcherContext.Provider value={fetchAttachment}>
@@ -715,6 +740,7 @@ export function SessionPane({
             compacting={isCompacting}
             onStop={session.cancel}
             onOpenSettings={bot && botActions ? () => openBotSettings('general') : undefined}
+            requests={bot && openAccess.length > 0 ? <AccessCards bot={bot} state={access} /> : undefined}
           >
             {!isChild && (
               <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy || isCompacting} />
@@ -724,6 +750,7 @@ export function SessionPane({
         <AttachedSessionsContext.Provider value={attachedHost}>
         <OpenChildContext.Provider value={openFromMain}>
           <ProcessLinkContext.Provider value={processLinks}>
+          <AccessNoticesContext.Provider value={accessNotices}>
           <Transcript
             sessionId={sessionId}
             sessionStore={session.store}
@@ -755,6 +782,7 @@ export function SessionPane({
             model={model}
             onOpenCompactorSettings={bot && botActions ? () => openBotSettings('compaction') : undefined}
           />
+          </AccessNoticesContext.Provider>
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
         </AttachedSessionsContext.Provider>

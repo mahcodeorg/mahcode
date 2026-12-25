@@ -77,6 +77,13 @@ pub(super) fn bots(hidden: &Hidden, value: &mut Value) {
     });
 }
 
+/// Folder access: the folder and what is asked stay, the bot's words do not.
+pub(super) fn access(value: &mut Value) {
+    walk(value, &mut |map| {
+        replace(map, "reason", "".into());
+    });
+}
+
 /// Every summary below `value`; for the answer to compacting a private bot.
 pub(super) fn summaries(value: &mut Value) {
     walk(value, &mut |map| {

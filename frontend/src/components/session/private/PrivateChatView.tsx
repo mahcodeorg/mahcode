@@ -14,6 +14,7 @@ export function PrivateChatView({
   onStop,
   onOpenSettings,
   children,
+  requests,
 }: {
   status?: SessionStatus;
   running: boolean;
@@ -22,11 +23,14 @@ export function PrivateChatView({
   onOpenSettings?: () => void;
   /** Controls that stay usable, such as the model picker. */
   children?: ReactNode;
+  /** Folder requests: they can be answered while the chat is hidden. */
+  requests?: ReactNode;
 }) {
   const working = running || compacting;
   const label = compacting ? 'Compacting' : running ? 'Working' : status === 'faulted' ? 'Failed' : 'Idle';
   return (
-    <div className="pb-safe flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-6 py-10 text-center">
+    <div className="pb-safe flex min-h-0 flex-1 flex-col items-center [justify-content:safe_center] gap-4 overflow-y-auto px-4 py-10 text-center">
+      {requests ? <div className="flex w-full max-w-xl flex-col items-center text-left">{requests}</div> : null}
       <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-fg/[0.05] ring-1 ring-fg/[0.08]">
         <Lock className="h-6 w-6 text-muted" aria-hidden />
       </div>

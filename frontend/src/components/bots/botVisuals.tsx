@@ -137,11 +137,11 @@ export type BotAvatarNotice = 'attention' | 'unread';
  * attention or unread messages. Returns `null` while running or compacting.
  */
 export function botAvatarNotice(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'access_waiting'>,
   compacting = false,
 ): BotAvatarNotice | null {
   if (compacting || bot.status === 'running') return null;
-  if (bot.attention) return 'attention';
+  if (bot.attention || bot.access_waiting) return 'attention';
   if (bot.unread) return 'unread';
   return null;
 }
@@ -191,7 +191,7 @@ export function botActivityBorderClass(state: BotActivityState): string | null {
 
 /** Corner status dot: compacting > amber attention > purple working > purple waiting > green unread. */
 export function botStatusDot(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'access_waiting'>,
   runningManagedCount = 0,
   compacting = false,
 ): BotStatusDotInfo | null {
@@ -201,6 +201,9 @@ export function botStatusDot(
       label: 'Compacting…',
       compacting: true,
     };
+  }
+  if (bot.access_waiting && !bot.attention) {
+    return { className: 'bg-warn', label: 'asks for a folder' };
   }
   if (bot.attention) {
     return {
@@ -227,13 +230,14 @@ export function botStatusDot(
 }
 
 export function botStatusLabel(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'access_waiting'>,
   runningManagedCount = 0,
   compacting = false,
 ): string {
   if (compacting || bot.compacting) return 'Compacting…';
   if (bot.attention === 'permission') return 'needs permission';
   if (bot.attention === 'question') return 'needs input';
+  if (bot.access_waiting) return 'asks for a folder';
   if (bot.status === 'running') return 'working';
   if (runningManagedCount > 0) {
     return runningManagedCount === 1

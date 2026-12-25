@@ -4,6 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use crate::personal::access::Shared;
+
+use super::git;
+
 /// Parts of `/etc` that programs need to start. No credentials.
 const ETC: [&str; 7] = [
     "/etc/ld.so.cache",
@@ -76,8 +80,12 @@ pub(crate) fn unavailable() -> Option<&'static str> {
         .as_deref()
 }
 
-/// The launcher a command is appended to (`… sh -c <command>`).
-pub(crate) fn command_prefix(folder: &Path) -> Result<Vec<String>, String> {
+/// The launcher a command is appended to (`… sh -c <command>`). `shared`
+/// comes parents first.
+pub(crate) fn command_prefix(
+    folder: &Path,
+    shared: &[Shared],
+) -> Result<Vec<String>, String> {
     if let Some(reason) = unavailable() {
         return Err(reason.to_string());
     }
@@ -108,6 +116,23 @@ pub(crate) fn command_prefix(folder: &Path) -> Result<Vec<String>, String> {
         add(&["--ro-bind-try", path, path]);
     }
     add(&["--proc", "/proc", "--dev", "/dev", "--size", TMP_BYTES, "--tmpfs", "/tmp"]);
-    add(&["--bind", folder, folder, "--remount-ro", "/", "--chdir", folder, "--"]);
+    // Parents are mounted before what is inside them, so the own folder stays
+    // writable inside a folder shared read-only.
+    let mut mounts: Vec<(&Path, bool, bool)> =
+        shared.iter().map(|s| (s.path.as_path(), s.write, true)).collect();
+    mounts.push((Path::new(folder), true, false));
+    mounts.sort_by_key(|(path, ..)| path.components().count());
+    for (path, write, is_shared) in mounts {
+        let text = path.to_str().ok_or("a shared folder's name is not valid text")?;
+        add(&[if write { "--bind" } else { "--ro-bind" }, text, text]);
+        if write && is_shared {
+            // What the owner's own programs take orders from stays as it is.
+            for kept in git::kept_in(path) {
+                let kept = kept.to_string_lossy();
+                add(&["--ro-bind-try", &kept, &kept]);
+            }
+        }
+    }
+    add(&["--remount-ro", "/", "--chdir", folder, "--"]);
     Ok(args)
 }

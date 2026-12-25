@@ -1,4 +1,6 @@
 import { clsx } from 'clsx';
+import { AccessCard } from '../bots/access/AccessCard';
+import { AccessNoticesContext } from '../bots/access/accessNotices';
 import { AlertTriangle, ArrowDown, Eye, Info, Layers, Pencil, RotateCw, Send } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { BotView } from '../../api/bots';
@@ -576,7 +578,12 @@ const Row = memo(function Row({
   onEditMessage?: (text: string) => void;
   onOpenSession?: (sessionId: string) => void;
 }) {
+  const access = useContext(AccessNoticesContext);
   if (item.kind === 'user') {
+    const answered = access?.byMessage.get(item.key);
+    if (answered) {
+      return <AccessCard bot={access!.bot} request={answered} />;
+    }
     if (item.originSessionId) {
       const originId = item.originSessionId;
       const time = formatMessageTime(item.createdAt) ?? undefined;

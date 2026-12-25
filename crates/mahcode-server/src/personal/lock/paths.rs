@@ -11,15 +11,20 @@ const MAX_LINKS: usize = 40;
 /// `Ok` only when that place is inside `folder`; `Err` holds where it led.
 pub(crate) fn confine(folder: &Path, input: &str) -> Result<PathBuf, PathBuf> {
     let folder = folder.canonicalize().map_err(|_| PathBuf::from(input))?;
-    let asked = match input.strip_prefix('~') {
+    let asked = asked(&folder, input);
+    let resolved = resolve(&asked).ok_or_else(|| asked.clone())?;
+    if resolved.starts_with(&folder) { Ok(resolved) } else { Err(resolved) }
+}
+
+/// `input` as written, from `folder`.
+fn asked(folder: &Path, input: &str) -> PathBuf {
+    match input.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => {
             let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
             home.join(rest.trim_start_matches('/'))
         }
         _ => folder.join(input),
-    };
-    let resolved = resolve(&asked).ok_or_else(|| asked.clone())?;
-    if resolved.starts_with(&folder) { Ok(resolved) } else { Err(resolved) }
+    }
 }
 
 /// `path` (absolute) without symlinks, `.` or `..`; missing parts are kept.
