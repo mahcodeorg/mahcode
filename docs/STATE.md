@@ -6,6 +6,11 @@
 
 ---
 
+### Mobile chat top bar (2026-12-25)
+
+- Below 900px `SessionHeader` renders `MobileSessionHeader`: bot avatar (still frame) or provider icon with a status dot, full-width title, status in words (adds "Waiting for you"), three 44px actions, context percentage inside the ring, a soft fade instead of the border. Tapping a bot's avatar or title opens its overview. The desktop header is unchanged.
+- Checked in headless Chrome against a throwaway daemon with a mock model at 360, 390 and 430px, dark and light. Not checked on a real phone or in the iOS/Android apps.
+
 ### Settings on phones (2026-12-25)
 
 - Fixed the empty settings page: the phone sidebar and desktop rail passed the click event to `openSettings` as the section. It now requires a section, so it cannot be used as a click handler.
