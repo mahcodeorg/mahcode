@@ -46,7 +46,7 @@ async fn claude_message_waits_for_the_running_tool_until_forced() {
     let mut rx = bus.subscribe();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
     let turn = tokio::spawn(run_external_turn(state.clone(), session_id, record, dir.path().to_path_buf(),
-        "start".into(), Some("claude-code/haiku".into()), ExternalEngineKind::ClaudeCode, bin));
+        "start".into(), Some("claude-code/haiku".into()), ExternalEngineKind::ClaudeCode, bin, Default::default()));
     tokio::time::timeout(Duration::from_secs(10), async {
         while !matches!(rx.recv().await.unwrap(), SystemEvent::ToolStarted { .. }) {}
     })
@@ -93,7 +93,7 @@ async fn codex_force_resumes_the_conversation_with_every_waiting_message() {
     let mut rx = bus.subscribe();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
     let turn = tokio::spawn(run_external_turn(state.clone(), session_id, record, dir.path().to_path_buf(),
-        "start".into(), Some("codex/gpt".into()), ExternalEngineKind::Codex, bin));
+        "start".into(), Some("codex/gpt".into()), ExternalEngineKind::Codex, bin, Default::default()));
     tokio::time::timeout(Duration::from_secs(10), async {
         while !matches!(rx.recv().await.unwrap(), SystemEvent::ToolStarted { .. }) {}
     })

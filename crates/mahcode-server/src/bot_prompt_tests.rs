@@ -9,7 +9,8 @@ use mahcode_core::{PermissionMode, Session, SessionId};
 use crate::automation_test_support::{PROJECT, harness};
 use crate::bot_mcp_setup::McpLaunch;
 use crate::db_bots::{BotRecord, DEFAULT_AUTO_COMPACT_TOKENS, DEFAULT_KEEP_RECENT_TURNS};
-use crate::dispatch_external::{ExternalEngineKind, first_message_with_note};
+use crate::dispatch_external::ExternalEngineKind;
+use crate::engine_first_message::first_message_with_note;
 use crate::engine_prompt::{
     BotPromptContext, BotPromptTarget, bot_instructions_catch_up_note, bot_instructions_hash,
     bot_prompt_context, engine_identity_note, engine_identity_note_with_bot,
@@ -298,10 +299,9 @@ async fn stdin_engines_include_bot_note_on_first_message_and_catch_up_on_edit() 
             bot.session_id,
             engine,
             "Status?",
-            false,
-            mahcode_core::MigrationStrategy::Fresh,
-        )
-        .await;
+            true,
+            50_000,
+        );
         assert!(first.prompt.contains("Ops Bot"));
         assert!(first.prompt.contains("(these win over the defaults below):\nMonitor deploys"));
         assert!(first.prompt.contains("Status?"));

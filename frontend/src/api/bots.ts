@@ -109,6 +109,8 @@ export interface BotCheckpointRecord {
 export interface BotView extends BotRecord {
   status: SessionStatus;
   compacting?: boolean;
+  /** The chat is being summarized for a model switch. */
+  summarizing?: boolean;
   unread: boolean;
   attention: SessionAttention | null;
   context_tokens: number | null;

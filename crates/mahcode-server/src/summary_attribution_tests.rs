@@ -114,12 +114,12 @@ async fn handoff_request_labels_senders() {
 #[test]
 fn external_engine_replays_label_senders() {
     let w = worker();
-    let ctx = crate::engine_migration::portable_context(&w.fx.state, w.id, "next", 60_000).unwrap();
+    let ctx = crate::engine_migration::portable_context(&w.fx.state, w.id, "next", 50_000).unwrap();
     w.assert_labelled(&ctx.text, "User: ");
 
     let synced = w.history()[0].created_at - chrono::Duration::seconds(1);
     let block =
-        crate::engine_catch_up::resume_catch_up(&w.fx.state, w.id, Some(synced), "next").unwrap();
+        crate::engine_catch_up::resume_catch_up(&w.fx.state, w.id, Some(synced), "next", 50_000).unwrap().text;
     w.assert_labelled(&block, "User: ");
 
     let mut tail = w.history();

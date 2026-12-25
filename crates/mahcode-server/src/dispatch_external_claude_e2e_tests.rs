@@ -84,6 +84,7 @@ async fn background_agent_becomes_a_live_child_session() {
         Some("claude-code/haiku#low".into()),
         ExternalEngineKind::ClaudeCode,
         fake_claude(&dir),
+        Default::default(),
     );
     tokio::time::timeout(Duration::from_secs(10), turn).await.expect("turn ends once the agent reported back");
 
@@ -193,6 +194,7 @@ async fn resumed_claude_conversation_gets_no_model_change_marker() {
         Some("claude-code/haiku".into()),
         ExternalEngineKind::ClaudeCode,
         fake_claude(&dir),
+        Default::default(),
     );
     tokio::time::timeout(Duration::from_secs(10), turn).await.expect("turn finishes");
 
@@ -242,6 +244,7 @@ async fn resumed_claude_conversation_catches_up_on_missed_native_turns() {
         Some("claude-code/opus".into()),
         ExternalEngineKind::ClaudeCode,
         fake_claude(&dir),
+        Default::default(),
     );
     tokio::time::timeout(Duration::from_secs(10), turn).await.expect("turn finishes");
 
@@ -303,6 +306,7 @@ async fn deferred_steers_all_reach_the_follow_up_prompt() {
         Some("claude-code/haiku".into()),
         ExternalEngineKind::ClaudeCode,
         bin,
+        Default::default(),
     ));
     tokio::time::timeout(Duration::from_secs(10), async {
         while !matches!(rx.recv().await.unwrap(), SystemEvent::TurnCompleted { .. }) {}
@@ -389,6 +393,7 @@ async fn user_steer_interrupts_a_polling_wait() {
         Some("claude-code/haiku".into()),
         ExternalEngineKind::ClaudeCode,
         bin,
+        Default::default(),
     ));
     let log = dir.path().join("stdin.log");
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -470,6 +475,7 @@ async fn message_during_a_background_shell_is_answered_right_away() {
         Some("claude-code/haiku".into()),
         ExternalEngineKind::ClaudeCode,
         bin,
+        Default::default(),
     ));
     let assistant_says = |text: &str| {
         state.db.list_messages(&session_id).unwrap().iter().any(|m| m.role == Role::Assistant && m.content == text)

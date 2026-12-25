@@ -88,6 +88,9 @@ describe('WaitingNote', () => {
     expect(host.querySelector('[role="status"]')?.textContent).toBe('Sending after compaction');
     expect(host.textContent).toContain('12s');
     const [edit, remove] = [...host.querySelectorAll('button')];
+    // Narrow screens hide the words from sight only, so they still name the buttons.
+    expect([edit, remove].map((b) => b!.textContent)).toEqual(['Edit', 'Remove']);
+    expect(edit!.querySelector('span')?.className).toBe('max-sm:sr-only');
     act(() => edit!.click());
     act(() => remove!.click());
     expect(onEdit).toHaveBeenCalledWith('u2', 'also');

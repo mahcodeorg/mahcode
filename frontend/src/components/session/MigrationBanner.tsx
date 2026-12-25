@@ -1,23 +1,20 @@
-import { clsx } from 'clsx';
-import { ArrowRightLeft, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import type { ActiveMigration, MigrationPreviewResponse, ModelInfo } from '../../api/types';
-import { Button } from '../ui/primitives';
-import { isNativeModel, ModelPicker } from './ModelPicker';
-import type { SummaryProgress } from '../../session/summaryProgress';
-import { SUMMARY_STEPS, SummaryProgressCard } from './SummaryProgressCard';
+// Switching a long chat to a model that runs elsewhere: the one question, and
+// the quiet line shown while the earlier conversation is summarized.
 
-function pickDefaultSummaryModel(preview: MigrationPreviewResponse, nativeModels: ModelInfo[]): string | null {
-  if (preview.remembered_model && nativeModels.some((m) => m.id === preview.remembered_model)) {
-    return preview.remembered_model;
-  }
-  return nativeModels.find((m) => m.isActive)?.id ?? nativeModels[0]?.id ?? null;
-}
+import { clsx } from 'clsx';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { ActiveMigration, MigrationPreviewResponse, MigrationStrategy } from '../../api/types';
+import { formatDuration, retryText, WAITING_FOR_SLOT } from '../../lib/format';
+import { openSettingsSection } from '../../lib/openSettings';
+import type { SummaryProgress } from '../../session/summaryProgress';
+import { Button } from '../ui/primitives';
+import { useNow } from './tools/SubagentRow';
+
+export type SwitchStrategy = Extract<MigrationStrategy, 'as_is' | 'summarize'>;
 
 export function MigrationBanner({
   active,
   preview,
-  models,
   submitting = false,
   error = null,
   onConfirm,
@@ -26,168 +23,190 @@ export function MigrationBanner({
   summaryProgress = null,
   startedAt = null,
 }: {
-  /** Active in-progress migration (takes precedence over pre-switch preview). */
+  /** A summary being written (takes precedence over the question). */
   active?: ActiveMigration | null;
-  /** Pre-switch migration preview when the user selected a cross-engine model. */
+  /** The question, when the chat is too long to switch silently. */
   preview?: MigrationPreviewResponse | null;
-  models: ModelInfo[];
   submitting?: boolean;
   error?: string | null;
-  onConfirm?: (strategy: 'as_is' | 'summarize', summaryModel: string | null) => void;
+  onConfirm?: (strategy: SwitchStrategy) => void;
   onDismiss?: () => void;
   onCancel?: () => void;
-  /** Stage of the summary being written. */
   summaryProgress?: SummaryProgress | null;
-  /** When the running migration started (ms since epoch). */
+  /** When the summary started (ms since epoch). */
   startedAt?: number | null;
 }) {
-  const nativeModels = useMemo(() => models.filter(isNativeModel), [models]);
-  const canSummarize = Boolean(preview?.summary_available && nativeModels.length > 0);
-  const [strategy, setStrategy] = useState<'as_is' | 'summarize'>(() =>
-    preview?.remembered === 'summarize' && canSummarize ? 'summarize' : 'as_is',
-  );
-  const [summaryModel, setSummaryModel] = useState<string | null>(() =>
-    preview ? pickDefaultSummaryModel(preview, nativeModels) : null,
-  );
-
-  useEffect(() => {
-    if (!preview) return;
-    const summarizeAllowed = preview.summary_available && nativeModels.length > 0;
-    setStrategy(preview.remembered === 'summarize' && summarizeAllowed ? 'summarize' : 'as_is');
-    setSummaryModel(pickDefaultSummaryModel(preview, nativeModels));
-  }, [preview, nativeModels]);
-
   if (active) {
-    // Only a native target writes its summary where the card can follow it.
-    const followable = active.strategy === 'summarize' && active.to_key === 'native';
-    return (
-      <SummaryProgressCard
-        testId="migration-banner-active"
-        headline={active.headline}
-        labels={followable ? undefined : { reading: `Preparing context for ${active.to}` }}
-        steps={followable ? SUMMARY_STEPS : []}
-        hint={active.summary_model ? `Summarizing with ${active.summary_model}` : undefined}
-        startedAt={startedAt ?? undefined}
-        progress={summaryProgress}
-        footnote="Cancelling mid-migration may leave the conversation partly moved."
-        onCancel={onCancel}
-      />
-    );
+    return <SummaryLine headline={active.headline} progress={summaryProgress} startedAt={startedAt} onCancel={onCancel} />;
   }
-
   if (!preview) return null;
+  return (
+    <SwitchQuestion
+      key={`${preview.to_key}:${preview.model_label}`}
+      preview={preview}
+      submitting={submitting}
+      error={error}
+      onConfirm={onConfirm}
+      onDismiss={onDismiss}
+    />
+  );
+}
 
-  const confirmDisabled = submitting || (strategy === 'summarize' && !summaryModel);
+function SummaryLine({
+  headline,
+  progress,
+  startedAt,
+  onCancel,
+}: {
+  headline: string;
+  progress: SummaryProgress | null;
+  startedAt: number | null;
+  onCancel?: () => void;
+}) {
+  const now = useNow(startedAt !== null);
+  const note = progress?.queued ? WAITING_FOR_SLOT : progress?.retry ? retryText(progress.retry) : null;
+  return (
+    <div className="shrink-0 px-4 pt-2 sm:px-8">
+      <div data-testid="migration-banner-active" className="mx-auto flex w-full max-w-3xl items-center gap-2 text-xs text-muted">
+        <span className="spinner-ring h-3 w-3 shrink-0 text-progress" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span role="status">{headline}</span>
+          {startedAt !== null && (
+            <>
+              {' '}
+              <span className="whitespace-nowrap tabular-nums text-faint">· {formatDuration(Math.max(0, now - startedAt))}</span>
+            </>
+          )}
+          {note && <span className="block truncate text-warn">{note}</span>}
+        </span>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="shrink-0 rounded-md px-2 py-1 font-medium transition-colors hover:bg-raised hover:text-fg touch:min-h-[44px] touch:px-3"
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The model's name without the id the daemon adds in brackets. */
+function modelName(label: string): string {
+  return label.replace(/ \([^()\s]*\/[^()\s]*\)$/, '');
+}
+
+function asIsText({ messages, carried, omitted }: MigrationPreviewResponse): string {
+  if (omitted === 0) return 'Sends the whole conversation. Replies may be slower and cost more.';
+  const older = omitted === 1 ? '1 older message is' : `${omitted} older messages are`;
+  return `Sends the newest ${carried} of ${messages} messages. ${older} left out.`;
+}
+
+function SwitchQuestion({
+  preview,
+  submitting,
+  error,
+  onConfirm,
+  onDismiss,
+}: {
+  preview: MigrationPreviewResponse;
+  submitting: boolean;
+  error: string | null;
+  onConfirm?: (strategy: SwitchStrategy) => void;
+  onDismiss?: () => void;
+}) {
+  const canSummarize = preview.summary_available;
+  const [strategy, setStrategy] = useState<SwitchStrategy>(canSummarize ? 'summarize' : 'as_is');
+  const titleId = useId();
+  const selected = useRef<HTMLInputElement>(null);
+  // The question replaces what Enter was about to do, so it takes the keyboard.
+  useEffect(() => selected.current?.focus({ preventScroll: true }), []);
+
+  const choice = (value: SwitchStrategy, title: ReactNode, text: string, disabled = false) => (
+    <label
+      className={clsx(
+        'flex gap-2.5 rounded-lg border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/60',
+        strategy === value ? 'border-accent/60 bg-accent/5' : 'border-border/60',
+        disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-fg/30',
+      )}
+    >
+      <input
+        ref={strategy === value ? selected : undefined}
+        type="radio"
+        name={`${titleId}-strategy`}
+        value={value}
+        checked={strategy === value}
+        disabled={disabled || submitting}
+        onChange={() => setStrategy(value)}
+        className="mt-1 shrink-0 accent-accent focus:outline-none"
+      />
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-fg">{title}</span>
+        <span className="block text-xs text-muted">{text}</span>
+      </span>
+    </label>
+  );
 
   return (
     <div className="shrink-0 px-4 pt-2 sm:px-8">
-      <div
-        role="region"
-        aria-label="Engine migration options"
+      <form
+        aria-labelledby={titleId}
         data-testid="migration-banner-preview"
-        className="mx-auto w-full max-w-3xl rounded-xl border border-border/60 bg-panel px-4 py-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!submitting) onConfirm?.(strategy);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !submitting) {
+            event.stopPropagation();
+            onDismiss?.();
+          }
+        }}
+        className="mx-auto w-full max-w-3xl rounded-xl border border-border/60 bg-panel p-3"
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-fg">
-                Moving this session from {preview.from} to {preview.to}.
-              </p>
-              {!preview.fits && (
-                <p className="mt-0.5 text-xs text-muted">
-                  {preview.messages} messages — {preview.carried} carried, {preview.omitted} too old to fit.
-                </p>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onDismiss}
-            disabled={submitting}
-            aria-label="Dismiss migration options"
-            className="rounded-md p-1 text-muted hover:bg-raised hover:text-fg disabled:opacity-40"
-          >
-            <X className="h-4 w-4" />
-          </button>
+        <p id={titleId} className="text-sm font-medium text-fg">
+          Switch to {modelName(preview.model_label)}
+        </p>
+        <p className="mt-0.5 text-xs text-muted">This chat is long. What should the new model get?</p>
+
+        <div role="radiogroup" aria-labelledby={titleId} className="mt-2.5 grid gap-2 sm:grid-cols-2">
+          {choice(
+            'summarize',
+            <>
+              Summarize
+              {canSummarize && <span className="ml-1.5 text-[11px] font-normal text-accent">Recommended</span>}
+            </>,
+            'A short summary of earlier messages, plus the latest ones. Takes a moment.',
+            !canSummarize,
+          )}
+          {choice('as_is', 'Continue as is', asIsText(preview))}
         </div>
 
-        <div role="radiogroup" aria-label="Migration strategy" className="mt-3 space-y-2">
-          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-fg">
-            <input
-              type="radio"
-              name="migration-strategy"
-              value="as_is"
-              checked={strategy === 'as_is'}
-              disabled={submitting}
-              onChange={() => setStrategy('as_is')}
-              className="accent-accent"
-            />
-            <span>Continue as is</span>
-          </label>
-
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <label
-              className={clsx(
-                'flex items-center gap-2.5',
-                canSummarize ? 'cursor-pointer text-fg' : 'cursor-not-allowed text-muted opacity-60',
-              )}
-            >
-              <input
-                type="radio"
-                name="migration-strategy"
-                value="summarize"
-                checked={strategy === 'summarize'}
-                disabled={!canSummarize || submitting}
-                onChange={() => setStrategy('summarize')}
-                className="accent-accent"
-              />
-              <span>Summarize with</span>
-            </label>
-            {canSummarize ? (
-              <ModelPicker
-                models={models}
-                value={summaryModel}
-                onChange={(id) => {
-                  setSummaryModel(id);
-                  setStrategy('summarize');
-                }}
-                nativeOnly
-                placement="up"
-                disabled={!canSummarize || submitting}
-                className="min-w-0"
-              />
-            ) : (
-              <span className="text-xs text-muted">No native model available to summarize with.</span>
-            )}
-          </div>
-        </div>
-
+        {!canSummarize && (
+          <p className="mt-2 text-xs text-muted">
+            No model is set up to write summaries.{' '}
+            <button type="button" onClick={() => openSettingsSection('models')} className="text-accent underline underline-offset-2">
+              Open Settings
+            </button>
+          </p>
+        )}
         {error && (
           <p role="alert" className="mt-2 text-xs text-danger">
             {error}
           </p>
         )}
 
-        <div className="mt-3 flex items-center justify-end gap-2">
-          <Button
-            variant="ghost"
-            onClick={onDismiss}
-            disabled={submitting}
-            className="min-h-[34px] px-3 text-xs"
-          >
+        <div className="mt-2.5 flex items-center justify-end gap-2">
+          <Button variant="ghost" onClick={onDismiss} disabled={submitting} className="!min-h-[34px] px-3 text-xs touch:!min-h-[44px]">
             Cancel
           </Button>
-          <Button
-            variant="primary"
-            onClick={() => onConfirm?.(strategy, strategy === 'summarize' ? summaryModel : null)}
-            disabled={confirmDisabled}
-            className="min-h-[34px] px-4 text-xs"
-          >
-            {submitting ? 'Applying…' : 'Next'}
+          <Button type="submit" variant="primary" disabled={submitting} className="!min-h-[34px] px-4 text-xs touch:!min-h-[44px]">
+            {submitting ? 'Sending…' : 'Send'}
           </Button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

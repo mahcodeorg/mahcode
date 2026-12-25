@@ -6,6 +6,22 @@
 
 ---
 
+### Model switching: review follow-up (2026-12-25)
+
+- `agy` keeps only about 192,000 bytes of one stdin message and drops the rest from the end, the person's words included. Antigravity's carry budget now fits under that, so such a chat is asked about or summarized instead.
+- "As is" to an API model whose window cannot hold the chat now really leaves the oldest turns out (for that model, the chat keeps everything) and the card counts them.
+- Queued messages: one line with quiet Edit / Remove / Interrupt actions, icons on narrow screens. Bot rows say "Summarizing" during a switch summary.
+- Checked through a throwaway daemon with real `agy` (Gemini Helium Low), `wirellm/main`, a small-window API model and the scripted Claude Code stand-in.
+- Gates: `cargo check`, `cargo test --workspace` (3364 passed, 1 ignored), `clippy --all-targets -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest` 2004 passed, `tsc -b`, production build.
+
+### Quieter model switching between providers (2026-12-25)
+
+- A switch asks nothing while what the new model would receive is under 50,000 estimated tokens (or 3/5 of a small context window), measured from the latest compaction summary on, or only the missed messages when going back to an engine that keeps its conversation. All of it is carried. `engine_switch.rs` decides, so every client behaves the same.
+- At or above the limit the app asks "Summarize" or "Continue as is". Summaries are non-destructive compactions written by the bot's compactor model or the utility model; messages wait in the held list and run in order. Unattended turns summarize instead of dropping history.
+- The choice is used once; the old `migration_strategy` / `migration_summary_model` session columns no longer drive a switch.
+- Checked through a throwaway daemon: `wirellm/main`, `agy` (Gemini Helium Low) and a scripted stand-in for Claude Code (no sign-in), small, compacted and large chats, ~176 KB of Russian on stdin, stop, restart, reload, a second client, a folder answer during a summary. Not checked: real `claude-code/haiku`, Codex, Telegram, a real phone.
+- Gates: `cargo check`, `cargo test --workspace` (3362 passed, 1 ignored), `clippy --all-targets -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest` 2003 passed, `tsc -b`, production build.
+
 ### Folder access requests for locked personal bots (2026-12-25)
 
 - A locked bot asks with `request_access`; the owner answers in the app or on Telegram (Allow / Read only / Deny) through a bot they choose; folders are stored per bot and enforced by the path check, Landlock and bubblewrap. See `docs/plans/personal-bots.md`.

@@ -200,7 +200,7 @@ async fn watcher_applies_completion_and_publishs_history_changed() {
     assert!(synced.is_some(), "follow-up sync bumps binding synced_at");
     let messages = state.db.list_messages(&session_id).unwrap();
     let after: Vec<_> = messages.into_iter().filter(|m| Some(m.created_at) > synced).collect();
-    assert!(crate::engine_catch_up::catch_up_block(&after, &Default::default(), "next", 40_000).is_none());
+    assert!(crate::engine_catch_up::catch_up_block(&after, &Default::default(), "next", 50_000).is_none());
 
     // A new assistant message should be in the DB.
     let messages = state.db.list_messages(&session_id).unwrap();

@@ -16,6 +16,7 @@ import { useActiveWorkspaceSync } from '../../workspace/useActiveWorkspaceSync';
 import { useShellOverlays } from '../../workspace/useShellOverlays';
 import { useShellPanels } from '../../workspace/useShellPanels';
 import { parseSettingsHash, type SettingsSectionId } from '../settings/settingsNav';
+import { useOpenSettingsRequests } from '../../lib/openSettings';
 import { useUiStateSync } from '../../workspace/useUiStateSync';
 import { useWorkspaceTree } from '../../workspace/useWorkspaceTree';
 import { useSessionDraft } from '../../workspace/useSessionDraft';
@@ -263,6 +264,7 @@ export function WorkspaceInner({
     setSettingsInitialSection(section);
     setSettingsOpen(true);
   }, []);
+  useOpenSettingsRequests(openSettings);
   const showSettings = useCallback(() => {
     setDrawerOpen(false);
     setSettingsInitialSection(undefined);

@@ -2,7 +2,7 @@ import { clsx } from 'clsx';
 import type { BotView } from '../../api/bots';
 import { BotAvatar } from './BotAvatar';
 import type { botPresence } from './botRowModel';
-import { botAvatarMood } from './botVisuals';
+import { botAvatarMood, compactingLabel } from './botVisuals';
 
 /** A bot's avatar with its activity border and attention or unread ring. */
 export function BotFace({
@@ -26,6 +26,7 @@ export function BotFace({
         sizeClass="h-full w-full"
         roundedClass={roundedClass}
         compacting={compacting}
+        compactingLabel={compactingLabel(bot)}
         mood={botAvatarMood(bot, runningManagedCount, compacting)}
         className={clsx(
           borderClass && 'border-transparent',

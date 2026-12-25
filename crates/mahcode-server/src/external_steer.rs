@@ -183,7 +183,7 @@ impl EngineSteers {
                 let _ = state.db.bump_message_after_latest(&session_id, id);
             }
             mark_steers_synced(&state, session_id, engine, &ids);
-            Box::pin(crate::dispatch_external::run_external_turn(state, session_id, record, workspace_root, content, model, engine, bin)).await;
+            Box::pin(crate::dispatch_external::run_external_turn(state, session_id, record, workspace_root, content, model, engine, bin, Default::default())).await;
         });
     }
 }

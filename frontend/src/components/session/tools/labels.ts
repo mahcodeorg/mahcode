@@ -41,7 +41,7 @@ const VERBS: Record<string, Verbs> = {
   write: ['Wrote', 'Writing'],
   patch: ['Patched', 'Patching'],
   apply_patch: ['Patched', 'Patching'],
-  session_migration: ['Migrated session', 'Migrating session'],
+  session_migration: ['Switched', 'Switching'],
 };
 
 const PROSE_SUBJECT = new Set(['question', 'web_search', 'websearch', 'agents', 'skill', 'session_migration']);
@@ -84,8 +84,8 @@ function subjectFor(name: string, args: unknown): string {
     case 'session_migration': {
       const from = str(record, 'from');
       const to = str(record, 'to');
-      if (from && to) return `${from} → ${to}`;
-      return from || to;
+      const move = from && to ? `${from} → ${to}` : from || to;
+      return [move, str(record, 'note')].filter(Boolean).join(' · ');
     }
     default:
       return toolSummary(name, args);

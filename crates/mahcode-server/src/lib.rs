@@ -208,6 +208,8 @@ pub(crate) mod engine_bridge_summary;
 pub(crate) mod claude_context_backfill;
 pub(crate) mod engine_catch_up;
 pub(crate) mod engine_checkpoint;
+pub(crate) mod engine_first_message;
+pub(crate) mod engine_switch;
 #[cfg(test)]
 mod summary_preservation_tests;
 pub(crate) mod engine_migration;

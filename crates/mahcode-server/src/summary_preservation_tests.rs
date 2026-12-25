@@ -23,7 +23,7 @@ use crate::db::ProjectRecord;
 use crate::db_bots::{BotCheckpointRecord, BotRecord};
 use crate::db_combine::{CombineJobWithItems, NewCombineJob, NewCombineJobItem};
 use crate::dispatch_handoff::handoff_session;
-use crate::engine_migration::{MIGRATION_MAX_CHARS, portable_context};
+use crate::engine_migration::{portable_context};
 use crate::routes::AppState;
 use crate::{Database, TranscriptManager};
 
@@ -463,7 +463,7 @@ async fn handoff_and_migration_of_a_compacted_session_include_its_checkpoint() {
     let fx = fixture();
     let sid = fx.compacted_session("CHECKPOINT-MARKER in src/auth.rs");
 
-    let migrated = portable_context(&fx.state, sid, "next", MIGRATION_MAX_CHARS).unwrap();
+    let migrated = portable_context(&fx.state, sid, "next", 15_000).unwrap();
     assert!(
         migrated
             .text
@@ -509,7 +509,7 @@ async fn migration_carries_a_briefing_that_would_fall_off_the_replay() {
     );
     fx.say(sid, "go", &"z".repeat(1_500));
     fx.say(sid, "again", "recent reply");
-    let migrated = portable_context(&fx.state, sid, "next", 1_000).unwrap();
+    let migrated = portable_context(&fx.state, sid, "next", 250).unwrap();
     assert!(
         migrated
             .text

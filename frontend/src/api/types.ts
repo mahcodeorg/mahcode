@@ -157,18 +157,21 @@ export interface ActiveMigration {
 }
 
 export interface MigrationPreviewResponse {
+  /** The person has to choose before the message is sent. */
   required: boolean;
   from: string;
   from_key: string;
   to: string;
   to_key: string;
   model_label: string;
+  /** Messages the new model would receive with nothing left out. */
   messages: number;
+  /** How many of them "continue as is" hands over. */
   carried: number;
+  /** And how many it leaves out. */
   omitted: number;
   fits: boolean;
-  remembered: MigrationStrategy | null;
-  remembered_model: string | null;
+  /** A model can write the summary. */
   summary_available: boolean;
 }
 

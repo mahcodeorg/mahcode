@@ -141,9 +141,15 @@ describe('the composer across a compaction', () => {
     expect(cancelSession).not.toHaveBeenCalled();
   });
 
-  it('still locks for a migration', async () => {
-    await emit({ type: 'session_migration_started', from: 'A', from_key: 'a', to: 'B', to_key: 'b', strategy: 'as_is', headline: 'Moving' });
-    expect(textbox().disabled).toBe(true);
-    expect(textbox().placeholder).toContain('chat is locked');
+  it('keeps the composer open while the chat is summarized for a model switch', async () => {
+    await emit({ type: 'session_migration_started', from: 'A', from_key: 'a', to: 'B', to_key: 'b', strategy: 'summarize', headline: 'Summarizing the earlier conversation…' });
+    await startCompaction();
+    expect(textbox().disabled).toBe(false);
+    expect(textbox().placeholder).toBe('Message sends after the summary');
+    expect(host.textContent).not.toContain('Compacting context');
+    type('one more thing');
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ command: 'steer', content: 'one more thing' }));
+    expect(textbox().value).toBe('');
   });
 });

@@ -66,7 +66,7 @@ fn apply_checkpoint_record(
 /// summary too large for the engine is condensed line by line, not cut.
 pub(crate) fn summary_block(body: &str, max_chars: usize) -> String {
     let cap = (max_chars / 2)
-        .max((CHECKPOINT_BUDGET_CHARS + MIN_CARRY_OVER_CHARS).min(max_chars * 3 / 4));
+        .max((CHECKPOINT_BUDGET_CHARS + MIN_CARRY_OVER_CHARS).min(max_chars.saturating_mul(3) / 4));
     if body.chars().count() > cap {
         tracing::warn!(cap, "condensing an oversized summary for engine migration");
     }
