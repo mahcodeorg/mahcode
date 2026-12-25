@@ -220,7 +220,7 @@ async fn download_attachment(
     let path = state.transcript_mgr.attachments_dir(&session_id).join(&name);
     let read = tokio::task::spawn_blocking(move || read_stored(&path, query.part))
         .await
-        .map_err(|e| std::io::Error::other(e))?;
+        .map_err(std::io::Error::other)?;
     let bytes = match read {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

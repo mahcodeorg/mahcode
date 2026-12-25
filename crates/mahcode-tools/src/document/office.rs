@@ -377,6 +377,9 @@ fn open_document(archive: &mut Archive, sink: &mut Sink) -> Result<(), String> {
             }
             Token::Close(b"table:table-cell") => {
                 cells = cells.saturating_sub(1);
+                if sink.text.ends_with(' ') {
+                    sink.text.pop();
+                }
                 sink.push("\t");
             }
             Token::Close(b"table:table-row") => {

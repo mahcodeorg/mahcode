@@ -57,7 +57,7 @@ impl AsyncTool for ReadTool {
     }
 
     fn description(&self) -> &str {
-        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads stream numbered lines with offset/limit pagination and are capped at 2000 lines, 2000 characters per line, and 50 KiB per result; directory reads list entries. PNG, JPEG, GIF and WebP files up to 512 KiB are returned as images. PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP and RTF files are returned as their extracted text, paged the same way; read them with this tool."
+        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads stream numbered lines with offset/limit pagination and are capped at 2000 lines, 2000 characters per line, and 50 KiB per result; directory reads list entries. PNG, JPEG, GIF and WebP files up to 512 KiB are returned as images."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {

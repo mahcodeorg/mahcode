@@ -260,7 +260,7 @@ async fn piece(
     let (part, offset) = (upload.part.clone(), upload.received);
     tokio::task::spawn_blocking(move || append(&part, offset, &bytes))
         .await
-        .map_err(|e| std::io::Error::other(e))??;
+        .map_err(std::io::Error::other)??;
     upload.received = end;
     if upload.received < upload.size {
         return Ok(progress(upload.received, None));
@@ -268,7 +268,7 @@ async fn piece(
     let (name, part) = (upload.name.clone(), upload.part.clone());
     let stored = tokio::task::spawn_blocking(move || store(&state, session_id, &name, &part))
         .await
-        .map_err(|e| std::io::Error::other(e))?;
+        .map_err(std::io::Error::other)?;
     match stored {
         Ok(stored) => {
             let response = progress(upload.received, Some(&stored.0));
