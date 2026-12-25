@@ -116,6 +116,10 @@ export interface BotView extends BotRecord {
   latest_checkpoint: BotCheckpointRecord | null;
   /** A personal bot's folder. */
   folder?: string | null;
+  /** A personal bot's chat is hidden from the apps. */
+  private?: boolean;
+  /** Private, and the paired person has not been told yet. */
+  private_notice_pending?: boolean;
   /** Telegram settings. Missing on daemons without the integration. */
   telegram_enabled?: boolean;
   telegram_important?: boolean;
@@ -195,6 +199,24 @@ export const botRoutes = {
 
 export function isPersonalBot(bot: Pick<BotRecord, 'kind'>): boolean {
   return bot.kind === 'personal';
+}
+
+/**
+ * `PUT /api/bots/{id}/private`. Making the chat visible needs the bot's name and
+ * waits for Telegram to take the notice to the paired person.
+ */
+export function setBotPrivate(
+  client: WorkspaceHttpClient,
+  botId: string,
+  isPrivate: boolean,
+  confirmName?: string,
+): Promise<BotView> {
+  return client.request<BotView>(
+    'PUT',
+    `/api/bots/${encodeURIComponent(botId)}/private`,
+    { private: isPrivate, confirm_name: confirmName },
+    90_000,
+  );
 }
 
 /** `POST /api/personal-bots` */

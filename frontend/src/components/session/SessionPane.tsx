@@ -53,6 +53,8 @@ import { OpenChildContext, type ChildRef } from './tools/subagent';
 const TerminalOverlay = lazy(() => import('../terminal/TerminalOverlay').then((m) => ({ default: m.TerminalOverlay })));
 const ProcessLogViewer = lazy(() => import('./processes/ProcessLogViewer').then((m) => ({ default: m.ProcessLogViewer })));
 import { Transcript } from './Transcript';
+import { PrivateChatView } from './private/PrivateChatView';
+import { usePrivateChat } from './private/usePrivateChat';
 import { WaitingOnSessionsBanner, runningManagedSessions } from './WaitingOnSessionsBanner';
 import { findModelInfo, modelNeedsPersist } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
@@ -154,6 +156,7 @@ export function SessionPane({
   const live = useSessionTelemetry(socket, sessionId);
   const session = useSession(api, socket, sessionId);
   const { state } = session;
+  const isPrivate = usePrivateChat({ api, socket, sessionId, bot, record, reload: session.reload, onSessionChanged });
   const [model, setModel] = useState<string | null>(() => pickDefaultModel(record, models, server.id));
   const [userPicked, setUserPicked] = useState(false);
   const lastRecordModelRef = useRef<string | null>(record?.selected_model ?? null);
@@ -699,6 +702,19 @@ export function SessionPane({
       <div className="flex min-h-0 flex-1">
       <div className="relative flex min-w-0 flex-1 flex-col">
       <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col">
+        {isPrivate ? (
+          <PrivateChatView
+            status={record?.status}
+            running={state.running}
+            compacting={isCompacting}
+            onStop={session.cancel}
+            onOpenSettings={bot && botActions ? () => openBotSettings('general') : undefined}
+          >
+            {!isChild && (
+              <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy || isCompacting} />
+            )}
+          </PrivateChatView>
+        ) : (
         <AttachedSessionsContext.Provider value={attachedHost}>
         <OpenChildContext.Provider value={openFromMain}>
           <ProcessLinkContext.Provider value={processLinks}>
@@ -736,6 +752,7 @@ export function SessionPane({
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
         </AttachedSessionsContext.Provider>
+        )}
         {overview.floating}
         {desktopTabs && (
           <>
@@ -746,7 +763,7 @@ export function SessionPane({
         )}
       </div>
       <div style={overview.inset + scrollbarWidth > 0 ? { paddingRight: overview.inset + scrollbarWidth } : undefined}>
-      {isChild ? (
+      {isPrivate ? null : isChild ? (
         <p className="pb-safe border-t border-border px-4 py-3 text-center text-xs text-muted">
           Subagent sessions are view-only. Send input from the parent session.
         </p>

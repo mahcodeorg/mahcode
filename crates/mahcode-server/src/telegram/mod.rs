@@ -16,6 +16,7 @@ mod outbound;
 mod pairing;
 mod personal_chat;
 mod poll;
+mod privacy_notice;
 mod problem;
 mod prompts;
 mod reply_images;

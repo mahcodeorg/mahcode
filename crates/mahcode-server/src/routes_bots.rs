@@ -102,6 +102,12 @@ pub struct BotView {
     pub telegram_default_emoji: &'static str,
     /// A personal bot's folder.
     pub folder: Option<String>,
+    /// A personal bot's private chat setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private: Option<bool>,
+    /// The person has not been told yet that the chat is private.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub private_notice_pending: bool,
 }
 
 fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -250,7 +256,13 @@ pub(crate) fn build_bot_view(
         .then(|| state.db.get_project_by_id(&bot.project_id).ok().flatten())
         .flatten()
         .map(|project| project.path);
+    let private = (bot.kind == BotKind::Personal)
+        .then(|| state.db.is_private_bot(&bot.id).unwrap_or(true));
+    let private_notice_pending = private == Some(true)
+        && state.db.told(&bot.id).unwrap_or_default().iter().any(|t| t.private_due);
     BotView {
+        private,
+        private_notice_pending,
         folder,
         telegram_enabled: telegram.enabled,
         telegram_important: telegram.important,
@@ -683,6 +695,7 @@ pub fn router() -> Router<AppState> {
             get(get_bot).patch(update_bot).delete(delete_bot),
         )
         .route("/api/bots/{id}/compact", post(compact_bot))
+        .route("/api/bots/{id}/private", axum::routing::put(crate::privacy::switch::put_private))
         .merge(crate::routes_bot_context::router())
         .merge(crate::routes_mailbox::router())
         .merge(crate::personal::routes::router())

@@ -16,6 +16,7 @@ import { samePermissions } from '../../bots/permissionState';
 import { PersonalTelegramPage } from '../../telegram/PersonalTelegramPage';
 import { AgentMailboxSection } from './AgentMailboxSection';
 import { BotPermissionsTab } from './BotPermissionsTab';
+import { PrivateChatSetting } from '../private/PrivateChatSetting';
 import { DeleteFolderChoice } from './DeleteFolderChoice';
 import { BotSchedulesTab } from './BotSchedulesTab';
 import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from './context/contextText';
@@ -68,6 +69,8 @@ export type BotSettingsBot = Pick<
   | 'permissions'
   | 'folder'
   | 'folder_created'
+  | 'private'
+  | 'private_notice_pending'
 > &
   Partial<Pick<BotView, 'selected_model'>>;
 
@@ -443,6 +446,16 @@ export function BotSettingsForm({
                 )}
               </div>
             </SettingsGroup>
+
+            {personal && api && botId ? (
+              <PrivateChatSetting
+                api={api}
+                botId={botId}
+                name={bot.name}
+                isPrivate={Boolean(bot.private)}
+                noticePending={bot.private_notice_pending}
+              />
+            ) : null}
 
             <SettingsGroup title="Behavior">
               {quotaResumeSupported ? (

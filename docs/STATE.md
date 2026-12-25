@@ -6,6 +6,13 @@
 
 ---
 
+### Private chat for personal bots (2026-12-25)
+
+- A per-bot switch hides the chat from the owner in the app and from other personal bots; hidden, not encrypted. The paired person is told on Telegram when it goes on, and before it goes off. See [`plans/personal-bots.md`](plans/personal-bots.md#private-chat).
+- Checked in a throwaway daemon with a fake Telegram and `wirellm/main`, in headless Chrome (desktop and phone width) and the TUI. Not tried against real Telegram or on a real phone.
+- With the folder lock: refused attempts keep time and tool only, the owner's notice gives name, tool and count, and the locked tools on `/api/mcp` reach no other bot. Schedules, a started session and compaction were checked in a throwaway daemon; the schedule form can again change timing. Personal bots have no subagent tool.
+- Gates (with the folder lock merged): `cargo check --workspace`, `cargo test --workspace` 3,237 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run` 1937 passed, `tsc -b`, production build. Project Bot snapshots unchanged.
+
 ### Personal bots are locked to their folder (2026-12-25)
 
 - "Files elsewhere" off (the default) is now enforced: confined file tools (path check plus Landlock), commands in bubblewrap without network, public-only web fetch and browser, no Work with mahcode or other MCP servers. Claude Code gets the sandboxed tools over MCP; Codex and Antigravity refuse locked bots. Refusals are listed in the overview and sent through the system Telegram bot. See [`plans/personal-bots.md`](plans/personal-bots.md#the-lock), including its limits.
