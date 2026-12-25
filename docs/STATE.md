@@ -6,6 +6,12 @@
 
 ---
 
+### Personal bot schedules use explicit `send_telegram` (2026-12-25)
+
+- Removed automatic Telegram forwarding for scheduled runs of personal bots: dropped `crates/mahcode-server/src/telegram/scheduled.rs`, the `await_scheduled` / `forget_scheduled` calls in `automation_runner.rs`, and `Inbound::scheduled_at` (with its handling in `answers.rs` and `deliver.rs`; `Inbound` has no `deny_unknown_fields`, so existing `chat.json` files remain readable).
+- Updated `TELEGRAM_LINE` in `personal/prompt.rs` so scheduled-run replies stay in chat unless the bot explicitly calls `send_telegram`. Replies to messages sent from Telegram are still delivered automatically.
+- Updated `telegram/tests_personal_chat.rs` to test that scheduled runs do not auto-forward and that calling `send_telegram` during a scheduled run delivers to the paired person. Project Bot snapshots unchanged.
+
 ### Skills for personal bots (2026-12-25)
 
 - One tool, `run_skill`, for a personal bot with a profile file in `~/.config/mahcode/bot-skills/profiles/<bot_id>.toml`; works locked. See [`plans/personal-bots.md`](plans/personal-bots.md#skills). No settings, HTTP routes, database or web changes.

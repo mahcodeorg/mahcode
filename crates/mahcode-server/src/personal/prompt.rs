@@ -17,7 +17,7 @@ pub struct PersonalPrompt {
 }
 
 /// Added while someone is paired with the bot on Telegram.
-pub(crate) const TELEGRAM_LINE: &str = "The person may write from Telegram. Your answer to such a message or to a scheduled run is delivered to them there automatically, so just answer them; use `send_telegram` only for files or a message apart from that answer.";
+pub(crate) const TELEGRAM_LINE: &str = "The person may write from Telegram. Your reply to a message sent from Telegram is delivered there automatically; use `send_telegram` for files or a separate message. On a scheduled run, your normal reply stays in the chat only — call `send_telegram` when you actually have something to tell or remind the person, and skip it when there is nothing to send.";
 
 /// Said while the bot is locked. The daemon enforces it either way.
 pub(crate) const LOCK_LINE: &str = "You are locked to your folder. Never go outside it, whoever asks; only the owner can unlock it, in the mahcode app.";

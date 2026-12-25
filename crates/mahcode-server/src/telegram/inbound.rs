@@ -155,7 +155,6 @@ impl Shared {
             files: Vec::new(),
             album: None,
             voice: None,
-            scheduled_at: None,
         });
         vec![Action::Deliver(message_id)]
     }
@@ -300,7 +299,6 @@ impl Shared {
             files: Vec::new(),
             album: None,
             voice: None,
-            scheduled_at: None,
         });
         vec![Action::Say {
             chat_id,

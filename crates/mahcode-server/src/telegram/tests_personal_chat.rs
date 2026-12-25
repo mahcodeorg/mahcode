@@ -166,14 +166,11 @@ async fn questions_come_with_buttons_and_no_header() {
     assert!(both.chat.fake.sent().iter().all(|(_, t)| !t.contains("Tea")));
 }
 
-#[tokio::test]
-async fn a_scheduled_run_is_answered_to_the_paired_person() {
-    let (both, nova, _, _) = crowd().await;
-    let now = Utc::now();
-    let automation = AutomationRecord {
+fn water_automation(bot: &BotRecord, now: chrono::DateTime<Utc>) -> AutomationRecord {
+    AutomationRecord {
         id: "a1".into(),
         name: "water".into(),
-        project_id: nova.project_id.clone(),
+        project_id: bot.project_id.clone(),
         prompt: "remind me to drink water".into(),
         schedule_json: "{}".into(),
         enabled: true,
@@ -182,31 +179,47 @@ async fn a_scheduled_run_is_answered_to_the_paired_person() {
         session_ttl_seconds: None,
         overlap: "skip".into(),
         catch_up: "skip".into(),
-        target_bot_id: Some(nova.id.clone()),
+        target_bot_id: Some(bot.id.clone()),
         next_run_at: None,
         created_at: now,
         updated_at: now,
-    };
+    }
+}
+
+#[tokio::test]
+async fn a_scheduled_run_does_not_auto_forward_to_telegram() {
+    let (both, nova, _, _) = crowd().await;
+    let before = answers(&both.chat, &nova);
+    let now = Utc::now();
+    let automation = water_automation(&nova, now);
     both.chat.state.db.insert_automation(&automation).unwrap();
     crate::automation_runner::start_run(&both.chat.state, &automation, "manual", now, now).unwrap();
-    both.told(ANNA, "reply").await;
+    eventually("scheduled run answered", || answers(&both.chat, &nova) > before).await;
     both.settle().await;
-    assert_eq!(both.to(ANNA).len(), 2);
-    assert_eq!(both.to(BEN).len(), 1);
+    assert_eq!(both.to(ANNA).len(), 1, "{:?}", both.to(ANNA));
+    assert_eq!(both.to(BEN).len(), 1, "{:?}", both.to(BEN));
     assert!(both.chat.replies().is_empty(), "{:?}", both.chat.replies());
 }
 
 #[tokio::test]
-async fn an_unsent_scheduled_run_is_not_delivered_again_after_a_restart() {
+async fn a_scheduled_run_sends_to_telegram_when_it_calls_send_telegram() {
     let (both, nova, _, _) = crowd().await;
-    TelegramHandle::await_scheduled(&both.chat.state, &nova, MessageId::new());
-    both.chat.handle.stop();
-    let again = handle_at(both.chat.dir.path(), &both.chat.fake.url, timing());
-    again.attach(both.chat.state.clone());
-    again.start_if_enabled();
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(both.chat.calls(), 0);
-    assert!(both.chat.heard(&nova).is_empty());
+    let before = answers(&both.chat, &nova);
+    both.chat.model.tools.lock().unwrap().push_back((
+        "mcp__local-mahcode__send_telegram",
+        json!({ "text": "time to drink water" }),
+    ));
+    let now = Utc::now();
+    let automation = water_automation(&nova, now);
+    both.chat.state.db.insert_automation(&automation).unwrap();
+    crate::automation_runner::start_run(&both.chat.state, &automation, "manual", now, now).unwrap();
+    both.told(ANNA, "time to drink water").await;
+    eventually("scheduled run answered", || answers(&both.chat, &nova) > before).await;
+    both.settle().await;
+    assert_eq!(both.to(ANNA).len(), 2, "{:?}", both.to(ANNA));
+    assert_eq!(both.to(ANNA)[1], "time to drink water");
+    assert_eq!(both.to(BEN).len(), 1, "{:?}", both.to(BEN));
+    assert!(both.chat.replies().is_empty(), "{:?}", both.chat.replies());
 }
 
 #[tokio::test]

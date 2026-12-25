@@ -255,7 +255,6 @@ fn start_bot_ping_run(
     if let Some(limit) = state.db.automation_limit(&automation.id)? {
         state.db.limit_message(message_id, &limit)?;
     }
-    crate::telegram::TelegramHandle::await_scheduled(state, &bot, message_id);
     let watcher_state = state.clone();
     let run_id = run.id.clone();
     tokio::spawn(async move {
@@ -271,7 +270,6 @@ fn start_bot_ping_run(
         {
             Ok(delivery) => delivery,
             Err(error) => {
-                crate::telegram::TelegramHandle::forget_scheduled(&watcher_state, &bot, message_id);
                 finish(
                     &watcher_state,
                     &run_id,

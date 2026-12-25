@@ -208,7 +208,7 @@ impl TelegramHandle {
             .chat
             .inbox
             .iter()
-            .filter(|m| m.target.is_some() && m.scheduled_at.is_none())
+            .filter(|m| m.target.is_some())
             .map(|m| m.message_id)
             .collect();
         for message_id in waiting {

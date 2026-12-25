@@ -11,7 +11,6 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use mahcode_core::{MessageId, Role as MessageRole, SessionId, SessionStatus, SystemEvent};
 use tokio::sync::broadcast::error::RecvError;
 
-use super::scheduled::KEEP_SECS;
 use super::{Role, TelegramHandle};
 use super::chat_store::Inbound;
 use super::deliver::persisted;
@@ -114,14 +113,7 @@ impl TelegramHandle {
             shared.chat.inbox.clone()
         };
         let mut sessions: BTreeMap<uuid::Uuid, Vec<Inbound>> = BTreeMap::new();
-        let oldest = chrono::Utc::now().timestamp() - KEEP_SECS;
         for message in inbox {
-            if message.scheduled_at.is_some_and(|at| at < oldest)
-                && !persisted(db, message.message_id)
-            {
-                self.drop_inbound(&[message.message_id]);
-                continue;
-            }
             if let Some(target) = &message.target
                 && persisted(db, message.message_id)
             {
@@ -183,11 +175,6 @@ impl TelegramHandle {
                     // Later messages have not been answered yet.
                     ids.retain(|id| !history.iter().skip(at).any(|m| m.id == *id));
                     message.content.clone()
-                }
-                // A scheduled run may have nothing to say.
-                None if free && waiting.iter().all(|m| m.scheduled_at.is_some()) => {
-                    self.drop_inbound(&ids);
-                    return;
                 }
                 None if free => NO_TEXT.to_string(),
                 None => return,

@@ -70,10 +70,6 @@ pub(crate) struct Inbound {
     /// A voice message, transcribed at delivery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<VoiceRef>,
-    /// Set for a scheduled run of a personal bot: nothing to deliver, only
-    /// its answer to send. When it was registered (unix seconds).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scheduled_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -25,7 +25,6 @@ mod requests;
 mod roles;
 pub(crate) mod routes;
 mod routes_personal;
-mod scheduled;
 mod status;
 mod stop;
 mod store;
