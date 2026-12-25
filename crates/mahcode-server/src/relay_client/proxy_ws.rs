@@ -1,7 +1,6 @@
 //! Virtual WebSockets bridged to the loopback `/api/ws` (design §5).
 
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -9,6 +8,8 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use super::proxy_http::{ProxyCtx, RELAY_DEVICE_HEADER};
+use super::session::{Outbound, cost};
+use crate::byte_queue::ByteReceiver;
 use crate::relay_proto::ids::{b64std, b64std_decode};
 use crate::relay_proto::inner::Inner;
 
@@ -40,23 +41,30 @@ fn closed(id: u32, code: u16, reason: &str, http_status: Option<u16>) -> Inner {
     }
 }
 
+/// Queue `message`, waiting for room. The daemon's socket is not read in the
+/// meantime, so its own outbox bounds what piles up behind.
+async fn emit(out: &Outbound, message: Inner) -> bool {
+    let cost = cost(&message);
+    out.send(message, cost).await.is_ok()
+}
+
 /// Bridge one virtual socket until either side closes.
-pub async fn run(
+pub(crate) async fn run(
     ctx: ProxyCtx,
     id: u32,
     path: String,
-    mut commands: UnboundedReceiver<WsCmd>,
-    out: UnboundedSender<Inner>,
+    mut commands: ByteReceiver<WsCmd>,
+    out: Outbound,
 ) {
     let Ok(mut request) = format!("ws://{}{}", ctx.loopback, path).into_client_request() else {
-        let _ = out.send(closed(id, 1011, "bad_request", None));
+        emit(&out, closed(id, 1011, "bad_request", None)).await;
         return;
     };
     let headers = request.headers_mut();
     let auth = HeaderValue::from_str(&format!("Bearer {}", ctx.token));
     let device = HeaderValue::from_str(&ctx.device_id);
     let (Ok(auth), Ok(device)) = (auth, device) else {
-        let _ = out.send(closed(id, 1011, "bad_request", None));
+        emit(&out, closed(id, 1011, "bad_request", None)).await;
         return;
     };
     headers.insert("authorization", auth);
@@ -74,11 +82,11 @@ pub async fn run(
                 429 => 1013,
                 _ => 1011,
             };
-            let _ = out.send(closed(id, code, "upgrade_refused", Some(status)));
+            emit(&out, closed(id, code, "upgrade_refused", Some(status))).await;
             return;
         }
         Err(_) => {
-            let _ = out.send(closed(id, 1011, "upstream_unavailable", None));
+            emit(&out, closed(id, 1011, "upstream_unavailable", None)).await;
             return;
         }
     };
@@ -87,45 +95,75 @@ pub async fn run(
         .get("sec-websocket-protocol")
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let _ = out.send(Inner::WsOpened { id, protocol });
+    if !emit(&out, Inner::WsOpened { id, protocol }).await {
+        return;
+    }
     let (mut sink, mut stream) = socket.split();
-    loop {
-        tokio::select! {
-            command = commands.recv() => match command {
-                Some(WsCmd::Message { text: Some(text), .. }) => {
-                    if sink.send(Message::Text(text.into())).await.is_err() { break; }
+    // Both directions run side by side: waiting for room toward the client
+    // must not hold back its commands.
+    let upstream = async {
+        while let Some(Ok(message)) = stream.next().await {
+            let message = match message {
+                Message::Text(text) => Inner::WsMessage {
+                    id,
+                    text: Some(text.to_string()),
+                    binary_b64: None,
+                },
+                Message::Binary(bytes) => Inner::WsMessage {
+                    id,
+                    text: None,
+                    binary_b64: Some(b64std(&bytes)),
+                },
+                Message::Close(frame) => {
+                    let (code, reason) = frame.map_or((1000, String::new()), |f| {
+                        (u16::from(f.code), f.reason.to_string())
+                    });
+                    return closed(id, code, &reason, None);
                 }
-                Some(WsCmd::Message { binary_b64: Some(encoded), .. }) => {
-                    let Some(bytes) = b64std_decode(&encoded) else { continue };
-                    if sink.send(Message::Binary(bytes.into())).await.is_err() { break; }
-                }
-                Some(WsCmd::Message { .. }) => {}
-                Some(WsCmd::Close { code, reason }) => {
-                    let frame = CloseFrame { code: CloseCode::from(code), reason: reason.into() };
-                    let _ = sink.send(Message::Close(Some(frame))).await;
-                    return;
-                }
-                None => {
-                    let _ = sink.send(Message::Close(None)).await;
-                    return;
-                }
-            },
-            message = stream.next() => match message {
-                Some(Ok(Message::Text(text))) => {
-                    let _ = out.send(Inner::WsMessage { id, text: Some(text.to_string()), binary_b64: None });
-                }
-                Some(Ok(Message::Binary(bytes))) => {
-                    let _ = out.send(Inner::WsMessage { id, text: None, binary_b64: Some(b64std(&bytes)) });
-                }
-                Some(Ok(Message::Close(frame))) => {
-                    let (code, reason) = frame.map_or((1000, String::new()), |f| (u16::from(f.code), f.reason.to_string()));
-                    let _ = out.send(closed(id, code, &reason, None));
-                    return;
-                }
-                Some(Ok(_)) => {}
-                Some(Err(_)) | None => break,
+                _ => continue,
+            };
+            if !emit(&out, message).await {
+                break;
             }
         }
+        closed(id, 1011, "upstream_closed", None)
+    };
+    // `true` when the client ended the socket, so it needs no `ws_close`.
+    let downstream = async {
+        while let Some((command, _permit)) = commands.recv().await {
+            let message = match command {
+                WsCmd::Message {
+                    text: Some(text), ..
+                } => Message::Text(text.into()),
+                WsCmd::Message {
+                    binary_b64: Some(encoded),
+                    ..
+                } => match b64std_decode(&encoded) {
+                    Some(bytes) => Message::Binary(bytes.into()),
+                    None => continue,
+                },
+                WsCmd::Message { .. } => continue,
+                WsCmd::Close { code, reason } => {
+                    let frame = CloseFrame {
+                        code: CloseCode::from(code),
+                        reason: reason.into(),
+                    };
+                    let _ = sink.send(Message::Close(Some(frame))).await;
+                    return true;
+                }
+            };
+            if sink.send(message).await.is_err() {
+                return false;
+            }
+        }
+        let _ = sink.send(Message::Close(None)).await;
+        true
+    };
+    let farewell = tokio::select! {
+        message = upstream => Some(message),
+        ended = downstream => (!ended).then(|| closed(id, 1011, "upstream_closed", None)),
+    };
+    if let Some(message) = farewell {
+        emit(&out, message).await;
     }
-    let _ = out.send(closed(id, 1011, "upstream_closed", None));
 }

@@ -10,7 +10,35 @@
 
 - Both Telegram bots turn voice messages into text on this computer (Parakeet v3 through transcribe.cpp, or a loopback server), up to 5 minutes. Speech recognition is its own feature with its own Settings section. See [`plans/telegram.md`](plans/telegram.md#voice-messages).
 - Building now needs CMake and a C++ compiler.
-@@CHECKED@@
+- Checked in a throwaway daemon with a fake Telegram, `wirellm/main` and the real model: Russian, Ukrainian and English clips through both bots, long, silent and over-limit ones, screenshots at desktop and phone width. A 6–16 s message came back as text in 1–4 s, 186 s in 47 s. Linux arm64 only compiled and linked (emulated). Not checked: macOS, real Telegram, a real phone.
+- Gates (with `origin/main` merged): `cargo check --workspace`, `cargo test --workspace` 3,307 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run` 1962 passed, `tsc -b`, production build. Project Bot snapshots unchanged.
+
+### Settings on phones (2026-12-25)
+
+- Fixed the empty settings page: the phone sidebar and desktop rail passed the click event to `openSettings` as the section. It now requires a section, so it cannot be used as a click handler.
+- Below 768 px `SettingsShell` (app and bot settings) shows a title bar and a slide-in section menu (button, swipe from the left half, back button, Escape, tap outside). `ui/SlideDrawer` is shared with the phone sidebar; the sidebar itself got no swipe or back handling. `CombineSessionsModal` does not use the shell; it now scrolls on short screens.
+- Checked in headless Chrome with touch emulation at 360/390/430, dark and light, against a throwaway daemon. Not on a real Android or iOS device.
+- Gates after merging main: `vitest run` 1,955 passed, `tsc -b`, production build, `check-naming.sh`. Frontend only; no cargo gates.
+
+### Relay queue totals fit the chart; phone idle timer (2026-12-25)
+
+- The relay queues at most 64 MiB (48 MiB per machine), and the chart's memory limit is 256Mi (was 128Mi). An installation needs a `helm upgrade` to get the new limit.
+- The phone counted only complete messages as life, so a large response on a slow link closed the channel after 75 s; each chunk now counts. The HTTP client's own request timeouts (15 s by default) are unchanged.
+- Real relay and daemon, 8 phones that never read: under a 256 MiB cgroup the relay peaked at 103 MiB and the reading phone kept its connection; under 128 MiB it was not killed but reached the limit. New relay with the `18298f05` daemon and the reverse: history, live events and a 13 MiB response all work.
+- Gates: `cargo check`, `cargo test --workspace` 3,284 passed, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run`, `tsc -b`, production build.
+
+### Calmer left rail (2026-12-25)
+
+- Desktop web rail: 49px, neutral 18px icons with no idle tile, hover surface, active = accent plus an edge bar, plain name tooltip, no visible labels. The first icon lines up with the sidebar's host row, the Settings divider with the sidebar footer's. The sidebar's tab row is inset like its neighbours at 900px and up.
+- Checked in headless Chrome against a throwaway daemon at 1280 and 1920, dark and light, plus the 390px layout. Not tried: the macOS app, a touch screen, a screen reader, several hosts.
+- Gates: `vitest run` 1,942 passed, `tsc -b`, production build, `check-naming.sh`. No Rust change.
+
+### Bounded relay queues (2026-12-25)
+
+- A client that stopped reading (suspended phone, half-dead socket) grew the relay's and the daemon's queues without limit. Every queue on the relay path is now bounded by bytes, built on the same queue as `WsOutbox`; a stalled stream is closed alone and the phone reconnects. Limits: [`plans/phase12-relay-design.md`](plans/phase12-relay-design.md) §2.4a. No wire-format change.
+- **The deployed relay needs a redeploy** for its half; a new daemon alone bounds only its own memory.
+- Throwaway relay and daemon, one phone asking for 60 × 13 MiB and never reading: relay peak 854 → 49–65 MiB, daemon peak 2,043 → 395–422 MiB; relay frozen for 10 s: daemon peak 984–1,110 → 395–401 MiB. Not tried with the web or Android client, or against a deployed relay.
+- Gates: `cargo check --workspace`, `cargo test --workspace` 3,284 passed, 1 ignored (one Telegram button test failed once, passed alone and on the rerun), `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines. No frontend change.
 
 ### Messages between personal bots (2026-12-25)
 

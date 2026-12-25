@@ -1,8 +1,8 @@
-import { clsx } from 'clsx';
 import type { ReactNode } from 'react';
 import type { SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { ConnectionState } from '../../api/ws';
+import { SlideDrawer } from '../ui/SlideDrawer';
 import { AppShell } from '../shell/AppShell';
 import { HeaderBar } from '../shell/HeaderBar';
 import { SidebarResizer } from './SidebarResizer';
@@ -49,24 +49,15 @@ export function WorkspaceView(p: WorkspaceViewProps) {
     return (
       <div className="app-shell flex overflow-hidden">
         <main className="flex min-w-0 flex-1 flex-col">{p.main}</main>
-        <div className={clsx('fixed inset-0 z-drawer', p.drawerOpen ? 'pointer-events-auto' : 'pointer-events-none')} aria-hidden={!p.drawerOpen}>
-          <button
-            type="button"
-            aria-label="Close menu"
-            tabIndex={p.drawerOpen ? 0 : -1}
-            className={clsx('absolute inset-0 bg-black/40 transition-opacity', p.drawerOpen ? 'opacity-100' : 'opacity-0')}
-            onClick={p.onCloseDrawer}
-          />
-          <aside
-            className={clsx(
-              'absolute inset-y-0 left-0 flex w-[92vw] max-w-[480px] border-r border-border/60 bg-panel shadow-floating transition-transform duration-200',
-              p.drawerOpen ? 'translate-x-0' : '-translate-x-full',
-            )}
-            style={{ paddingLeft: 'var(--safe-left)' }}
-          >
-            {p.drawerOpen && p.sidebar}
-          </aside>
-        </div>
+        <SlideDrawer
+          open={p.drawerOpen}
+          onClose={p.onCloseDrawer}
+          className="fixed inset-0 z-drawer"
+          panelClassName="w-[92vw] max-w-[480px] border-r border-border/60 bg-panel shadow-floating"
+          panelStyle={{ paddingLeft: 'var(--safe-left)' }}
+        >
+          {p.drawerOpen && p.sidebar}
+        </SlideDrawer>
       </div>
     );
   }

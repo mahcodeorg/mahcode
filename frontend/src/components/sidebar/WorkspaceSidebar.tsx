@@ -240,8 +240,8 @@ export function WorkspaceSidebar({
   return (
     <div className="flex h-full min-h-0 flex-col select-none">
       {/* Fixed top block: Projects | Bots switcher with search + new workspace */}
-      <div className="shrink-0 border-b border-border px-2.5 py-2">
-        <div className="flex items-center justify-between gap-2 px-0.5">
+      <div className="shrink-0 border-b border-border px-2.5 py-2 min-[900px]:px-2">
+        <div className="flex items-center justify-between gap-2 px-0.5 min-[900px]:px-0">
           <div
             role="tablist"
             aria-label="Sidebar view"
@@ -289,7 +289,7 @@ export function WorkspaceSidebar({
               aria-label="Search workspaces and commands"
               title="Search (⌘K)"
               data-sidebar-search
-              className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
+              className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10 min-[900px]:h-6 min-[900px]:w-7 min-[900px]:rounded-md"
             >
               <Search size={13} />
             </button>
@@ -299,7 +299,7 @@ export function WorkspaceSidebar({
                 onClick={() => onNewWorkspace?.()}
                 aria-label="New workspace"
                 title="New workspace"
-                className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
+                className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10 min-[900px]:h-6 min-[900px]:w-7 min-[900px]:rounded-md"
               >
                 <Plus size={13} />
               </button>
@@ -310,7 +310,7 @@ export function WorkspaceSidebar({
                 onClick={onCreatePersonalBot}
                 aria-label="New personal bot"
                 title="New personal bot"
-                className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10"
+                className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10 min-[900px]:h-6 min-[900px]:w-7 min-[900px]:rounded-md"
               >
                 <Plus size={13} />
               </button>

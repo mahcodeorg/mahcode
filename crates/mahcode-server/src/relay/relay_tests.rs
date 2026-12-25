@@ -30,20 +30,20 @@ fn db_tokens_cascade_with_machine() {
 #[test]
 fn hub_replaces_tunnel_and_closes_streams() {
     let hub = Hub::default();
-    let (_g1, mut old_rx) = hub.attach_tunnel("m");
+    let (_g1, _tx1, mut old_rx) = hub.attach_tunnel("m");
     let (_handle, mut stream_rx) = hub.open_connect("m", "t", "1.2.3.4").unwrap();
-    let open = match old_rx.try_recv().unwrap() {
+    let open = match old_rx.try_recv().unwrap().0 {
         TunnelOut::Frame(bytes) => Frame::decode(&bytes).unwrap(),
         other => panic!("{other:?}"),
     };
     assert_eq!((open.stream_id, open.kind), (1, FrameType::Open));
-    let (_g2, _new_rx) = hub.attach_tunnel("m");
+    let (_g2, _tx2, _new_rx) = hub.attach_tunnel("m");
     assert!(matches!(
         stream_rx.try_recv().unwrap(),
         StreamEvent::Close(4503, _)
     ));
     assert!(matches!(
-        old_rx.try_recv().unwrap(),
+        old_rx.try_recv().unwrap().0,
         TunnelOut::Close(4409, _)
     ));
 }
@@ -51,7 +51,7 @@ fn hub_replaces_tunnel_and_closes_streams() {
 #[test]
 fn hub_pair_requires_open_window_and_limits_attempts() {
     let hub = Hub::default();
-    let (_g, _rx) = hub.attach_tunnel("m");
+    let (_g, _tx, _rx) = hub.attach_tunnel("m");
     let gate = "a".repeat(64);
     assert_eq!(hub.open_pair("m", &gate, "ip").err(), Some(4408));
     let expires = crate::relay_proto::ids::unix_now() + 60;

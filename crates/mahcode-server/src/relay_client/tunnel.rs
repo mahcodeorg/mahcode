@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -12,6 +13,7 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use super::{LinkState, RelayError, RelayHandle, session};
+use crate::byte_queue::{self, ByteSender, Closed, Permit};
 use crate::relay_proto::TUNNEL_PROTOCOL;
 use crate::relay_proto::control::Control;
 use crate::relay_proto::frame::{Frame, FrameType, OpenPayload};
@@ -19,13 +21,26 @@ use crate::relay_proto::frame::{Frame, FrameType, OpenPayload};
 const PING_INTERVAL: Duration = Duration::from_secs(25);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(75);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest one tunnel write (at most 64 KiB) may take.
+const WRITE_STALL: Duration = Duration::from_secs(60);
+/// Session data waiting for the tunnel socket; sessions wait beyond this.
+const TUNNEL_DATA_BYTES: usize = 2 * 1024 * 1024;
+/// Control and close frames waiting for the tunnel socket.
+const TUNNEL_CONTROL_BYTES: usize = 4 * 1024 * 1024;
+/// Client messages waiting for one session; a paired device's largest request
+/// (4 MiB body) fits a few times over.
+const SESSION_INBOUND_BYTES: usize = 16 * 1024 * 1024;
+/// Streams served at once (the relay allows 36).
+const MAX_SESSIONS: usize = 64;
+/// Bookkeeping bytes charged per queued message.
+const ITEM_OVERHEAD: usize = 128;
 
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Control>>>>;
 
 /// Sender side of a live tunnel.
 #[derive(Clone)]
 pub struct Link {
-    out: mpsc::UnboundedSender<Vec<u8>>,
+    out: ByteSender<Vec<u8>>,
     pending: Pending,
     next_req: Arc<AtomicU64>,
     /// Machine id from `hello`.
@@ -35,12 +50,28 @@ pub struct Link {
 impl Link {
     /// Whether both handles refer to the same tunnel connection.
     pub fn same(&self, other: &Self) -> bool {
-        self.out.same_channel(&other.out)
+        self.out.same_queue(&other.out)
     }
 
-    /// Queue a frame.
+    /// Queue a control or close frame; it never waits for session data.
     pub fn send(&self, frame: &Frame) {
-        let _ = self.out.send(frame.encode());
+        let bytes = frame.encode();
+        let cost = bytes.len() + ITEM_OVERHEAD;
+        let _ = self.out.control(bytes, cost);
+    }
+
+    /// Wait for room for a data frame of `payload` bytes. The reservation is
+    /// released when the frame has been written to the socket.
+    pub(crate) fn reserve(
+        &self,
+        payload: usize,
+    ) -> impl Future<Output = Result<Permit, Closed>> + Send + use<> {
+        self.out.reserve(payload + ITEM_OVERHEAD)
+    }
+
+    /// Queue a data frame whose room was [reserved](Self::reserve).
+    pub(crate) fn send_data(&self, frame: &Frame, permit: Permit) -> Result<(), Closed> {
+        self.out.send_reserved(frame.encode(), permit)
     }
 
     /// Send a control request and await its answer (10 s).
@@ -194,23 +225,70 @@ async fn dial(relay_url: &str, machine_id: &str, secret: &str) -> Result<Socket,
     }
 }
 
+type Sink = SplitSink<Socket, Message>;
+
+async fn timed_send(sink: &mut Sink, message: Message) -> Result<(), String> {
+    match tokio::time::timeout(WRITE_STALL, sink.send(message)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err("send failed".into()),
+        Err(_) => Err("send stalled".into()),
+    }
+}
+
 async fn serve(handle: &RelayHandle, socket: Socket) -> String {
-    let (mut sink, mut stream) = socket.split();
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let (mut sink, stream) = socket.split();
+    let (out_tx, mut out_rx) =
+        byte_queue::channel::<Vec<u8>>(TUNNEL_DATA_BYTES, TUNNEL_CONTROL_BYTES);
+    let overflowed = out_tx.overflowed();
+    // Writing and reading run side by side: a slow write must not stop the
+    // relay's frames from being read.
+    let write = async {
+        let mut ping = tokio::time::interval(PING_INTERVAL);
+        ping.tick().await;
+        loop {
+            let sent = tokio::select! {
+                out = out_rx.recv() => match out {
+                    // The permit holds the bytes until the write is over.
+                    Some((bytes, _permit)) => {
+                        timed_send(&mut sink, Message::Binary(bytes.into())).await
+                    }
+                    None => Err("closed".into()),
+                },
+                _ = ping.tick() => {
+                    timed_send(&mut sink, Message::Ping(Vec::new().into())).await
+                }
+            };
+            if let Err(error) = sent {
+                return error;
+            }
+        }
+    };
+    let read = receive(handle, stream, out_tx);
+    let reason: String = tokio::select! {
+        error = write => error,
+        error = read => error,
+        () = overflowed => "tunnel backlog".into(),
+    };
+    if reason.starts_with("protocol error") {
+        let _ = timed_send(&mut sink, Message::Close(None)).await;
+    }
+    reason
+}
+
+async fn receive(
+    handle: &RelayHandle,
+    mut stream: SplitStream<Socket>,
+    out_tx: ByteSender<Vec<u8>>,
+) -> String {
     let (ended_tx, mut ended_rx) = mpsc::unbounded_channel::<u32>();
     let pending: Pending = Arc::default();
     let mut link: Option<Link> = None;
-    let mut sessions: HashMap<u32, mpsc::UnboundedSender<Vec<u8>>> = HashMap::new();
-    let mut ping = tokio::time::interval(PING_INTERVAL);
-    ping.tick().await;
+    let mut sessions: HashMap<u32, ByteSender<Vec<u8>>> = HashMap::new();
+    let mut idle = tokio::time::interval(PING_INTERVAL);
+    idle.tick().await;
     let mut last_inbound = Instant::now();
     loop {
         tokio::select! {
-            Some(bytes) = out_rx.recv() => {
-                if sink.send(Message::Binary(bytes.into())).await.is_err() {
-                    return "send failed".into();
-                }
-            }
             Some(stream_id) = ended_rx.recv() => { sessions.remove(&stream_id); }
             message = stream.next() => {
                 last_inbound = Instant::now();
@@ -225,7 +303,6 @@ async fn serve(handle: &RelayHandle, socket: Socket) -> String {
                     None => return "connection lost".into(),
                 };
                 let Ok(frame) = Frame::decode(&bytes) else {
-                    let _ = sink.send(Message::Close(None)).await;
                     return "protocol error: bad frame".into();
                 };
                 match frame.kind {
@@ -259,7 +336,11 @@ async fn serve(handle: &RelayHandle, socket: Socket) -> String {
                         let (Some(link), Ok(open)) = (&link, serde_json::from_slice::<OpenPayload>(&frame.payload)) else {
                             continue;
                         };
-                        let (tx, rx) = mpsc::unbounded_channel();
+                        if sessions.len() >= MAX_SESSIONS {
+                            link.send(&Frame::close(frame.stream_id, 4409, "too_many_streams"));
+                            continue;
+                        }
+                        let (tx, rx) = byte_queue::channel(SESSION_INBOUND_BYTES, 0);
                         sessions.insert(frame.stream_id, tx);
                         let ctx = session::StreamCtx {
                             handle: handle.clone(),
@@ -271,7 +352,15 @@ async fn serve(handle: &RelayHandle, socket: Socket) -> String {
                     }
                     FrameType::Data => {
                         if let Some(tx) = sessions.get(&frame.stream_id) {
-                            if tx.send(frame.payload).is_err() {
+                            let cost = frame.payload.len() + ITEM_OVERHEAD;
+                            if tx.try_send(frame.payload, cost).is_err() {
+                                // Never drop one message: close the stream.
+                                if tx.has_overflowed() {
+                                    tx.abort(None);
+                                    if let Some(link) = &link {
+                                        link.send(&Frame::close(frame.stream_id, 1001, "overloaded"));
+                                    }
+                                }
                                 sessions.remove(&frame.stream_id);
                             }
                         }
@@ -280,12 +369,9 @@ async fn serve(handle: &RelayHandle, socket: Socket) -> String {
                     FrameType::Unknown(_) => tracing::debug!("relay: ignoring unknown frame type"),
                 }
             }
-            _ = ping.tick() => {
+            _ = idle.tick() => {
                 if last_inbound.elapsed() >= IDLE_TIMEOUT {
                     return "idle timeout".into();
-                }
-                if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
-                    return "ping failed".into();
                 }
             }
         }
@@ -321,3 +407,7 @@ async fn reconcile(handle: RelayHandle, link: Link) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tunnel_tests.rs"]
+mod tests;

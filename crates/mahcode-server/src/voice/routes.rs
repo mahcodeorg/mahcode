@@ -33,13 +33,13 @@ fn error(status: StatusCode, code: &str, message: impl Into<String>) -> Response
     (status, Json(body)).into_response()
 }
 
-fn service(speech: Speech) -> Result<Arc<dyn Voice>, Response> {
+fn service(speech: Speech) -> Result<Arc<dyn Voice>, Box<Response>> {
     speech.map(|Extension(speech)| speech).ok_or_else(|| {
-        error(
+        Box::new(error(
             StatusCode::SERVICE_UNAVAILABLE,
             "speech_unavailable",
             "speech recognition is not available",
-        )
+        ))
     })
 }
 
@@ -52,7 +52,7 @@ fn reply(speech: &dyn Voice, caller: &Caller) -> Response {
 async fn status(speech: Speech, caller: Caller) -> Response {
     match service(speech) {
         Ok(speech) => reply(speech.as_ref(), &caller),
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 
@@ -76,7 +76,7 @@ async fn configure(speech: Speech, caller: Caller, Json(body): Json<Value>) -> R
             Ok(()) => reply(speech.as_ref(), &caller),
             Err(why) => error(StatusCode::BAD_REQUEST, "bad_speech_settings", why),
         },
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 
@@ -86,7 +86,7 @@ async fn download(speech: Speech, caller: Caller) -> Response {
             speech.start_download();
             reply(speech.as_ref(), &caller)
         }
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 
@@ -103,7 +103,7 @@ async fn remove(speech: Speech, caller: Caller) -> Response {
                 )
             }
         },
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 
@@ -115,6 +115,6 @@ async fn test(speech: Speech) -> Response {
             }
             Err(why) => error(StatusCode::CONFLICT, "speech_test_failed", why.to_string()),
         },
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
