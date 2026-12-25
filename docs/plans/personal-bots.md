@@ -154,9 +154,48 @@ What can still show the text:
 If the person blocked the bot, or the Telegram bot was disconnected or replaced, the chat cannot be revealed: the
 notice has to arrive first. The settings page says so.
 
+## Messages between personal bots
+
+Every personal bot can message every other one, locked or not. There is no switch.
+
+- **Who it belongs to**: an optional short field per bot (`belongs_to`, 40 characters), set on creation and in
+  settings. Other bots see the name and this field, nothing else. It falls back to the name.
+- **Tools**: `message_bot` (to, text), offered when there is another personal bot, and `tell_person`, for the bot's
+  own person (Telegram when paired, otherwise the bot writes it as its answer in the app). Only the bot's own chat
+  has them.
+- **Path**: `message_bot` stores a row in `bot_messages`; a daemon worker delivers it as its own turn once the
+  receiver is free, with the sender's session as origin and a header the daemon writes (body lines are quoted, so
+  it cannot be forged). It survives restarts and is delivered once. The receiver's answer text goes nowhere by
+  itself. If delivery fails (bot deleted or faulted), the sender is told.
+- A private bot sends and receives as usual; the app shows the placeholder for its words.
+
+### What a turn started by another bot may do
+
+- At most what both bots may do; a locked sender locks the turn to the receiver's folder. The limit follows chains,
+  created sessions, schedules and quota follow-ups.
+- **Commands and Work with mahcode are always off**, even when both bots have them: what they start would report back
+  with full rights.
+- No Bot Context or memory saving, no `question` tool, no watchdog. In a locked turn, instruction, config and hidden
+  files cannot be written.
+- The person's message is never folded into such a turn, or the reverse; it waits for its own.
+
+### Loop limits
+
+One message per recipient per turn, 6 bot-to-bot messages without a person writing, and 10 messages per pair in
+10 minutes. The bot is told when one stops it.
+
+### Limits of this
+
+- The receiving bot can still read its own folder and could put content into its reply. Only the prompt and the
+  model's judgement prevent that.
+- Another bot's request stays in the chat history. A later turn by the person has full rights and relies on the model
+  not taking the request as approval.
+- A schedule made in such a turn stays limited after it is edited in the app.
+- Files are not passed between bots.
+
 ## Not built
 
 - A way for a personal bot to pass a message to the owner (a new tool, listed in `guard.rs` and `native.rs`, or it
   stays off).
-- Limits on messages and model use per person.
+- Limits on a person's messages and on model use.
 - Groups, several people per bot, voice.
