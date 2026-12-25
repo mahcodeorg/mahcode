@@ -9,6 +9,8 @@
 ### Folder access requests for locked personal bots (2026-12-25)
 
 - A locked bot asks with `request_access`; the owner answers in the app or on Telegram (Allow / Read only / Deny) through a bot they choose; folders are stored per bot and enforced by the path check, Landlock and bubblewrap. See `docs/plans/personal-bots.md`.
+- Checked in a browser against a throwaway daemon with a fake Telegram: `wirellm/main` and `agy` (Gemini Helium Low) asked, were answered and carried on; read-only refused the write tool and a shell write. Claude Code was run with the real CLI but a scripted stand-in for the model (no sign-in available to the test daemon), so `claude-code/haiku` itself is untested. No real Telegram, phone, Codex or macOS.
+- Gates on the tree merged with `origin/main` (1946cad8): `cargo test --workspace` 3356 passed, 1 ignored, clippy `--all-targets -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest` 2003 passed, `tsc -b`, production build.
 ### The folder lock is enforced on Antigravity and Codex (2026-12-25)
 
 - A locked `agy` or `codex` turn runs in an empty directory with its own config directory under `<data>/locked-engines/<session>/`, without its own file and shell tools, using mahcode's sandboxed tools over `/api/mcp` under a session-scoped token. See [`plans/personal-bots.md`](plans/personal-bots.md#how-each-engine-enforces-them). No model is refused.
