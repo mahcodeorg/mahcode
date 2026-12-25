@@ -14,6 +14,8 @@ installing packages, and **never** print or paste enrollment tokens.
 - **Single replica only:** The relay keeps live tunnel/client connections in
   memory and machine registrations in SQLite (`relay.db` under `--data-dir`).
   Always run **1 replica** with persistent storage.
+- **Memory:** give it 256 MiB (the chart's limit). It queues up to 64 MiB for
+  phones that are slow to read; this is fixed, not derived from the limit.
 - **CLI flags** (`mahcode relay-server`):
   - `--host <HOST>` (default `0.0.0.0`)
   - `--port <PORT>` (default `8080`)
