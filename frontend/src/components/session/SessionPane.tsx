@@ -61,6 +61,7 @@ import { useSlashCommands, type WorkspaceCommandActions } from './useSlashComman
 import { useTelemetryPanel } from './useTelemetryPanel';
 import { useQuota } from '../../session/useQuota';
 import { useCharacter3d } from '../avatar3d/useCharacter3d';
+import { DESKTOP_QUERY, useMediaQuery } from '../../workspace/useMediaQuery';
 
 type Dialog = 'help' | 'rename' | 'delete' | 'handoff' | null;
 
@@ -336,6 +337,7 @@ export function SessionPane({
   const openProcess = processes.list.find((p) => p.id === openProcessId) ?? null;
 
   const columnRef = useRef<HTMLDivElement>(null);
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const quota = useQuota({ api, socket, selectedModel: model });
   const quotaData = quota.state.provider
     ? {
@@ -642,6 +644,9 @@ export function SessionPane({
         compactingSince={compactingSince}
         turnStartedAt={state.turnStartedAt}
         activeSubagents={activeSubagents}
+        asking={state.permissions.length > 0 || state.question !== null || Boolean(bot?.attention)}
+        bot={bot}
+        onOpenOverview={overview.openPopover}
         overview={overview.headerButton}
         telemetry={
           <TelemetryChip
@@ -650,6 +655,7 @@ export function SessionPane({
             watchdog={live.watchdog}
             compacting={isCompacting}
             open={panel.open || panel.docked}
+            compact={!desktop}
             onClick={panel.toggle}
           />
         }

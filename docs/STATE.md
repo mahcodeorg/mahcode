@@ -6,6 +6,11 @@
 
 ---
 
+### Mobile chat top bar (2026-12-25)
+
+- Below 900px `SessionHeader` renders `MobileSessionHeader`: bot avatar (still frame) or provider icon with a status dot, full-width title, status in words (adds "Waiting for you"), three 44px actions, context percentage inside the ring, a soft fade instead of the border. Tapping a bot's avatar or title opens its overview. The desktop header is unchanged.
+- Checked in headless Chrome against a throwaway daemon with a mock model at 360, 390 and 430px, dark and light. Not checked on a real phone or in the iOS/Android apps.
+
 ### Messages between personal bots (2026-12-25)
 
 - Personal bots message each other (`message_bot`, `tell_person`, a "Who it belongs to" field); a turn started by another bot is limited to what both bots may do, with commands and Work with mahcode off. New personal bots compact at 200k or less. See [`plans/personal-bots.md`](plans/personal-bots.md#messages-between-personal-bots).

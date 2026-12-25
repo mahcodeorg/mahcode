@@ -1,10 +1,13 @@
 import { clsx } from 'clsx';
 import { ArrowLeft, CalendarClock, Folder, Menu, PanelLeftOpen, Square, Terminal } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import type { BotView } from '../../api/bots';
 import type { ConnectionState } from '../../api/ws';
-import { formatDuration } from '../../lib/format';
+import { DESKTOP_QUERY, useMediaQuery } from '../../workspace/useMediaQuery';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { IconButton } from '../ui/primitives';
+import { Elapsed } from './Elapsed';
+import { MobileSessionHeader } from './MobileSessionHeader';
 
 export interface AutomationLink {
   name: string;
@@ -18,15 +21,6 @@ export interface OwnerSessionLink {
   onOpen: () => void;
 }
 
-function Elapsed({ since }: { since: number }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return <>{formatDuration(now - since)}</>;
-}
-
 function projectBasename(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, '');
   if (!trimmed) return path;
@@ -34,29 +28,7 @@ function projectBasename(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
-export function SessionHeader({
-  title,
-  running,
-  compacting = false,
-  compactingSince = null,
-  turnStartedAt,
-  activeSubagents,
-  telemetry,
-  overview,
-  model,
-  projectPath,
-  serverName,
-  connection,
-  onStop,
-  onOpenMenu,
-  onExpandSidebar,
-  automation,
-  ownerSession,
-  agent,
-  terminalOpen,
-  terminalCount = 0,
-  onToggleTerminal,
-}: {
+export interface SessionHeaderProps {
   title: string;
   agent?: string | null;
   running: boolean;
@@ -82,7 +54,42 @@ export function SessionHeader({
   terminalOpen?: boolean;
   terminalCount?: number;
   onToggleTerminal?: () => void;
-}) {
+  /** A permission or question is waiting for the person. */
+  asking?: boolean;
+  /** Set for a bot's own chat: phones show its avatar. */
+  bot?: BotView | null;
+  /** Phones: tapping a bot's avatar or title. */
+  onOpenOverview?: () => void;
+}
+
+export function SessionHeader(props: SessionHeaderProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  return desktop ? <DesktopSessionHeader {...props} /> : <MobileSessionHeader {...props} />;
+}
+
+function DesktopSessionHeader({
+  title,
+  running,
+  compacting = false,
+  compactingSince = null,
+  turnStartedAt,
+  activeSubagents,
+  telemetry,
+  overview,
+  model,
+  projectPath,
+  serverName,
+  connection,
+  onStop,
+  onOpenMenu,
+  onExpandSidebar,
+  automation,
+  ownerSession,
+  agent,
+  terminalOpen,
+  terminalCount = 0,
+  onToggleTerminal,
+}: SessionHeaderProps) {
   return (
     <header className="pt-safe relative z-header shrink-0 border-b border-border bg-bg">
       <div className="flex min-h-[56px] items-center gap-1 px-2 sm:px-3">
