@@ -88,6 +88,21 @@ fn turn_end(history: &[MessageRecord], first: usize, ids: &[MessageId]) -> usize
         .map_or(history.len(), |(at, _)| at + 1)
 }
 
+/// When the turn that took `history[first]` began (unix milliseconds): the
+/// message after the previous turn's final answer.
+fn turn_start(history: &[MessageRecord], first: usize, ids: &[MessageId]) -> i64 {
+    let start = history[..=first]
+        .windows(2)
+        .rposition(|pair| {
+            pair[0].role == MessageRole::Assistant
+                && pair[0].tool_calls.is_empty()
+                && pair[1].role == MessageRole::User
+                && (pair[1].id == history[first].id || !ids.contains(&pair[1].id))
+        })
+        .map_or(0, |at| at + 1);
+    history[start].created_at.timestamp_millis()
+}
+
 impl TelegramHandle {
     /// Unanswered messages that are in a transcript, per session.
     pub(super) fn awaiting(&self, db: &crate::db::Database) -> BTreeMap<uuid::Uuid, Vec<Inbound>> {
@@ -141,6 +156,8 @@ impl TelegramHandle {
         let free = state.db.turn_lock(session_id).try_lock().is_ok();
         let completed = session.status != SessionStatus::Faulted && outcome == Some("completed");
         let mut ids: Vec<MessageId> = waiting.iter().map(|m| m.message_id).collect();
+        // When the answered turn began, for images its tool calls sent.
+        let mut since = None;
         let reply = if completed {
             let Ok((history, _)) = state.db.list_messages_page(&session_id, TAIL, None) else {
                 return;
@@ -160,6 +177,7 @@ impl TelegramHandle {
                     .rev()
                     .find(|(_, m)| m.role == MessageRole::Assistant && !m.content.trim().is_empty())
             });
+            since = first.map(|first| turn_start(&history, first, &ids));
             match answer {
                 Some((at, message)) => {
                     // Later messages have not been answered yet.
@@ -184,7 +202,13 @@ impl TelegramHandle {
         };
         // Forgotten first: a crash loses an answer rather than repeating it.
         self.drop_inbound(&ids);
-        self.notice(&target.bot_id, chat_id, &reply).await;
+        match since {
+            Some(since) => {
+                self.reply(state, &target.bot_id, chat_id, &reply, since)
+                    .await;
+            }
+            None => self.notice(&target.bot_id, chat_id, &reply).await,
+        }
     }
 
     async fn show_typing(&self, state: &AppState, waiting: &BTreeMap<uuid::Uuid, Vec<Inbound>>) {

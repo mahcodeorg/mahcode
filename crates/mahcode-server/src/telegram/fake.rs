@@ -31,6 +31,8 @@ pub(crate) struct Recorded {
     pub files: HashMap<String, Vec<u8>>,
     /// Multipart uploads: method and body.
     pub uploads: Vec<(String, String)>,
+    /// Everything that arrived, in order: texts, and the upload methods.
+    pub log: Vec<String>,
     pub sent: Vec<(i64, String)>,
     pub offsets: Vec<i64>,
     pub calls: Vec<(String, Instant)>,
@@ -118,6 +120,7 @@ async fn method(
         }
         "sendMessage" => {
             let mut data = data.lock().unwrap();
+            data.log.push(body["text"].as_str().unwrap().to_string());
             data.sent.push((
                 body["chat_id"].as_i64().unwrap(),
                 body["text"].as_str().unwrap().to_string(),
@@ -144,6 +147,7 @@ async fn method(
             let id = data.next_message_id;
             data.uploads
                 .push((method.clone(), String::from_utf8_lossy(&raw).into_owned()));
+            data.log.push(method.clone());
             json!({ "message_id": id })
         }
         "getFile" => {

@@ -13,6 +13,12 @@
 - Schema: `lock_blocks` table.
 - Gates: `cargo check`, `cargo test --workspace` 3,213 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run` 1934 passed, `tsc -b`, production build.
 
+### Images in Telegram answers (2026-12-25)
+
+- Images in a bot's answer arrive as photos in order, with alt captions, for Project Bots and personal bots; local files go through the `send_telegram` checks and approval, `https` ones are fetched by Telegram. See [`plans/telegram.md`](plans/telegram.md#images-in-an-answer).
+- Tested against the fake Telegram server only; not against real Telegram.
+- Gates: `cargo check --workspace`, `cargo test --workspace` all passed (1 ignored), `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines; Project Bot snapshots unchanged.
+
 ### Project Bots checked against the code from before personal bots (2026-12-24)
 
 - Old (`6426cbb3`) and new daemons ran the same scenario on the same data with a fake model, fake `claude`/`agy`/`codex` and a fake Telegram, and on a copy of the real database (personal bots removed, new columns dropped). Engine launches and system prompts were identical.

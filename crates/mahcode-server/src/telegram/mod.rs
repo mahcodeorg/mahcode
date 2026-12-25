@@ -18,6 +18,7 @@ mod personal_chat;
 mod poll;
 mod problem;
 mod prompts;
+mod reply_images;
 mod requests;
 mod roles;
 pub(crate) mod routes;
@@ -130,6 +131,8 @@ struct Shared {
     /// When a request's message may be tried again.
     retry_at: HashMap<String, Instant>,
     limit: tool::SendLimit,
+    /// Sessions whose answer waits for the approval of its images.
+    approving: Vec<uuid::Uuid>,
     /// The daemon the chat talks to, and its answer watcher.
     app: Option<AppState>,
     watcher: Option<JoinHandle<()>>,

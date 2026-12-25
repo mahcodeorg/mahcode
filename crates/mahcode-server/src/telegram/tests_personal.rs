@@ -18,6 +18,8 @@ use crate::telegram::{TelegramError, TelegramHandle, Timing, tool};
 
 #[path = "tests_personal_chat.rs"]
 mod chatting;
+#[path = "tests_reply_images.rs"]
+mod reply_images;
 
 const ANNA: i64 = 11;
 const BEN: i64 = 12;
