@@ -21,4 +21,14 @@ describe('TelemetryChip', () => {
     expect(html).toContain('25%');
     expect(html).toContain('<svg');
   });
+
+  it('puts the figure inside the ring on phones and keeps the full accessible name', () => {
+    const html = renderToStaticMarkup(
+      <TelemetryChip view={contextView(50_000, 200_000, null)} watchdog={null} compacting={false} open={false} onClick={() => {}} compact />,
+    );
+    expect(html).toContain('>25</span>');
+    expect(html).not.toContain('>25%<');
+    expect(html).toContain('aria-label="Session telemetry: Context 25.0% used"');
+    expect(html).toContain('h-11 w-11');
+  });
 });

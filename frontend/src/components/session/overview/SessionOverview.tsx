@@ -286,9 +286,9 @@ export function useSessionOverview({
             popoverOpen && 'bg-raised text-fg',
           )}
         >
-          <LayoutList className="h-[18px] w-[18px]" />
+          <LayoutList className="h-[18px] w-[18px] max-[899px]:h-5 max-[899px]:w-5" />
           {(running || mcpFailed) && (
-            <span className={clsx('absolute right-2 top-2 h-1.5 w-1.5 rounded-full', running ? 'pulse-dot bg-working' : 'bg-danger')} aria-hidden />
+            <span className={clsx('absolute right-2 top-2 h-1.5 w-1.5 rounded-full max-[899px]:right-2.5 max-[899px]:top-2.5 max-[899px]:h-2.5 max-[899px]:w-2.5 max-[899px]:ring-2 max-[899px]:ring-panel', running ? 'pulse-dot bg-working' : 'bg-danger')} aria-hidden />
           )}
         </button>
         {popoverOpen && (
@@ -312,5 +312,8 @@ export function useSessionOverview({
     />
   );
 
-  return { floating, headerButton, dialogs, inset };
+  /** Opens the same popover from elsewhere in the header; null while the card floats. */
+  const openPopover = mode === 'popover' ? () => setPopoverOpen(true) : undefined;
+
+  return { floating, headerButton, openPopover, dialogs, inset };
 }
