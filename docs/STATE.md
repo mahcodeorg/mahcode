@@ -6,6 +6,13 @@
 
 ---
 
+### Settings on phones (2026-12-25)
+
+- Fixed the empty settings page: the phone sidebar and desktop rail passed the click event to `openSettings` as the section. It now requires a section, so it cannot be used as a click handler.
+- Below 768 px `SettingsShell` (app and bot settings) shows a title bar and a slide-in section menu (button, swipe from the left half, back button, Escape, tap outside). `ui/SlideDrawer` is shared with the phone sidebar; the sidebar itself got no swipe or back handling. `CombineSessionsModal` does not use the shell; it now scrolls on short screens.
+- Checked in headless Chrome with touch emulation at 360/390/430, dark and light, against a throwaway daemon. Not on a real Android or iOS device.
+- Gates after merging main: `vitest run` 1,955 passed, `tsc -b`, production build, `check-naming.sh`. Frontend only; no cargo gates.
+
 ### Relay queue totals fit the chart; phone idle timer (2026-12-25)
 
 - The relay queues at most 64 MiB (48 MiB per machine), and the chart's memory limit is 256Mi (was 128Mi). An installation needs a `helm upgrade` to get the new limit.

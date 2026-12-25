@@ -255,15 +255,17 @@ export function WorkspaceInner({
     'toggle-right-panel': desktop ? toggleRightPanel : undefined,
   });
 
-  const openSettings = useCallback((section?: SettingsSectionId) => {
+  // `openSettings` takes a required section so it can't be wired to a click, which would pass the event.
+  const openSettings = useCallback((section: SettingsSectionId) => {
     setDrawerOpen(false);
     setSettingsInitialSection(section);
     setSettingsOpen(true);
   }, []);
   const showSettings = useCallback(() => {
+    setDrawerOpen(false);
     setSettingsInitialSection(undefined);
     setSettingsOpen(true);
-  }, []);
+  }, [setDrawerOpen]);
 
   const [createBotProjectId, setCreateBotProjectId] = useState<string | null>(null);
   const [creatingPersonalBot, setCreatingPersonalBot] = useState(false);
@@ -487,7 +489,7 @@ export function WorkspaceInner({
         setDrawerOpen(false);
         setCreating('project');
       }}
-      onOpenSettings={desktop ? undefined : openSettings}
+      onOpenSettings={desktop ? undefined : showSettings}
       botsByProject={botsByProject}
       runningManagedByBot={runningManagedByBot}
       botOrder={botOrder.order}
@@ -659,7 +661,7 @@ export function WorkspaceInner({
               settingsActive={settingsOpen}
               onOpenAutomations={() => handleOpenAutomations({ kind: 'list' })}
               onOpenMemories={handleOpenMemories}
-              onOpenSettings={openSettings}
+              onOpenSettings={showSettings}
             />
           ) : undefined
         }
