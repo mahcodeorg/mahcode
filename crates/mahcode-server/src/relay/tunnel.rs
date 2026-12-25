@@ -1,12 +1,14 @@
 //! Daemon tunnel endpoint `GET /v1/tunnel` (design §3).
 
 use std::net::SocketAddr;
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
 
 use super::RelayState;
@@ -17,6 +19,9 @@ use crate::relay_proto::TUNNEL_PROTOCOL;
 use crate::relay_proto::control::{Control, Limits};
 use crate::relay_proto::frame::{Frame, FrameType};
 use crate::relay_proto::ids::{constant_time_eq, is_hex_id, sha256_hex, unix_now};
+
+/// Longest the farewell to a daemon may take.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// `GET /v1/tunnel`: authenticate the machine, then upgrade.
 pub async fn tunnel_handler(
@@ -65,10 +70,11 @@ fn close_message(code: u16, reason: &str) -> Message {
 }
 
 async fn run_tunnel(state: RelayState, machine_id: String, socket: WebSocket) {
-    let (generation, mut out_rx) = state.hub.attach_tunnel(&machine_id);
+    let (generation, out_tx, mut out_rx) = state.hub.attach_tunnel(&machine_id);
     let _ = state.db.touch_machine(&machine_id);
     tracing::info!(%machine_id, "relay: tunnel connected");
     let (mut sink, mut stream) = socket.split();
+    let stall = state.hub.limits().write_stall;
     let hello = Control::Hello {
         machine_id: machine_id.clone(),
         server_time: unix_now(),
@@ -77,57 +83,87 @@ async fn run_tunnel(state: RelayState, machine_id: String, socket: WebSocket) {
             max_message: 65_535,
         },
     };
-    let mut alive = sink
-        .send(Message::Binary(Frame::control(&hello).encode().into()))
-        .await
-        .is_ok();
-    let mut ping = tokio::time::interval(PING_INTERVAL);
-    ping.tick().await;
-    let mut last_inbound = Instant::now();
-    while alive {
-        tokio::select! {
-            out = out_rx.recv() => match out {
-                Some(TunnelOut::Frame(bytes)) => {
-                    alive = sink.send(Message::Binary(bytes.into())).await.is_ok();
-                }
-                Some(TunnelOut::Close(code, reason)) => {
-                    let _ = sink.send(close_message(code, &reason)).await;
-                    alive = false;
-                }
-                None => alive = false,
-            },
-            message = stream.next() => {
-                last_inbound = Instant::now();
-                match message {
-                    Some(Ok(Message::Binary(bytes))) => {
-                        match Frame::decode(&bytes) {
-                            Ok(frame) => handle_frame(&state, &machine_id, generation, frame),
-                            Err(_) => {
-                                let _ = sink.send(close_message(1002, "bad_frame")).await;
-                                alive = false;
+    let started = Instant::now();
+    let last_inbound = AtomicU64::new(0);
+    let overflowed = out_tx.overflowed();
+    drop(out_tx);
+    // Writing and reading run side by side: a daemon that is slow to take
+    // frames must not keep its own frames from being read.
+    let farewell = {
+        let write = async {
+            let hello = Message::Binary(Frame::control(&hello).encode().into());
+            if !timed_send(&mut sink, hello, stall).await {
+                return None;
+            }
+            let mut ping = tokio::time::interval(PING_INTERVAL);
+            ping.tick().await;
+            loop {
+                tokio::select! {
+                    out = out_rx.recv() => match out {
+                        // The permit holds the bytes until the write is over.
+                        Some((TunnelOut::Frame(bytes), _permit)) => {
+                            let message = Message::Binary(bytes.into());
+                            if !timed_send(&mut sink, message, stall).await {
+                                return None;
                             }
                         }
+                        Some((TunnelOut::Close(code, reason), _)) => return Some((code, reason)),
+                        None => return None,
+                    },
+                    _ = ping.tick() => {
+                        let elapsed = started.elapsed().as_millis();
+                        let inbound = u128::from(last_inbound.load(Ordering::Relaxed));
+                        if elapsed.saturating_sub(inbound) >= IDLE_TIMEOUT.as_millis() {
+                            return Some((1001, "idle".to_string()));
+                        }
+                        let ping = Message::Ping(Vec::new().into());
+                        if !timed_send(&mut sink, ping, stall).await {
+                            return None;
+                        }
                     }
-                    Some(Ok(Message::Text(_))) => {
-                        let _ = sink.send(close_message(1002, "text_frame")).await;
-                        alive = false;
-                    }
-                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => alive = false,
+                }
+            }
+        };
+        let read = async {
+            loop {
+                let message = stream.next().await;
+                let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                last_inbound.store(elapsed, Ordering::Relaxed);
+                match message {
+                    Some(Ok(Message::Binary(bytes))) => match Frame::decode(&bytes) {
+                        Ok(frame) => handle_frame(&state, &machine_id, generation, frame),
+                        Err(_) => return Some((1002, "bad_frame".to_string())),
+                    },
+                    Some(Ok(Message::Text(_))) => return Some((1002, "text_frame".to_string())),
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return None,
                     Some(Ok(_)) => {}
                 }
             }
-            _ = ping.tick() => {
-                if last_inbound.elapsed() >= IDLE_TIMEOUT {
-                    let _ = sink.send(close_message(1001, "idle")).await;
-                    alive = false;
-                } else {
-                    alive = sink.send(Message::Ping(Vec::new().into())).await.is_ok();
-                }
-            }
+        };
+        tokio::select! {
+            farewell = write => farewell,
+            farewell = read => farewell,
+            () = overflowed => Some((1001, "backlog".to_string())),
         }
-    }
+    };
     state.hub.detach_tunnel(&machine_id, generation);
+    drop(out_rx);
+    if let Some((code, reason)) = farewell {
+        timed_send(&mut sink, close_message(code, &reason), CLOSE_TIMEOUT).await;
+    }
     tracing::info!(%machine_id, "relay: tunnel disconnected");
+}
+
+/// Send within `limit`; false when the socket is failed or stuck.
+async fn timed_send(
+    sink: &mut SplitSink<WebSocket, Message>,
+    message: Message,
+    limit: Duration,
+) -> bool {
+    matches!(
+        tokio::time::timeout(limit, sink.send(message)).await,
+        Ok(Ok(()))
+    )
 }
 
 fn handle_frame(state: &RelayState, machine_id: &str, generation: u64, frame: Frame) {

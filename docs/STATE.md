@@ -6,6 +6,13 @@
 
 ---
 
+### Bounded relay queues (2026-12-25)
+
+- A client that stopped reading (suspended phone, half-dead socket) grew the relay's and the daemon's queues without limit. Every queue on the relay path is now bounded by bytes, built on the same queue as `WsOutbox`; a stalled stream is closed alone and the phone reconnects. Limits: [`plans/phase12-relay-design.md`](plans/phase12-relay-design.md) §2.4a. No wire-format change.
+- **The deployed relay needs a redeploy** for its half; a new daemon alone bounds only its own memory.
+- Throwaway relay and daemon, one phone asking for 60 × 13 MiB and never reading: relay peak 854 → 49–65 MiB, daemon peak 2,043 → 395–422 MiB; relay frozen for 10 s: daemon peak 984–1,110 → 395–401 MiB. Not tried with the web or Android client, or against a deployed relay.
+- Gates: `cargo check --workspace`, `cargo test --workspace` 3,284 passed, 1 ignored (one Telegram button test failed once, passed alone and on the rerun), `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines. No frontend change.
+
 ### Messages between personal bots (2026-12-25)
 
 - Personal bots message each other (`message_bot`, `tell_person`, a "Who it belongs to" field); a turn started by another bot is limited to what both bots may do, with commands and Work with mahcode off. New personal bots compact at 200k or less. See [`plans/personal-bots.md`](plans/personal-bots.md#messages-between-personal-bots).

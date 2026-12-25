@@ -1,19 +1,20 @@
 //! Client endpoints `/v1/connect/{mid}` and `/v1/pair/{mid}` (design §2.3, §7.2).
 
 use std::net::{IpAddr, SocketAddr};
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::RelayState;
 use super::http::error;
-use super::hub::{StreamEvent, StreamHandle};
+use super::hub::{StreamEvent, StreamHandle, StreamReceiver};
 use super::limits::{IDLE_TIMEOUT, IpSlot, MAX_CLIENT_MESSAGE, PING_INTERVAL};
+use super::stream_queue::{Delivery, mark_progress};
 use crate::relay_proto::ids::{is_hex_id, sha256_hex};
 use crate::relay_proto::{CLIENT_PROTOCOL, PAIR_PROTOCOL_PREFIX, TOKEN_PROTOCOL_PREFIX};
 
@@ -81,7 +82,7 @@ fn upgrade(
         })
 }
 
-type Admitted = (IpSlot, StreamHandle, UnboundedReceiver<StreamEvent>);
+type Admitted = (IpSlot, StreamHandle, StreamReceiver);
 
 fn admit(
     state: &RelayState,
@@ -152,75 +153,137 @@ async fn close(mut socket: WebSocket, code: u16, reason: &str) {
     let _ = socket.send(Message::Close(Some(frame))).await;
 }
 
+/// Longest the farewell to a client may take.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How a client socket ended.
+enum End {
+    /// The client left: report it to the daemon.
+    Gone(u16, String),
+    /// The relay closes it: send the close and report it to the daemon.
+    Close(u16, String),
+    /// The hub closed it (the daemon knows): only send the close.
+    Ended(u16, String),
+}
+
+fn close_message(code: u16, reason: &str) -> Message {
+    Message::Close(Some(CloseFrame {
+        code,
+        reason: reason.to_string().into(),
+    }))
+}
+
+fn gone() -> End {
+    End::Gone(1001, "client_gone".into())
+}
+
+fn millis_since(start: Instant) -> u64 {
+    u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Reading and writing run side by side, so a client that stops reading
+/// cannot keep its own close, idle timeout or revocation from being noticed.
 async fn pump(
     state: &RelayState,
     socket: WebSocket,
     handle: StreamHandle,
-    mut rx: UnboundedReceiver<StreamEvent>,
+    mut rx: StreamReceiver,
     _slot: IpSlot,
 ) {
     let (mut sink, mut stream) = socket.split();
-    let mut ping = tokio::time::interval(PING_INTERVAL);
-    ping.tick().await;
-    let mut last_inbound = Instant::now();
-    // (code, reason) reported to the daemon when the client side ends.
-    let mut outcome: Option<(u16, String)> = None;
-    let mut local_close: Option<(u16, &str)> = None;
-    while outcome.is_none() && local_close.is_none() {
-        tokio::select! {
-            event = rx.recv() => match event {
-                Some(StreamEvent::Data(bytes)) => {
-                    if sink.send(Message::Binary(bytes.into())).await.is_err() {
-                        outcome = Some((1001, "client_gone".into()));
+    let stall = state.hub.limits().write_stall;
+    let started = Instant::now();
+    let last_inbound = AtomicU64::new(0);
+    let aborted = rx.aborted();
+    let progress = rx.progress();
+    let end = {
+        let write = async {
+            let mut ping = tokio::time::interval(PING_INTERVAL);
+            ping.tick().await;
+            loop {
+                let message = tokio::select! {
+                    delivery = rx.recv() => match delivery {
+                        Some(delivery) => delivery,
+                        None => return End::Close(4500, "internal".into()),
+                    },
+                    _ = ping.tick() => {
+                        let idle = millis_since(started) - last_inbound.load(Ordering::Relaxed);
+                        if u128::from(idle) >= IDLE_TIMEOUT.as_millis() {
+                            return End::Close(1001, "idle".into());
+                        }
+                        let ping = sink.send(Message::Ping(Vec::new().into()));
+                        match tokio::time::timeout(stall, ping).await {
+                            Ok(Ok(())) => continue,
+                            _ => return gone(),
+                        }
+                    }
+                };
+                // `message` holds its bytes until the write is over.
+                let Delivery { ref event, .. } = message;
+                match event {
+                    StreamEvent::Data(bytes) => {
+                        let send = sink.send(Message::Binary(bytes.clone().into()));
+                        match tokio::time::timeout(stall, send).await {
+                            Ok(Ok(())) => mark_progress(&progress),
+                            Ok(Err(_)) => return gone(),
+                            Err(_) => return End::Close(1001, "client_too_slow".into()),
+                        }
+                    }
+                    StreamEvent::Close(code, reason) => {
+                        return End::Ended(*code, reason.clone());
                     }
                 }
-                Some(StreamEvent::Close(code, reason)) => {
-                    let frame = CloseFrame { code, reason: reason.into() };
-                    let _ = sink.send(Message::Close(Some(frame))).await;
-                    return;
-                }
-                None => local_close = Some((4500, "internal")),
-            },
-            message = stream.next() => {
-                last_inbound = Instant::now();
+            }
+        };
+        let read = async {
+            loop {
+                let message = stream.next().await;
+                last_inbound.store(millis_since(started), Ordering::Relaxed);
                 match message {
                     Some(Ok(Message::Binary(bytes))) if bytes.is_empty() => {
-                        local_close = Some((4400, "empty_message"));
+                        return End::Close(4400, "empty_message".into());
                     }
                     Some(Ok(Message::Binary(bytes))) if bytes.len() > MAX_CLIENT_MESSAGE => {
-                        local_close = Some((4413, "message_too_large"));
+                        return End::Close(4413, "message_too_large".into());
                     }
-                    Some(Ok(Message::Binary(bytes))) => state.hub.client_data(&handle, bytes.to_vec()),
-                    Some(Ok(Message::Text(_))) => local_close = Some((4400, "text_message")),
+                    Some(Ok(Message::Binary(bytes))) => {
+                        state.hub.client_data(&handle, bytes.to_vec()).await;
+                        // Waiting for the tunnel is not the client being idle.
+                        last_inbound.store(millis_since(started), Ordering::Relaxed);
+                    }
+                    Some(Ok(Message::Text(_))) => {
+                        return End::Close(4400, "text_message".into());
+                    }
                     Some(Ok(Message::Close(frame))) => {
                         let (code, reason) = frame
                             .map(|f| (f.code, f.reason.to_string()))
                             .unwrap_or((1000, String::new()));
-                        outcome = Some((code, reason));
+                        return End::Gone(code, reason);
                     }
-                    Some(Err(_)) => local_close = Some((4413, "message_too_large")),
-                    None => outcome = Some((1001, "client_gone".into())),
+                    Some(Err(_)) => return End::Close(4413, "message_too_large".into()),
+                    None => return gone(),
                     Some(Ok(_)) => {}
                 }
             }
-            _ = ping.tick() => {
-                if last_inbound.elapsed() >= IDLE_TIMEOUT {
-                    local_close = Some((1001, "idle"));
-                } else if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
-                    outcome = Some((1001, "client_gone".into()));
-                }
-            }
-        }
-    }
-    if let Some((code, reason)) = local_close {
-        let frame = CloseFrame {
-            code,
-            reason: reason.into(),
         };
-        let _ = sink.send(Message::Close(Some(frame))).await;
-        outcome = Some((code, reason.to_string()));
-    }
-    if let Some((code, reason)) = outcome {
+        tokio::select! {
+            end = write => end,
+            end = read => end,
+            (code, reason) = aborted => End::Ended(code, reason),
+        }
+    };
+    // The queue goes first: nothing stays buffered while the close is sent.
+    drop(rx);
+    let (farewell, report) = match end {
+        End::Gone(code, reason) => (None, Some((code, reason))),
+        End::Close(code, reason) => (Some((code, reason.clone())), Some((code, reason))),
+        End::Ended(code, reason) => (Some((code, reason)), None),
+    };
+    if let Some((code, reason)) = report {
         state.hub.client_closed(&handle, code, &reason);
+    }
+    if let Some((code, reason)) = farewell {
+        let send = sink.send(close_message(code, &reason));
+        let _ = tokio::time::timeout(CLOSE_TIMEOUT, send).await;
     }
 }

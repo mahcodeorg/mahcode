@@ -2,22 +2,59 @@
 //! (design §4.3, §5).
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::sync::Semaphore;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
 
 use super::proxy_http::{self, ProxyCtx};
 use super::proxy_ws::{self, WsCmd};
 use super::tunnel::Link;
 use super::{RelayHandle, pair_stream};
+use crate::byte_queue::{self, ByteReceiver, ByteSender, Closed, Permit};
 use crate::relay_proto::frame::{Frame, OpenPayload};
-use crate::relay_proto::inner::{Inner, Reassembler, chunk_message};
+use crate::relay_proto::inner::{Inner, Reassembler, chunks};
 use crate::relay_proto::noise::{Handshake, Purpose, Transport, prologue};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_HTTP_IN_FLIGHT: usize = 64;
 const MAX_SOCKETS: usize = 8;
+/// Daemon messages waiting for one client's session; producers wait beyond it.
+const OUTBOUND_BYTES: usize = 8 * 1024 * 1024;
+/// Pongs and errors, which the receive side must never wait for.
+const NOTICE_BYTES: usize = 1024 * 1024;
+/// Client commands waiting for one virtual socket.
+const COMMAND_BYTES: usize = 8 * 1024 * 1024;
+/// Ordinary HTTP requests one session runs at once; each response (up to
+/// 16 MiB) stays in memory until it is queued.
+const RESPONSE_SLOTS: usize = 6;
+/// Noise authentication tag plus tunnel frame header.
+const CHUNK_OVERHEAD: usize = 16 + 5;
+
+/// Sender of inner messages toward the client.
+pub(crate) type Outbound = ByteSender<Inner>;
+
+/// Bytes `message` is charged while it waits.
+pub(crate) fn cost(message: &Inner) -> usize {
+    let payload = match message {
+        Inner::HttpResponse { body, body_b64, .. } => {
+            body.as_ref().map_or(0, String::len) + body_b64.as_ref().map_or(0, String::len)
+        }
+        Inner::WsMessage {
+            text, binary_b64, ..
+        } => text.as_ref().map_or(0, String::len) + binary_b64.as_ref().map_or(0, String::len),
+        _ => 0,
+    };
+    payload + 256
+}
+
+fn notice(out: &Outbound, message: Inner) {
+    let cost = cost(&message);
+    let _ = out.control(message, cost);
+}
 
 /// Per-stream context; dropping it tells the tunnel the stream ended.
 pub(crate) struct StreamCtx {
@@ -57,13 +94,28 @@ pub(crate) enum Incoming {
 }
 
 impl Channel {
-    /// Encrypt, chunk and send one inner message.
-    pub(crate) fn send(&mut self, ctx: &StreamCtx, message: &Inner) -> Result<(), u16> {
-        for chunk in chunk_message(&message.to_bytes()) {
-            let ciphertext = self.transport.encrypt(&chunk).map_err(|_| 4400_u16)?;
-            ctx.link.send(&Frame::data(ctx.stream_id, ciphertext));
+    /// Wrap an established transport.
+    pub(crate) fn new(transport: Transport) -> Self {
+        Self {
+            transport,
+            reassembler: Reassembler::default(),
+        }
+    }
+
+    /// Encrypt, chunk and send one inner message, waiting for tunnel room.
+    pub(crate) async fn send(&mut self, ctx: &StreamCtx, message: &Inner) -> Result<(), u16> {
+        for chunk in chunks(&message.to_bytes()) {
+            let permit = reserve(ctx, chunk.len()).await?;
+            self.send_chunk(ctx, &chunk, permit)?;
         }
         Ok(())
+    }
+
+    fn send_chunk(&mut self, ctx: &StreamCtx, chunk: &[u8], permit: Permit) -> Result<(), u16> {
+        let ciphertext = self.transport.encrypt(chunk).map_err(|_| 4400_u16)?;
+        ctx.link
+            .send_data(&Frame::data(ctx.stream_id, ciphertext), permit)
+            .map_err(|Closed| 4500)
     }
 
     /// Decrypt and reassemble one transport message.
@@ -82,8 +134,20 @@ impl Channel {
     }
 }
 
+async fn reserve(ctx: &StreamCtx, chunk: usize) -> Result<Permit, u16> {
+    ctx.link
+        .reserve(chunk + CHUNK_OVERHEAD)
+        .await
+        .map_err(|Closed| 4500)
+}
+
+/// The next transport message from the client.
+pub(crate) async fn next_message(rx: &mut ByteReceiver<Vec<u8>>) -> Option<Vec<u8>> {
+    rx.recv().await.map(|(bytes, _)| bytes)
+}
+
 /// Run one stream until it ends.
-pub(crate) async fn run(ctx: StreamCtx, open: OpenPayload, mut rx: UnboundedReceiver<Vec<u8>>) {
+pub(crate) async fn run(ctx: StreamCtx, open: OpenPayload, mut rx: ByteReceiver<Vec<u8>>) {
     let Some(static_key) = ctx.handle.runtime().and_then(|rt| rt.files.static_key()) else {
         ctx.close(4500, "internal");
         return;
@@ -98,7 +162,8 @@ pub(crate) async fn run(ctx: StreamCtx, open: OpenPayload, mut rx: UnboundedRece
             return;
         }
     }
-    let Ok(Some(msg1)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, rx.recv()).await else {
+    let Ok(Some(msg1)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, next_message(&mut rx)).await
+    else {
         ctx.close(4400, "handshake_timeout");
         return;
     };
@@ -139,10 +204,7 @@ pub(crate) async fn run(ctx: StreamCtx, open: OpenPayload, mut rx: UnboundedRece
     let Ok((transport, hash)) = handshake.finish() else {
         return ctx.close(4400, "handshake_failed");
     };
-    let channel = Channel {
-        transport,
-        reassembler: Reassembler::default(),
-    };
+    let channel = Channel::new(transport);
     match (open, device) {
         (OpenPayload::Connect { .. }, Some(device)) => {
             serve_connect(ctx, channel, rx, device.id).await
@@ -154,10 +216,21 @@ pub(crate) async fn run(ctx: StreamCtx, open: OpenPayload, mut rx: UnboundedRece
     }
 }
 
+/// What a session is running for its client.
+#[derive(Default)]
+struct Tasks {
+    requests: HashMap<u32, AbortHandle>,
+    sockets: HashMap<u32, (ByteSender<WsCmd>, AbortHandle)>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 async fn serve_connect(
     ctx: StreamCtx,
     mut channel: Channel,
-    mut rx: UnboundedReceiver<Vec<u8>>,
+    mut rx: ByteReceiver<Vec<u8>>,
     device_id: String,
 ) {
     let Some(runtime) = ctx.handle.runtime() else {
@@ -174,57 +247,89 @@ async fn serve_connect(
         machine_name,
         daemon_version: env!("CARGO_PKG_VERSION").to_string(),
     };
-    if channel.send(&ctx, &hello).is_err() {
+    if channel.send(&ctx, &hello).await.is_err() {
         return ctx.close(4400, "encrypt_failed");
     }
     let _ = runtime.db.touch_relay_device(&device_id);
     let proxy = ProxyCtx::new(&runtime.loopback, ctx.handle.internal_token(), &device_id);
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Inner>();
-    let mut requests: HashMap<u32, AbortHandle> = HashMap::new();
-    let mut sockets: HashMap<u32, (UnboundedSender<WsCmd>, AbortHandle)> = HashMap::new();
+    let slots = Arc::new(Semaphore::new(RESPONSE_SLOTS));
+    let (out_tx, mut out_rx) = byte_queue::channel::<Inner>(OUTBOUND_BYTES, NOTICE_BYTES);
+    let overflowed = out_tx.overflowed();
+    let tasks = Mutex::new(Tasks::default());
+    let channel = Mutex::new(channel);
     let mut revoked = ctx.handle.revocations();
     ctx.handle
         .register_live(&device_id, ctx.stream_id, &ctx.link);
-    loop {
-        tokio::select! {
-            inbound = rx.recv() => {
-                let Some(ciphertext) = inbound else { break };
-                match channel.receive(&ciphertext) {
-                    Ok(Incoming::Message(message)) => {
-                        let _ = runtime.db.touch_relay_device(&device_id);
-                        dispatch(message, &proxy, &out_tx, &mut requests, &mut sockets);
-                    }
-                    Ok(Incoming::Partial) => {}
-                    Ok(Incoming::Malformed) => {
-                        let error = Inner::Error { id: None, code: "bad_message".into(), message: "invalid JSON".into() };
-                        let _ = out_tx.send(error);
-                    }
-                    Err(code) => { ctx.close(code, "protocol_error"); break; }
+    // Receiving and sending run side by side: a full tunnel stops neither
+    // client commands nor revocation.
+    let receive = async {
+        while let Some(ciphertext) = next_message(&mut rx).await {
+            let incoming = lock(&channel).receive(&ciphertext);
+            match incoming {
+                Ok(Incoming::Message(message)) => {
+                    let _ = runtime.db.touch_relay_device(&device_id);
+                    dispatch(message, &proxy, &out_tx, &slots, &mut lock(&tasks));
                 }
+                Ok(Incoming::Partial) => {}
+                Ok(Incoming::Malformed) => {
+                    let error = Inner::Error {
+                        id: None,
+                        code: "bad_message".into(),
+                        message: "invalid JSON".into(),
+                    };
+                    notice(&out_tx, error);
+                }
+                Err(code) => return ctx.close(code, "protocol_error"),
             }
-            Some(message) = out_rx.recv() => {
-                match &message {
-                    Inner::HttpResponse { id, .. } | Inner::Error { id: Some(id), .. } => { requests.remove(id); }
-                    Inner::WsClose { id, .. } => { sockets.remove(id); }
-                    _ => {}
+        }
+    };
+    let send = async {
+        // The permit keeps a message counted until all of it is in the tunnel.
+        while let Some((message, _permit)) = out_rx.recv().await {
+            match &message {
+                Inner::HttpResponse { id, .. } | Inner::Error { id: Some(id), .. } => {
+                    lock(&tasks).requests.remove(id);
                 }
-                if let Err(code) = channel.send(&ctx, &message) {
-                    ctx.close(code, "encrypt_failed");
-                    break;
+                Inner::WsClose { id, .. } => {
+                    lock(&tasks).sockets.remove(id);
                 }
+                _ => {}
             }
-            revocation = revoked.recv() => {
-                if revocation.is_ok_and(|id| id == device_id) {
-                    break;
+            let bytes = message.to_bytes();
+            drop(message);
+            for chunk in chunks(&bytes) {
+                let sent = match reserve(&ctx, chunk.len()).await {
+                    Ok(permit) => lock(&channel).send_chunk(&ctx, &chunk, permit),
+                    Err(code) => Err(code),
+                };
+                if let Err(code) = sent {
+                    return ctx.close(code, "encrypt_failed");
                 }
             }
         }
+    };
+    let revocation = async {
+        loop {
+            match revoked.recv().await {
+                Ok(id) if id == device_id => return,
+                Ok(_) => {}
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => std::future::pending().await,
+            }
+        }
+    };
+    tokio::select! {
+        () = receive => {}
+        () = send => {}
+        () = revocation => {}
+        () = overflowed => ctx.close(1001, "overloaded"),
     }
     ctx.handle.unregister_live(ctx.stream_id, &ctx.link);
-    for (_, abort) in requests {
+    let tasks = std::mem::take(&mut *lock(&tasks));
+    for (_, abort) in tasks.requests {
         abort.abort();
     }
-    for (_, (_, abort)) in sockets {
+    for (_, (_, abort)) in tasks.sockets {
         abort.abort();
     }
 }
@@ -232,10 +337,11 @@ async fn serve_connect(
 fn dispatch(
     message: Inner,
     proxy: &ProxyCtx,
-    out: &UnboundedSender<Inner>,
-    requests: &mut HashMap<u32, AbortHandle>,
-    sockets: &mut HashMap<u32, (UnboundedSender<WsCmd>, AbortHandle)>,
+    out: &Outbound,
+    slots: &Arc<Semaphore>,
+    tasks: &mut Tasks,
 ) {
+    let Tasks { requests, sockets } = tasks;
     match message {
         Inner::HttpRequest {
             id,
@@ -251,18 +357,26 @@ fn dispatch(
                 } else {
                     "too_many_requests"
                 };
-                let _ = out.send(Inner::Error {
-                    id: Some(id),
-                    code: code.into(),
-                    message: code.into(),
-                });
+                notice(
+                    out,
+                    Inner::Error {
+                        id: Some(id),
+                        code: code.into(),
+                        message: code.into(),
+                    },
+                );
                 return;
             }
-            let (proxy, out) = (proxy.clone(), out.clone());
+            let (proxy, out, slots) = (proxy.clone(), out.clone(), Arc::clone(slots));
             let task = tokio::spawn(async move {
-                let response =
-                    proxy_http::forward(&proxy, id, &method, &path, &headers, body, body_b64).await;
-                let _ = out.send(response);
+                let mut slot = None;
+                let response = proxy_http::forward(
+                    &proxy, &slots, &mut slot, id, &method, &path, &headers, body, body_b64,
+                )
+                .await;
+                let cost = cost(&response);
+                let _ = out.send(response, cost).await;
+                drop(slot);
             });
             requests.insert(id, task.abort_handle());
         }
@@ -273,24 +387,30 @@ fn dispatch(
         }
         Inner::WsOpen { id, path, .. } => {
             if sockets.len() >= MAX_SOCKETS || sockets.contains_key(&id) {
-                let _ = out.send(Inner::WsClose {
-                    id,
-                    code: 1013,
-                    reason: "too_many_sockets".into(),
-                    http_status: None,
-                });
+                notice(
+                    out,
+                    Inner::WsClose {
+                        id,
+                        code: 1013,
+                        reason: "too_many_sockets".into(),
+                        http_status: None,
+                    },
+                );
                 return;
             }
             if !is_allowed_ws_path(&path) {
-                let _ = out.send(Inner::WsClose {
-                    id,
-                    code: 1008,
-                    reason: "bad_path".into(),
-                    http_status: None,
-                });
+                notice(
+                    out,
+                    Inner::WsClose {
+                        id,
+                        code: 1008,
+                        reason: "bad_path".into(),
+                        http_status: None,
+                    },
+                );
                 return;
             }
-            let (tx, rx) = mpsc::unbounded_channel();
+            let (tx, rx) = byte_queue::channel(COMMAND_BYTES, NOTICE_BYTES);
             let task = tokio::spawn(proxy_ws::run(proxy.clone(), id, path, rx, out.clone()));
             sockets.insert(id, (tx, task.abort_handle()));
         }
@@ -299,20 +419,39 @@ fn dispatch(
             text,
             binary_b64,
         } => {
-            if let Some((tx, _)) = sockets.get(&id) {
-                let _ = tx.send(WsCmd::Message { text, binary_b64 });
+            let Some((tx, _)) = sockets.get(&id) else {
+                return;
+            };
+            let cost = text.as_ref().map_or(0, String::len)
+                + binary_b64.as_ref().map_or(0, String::len)
+                + 256;
+            let command = WsCmd::Message { text, binary_b64 };
+            if tx.try_send(command, cost).is_err() && tx.has_overflowed() {
+                // The daemon's socket is not taking commands: close it whole.
+                if let Some((_, abort)) = sockets.remove(&id) {
+                    abort.abort();
+                }
+                notice(
+                    out,
+                    Inner::WsClose {
+                        id,
+                        code: 1013,
+                        reason: "overloaded".into(),
+                        http_status: None,
+                    },
+                );
             }
         }
         Inner::WsClose {
             id, code, reason, ..
         } => {
             if let Some((tx, _)) = sockets.remove(&id) {
-                let _ = tx.send(WsCmd::Close { code, reason });
+                let _ = tx.control(WsCmd::Close { code, reason }, 256);
             }
         }
         Inner::Ping { nonce } => {
             let nonce: String = nonce.chars().take(32).collect();
-            let _ = out.send(Inner::Pong { nonce });
+            notice(out, Inner::Pong { nonce });
         }
         _ => {}
     }

@@ -7,6 +7,7 @@ pub mod db;
 pub mod http;
 pub mod hub;
 pub mod limits;
+mod stream_queue;
 pub mod tunnel;
 
 use std::future::Future;
@@ -124,3 +125,7 @@ pub(crate) fn offered_protocols(headers: &HeaderMap) -> Vec<String> {
 #[cfg(test)]
 #[path = "relay_tests.rs"]
 mod relay_tests;
+
+#[cfg(test)]
+#[path = "backpressure_tests.rs"]
+mod backpressure_tests;

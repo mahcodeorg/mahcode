@@ -1,8 +1,10 @@
 //! Loopback HTTP dispatch of inner `http_request` messages (design §5, §6.3).
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::relay_proto::ids::{b64std, b64std_decode};
 use crate::relay_proto::inner::{Headers, Inner};
@@ -12,6 +14,7 @@ pub const RELAY_DEVICE_HEADER: &str = "x-mahcode-relay-device";
 const MAX_REQUEST_BODY: usize = 4 * 1024 * 1024;
 const MAX_RESPONSE_BODY: usize = 16 * 1024 * 1024;
 const MAX_PATH: usize = 8 * 1024;
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 const REQUEST_HEADERS: [&str; 5] = [
     "accept",
     "accept-language",
@@ -126,13 +129,19 @@ pub fn timeout_for(path: &str) -> Duration {
     } else if route.ends_with("/wait") || route.ends_with("/wait_idle") {
         Duration::from_secs(600)
     } else {
-        Duration::from_secs(120)
+        DEFAULT_TIMEOUT
     }
 }
 
 /// Forward one request to the loopback listener and build the response message.
+/// The listener is asked only once one of `slots` is free, so responses cannot
+/// pile up unread; `slot` holds it until the caller has queued the response.
+/// Long-running requests take none: they would block the others for minutes.
+#[allow(clippy::too_many_arguments)]
 pub async fn forward(
     ctx: &ProxyCtx,
+    slots: &Arc<Semaphore>,
+    slot: &mut Option<OwnedSemaphorePermit>,
     id: u32,
     method: &str,
     path: &str,
@@ -174,6 +183,9 @@ pub async fn forward(
     }
     if let Some(bytes) = bytes {
         request = request.body(bytes);
+    }
+    if timeout_for(path) <= DEFAULT_TIMEOUT {
+        *slot = Arc::clone(slots).acquire_owned().await.ok();
     }
     let response = match request.send().await {
         Ok(response) => response,
