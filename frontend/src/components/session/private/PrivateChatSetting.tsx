@@ -68,8 +68,9 @@ export function PrivateChatSetting({
       {state.isPrivate && confirming && (
         <div className="space-y-2.5 px-4 py-3.5 sm:px-5">
           <p className="text-[12.5px] leading-snug text-muted">
-            The paired person is told first that you can read all messages, including earlier ones. If that message cannot
-            be sent, the chat stays private.
+            The paired person is told first that you can read all messages, including earlier ones, so that nobody is
+            read without knowing it. If that message cannot be delivered, for example because they blocked the bot or the
+            personal bots&apos; Telegram bot was disconnected or replaced, the chat stays private.
           </p>
           <label className="block text-[12.5px] text-fg">
             Type <strong>{name}</strong> to make the chat visible

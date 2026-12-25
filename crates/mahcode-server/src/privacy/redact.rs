@@ -97,6 +97,11 @@ pub(super) fn context(value: &mut Value) {
     }
 }
 
+/// Refused attempts keep their time and tool; the path or address goes.
+pub(super) fn blocked(value: &mut Value) {
+    walk(value, &mut |map| replace(map, "detail", "".into()));
+}
+
 pub(super) fn workspaces(hidden: &Hidden, value: &mut Value) {
     walk(value, &mut |map| {
         if text(map, "project_id").is_some_and(|id| hidden.project(id)) && map.contains_key("kind") {
@@ -108,6 +113,20 @@ pub(super) fn workspaces(hidden: &Hidden, value: &mut Value) {
     });
 }
 
+/// The name a private bot's schedule is shown under.
+pub(super) const SCHEDULE_NAME: &str = "Private schedule";
+
+/// The edit form sends back the stand-ins it was shown; they are not changes.
+pub(super) fn drop_schedule_stand_ins(patch: &mut Value) {
+    if let Some(map) = patch.as_object_mut() {
+        for (key, shown) in [("name", SCHEDULE_NAME), ("prompt", PLACEHOLDER)] {
+            if map.get(key).and_then(Value::as_str) == Some(shown) {
+                map.remove(key);
+            }
+        }
+    }
+}
+
 /// Schedules of a private bot keep their timing; name, prompt and errors go.
 pub(super) fn automations(hidden: &Hidden, value: &mut Value) {
     walk(value, &mut |map| {
@@ -116,7 +135,7 @@ pub(super) fn automations(hidden: &Hidden, value: &mut Value) {
         if !private {
             return;
         }
-        replace(map, "name", "Private schedule".into());
+        replace(map, "name", SCHEDULE_NAME.into());
         replace(map, "prompt", PLACEHOLDER.into());
         for key in ["last_run", "recent_runs"] {
             if let Some(runs) = map.get_mut(key) {

@@ -547,6 +547,9 @@ pub async fn update_bot(
         );
     }
 
+    let was_unlocked = state.db.get_bot(&id).ok().flatten().is_some_and(|b| {
+        b.kind == BotKind::Personal && !b.permissions.unwrap_or_default().locked()
+    });
     let patch = BotPatch {
         permissions: req.permissions,
         name: name.clone(),
@@ -573,6 +576,10 @@ pub async fn update_bot(
             return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
         }
     };
+
+    if was_unlocked && updated.permissions.unwrap_or_default().locked() {
+        crate::personal::policy::stop_processes(&state, &updated.id);
+    }
 
     if telegram_change {
         let saved = state.db.bot_telegram(&updated.id).and_then(|mut telegram| {

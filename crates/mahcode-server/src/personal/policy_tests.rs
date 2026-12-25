@@ -79,12 +79,12 @@ async fn schedules_and_memories_are_narrowed_to_its_own() {
 
 #[tokio::test]
 async fn sessions_it_starts_stay_restricted() {
-    let (state, _router, dir, session, id) = setup(json!({ "files": true, "mahcode": true })).await;
-    let outside = json!({ "directory": dir.path() });
-    assert!(guard::check(&state, Some(session), "create_session", &mut args(outside)).is_err());
+    // Only an unlocked bot can start sessions.
+    let (state, _router, _dir, session, id) =
+        setup(json!({ "files": true, "files_elsewhere": true, "mahcode": true })).await;
     let mut a = Map::new();
     guard::check(&state, Some(session), "create_session", &mut a).unwrap();
-    assert!(a["directory"].as_str().unwrap().ends_with("home"));
+    a.insert("directory".into(), policy_for(&state.db, session).unwrap().folder.to_string_lossy().into_owned().into());
     assert!(
         guard::check(&state, Some(session), "create_session", &mut args(json!({ "model": "codex/x" })))
             .is_err(),
@@ -128,7 +128,7 @@ async fn native_tools_are_filtered_and_files_stay_in_the_folder() {
     let (state, _router, dir, session, _) = setup(json!({ "files": true })).await;
     let policy = policy_for(&state.db, session).unwrap();
     let mut tools = registry();
-    native::restrict(&mut tools, &policy);
+    native::restrict(&mut tools, &policy, &state);
     assert_eq!(names(&tools), ["question", "read", "write"]);
 
     std::fs::write(dir.path().join("secret"), "outside").unwrap();

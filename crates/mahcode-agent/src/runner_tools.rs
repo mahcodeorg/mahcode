@@ -50,6 +50,7 @@ impl SessionRunner {
             permission_prompt_session_id: self.session.parent_session_id,
             process_host: self.process_host.clone(),
             permission_mode: self.config.permission_mode,
+            command_prefix: None,
         };
 
         let execute_one = |index: usize, call: ToolCall| {

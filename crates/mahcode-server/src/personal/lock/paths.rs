@@ -1,0 +1,131 @@
+//! Which paths are inside a locked bot's folder.
+
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
+
+const MAX_LINKS: usize = 40;
+
+/// Where `input` really leads, as the kernel would walk it: every symlink is
+/// followed, also one reached after a missing component or a `..`.
+/// `Ok` only when that place is inside `folder`; `Err` holds where it led.
+pub(crate) fn confine(folder: &Path, input: &str) -> Result<PathBuf, PathBuf> {
+    let folder = folder.canonicalize().map_err(|_| PathBuf::from(input))?;
+    let asked = match input.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+            let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+            home.join(rest.trim_start_matches('/'))
+        }
+        _ => folder.join(input),
+    };
+    let resolved = resolve(&asked).ok_or_else(|| asked.clone())?;
+    if resolved.starts_with(&folder) { Ok(resolved) } else { Err(resolved) }
+}
+
+/// `path` (absolute) without symlinks, `.` or `..`; missing parts are kept.
+/// `None` for a path that cannot be judged.
+fn resolve(path: &Path) -> Option<PathBuf> {
+    let mut queue: VecDeque<OsString> = parts(path);
+    let mut done = PathBuf::from("/");
+    let mut links = 0;
+    while let Some(part) = queue.pop_front() {
+        if part == ".." {
+            done.pop();
+            continue;
+        }
+        done.push(&part);
+        match std::fs::symlink_metadata(&done) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                links += 1;
+                if links > MAX_LINKS {
+                    return None;
+                }
+                let target = std::fs::read_link(&done).ok()?;
+                done.pop();
+                if target.is_absolute() {
+                    done = PathBuf::from("/");
+                }
+                for part in parts(&target).into_iter().rev() {
+                    queue.push_front(part);
+                }
+            }
+            Ok(_) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(_) => return None,
+        }
+    }
+    Some(done)
+}
+
+fn parts(path: &Path) -> VecDeque<OsString> {
+    path.components()
+        .filter_map(|c| match c {
+            Component::Normal(part) => Some(part.to_os_string()),
+            Component::ParentDir => Some("..".into()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Places a lock folder must not contain, and places it must not be in.
+#[derive(Debug, Default)]
+pub(crate) struct Protected {
+    pub home: Option<PathBuf>,
+    pub data_dirs: Vec<PathBuf>,
+    pub bots_root: Option<PathBuf>,
+}
+
+impl Protected {
+    pub(crate) fn current(extra_data_dir: Option<PathBuf>) -> Self {
+        let mut data_dirs = vec![crate::daemon::default_data_dir()];
+        data_dirs.extend(extra_data_dir);
+        Self {
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            data_dirs,
+            bots_root: crate::personal::home::default_root(),
+        }
+    }
+
+    /// Why `folder` cannot hold a lock: locking to it would not keep the bot
+    /// away from the owner's things.
+    pub(crate) fn refusal(&self, folder: &Path) -> Option<&'static str> {
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let Ok(folder) = folder.canonicalize() else {
+            return Some("its folder does not exist");
+        };
+        if folder.parent().is_none() {
+            return Some("its folder is the whole disk");
+        }
+        if ["/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib"]
+            .iter()
+            .any(|system| folder.starts_with(system))
+        {
+            return Some("its folder is a system folder");
+        }
+        if let Some(home) = self.home.as_deref().map(real) {
+            if home.starts_with(&folder) {
+                return Some("its folder contains your whole home directory");
+            }
+            // `~/.ssh`, `~/.config/…`: a hidden folder right under home.
+            let hidden = folder.strip_prefix(&home).ok().is_some_and(|rest| {
+                rest.iter().next().is_some_and(|c| c.to_string_lossy().starts_with('.'))
+            });
+            if hidden {
+                return Some("its folder is one of your hidden settings folders");
+            }
+        }
+        if self.data_dirs.iter().map(|d| real(d)).any(|data| {
+            data.starts_with(&folder) || folder.starts_with(&data)
+        }) {
+            return Some("its folder overlaps mahcode's own data");
+        }
+        if self.bots_root.as_deref().map(real).is_some_and(|root| root.starts_with(&folder)) {
+            return Some("its folder contains the other bots' folders");
+        }
+        None
+    }
+}

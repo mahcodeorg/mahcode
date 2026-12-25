@@ -34,6 +34,32 @@ pub(crate) fn notes(model: Option<&str>) -> BTreeMap<&'static str, &'static str>
     entries.iter().map(|(p, note)| (p.key(), *note)).collect()
 }
 
+/// What the settings page says about a switch while the bot is locked.
+pub(crate) fn locked_notes(model: Option<&str>) -> BTreeMap<&'static str, String> {
+    let mut notes = BTreeMap::new();
+    let engine = detect_external_engine(model, "", None);
+    if let Some(why) = engine.and_then(super::lock::engine_refusal) {
+        notes.insert(Permission::FilesElsewhere.key(), why.to_string());
+        return notes;
+    }
+    if let Some(why) = super::lock::sandbox::unavailable() {
+        notes.insert(
+            Permission::Commands.key(),
+            format!("Commands are refused while locked: {why}."),
+        );
+    } else {
+        notes.insert(
+            Permission::Commands.key(),
+            "While locked, commands see only its folder and the system, with no network.".into(),
+        );
+    }
+    notes.insert(
+        Permission::Browser.key(),
+        "While locked: public web pages only, no page scripts, uploads only from its folder.".into(),
+    );
+    notes
+}
+
 /// The notes that matter now: those of switches that are off.
 pub(crate) fn unenforced(
     model: Option<&str>,
@@ -71,7 +97,58 @@ pub(crate) fn args(
     }
 }
 
+/// Claude Code for a locked bot: none of its own tools that touch this
+/// computer. Files, commands, pages and the browser come from mahcode
+/// ([`super::lock::mcp`]); its web search runs at Anthropic.
+fn locked_claude_args(policy: &Policy, host: &Host) -> Vec<String> {
+    let mut tools = vec!["TodoWrite"];
+    let mut allowed = vec!["mcp__local-mahcode"];
+    if policy.allows(Permission::Web) {
+        tools.push("WebSearch");
+        allowed.push("WebSearch");
+    }
+    let mut args: Vec<String> = [
+        "--restricted",
+        "--tools",
+        &tools.join(","),
+        "--allowedTools",
+        &allowed.join(","),
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--no-chrome",
+        "--permission-mode",
+        "default",
+        "--system-prompt-snapshot",
+        "off",
+    ]
+    .map(String::from)
+    .to_vec();
+    if let Some(path) = &host.mcp_config {
+        args.push("--mcp-config".into());
+        args.push(path.display().to_string());
+    }
+    args
+}
+
+/// What a locked Claude Code must not do on its own: expand `@path` in a
+/// message, load `CLAUDE.md` (which can import any file), or run git in a
+/// folder whose repository settings the bot can write.
+pub(crate) const LOCKED_CLAUDE_ENV: [(&str, &str); 6] = [
+    ("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1"),
+    ("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1"),
+    ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"),
+    ("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1"),
+    ("GIT_DIR", "/dev/null"),
+    // A command runs as long as the API loop would let it.
+    ("MCP_TOOL_TIMEOUT", "7500000"),
+];
+
 fn claude_args(policy: &Policy, host: &Host) -> Vec<String> {
+    if policy.locked() {
+        return locked_claude_args(policy, host);
+    }
     let on = |p| policy.allows(p);
     let mut tools = vec!["TodoWrite"];
     let mut allowed: Vec<String> = Vec::new();
@@ -214,7 +291,12 @@ pub(crate) struct Launch {
 }
 
 /// Write what a restricted launch needs and build its flags.
-pub(crate) fn prepare(policy: &Policy, engine: ExternalEngineKind, session_id: SessionId) -> Launch {
+pub(crate) fn prepare(
+    state: &crate::AppState,
+    policy: &Policy,
+    engine: ExternalEngineKind,
+    session_id: SessionId,
+) -> Launch {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
     let mcp_on = policy.allows(Permission::Mcp);
     let mut host = Host { launch: Some(McpLaunch::current()), ..Host::default() };
@@ -223,6 +305,10 @@ pub(crate) fn prepare(policy: &Policy, engine: ExternalEngineKind, session_id: S
         ExternalEngineKind::ClaudeCode => {
             let servers = if mcp_on { claude_user_servers(&home) } else { Default::default() };
             host.mcp_servers = servers.keys().cloned().collect();
+            let locked_tools: Vec<String> = super::lock::mcp::schemas(state, Some(session_id))
+                .iter()
+                .filter_map(|tool| tool["name"].as_str().map(String::from))
+                .collect();
             // Without a known port the bot gets no mahcode tools.
             let mcp = crate::mcp_client::listen_port().map(|port| {
                 let allowed: Vec<String> = crate::mcp_bot_tools::tools_catalog()
@@ -236,6 +322,7 @@ pub(crate) fn prepare(policy: &Policy, engine: ExternalEngineKind, session_id: S
                     .chain(["memory_search", "memory_remember"])
                     .filter(|name| super::guard::offers(policy, name))
                     .map(str::to_string)
+                    .chain(locked_tools)
                     .collect();
                 let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
                 let token = crate::scoped_tokens::issue(

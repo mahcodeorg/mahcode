@@ -46,6 +46,8 @@ pub(crate) enum Guard {
     BotContext,
     /// `{id}` is a bot: the change log of its Bot Context.
     ContextChanges,
+    /// `{id}` is a bot: what its folder lock refused, without the paths and addresses.
+    Blocked,
     /// `{id}` is a workspace: files, diffs and notes.
     Workspace,
     Workspaces,
@@ -115,6 +117,7 @@ pub(crate) const ROUTES: &[(&str, Guard)] = &[
     ("/api/bots", G::Bots),
     ("/api/bots/{id}", G::Bots),
     ("/api/bots/{id}/private", G::Bots),
+    ("/api/bots/{id}/blocked", G::Blocked),
     ("/api/bots/{id}/compact", G::Bots),
     ("/api/bots/{id}/context", G::BotContext),
     ("/api/bots/{id}/context/update", G::Open), // answers only "started"
@@ -349,6 +352,10 @@ pub(crate) async fn gate(State(state): State<AppState>, mut request: Request, ne
             rewrite(response, redact::context).await
         }
         G::ContextChanges if hidden.bot(&id) => Json(json!({ "changes": [] })).into_response(),
+        G::Blocked if hidden.bot(&id) => {
+            let response = next.run(request).await;
+            rewrite(response, redact::blocked).await
+        }
         G::Workspace if hidden.workspace(&id) => refused(),
         G::Workspaces => {
             let response = next.run(request).await;
@@ -390,14 +397,19 @@ pub(crate) async fn gate(State(state): State<AppState>, mut request: Request, ne
             rewrite(response, |v| redact::automations(&hidden, v)).await
         }
         G::Automation if hidden.automation(&id) => {
-            let Some((request, body)) = take_body(request).await else {
+            let Some((mut request, body)) = take_body(request).await else {
                 return refused();
             };
-            // Saving the form would replace the hidden prompt with the sentence.
-            let rewrites_text = serde_json::from_slice::<Value>(&body)
-                .is_ok_and(|v| v.get("prompt").is_some() || v.get("name").is_some());
-            if request.method() == Method::PATCH && rewrites_text {
-                return refused();
+            if request.method() == Method::PATCH
+                && let Ok(mut patch) = serde_json::from_slice::<Value>(&body)
+            {
+                redact::drop_schedule_stand_ins(&mut patch);
+                // A new name or prompt would replace words the owner cannot see.
+                if patch.get("prompt").is_some() || patch.get("name").is_some() {
+                    return refused();
+                }
+                request.headers_mut().remove(header::CONTENT_LENGTH);
+                *request.body_mut() = Body::from(patch.to_string());
             }
             let response = next.run(request).await;
             rewrite(response, |v| {

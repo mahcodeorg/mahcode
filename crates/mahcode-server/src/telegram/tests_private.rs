@@ -20,6 +20,8 @@ use crate::db::ToolCallRecord;
 use crate::db_bots::{BotCheckpointRecord, BotRecord};
 use crate::db_memories::{MemoryKind, MemoryScope, MemorySource, MemoryStatus, NewMemory};
 use crate::personal::BotPermissions;
+use crate::personal::lock::blocks::{Block, BlockLog};
+use crate::scoped_tokens::ScopedMcpCaller;
 use crate::privacy::gate::ROUTES;
 use crate::privacy::switch::{NOW_PRIVATE, NOW_VISIBLE};
 use crate::telegram::fake::{error, eventually};
@@ -201,6 +203,12 @@ fn fill(both: &Both, bot: BotRecord) -> Secrets {
     let folder = db.get_project_by_id(&bot.project_id).unwrap().unwrap().path;
     std::fs::write(format!("{folder}/{MARK}.txt"), MARK).unwrap();
 
+    db.add_lock_block(
+        &bot.id,
+        &Block { at: Utc::now().to_rfc3339(), tool: "read".into(), detail: format!("/home/{MARK}") },
+    )
+    .unwrap();
+
     let ids = vec![
         bot.id.clone(),
         bot.session_id.to_string(),
@@ -284,7 +292,7 @@ async fn no_route_gives_the_app_a_private_bots_words() {
     let state = &both.chat.state;
     // The search finds what it is meant to guard.
     let before = crawl(state, &secrets).await;
-    for expected in ["/messages", "/context", "/api/memories", "/api/automations", "/api/bots"] {
+    for expected in ["/messages", "/context", "/blocked", "/api/memories", "/api/automations", "/api/bots"] {
         assert!(before.iter().any(|uri| uri.contains(expected)), "{expected}: {before:#?}");
     }
 
@@ -315,15 +323,35 @@ async fn no_route_gives_the_app_a_private_bots_words() {
     let (status, _) =
         call(state, Method::POST, &format!("/api/sessions/{session}/cancel"), None).await;
     assert_eq!(status, StatusCode::OK);
-    // Saving the schedule form must not replace the hidden prompt.
+    // The form sends its stand-ins back: the timing changes, the words stay.
     let uri = format!("/api/automations/{}", secrets.automation);
+    let form = json!({
+        "name": "Private schedule",
+        "prompt": "This bot is private",
+        "schedule": { "type": "interval", "every_seconds": 7200 },
+    });
+    let (status, answer) = call(state, Method::PATCH, &uri, Some(form)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert!(!answer.contains(MARK), "{answer}");
+    let kept = state.db.get_automation(&secrets.automation).unwrap().unwrap();
+    assert_eq!(kept.prompt, format!("{MARK} prompt"));
+    assert_eq!(kept.name, format!("{MARK} name"));
+    assert!(answer.contains("7200"), "{answer}");
+    // New words must not replace the hidden prompt.
     let (status, _) =
-        call(state, Method::PATCH, &uri, Some(json!({ "prompt": "This bot is private" }))).await;
+        call(state, Method::PATCH, &uri, Some(json!({ "prompt": "something else" }))).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, answer) =
         call(state, Method::PATCH, &uri, Some(json!({ "enabled": false }))).await;
     assert_eq!(status, StatusCode::OK);
     assert!(!answer.contains(MARK), "{answer}");
+
+    let uri = format!("/api/bots/{}/blocked", secrets.bot.id);
+    let (_, refused) = call(state, Method::GET, &uri, None).await;
+    let refused: Value = serde_json::from_str(&refused).unwrap();
+    assert_eq!(refused[0]["tool"], "read");
+    assert_eq!(refused[0]["detail"], "");
+    assert!(refused[0]["at"].is_string());
 
     // Name, status and settings stay.
     let (_, bot) = call(state, Method::GET, &format!("/api/bots/{}", secrets.bot.id), None).await;
@@ -668,4 +696,55 @@ async fn project_bots_have_no_private_chat() {
     assert_eq!((status, &body["error"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("personal_only")));
     let (_, view) = call(&both.chat.state, Method::GET, &format!("/api/bots/{}", atlas.id), None).await;
     assert!(!view.contains("private"), "{view}");
+}
+
+#[tokio::test]
+async fn the_owners_notice_about_a_private_bot_names_no_path() {
+    let both = Both::start().await;
+    let nova = both.bot("Nova");
+    let iris = both.bot("Iris");
+    hide(&both, &nova).await;
+    BlockLog::new(&both.chat.state, &nova.id).record("read", &format!("/home/{MARK}"));
+    BlockLog::new(&both.chat.state, &iris.id).record("read", "/home/visible-path");
+    let told = |name: &str| {
+        let sent = both.chat.fake.sent();
+        sent.into_iter().map(|(_, text)| text).find(|t| t.starts_with(&format!("🔒 {name}")))
+    };
+    eventually("told", || told("Nova").is_some() && told("Iris").is_some()).await;
+    let private = told("Nova").unwrap();
+    assert!(private.ends_with("refused 1 attempt: read"), "{private}");
+    assert!(told("Iris").unwrap().contains("/home/visible-path"));
+}
+
+/// Claude Code's path: the locked tools are served over `/api/mcp` and run
+/// before mahcode's own tool checks.
+#[tokio::test]
+async fn locked_tools_over_mcp_do_not_reach_another_bot() {
+    let both = Both::start().await;
+    let nova = both.bot("Nova");
+    let iris = both.bot("Iris");
+    hide(&both, &nova).await;
+    let db = &both.chat.state.db;
+    let folder = db.get_project_by_id(&nova.project_id).unwrap().unwrap().path;
+    let file = format!("{folder}/diary.txt");
+    std::fs::write(&file, MARK).unwrap();
+    let read = |session: SessionId, path: String| {
+        let caller = ScopedMcpCaller { session_id: session, allowed_tools: vec!["read".to_string()].into() };
+        let request = serde_json::from_value(json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "read", "arguments": { "path": path } },
+        }))
+        .unwrap();
+        let state = both.chat.state.clone();
+        async move {
+            let response =
+                crate::mcp::handle_mcp_request_scoped(&state, request, None, Some(&caller)).await;
+            serde_json::to_string(&response).unwrap()
+        }
+    };
+    let own = read(nova.session_id, file.clone()).await;
+    assert!(own.contains(MARK), "{own}");
+    let other = read(iris.session_id, file).await;
+    assert!(!other.contains(MARK), "{other}");
+    assert!(other.contains("outside this bot's folder"), "{other}");
 }

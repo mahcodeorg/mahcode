@@ -73,6 +73,16 @@ pub(crate) fn check(
     let Some(policy) = super::policy_for(&state.db, caller) else { return Ok(()) };
     match need(name) {
         Need::Never => return Err(format!("`{name}` is not available to this bot.")),
+        Need::Switch(permission @ (Permission::Mahcode | Permission::Mcp))
+            if policy.locked() =>
+        {
+            super::lock::blocks::BlockLog::new(state, &policy.bot_id)
+                .record(name, permission.label());
+            return Err(format!(
+                "\"{}\" has no effect while this bot is locked to its folder. Only the owner can unlock it, in the mahcode app.",
+                permission.label()
+            ));
+        }
         Need::Switch(permission) if !policy.allows(permission) => return Err(off(permission)),
         _ => {}
     }

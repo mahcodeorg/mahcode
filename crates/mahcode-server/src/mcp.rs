@@ -185,10 +185,13 @@ async fn handle_mcp_request_streaming_with_session(
             "resources/list" => Ok(serde_json::json!({ "resources": [] })),
             "resources/templates/list" => Ok(serde_json::json!({ "resourceTemplates": [] })),
             "prompts/list" => Ok(serde_json::json!({ "prompts": [] })),
-            "tools/list" => Ok(filter_tools_list(
-                crate::bot_catalog::tools_list_for(state, effective_session_id),
-                &caller.allowed_tools,
-            )),
+            "tools/list" => {
+                let mut list = crate::bot_catalog::tools_list_for(state, effective_session_id);
+                if let Some(tools) = list["tools"].as_array_mut() {
+                    tools.extend(crate::personal::lock::mcp::schemas(state, effective_session_id));
+                }
+                Ok(filter_tools_list(list, &caller.allowed_tools))
+            }
             "tools/call" => match request.params.as_ref() {
                 Some(params) => {
                     let tool_name = params.get("name").and_then(Value::as_str);
@@ -200,6 +203,15 @@ async fn handle_mcp_request_streaming_with_session(
                             format!("tool `{name}` is not permitted for this scoped token"),
                             None,
                         ))
+                    } else if let Some(result) = crate::personal::lock::mcp::call(
+                        state,
+                        effective_session_id,
+                        tool_name.unwrap_or_default(),
+                        params.get("arguments").cloned().unwrap_or_else(|| serde_json::json!({})),
+                    )
+                    .await
+                    {
+                        Ok(result)
                     } else {
                         handle_tools_call(state, params, stream_sink, effective_session_id).await
                     }

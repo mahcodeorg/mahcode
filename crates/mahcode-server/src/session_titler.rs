@@ -210,6 +210,10 @@ pub fn spawn_auto_title_task(
     user_prompt: String,
     model_id: Option<String>,
 ) {
+    // The title helpers are engine CLIs with their tools on.
+    if crate::personal::policy_for(&state.db, session_id).is_some_and(|p| p.locked()) {
+        return;
+    }
     tokio::spawn(async move {
         let fallback = smart_provisional_title(&user_prompt);
 

@@ -287,4 +287,7 @@ async fn a_personal_bot_shows_only_what_its_folder_limits_allow() {
     assert_eq!(data.uploads.len(), 1);
     assert_eq!(caption(&data.uploads[0].1), "mine");
     assert_eq!(data.log.last().unwrap(), "theirs: image could not be sent");
+    // The lock records it like any other refused file.
+    let blocked = both.chat.state.db.lock_blocks(&nova.id, 9).unwrap();
+    assert!(blocked.iter().any(|b| b.detail.contains("theirs.png")));
 }

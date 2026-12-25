@@ -130,6 +130,16 @@ fn migrate_personal_bots(conn: &Connection) -> Result<(), ServerError> {
             conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"), [])?;
         }
     }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS lock_blocks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bot_id TEXT NOT NULL,
+            at TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            detail TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_lock_blocks_bot ON lock_blocks(bot_id, id DESC);",
+    )?;
     Ok(())
 }
 
