@@ -540,6 +540,8 @@ export type SystemEvent =
       error: string | null;
     }
   | { type: 'bot_context_changed'; session_id: Uuid; bot_id: string; version: number }
+  /** Read `GET /api/bots/{id}/access` again. */
+  | { type: 'bot_access_changed'; session_id: Uuid; bot_id: string }
   /** Read `GET /api/bots/{id}/mailbox` again. */
   | { type: 'mailbox_changed'; bot_id: string }
   | CombineEvent

@@ -16,6 +16,7 @@ import { ModelPicker } from '../ModelPicker';
 import { samePermissions } from '../../bots/permissionState';
 import { PersonalTelegramPage } from '../../telegram/PersonalTelegramPage';
 import { AgentMailboxSection } from './AgentMailboxSection';
+import { FolderAccess } from '../../bots/access/FolderAccess';
 import { BotPermissionsTab } from './BotPermissionsTab';
 import { PrivateChatSetting } from '../private/PrivateChatSetting';
 import { DeleteFolderChoice } from './DeleteFolderChoice';
@@ -863,6 +864,11 @@ export function BotSettingsForm({
             value={permissions}
             onChange={setPermissions}
             disabled={saving}
+            folderAccess={
+              api && botId ? (
+                <FolderAccess api={api} botId={botId} botName={bot.name} botIcon={bot.icon} socket={socket} />
+              ) : null
+            }
           />
         ) : null}
 

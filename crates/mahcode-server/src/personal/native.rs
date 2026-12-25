@@ -31,6 +31,9 @@ pub(crate) fn offers(policy: &Policy, name: &str) -> bool {
     }
     let permission = match name {
         "todo" | "question" => return true,
+        "request_access" => {
+            return policy.locked() && policy.bot_turn.is_none() && policy.allows(Permission::Files);
+        }
         _ if FILE_TOOLS.contains(&name) => Permission::Files,
         "shell" | "process_output" | "process_list" | "process_kill" => Permission::Commands,
         "web_search" | "web_fetch" => Permission::Web,

@@ -48,6 +48,8 @@ pub(crate) enum Guard {
     ContextChanges,
     /// `{id}` is a bot: what its folder lock refused, without the paths and addresses.
     Blocked,
+    /// `{id}` is a bot: its folder access, without the reasons the bot gave.
+    Access,
     /// `{id}` is a workspace: files, diffs and notes.
     Workspace,
     Workspaces,
@@ -119,6 +121,11 @@ pub(crate) const ROUTES: &[(&str, Guard)] = &[
     ("/api/bots/{id}/private", G::Bots),
     ("/api/bots/{id}/blocked", G::Blocked),
     ("/api/bots/{id}/compact", G::Bots),
+    ("/api/bots/{id}/access", G::Access),
+    ("/api/bots/{id}/access/folders", G::Access),
+    ("/api/bots/{id}/access/folders/{folder_id}", G::Access),
+    ("/api/bots/{id}/access/send-to", G::Access),
+    ("/api/bots/{id}/access/requests/{request_id}", G::Access),
     ("/api/bots/{id}/context", G::BotContext),
     ("/api/bots/{id}/context/update", G::Open), // answers only "started"
     ("/api/bots/{id}/context/items", G::Bot),
@@ -358,6 +365,10 @@ pub(crate) async fn gate(State(state): State<AppState>, mut request: Request, ne
         G::Blocked if hidden.bot(&id) => {
             let response = next.run(request).await;
             rewrite(response, redact::blocked).await
+        }
+        G::Access if hidden.bot(&id) => {
+            let response = next.run(request).await;
+            rewrite(response, redact::access).await
         }
         G::Workspace if hidden.workspace(&id) => refused(),
         G::Workspaces => {

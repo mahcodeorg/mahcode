@@ -170,6 +170,9 @@ pub(crate) async fn delete(state: &AppState, bot: &BotRecord, delete_folder: boo
     if let Err(error) = state.db.delete_lock_blocks(&bot.id) {
         tracing::warn!(bot_id = %bot.id, %error, "failed to delete the refused-attempt list");
     }
+    if let Err(error) = state.db.delete_bot_access(&bot.id) {
+        tracing::warn!(bot_id = %bot.id, %error, "failed to delete the bot's folder access");
+    }
     if let Err(error) = state.db.delete_schedules_for_bot(&bot.id) {
         tracing::warn!(bot_id = %bot.id, %error, "failed to delete bot-targeted schedules");
     }
@@ -236,4 +239,5 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/personal-bots", post(create))
         .route("/api/bot-permissions", get(permissions))
         .route("/api/bots/{id}/blocked", get(super::lock::blocks::list))
+        .merge(super::access::routes::router())
 }

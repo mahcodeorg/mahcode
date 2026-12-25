@@ -4,9 +4,11 @@
 //! git starts: those would run outside every sandbox. Personal bots have no
 //! review panel or branch picker, so nothing is lost.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
+
+use crate::personal::access::store::Repo;
 
 static FOLDERS: LazyLock<RwLock<HashSet<PathBuf>>> = LazyLock::new(Default::default);
 
@@ -16,14 +18,123 @@ pub(crate) fn register(folder: &Path) {
     }
 }
 
-/// Whether `dir` is in a personal bot's folder.
-pub(crate) fn holds(dir: &Path) -> bool {
-    let folders = FOLDERS.read().unwrap_or_else(|e| e.into_inner());
-    if folders.is_empty() {
+/// Folders shared with a bot for writing, and the repositories they had then.
+static SHARED: LazyLock<RwLock<HashMap<PathBuf, Vec<Repo>>>> = LazyLock::new(Default::default);
+
+/// How far below a shared folder repositories are looked for.
+const DEPTH: usize = 4;
+const ENTRIES: usize = 20_000;
+
+/// Names that the owner's own tools take orders from.
+const NAMES: [&str; 6] =
+    ["agents.md", "claude.md", "gemini.md", "mcp.json", "opencode.json", "opencode.jsonc"];
+
+/// Whether `path`, below the shared `root`, is hidden, a settings file or an
+/// instruction file.
+pub(crate) fn kept(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root).unwrap_or(path).components().any(|part| {
+        let part = part.as_os_str().to_string_lossy().to_ascii_lowercase();
+        part.starts_with('.') || NAMES.contains(&part.as_str())
+    })
+}
+
+/// Every entry below `root` called `.git`, a few levels deep.
+fn dot_gits(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut queue = vec![(root.to_path_buf(), 0)];
+    let mut seen = 0;
+    while let Some((dir, depth)) = queue.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            seen += 1;
+            if seen > ENTRIES {
+                return found;
+            }
+            let name = entry.file_name();
+            if name == ".git" {
+                found.push(entry.path());
+            } else if depth < DEPTH
+                && entry.file_type().is_ok_and(|t| t.is_dir())
+                && name != "node_modules"
+                && name != "target"
+            {
+                queue.push((entry.path(), depth + 1));
+            }
+        }
+    }
+    found
+}
+
+/// What a command may only read in a folder shared for writing.
+pub(crate) fn kept_in(root: &Path) -> Vec<PathBuf> {
+    let mut found = dot_gits(root);
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let link = entry.file_type().is_ok_and(|t| t.is_symlink());
+        if !link && entry.file_name() != ".git" && kept(root, &path) {
+            found.push(path);
+        }
+    }
+    found
+}
+
+fn identity(repo: &Path) -> Option<Repo> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let meta = std::fs::symlink_metadata(repo.join(".git")).ok()?;
+        Some((repo.to_str()?.to_string(), meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        Some((repo.to_str()?.to_string(), 0, 0))
+    }
+}
+
+/// The repositories in `root` now.
+pub(crate) fn repos_in(root: &Path) -> Vec<Repo> {
+    dot_gits(root).iter().filter_map(|git| identity(git.parent()?)).collect()
+}
+
+/// The daemon runs git in `root` only in the repositories it had when shared:
+/// one that appears later may be the bot's own, with programs named in it.
+/// Removing the folder keeps this.
+pub(crate) fn share(root: &Path, repos: Vec<Repo>) {
+    let mut shared = SHARED.write().unwrap_or_else(|e| e.into_inner());
+    shared.entry(root.to_path_buf()).or_default().extend(repos);
+}
+
+/// A repository under a shared folder that was not there when it was shared.
+fn planted(dir: &Path) -> bool {
+    let shared = SHARED.read().unwrap_or_else(|e| e.into_inner());
+    if !shared.keys().any(|root| dir.starts_with(root)) {
         return false;
     }
+    for at in dir.ancestors() {
+        let roots = shared.iter().filter(|(root, _)| at.starts_with(root));
+        let mut roots = roots.peekable();
+        if roots.peek().is_none() {
+            return false;
+        }
+        if std::fs::symlink_metadata(at.join(".git")).is_ok() {
+            let now = identity(at);
+            return !roots.flat_map(|(_, repos)| repos).any(|repo| Some(repo) == now.as_ref());
+        }
+        // A bare repository needs no `.git`.
+        if at.join("HEAD").is_file() && at.join("objects").is_dir() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the daemon must not run git in `dir`.
+pub(crate) fn holds(dir: &Path) -> bool {
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    folders.iter().any(|folder| dir.starts_with(folder))
+    let own = {
+        let folders = FOLDERS.read().unwrap_or_else(|e| e.into_inner());
+        folders.iter().any(|folder| dir.starts_with(folder))
+    };
+    own || planted(&dir)
 }
 
 /// Remember the folders of the bots that already exist.
@@ -31,5 +142,9 @@ pub(crate) fn load(db: &crate::db::Database) {
     match db.personal_folders() {
         Ok(folders) => folders.iter().for_each(|f| register(Path::new(f))),
         Err(error) => tracing::warn!(%error, "could not list personal bot folders"),
+    }
+    match db.written_folders() {
+        Ok(folders) => folders.into_iter().for_each(|(path, repos)| share(Path::new(&path), repos)),
+        Err(error) => tracing::warn!(%error, "could not list shared folders"),
     }
 }

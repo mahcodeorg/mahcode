@@ -428,6 +428,14 @@ pub enum SystemEvent {
         /// Context version after the change.
         version: i64,
     },
+    /// A personal bot's folder access or a request for it changed. Clients
+    /// refetch `GET /api/bots/{id}/access`.
+    BotAccessChanged {
+        /// Backing session of the bot.
+        session_id: SessionId,
+        /// Bot whose access changed.
+        bot_id: String,
+    },
     /// A bot's agent mailbox changed: its settings or what a check found.
     /// Clients refetch `GET /api/bots/{id}/mailbox`. It names no session, so
     /// clients that do not know it drop it.

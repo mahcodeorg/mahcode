@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { BotPermissions } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
 import { PermissionSwitches } from '../../bots/PermissionSwitches';
@@ -12,10 +13,12 @@ export interface BotPermissionsTabProps {
   value: BotPermissions | null;
   onChange: (next: BotPermissions) => void;
   disabled?: boolean;
+  /** The folders it was given and where its requests go. */
+  folderAccess?: ReactNode;
 }
 
 /** Permissions page of a personal bot's settings. */
-export function BotPermissionsTab({ api, model, folder, value, onChange, disabled }: BotPermissionsTabProps) {
+export function BotPermissionsTab({ api, model, folder, value, onChange, disabled, folderAccess }: BotPermissionsTabProps) {
   const list = usePermissionList(api, model);
   return (
     <>
@@ -37,6 +40,7 @@ export function BotPermissionsTab({ api, model, folder, value, onChange, disable
               onChange={onChange}
               disabled={disabled}
               error={list.error}
+              lockedExtra={folderAccess}
             />
           </div>
         </SettingsGroup>

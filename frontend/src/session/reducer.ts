@@ -261,7 +261,8 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
     event.type === 'bot_context_update_started' ||
     event.type === 'bot_context_progress' ||
     event.type === 'bot_context_update_finished' ||
-    event.type === 'bot_context_changed'
+    event.type === 'bot_context_changed' ||
+    event.type === 'bot_access_changed'
   ) {
     return state;
   }

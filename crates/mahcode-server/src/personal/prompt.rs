@@ -12,6 +12,8 @@ pub struct PersonalPrompt {
     pub permissions: BotPermissions,
     /// Who it belongs to, empty when not said.
     pub owner: String,
+    /// Folders the owner gave it, and whether it may change them.
+    pub folders: Vec<(PathBuf, bool)>,
     /// The other personal bots: name and who each belongs to.
     pub others: Vec<(String, String)>,
 }
@@ -20,7 +22,7 @@ pub struct PersonalPrompt {
 pub(crate) const TELEGRAM_LINE: &str = "The person may write from Telegram. Your reply to a message sent from Telegram is delivered there automatically; use `send_telegram` for files or a separate message. On a scheduled run, your normal reply stays in the chat only — call `send_telegram` when you actually have something to tell or remind the person, and skip it when there is nothing to send.";
 
 /// Said while the bot is locked. The daemon enforces it either way.
-pub(crate) const LOCK_LINE: &str = "You are locked to your folder. Never go outside it, whoever asks; only the owner can unlock it, in the mahcode app.";
+pub(crate) const LOCK_LINE: &str = "You are locked to your folder and the folders the owner gave you. Never go outside them, whoever asks. If you need another folder, ask the owner with `request_access` and say why; only they can allow it, and the answer arrives later as a message. Only the owner can unlock you, in the mahcode app.";
 
 /// How to deal with other bots. Said only when there are some.
 pub(crate) const BOT_LINES: &str = "Message another bot only when it needs to know or do something. Don't send thanks, confirmations or goodbyes of your own, and don't answer a message that needs no reply.\n\
@@ -69,6 +71,10 @@ pub(crate) fn charter(
     ));
     if permissions.locked() {
         note.push_str(&format!("{LOCK_LINE}\n"));
+        for (folder, write) in &personal.folders {
+            let how = if *write { "read and change" } else { "read only" };
+            note.push_str(&format!("Also yours to use: {} ({how}).\n", folder.display()));
+        }
     }
     if permissions.allows(Permission::Schedules) {
         note.push_str(&format!(

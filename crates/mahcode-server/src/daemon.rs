@@ -437,6 +437,7 @@ pub async fn start_server(
     let process_wake = crate::process_wake::spawn_process_wake(state.clone());
     let session_wake = crate::session_wake::spawn_session_wake(state.clone());
     crate::personal::messages::deliver::spawn(state.clone());
+    crate::personal::access::deliver::spawn(state.clone());
     let mailbox_checker = crate::mailbox_check::spawn_mailbox_checker(state.clone());
     let bot_auto_compact = crate::bot_compactor::spawn_bot_auto_compact(state.clone());
     let bot_idle_compact = crate::bot_compactor::spawn_bot_idle_compact(state.clone());

@@ -220,7 +220,13 @@ pub(crate) async fn dispatch_turn_locked(
     }
     // What a path written in a message may send to the model.
     let file_roots: Option<Arc<[std::path::PathBuf]>> = locked.as_ref().map(|policy| {
-        Arc::from([policy.folder.clone(), state.transcript_mgr.attachments_dir(&session_id)])
+        let mut roots =
+            vec![policy.folder.clone(), state.transcript_mgr.attachments_dir(&session_id)];
+        if policy.bot_turn.is_none() {
+            let shared = crate::personal::access::folders::usable(&state, &policy.bot_id);
+            roots.extend(shared.into_iter().map(|folder| folder.path));
+        }
+        Arc::from(roots)
     });
     let locked = locked.is_some();
 
@@ -671,6 +677,7 @@ pub(crate) async fn dispatch_turn_locked(
         }
     }
 
+    crate::personal::access::tool::register(&mut tools, &state, Some(session_id));
     if let Some(policy) = &policy {
         crate::personal::native::restrict(&mut tools, policy, &state);
     }

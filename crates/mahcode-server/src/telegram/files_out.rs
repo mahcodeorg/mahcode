@@ -149,6 +149,11 @@ fn roots(state: &AppState, bot: &BotRecord, working: Option<PathBuf>) -> (Vec<Pa
         }
         let mut roots = vec![state.transcript_mgr.attachments_dir(&bot.session_id)];
         roots.extend(project);
+        let policy = crate::personal::policy_for(&state.db, bot.session_id);
+        if policy.is_some_and(|p| p.locked() && p.bot_turn.is_none()) {
+            let shared = crate::personal::access::folders::usable(state, &bot.id);
+            roots.extend(shared.into_iter().map(|folder| folder.path));
+        }
         return (roots, permissions.files_elsewhere);
     }
     let workspaces = state.db.list_workspaces(&bot.project_id, false, false);

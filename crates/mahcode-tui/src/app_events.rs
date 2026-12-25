@@ -53,6 +53,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::BotContextProgress { session_id, .. }
         | SystemEvent::BotContextUpdateFinished { session_id, .. }
         | SystemEvent::BotContextChanged { session_id, .. }
+        | SystemEvent::BotAccessChanged { session_id, .. }
         | SystemEvent::CompactionStarted { session_id }
         | SystemEvent::CompactionCompleted { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }

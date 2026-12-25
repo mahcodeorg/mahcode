@@ -152,6 +152,14 @@ impl BlockLog {
         Self { state: state.clone(), bot_id: bot_id.to_string() }
     }
 
+    pub(crate) fn state(&self) -> &AppState {
+        &self.state
+    }
+
+    pub(crate) fn bot_id(&self) -> &str {
+        &self.bot_id
+    }
+
     pub(crate) fn protected(&self) -> Protected {
         let attachments = self.state.transcript_mgr.all_attachments_dir();
         Protected::current(attachments.parent().map(Into::into))

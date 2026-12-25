@@ -48,7 +48,7 @@ pub(crate) fn locked_notes() -> BTreeMap<&'static str, String> {
     } else {
         notes.insert(
             Permission::Commands.key(),
-            "While locked, commands see only its folder and the system, with no network.".into(),
+            "While locked, commands see only its folders and the system, with no network.".into(),
         );
     }
     notes.insert(

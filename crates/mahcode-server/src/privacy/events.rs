@@ -95,6 +95,7 @@ fn for_hidden(hidden: &Hidden, session: SessionId, mut event: SystemEvent) -> Op
         | E::UtilityQueued { .. }
         | E::BotContextUpdateStarted { .. }
         | E::BotContextChanged { .. }
+        | E::BotAccessChanged { .. }
         | E::AutomationUpdated { .. }
         | E::AutomationRun { .. } => {}
         E::SessionReadChanged { unread, .. } => *unread = false,

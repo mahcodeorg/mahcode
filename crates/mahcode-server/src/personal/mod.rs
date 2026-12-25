@@ -3,6 +3,7 @@
 //! It is an ordinary bot with its own marked project (a folder), plus a set of
 //! permission switches that the daemon enforces on every tool it offers.
 
+pub(crate) mod access;
 pub(crate) mod agy;
 pub(crate) mod codex;
 pub(crate) mod engine_home;

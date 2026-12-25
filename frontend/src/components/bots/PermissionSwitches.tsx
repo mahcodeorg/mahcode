@@ -1,12 +1,12 @@
 import { Lock, LockOpen } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { BotPermissions, PermissionInfo } from '../../api/bots';
 import { isLocked, togglePermission } from './permissionState';
 
 export const COMMANDS_NOTE = 'With commands allowed, the file limits cannot hold.';
 export const LOCK_LABEL = 'Locked to its folder';
 export const LOCK_HELP =
-  'It reaches nothing outside its own folder, whoever asks. Only you can unlock it, here.';
+  'It reaches only its own folder and the ones you allow, whoever asks. Only you can change that.';
 export const UNLOCK_WARNING =
   'Unlocked, this bot can read and change any file you can. Anyone who can message it can ask it to.';
 export const NEEDS_UNLOCK_NOTE = 'No effect while locked. Needs the lock off.';
@@ -17,6 +17,8 @@ export interface PermissionSwitchesProps {
   onChange: (next: BotPermissions) => void;
   disabled?: boolean;
   error?: string | null;
+  /** Shown under the lock while it is on. */
+  lockedExtra?: ReactNode;
 }
 
 const WARN = 'block text-[11px] leading-snug text-warn';
@@ -28,6 +30,7 @@ function LockRow({
   value,
   onChange,
   disabled,
+  lockedExtra,
 }: Omit<PermissionSwitchesProps, 'error'> & { item: PermissionInfo }) {
   const [asking, setAsking] = useState(false);
   const locked = isLocked(value);
@@ -87,6 +90,7 @@ function LockRow({
           </div>
         </div>
       ) : null}
+      {locked && !blocked ? lockedExtra : null}
     </li>
   );
 }
@@ -98,6 +102,7 @@ export function PermissionSwitches({
   onChange,
   disabled = false,
   error = null,
+  lockedExtra,
 }: PermissionSwitchesProps) {
   if (error) {
     return (
@@ -119,6 +124,7 @@ export function PermissionSwitches({
               value={value}
               onChange={onChange}
               disabled={disabled}
+              lockedExtra={lockedExtra}
             />
           );
         }

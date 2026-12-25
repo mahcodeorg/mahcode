@@ -66,7 +66,7 @@ While locked:
 | --- | --- |
 | File tools, `send_telegram` files | Resolved component by component inside the folder (symlinks, `..`, absolute paths). On Linux the tool also runs on a thread under Landlock. |
 | Images named by path in a message | Sent to the model only from the folder or the chat's attachments, judged by the file opened. Background model calls attach no files. |
-| Run commands | bubblewrap: folder read-write, `/usr` and a few `/etc` files read-only, private `/tmp`, `/proc`, `/dev`, new user, pid, ipc and network namespaces, clean environment, dies with the daemon. No home, sockets or network. |
+| Run commands | bubblewrap: folder read-write, [folders the owner gave](#folders-the-owner-gives-a-locked-bot) as given, `/usr` and a few `/etc` files read-only, private `/tmp`, `/proc`, `/dev`, new user, pid, ipc and network namespaces, clean environment, dies with the daemon. No home, sockets or network. |
 | No bwrap, or not Linux | Commands are refused; the settings page says why. |
 | Web fetch | Public http(s) addresses only, checked after DNS and on every redirect; the connection is pinned to the checked address. |
 | Browser | Public web pages only, no page scripts or batches, uploads and downloads stay in the folder. |
@@ -98,6 +98,42 @@ Unlocked, a bot behaves as before; with commands on, its file limits cannot hold
 - Antigravity and Codex keep a locked session's conversations in mahcode's data directory (`locked-engines/`), not in
   `~/.gemini` or `~/.codex`, so their own history lists and mahcode's Antigravity import do not show them. Deleting the
   bot or session deletes them.
+
+## Folders the owner gives a locked bot
+
+A locked bot can ask for another folder. Only the owner can give it. Code: `personal/access/`,
+`telegram/access.rs`.
+
+- **Asking**: `request_access {path, access: "read" | "write", reason}`, offered only to a locked bot with files on,
+  in its own chat (not in a turn that answers another bot). A file means its folder; the real path after symlinks is
+  what is asked for and stored. The call returns at once. A refused file tool names the tool but asks nothing itself.
+- **Answering**: in the app (card in the chat and the overview, marker in the sidebar) or on Telegram: **Allow**,
+  **Read only** (when write was asked), **Deny**. Only the daemon writes these messages and reads the answer. There
+  is no tool to approve, list or change access. The first answer wins and closes the request everywhere.
+- **Who gets it**: per bot, "Send access requests to": the system Telegram bot (default) or another bot that can
+  reach someone. Whoever is paired with that bot can answer. If it can no longer send, the default is used.
+- **Afterwards**: the bot gets a message in its chat that starts a new turn, after the current one if it is busy.
+  When the person was writing from Telegram, the follow-up goes there.
+- **What it covers**: every later turn, session, subagent and schedule of that bot, until the owner removes it in
+  settings (where folders can also be added by hand). A turn that answers another bot gets none of it.
+- **Enforced** by the path check, Landlock and the command sandbox (`--bind` or `--ro-bind`). A stored path that
+  becomes a symlink or leads elsewhere stops applying until given again.
+- **Never shareable**: the whole disk, the home folder, hidden settings folders, system folders, `/tmp`, `/run`,
+  mahcode's data, the bots root, another bot's folder, or a folder containing any of these.
+- **Against flooding**: one open request per bot and folder, three per bot, no repeat for 24 hours after a "no",
+  and unanswered requests expire after 7 days (the bot is not told).
+- **Private chat**: the owner sees the folder and the access asked, never the reason.
+
+Limits:
+
+- In a shared folder the bot may change, file tools cannot change hidden, settings or instruction files (`.git`,
+  `.env`, `AGENTS.md`, `CLAUDE.md`, MCP config). Commands get the existing ones read-only, but can create new ones.
+- The daemon does not run git in a repository that appears under a write-shared folder after it was shared, even
+  after the folder is removed. Re-adding the folder records the repositories again.
+- Folders that overlap are merged: a folder the bot may change covers what is inside it.
+- Browser uploads and downloads stay in the bot's own folder.
+- The answer route is an ordinary local API route: an unlocked bot or a project session with a shell can call it.
+- Removing a folder stops the bot's background processes; a tool call already running finishes.
 
 ## How each engine enforces them
 

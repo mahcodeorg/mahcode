@@ -143,6 +143,7 @@ fn migrate_personal_bots(conn: &Connection) -> Result<(), ServerError> {
     )?;
     crate::personal::turn_limit::migrate(conn)?;
     crate::personal::messages::store::migrate(conn)?;
+    crate::personal::access::store::migrate(conn)?;
     Ok(())
 }
 

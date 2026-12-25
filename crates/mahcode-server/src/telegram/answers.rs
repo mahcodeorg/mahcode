@@ -235,7 +235,9 @@ pub(super) async fn watch(handle: TelegramHandle, state: AppState) {
                         handle.settle(&state, session_id, &waiting).await;
                     }
                 }
-                Ok(SystemEvent::QuestionRequested { .. }) => handle.sync_prompts(&state).await,
+                Ok(SystemEvent::QuestionRequested { .. } | SystemEvent::BotAccessChanged { .. }) => {
+                    handle.sync_prompts(&state).await
+                }
                 Ok(_) | Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => return,
             },

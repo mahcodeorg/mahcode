@@ -15,7 +15,7 @@ export interface BotRowStatus {
  * `botAvatarMood`, with a failed session right after attention.
  */
 export function botRowStatus(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'access_waiting'>,
   runningManagedCount = 0,
   compacting = false,
 ): BotRowStatus | null {
@@ -26,6 +26,7 @@ export function botRowStatus(
       className: 'text-working-ink',
     };
   }
+  if (bot.access_waiting) return { label: 'Wants a folder', className: 'text-working-ink' };
   if (bot.status === 'faulted') return { label: 'Failed', className: 'text-danger' };
   if (bot.status === 'running') return { label: 'Working', className: 'text-accent' };
   if (runningManagedCount > 0) return { label: 'Waiting', className: 'text-accent' };
