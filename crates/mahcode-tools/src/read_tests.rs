@@ -388,3 +388,8 @@ async fn an_image_that_cannot_be_sent_is_described_only() {
         assert!(result.output.contains("Image not attached"), "{}", result.output);
     }
 }
+
+#[test]
+fn the_ocr_script_takes_the_file_name_from_the_environment() {
+    assert!(super::OCR_SCRIPT.contains(&format!("environment[\"{}\"]", super::OCR_PATH_VAR)));
+}
