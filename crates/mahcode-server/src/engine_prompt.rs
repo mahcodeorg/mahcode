@@ -54,6 +54,11 @@ pub fn bot_prompt_context(
     let personal = (bot.kind == crate::personal::BotKind::Personal).then(|| PersonalPrompt {
         folder: project.as_ref().map(|p| p.path.clone()).unwrap_or_default().into(),
         permissions: bot.permissions.unwrap_or_default().effective(),
+        owner: state.db.bot_owner(&bot.id).unwrap_or_default(),
+        others: crate::personal::messages::tool::others(state, &bot.id)
+            .into_iter()
+            .map(|(other, owner)| (crate::personal::messages::plain(&other.name), owner))
+            .collect(),
     });
     let git = personal.is_none() && project.as_ref().is_some_and(|project| {
         crate::workspace_create::is_git_repo_blocking(std::path::Path::new(&project.path))
@@ -228,7 +233,8 @@ pub fn bot_instructions_hash(bot: &BotPromptContext) -> String {
         hash = hash.wrapping_mul(FNV_PRIME);
     }
     if let Some(personal) = &bot.personal {
-        for byte in serde_json::to_string(&personal.permissions).unwrap_or_default().bytes() {
+        let seen = (&personal.permissions, &personal.owner, &personal.others);
+        for byte in serde_json::to_string(&seen).unwrap_or_default().bytes() {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(FNV_PRIME);
         }

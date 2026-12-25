@@ -504,6 +504,11 @@ async fn handle_tools_call(
         crate::telegram::tool::NAME => crate::telegram::tool::call(state, &arguments, session_id)
             .await
             .map_err(|message| (ERR_INVALID_PARAMS, message, None)),
+        crate::personal::messages::tool::MESSAGE | crate::personal::messages::tool::TELL => {
+            crate::personal::messages::tool::call(state, name, &arguments, session_id)
+                .await
+                .map_err(|message| (ERR_INVALID_PARAMS, message, None))
+        }
         "register_model" => crate::mcp_tools::handle_register_model(state, &arguments),
         "permission_prompt" => {
             crate::mcp_permission_prompt::handle_permission_prompt(state, session_id, &arguments)
@@ -526,6 +531,13 @@ async fn handle_tools_call(
             },
         },
     };
+
+    if name == "create_automation"
+        && let Ok(created) = &tool_result
+        && let Some(caller) = session_id
+    {
+        crate::personal::messages::tool::limit_new_schedule(state, caller, created);
+    }
 
     Ok(match tool_result {
         Ok(value) => to_call_tool_result(value),

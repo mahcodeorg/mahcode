@@ -130,13 +130,20 @@ impl Policy {
     }
 }
 
+/// The switches in force for a personal bot's running turn.
+fn personal_switches(state: &AppState, bot: &BotRecord) -> crate::personal::BotPermissions {
+    crate::personal::policy_for(&state.db, bot.session_id)
+        .map(|policy| policy.permissions)
+        .unwrap_or_default()
+}
+
 /// Where a bot may take files from: resolved roots and "anywhere".
 fn roots(state: &AppState, bot: &BotRecord, working: Option<PathBuf>) -> (Vec<PathBuf>, bool) {
     let project = state.db.get_project_by_id(&bot.project_id).ok().flatten();
     let project = project.map(|p| PathBuf::from(p.path));
     if bot.kind == BotKind::Personal {
         // Its folder and what its person sent, as far as its switches go.
-        let permissions = bot.permissions.unwrap_or_default().normalized();
+        let permissions = personal_switches(state, bot);
         if !permissions.files {
             return (Vec::new(), false);
         }
@@ -182,8 +189,7 @@ fn policy(state: &AppState, handle: &TelegramHandle, bot: &BotRecord) -> (Policy
             .filter(|r| r.parent().is_some())
             .collect(),
         anywhere,
-        lock: (bot.kind == BotKind::Personal
-            && bot.permissions.unwrap_or_default().locked())
+        lock: (bot.kind == BotKind::Personal && personal_switches(state, bot).locked())
         .then(|| crate::personal::lock::blocks::BlockLog::new(state, &bot.id)),
         data_dir: data_dir.and_then(|d| d.canonicalize().ok()),
         tokens,

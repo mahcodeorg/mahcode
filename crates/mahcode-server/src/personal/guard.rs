@@ -26,7 +26,9 @@ pub(crate) fn need(name: &str) -> Need {
     use Permission::{Browser, Mahcode, Memory, Schedules};
     match name {
         // Its own person only; offered and accepted only when the bot is paired.
-        "permission_prompt" | "bot_get" | "send_telegram" => Need::Nothing,
+        "permission_prompt" | "bot_get" | "send_telegram" | "message_bot" | "tell_person" => {
+            Need::Nothing
+        }
         "bot_context_get" | "bot_context_save" | "memory_search" | "memory_remember" => {
             Need::Switch(Memory)
         }
@@ -58,6 +60,8 @@ fn off(permission: Permission) -> String {
     )
 }
 
+const IN_BOT_TURN: &str = "Not available while answering another bot. Only your person's own message allows it; ask them with `tell_person`.";
+
 fn text<'a>(arguments: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     arguments.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
 }
@@ -83,8 +87,17 @@ pub(crate) fn check(
                 permission.label()
             ));
         }
-        Need::Switch(permission) if !policy.allows(permission) => return Err(off(permission)),
+        Need::Switch(permission) if !policy.allows(permission) => {
+            return Err(match policy.bot_turn {
+                Some(_) => IN_BOT_TURN.into(),
+                None => off(permission),
+            });
+        }
         _ => {}
+    }
+    // What is remembered is read again by turns with more rights.
+    if policy.bot_turn.is_some() && matches!(name, "bot_context_save" | "memory_remember") {
+        return Err(IN_BOT_TURN.into());
     }
     let mahcode = policy.allows(Permission::Mahcode);
     match name {
@@ -116,6 +129,13 @@ pub(crate) fn check(
             if !own {
                 return Err("that schedule is not one of this bot's own".into());
             }
+            // A bot's message may not change or fire what the person set up.
+            if policy.bot_turn.is_some()
+                && name != "get_automation"
+                && !matches!(state.db.automation_limit(id), Ok(Some(_)))
+            {
+                return Err(IN_BOT_TURN.into());
+            }
             if name == "update_automation" {
                 arguments.remove("target_bot_id");
                 arguments.remove("project_id");
@@ -123,6 +143,13 @@ pub(crate) fn check(
         }
         "create_session" => check_new_session(state, &policy, arguments)?,
         "send_message" => {
+            // Another person's bot is reached with `message_bot` only, which
+            // limits what the turn it starts may do.
+            if let Some(target) = text(arguments, "session_id").and_then(|id| id.parse().ok())
+                && super::policy_for(&state.db, target).is_some_and(|p| p.bot_id != policy.bot_id)
+            {
+                return Err("that is another personal bot: use `message_bot`".into());
+            }
             if let Some(model) = text(arguments, "model") {
                 check_model(state, &policy, model)?;
             }

@@ -1,7 +1,7 @@
 // The personal part of the bot overview. A dedicated personal overview, if one
 // is built later, plugs in here.
 
-import { Folder, Lock, LockOpen, Send, ShieldCheck } from 'lucide-react';
+import { Folder, Lock, LockOpen, Send, ShieldCheck, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { listBlockedAttempts, PERMISSION_KEYS, type BlockedAttempt, type BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
@@ -9,7 +9,7 @@ import { isLocked } from '../../bots/permissionState';
 import { usePersonalTelegram } from '../../telegram/usePersonalTelegram';
 
 export interface PersonalBotRowsProps {
-  bot: Pick<BotView, 'folder' | 'permissions'> & Partial<Pick<BotView, 'status'>>;
+  bot: Pick<BotView, 'folder' | 'permissions'> & Partial<Pick<BotView, 'status' | 'belongs_to'>>;
   onOpenPermissions?: () => void;
   api?: ApiClient;
   botId?: string;
@@ -100,6 +100,12 @@ export function PersonalBotRows({ bot, onOpenPermissions, api, botId, onOpenTele
   const blocked = useBlockedAttempts(api, botId, bot.status);
   return (
     <section aria-label="Personal bot" className="space-y-1 px-2.5 py-1">
+      {bot.belongs_to ? (
+        <div className="flex items-center gap-2 text-[12px] text-muted" title="Who it belongs to">
+          <UserRound className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 truncate">Belongs to {bot.belongs_to}</span>
+        </div>
+      ) : null}
       {bot.folder ? (
         <div className="flex items-start gap-2 text-[12px]">
           <Folder className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />

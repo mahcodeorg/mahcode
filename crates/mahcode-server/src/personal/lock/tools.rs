@@ -15,6 +15,8 @@ use super::{landlock, paths, sandbox};
 pub(crate) struct Lock {
     pub folder: PathBuf,
     pub log: BlockLog,
+    /// The turn answers another bot: no instruction or settings files.
+    pub bot_turn: bool,
 }
 
 impl Lock {
@@ -29,6 +31,26 @@ impl Lock {
                 )))
             }
         }
+    }
+
+    /// Refuse files that later turns, with more rights, read as instructions
+    /// or start programs from.
+    fn not_settings(&self, tool: &str, real: &str) -> Result<(), ToolError> {
+        const NAMES: [&str; 6] =
+            ["agents.md", "claude.md", "gemini.md", "mcp.json", "opencode.json", "opencode.jsonc"];
+        let folder = self.folder.canonicalize().unwrap_or_else(|_| self.folder.clone());
+        let path = std::path::Path::new(real);
+        let settings = path.strip_prefix(&folder).unwrap_or(path).components().any(|part| {
+            let part = part.as_os_str().to_string_lossy().to_ascii_lowercase();
+            part.starts_with('.') || NAMES.contains(&part.as_str())
+        });
+        if !settings {
+            return Ok(());
+        }
+        self.log.record(tool, real);
+        Err(ToolError::ExecutionFailed(
+            "Hidden, settings and instruction files can't be changed while answering another bot.".into(),
+        ))
     }
 
     /// The real place of `path`, refused when outside the folder.
@@ -77,6 +99,9 @@ impl AsyncTool for LockedFileTool {
             if let Some(path) = params.get("path").and_then(Value::as_str) {
                 // `.env` stays protected by the tool itself under either name.
                 let real = self.lock.inside(self.name(), path)?;
+                if self.lock.bot_turn && matches!(self.name(), "write" | "edit" | "patch") {
+                    self.lock.not_settings(self.name(), &real)?;
+                }
                 if std::path::Path::new(path).file_name().is_none_or(|n| n != ".env") {
                     params["path"] = real.into();
                 }

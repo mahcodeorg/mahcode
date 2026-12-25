@@ -203,6 +203,11 @@ pub(crate) async fn dispatch_turn_locked(
         }
     };
     let mut workspace_root = crate::routes_git::resolve_session_workspace(&project, &session_record);
+    // Before anything asks what this turn may do.
+    if !is_question_resume && let Err(error) = state.db.begin_turn(&session_id, &messages) {
+        publish_error(&state.event_bus, session_id, format!("failed to set the turn's limits: {error}"));
+        return;
+    }
     // A locked bot's sessions work in its folder, wherever they were made.
     let locked = crate::personal::policy_for(&state.db, session_id).filter(|p| p.locked());
     if let Some(policy) = &locked {
@@ -484,6 +489,7 @@ pub(crate) async fn dispatch_turn_locked(
         mcp_statuses.insert(0, crate::native_mcp::status(&state));
     }
     crate::telegram::tool::load_directly(&state, session_id, &mut tools, &mut on_demand);
+    crate::personal::messages::tool::load_directly(&state, session_id, &mut tools, &mut on_demand);
     tools.register(crate::mcp_client::status_tool(mcp_statuses));
     register_web_tools(&mut tools, Arc::clone(&state.web_provider));
     #[cfg(all(unix, feature = "browser"))]
@@ -677,7 +683,9 @@ pub(crate) async fn dispatch_turn_locked(
 
     let watchdog_finished = CancellationToken::new();
     // The watchdog's settings are a file a locked bot can write.
-    let watched = session_record.parent_session_id.is_none() && !locked;
+    let watched = session_record.parent_session_id.is_none()
+        && !locked
+        && policy.as_ref().is_none_or(|p| p.bot_turn.is_none());
     let watchdog_updates = if watched {
         Some(crate::watchdog_runtime::register_turn_updates(session_id, &workspace_root))
     } else {

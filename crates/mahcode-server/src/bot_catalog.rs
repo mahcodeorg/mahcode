@@ -71,6 +71,9 @@ pub(crate) fn tools_list_for(state: &AppState, caller: Option<SessionId>) -> Val
         });
         crate::telegram::tool::adapt_for_personal(tools);
     }
+    if let Some(tools) = list["tools"].as_array_mut() {
+        crate::personal::messages::tool::add_to(state, caller, tools);
+    }
     if crate::bot_wait::bot_caller(state, caller).is_none() {
         return list;
     }

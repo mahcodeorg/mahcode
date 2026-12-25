@@ -79,6 +79,8 @@ pub struct UpdateBotRequest {
     pub quota_resume_enabled: Option<bool>,
     /// The switches of a personal bot.
     pub permissions: Option<BotPermissions>,
+    /// Who a personal bot belongs to; empty clears it.
+    pub belongs_to: Option<String>,
 }
 
 /// Enriched bot representation returned by REST endpoints.
@@ -102,6 +104,8 @@ pub struct BotView {
     pub telegram_default_emoji: &'static str,
     /// A personal bot's folder.
     pub folder: Option<String>,
+    /// Who a personal bot belongs to; empty when not said.
+    pub belongs_to: String,
 }
 
 fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -251,6 +255,7 @@ pub(crate) fn build_bot_view(
         .flatten()
         .map(|project| project.path);
     BotView {
+        belongs_to: state.db.bot_owner(&bot.id).unwrap_or_default(),
         folder,
         telegram_enabled: telegram.enabled,
         telegram_important: telegram.important,
@@ -377,6 +382,9 @@ pub(crate) fn create_bot_in(
             Ok(valid) => valid,
             Err((code, msg)) => return err_resp(StatusCode::UNPROCESSABLE_ENTITY, code, msg),
         },
+        None if personal.is_some() => {
+            Some(crate::personal::home::compact_tokens(state, req.model.as_deref()))
+        }
         None => Some(DEFAULT_AUTO_COMPACT_TOKENS),
     };
 
@@ -535,6 +543,16 @@ pub async fn update_bot(
         );
     }
 
+    let belongs_to = match req.belongs_to.as_deref() {
+        Some(raw) => match crate::personal::messages::validate_owner(raw) {
+            Ok(valid) => Some(valid),
+            Err(msg) => {
+                return err_resp(StatusCode::UNPROCESSABLE_ENTITY, "invalid_belongs_to", msg);
+            }
+        },
+        None => None,
+    };
+
     let was_unlocked = state.db.get_bot(&id).ok().flatten().is_some_and(|b| {
         b.kind == BotKind::Personal && !b.permissions.unwrap_or_default().locked()
     });
@@ -564,6 +582,13 @@ pub async fn update_bot(
             return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
         }
     };
+
+    if let Some(owner) = &belongs_to
+        && updated.kind == BotKind::Personal
+        && let Err(err) = state.db.set_bot_owner(&updated.id, owner)
+    {
+        return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+    }
 
     if was_unlocked && updated.permissions.unwrap_or_default().locked() {
         crate::personal::policy::stop_processes(&state, &updated.id);

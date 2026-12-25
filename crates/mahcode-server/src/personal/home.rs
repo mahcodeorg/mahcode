@@ -12,6 +12,20 @@ pub(crate) fn default_root() -> Option<PathBuf> {
         .map(|home| PathBuf::from(home).join("mahcode-bots"))
 }
 
+/// Where a new personal bot's chat is compacted.
+const COMPACT_TOKENS: i64 = 200_000;
+
+/// [`COMPACT_TOKENS`], or four fifths of a smaller model window.
+pub(crate) fn compact_tokens(state: &crate::AppState, model: Option<&str>) -> i64 {
+    let window = crate::dispatch::resolve_configured_model(state, model)
+        .ok()
+        .and_then(|id| state.model_context_window(crate::routes::strip_model_effort_suffix(&id)));
+    match window.and_then(|w| i64::try_from(w).ok()) {
+        Some(window) if window < COMPACT_TOKENS => window * 4 / 5,
+        _ => COMPACT_TOKENS,
+    }
+}
+
 /// The bot's name as a folder name.
 fn folder_name(name: &str) -> String {
     let cleaned: String = name

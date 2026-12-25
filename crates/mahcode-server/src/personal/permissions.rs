@@ -153,6 +153,21 @@ impl BotPermissions {
         self
     }
 
+    /// Only what both allow.
+    pub fn intersect(self, other: Self) -> Self {
+        Self {
+            files: self.files && other.files,
+            files_elsewhere: self.files_elsewhere && other.files_elsewhere,
+            commands: self.commands && other.commands,
+            web: self.web && other.web,
+            browser: self.browser && other.browser,
+            schedules: self.schedules && other.schedules,
+            memory: self.memory && other.memory,
+            mahcode: self.mahcode && other.mahcode,
+            mcp: self.mcp && other.mcp,
+        }
+    }
+
     /// Files elsewhere without files at all is meaningless.
     pub fn normalized(mut self) -> Self {
         self.files_elsewhere &= self.files;

@@ -251,6 +251,10 @@ fn start_bot_ping_run(
     let ping = crate::automated_messages::scheduled_ping(&automation.name, &automation.prompt);
     let message_id = MessageId::new();
     state.db.set_automation_run_message(&run.id, message_id)?;
+    // A schedule made while answering another bot runs no freer than that.
+    if let Some(limit) = state.db.automation_limit(&automation.id)? {
+        state.db.limit_message(message_id, &limit)?;
+    }
     crate::telegram::TelegramHandle::await_scheduled(state, &bot, message_id);
     let watcher_state = state.clone();
     let run_id = run.id.clone();

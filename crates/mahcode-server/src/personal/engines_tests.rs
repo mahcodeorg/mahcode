@@ -16,6 +16,7 @@ fn policy(permissions: BotPermissions) -> Policy {
         project_id: "p".into(),
         folder: "/home/x/bot".into(),
         permissions,
+        bot_turn: None,
     }
 }
 

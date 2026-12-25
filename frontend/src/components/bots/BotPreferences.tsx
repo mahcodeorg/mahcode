@@ -6,6 +6,7 @@ import type { ModelInfo } from '../../api/types';
 import type { MahcodeSocket } from '../../api/ws';
 import type { BotOverviewActions } from '../session/overview/BotOverview';
 import { BotSettingsModal } from '../session/overview/BotSettingsModal';
+import { BotDirectoryContext } from './botDirectory';
 
 /** Opens a bot's settings window; `returnFocus` gets the keyboard back on close. */
 export type OpenBotPreferences = (botId: string, returnFocus?: HTMLElement | null) => void;
@@ -42,10 +43,12 @@ export function BotPreferencesProvider({ children, bots, ...props }: BotPreferen
   const bot = bots.find((b) => b.id === openId);
 
   return (
-    <BotPreferencesContext.Provider value={open}>
-      {children}
-      {bot ? <BotPreferencesDialog key={bot.id} bot={bot} onClose={close} {...props} /> : null}
-    </BotPreferencesContext.Provider>
+    <BotDirectoryContext.Provider value={bots}>
+      <BotPreferencesContext.Provider value={open}>
+        {children}
+        {bot ? <BotPreferencesDialog key={bot.id} bot={bot} onClose={close} {...props} /> : null}
+      </BotPreferencesContext.Provider>
+    </BotDirectoryContext.Provider>
   );
 }
 
