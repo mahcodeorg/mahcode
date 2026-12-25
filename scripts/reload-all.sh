@@ -7,12 +7,15 @@ set -euo pipefail
 #   3. Android app         — auto-detected when an adb device is connected (or forced with --phone; skip with --no-phone)
 #   4. Oracle cloud        — only with --cloud (daemon + relay)
 #
-# Usage: ./scripts/reload-all.sh [--cloud] [--phone] [--no-phone] [--no-daemon] [--no-app]
+# Usage: ./scripts/reload-all.sh [--cloud] [--phone] [--no-phone] [--no-daemon] [--no-app] [--no-clean]
 #   --cloud      also run ./scripts/cloud-deploy.sh all
 #   --phone      force Android APK build/install (default: auto-detect connected adb device)
 #   --no-phone   skip Android even if an adb device is connected
 #   --no-daemon  skip rebuilding/restarting the daemon and mc
 #   --no-app     skip the desktop app (macOS / Linux)
+#   --no-clean   keep build leftovers (by default, after a daemon deploy,
+#                scripts/clean-build.sh removes target/debug, an oversized
+#                target/release and old Docker build cache)
 #
 # Run it from your own terminal: restarting the daemon ends any agent session
 # (Claude Code / Antigravity) that is hosted by it.
@@ -24,7 +27,7 @@ cd "$ROOT"
 load_local_env "$ROOT"
 BINARY_NAME="${BINARY_NAME:-${ALIAS_NAME:-mahcode}}"
 
-DO_DAEMON=1 DO_APP=1 DO_CLOUD=0 DO_PHONE=auto
+DO_DAEMON=1 DO_APP=1 DO_CLOUD=0 DO_PHONE=auto DO_CLEAN=1
 for arg in "$@"; do
     case "$arg" in
         --cloud) DO_CLOUD=1 ;;
@@ -32,7 +35,8 @@ for arg in "$@"; do
         --no-phone) DO_PHONE=0 ;;
         --no-daemon) DO_DAEMON=0 ;;
         --no-app) DO_APP=0 ;;
-        -h|--help) sed -n '4,18p' "$0"; exit 0 ;;
+        --no-clean) DO_CLEAN=0 ;;
+        -h|--help) sed -n '4,21p' "$0"; exit 0 ;;
         *) echo "error: unknown argument '$arg'" >&2; exit 2 ;;
     esac
 done
@@ -55,9 +59,14 @@ wait_healthy() {
 
 if [[ $DO_DAEMON == 1 ]]; then
     step "Daemon + ${BINARY_NAME}: build, install, restart"
-    ./scripts/daemon.sh deploy "$BINARY_NAME"
+    # Nothing below uses target/debug, so skip that build.
+    MAHCODE_SKIP_DEBUG_BUILD=1 ./scripts/daemon.sh deploy "$BINARY_NAME"
     wait_healthy
     ok "${BINARY_NAME} → $(command -v "$BINARY_NAME" || echo 'not on PATH') ($("$BINARY_NAME" --version 2>/dev/null || echo '?'))"
+    if [[ $DO_CLEAN == 1 ]]; then
+        step "Cleanup: build leftovers"
+        ./scripts/clean-build.sh || true
+    fi
 fi
 
 HOST_OS="$(uname -s)"

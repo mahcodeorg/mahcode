@@ -117,8 +117,11 @@ build() {
     build_frontend
     echo "==> Building release binary..."
     cargo build --release -p mahcode-cli ${feature_args[@]+"${feature_args[@]}"} --manifest-path "$PROJECT_ROOT/Cargo.toml"
-    echo "==> Building debug binary (so target/debug/mahcode is also fresh)..."
-    cargo build -p mahcode-cli ${feature_args[@]+"${feature_args[@]}"} --manifest-path "$PROJECT_ROOT/Cargo.toml"
+    # reload-all.sh sets this: it has no use for the debug binary.
+    if [[ "${MAHCODE_SKIP_DEBUG_BUILD:-0}" != "1" ]]; then
+        echo "==> Building debug binary (so target/debug/mahcode is also fresh)..."
+        cargo build -p mahcode-cli ${feature_args[@]+"${feature_args[@]}"} --manifest-path "$PROJECT_ROOT/Cargo.toml"
+    fi
     echo "==> Installing to $CARGO_BIN..."
     cargo install --path "$PROJECT_ROOT/crates/mahcode-cli" --locked --force ${feature_args[@]+"${feature_args[@]}"}
     sign_installed_binary
