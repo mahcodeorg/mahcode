@@ -5,6 +5,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../settings/SettingsDialog'; // lazy in the app: loaded up front here
+import { fakeHistory, settled } from '../../testutil/history';
+import { swipe, touch } from '../../testutil/touch';
 import { Workspace } from './Workspace';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -39,6 +41,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   window.history.replaceState(null, '', '#/');
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function mount() {
@@ -80,5 +83,56 @@ describe('opening Settings', () => {
     mount();
     await click(q('button[aria-label="Settings"]'));
     expect(section()).toBe('general');
+  });
+});
+
+describe('navigating from the phone sidebar', () => {
+  const sidebar = () => q('aside[class*="w-[92vw]"]')!;
+  const isOpen = () => !sidebar().hasAttribute('inert');
+  const button = (label: string) =>
+    [...sidebar().querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent)?.includes(label)) ?? null;
+  const wait = () => act(settled);
+  /** A real tap starts with a touch, which ends the after-swipe click guard. */
+  const tap = async (node: HTMLElement | null) => {
+    touch(node!, 'touchstart', 100, 100);
+    touch(node!, 'touchend', 100, 100);
+    await click(node);
+  };
+
+  async function openSidebar() {
+    desktop = false;
+    const history = fakeHistory();
+    mount();
+    swipe(q('main')!, [40, 300], [320, 300]);
+    await wait();
+    expect(isOpen()).toBe(true);
+    expect(history.depth()).toBe(2);
+    return history;
+  }
+
+  it('closes on back without leaving the page', async () => {
+    const history = await openSidebar();
+    history.back();
+    await wait();
+    expect(isOpen()).toBe(false);
+    expect(history.depth()).toBe(1);
+  });
+
+  it('lands on Settings with no entry left over', async () => {
+    const history = await openSidebar();
+    await tap(button('Settings'));
+    await wait();
+    expect(isOpen()).toBe(false);
+    expect(section()).toBe('general');
+    expect(history.hashes()).toEqual(['#/settings/general']);
+  });
+
+  it('lands on Automations with no entry left over', async () => {
+    const history = await openSidebar();
+    await tap(button('Automations'));
+    await wait();
+    expect(isOpen()).toBe(false);
+    expect(history.hashes()).toEqual(['#/automations']);
+    expect(window.location.hash).toBe('#/automations');
   });
 });

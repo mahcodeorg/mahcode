@@ -366,6 +366,7 @@ export function TerminalPane({
 
   return (
     <div
+      data-no-drawer-swipe
       onPointerDown={(e) => {
         // On touch, focusing here would pop the keyboard at the start of every
         // scroll drag; useTouchScroll focuses on a real tap instead.

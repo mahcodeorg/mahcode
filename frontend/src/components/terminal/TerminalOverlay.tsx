@@ -208,6 +208,7 @@ export function TerminalOverlay({
     <section
       ref={sectionRef}
       aria-label="Project terminal"
+      data-no-drawer-swipe
       aria-hidden={!open}
       style={mobileStyle}
       className={clsx(

@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_SECTION, parseSettingsHash, settingsHash, type SettingsSectionId } from './settingsNav';
-
-function replaceHash(hash: string): void {
-  try {
-    window.history.replaceState(null, '', hash);
-  } catch {
-    /* sandboxed contexts may block history access */
-  }
-}
+import { replaceHash } from '../../lib/overlayHistory';
 
 /**
  * Active settings section, mirrored in the URL hash (`#/settings/<section>`)

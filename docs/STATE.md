@@ -6,6 +6,14 @@
 
 ---
 
+### Swipe the phone sidebar (2026-12-25)
+
+- Below 900px the sidebar drawer follows the finger: swipe left on the drawer or backdrop closes it, swipe right from the left half of the chat opens it. `lib/drawerSwipeGuard.ts` lists what keeps its own drag (text fields and composer, sideways-scrolling code and tables, terminal and `touch-action: none` surfaces, sliders, tabs, dialogs, menus, selections, long presses). Its content mounts when the drag starts and stays until the drawer has slid out.
+- The back button closes it. `lib/overlayHistory.ts` removes its history entry and puts the newest hash back underneath, so choosing a session or Settings lands correctly; route writes go through its `replaceHash`.
+- Checked in headless Chrome with touch emulation at 360 and 430px (throwaway daemon and fake model in an isolated network namespace). Not checked on a real Android or iOS device.
+- Seen, not changed (also on the previous build): opening a `#/s/<id>` link in a browser with nothing remembered for the server lands on the empty state.
+- Gates after merging main: `vitest run` 1,995 passed, `tsc -b`, production build, `check-naming.sh`. Frontend only; no cargo gates.
+
 ### Voice messages and speech recognition (2026-12-25)
 
 - Both Telegram bots turn voice messages into text on this computer (Parakeet v3 through transcribe.cpp, or a loopback server), up to 5 minutes. Speech recognition is its own feature with its own Settings section. See [`plans/telegram.md`](plans/telegram.md#voice-messages).

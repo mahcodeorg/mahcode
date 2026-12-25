@@ -111,6 +111,7 @@ function view(desktop: boolean, mainNode: React.ReactNode) {
       sidebarWidth={300}
       onResizeSidebar={() => undefined}
       drawerOpen
+      onOpenDrawer={() => undefined}
       onCloseDrawer={() => undefined}
       rightPanelOpen
       rightPanelWidth={420}
