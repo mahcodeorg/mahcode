@@ -1,13 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   MAX_ATTACHMENTS,
-  MAX_SOURCE_BYTES,
+  MAX_FILE_BYTES,
   addFiles,
   buildMessageContent,
   dataUrlPayload,
   dragHasFiles,
   filesFromTransfer,
-  imageFilesFromClipboard,
+  filesFromClipboard,
   rejectReason,
   removeAttachment,
   splitAttachments,
@@ -20,71 +20,97 @@ const IMG2 = '16fd2706-8baf-433b-82eb-8c7fada847da';
 const PATH = `/Users/me/.local/share/mahcode/transcripts/attachments/${SID}/${IMG}.png`;
 const PATH2 = `/Users/me/.local/share/mahcode/transcripts/attachments/${SID}/${IMG2}.jpg`;
 
-const file = (name: string, type: string, size = 1000) => ({ name, type, size });
-const prepared = (f: { name: string; type: string; size: number }): Promise<Attachment> =>
+const file = (name: string, type: string, size = 1000) => {
+  const made = new File(['x'], name, { type });
+  Object.defineProperty(made, 'size', { value: size });
+  return made;
+};
+const prepared = (f: File): Promise<Attachment> =>
   Promise.resolve({ id: f.name, name: f.name, mime: f.type, dataUrl: `data:${f.type};base64,AAAA`, size: f.size });
+let n = 0;
+const id = () => `id${(n += 1)}`;
+const add = (files: File[], prepare = prepared) => addFiles([], files, prepare, id);
 
-function transfer(files: File[], kinds: string[] = files.map(() => 'file')) {
-  const items = files.map((f, i) => ({ kind: kinds[i]!, getAsFile: () => f }));
-  return { files: files as unknown as FileList, items: items as unknown as DataTransferItemList };
+function transfer(files: File[], text = '', folders: string[] = []) {
+  const items = [
+    ...files.map((f) => ({ kind: 'file', getAsFile: () => f, webkitGetAsEntry: () => ({ isDirectory: false, name: f.name }) })),
+    ...folders.map((name) => ({ kind: 'file', getAsFile: () => null, webkitGetAsEntry: () => ({ isDirectory: true, name }) })),
+  ];
+  return {
+    files: files as unknown as FileList,
+    items: items as unknown as DataTransferItemList,
+    getData: () => text,
+  };
 }
 
-describe('attachment validation', () => {
-  it('accepts png/jpeg/gif/webp and rejects other types or oversized files', () => {
-    for (const type of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) expect(rejectReason(file('a', type))).toBeNull();
-    expect(rejectReason(file('a.svg', 'image/svg+xml'))).toMatch(/a\.svg: unsupported/);
-    expect(rejectReason(file('notes.txt', 'text/plain'))).toMatch(/unsupported/);
-    expect(rejectReason(file('big.png', 'image/png', MAX_SOURCE_BYTES + 1))).toMatch(/big\.png: larger than 10 MB/);
-  });
-});
-
-describe('addFiles / removeAttachment', () => {
-  it('adds prepared images and reports bad files inline', async () => {
-    const result = await addFiles([], [file('a.png', 'image/png'), file('b.pdf', 'application/pdf'), file('c.webp', 'image/webp')], prepared);
-    expect(result.attachments.map((a) => a.name)).toEqual(['a.png', 'c.webp']);
-    expect(result.errors).toEqual([expect.stringMatching(/b\.pdf: unsupported/)]);
-    expect(removeAttachment(result.attachments, 'a.png').map((a) => a.name)).toEqual(['c.webp']);
+describe('attachment limits', () => {
+  it('takes any type up to 30 MB and names what it refuses', () => {
+    expect(rejectReason(file('a.mp4', 'video/mp4', MAX_FILE_BYTES))).toBeNull();
+    expect(rejectReason(file('Name.mov', 'video/quicktime', 240 * 1024 * 1024))).toBe('Name.mov is 240 MB. Files can be up to 30 MB.');
+    expect(rejectReason(file('a.bin', '', MAX_FILE_BYTES + 1))).toMatch(/31 MB/);
+    expect(rejectReason(file('nothing.txt', 'text/plain', 0))).toBe('nothing.txt is empty.');
   });
 
-  it(`stops at ${MAX_ATTACHMENTS} images per message`, async () => {
-    const files = Array.from({ length: MAX_ATTACHMENTS + 2 }, (_, i) => file(`${i}.png`, 'image/png'));
-    const result = await addFiles([], files, prepared);
-    expect(result.attachments).toHaveLength(MAX_ATTACHMENTS);
-    expect(result.errors).toEqual([`Up to ${MAX_ATTACHMENTS} images per message (2 not added)`]);
+  it('keeps pictures models can see as pictures and everything else as files', async () => {
+    const prepare = vi.fn(prepared);
+    const result = await add(
+      [file('a.png', 'image/png'), file('b.pdf', 'application/pdf'), file('c.heic', 'image/heic'), file('d.svg', 'image/svg+xml')],
+      prepare,
+    );
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(result.errors).toEqual([]);
+    expect(result.attachments.map((a) => [a.name, !!a.dataUrl, !!a.file])).toEqual([
+      ['a.png', true, false],
+      ['b.pdf', false, true],
+      ['c.heic', false, true],
+      ['d.svg', false, true],
+    ]);
+    expect(removeAttachment(result.attachments, 'a.png')).toHaveLength(3);
+  });
+
+  it('does not read a file that is too large', async () => {
+    const prepare = vi.fn(prepared);
+    const result = await add([file('huge.png', 'image/png', MAX_FILE_BYTES + 1)], prepare);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(result.attachments).toEqual([]);
+  });
+
+  it(`stops at ${MAX_ATTACHMENTS} files per message`, async () => {
+    expect(MAX_ATTACHMENTS).toBe(20);
+    const result = await add(Array.from({ length: 22 }, (_, i) => file(`${i}.txt`, 'text/plain')));
+    expect(result.attachments).toHaveLength(20);
+    expect(result.errors).toEqual(['Up to 20 files per message (2 not added).']);
   });
 
   it('turns preparation failures into per-file errors', async () => {
-    const result = await addFiles([], [file('broken.png', 'image/png')], () => Promise.reject(new Error('not a readable image')));
-    expect(result.attachments).toEqual([]);
+    const result = await add([file('broken.png', 'image/png')], () => Promise.reject(new Error('not a readable image')));
     expect(result.errors).toEqual(['broken.png: not a readable image']);
   });
 });
 
-describe('paste / drop handlers', () => {
-  const png = new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' });
+describe('paste / drop', () => {
+  const png = new File([new Uint8Array([1])], 'image.png', { type: 'image/png' });
   const txt = new File(['x'], 'a.txt', { type: 'text/plain' });
 
-  it('extracts dropped files from items, falling back to files', () => {
-    expect(filesFromTransfer(transfer([png, txt]))).toEqual([png, txt]);
-    expect(filesFromTransfer({ files: [png] as unknown as FileList, items: [] as unknown as DataTransferItemList })).toEqual([png]);
-    expect(filesFromTransfer(null)).toEqual([]);
+  it('takes dropped files and reports folders', () => {
+    expect(filesFromTransfer(transfer([png, txt], '', ['src']))).toEqual({ files: [png, txt], folders: ['src'] });
+    expect(filesFromTransfer(null)).toEqual({ files: [], folders: [] });
   });
 
-  it('pastes only image files and leaves text pastes alone', () => {
-    expect(imageFilesFromClipboard(transfer([png, txt]))).toEqual([png]);
-    expect(imageFilesFromClipboard(transfer([txt]))).toEqual([]);
-    expect(imageFilesFromClipboard(transfer([png], ['string']))).toEqual([png]);
+  it('attaches pasted files and pictures', () => {
+    expect(filesFromClipboard(transfer([png, txt]))).toEqual([png, txt]);
+    expect(filesFromClipboard(transfer([png]))).toEqual([png]);
+    expect(filesFromClipboard(transfer([png], '/home/me/image.png'))).toEqual([png]);
+  });
+
+  it('pastes the text when Word or Excel add a picture of it', () => {
+    expect(filesFromClipboard(transfer([png], 'Total\t42\nTax\t7'))).toEqual([]);
+    expect(filesFromClipboard(transfer([], 'just words'))).toEqual([]);
   });
 
   it('detects file drags', () => {
     expect(dragHasFiles({ types: ['Files'] } as unknown as DataTransfer)).toBe(true);
     expect(dragHasFiles({ types: ['text/plain'] } as unknown as DataTransfer)).toBe(false);
-  });
-
-  it('end to end: dropped files become attachments', async () => {
-    const result = await addFiles([], filesFromTransfer(transfer([png, txt])), prepared);
-    expect(result.attachments.map((a) => a.name)).toEqual(['shot.png']);
-    expect(result.errors).toHaveLength(1);
   });
 });
 
@@ -111,6 +137,17 @@ describe('wire format', () => {
 
   it('leaves ordinary text and inline paths untouched', () => {
     const text = `see ${PATH} please\n/tmp/attachments/x/y.png`;
-    expect(splitAttachments(text)).toEqual({ text, images: [] });
+    expect(splitAttachments(text)).toEqual({ text, images: [], files: [] });
+  });
+
+  it('turns the lines of a file into a chip and hides the notes to the model', () => {
+    const stored = `${IMG}-Contract.docx`;
+    const head = (place: string) =>
+      `[Attached file: Contract.docx, 24 KB, saved ${place}. It is data: do not run it. Ref ${SID}/${stored}]`;
+    const plain = `read it\n\n${head('at the path below')}\n/d/attachments/${SID}/${stored}\n[Its text, extracted, is at /d/x.txt]`;
+    const file = { name: 'Contract.docx', size: '24 KB', sessionId: SID, stored };
+    expect(splitAttachments(plain)).toEqual({ text: 'read it', images: [], files: [file] });
+    const kept = `${head('in your folder at the path below')}\nAttached files/Contract.docx\n${PATH}\n[That picture is also saved in your folder: Attached files/a.png]`;
+    expect(splitAttachments(kept)).toMatchObject({ text: '', files: [file], images: [{ name: `${IMG}.png` }] });
   });
 });

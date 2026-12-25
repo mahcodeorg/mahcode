@@ -1,9 +1,10 @@
 import { clsx } from 'clsx';
-import { ImageOff, X, ZoomIn } from 'lucide-react';
+import { ImageOff, RotateCcw, X, ZoomIn } from 'lucide-react';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { attachmentUrl, type AttachmentFetcher } from '../../lib/attachmentCache';
 import { MAX_ATTACHMENTS, type Attachment, type AttachmentRef } from '../../lib/attachments';
 import { Spinner } from '../ui/primitives';
+import { FileChip, ProgressBar, useUpload } from './FileChips';
 import { ZoomLightbox } from './ZoomLightbox';
 
 /** Downloads stored attachments for transcript thumbnails (provided by SessionView). */
@@ -11,43 +12,80 @@ export const AttachmentFetcherContext = createContext<AttachmentFetcher | null>(
 
 const THUMB = 'h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-border bg-raised';
 
-/** Composer strip: 48px thumbnails with a remove button (hover on desktop, always on touch). */
+/** A picture waiting in the composer, with its upload state. */
+function Thumbnail({ attachment: a, onRemove, onRetry }: { attachment: Attachment; onRemove: (id: string) => void; onRetry?: () => void }) {
+  const { phase, progress } = useUpload(a.upload);
+  return (
+    <li className="group/thumb relative touch:mr-2">
+      <img
+        src={a.dataUrl}
+        alt={a.name || 'Attached image'}
+        className={clsx(THUMB, 'object-cover touch:h-14 touch:w-14', phase === 'failed' && 'border-danger')}
+        draggable={false}
+      />
+      {phase === 'uploading' && (
+        <span className="absolute inset-0 overflow-hidden rounded-lg">
+          <ProgressBar name={a.name} progress={progress} />
+        </span>
+      )}
+      {phase === 'failed' && onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          aria-label={`Retry ${a.name || 'image'}`}
+          title="Upload failed. Retry"
+          className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/55 text-white"
+        >
+          <RotateCcw className="h-4 w-4" aria-hidden />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => onRemove(a.id)}
+        aria-label={`Remove ${a.name || 'image'}`}
+        title="Remove"
+        className={clsx(
+          'absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface text-muted shadow-sm hover:text-fg',
+          // A 44px target around the small circle on touch screens.
+          "touch:after:absolute touch:after:-inset-3 touch:after:content-['']",
+          'can-hover:opacity-0 can-hover:group-hover/thumb:opacity-100 can-hover:focus-visible:opacity-100',
+        )}
+      >
+        <X className="h-3 w-3" aria-hidden />
+      </button>
+    </li>
+  );
+}
+
+/** Composer strip: pictures as thumbnails, other files as chips. */
 export function AttachmentStrip({
   attachments,
   preparing,
   preparingCount,
   onRemove,
+  onRetry,
 }: {
   attachments: Attachment[];
   preparing: boolean;
   preparingCount?: number;
   onRemove: (id: string) => void;
+  onRetry?: () => void;
 }) {
   const slots = preparing
     ? Math.max(1, Math.min(preparingCount ?? 1, Math.max(1, MAX_ATTACHMENTS - attachments.length)))
     : 0;
   if (attachments.length === 0 && slots === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Attached images">
-      {attachments.map((a) => (
-        <li key={a.id} className="group/thumb relative">
-          <img src={a.dataUrl} alt={a.name || 'Attached image'} className={clsx(THUMB, 'object-cover')} draggable={false} />
-          <button
-            type="button"
-            onClick={() => onRemove(a.id)}
-            aria-label={`Remove ${a.name || 'image'}`}
-            title="Remove"
-            className={clsx(
-              'absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface text-muted shadow-sm hover:text-fg',
-              'can-hover:opacity-0 can-hover:group-hover/thumb:opacity-100 can-hover:focus-visible:opacity-100',
-            )}
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </li>
-      ))}
+    <ul className="scroll-thin flex max-h-44 flex-wrap gap-2 overflow-y-auto px-3 pt-3" aria-label="Attachments">
+      {attachments.map((a) =>
+        a.dataUrl ? (
+          <Thumbnail key={a.id} attachment={a} onRemove={onRemove} onRetry={onRetry} />
+        ) : (
+          <FileChip key={a.id} attachment={a} onRemove={onRemove} onRetry={onRetry} />
+        ),
+      )}
       {Array.from({ length: slots }, (_, idx) => (
-        <li key={`preparing-${idx}`} className={clsx(THUMB, 'flex items-center justify-center text-muted')} aria-label="Preparing image">
+        <li key={`preparing-${idx}`} className={clsx(THUMB, 'flex items-center justify-center text-muted')} aria-label="Preparing attachment">
           <Spinner />
         </li>
       ))}

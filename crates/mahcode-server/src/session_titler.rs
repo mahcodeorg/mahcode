@@ -31,7 +31,7 @@ pub fn apply_provisional_title_if_placeholder(
     if !is_placeholder_title(current_title) {
         return false;
     }
-    let prov = smart_provisional_title(user_content);
+    let prov = smart_provisional_title(&crate::received::without_file_lines(user_content));
     if !prov.is_empty() {
         let _ = state
             .db

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use crate::drop::{
     build_drop_pending_script, build_drop_script, build_drop_settled_script, decode_file_uri,
-    encode_base64, load_dropped_images, parse_dropped_image_paths,
+    build_drop_rejected_script, encode_base64, load_dropped_files, parse_dropped_paths,
 };
 
 fn unique_temp_dir(name: &str) -> PathBuf {
@@ -32,28 +32,31 @@ fn decodes_file_uris_and_plain_paths() {
 }
 
 #[test]
-fn filters_dropped_paths_to_existing_images() {
+fn takes_any_dragged_file_and_reports_what_it_cannot() {
     let dir = unique_temp_dir("drop_filter");
     let png = dir.join("shot.png");
     let txt = dir.join("notes.txt");
+    let big = dir.join("film.mp4");
     fs::write(&png, b"\x89PNG\r\n\x1a\n").unwrap();
     fs::write(&txt, b"hello").unwrap();
+    fs::File::create(&big).unwrap().set_len(31 * 1024 * 1024).unwrap();
 
-    let found = parse_dropped_image_paths(
-        &[],
-        Some(&format!(
-            "{}\n{}\n/nonexistent/missing.png",
-            png.display(),
-            txt.display()
-        )),
-    );
-    assert_eq!(found, vec![png.clone()]);
+    // Plain text that names a file attaches only a picture.
+    let text = format!("{}\n{}\n/nonexistent/missing.png", png.display(), txt.display());
+    assert_eq!(parse_dropped_paths(&[], Some(&text)), vec![png.clone()]);
 
-    let loaded = load_dropped_images(&found);
-    assert_eq!(loaded.len(), 1);
-    assert_eq!(loaded[0].name, "shot.png");
-    assert_eq!(loaded[0].mime, "image/png");
+    let uris: Vec<String> = [&png, &txt, &big, &dir]
+        .iter()
+        .map(|p| format!("file://{}", p.display()))
+        .collect();
+    let (loaded, rejected) = load_dropped_files(&parse_dropped_paths(&uris, None));
+    assert_eq!(loaded.len(), 2);
+    assert_eq!((loaded[0].name.as_str(), loaded[0].mime), ("shot.png", "image/png"));
+    assert_eq!(loaded[1].mime, "application/octet-stream");
     assert_eq!(loaded[0].base64, encode_base64(b"\x89PNG\r\n\x1a\n"));
+    assert_eq!(rejected.len(), 2);
+    assert!(!rejected[0].folder && rejected[1].folder);
+    assert!(build_drop_rejected_script(&rejected).contains("name:\"film.mp4\",size:32505856"));
 
     let pending = build_drop_pending_script(7, 1);
     assert!(pending.contains("mahcode:drop-pending"));

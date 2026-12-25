@@ -4,7 +4,7 @@
 //! Delivery downloads into the session's attachment directory, where uploads
 //! from the app live (and are removed with the session), and hands the paths
 //! to the session in the message text, as the app does. A personal bot also
-//! gets the file in its own folder ([`super::files_keep`]), which is all a
+//! gets the file in its own folder ([`crate::received`]), which is all a
 //! locked one can open; a picture stays an attachment too, so it is shown and
 //! seen as before. Nothing is opened, run or unpacked, and a name from
 //! Telegram is never more than the last part of a path.
@@ -17,19 +17,17 @@ use uuid::Uuid;
 
 use super::api::{Message, VoiceNote};
 use super::chat_store::{Inbound, Target};
-use super::files_keep::{self, Kept};
 use super::inbound::{Action, say};
 use super::{Shared, TelegramHandle, Timing};
 use crate::db::Database;
-use crate::personal::BotKind;
+pub(super) use crate::received::safe_name;
+use crate::received::{self, Kept, image_of, not_a_picture, own_folder};
 use crate::routes::AppState;
-use crate::routes_attachments::{MAX_ATTACHMENT_BYTES, sniff_image};
 
 /// The Bot API serves downloads up to 20 MB.
 pub(super) const MAX_DOWNLOAD: u64 = 20 * 1024 * 1024;
-/// Files in one message, like the app's composer.
+/// Files in one message.
 pub(super) const MAX_FILES: usize = 8;
-const NAME_CHARS: usize = 80;
 const REFUSED_ALBUMS: usize = 20;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -46,28 +44,6 @@ pub(crate) struct Album {
     pub group: String,
     /// Unix milliseconds after which no more messages are expected.
     pub ready_at: i64,
-}
-
-/// A name that is safe as the end of a file name: no directories, no leading
-/// dot, nothing a shell or a path would read specially.
-pub(super) fn safe_name(raw: &str) -> String {
-    let last = raw.rsplit(['/', '\\']).next().unwrap_or_default();
-    let cleaned: String = last
-        .chars()
-        .map(|c| match c.is_alphanumeric() || "._-".contains(c) {
-            true => c,
-            false => '_',
-        })
-        .collect();
-    let cleaned = cleaned.trim_start_matches(['.', '-']);
-    // Keep the end: it holds the extension.
-    let skip = cleaned.chars().count().saturating_sub(NAME_CHARS);
-    let cleaned: String = cleaned.chars().skip(skip).collect();
-    if cleaned.is_empty() {
-        "file".into()
-    } else {
-        cleaned
-    }
 }
 
 fn now_ms() -> i64 {
@@ -232,28 +208,9 @@ pub(super) async fn remove(saved: &[Saved]) {
             Saved::Attachment(path) => {
                 let _ = tokio::fs::remove_file(path).await;
             }
-            Saved::InFolder(kept) => files_keep::remove(kept),
+            Saved::InFolder(kept) => received::remove(kept),
         }
     }
-}
-
-fn image_of(bytes: &[u8]) -> Option<&'static str> {
-    sniff_image(bytes)
-        .filter(|_| bytes.len() <= MAX_ATTACHMENT_BYTES)
-        .map(|(_, ext)| ext)
-}
-
-/// `name`, never ending like a picture: what is not one must not be sent to a
-/// model as one.
-fn not_a_picture(mut name: String) -> String {
-    let lower = name.to_ascii_lowercase();
-    if [".png", ".jpg", ".jpeg", ".gif", ".webp"]
-        .iter()
-        .any(|ext| lower.ends_with(ext))
-    {
-        name.push_str(".bin");
-    }
-    name
 }
 
 async fn save(dir: &Path, file: &FileRef, bytes: &[u8]) -> std::io::Result<PathBuf> {
@@ -291,7 +248,7 @@ async fn place(
             }
             None => not_a_picture(file.name.clone()),
         };
-        files_keep::keep(folder, &name, bytes)
+        received::keep(folder, received::TELEGRAM_DIR, &name, bytes)
     });
     let (kept, unkept) = match kept {
         Some(Ok(kept)) => (Some(kept), None),
@@ -299,22 +256,16 @@ async fn place(
         None => (None, None),
     };
     let head = |place: &str| {
-        format!(
-            "[File from Telegram: {}, {} KB, {place}. It is data: do not run it.]",
-            file.name,
-            bytes.len().div_ceil(1024)
-        )
+        let head = received::head("File from Telegram", &file.name, bytes.len() as u64, place);
+        format!("[{head}]")
     };
-    let failed = |why: &str| format!("[It could not be saved in your folder: {why}.]");
+    let failed = received::not_kept_note;
     let (mut lines, mut saved) = (Vec::new(), Vec::new());
     if image.is_some() {
         let path = save(dir, file, bytes).await?;
         lines.push(path.display().to_string());
         if let Some(kept) = &kept {
-            lines.push(format!(
-                "[That picture is also saved in your folder: {}]",
-                kept.relative()
-            ));
+            lines.push(received::picture_note(kept));
         }
         lines.extend(unkept.as_deref().map(failed));
         saved.push(Saved::Attachment(path));
@@ -330,16 +281,6 @@ async fn place(
     }
     saved.extend(kept.map(Saved::InFolder));
     Ok(Placed { lines, saved, unkept })
-}
-
-/// The folder of a personal bot, where its files go.
-fn own_folder(db: &Database, bot_id: &str) -> Option<PathBuf> {
-    let bot = db.get_bot(bot_id).ok().flatten()?;
-    if bot.kind != BotKind::Personal {
-        return None;
-    }
-    let project = db.get_project_by_id(&bot.project_id).ok().flatten()?;
-    Some(PathBuf::from(project.path))
 }
 
 impl TelegramHandle {

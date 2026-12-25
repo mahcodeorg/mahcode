@@ -242,6 +242,20 @@ export interface AttachmentRecord {
   path: string;
   mime_type: string;
   size: number;
+  /** Lines to append to the message (uploads in pieces). */
+  lines?: string[];
+}
+
+/** `POST /api/sessions/{id}/uploads` answer (crates/mahcode-server/src/routes_uploads.rs). */
+export interface UploadStartResponse {
+  upload_id: string;
+  chunk_size: number;
+}
+
+/** Answer to one piece; `attachment` once the file is whole. */
+export interface UploadPieceResponse {
+  received: number;
+  attachment?: AttachmentRecord | null;
 }
 
 /** `ModelInfo` is serialized with `rename_all = "camelCase"`. */

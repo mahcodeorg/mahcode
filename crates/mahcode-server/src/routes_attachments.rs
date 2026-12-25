@@ -12,16 +12,21 @@
 //!   "mime_type"?: "image/png" }`; stores the image under
 //!   `<transcripts>/attachments/<session_id>/<uuid>.<ext>` and answers `201`
 //!   with [`AttachmentRecord`].
-//! - `GET /api/sessions/{id}/attachments/{name}` — the stored image bytes,
-//!   so clients can render thumbnails of sent messages.
+//! - `GET /api/sessions/{id}/attachments/{name}[?part=N]` — a stored file:
+//!   images inline, so clients can render thumbnails of sent messages,
+//!   anything else only as a download. `part` returns the N-th [`PART_BYTES`]
+//!   piece, for transports with a response cap.
+//!
+//! Files of any other type arrive through [`crate::routes_uploads`].
 
 use axum::{
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Json, Response},
     routing::{MethodRouter, get, post},
 };
 use base64::Engine;
+use std::io::{Read, Seek, SeekFrom};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -33,6 +38,51 @@ use crate::routes::{AppState, parse_session_id};
 pub const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
 /// Request body cap for uploads: base64 (4/3) of the image plus JSON framing.
 const MAX_UPLOAD_BODY: usize = MAX_ATTACHMENT_BYTES / 3 * 4 + 64 * 1024;
+
+/// Bytes in one download piece.
+pub const PART_BYTES: u64 = 2 * 1024 * 1024;
+
+/// A file that is not a picture: `<uuid>-<sanitised name>`.
+fn is_file_name(name: &str) -> bool {
+    let Some((id, rest)) = name.split_at_checked(36) else {
+        return false;
+    };
+    Uuid::parse_str(id).is_ok()
+        && rest.strip_prefix('-').is_some_and(|rest| {
+            !rest.is_empty() && rest.chars().all(|c| c.is_alphanumeric() || "._-".contains(c))
+        })
+}
+
+/// The bytes of a stored file, or of one piece of it. Links are not followed.
+fn read_stored(path: &std::path::Path, part: Option<u64>) -> std::io::Result<Vec<u8>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::NotFound.into());
+    }
+    let mut bytes = Vec::new();
+    match part {
+        Some(part) => {
+            file.seek(SeekFrom::Start(part.saturating_mul(PART_BYTES)))?;
+            file.take(PART_BYTES).read_to_end(&mut bytes)?;
+        }
+        None => {
+            file.read_to_end(&mut bytes)?;
+        }
+    }
+    Ok(bytes)
+}
+
+#[derive(Debug, Deserialize)]
+struct Download {
+    part: Option<u64>,
+}
 
 /// Upload request body.
 #[derive(Debug, Deserialize)]
@@ -55,6 +105,10 @@ pub struct AttachmentRecord {
     pub mime_type: String,
     /// Stored size in bytes.
     pub size: usize,
+    /// Lines to append to the message (uploads in pieces only; older clients
+    /// append `path`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<String>,
 }
 
 /// Routes for uploading and downloading session attachments.
@@ -146,6 +200,7 @@ async fn upload_attachment(
         path: path.to_string_lossy().into_owned(),
         mime_type: mime_type.to_string(),
         size: bytes.len(),
+        lines: Vec::new(),
     };
     Ok((StatusCode::CREATED, Json(record)).into_response())
 }
@@ -153,15 +208,20 @@ async fn upload_attachment(
 async fn download_attachment(
     State(state): State<AppState>,
     Path((id, name)): Path<(String, String)>,
+    Query(query): Query<Download>,
 ) -> Result<Response, ServerError> {
     let session_id = parse_session_id(&id)?;
-    let Some(mime_type) = attachment_mime(&name) else {
+    let image = attachment_mime(&name);
+    if image.is_none() && !is_file_name(&name) {
         return Err(ServerError::BadRequest(format!(
             "invalid attachment name: {name}"
         )));
-    };
+    }
     let path = state.transcript_mgr.attachments_dir(&session_id).join(&name);
-    let bytes = match tokio::fs::read(&path).await {
+    let read = tokio::task::spawn_blocking(move || read_stored(&path, query.part))
+        .await
+        .map_err(|e| std::io::Error::other(e))?;
+    let bytes = match read {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok((
@@ -174,7 +234,24 @@ async fn download_attachment(
     };
     let mut response = bytes.into_response();
     let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime_type));
+    // Anything but a picture could be a page or a script: it is only ever
+    // saved, never shown in the app's origin.
+    let mime = image.unwrap_or("application/octet-stream");
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if image.is_none() {
+        let encoded: String = name[37..]
+            .bytes()
+            .map(|b| match b.is_ascii_alphanumeric() || b"._-".contains(&b) {
+                true => char::from(b).to_string(),
+                false => format!("%{b:02X}"),
+            })
+            .collect();
+        let disposition = format!("attachment; filename*=UTF-8''{encoded}");
+        if let Ok(value) = HeaderValue::from_str(&disposition) {
+            headers.insert(header::CONTENT_DISPOSITION, value);
+        }
+    }
     headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=31536000, immutable"),

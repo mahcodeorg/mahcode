@@ -8,6 +8,7 @@ import { newId } from '../../lib/id';
 import { createDraftSession } from '../../session/createDraftSession';
 import { draftComposerKey, pickDefaultModel, type SessionDraft } from '../../session/draftSession';
 import { composeWithAttachments } from '../../session/sendAttachments';
+import { UploadCancelled } from '../../lib/uploadTracker';
 import { browserStore, saveLastModel, type ServerConfig } from '../../store/servers';
 import { toast } from '../ui/Toast';
 import { Composer } from './Composer';
@@ -93,7 +94,7 @@ export function DraftSessionPane({
         onCreated(record);
         return true;
       } catch (error) {
-        toast(`Could not start the session: ${(error as Error).message}`, 'error');
+        if (!(error instanceof UploadCancelled)) toast(`Could not start the session: ${(error as Error).message}`, 'error');
         return false;
       }
     },

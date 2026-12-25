@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowDown, Eye, Info, Layers, Pencil, RotateCw, Send } f
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { BotView } from '../../api/bots';
 import { splitAttachments } from '../../lib/attachments';
+import { SentFiles } from './FileChips';
 import { formatDuration } from '../../lib/format';
 import { parseMailboxMessage } from '../../lib/mailboxMessage';
 import { parseScheduledPing } from '../../lib/scheduledPing';
@@ -628,8 +629,8 @@ const Row = memo(function Row({
         </div>
       );
     }
-    const { text, images } = splitAttachments(item.text);
-    const hasBubble = images.length > 0 || Boolean(text);
+    const { text, images, files } = splitAttachments(item.text);
+    const hasBubble = images.length > 0 || files.length > 0 || Boolean(text);
     const time = formatMessageTime(item.createdAt);
     const showHoverStrip = Boolean(text) || Boolean(time);
     return (
@@ -638,7 +639,7 @@ const Row = memo(function Row({
           <div
             className={clsx(
               'min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface text-[14.5px] leading-[1.6]',
-              images.length > 0 && !text ? 'p-2' : 'px-3.5 py-2.5',
+              (images.length > 0 || files.length > 0) && !text ? 'p-2' : 'px-3.5 py-2.5',
               (item.delivery || item.held) && 'opacity-70',
             )}
           >
@@ -647,6 +648,11 @@ const Row = memo(function Row({
                 {images.map((image) => (
                   <SentImage key={image.name} image={image} />
                 ))}
+              </div>
+            )}
+            {files.length > 0 && (
+              <div className={clsx(text && 'mb-2')}>
+                <SentFiles files={files} />
               </div>
             )}
             {text && <div className="whitespace-pre-wrap break-words">{text}</div>}

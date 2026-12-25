@@ -1,4 +1,13 @@
 import { CornerDownRight, ListEnd, Pencil, X } from 'lucide-react';
+import { splitAttachments } from '../../lib/attachments';
+
+/** The words and the names of the attachments, not their paths. */
+function summary(content: string): string {
+  const { text, images, files } = splitAttachments(content);
+  const names = files.map((file) => file.name);
+  if (images.length > 0) names.push(`${images.length} image${images.length === 1 ? '' : 's'}`);
+  return names.length > 0 ? [text, `[${names.join(', ')}]`].filter(Boolean).join(' ') : text;
+}
 
 export interface QueuedMessageItem {
   key: string;
@@ -35,7 +44,7 @@ export function QueuedMessages({
           className="flex items-center gap-2 rounded-xl border border-border/60 bg-panel px-3 py-2 text-xs"
         >
           <ListEnd className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-fg">{item.text}</span>
+          <span className="min-w-0 flex-1 truncate text-fg">{summary(item.text)}</span>
           <div className="flex shrink-0 items-center gap-1">
             {onSteer && (
               <button

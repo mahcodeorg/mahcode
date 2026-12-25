@@ -15,6 +15,7 @@ mahcode-browser = { path = "../mahcode-browser", optional = true }
 chrono.workspace = true
 mahcode-core = { path = "../mahcode-core" }
 mahcode-server = { path = "../mahcode-server" }
+mahcode-tools = { path = "../mahcode-tools" }
 mahcode-tui = { path = "../mahcode-tui" }
 mahcode-agent = { path = "../mahcode-agent" }
 mahcode-provider = { path = "../mahcode-provider" }
