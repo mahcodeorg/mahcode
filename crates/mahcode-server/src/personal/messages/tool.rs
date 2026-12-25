@@ -85,7 +85,9 @@ pub(crate) fn load_directly(
     tools: &mut ToolRegistry,
     on_demand: &mut OnDemandSettings,
 ) {
-    let names = offered(state, session_id);
+    let mut names = offered(state, session_id);
+    // An API model reads about its skills and calls them straight away.
+    names.extend(crate::personal::skills::tool::offered(state, session_id));
     if names.is_empty() {
         return;
     }

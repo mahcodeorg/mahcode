@@ -321,6 +321,7 @@ pub(crate) fn prepare(
                     .filter_map(|tool| tool["name"].as_str())
                     .chain(["memory_search", "memory_remember"])
                     .chain(crate::personal::messages::tool::offered(state, session_id))
+                    .chain(crate::personal::skills::tool::offered(state, session_id))
                     .filter(|name| super::guard::offers(policy, name))
                     .map(str::to_string)
                     .chain(locked_tools)

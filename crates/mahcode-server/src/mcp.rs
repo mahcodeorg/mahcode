@@ -477,6 +477,10 @@ async fn handle_tools_call(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+    // It asks for itself who may use it, and its answer is the caller's own.
+    if name == crate::personal::skills::tool::NAME {
+        return Ok(crate::personal::skills::tool::call_mcp(state, session_id, &arguments).await);
+    }
     // A private bot stays listed and reachable for other bots: only its chat is
     // hidden. These two name bots and return nothing from a chat.
     let between_bots = matches!(

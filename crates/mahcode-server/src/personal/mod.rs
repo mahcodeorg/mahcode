@@ -13,6 +13,7 @@ pub mod permissions;
 pub(crate) mod policy;
 pub(crate) mod prompt;
 pub(crate) mod routes;
+pub(crate) mod skills;
 pub(crate) mod turn_limit;
 
 pub use permissions::{BotKind, BotPermissions};

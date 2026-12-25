@@ -55,6 +55,7 @@ fn tools_for(state: &AppState, caller: Option<SessionId>) -> Vec<Arc<dyn AsyncTo
         crate::telegram::tool::adapt_for_personal(&mut entries);
     }
     crate::personal::messages::tool::add_to(state, caller, &mut entries);
+    crate::personal::skills::tool::add_to(state, caller, &mut entries);
     entries
         .into_iter()
         .filter_map(|entry| {
