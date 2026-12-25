@@ -171,9 +171,9 @@ was off are handled when it starts (Telegram keeps them for 24 hours).
   note that they are data. Telegram's file path is never used as a path.
 - A personal bot's files go into its own folder instead ([`personal-bots.md`](personal-bots.md#telegram-step-2)); pictures are
   also kept as attachments.
-- Voice, video, video notes, audio, stickers, locations, contacts and anything
-  else get a one-line answer. There is no speech-to-text on the server
-  (dictation runs in the client).
+- Voice messages are transcribed ([Voice messages](#voice-messages)). Video,
+  video notes, audio files, stickers, locations, contacts and anything else get
+  a one-line answer.
 
 ### Files from a bot
 
@@ -220,8 +220,78 @@ was off are handled when it starts (Telegram keeps them for 24 hours).
 
 ### Left out
 
-Several people, groups, voice (and the other media above), "always allow" or
-mode changes from Telegram, requests of worker sessions.
+Several people, groups, the other media above, "always allow" or mode changes
+from Telegram, requests of worker sessions.
+
+## Voice messages
+
+Both Telegram bots. A `voice` message is turned into text on this computer and
+delivered as a normal user message: the caption (or quoted reply) first, then
+`[Voice message, transcribed: words may be misheard]` and the transcript. That
+line is the only prompt text voice adds. The person gets `🎤 …` back (cut at
+1000 characters) before the answer, and sees "typing" meanwhile.
+
+### Behaviour
+
+- Order within a chat session is kept: later messages wait for the transcript.
+  One recording is transcribed at a time, across both bots.
+- A spoken message answers an open question like typed text (also as a swipe
+  reply). It never approves a permission request, and is never a command.
+- Over 5 minutes (`voice::MAX_SECONDS`, or 10 MB), no speech, not set up, model file missing and
+  failure each get a short answer; nothing is delivered. Audio files and video
+  notes are not transcribed (they need further decoders).
+- Audio stays in memory and is never written to disk. `chat.json` holds the
+  file id until the transcript replaces it, so a restart delivers once. A
+  recording whose transcription was cut off twice is given up with a message.
+- A stop, unpairing or a switch turned off during transcription discards it.
+- Private bots: the transcript is an ordinary message, hidden like typed text.
+  No transcript or audio is logged.
+
+### Speech recognition
+
+A feature of the daemon, not of Telegram: `voice/` takes audio bytes and returns
+the text, the duration or a typed error, holds the one queue every caller waits
+in, and enforces the limit. Telegram's stated duration is checked before
+downloading, the decoded length again afterwards. Wording, the marker and the
+per-chat rules are in `telegram/`. The decoder reads Ogg/Opus only.
+
+
+- **Parakeet TDT 0.6B v3** (default, 25 European languages, CC BY 4.0) through
+  [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT),
+  compiled into the daemon (cargo feature `voice`, on by default), CPU only.
+  Building needs CMake and a C++ compiler. x86_64 needs AVX2/FMA/BMI2 (checked
+  at run time); `.cargo/config.toml` turns off build-machine tuning.
+- Runs on a thread of its own with at most 4 compute threads (half the cores),
+  at normal priority: at low priority a 7 s clip took 6 to 18 s on a busy
+  machine, against 1.6 s. Audio is given to the model in pieces of at most 60 s
+  cut at pauses, which halves peak memory (1.2 GB against 2.2 GB for 5 minutes
+  in one piece). There is a time limit, and the model is freed after 5 idle
+  minutes.
+- Opus is decoded by `opus-decoder` (pure Rust) and `ogg`; decoded audio is
+  capped at 5 minutes and a decoder panic is a failed message.
+- **Local server** instead: an OpenAI-compatible `/v1/audio/transcriptions`
+  address and model name. Every address the name resolves to must be loopback;
+  the connection is pinned to them, with no redirects or proxy. What that
+  server does with the audio is its own business.
+
+### Settings
+
+Settings → Speech recognition (`SpeechRecognitionSection.tsx`), stored in
+`<data_dir>/speech-recognition/`. The Telegram page only says whether voice
+messages work, with a link there when they do not. The model comes from **Download** (485 MB from
+Hugging Face at a pinned revision and SHA-256) or **a file on this computer**
+(checked to be a Parakeet GGUF, only ever read). Known places of other programs
+are offered. **Delete** removes mahcode's own download only. A Telegram message
+never starts a download. **Test** transcribes a bundled sentence
+(`voice/sample.ogg`, from FLEURS, CC BY 4.0).
+
+Routes: `/api/v1/speech-recognition` (GET, PUT), `/model` (POST, DELETE), `/test`
+(POST). No MCP tool changes them. Relay clients may read, download, delete and
+test; `PUT` is `403 relay_forbidden`. As elsewhere, a bot with shell access can
+call the local API.
+
+Code: `crates/mahcode-server/src/voice/`, `telegram/voice_in.rs`,
+`voice/routes.rs`; tests `tests_voice.rs` and `voice/*_tests.rs`.
 
 ## Personal bots: a second Telegram bot
 

@@ -22,7 +22,7 @@ const LABEL_CHARS: usize = 60;
 const DESCRIPTION_CHARS: usize = 150;
 /// More choices than this are answered by typing or in mahcode.
 const MAX_OPTIONS: usize = 12;
-const CLOSED_REPLY: &str = "That question is no longer open, so nothing was sent.";
+pub(super) const CLOSED_REPLY: &str = "That question is no longer open, so nothing was sent.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Ask {
@@ -306,6 +306,28 @@ impl Shared {
             ));
         }
         Some(self.claim_typed(index, text))
+    }
+
+    /// A transcribed message as the answer to the question `prompt_id`, taking
+    /// it out of the inbox; `false` when the question is no longer open.
+    pub(super) fn claim_spoken(
+        &mut self,
+        db: &Database,
+        message_id: MessageId,
+        prompt_id: &str,
+        text: &str,
+    ) -> bool {
+        let found = self.chat.prompts.iter().position(|p| {
+            p.id == prompt_id
+                && p.open()
+                && matches!(p.ask, Ask::Question { .. })
+                && self.serves_id(db, &p.bot_id)
+        });
+        let Some(index) = found else { return false };
+        self.claim_typed(index, text);
+        self.chat.inbox.retain(|m| m.message_id != message_id);
+        self.save_chat_logged();
+        true
     }
 
     fn claim_typed(&mut self, index: usize, text: &str) -> Vec<Action> {

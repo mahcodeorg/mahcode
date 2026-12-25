@@ -38,6 +38,7 @@ impl TelegramHandle {
                 choice: None,
                 files: Vec::new(),
                 album: None,
+                voice: None,
                 scheduled_at: Some(chrono::Utc::now().timestamp()),
             });
             shared.save_chat_logged();

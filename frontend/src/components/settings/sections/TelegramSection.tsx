@@ -7,6 +7,7 @@ import { Button, Spinner, inputClass } from '../../ui/primitives';
 import { Switch } from '../../ui/Switch';
 import { QrImage } from '../../telegram/QrImage';
 import { PersonalTelegramPart } from '../../telegram/PersonalTelegramPart';
+import { VoiceMessagesLine } from '../../telegram/VoiceMessagesLine';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../SettingsParts';
 
 export { QrImage };
@@ -324,6 +325,7 @@ export function TelegramSection({ api }: { api?: ApiClient }) {
       <SectionHeader title="Telegram" description="Chat with your bots from Telegram." />
       <TelegramView status={status} busy={busy} failure={failure} notice={notice} onAction={(action) => void onAction(action)} />
       <PersonalTelegramPart api={api} />
+      <VoiceMessagesLine api={api} />
     </div>
   );
 }

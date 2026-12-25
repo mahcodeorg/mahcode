@@ -198,4 +198,4 @@ One message per recipient per turn, 6 bot-to-bot messages without a person writi
 - A way for a personal bot to pass a message to the owner (a new tool, listed in `guard.rs` and `native.rs`, or it
   stays off).
 - Limits on a person's messages and on model use.
-- Groups, several people per bot, voice.
+- Groups, several people per bot. (Voice messages are in [`telegram.md`](telegram.md#voice-messages).)

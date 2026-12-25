@@ -338,6 +338,7 @@ mod held_messages;
 mod turn_queue;
 mod routes_relay;
 pub(crate) mod telegram;
+pub(crate) mod voice;
 mod routes_session_meta;
 mod session_delete;
 pub mod session_ttl;

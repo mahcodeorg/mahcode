@@ -112,7 +112,7 @@ pub(crate) struct Message {
     #[serde(default)]
     pub document: Option<FileInfo>,
     #[serde(default)]
-    pub voice: Option<Present>,
+    pub voice: Option<VoiceNote>,
     #[serde(default)]
     pub video_note: Option<Present>,
     #[serde(default)]
@@ -133,6 +133,17 @@ pub(crate) struct Message {
 /// A part of a message of which only the presence matters.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Present {}
+
+/// A recorded voice message (Ogg/Opus).
+#[derive(Debug, Deserialize)]
+pub(crate) struct VoiceNote {
+    pub file_id: String,
+    /// Seconds, as the sender's app says.
+    #[serde(default)]
+    pub duration: u32,
+    #[serde(default)]
+    pub file_size: Option<u64>,
+}
 
 /// A photo size or document that can be downloaded.
 #[derive(Debug, Deserialize)]

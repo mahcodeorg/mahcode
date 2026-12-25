@@ -1,0 +1,5 @@
+[env]
+# The speech engine (voice messages) is otherwise tuned to the building machine,
+# and a release built on one processor can crash on another. With this, x86_64
+# uses AVX2/FMA/F16C/BMI2 (checked at run time) and aarch64 the baseline.
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF"

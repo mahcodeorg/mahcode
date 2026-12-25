@@ -5,6 +5,7 @@ import {
   Gauge,
   Info,
   Keyboard,
+  Mic,
   Palette,
   Plug,
   Send,
@@ -21,6 +22,7 @@ export type SettingsSectionId =
   | 'appearance'
   | 'keyboard'
   | 'models'
+  | 'speech'
   | 'permissions'
   | 'automations'
   | 'mcp'
@@ -82,6 +84,13 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         keywords: 'llm provider api key context reasoning utility compact handoff summary',
         icon: Sparkles,
         iconClass: 'bg-indigo-500/15 text-indigo-600 ring-indigo-500/25 dark:text-indigo-300',
+      },
+      {
+        id: 'speech',
+        label: 'Speech recognition',
+        keywords: 'voice messages transcription audio microphone parakeet',
+        icon: Mic,
+        iconClass: 'bg-orange-500/15 text-orange-600 ring-orange-500/25 dark:text-orange-300',
       },
       {
         id: 'permissions',

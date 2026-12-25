@@ -13,6 +13,8 @@ RUN npm run build
 FROM rust:1-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    cmake \
+    g++ \
     pkg-config \
     libssl-dev \
     ca-certificates \
@@ -22,6 +24,8 @@ WORKDIR /workspace
 
 # Copy dependency manifests, project code, and the Web UI bundle to embed
 COPY Cargo.toml Cargo.lock ./
+# Build flags for the speech engine.
+COPY .cargo ./.cargo
 COPY crates ./crates
 COPY assets/avatars-3d/catalog.json ./assets/avatars-3d/catalog.json
 COPY --from=frontend /frontend/dist ./frontend/dist

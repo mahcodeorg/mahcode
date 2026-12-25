@@ -111,8 +111,7 @@ async fn too_large_too_many_and_unsupported_get_an_answer() {
     chat.reply_containing("big.zip is larger than 20 MB").await;
     chat.fake
         .media(OWNER, json!({ "voice": { "file_id": "v" } }));
-    chat.reply_containing("Voice messages are not supported yet. Please send text.")
-        .await;
+    chat.reply_containing("transcription is not set up").await;
     chat.fake.media(OWNER, json!({ "sticker": {} }));
     chat.reply_containing("Stickers are not supported").await;
     chat.fake.media(OWNER, json!({ "poll": {} }));

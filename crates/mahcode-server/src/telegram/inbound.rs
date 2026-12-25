@@ -20,7 +20,7 @@ pub(super) const HELP: &str = "This chat talks to your mahcode Project Bots.\n\n
 • /stop stops what the current bot is doing (or reply /stop to its message).\n\
 • Send photos and files, with or without a caption.\n\
 • A bot's question or permission request comes with buttons.\n\
-• Voice messages are not supported.\n\n\
+• Voice messages are turned into text on this computer.\n\n\
 Bots appear here when Telegram is switched on in their settings.";
 const NO_BOTS: &str = "No bot has Telegram switched on. Turn it on in a bot's settings in mahcode.";
 const UNKNOWN_REPLY: &str =
@@ -154,6 +154,7 @@ impl Shared {
             choice: None,
             files: Vec::new(),
             album: None,
+            voice: None,
             scheduled_at: None,
         });
         vec![Action::Deliver(message_id)]
@@ -298,6 +299,7 @@ impl Shared {
             }),
             files: Vec::new(),
             album: None,
+            voice: None,
             scheduled_at: None,
         });
         vec![Action::Say {

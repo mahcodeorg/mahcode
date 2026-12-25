@@ -6,9 +6,10 @@
 //! crash is recognised by the transcript and never runs twice.
 
 use mahcode_core::{Message, MessageId, SessionId};
+use tokio::sync::oneshot;
 
 use super::TelegramHandle;
-use super::chat_store::Inbound;
+use super::chat_store::{Inbound, Target};
 use crate::db::Database;
 use crate::routes::AppState;
 use crate::session_steer::{SteerOutcome, SteerStart, begin_steer};
@@ -20,6 +21,9 @@ pub(crate) const VIA: &str = "telegram";
 pub(super) fn persisted(db: &Database, message_id: MessageId) -> bool {
     db.message_exists(message_id).unwrap_or(false)
 }
+
+/// Held by a delivery until the next message of its session may follow.
+pub(super) type Queued = oneshot::Sender<()>;
 
 enum Outcome {
     /// In the transcript; the answer watcher takes over.
@@ -33,6 +37,7 @@ async fn put_into_session(
     session_id: SessionId,
     message_id: MessageId,
     content: String,
+    queued: Queued,
 ) -> Outcome {
     if crate::combine_state::active_combine(&session_id).is_some() {
         return Outcome::Refused("This chat is being combined right now. Send it again later.");
@@ -45,8 +50,8 @@ async fn put_into_session(
     crate::message_origin::register_pending_via(message_id, VIA);
     let ticket = QueuedTurn::enter(&state.db, session_id);
     let epoch = state.db.turn_epoch(session_id);
-    if let SteerStart::Pending(pending) =
-        begin_steer(state, session_id, message_id, content.clone(), true)
+    let steer = begin_steer(state, session_id, message_id, content.clone(), true);
+    if let SteerStart::Pending(pending) = steer
         && pending.finish().await == SteerOutcome::Accepted
     {
         // A steer is not announced by the turn; clients that already have
@@ -56,6 +61,8 @@ async fn put_into_session(
         crate::message_origin::publish_user_message_added(state, &message);
         return Outcome::Delivered;
     }
+    // Its place behind the earlier messages is taken; the next may follow.
+    drop(queued);
     crate::turn_queue::dispatch_turn_queued(
         state.clone(),
         session_id,
@@ -79,7 +86,7 @@ impl TelegramHandle {
     /// Deliver the stored message `message_id` in the background.
     pub(super) fn deliver(&self, message_id: MessageId) {
         let Some(state) = self.app() else { return };
-        let message = {
+        let (message, earlier, queued) = {
             let mut shared = self.lock();
             let found = shared
                 .chat
@@ -88,18 +95,52 @@ impl TelegramHandle {
                 .find(|m| m.message_id == message_id)
                 .cloned();
             match found {
-                Some(message) if shared.in_flight.insert(message_id) => message,
+                Some(message) if shared.in_flight.insert(message_id) => {
+                    // Lined up now, in the order of the calls, so a message
+                    // cannot overtake one still being downloaded or heard.
+                    let (queued, next) = oneshot::channel();
+                    let earlier = message
+                        .target
+                        .as_ref()
+                        .and_then(|t| shared.order.insert(t.session_id, next));
+                    (message, earlier, queued)
+                }
                 _ => return,
             }
         };
         let handle = self.clone();
         tokio::spawn(async move {
-            handle.deliver_now(state, message).await;
+            handle.deliver_now(state, message, earlier, queued).await;
             handle.lock().in_flight.remove(&message_id);
         });
     }
 
-    async fn deliver_now(&self, state: AppState, message: Inbound) {
+    /// Whether the bot may still be talked to in the message's chat.
+    fn still_usable(&self, state: &AppState, message: &Inbound, target: &Target) -> bool {
+        let bot = state.db.get_bot(&target.bot_id).ok().flatten();
+        bot.is_some_and(|bot| {
+            bot.session_id == target.session_id
+                && self.allowed(&state.db, &bot, message.chat_id)
+        })
+    }
+
+    async fn refuse_unusable(&self, message: &Inbound) {
+        self.drop_inbound(&[message.message_id]);
+        self.say(
+            message.chat_id,
+            "Your message was not delivered: that bot is gone or has Telegram switched off.",
+            &[],
+        )
+        .await;
+    }
+
+    async fn deliver_now(
+        &self,
+        state: AppState,
+        message: Inbound,
+        earlier: Option<oneshot::Receiver<()>>,
+        queued: Queued,
+    ) {
         let Some(target) = message.target.clone() else {
             return;
         };
@@ -108,22 +149,18 @@ impl TelegramHandle {
         }
         // The bot may be gone or switched off since the message was stored;
         // dispatching to a deleted session would create a new one.
-        let bot = state.db.get_bot(&target.bot_id).ok().flatten();
-        let usable = bot.is_some_and(|bot| {
-            bot.session_id == target.session_id
-                && self.allowed(&state.db, &bot, message.chat_id)
-        });
-        if !usable {
-            self.drop_inbound(&[message.message_id]);
-            self.say(
-                message.chat_id,
-                "Your message was not delivered: that bot is gone or has Telegram switched off.",
-                &[],
-            )
-            .await;
+        if !self.still_usable(&state, &message, &target) {
+            self.refuse_unusable(&message).await;
             return;
         }
-        let Some((content, saved)) = self.gather(&state, &message, &target).await else {
+        // Taken first: a stop while this waits must still discard the message.
+        let epoch = state.db.turn_epoch(target.session_id);
+        if let Some(earlier) = earlier {
+            // Ends when the earlier delivery lets go.
+            let _ = earlier.await;
+        }
+        let Some((message, saved, heard)) = self.gather(&state, &message, &target, epoch).await
+        else {
             return;
         };
         // Unpaired or unlinked while its files were downloading.
@@ -131,8 +168,31 @@ impl TelegramHandle {
             crate::telegram::files_in::remove(&saved).await;
             return;
         }
+        if let Some(transcript) = heard {
+            // Transcribing takes long enough for a switch to have changed.
+            if !self.still_usable(&state, &message, &target) {
+                self.refuse_unusable(&message).await;
+                return;
+            }
+            let text = crate::telegram::voice_in::echo(&transcript);
+            self.say(message.chat_id, &text, &[]).await;
+        }
+        let answers = message.voice.as_ref().and_then(|v| v.answers.clone());
+        if let Some(prompt_id) = answers {
+            let claimed = self.lock().claim_spoken(
+                &state.db,
+                message.message_id,
+                &prompt_id,
+                &message.content,
+            );
+            if claimed {
+                self.respond(prompt_id, None).await;
+                return;
+            }
+        }
+        let content = message.content.clone();
         let outcome =
-            put_into_session(&state, target.session_id, message.message_id, content).await;
+            put_into_session(&state, target.session_id, message.message_id, content, queued).await;
         let Outcome::Refused(why) = outcome else {
             return;
         };

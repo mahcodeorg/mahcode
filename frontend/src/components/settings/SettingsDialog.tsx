@@ -15,6 +15,7 @@ import { McpSection } from './sections/McpSection';
 import { ModelsSection } from './sections/ModelsSection';
 import { PermissionsSection } from './sections/PermissionsSection';
 import { ServerSection } from './sections/ServerSection';
+import { SpeechRecognitionSection } from './sections/SpeechRecognitionSection';
 import { TelegramSection } from './sections/TelegramSection';
 import { SettingsShell, type SettingsNavGroup } from './SettingsShell';
 import { filterNav, stepSection, type SettingsSectionId } from './settingsNav';
@@ -84,6 +85,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
         );
       case 'mcp':
         return <McpSection api={api} sessionId={props.activeSessionId} />;
+      case 'speech':
+        return <SpeechRecognitionSection api={api} />;
       case 'telegram':
         return <TelegramSection api={api} />;
       case 'server':
