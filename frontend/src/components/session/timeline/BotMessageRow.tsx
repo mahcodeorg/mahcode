@@ -7,6 +7,9 @@ import { OriginMessageRow } from './TimelineRow';
 /** How the daemon heads a message from another personal bot. */
 const HEADER = '[From another bot: ';
 
+/** What the daemon sends in place of a private bot's words. */
+export const PRIVATE_PLACEHOLDER = 'This bot is private';
+
 export function isBotMessage(text: string): boolean {
   return text.startsWith(HEADER);
 }
@@ -37,7 +40,7 @@ export function BotMessageRow({ originSessionId, originTitle, text, time, onOpen
       kind="message"
       originTitle={sender?.belongs_to ? `${name} (${sender.belongs_to})` : name}
       originSessionId={originSessionId}
-      body={botMessageBody(text)}
+      body={isBotMessage(text) ? botMessageBody(text) : text}
       time={time}
       onOpen={onOpen}
       icon={sender ? <BotAvatar icon={sender.icon} sizeClass="h-4 w-4" roundedClass="rounded" animate={false} /> : undefined}

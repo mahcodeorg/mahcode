@@ -9,7 +9,7 @@ import { isLocked } from '../../bots/permissionState';
 import { usePersonalTelegram } from '../../telegram/usePersonalTelegram';
 
 export interface PersonalBotRowsProps {
-  bot: Pick<BotView, 'folder' | 'permissions'> & Partial<Pick<BotView, 'status' | 'belongs_to'>>;
+  bot: Pick<BotView, 'folder' | 'permissions'> & Partial<Pick<BotView, 'status' | 'private' | 'belongs_to'>>;
   onOpenPermissions?: () => void;
   api?: ApiClient;
   botId?: string;
@@ -64,16 +64,24 @@ export function BlockedAttempts({ items }: { items: readonly BlockedAttempt[] })
               {new Date(item.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
             </span>{' '}
             <span className="font-medium">{item.tool}</span>{' '}
-            <span className="break-all">{item.detail}</span>
+            {item.detail ? <span className="break-all">{item.detail}</span> : null}
           </li>
         ))}
       </ul>
+      {items.every((item) => !item.detail) && (
+        <p className="text-[11px] leading-snug text-faint">Details are hidden while the chat is private.</p>
+      )}
     </div>
   );
 }
 
 /** Reloads when the bot starts or finishes a turn. */
-function useBlockedAttempts(api: ApiClient | undefined, botId: string | undefined, status?: string) {
+function useBlockedAttempts(
+  api: ApiClient | undefined,
+  botId: string | undefined,
+  status?: string,
+  isPrivate?: boolean,
+) {
   const [items, setItems] = useState<readonly BlockedAttempt[]>([]);
   useEffect(() => {
     if (!api || !botId) return;
@@ -89,7 +97,8 @@ function useBlockedAttempts(api: ApiClient | undefined, botId: string | undefine
     return () => {
       active = false;
     };
-  }, [api, botId, status]);
+    // Turning private chat on must drop the details already loaded.
+  }, [api, botId, status, isPrivate]);
   return items;
 }
 
@@ -97,7 +106,7 @@ export function PersonalBotRows({ bot, onOpenPermissions, api, botId, onOpenTele
   const on = PERMISSION_KEYS.filter((key) => bot.permissions?.[key]).length;
   const locked = isLocked(bot.permissions ?? {});
   const Icon = locked ? Lock : LockOpen;
-  const blocked = useBlockedAttempts(api, botId, bot.status);
+  const blocked = useBlockedAttempts(api, botId, bot.status, bot.private);
   return (
     <section aria-label="Personal bot" className="space-y-1 px-2.5 py-1">
       {bot.belongs_to ? (

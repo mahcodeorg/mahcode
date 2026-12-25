@@ -27,7 +27,7 @@ import { ToolCard } from './ToolCard';
 import { TurnHeader } from './TurnHeader';
 import { WorkerFeedbackCard } from './WorkerFeedbackCard';
 import { OriginMessageRow } from './timeline/TimelineRow';
-import { BotMessageRow, isBotMessage } from './timeline/BotMessageRow';
+import { BotMessageRow, isBotMessage, PRIVATE_PLACEHOLDER } from './timeline/BotMessageRow';
 import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
 import { SessionEmptyState } from './SessionEmptyState';
 import { shouldAutoFill, shouldTrim } from './transcriptPaging';
@@ -566,7 +566,7 @@ const Row = memo(function Row({
       const originId = item.originSessionId;
       const time = formatMessageTime(item.createdAt) ?? undefined;
       const open = onOpenSession ? () => onOpenSession(originId) : undefined;
-      if (isBotMessage(item.text)) {
+      if (isBotMessage(item.text) || item.text === PRIVATE_PLACEHOLDER) {
         return <BotMessageRow originSessionId={originId} originTitle={item.originTitle} text={item.text} time={time} onOpen={open} />;
       }
       const originTitle = item.originTitle?.trim() || 'another session';

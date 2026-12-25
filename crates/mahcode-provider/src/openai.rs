@@ -6,6 +6,7 @@
 //! The SSE parsing logic lives in [`parse_chat_completion_chunk`], a pure
 //! function so it can be unit-tested deterministically without any network.
 
+use crate::text_files::TextFiles;
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
@@ -153,7 +154,8 @@ impl OpenAiProvider {
                 messages.push(ChatMessage::tool_images(std::mem::take(&mut pending_images)));
             }
             let include_images = Some(idx) == last_user_idx;
-            messages.push(ChatMessage::from_core_with_image_policy(m, include_images));
+            let files = if include_images { &req.text_files } else { &TextFiles::None };
+            messages.push(ChatMessage::from_core_with_image_policy(m, files));
             if m.role == Role::Tool && tool_images.contains(&idx) {
                 pending_images.extend(m.tool_results.iter().flat_map(|r| &r.images).map(|image| {
                     ChatContentPart::ImageUrl {
@@ -442,10 +444,10 @@ impl ChatMessage {
 
     #[allow(dead_code)]
     fn from_core(message: &Message) -> Self {
-        Self::from_core_with_image_policy(message, true)
+        Self::from_core_with_image_policy(message, &TextFiles::Anywhere)
     }
 
-    fn from_core_with_image_policy(message: &Message, include_images: bool) -> Self {
+    fn from_core_with_image_policy(message: &Message, files: &TextFiles) -> Self {
         let role = match message.role {
             Role::System => "system",
             Role::User => "user",
@@ -478,29 +480,27 @@ impl ChatMessage {
             None
         };
 
-        let content = if message.role == Role::User && include_images {
+        let content = if message.role == Role::User && *files != TextFiles::None {
             let mut parts = Vec::new();
             let mut has_image = false;
             let image_files = find_image_files_in_text(&message.content);
             for p in &image_files {
                 if let Some(ext) = p.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()) {
-                    if let Ok(bytes) = std::fs::read(p) {
-                        if bytes.len() <= 10 * 1024 * 1024 {
-                            use base64::Engine;
-                            let mime = match ext.as_str() {
-                                "jpg" | "jpeg" => "image/jpeg",
-                                "png" => "image/png",
-                                "webp" => "image/webp",
-                                "gif" => "image/gif",
-                                _ => "application/octet-stream",
-                            };
-                            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-                            let data_url = format!("data:{};base64,{}", mime, b64);
-                            parts.push(ChatContentPart::ImageUrl {
-                                image_url: ImageUrlObject { url: data_url },
-                            });
-                            has_image = true;
-                        }
+                    if let Some(bytes) = files.read(p) {
+                        use base64::Engine;
+                        let mime = match ext.as_str() {
+                            "jpg" | "jpeg" => "image/jpeg",
+                            "png" => "image/png",
+                            "webp" => "image/webp",
+                            "gif" => "image/gif",
+                            _ => "application/octet-stream",
+                        };
+                        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                        let data_url = format!("data:{};base64,{}", mime, b64);
+                        parts.push(ChatContentPart::ImageUrl {
+                            image_url: ImageUrlObject { url: data_url },
+                        });
+                        has_image = true;
                     }
                 }
             }

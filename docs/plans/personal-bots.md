@@ -65,6 +65,7 @@ While locked:
 | What | Rule |
 | --- | --- |
 | File tools, `send_telegram` files | Resolved component by component inside the folder (symlinks, `..`, absolute paths). On Linux the tool also runs on a thread under Landlock. |
+| Images named by path in a message | Sent to the model only from the folder or the chat's attachments, judged by the file opened. Background model calls attach no files. |
 | Run commands | bubblewrap: folder read-write, `/usr` and a few `/etc` files read-only, private `/tmp`, `/proc`, `/dev`, new user, pid, ipc and network namespaces, clean environment, dies with the daemon. No home, sockets or network. |
 | No bwrap, or not Linux | Commands are refused; the settings page says why. |
 | Web fetch | Public http(s) addresses only, checked after DNS and on every redirect; the connection is pinned to the checked address. |
@@ -88,7 +89,7 @@ Unlocked, a bot behaves as before; with commands on, its file limits cannot hold
 - Files the bot writes are untrusted: opening or running them yourself is outside the lock.
 - A background process started while unlocked that detached itself (`setsid`, `nohup`) survives locking.
 - A running turn keeps its old switches until the next message.
-- Attachments stored outside the folder, such as documents sent over Telegram, cannot be read by file tools.
+- Attachments stored outside the folder, such as files added in the app, cannot be read by file tools.
 - Claude Code's web search runs at Anthropic; it is allowed with the web switch.
 
 ## How each engine enforces them
@@ -111,8 +112,47 @@ The settings page shows the engine's note next to the switch.
 - One person per bot and one bot per Telegram account, joined by a single-use link that lasts 7 days.
 - A paired bot gets `send_telegram` (no switch) and one charter line. Its scheduled runs are answered to its person.
 - Images in an answer arrive as photos, within the bot's folder limits ([`telegram.md`](telegram.md#images-in-an-answer)).
-- The owner can read the chat in the app, and the greeting says so. What the owner types there is answered there only.
+- Unless the chat is private, the owner can read it in the app, and the greeting says which applies. What the owner
+  types there is answered there only.
 - Unpairing or deleting the bot ends access at once. A turn already running finishes, but nothing more is sent.
+
+Files the person sends are written to `Telegram files/` in the bot's folder, under a new name if one is taken, and the bot
+is told that path. A picture is also kept as a chat attachment, so the apps show it. If the folder cannot take a file
+(for example `Telegram files` is a link), the file stays an attachment and both the bot and the person are told.
+
+## Private chat
+
+A per-bot switch, off by default, for personal bots only. Only the owner changes it, in the app
+(`PUT /api/bots/{id}/private`); no tool or chat message does. The text is **hidden, not encrypted**.
+
+- While private, the app and the TUI say "This bot is private". Name, avatar, model, context size, status, settings,
+  compaction, token usage and Stop stay.
+- Schedules keep their timing controls; name and prompt are hidden and cannot be replaced.
+- Turning it on hides at once. The person is told on Telegram, retried until Telegram accepts it.
+- Turning it off needs the bot's name. Everybody who was ever told the chat is private is told first that it is now
+  visible, whether still paired or not, so unpairing is no shortcut. Only then is it shown; otherwise it stays private.
+  With nobody to tell, the typed name is enough.
+- State is in `bot_privacy`, `bot_privacy_told` and `bot_privacy_memories`, so a restart continues where it was.
+
+Code: `crates/mahcode-server/src/privacy/`. Every HTTP route is classified in `gate.rs`; a test fails on an unlisted
+one. WebSocket messages pass `events.rs`. MCP tools are checked in `tools.rs` only when the caller is a personal bot
+or a session it started. Project bots, plain sessions and external MCP clients see everything, by decision.
+
+A private chat also keeps the lock's details back: `GET /api/bots/{id}/blocked` returns time and tool only, and the
+owner's Telegram notice gives the bot's name, the tool and the count. The locked tools on `/api/mcp` reach only the
+bot's own folder, the public web and its own background processes.
+
+What can still show the text:
+
+- The database, transcript files and the bot's folder on disk, to whoever uses this computer.
+- Another personal bot that is **unlocked** and has commands or "files elsewhere" can read them, or call the local
+  API, including the switch. A locked bot cannot (see [the lock](#the-lock) and its limits). A locked bot whose folder
+  contains the private bot's folder can read the files saved there.
+- A project bot, plain session or outside MCP client that reads the chat may quote it in its own transcript.
+- Text a private bot writes into another session is hidden only where its origin is recorded.
+
+If the person blocked the bot, or the Telegram bot was disconnected or replaced, the chat cannot be revealed: the
+notice has to arrive first. The settings page says so.
 
 ## Not built
 

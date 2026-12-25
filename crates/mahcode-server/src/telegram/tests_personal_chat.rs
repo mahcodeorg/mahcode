@@ -1,5 +1,7 @@
 //! Chatting with a personal bot, and who hears what.
 
+use std::path::Path;
+
 use super::*;
 use crate::db::automations::AutomationRecord;
 
@@ -248,7 +250,14 @@ async fn files_go_both_ways_and_only_from_where_the_bot_may() {
     both.told(ANNA, "reply").await;
     let heard = both.chat.heard(&nova);
     let saved = heard[0].lines().last().unwrap().to_string();
-    assert_eq!(std::fs::read(&saved).unwrap(), b"from anna");
+    assert_eq!(saved, "Telegram files/note.txt");
+    let kept = both.chat.dir.path().join("folder-Nova").join(&saved);
+    assert_eq!(std::fs::read(kept).unwrap(), b"from anna");
+    // The locked bot can open what its person sent.
+    let args = json!({ "path": saved });
+    let read = crate::personal::lock::mcp::call(&both.chat.state, Some(nova.session_id), "read", args);
+    let read = read.await.expect("a locked bot's read").to_string();
+    assert!(read.contains("from anna"), "{read}");
 
     let own = both.chat.dir.path().join("folder-Nova/out.txt");
     // Outside the data directory, like a real "elsewhere".
@@ -311,4 +320,43 @@ async fn refused_attempts_reach_the_owner_once_and_only_on_the_system_bot() {
     // The person chatting with the bot hears nothing of it.
     assert!(both.to(ANNA).iter().all(|text| !text.contains("refused")));
     assert_eq!(both.chat.state.db.lock_blocks(&nova.id, 9).unwrap().len(), 3);
+}
+
+async fn sends(both: &Both, id: &str, bytes: &[u8], parts: Value) {
+    both.pal.file_bytes(id, bytes);
+    both.pal.media(ANNA, parts);
+    both.told(ANNA, "reply").await;
+}
+
+const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\nnot really";
+
+#[tokio::test]
+async fn a_picture_is_still_an_attachment_and_also_in_the_bots_folder() {
+    let (both, nova, _, _) = crowd().await;
+    let photo = json!({ "photo": [{ "file_id": "p", "file_size": 20 }] });
+    sends(&both, "p", PICTURE, photo).await;
+    let heard = both.chat.heard(&nova);
+    let attachments = both.chat.state.transcript_mgr.attachments_dir(&nova.session_id);
+    let shown = heard[0].lines().find(|l| l.starts_with('/')).unwrap();
+    assert!(Path::new(shown).starts_with(std::path::absolute(attachments).unwrap()));
+    assert!(heard[0].contains("saved in your folder: Telegram files/photo.png]"), "{heard:?}");
+    let kept = both.chat.dir.path().join("folder-Nova/Telegram files/photo.png");
+    assert_eq!(std::fs::read(kept).unwrap(), PICTURE);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_that_cannot_take_a_file_is_said_and_the_file_still_arrives() {
+    let (both, nova, _, _) = crowd().await;
+    let outside = tempfile::TempDir::new().unwrap();
+    let link = both.chat.dir.path().join("folder-Nova/Telegram files");
+    std::os::unix::fs::symlink(outside.path(), link).unwrap();
+    let document = json!({ "document": { "file_id": "d", "file_name": "../../bill.pdf" } });
+    sends(&both, "d", b"%PDF", document).await;
+    let heard = both.chat.heard(&nova);
+    assert!(heard[0].contains("could not be saved in your folder"), "{heard:?}");
+    let fallback = Path::new(heard[0].lines().last().unwrap());
+    assert_eq!(std::fs::read(fallback).unwrap(), b"%PDF");
+    both.told(ANNA, "I could not save bill.pdf").await;
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
 }

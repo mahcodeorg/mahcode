@@ -26,10 +26,13 @@ fn personal_bot(db: &Database, bot_id: &str) -> Option<BotRecord> {
         .filter(|bot| bot.kind == BotKind::Personal)
 }
 
-fn greeting(name: &str) -> String {
-    format!(
-        "Hi, I'm {name}. You're paired with me now, so just write here. The owner of this mahcode can read our chat in the app."
-    )
+fn greeting(name: &str, private: bool) -> String {
+    let owner = if private {
+        "This chat is private: the owner of this mahcode can't see our messages in the app."
+    } else {
+        "The owner of this mahcode can read our chat in the app."
+    };
+    format!("Hi, I'm {name}. You're paired with me now, so just write here. {owner}")
 }
 
 impl Shared {
@@ -232,6 +235,7 @@ impl TelegramHandle {
             }
             return None;
         }
-        Some((chat_id, greeting(&bot.name)))
+        let private = crate::privacy::switch::paired(&db, &bot.id, chat_id);
+        Some((chat_id, greeting(&bot.name, private)))
     }
 }

@@ -76,6 +76,8 @@ export interface SessionRecord
   agent: string;
   title: string | null;
   status: SessionStatus;
+  /** Set for a session of a private bot; its chat is not shown. */
+  private?: boolean;
   selected_model?: string | null;
   model_selected_at?: Timestamp | null;
   last_outcome?: string | null;

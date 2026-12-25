@@ -296,6 +296,8 @@ impl ContextAssembler {
         request.thinking = self.config.thinking.clone();
         request.inference_session_id = self.config.inference_session_id.clone();
         request.supports_images = self.supports_images;
+        // A conversation turn: images named by path go with it.
+        request.text_files = mahcode_provider::TextFiles::Anywhere;
 
         Ok(request)
     }

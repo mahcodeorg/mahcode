@@ -191,7 +191,7 @@ export function useSessionOverview({
     () => (attachedSessions && bot ? attachedSessions.filter((s) => s.owner_session_id === bot.session_id) : []),
     [attachedSessions, bot],
   );
-  const botContext = useBotContext(api, socket, bot && botActions && bot.context_enabled ? bot.id : null);
+  const botContext = useBotContext(api, socket, bot && botActions && bot.context_enabled && !bot.private ? bot.id : null);
   const { dialog, setDialog, closeDialog } = useOverviewDialog(sessionId);
   /** Opening a dialog dismisses the popover, which would otherwise cover it. */
   const openDialog = useCallback(

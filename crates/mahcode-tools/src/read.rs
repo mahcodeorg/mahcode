@@ -475,6 +475,28 @@ fn get_image_dimensions(path: &Path) -> Option<(u32, u32)> {
     None
 }
 
+/// The file name is data to the script, never part of its source: a name can
+/// hold quotes and `\(...)`, which Swift would run.
+#[cfg(any(target_os = "macos", test))]
+const OCR_SCRIPT: &str = r#"
+import Vision
+import Foundation
+
+let path = ProcessInfo.processInfo.environment["MAHCODE_OCR_PATH"]!
+let imageURL = URL(fileURLWithPath: path)
+let request = VNRecognizeTextRequest { (request, error) in
+    guard let observations = request.results as? [VNRecognizedTextObservation] else { return }
+    for o in observations {
+        if let top = o.topCandidates(1).first { print(top.string) }
+    }
+}
+request.recognitionLevel = .accurate
+let handler = VNImageRequestHandler(url: imageURL, options: [:])
+try? handler.perform([request])
+"#;
+#[cfg(any(target_os = "macos", test))]
+const OCR_PATH_VAR: &str = "MAHCODE_OCR_PATH";
+
 fn run_ocr_if_available(path: &Path) -> Option<String> {
     #[cfg(not(target_os = "macos"))]
     let _ = path;
@@ -482,28 +504,11 @@ fn run_ocr_if_available(path: &Path) -> Option<String> {
     {
         use mahcode_core::ScrubSensitiveEnv;
         use std::process::Command;
-        let script = format!(
-            r#"
-import Vision
-import Foundation
-
-let imageURL = URL(fileURLWithPath: "{}")
-let request = VNRecognizeTextRequest {{ (request, error) in
-    guard let observations = request.results as? [VNRecognizedTextObservation] else {{ return }}
-    for o in observations {{
-        if let top = o.topCandidates(1).first {{ print(top.string) }}
-    }}
-}}
-request.recognitionLevel = .accurate
-let handler = VNImageRequestHandler(url: imageURL, options: [:])
-try? handler.perform([request])
-"#,
-            path.display()
-        );
         let output = Command::new("swift")
             .scrub_sensitive_env()
             .arg("-e")
-            .arg(&script)
+            .arg(OCR_SCRIPT)
+            .env(OCR_PATH_VAR, path)
             .output()
             .ok()?;
         if output.status.success() {

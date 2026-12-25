@@ -21,7 +21,7 @@ use mahcode_agent::{
     subagent_tool_policy::filter_registry,
     system_prompts::manager_system_prompt,
 };
-use mahcode_core::{EventBus, Message, MessageId, Session, SessionId, SessionStatus, SystemEvent, tool::ToolRegistry};
+use mahcode_core::{Message, MessageId, Session, SessionId, SessionStatus, SystemEvent, tool::ToolRegistry};
 use mahcode_core::tool_deferral::{OnDemandSettings, ToolSource};
 use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
@@ -34,10 +34,13 @@ use crate::web_tools::register_web_tools;
 
 #[cfg(test)]
 use crate::dispatch_provider::resolve_provider;
+use crate::personal::lock::attach::provider_for;
 pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
 
 #[path = "dispatch_history.rs"]
 mod history;
+#[path = "dispatch_outcome.rs"]
+mod outcome;
 #[path = "dispatch_live_persistence.rs"]
 mod live_persistence;
 #[path = "dispatch_question.rs"]
@@ -45,6 +48,8 @@ mod question;
 #[path = "dispatch_session.rs"]
 mod session_bootstrap;
 pub(crate) use session_bootstrap::load_or_create_session;
+use outcome::{child_status_tool, fault_turn};
+pub(crate) use outcome::publish_error;
 pub(crate) use question::{event_from_pending_question, question_requested_event};
 pub(crate) use question::dispatch_answer_question_locked;
 pub use question::dispatch_answer_question;
@@ -213,6 +218,10 @@ pub(crate) async fn dispatch_turn_locked(
     if let Some(policy) = &locked {
         workspace_root = policy.folder.clone();
     }
+    // What a path written in a message may send to the model.
+    let file_roots: Option<Arc<[std::path::PathBuf]>> = locked.as_ref().map(|policy| {
+        Arc::from([policy.folder.clone(), state.transcript_mgr.attachments_dir(&session_id)])
+    });
     let locked = locked.is_some();
 
     // --- 3. Snapshot history before the user message is appended ------------
@@ -516,7 +525,7 @@ pub(crate) async fn dispatch_turn_locked(
     }
 
     // --- 8. Provider + context assembler ------------------------------------
-    let provider = resolve_provider_for_model(&state, &base_model_id);
+    let provider = provider_for(&state, &base_model_id, file_roots.as_ref());
     tracing::info!(
         %session_id,
         model = %base_model_id,
@@ -602,10 +611,11 @@ pub(crate) async fn dispatch_turn_locked(
     .with_available_models(state.available_model_ids())
     .with_provider_resolver({
         let state = subagent_provider_state.clone();
+        let roots = file_roots.clone();
         move |model_id| {
             state
                 .model_is_available(model_id)
-                .then(|| resolve_provider_for_model(&state, model_id))
+                .then(|| provider_for(&state, model_id, roots.as_ref()))
         }
     })
     .with_model_context_window_resolver({
@@ -637,10 +647,11 @@ pub(crate) async fn dispatch_turn_locked(
     .with_available_models(state.available_model_ids())
     .with_provider_resolver({
         let state = subagent_provider_state;
+        let roots = file_roots.clone();
         move |model_id| {
             state
                 .model_is_available(model_id)
-                .then(|| resolve_provider_for_model(&state, model_id))
+                .then(|| provider_for(&state, model_id, roots.as_ref()))
         }
     })
     .with_model_context_window_resolver({
@@ -819,7 +830,7 @@ pub(crate) async fn dispatch_turn_locked(
                 .model_is_available(model_id)
                 .then_some(model_id)
                 .filter(|model_id| !crate::utility_model::is_cli_model(model_id))
-                .map(|model_id| resolve_provider_for_model(&state, model_id))
+                .map(|model_id| provider_for(&state, model_id, file_roots.as_ref()))
         })
     });
 
@@ -959,37 +970,6 @@ pub(crate) async fn dispatch_turn_locked(
         selected_model_id,
         watchdog_owner,
     );
-}
-
-/// The `mcp_status` tool of spawned subagents.
-fn child_status_tool(
-    state: &AppState,
-    statuses: &[crate::mcp_client::McpServerStatus],
-    builtin: bool,
-) -> Arc<dyn mahcode_core::tool::AsyncTool> {
-    let mut statuses = statuses.to_vec();
-    if builtin {
-        statuses.insert(0, crate::native_mcp::status(state));
-    }
-    crate::mcp_client::status_tool(statuses)
-}
-
-fn fault_turn(state: &AppState, session_id: SessionId, message: String) {
-    let _ = state.db.finish_session_run_with_error(&session_id, SessionStatus::Faulted, "failed", Some(&message));
-    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-        session_id,
-        status: SessionStatus::Faulted,
-    });
-    crate::bot_quota_resume::spawn_check_for_session(state, session_id);
-    publish_error(&state.event_bus, session_id, message);
-}
-
-/// Best-effort publication of an error event for `session_id`.
-pub(crate) fn publish_error(bus: &EventBus, session_id: SessionId, message: String) {
-    let _ = bus.publish(SystemEvent::ErrorOccurred {
-        session_id: Some(session_id),
-        message,
-    });
 }
 
 #[cfg(test)]

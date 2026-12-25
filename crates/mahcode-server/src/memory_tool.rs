@@ -181,11 +181,12 @@ impl MemoryTool {
                     .and_then(Value::as_u64)
                     .unwrap_or(8)
                     .clamp(1, 25) as u32;
-                let records = self
+                let mut records = self
                     .state
                     .db
                     .search_memories(query, project_id.as_deref(), limit)
                     .map_err(map_server_err)?;
+                crate::privacy::tools::retain_memories(&self.state, ctx.session_id, &mut records);
                 Ok(ToolResult {
                     call_id: call_id.to_string(),
                     output: format_memory_lines(&records),
@@ -219,11 +220,12 @@ impl MemoryTool {
                     limit,
                     offset: 0,
                 };
-                let records = self
+                let mut records = self
                     .state
                     .db
                     .list_memories(&filter)
                     .map_err(map_server_err)?;
+                crate::privacy::tools::retain_memories(&self.state, ctx.session_id, &mut records);
                 Ok(ToolResult {
                     call_id: call_id.to_string(),
                     output: format_memory_lines(&records),
@@ -259,6 +261,9 @@ impl MemoryTool {
                 let (record, deduped) =
                     remember_memory(&self.state, content, kind, scope, project_id.as_deref())
                         .map_err(map_server_err)?;
+                if !deduped {
+                    crate::privacy::tools::note_memory(&self.state, Some(ctx.session_id), &record.id);
+                }
                 let verb = if deduped {
                     "Confirmed existing memory"
                 } else {

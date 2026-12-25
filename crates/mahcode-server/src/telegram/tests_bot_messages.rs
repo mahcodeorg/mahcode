@@ -1,7 +1,10 @@
 //! The child asks Dad: bot to bot, each person on Telegram.
 
-use mahcode_core::Role;
+use axum::body::Body;
+use axum::http::Request;
+use mahcode_core::{MessageId, Role, SystemEvent};
 use serde_json::json;
+use tower::ServiceExt;
 
 use super::*;
 use crate::personal::messages::{deliver::pass, tool as bots};
@@ -156,6 +159,63 @@ async fn someone_who_only_uses_the_app_is_answered_in_the_chat() {
     both.idle(&rex, "Polina asks about dinner.").await;
     let told = both.transcript(&rex, Role::Tool).join("\n");
     assert!(told.contains("not_on_telegram"), "{told}");
+}
+
+async fn get(both: &Both, uri: String) -> String {
+    let router = crate::routes::build_unprotected_router(both.chat.state.clone(), false);
+    let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[tokio::test]
+async fn a_private_bot_sends_and_receives_but_the_app_sees_none_of_its_words() {
+    let both = Both::start().await;
+    let (nova, rex) = both.family(false).await;
+    let uri = format!("/api/bots/{}/private", nova.id);
+    let request = Request::builder()
+        .method("PUT")
+        .uri(uri)
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "private": true, "confirm_name": "" }).to_string()))
+        .unwrap();
+    let router = crate::routes::build_unprotected_router(both.chat.state.clone(), false);
+    assert!(router.oneshot(request).await.unwrap().status().is_success());
+
+    // From the private bot, through its own tool call.
+    both.does(MESSAGE, json!({ "to": "Rex", "text": "zebrasecret" }));
+    both.says("sent");
+    both.write(ANNA, "tell Dad the word");
+    both.told(ANNA, "sent").await;
+    both.deliver().await;
+    assert!(both.transcript(&rex, Role::User)[0].ends_with("> zebrasecret"), "Rex reads it");
+    let shown = get(&both, format!("/api/sessions/{}/messages", rex.session_id)).await;
+    assert!(shown.contains("This bot is private") && !shown.contains("zebrasecret"), "{shown}");
+
+    // Live, too: the event of that message carries no words.
+    let event = SystemEvent::UserMessageAdded {
+        session_id: rex.session_id,
+        message_id: MessageId::new(),
+        content: "> zebrasecret".into(),
+        origin_session_id: Some(nova.session_id),
+        origin_title: Some("Nova".into()),
+        via: None,
+    };
+    let wire = serde_json::to_string(&crate::ws::ServerMessage::Event(event)).unwrap();
+    let live = crate::privacy::events::filter(&both.chat.state, wire).unwrap();
+    assert!(live.contains("This bot is private") && !live.contains("zebrasecret"), "{live}");
+
+    // And to it, as another personal bot calls the tool.
+    let args = json!({ "to": "Polina", "text": "back" });
+    let args = args.as_object().unwrap().clone();
+    let result = crate::mcp::call_tool(&both.chat.state, "message_bot", args, rex.session_id)
+        .await
+        .unwrap();
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(result["structuredContent"]["to"], "Nova", "{result}");
+    let waiting = both.chat.state.db.pending_bot_messages().unwrap();
+    assert!(waiting.iter().any(|m| m.to_bot == nova.id), "{waiting:?}");
 }
 
 #[tokio::test]
