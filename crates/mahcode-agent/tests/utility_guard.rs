@@ -4,7 +4,9 @@
 
 use std::path::Path;
 
-const ALLOWED: [&str; 3] = [
+const ALLOWED: [&str; 4] = [
+    // A wrapper that passes the runner's own call on to the provider.
+    "mahcode-server/src/personal/lock/attach.rs",
     "mahcode-agent/src/runner.rs",
     "mahcode-agent/src/utility.rs",
     "mahcode-agent/src/summary_request.rs",

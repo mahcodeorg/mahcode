@@ -154,6 +154,7 @@ fn openai_attaches_no_user_image_files_for_text_only_model() {
     std::fs::write(&path, b"\x89PNG fake").unwrap();
     let session = SessionId::new();
     let mut req = request(vec![Message::user(session, format!("see {}", path.display()))]);
+    req.text_files = crate::TextFiles::Anywhere;
     let provider = OpenAiProvider::new(OpenAiConfig::new("k".to_string()));
     assert!(provider.build_request_body(&req).to_string().contains("base64"));
     req.supports_images = false;

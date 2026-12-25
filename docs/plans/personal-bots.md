@@ -65,6 +65,7 @@ While locked:
 | What | Rule |
 | --- | --- |
 | File tools, `send_telegram` files | Resolved component by component inside the folder (symlinks, `..`, absolute paths). On Linux the tool also runs on a thread under Landlock. |
+| Images named by path in a message | Sent to the model only from the folder or the chat's attachments, judged by the file opened. Background model calls attach no files. |
 | Run commands | bubblewrap: folder read-write, `/usr` and a few `/etc` files read-only, private `/tmp`, `/proc`, `/dev`, new user, pid, ipc and network namespaces, clean environment, dies with the daemon. No home, sockets or network. |
 | No bwrap, or not Linux | Commands are refused; the settings page says why. |
 | Web fetch | Public http(s) addresses only, checked after DNS and on every redirect; the connection is pinned to the checked address. |
