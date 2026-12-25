@@ -181,11 +181,17 @@ impl BlockLog {
         let name = self.state.db.get_bot(&self.bot_id).ok().flatten().map(|b| b.name);
         let name = name.unwrap_or_else(|| "A personal bot".into());
         let state = self.state.clone();
+        let bot_id = self.bot_id.clone();
         runtime.spawn(async move {
-            let text = format!(
-                "🔒 {name} is locked to its folder and was refused: {} — {}",
-                block.tool, block.detail
-            );
+            // The path or address comes from the chat.
+            let text = if state.db.is_private_bot(&bot_id).unwrap_or(true) {
+                format!("🔒 {name} is locked to its folder and was refused 1 attempt: {}", block.tool)
+            } else {
+                format!(
+                    "🔒 {name} is locked to its folder and was refused: {} — {}",
+                    block.tool, block.detail
+                )
+            };
             tell(&state, &text).await;
             loop {
                 tokio::time::sleep(WINDOW).await;

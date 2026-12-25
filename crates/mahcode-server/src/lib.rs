@@ -52,6 +52,7 @@ mod mailbox_test_support;
 #[cfg(test)]
 mod mailbox_tests;
 mod routes_mailbox;
+mod privacy;
 pub mod automation_describe;
 pub mod automation_runner;
 pub mod automation_schedule;

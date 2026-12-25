@@ -12,8 +12,10 @@ pub(super) const HELP: &str = "This chat is with your mahcode personal assistant
 • /stop stops what it is doing.\n\
 • Send photos and files, with or without a caption.\n\
 • Its questions come with buttons.\n\
-• Voice messages are not supported.\n\n\
-The owner of this mahcode can read the chat in the app.";
+• Voice messages are not supported.\n\n";
+const HELP_VISIBLE: &str = "The owner of this mahcode can read the chat in the app.";
+const HELP_PRIVATE: &str =
+    "This chat is private: the owner of this mahcode can't see our messages in the app.";
 const UNPAIRED: &str = "This chat is no longer paired, so nothing was sent.";
 
 impl Shared {
@@ -41,7 +43,11 @@ impl Shared {
         match if files { "" } else { command } {
             // `/start <code>` is answered by the pairing.
             "/start" if words.next().is_some() => return Vec::new(),
-            "/start" | "/help" | "/bots" => return say(chat_id, HELP),
+            "/start" | "/help" | "/bots" => {
+                let private = db.is_private_bot(&bot.id).unwrap_or(true);
+                let owner = if private { HELP_PRIVATE } else { HELP_VISIBLE };
+                return say(chat_id, format!("{HELP}{owner}"));
+            }
             "/stop" => {
                 return vec![Action::Stop {
                     chat_id,

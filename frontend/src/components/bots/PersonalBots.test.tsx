@@ -152,6 +152,14 @@ describe('the folder lock', () => {
     expect(html).not.toContain(NEEDS_UNLOCK_NOTE);
   });
 
+  it('says that details are hidden when the daemon leaves them out', () => {
+    const html = renderToStaticMarkup(
+      <BlockedAttempts items={[{ at: '2026-12-25T10:00:00Z', tool: 'read', detail: '' }]} />,
+    );
+    expect(html).toContain('read');
+    expect(html).toContain('Details are hidden while the chat is private.');
+  });
+
   it('lists what was refused', () => {
     const html = renderToStaticMarkup(
       <BlockedAttempts items={[{ at: '2026-12-25T10:00:00Z', tool: 'read', detail: '/home/u/.ssh' }]} />,

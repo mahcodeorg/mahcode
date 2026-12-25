@@ -317,6 +317,8 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/skills", get(crate::routes_catalog::list_skills))
         .route("/api/ws", get(ws_handler))
         .route("/api/mcp", post(mcp_handler))
+        // In front of every route above; see `privacy::gate`.
+        .route_layer(axum::middleware::from_fn_with_state(state.clone(), crate::privacy::gate::gate))
         // Non-API requests (e.g. the Web UI's client-router paths such as
         // `/sessions/123`) are served by the static asset handler.
         ;

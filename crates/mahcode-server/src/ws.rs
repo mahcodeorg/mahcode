@@ -266,6 +266,8 @@ pub(crate) async fn connection_task(socket: WebSocket, state: AppState, queue_li
     let mut child_sessions: std::collections::HashSet<SessionId> = std::collections::HashSet::new();
 
     let (out_tx, out_rx) = ws_outbox::channel(queue_limit);
+    let privacy = state.clone();
+    let out_tx = out_tx.filtered(move |payload| crate::privacy::events::filter(&privacy, payload));
     let overflowed = out_tx.overflowed();
     let writer = tokio::spawn(out_rx.write_to(sink));
 
@@ -563,6 +565,11 @@ fn process_command(
             return Ok(());
         }
     };
+
+    if let Some(refusal) = crate::privacy::events::refuse(state, &command) {
+        send_json(out_tx, refusal);
+        return Ok(());
+    }
 
     match command {
         ClientCommand::Ping => {

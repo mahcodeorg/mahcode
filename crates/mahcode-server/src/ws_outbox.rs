@@ -42,10 +42,20 @@ impl Shared {
 pub struct OutboxClosed;
 
 /// Cloneable, non-blocking sender of serialized server messages.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct WsOutbox {
     tx: mpsc::UnboundedSender<String>,
     shared: Arc<Shared>,
+    filter: Option<Filter>,
+}
+
+/// What every message passes on its way out; `None` drops it.
+type Filter = Arc<dyn Fn(String) -> Option<String> + Send + Sync>;
+
+impl std::fmt::Debug for WsOutbox {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WsOutbox").field("shared", &self.shared).finish_non_exhaustive()
+    }
 }
 
 /// The receiving end, owned by the connection's writer.
@@ -66,6 +76,7 @@ pub(crate) fn channel(limit: usize) -> (WsOutbox, OutboxReceiver) {
     let outbox = WsOutbox {
         tx,
         shared: Arc::clone(&shared),
+        filter: None,
     };
     (outbox, OutboxReceiver { rx, shared })
 }
@@ -77,6 +88,13 @@ impl WsOutbox {
         if *self.shared.overflowed.borrow() {
             return Err(OutboxClosed);
         }
+        let payload = match &self.filter {
+            Some(filter) => match filter(payload) {
+                Some(payload) => payload,
+                None => return Ok(()),
+            },
+            None => payload,
+        };
         let mut queued = self.shared.queued();
         let total = queued.bytes.saturating_add(payload.len());
         if queued.bytes > 0 && total > self.shared.limit {
@@ -87,6 +105,15 @@ impl WsOutbox {
         queued.messages += 1;
         drop(queued);
         self.tx.send(payload).map_err(|_| OutboxClosed)
+    }
+
+    /// Pass everything sent from here on through `filter`.
+    pub(crate) fn filtered(
+        mut self,
+        filter: impl Fn(String) -> Option<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.filter = Some(Arc::new(filter));
+        self
     }
 
     fn overflow(&self, queued: &Queued) {
