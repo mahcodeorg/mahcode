@@ -479,6 +479,7 @@ impl TelegramHandle {
             choice: None,
             files: Vec::new(),
             album: None,
+            voice: None,
             scheduled_at: None,
         });
         shared.save_chat_logged();

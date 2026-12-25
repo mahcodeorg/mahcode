@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use super::files_in::{Album, FileRef};
 use super::prompts::Prompt;
+use super::voice_in::VoiceRef;
 
 /// Sent messages remembered for replies.
 pub(crate) const SENT_LIMIT: usize = 5000;
@@ -66,6 +67,9 @@ pub(crate) struct Inbound {
     /// Set while more messages of an album may still arrive.
     #[serde(default)]
     pub album: Option<Album>,
+    /// A voice message, transcribed at delivery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<VoiceRef>,
     /// Set for a scheduled run of a personal bot: nothing to deliver, only
     /// its answer to send. When it was registered (unix seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]

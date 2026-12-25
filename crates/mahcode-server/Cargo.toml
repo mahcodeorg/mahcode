@@ -7,6 +7,10 @@ version.workspace = true
 license = "MIT OR Apache-2.0"
 
 [features]
+default = ["voice"]
+# Speech to text on this computer for Telegram voice messages (transcribe.cpp;
+# needs cmake and a C++ compiler to build). Without it only a local server works.
+voice = ["dep:transcribe-cpp"]
 # Optional browser-control module (crates/mahcode-browser). Off by default.
 browser = ["dep:mahcode-browser"]
 
@@ -45,6 +49,11 @@ url = { workspace = true }
 # Telegram formatting of model Markdown.
 pulldown-cmark = { workspace = true }
 portable-pty = "0.8"
+# Voice messages: Ogg container and a pure-Rust Opus decoder, then Parakeet
+# through transcribe.cpp (CPU only).
+ogg = "0.9"
+opus-decoder = "=0.1.1"
+transcribe-cpp = { version = "=0.6.0", default-features = false, optional = true }
 # Telegram linking QR code (module matrix only; already used by the CLI).
 qrcode = { version = "0.14", default-features = false }
 # Automations: cron parsing (5-field, names, macros, DST-aware), IANA zones, local zone detection.

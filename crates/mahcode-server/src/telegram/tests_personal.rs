@@ -20,6 +20,8 @@ use crate::telegram::{TelegramError, TelegramHandle, Timing, tool};
 mod bot_messages;
 #[path = "tests_personal_chat.rs"]
 mod chatting;
+#[path = "tests_voice.rs"]
+mod voice;
 #[path = "tests_private.rs"]
 mod private;
 #[path = "tests_reply_images.rs"]

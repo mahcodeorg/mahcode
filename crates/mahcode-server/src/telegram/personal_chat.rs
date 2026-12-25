@@ -12,7 +12,7 @@ pub(super) const HELP: &str = "This chat is with your mahcode personal assistant
 • /stop stops what it is doing.\n\
 • Send photos and files, with or without a caption.\n\
 • Its questions come with buttons.\n\
-• Voice messages are not supported.\n\n";
+• Voice messages are turned into text on this computer.\n\n";
 const HELP_VISIBLE: &str = "The owner of this mahcode can read the chat in the app.";
 const HELP_PRIVATE: &str =
     "This chat is private: the owner of this mahcode can't see our messages in the app.";

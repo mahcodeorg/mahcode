@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::api::Message;
+use super::api::{Message, VoiceNote};
 use super::chat_store::{Inbound, Target};
 use super::files_keep::{self, Kept};
 use super::inbound::{Action, say};
@@ -76,6 +76,7 @@ fn now_ms() -> i64 {
 
 enum Content<'a> {
     Text(&'a str),
+    Voice(&'a VoiceNote),
     File(FileRef),
     Refused(String),
 }
@@ -89,8 +90,8 @@ fn content(message: &Message) -> Content<'_> {
     if let Some(text) = message.text.as_deref() {
         return Content::Text(text);
     }
-    if message.voice.is_some() {
-        return Content::Refused("Voice messages are not supported yet. Please send text.".into());
+    if let Some(note) = &message.voice {
+        return Content::Voice(note);
     }
     for (present, what) in [
         (message.video_note.is_some(), "Video notes are"),
@@ -188,6 +189,7 @@ impl Shared {
     ) -> Vec<Action> {
         let file = match content(message) {
             Content::Text(text) => return self.route(db, timing, message, text, false),
+            Content::Voice(note) => return self.on_voice(db, timing, message, note),
             Content::Refused(why) => return self.once_per_album(message, why),
             Content::File(file) => file,
         };
@@ -364,18 +366,24 @@ impl TelegramHandle {
         }
     }
 
-    /// The message text to deliver and the files saved for it. `None` when
-    /// there is nothing left to deliver (and the user has been told).
+    /// The message to deliver (its text complete), the files saved for it and,
+    /// for a voice message just transcribed, the words. `None` when there is
+    /// nothing left to deliver (and the user has been told). `epoch` is the
+    /// session's turn epoch from when delivery began.
     pub(super) async fn gather(
         &self,
         state: &AppState,
         message: &Inbound,
         target: &Target,
-    ) -> Option<(String, Vec<Saved>)> {
-        // Taken first: a stop while this waits must still discard the message.
-        let epoch = state.db.turn_epoch(target.session_id);
-        let _order = self.inner.delivery_order.lock().await;
-        let message = self.collect(message).await?;
+        epoch: u64,
+    ) -> Option<(Inbound, Vec<Saved>, Option<String>)> {
+        let mut message = self.collect(message).await?;
+        let mut heard = None;
+        if message.voice.as_ref().is_some_and(|v| !v.heard) {
+            let (updated, transcript) = self.hear(message).await?;
+            message = updated;
+            heard = Some(transcript);
+        }
         let dir = state.transcript_mgr.attachments_dir(&target.session_id);
         let folder = own_folder(&state.db, &target.bot_id);
         let mut saved = Vec::new();
@@ -417,7 +425,7 @@ impl TelegramHandle {
             return None;
         }
         if message.files.is_empty() {
-            return Some((message.content, saved));
+            return Some((message, saved, heard));
         }
         if !failed.is_empty() {
             let what = failed.join(", ");
@@ -451,6 +459,6 @@ impl TelegramHandle {
             content.push_str("\n\n");
         }
         content.push_str(&lines.join("\n"));
-        Some((content, saved))
+        Some((Inbound { content, ..message }, saved, heard))
     }
 }

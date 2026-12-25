@@ -40,7 +40,7 @@ curl -fsS http://127.0.0.1:4040/api/health
 
 ```bash
 uname -s && uname -m
-command -v git cargo rustc node npm
+command -v git cargo rustc cmake c++ node npm
 rustc --version 2>/dev/null
 node --version 2>/dev/null
 ```
@@ -49,6 +49,9 @@ Requirements:
 - **OS**: macOS or Linux (Windows is untested).
 - **Rust**: `1.85+` (2024 edition).
 - **Git**: required to clone the repo.
+- **CMake and a C++ compiler**: build the speech recognition engine
+  (Debian/Ubuntu `cmake g++`, Arch `cmake base-devel`, macOS
+  `xcode-select --install` and `brew install cmake`).
 - **Node.js 20+ & `npm`** (optional): builds the embedded Web UI (`frontend/dist`).
   Without `npm`, the daemon still compiles and runs, but the web root shows build
   instructions instead of the UI.
@@ -57,9 +60,10 @@ Requirements:
 
 Before installing missing tools or building, ask the user:
 1. If `cargo`/`rustc` is missing or older than 1.85: *"Rust 1.85+ is required. May I install it via `rustup` (`https://sh.rustup.rs`)?"*
-2. Which CLI shortcut name they want (default `mahcode`; common short aliases are
+2. If `cmake` or a C++ compiler is missing: ask before installing them.
+3. Which CLI shortcut name they want (default `mahcode`; common short aliases are
    `mc` or `mac` — note `mc` may conflict with Midnight Commander).
-3. Where to clone the repository if not already inside a `mahcode` checkout.
+4. Where to clone the repository if not already inside a `mahcode` checkout.
 
 ### 3. Install Missing Prerequisites (only if approved)
 

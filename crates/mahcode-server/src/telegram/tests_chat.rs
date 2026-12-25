@@ -31,11 +31,11 @@ mod files_in;
 #[path = "tests_files_out.rs"]
 mod files_out;
 #[path = "tests_permissions.rs"]
-mod permissions;
+pub(super) mod permissions;
 #[path = "tests_personal.rs"]
 mod personal;
 #[path = "tests_prompts.rs"]
-mod prompts;
+pub(super) mod prompts;
 #[path = "tests_stop.rs"]
 mod stop;
 #[path = "tests_chat_tools.rs"]

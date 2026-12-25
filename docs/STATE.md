@@ -6,6 +6,12 @@
 
 ---
 
+### Voice messages and speech recognition (2026-12-25)
+
+- Both Telegram bots turn voice messages into text on this computer (Parakeet v3 through transcribe.cpp, or a loopback server), up to 5 minutes. Speech recognition is its own feature with its own Settings section. See [`plans/telegram.md`](plans/telegram.md#voice-messages).
+- Building now needs CMake and a C++ compiler.
+@@CHECKED@@
+
 ### Messages between personal bots (2026-12-25)
 
 - Personal bots message each other (`message_bot`, `tell_person`, a "Who it belongs to" field); a turn started by another bot is limited to what both bots may do, with commands and Work with mahcode off. New personal bots compact at 200k or less. See [`plans/personal-bots.md`](plans/personal-bots.md#messages-between-personal-bots).

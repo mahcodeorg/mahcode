@@ -12,12 +12,12 @@ use super::*;
 
 type Decision = JoinHandle<Result<PermissionDecision, ToolError>>;
 
-struct Waiting {
-    decision: Decision,
-    cancel: Arc<AtomicBool>,
+pub(super) struct Waiting {
+    pub decision: Decision,
+    pub cancel: Arc<AtomicBool>,
 }
 
-fn request(chat: &Chat, session: SessionId, prompt: SessionId, command: &str) -> Waiting {
+pub(super) fn request(chat: &Chat, session: SessionId, prompt: SessionId, command: &str) -> Waiting {
     let dir = chat.dir.path().to_path_buf();
     let request = PermissionRequest {
         session_id: session,

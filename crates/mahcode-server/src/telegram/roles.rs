@@ -57,7 +57,6 @@ impl Inner {
             }),
             ops,
             send_order: Default::default(),
-            delivery_order: Default::default(),
             personal: OnceLock::new(),
             system: OnceLock::new(),
         }

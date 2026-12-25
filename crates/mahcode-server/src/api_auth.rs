@@ -154,7 +154,10 @@ async fn authorize(
     }
     if auth.token.is_none()
         && !auth.protect_all_api
-        && (path.starts_with("/api/v1/relay/") || path.starts_with("/api/v1/telegram/"))
+        && (path.starts_with("/api/v1/relay/")
+            || path.starts_with("/api/v1/telegram/")
+            || path == "/api/v1/speech-recognition"
+            || path.starts_with("/api/v1/speech-recognition/"))
         && peer_ip(&request).is_some_and(|ip| crate::client_ip::canonical(ip).is_loopback())
         && loopback_host_header(&request)
     {

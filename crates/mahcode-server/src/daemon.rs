@@ -384,13 +384,16 @@ pub async fn start_server(
         .configure(Arc::clone(&state.db), relay_dir, loopback_authority(bound));
     state.relay.start_if_enabled();
     let telegram = crate::telegram::TelegramHandle::default();
-    telegram.configure(
-        config
-            .db_path
-            .parent()
-            .map_or_else(default_data_dir, Path::to_path_buf)
-            .join("telegram"),
-    );
+    let data = config
+        .db_path
+        .parent()
+        .map_or_else(default_data_dir, Path::to_path_buf);
+    telegram.configure(data.join("telegram"));
+    // Speech recognition belongs to the daemon; Telegram is one user of it.
+    let speech: Arc<dyn crate::voice::Voice> = Arc::new(crate::voice::LocalVoice::new(
+        data.join("speech-recognition"),
+    ));
+    telegram.set_voice(speech.clone());
     telegram.attach(state.clone());
     telegram.start_if_enabled();
     if crate::assets::web_ui_available() {
@@ -440,7 +443,8 @@ pub async fn start_server(
     let relay = state.relay.clone();
     let router =
         build_router_with_cors(state, config.api_token, remote_api, config.allowed_origins)
-            .layer(axum::Extension(telegram.clone()));
+            .layer(axum::Extension(telegram.clone()))
+            .layer(axum::Extension(speech));
 
     // 4. Shutdown: explicit channel wins; otherwise wait for signals.
     let shutdown = async move {

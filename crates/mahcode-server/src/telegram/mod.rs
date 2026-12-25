@@ -30,6 +30,7 @@ mod status;
 mod stop;
 mod store;
 pub(crate) mod tool;
+mod voice_in;
 
 #[cfg(test)]
 mod fake;
@@ -43,11 +44,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use mahcode_core::MessageId;
+use mahcode_core::{MessageId, SessionId};
 use tokio::task::JoinHandle;
 
 use crate::db::Database;
 use crate::routes::AppState;
+use crate::voice::Voice;
 
 use api::{ApiError, Button, Chat, TelegramApi, is_plausible_token};
 pub(crate) use problem::TelegramError;
@@ -126,6 +128,10 @@ struct Shared {
     chat: ChatData,
     /// Stored messages being delivered right now.
     in_flight: HashSet<MessageId>,
+    /// Per session, closed when the latest delivery has taken its place.
+    order: HashMap<SessionId, tokio::sync::oneshot::Receiver<()>>,
+    /// The transcriber of voice messages, shared by both bots.
+    voice: Option<Arc<dyn Voice>>,
     /// Requests being answered right now.
     responding: HashSet<String>,
     /// Albums already answered with why they were not taken.
@@ -204,8 +210,6 @@ struct Inner {
     ops: Arc<tokio::sync::Mutex<()>>,
     /// Keeps the parts of outgoing messages together.
     send_order: tokio::sync::Mutex<()>,
-    /// Keeps a message from overtaking the download of an earlier one.
-    delivery_order: tokio::sync::Mutex<()>,
     /// Set on the system bot's handle.
     personal: std::sync::OnceLock<TelegramHandle>,
     /// Set on the personal bot's handle.
@@ -357,6 +361,12 @@ impl TelegramHandle {
         self.personal()
             .load(beside, base_url.clone(), timing);
         self.load(dir, base_url, timing);
+    }
+
+    /// Give both bots their transcriber.
+    pub(crate) fn set_voice(&self, voice: Arc<dyn Voice>) {
+        self.lock().voice = Some(voice.clone());
+        self.personal().lock().voice = Some(voice);
     }
 
     fn load(&self, dir: PathBuf, base_url: String, timing: Timing) {

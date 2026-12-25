@@ -9,3 +9,4 @@ frontend/android
 frontend/ios
 *.swp
 *.bak
+.tmp
