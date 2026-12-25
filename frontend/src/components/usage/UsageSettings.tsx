@@ -82,7 +82,7 @@ export function UsageSettings({ prefs, providers, onChange }: UsageSettingsProps
                 data-provider-id={provider.id}
                 className="flex items-center justify-between gap-3 px-3.5 py-2.5"
               >
-                <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5 max-md:flex-wrap max-md:gap-y-1">
                   <UsageProviderMark id={provider.id} />
                   <span className="truncate text-sm font-medium text-fg">
                     {provider.label}
@@ -100,7 +100,7 @@ export function UsageSettings({ prefs, providers, onChange }: UsageSettingsProps
                     aria-label={`Move ${provider.label} up`}
                     disabled={isFirst}
                     onClick={() => onChange(moveProvider(prefs, provider.id, -1))}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-fg/10 hover:text-fg disabled:cursor-not-allowed disabled:opacity-35"
+                    className="inline-flex h-7 w-7 max-md:h-9 max-md:w-9 items-center justify-center rounded-md text-muted transition hover:bg-fg/10 hover:text-fg disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     <ArrowUp className="h-3.5 w-3.5" aria-hidden />
                   </button>
@@ -109,7 +109,7 @@ export function UsageSettings({ prefs, providers, onChange }: UsageSettingsProps
                     aria-label={`Move ${provider.label} down`}
                     disabled={isLast}
                     onClick={() => onChange(moveProvider(prefs, provider.id, 1))}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-fg/10 hover:text-fg disabled:cursor-not-allowed disabled:opacity-35"
+                    className="inline-flex h-7 w-7 max-md:h-9 max-md:w-9 items-center justify-center rounded-md text-muted transition hover:bg-fg/10 hover:text-fg disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     <ArrowDown className="h-3.5 w-3.5" aria-hidden />
                   </button>

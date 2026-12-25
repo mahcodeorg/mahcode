@@ -371,6 +371,7 @@ export function BotSettingsForm({
       activeId={activeTab}
       onSelect={setActiveTab}
       onClose={onClose}
+      phoneContext={trimmedName || bot.name}
       closeDisabled={busy}
       onSubmit={(event) => void handleSubmit(event)}
       showEyebrow

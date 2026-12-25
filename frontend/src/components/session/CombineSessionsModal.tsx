@@ -93,9 +93,9 @@ export function CombineSessionsModal({
       />
       <form
         onSubmit={handleSubmit}
-        className="relative flex w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-panel shadow-2xl ring-1 ring-fg/[0.08]"
+        className="relative flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-panel shadow-2xl ring-1 ring-fg/[0.08]"
       >
-        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
           <div className="flex items-center gap-3">
             <span
               aria-hidden="true"
@@ -117,13 +117,13 @@ export function CombineSessionsModal({
             aria-label="Close"
             disabled={pending}
             onClick={onCancel}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fg/[0.05] text-muted transition-colors hover:bg-fg/[0.1] hover:text-fg disabled:opacity-50"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full sm:h-8 sm:w-8 bg-fg/[0.05] text-muted transition-colors hover:bg-fg/[0.1] hover:text-fg disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="space-y-4 px-6 pb-5">
+        <div className="scroll-thin min-h-0 space-y-4 overflow-y-auto px-4 pb-5 sm:px-6">
           {/* Selected sessions list */}
           <div className="overflow-hidden rounded-xl bg-fg/[0.028] ring-1 ring-fg/[0.055]">
             <div className="flex items-center justify-between px-3.5 py-2 text-[11px] font-semibold tracking-[0.05em] text-faint uppercase">
@@ -226,19 +226,19 @@ export function CombineSessionsModal({
           ) : null}
         </div>
 
-        <div className="flex items-center justify-end gap-2 bg-fg/[0.02] px-6 py-3.5 ring-1 ring-fg/[0.05]">
+        <div className="flex shrink-0 items-center justify-end gap-2 bg-fg/[0.02] px-4 py-3.5 sm:px-6 ring-1 ring-fg/[0.05]">
           <button
             type="button"
             disabled={pending}
             onClick={onCancel}
-            className="inline-flex min-h-[36px] items-center justify-center rounded-lg bg-fg/[0.06] px-4 text-[13px] font-medium text-fg transition-colors hover:bg-fg/[0.1] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-11 items-center sm:min-h-[36px] justify-center rounded-lg bg-fg/[0.06] px-4 text-[13px] font-medium text-fg transition-colors hover:bg-fg/[0.1] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={pending || count < 2}
-            className="inline-flex min-h-[36px] items-center justify-center gap-2 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-fg transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-11 items-center sm:min-h-[36px] justify-center gap-2 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-fg transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {pending ? (
               <span className="flex items-center gap-2">

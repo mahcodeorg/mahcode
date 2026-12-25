@@ -6,6 +6,13 @@
 
 ---
 
+### Settings on phones (2026-12-25)
+
+- Fixed the empty settings page: the phone sidebar and desktop rail passed the click event to `openSettings` as the section. It now requires a section, so it cannot be used as a click handler.
+- Below 768 px `SettingsShell` (app and bot settings) shows a title bar and a slide-in section menu (button, swipe from the left half, back button, Escape, tap outside). `ui/SlideDrawer` is shared with the phone sidebar; the sidebar itself got no swipe or back handling. `CombineSessionsModal` does not use the shell; it now scrolls on short screens.
+- Checked in headless Chrome with touch emulation at 360/390/430, dark and light, against a throwaway daemon. Not on a real Android or iOS device.
+- Gates: see the commit; `vitest run`, `tsc -b`, production build, `check-naming.sh`. Frontend only.
+
 ### Bounded relay queues (2026-12-25)
 
 - A client that stopped reading (suspended phone, half-dead socket) grew the relay's and the daemon's queues without limit. Every queue on the relay path is now bounded by bytes, built on the same queue as `WsOutbox`; a stalled stream is closed alone and the phone reconnects. Limits: [`plans/phase12-relay-design.md`](plans/phase12-relay-design.md) §2.4a. No wire-format change.
