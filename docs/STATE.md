@@ -6,6 +6,12 @@
 
 ---
 
+### Calmer left rail (2026-12-25)
+
+- Desktop web rail: 49px, neutral 18px icons with no idle tile, hover surface, active = accent plus an edge bar, plain name tooltip, no visible labels. The first icon lines up with the sidebar's host row, the Settings divider with the sidebar footer's. The sidebar's tab row is inset like its neighbours at 900px and up.
+- Checked in headless Chrome against a throwaway daemon at 1280 and 1920, dark and light, plus the 390px layout. Not tried: the macOS app, a touch screen, a screen reader, several hosts.
+- Gates: `vitest run` 1,942 passed, `tsc -b`, production build, `check-naming.sh`. No Rust change.
+
 ### Bounded relay queues (2026-12-25)
 
 - A client that stopped reading (suspended phone, half-dead socket) grew the relay's and the daemon's queues without limit. Every queue on the relay path is now bounded by bytes, built on the same queue as `WsOutbox`; a stalled stream is closed alone and the phone reconnects. Limits: [`plans/phase12-relay-design.md`](plans/phase12-relay-design.md) §2.4a. No wire-format change.
