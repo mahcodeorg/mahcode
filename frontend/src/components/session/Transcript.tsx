@@ -164,8 +164,9 @@ export function Transcript({
   const [windowState, setWindowState] = useState<VirtualWindow>(INITIAL_WINDOW);
 
   const turns = useMemo(
-    () => projectTurns(items, { running, turnStartedAt: activity?.turnStartedAt ?? null }),
-    [items, running, activity?.turnStartedAt],
+    // While a switch summary is written nothing works on the last turn.
+    () => projectTurns(items, { running: running && !summarizing, turnStartedAt: activity?.turnStartedAt ?? null }),
+    [items, running, summarizing, activity?.turnStartedAt],
   );
   const turnIds = useMemo(() => turns.map((turn) => turn.id), [turns]);
   const turnIdsRef = useRef(turnIds);

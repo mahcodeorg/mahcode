@@ -72,7 +72,10 @@ function SummaryLine({
         <span className="min-w-0 flex-1">
           <span role="status">{headline}</span>
           {startedAt !== null && (
-            <span className="ml-2 tabular-nums text-faint">{formatDuration(Math.max(0, now - startedAt))}</span>
+            <>
+              {' '}
+              <span className="whitespace-nowrap tabular-nums text-faint">· {formatDuration(Math.max(0, now - startedAt))}</span>
+            </>
           )}
           {note && <span className="block truncate text-warn">{note}</span>}
         </span>

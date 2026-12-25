@@ -237,6 +237,7 @@ pub fn is_external_agent(agent: &str) -> bool {
 /// Steering messages are written to the same stdin instead of killing the
 /// process, so engine-side background work (subagents, tasks) survives.
 /// Stdin is closed once every prompt sent has produced its `result`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch_external_turn(
     state: AppState,
     session_id: SessionId,
