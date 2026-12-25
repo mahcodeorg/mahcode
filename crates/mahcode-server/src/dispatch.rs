@@ -133,9 +133,9 @@ pub async fn dispatch_turn_with_messages(
 pub(crate) async fn dispatch_turn_locked(
     state: AppState,
     session_id: SessionId,
-    messages: Vec<(String, Option<MessageId>)>,
+    mut messages: Vec<(String, Option<MessageId>)>,
     model: Option<String>,
-    ack_tx: Option<WsOutbox>,
+    mut ack_tx: Option<WsOutbox>,
     batch_id: Option<MessageId>,
 ) {
     let is_question_resume = messages.is_empty();
@@ -224,6 +224,12 @@ pub(crate) async fn dispatch_turn_locked(
     });
     let locked = locked.is_some();
 
+    // A model switch may summarize first; history is read after that.
+    let incoming = crate::engine_switch::Incoming { messages: &mut messages, model: model.as_deref(), ack_tx: &mut ack_tx, batch_id };
+    let Some(switch) = crate::engine_switch::prepare(&state, &session_record, incoming).await else {
+        return;
+    };
+
     // --- 3. Snapshot history before the user message is appended ------------
     if let Err(error) = state.db.deliver_pending_subagent_results(&session_id) {
         publish_error(
@@ -233,7 +239,7 @@ pub(crate) async fn dispatch_turn_locked(
         );
         return;
     }
-    let mut history: Vec<Message> = match load_session_history(&state.db, &session_id) {
+    let history: Vec<Message> = match load_session_history(&state.db, &session_id) {
         Ok(messages) => crate::bot_compactor::apply_bot_checkpoint_to_native_history(&state, session_id, messages),
         Err(error) => {
             publish_error(
@@ -379,6 +385,7 @@ pub(crate) async fn dispatch_turn_locked(
             &user_content,
             selected_model.as_deref(),
             engine,
+            switch,
         )
         .await;
         return;
@@ -436,18 +443,14 @@ pub(crate) async fn dispatch_turn_locked(
     });
     crate::bot_quota_resume::spawn_check_for_session(&state, session_id);
 
-    // --- 6. Register cancellation & prepare migration -----------------------
-    let Some(cancel_token) = crate::engine_migration::prepare_native_migration_or_cancel(
+    // --- 6. Register cancellation & note a model switch ---------------------
+    let cancel_token = crate::engine_migration::start_native_turn(
         &state,
         &session_record,
-        &mut history,
-        &user_content,
+        history.len(),
         &selected_model_id,
-    )
-    .await
-    else {
-        return;
-    };
+        switch,
+    );
 
     // --- 7. Tool registry ---------------------------------------------------
     let mut tools = ToolRegistry::new();

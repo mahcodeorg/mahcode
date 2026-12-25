@@ -10,7 +10,7 @@
 //!   and emits `SessionMigrationFinished` via [`MigrationGuard`]'s `Drop`.
 
 use mahcode_core::summary_progress::SummaryProgressSnapshot;
-use mahcode_core::{MigrationStrategy, SessionId, SystemEvent};
+use mahcode_core::{SessionId, SystemEvent};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -114,25 +114,6 @@ impl SessionWithMigration {
             effective_permission_mode,
             permission_modes,
         }
-    }
-}
-
-/// Render the human-facing headline for a migration strategy.
-pub(crate) fn migration_headline(
-    strategy: MigrationStrategy,
-    summary_model: Option<&str>,
-    from_name: &str,
-    to_name: &str,
-) -> String {
-    match strategy {
-        MigrationStrategy::Summarize => match summary_model {
-            Some(m) => format!("Summarizing with {m} and migrating to {to_name} from {from_name}"),
-            None => format!("Summarizing and migrating to {to_name} from {from_name}"),
-        },
-        MigrationStrategy::Fresh => {
-            format!("Migrating to {to_name} from {from_name} (fresh start)")
-        }
-        MigrationStrategy::AsIs => format!("Migrating to {to_name} from {from_name}"),
     }
 }
 
