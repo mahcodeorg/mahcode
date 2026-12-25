@@ -26,7 +26,8 @@ pub(crate) fn need(name: &str) -> Need {
     use Permission::{Browser, Mahcode, Memory, Schedules};
     match name {
         // Its own person only; offered and accepted only when the bot is paired.
-        "permission_prompt" | "bot_get" | "send_telegram" | "message_bot" | "tell_person" => {
+        "permission_prompt" | "bot_get" | "send_telegram" | "message_bot" | "tell_person"
+        | "run_skill" => {
             Need::Nothing
         }
         "bot_context_get" | "bot_context_save" | "memory_search" | "memory_remember" => {

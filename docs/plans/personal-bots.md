@@ -106,6 +106,31 @@ called, and arguments are narrowed to the bot's own schedules, notes and folder.
 
 The settings page shows the engine's note next to the switch.
 
+## Skills
+
+Small programs the owner installs, run for a bot with one tool: `run_skill {skill, command, args}`. A bot's own
+instructions say which skills it has and how to call them; the tool knows nothing about them.
+
+- **Programs**: executable files in `~/.config/mahcode/bot-skills/bin/`. **Access**:
+  `~/.config/mahcode/bot-skills/profiles/<bot_id>.toml`, written by the owner's side only. With the file a bot is
+  offered the tool, without it there is none. mahcode never reads it; the skill decides from it what the bot may do.
+- **Who**: a personal bot's own chat, asked on every call. Never project bots, plain sessions, subagents, sessions a
+  bot starts, or a turn that answers another bot. Its schedules may use it. No switch and no lock takes it away, and it
+  asks for no approval.
+- **Run**: `<skill> <command> --<arg>=<value> ...`, no shell, one argument per item, outside the lock. Environment:
+  `HOME`, `PATH` and `MAHCODE_SKILL_PROFILE` (the calling bot's id). Stdin closed, working directory `HOME`.
+- **Names**: skill, command and argument names match `^[a-z][a-z0-9-]{0,31}$`; `format` is refused. At most 32
+  arguments of 4,000 characters.
+- **Result**: exit 0 gives stdout (UTF-8, at most 64 KB) marked as data; 1, 2 and 3 give the first stderr line;
+  anything else is "The skill failed". After 60 s the process group gets SIGTERM, 5 s later SIGKILL. Stopping the
+  turn does the same, and whatever the program left in its group is killed when it ends.
+- **Logs**: skill, command, profile, code and duration. The chat itself keeps the call and its answer like any tool.
+- Code: `crates/mahcode-server/src/personal/skills/`.
+
+Limits: an unlocked bot runs as the owner and can start a program with another profile itself. A program that leaves
+its process group (`setsid`) is not reached. The engine rules above still apply: a locked bot on Codex or Antigravity
+cannot reply at all.
+
 ## Telegram (step 2)
 
 - Settings → Telegram has a **System bot** (Project Bots, unchanged) and **Personal bots**: a second BotFather bot.
