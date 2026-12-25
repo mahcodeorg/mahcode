@@ -11,7 +11,13 @@
 - The relay queues at most 64 MiB (48 MiB per machine), and the chart's memory limit is 256Mi (was 128Mi). An installation needs a `helm upgrade` to get the new limit.
 - The phone counted only complete messages as life, so a large response on a slow link closed the channel after 75 s; each chunk now counts. The HTTP client's own request timeouts (15 s by default) are unchanged.
 - Real relay and daemon, 8 phones that never read: under a 256 MiB cgroup the relay peaked at 103 MiB and the reading phone kept its connection; under 128 MiB it was not killed but reached the limit. New relay with the `18298f05` daemon and the reverse: history, live events and a 13 MiB response all work.
-- Gates: GATES
+- Gates: `cargo check`, `cargo test --workspace` 3,284 passed, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run`, `tsc -b`, production build.
+
+### Calmer left rail (2026-12-25)
+
+- Desktop web rail: 49px, neutral 18px icons with no idle tile, hover surface, active = accent plus an edge bar, plain name tooltip, no visible labels. The first icon lines up with the sidebar's host row, the Settings divider with the sidebar footer's. The sidebar's tab row is inset like its neighbours at 900px and up.
+- Checked in headless Chrome against a throwaway daemon at 1280 and 1920, dark and light, plus the 390px layout. Not tried: the macOS app, a touch screen, a screen reader, several hosts.
+- Gates: `vitest run` 1,942 passed, `tsc -b`, production build, `check-naming.sh`. No Rust change.
 
 ### Bounded relay queues (2026-12-25)
 

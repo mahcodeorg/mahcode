@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { Brain, CalendarClock, Settings } from 'lucide-react';
+import { CalendarClock, Brain, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface LeftNavRailProps {
@@ -11,139 +11,49 @@ export interface LeftNavRailProps {
   onOpenSettings: () => void;
 }
 
-interface RailAccent {
-  bar: string;
-  dot: string;
-  tileIdle: string;
-  tileActive: string;
-  labelIdle: string;
-  labelActive: string;
-  tooltipBadge: string;
-}
-
-const RAIL_ACCENTS = {
-  automations: {
-    bar: 'bg-sky-500',
-    dot: 'bg-sky-500',
-    tileIdle:
-      'bg-sky-500/[0.12] text-sky-600 ring-1 ring-inset ring-sky-500/15 group-hover:bg-sky-500/20 group-hover:ring-sky-500/35 dark:text-sky-400',
-    tileActive:
-      'bg-sky-500/20 text-sky-700 shadow-sm ring-1 ring-inset ring-sky-500/40 dark:text-sky-300',
-    labelIdle: 'text-muted group-hover:text-sky-700 dark:group-hover:text-sky-300',
-    labelActive: 'text-sky-700 dark:text-sky-300',
-    tooltipBadge: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-  },
-  memories: {
-    bar: 'bg-violet-500',
-    dot: 'bg-violet-500',
-    tileIdle:
-      'bg-violet-500/[0.12] text-violet-600 ring-1 ring-inset ring-violet-500/15 group-hover:bg-violet-500/20 group-hover:ring-violet-500/35 dark:text-violet-400',
-    tileActive:
-      'bg-violet-500/20 text-violet-700 shadow-sm ring-1 ring-inset ring-violet-500/40 dark:text-violet-300',
-    labelIdle: 'text-muted group-hover:text-violet-700 dark:group-hover:text-violet-300',
-    labelActive: 'text-violet-700 dark:text-violet-300',
-    tooltipBadge: 'bg-violet-500/15 text-violet-600 dark:text-violet-400',
-  },
-  settings: {
-    bar: 'bg-amber-500',
-    dot: 'bg-amber-500',
-    tileIdle:
-      'bg-amber-500/[0.12] text-amber-600 ring-1 ring-inset ring-amber-500/15 group-hover:bg-amber-500/20 group-hover:ring-amber-500/35 dark:text-amber-400',
-    tileActive:
-      'bg-amber-500/20 text-amber-700 shadow-sm ring-1 ring-inset ring-amber-500/40 dark:text-amber-300',
-    labelIdle: 'text-muted group-hover:text-amber-700 dark:group-hover:text-amber-300',
-    labelActive: 'text-amber-700 dark:text-amber-300',
-    tooltipBadge: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-  },
-} satisfies Record<string, RailAccent>;
-
 interface RailButtonProps {
   icon: LucideIcon;
   label: string;
-  shortLabel: string;
-  description: string;
-  accent: RailAccent;
   active?: boolean;
   onClick: () => void;
 }
 
-function RailButton({
-  icon: Icon,
-  label,
-  shortLabel,
-  description,
-  accent,
-  active = false,
-  onClick,
-}: RailButtonProps) {
+/** 40px hit target around a 32px surface; the active one also gets an edge bar, so colour is not the only cue. */
+function RailButton({ icon: Icon, label, active = false, onClick }: RailButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
       aria-current={active ? 'page' : undefined}
-      className="group relative flex w-full flex-col items-center gap-1 py-1 focus-visible:outline-none"
+      className="group relative flex h-10 w-10 shrink-0 items-center justify-center focus-visible:outline-none"
     >
       {active ? (
-        <span
-          aria-hidden="true"
-          className={clsx(
-            'absolute left-0 top-3 h-6 w-[3px] rounded-r-full',
-            accent.bar,
-          )}
-        />
+        <span aria-hidden="true" className="absolute -left-1 top-2.5 h-5 w-[3px] rounded-r-full bg-accent" />
       ) : null}
-
       <span
         className={clsx(
-          'flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-150 group-hover:scale-[1.05] group-active:scale-[0.98] group-focus-visible:ring-2 group-focus-visible:ring-accent/70 group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-shell motion-reduce:transform-none motion-reduce:transition-none',
-          active ? accent.tileActive : accent.tileIdle,
+          'flex h-8 w-8 items-center justify-center rounded-md transition-colors group-focus-visible:ring-2 group-focus-visible:ring-accent motion-reduce:transition-none',
+          active ? 'bg-accent/[0.14] text-accent' : 'text-muted group-hover:bg-fg/[0.08] group-hover:text-fg',
         )}
       >
-        <Icon size={19} strokeWidth={active ? 2.15 : 1.85} aria-hidden="true" />
+        <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
       </span>
-
-      <span
-        aria-hidden="true"
-        className={clsx(
-          'text-[10px] font-medium leading-tight tracking-tight transition-colors duration-150 motion-reduce:transition-none',
-          active ? accent.labelActive : accent.labelIdle,
-        )}
-      >
-        {shortLabel}
-      </span>
-
-      {/* Instant hover/focus card (avoids native title delay) */}
       <span
         role="tooltip"
         aria-hidden="true"
-        className="pointer-events-none absolute left-full top-1/2 z-50 ml-2.5 flex -translate-x-1 -translate-y-1/2 items-center gap-2.5 whitespace-nowrap rounded-lg border border-border bg-panel px-2.5 py-1.5 opacity-0 shadow-floating transition-all duration-150 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 motion-reduce:transform-none motion-reduce:transition-none"
+        className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-border bg-panel px-2 py-1 text-xs text-fg opacity-0 shadow-floating transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
       >
-        <span
-          className={clsx(
-            'flex h-7 w-7 shrink-0 items-center justify-center rounded-md',
-            accent.tooltipBadge,
-          )}
-        >
-          <Icon size={14} strokeWidth={2} aria-hidden="true" />
-        </span>
-        <span className="flex flex-col text-left">
-          <span className="flex items-center gap-1.5 text-xs font-semibold leading-tight text-fg">
-            <span className={clsx('h-1.5 w-1.5 rounded-full', accent.dot)} />
-            {label}
-          </span>
-          <span className="text-[11px] leading-tight text-muted">
-            {description}
-          </span>
-        </span>
+        {label}
       </span>
     </button>
   );
 }
 
 /**
- * Far-left vertical activity rail for the desktop shell.
- * Hosts primary utility panels (Automations, Memories) at the top and Settings at the bottom.
+ * Far-left vertical activity rail for the desktop shell: Automations and Memories
+ * at the top, Settings at the bottom. The paddings line the first icon up with the
+ * sidebar's host row and the Settings divider with the sidebar footer's.
  */
 export function LeftNavRail({
   automationsActive = false,
@@ -156,39 +66,14 @@ export function LeftNavRail({
   return (
     <nav
       aria-label="Primary navigation"
-      className="relative z-30 flex h-full w-16 shrink-0 flex-col items-center border-r border-border/80 bg-shell py-2.5 select-none"
+      className="relative z-30 flex h-full w-[49px] shrink-0 flex-col items-center border-r border-border bg-shell pt-[7px] select-none"
     >
-      <div className="flex w-full flex-col items-center gap-2">
-        <RailButton
-          icon={CalendarClock}
-          label="Automations"
-          shortLabel="Auto"
-          description="Scheduled tasks & reminders"
-          accent={RAIL_ACCENTS.automations}
-          active={automationsActive}
-          onClick={onOpenAutomations}
-        />
-        <RailButton
-          icon={Brain}
-          label="Memories"
-          shortLabel="Memory"
-          description="Long-term notes & context"
-          accent={RAIL_ACCENTS.memories}
-          active={memoriesActive}
-          onClick={onOpenMemories}
-        />
+      <div className="flex flex-col items-center gap-1">
+        <RailButton icon={CalendarClock} label="Automations" active={automationsActive} onClick={onOpenAutomations} />
+        <RailButton icon={Brain} label="Memories" active={memoriesActive} onClick={onOpenMemories} />
       </div>
-
-      <div className="mt-auto flex w-full flex-col items-center gap-2">
-        <RailButton
-          icon={Settings}
-          label="Settings"
-          shortLabel="Settings"
-          description="Providers, theme & daemon"
-          accent={RAIL_ACCENTS.settings}
-          active={settingsActive}
-          onClick={onOpenSettings}
-        />
+      <div className="mt-auto flex h-[41px] w-full shrink-0 items-center justify-center border-t border-border">
+        <RailButton icon={Settings} label="Settings" active={settingsActive} onClick={onOpenSettings} />
       </div>
     </nav>
   );
