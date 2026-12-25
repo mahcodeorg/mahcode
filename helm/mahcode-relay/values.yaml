@@ -53,7 +53,8 @@ resources:
     memory: 64Mi
   limits:
     cpu: 100m
-    memory: 128Mi
+    # The relay queues up to 64 MiB for clients that are slow to read.
+    memory: 256Mi
 
 nodeSelector:
   kubernetes.io/arch: arm64

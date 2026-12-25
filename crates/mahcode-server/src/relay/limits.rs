@@ -48,8 +48,9 @@ impl Default for QueueLimits {
         const MIB: usize = 1024 * 1024;
         Self {
             stream_bytes: 40 * MIB,
-            machine_bytes: 96 * MIB,
-            total_bytes: 256 * MIB,
+            // The totals fit the Helm chart's 256Mi memory limit.
+            machine_bytes: 48 * MIB,
+            total_bytes: 64 * MIB,
             tunnel_bytes: 2 * MIB,
             control_bytes: 4 * MIB,
             write_stall: Duration::from_secs(60),
