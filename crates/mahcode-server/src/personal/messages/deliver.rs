@@ -104,15 +104,14 @@ fn fail(state: &AppState, message: &BotMessage, why: &str) {
 fn engine_gap(state: &AppState, bot: &BotRecord, limit: &TurnLimit) -> Option<&'static str> {
     let session = state.db.get_session(&bot.session_id).ok().flatten()?;
     let model = session.selected_model.as_deref();
-    let engine = crate::dispatch_external::detect_external_engine(None, &session.agent, model)?;
+    crate::dispatch_external::detect_external_engine(None, &session.agent, model)?;
     let own = bot.permissions.unwrap_or_default().effective();
     let turn = limit.apply(own);
     let open = crate::personal::engines::unenforced(model, &own);
     let weaker = crate::personal::engines::unenforced(model, &turn)
         .into_keys()
         .any(|switch| !open.contains_key(switch));
-    let refused = turn.locked() && crate::personal::lock::engine_refusal(engine).is_some();
-    (weaker || refused).then_some("their bot's model cannot be held to your switches")
+    weaker.then_some("their bot's model cannot be held to your switches")
 }
 
 fn faulted(state: &AppState, session: SessionId) -> bool {

@@ -37,10 +37,20 @@ pub(crate) fn notes(model: Option<&str>) -> BTreeMap<&'static str, &'static str>
 /// What the settings page says about a switch while the bot is locked.
 pub(crate) fn locked_notes(model: Option<&str>) -> BTreeMap<&'static str, String> {
     let mut notes = BTreeMap::new();
-    let engine = detect_external_engine(model, "", None);
-    if let Some(why) = engine.and_then(super::lock::engine_refusal) {
-        notes.insert(Permission::FilesElsewhere.key(), why.to_string());
-        return notes;
+    match detect_external_engine(model, "", None) {
+        Some(ExternalEngineKind::Antigravity) => {
+            notes.insert(
+                Permission::FilesElsewhere.key(),
+                "While locked, Antigravity's own tools are only prompt-instructed to stay in the folder, not kernel-sandboxed.".into(),
+            );
+        }
+        Some(ExternalEngineKind::Codex) => {
+            notes.insert(
+                Permission::FilesElsewhere.key(),
+                "While locked, Codex's own tools are only prompt-instructed and workspace-write sandboxed, not read-locked to the folder.".into(),
+            );
+        }
+        None | Some(ExternalEngineKind::ClaudeCode) => {}
     }
     if let Some(why) = super::lock::sandbox::unavailable() {
         notes.insert(

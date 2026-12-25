@@ -347,10 +347,6 @@ pub(crate) async fn dispatch_turn_locked(
         .and_then(|profile| profile.tools.clone());
 
     if let Some(engine) = external_engine {
-        if let Some(why) = locked.then(|| crate::personal::lock::engine_refusal(engine)).flatten() {
-            fault_turn(&state, session_id, why.to_string());
-            return;
-        }
         if let Err(error) =
             crate::dispatch_external::validate_external_dispatch(engine, profile_tools.is_some())
         {

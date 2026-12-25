@@ -50,7 +50,6 @@ export function ModelPicker({
   onOpenChange,
   nativeOnly = false,
   disabled = false,
-  disabledModelReason,
   favorites: favoritesProp,
 }: {
   models: ModelInfo[];
@@ -64,8 +63,6 @@ export function ModelPicker({
   /** Exclude external CLI engine models (used when picking a native summary model). */
   nativeOnly?: boolean;
   disabled?: boolean;
-  /** Returns a short reason when a model should be disabled in the picker. */
-  disabledModelReason?: (model: ModelInfo) => string | null;
   /** Favorites source; defaults to the workspace context. Stars are hidden when neither exists. */
   favorites?: FavoriteModels | null;
 }) {
@@ -147,8 +144,6 @@ export function ModelPicker({
 
   const choose = (id: string) => {
     if (chosenRef.current) return;
-    const candidate = visible.find((m) => m.id === id);
-    if (candidate && disabledModelReason?.(candidate)) return;
     chosenRef.current = true;
     const available = getAvailableEfforts(id, visible);
     let resolved = id;
@@ -291,7 +286,6 @@ export function ModelPicker({
             favoriteIds={favoriteSet}
             onToggleFavorite={(id) => favorites?.toggle(id)}
             hasReasoning={hasReasoning}
-            disabledModelReason={disabledModelReason}
             onChoose={choose}
             onToggleOlder={() => runAction({ type: 'toggleOlder' })}
             footer={effortFooter}

@@ -28,8 +28,6 @@ export interface ModelPickerViewProps {
   favoriteIds: ReadonlySet<string> | null;
   onToggleFavorite: (id: string) => void;
   hasReasoning: (model: ModelInfo) => boolean;
-  /** Returns a short reason when a model should be disabled in the picker. */
-  disabledModelReason?: (model: ModelInfo) => string | null;
   onChoose: (id: string) => void;
   onToggleOlder: () => void;
   /** Bottom bar (the selected model's effort slider). */
@@ -132,7 +130,6 @@ export function ModelPickerView(props: ModelPickerViewProps) {
                   reasoning={props.hasReasoning(row.model)}
                   showProvider={searching || panel === FAVORITES_PANEL}
                   nested={row.nested}
-                  disabledReason={props.disabledModelReason?.(row.model) ?? null}
                   onChoose={props.onChoose}
                   onToggleFavorite={props.onToggleFavorite}
                   onHover={() => props.onHoverRow(idx)}

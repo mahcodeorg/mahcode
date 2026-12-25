@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::dispatch_external::ExternalEngineKind;
 
-use super::engines::{Host, args, unenforced};
+use super::engines::{Host, args, locked_notes, unenforced};
 use super::permissions::BotPermissions;
 use super::policy::Policy;
 
@@ -93,4 +93,22 @@ fn codex_is_sandboxed_and_says_what_it_cannot_do() {
     let weak = unenforced(Some("codex/default"), &BotPermissions::new_bot());
     assert!(weak.contains_key("commands") && !weak.contains_key("files"));
     assert!(unenforced(Some("wirellm/main"), &BotPermissions::default()).is_empty());
+}
+
+#[test]
+fn locked_notes_warn_without_refusing_antigravity_or_codex() {
+    for model in ["antigravity/gemini-4-hydrogen-medium", "codex/default"] {
+        let notes = locked_notes(Some(model));
+        let note = notes
+            .get("files_elsewhere")
+            .unwrap_or_else(|| panic!("missing files_elsewhere note for {model}"));
+        assert!(note.contains("prompt-instructed"), "{model}: {note}");
+        assert!(!note.contains("can't use"), "{model}: {note}");
+        assert!(notes.contains_key("commands"), "{model}: {notes:?}");
+        assert!(notes.contains_key("browser"), "{model}: {notes:?}");
+    }
+    let claude_notes = locked_notes(Some("claude-code/sonnet"));
+    assert!(!claude_notes.contains_key("files_elsewhere"));
+    assert!(claude_notes.contains_key("commands"));
+    assert!(claude_notes.contains_key("browser"));
 }

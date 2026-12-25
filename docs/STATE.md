@@ -6,6 +6,13 @@
 
 ---
 
+### Allow any model on locked personal bots (2026-12-25)
+
+- Removed `personal::lock::engine_refusal` and its call sites in `dispatch.rs`, `personal/engines.rs`, and `personal/messages/deliver.rs` so locked personal bots can run on Antigravity and Codex instead of faulting. They still receive the normal personal-bot prompt (`LOCK_LINE`), MCP restrictions (`local-mahcode` only), and permission flags.
+- Updated `personal::engines::locked_notes` to show an informational `files_elsewhere` note for Antigravity and Codex while locked (noting that their own tools are only prompt-instructed to stay in the folder, not kernel-sandboxed) alongside the normal `commands` and `browser` notes. Added `locked_notes_warn_without_refusing_antigravity_or_codex` in `personal/engines_tests.rs`.
+- Reverted the locked-bot model-picker disabling and composer/dialog send-blocking from `14f6b3da` (`permissionState.ts` / `.test.ts`, `CreateBotDialog.tsx`, `ModelPicker*.tsx` / `.test.tsx`, `Composer.tsx` / `.test.tsx`, `SessionPane.tsx`). Kept `Transcript.tsx` and `Transcript.test.tsx` so failed turn errors stay visible below the red `Failed` header.
+- Gates: `cargo check --workspace`, `cargo test --workspace` (3,327 passed, 1 ignored), `cargo clippy --workspace -- -D warnings`, `vitest run --run` (295 files / 1,997 tests passed), `tsc --noEmit`, `npm run build`, `./scripts/check-naming.sh` clean, no `.rs` file over 1,000 lines. Project Bot snapshots unchanged.
+
 ### Show turn failure errors visibly and guard locked personal bot models (2026-12-25)
 
 - Added locked personal bot engine guards in `frontend/src/components/bots/permissionState.ts` matching `personal::lock::engine_refusal` (refuses Antigravity, including `agy/`, and Codex; keeps API models and Claude Code selectable; unlocked personal bots and project bots unchanged).

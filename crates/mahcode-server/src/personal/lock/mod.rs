@@ -22,22 +22,6 @@ pub(crate) mod sandbox;
 pub(crate) mod tools;
 pub(crate) mod web;
 
-use crate::dispatch_external::ExternalEngineKind;
-
-/// Why a locked bot cannot run on `engine` at all: it has tools there that
-/// nothing on our side can confine.
-pub(crate) fn engine_refusal(engine: ExternalEngineKind) -> Option<&'static str> {
-    match engine {
-        ExternalEngineKind::ClaudeCode => None,
-        ExternalEngineKind::Codex => Some(
-            "A locked bot can't use Codex: Codex can read any file on this computer. Choose an API model or Claude Code for this bot, or unlock it in its settings.",
-        ),
-        ExternalEngineKind::Antigravity => Some(
-            "A locked bot can't use Antigravity: mahcode can't verify that Antigravity's own tools stay in the folder. Choose an API model or Claude Code for this bot, or unlock it in its settings.",
-        ),
-    }
-}
-
 #[cfg(test)]
 #[path = "browser_tests.rs"]
 mod browser_tests;

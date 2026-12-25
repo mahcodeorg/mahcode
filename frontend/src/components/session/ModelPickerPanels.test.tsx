@@ -51,18 +51,6 @@ describe('ModelRow', () => {
     expect(props.onChoose).toHaveBeenCalledWith('codex/gpt-5-high');
   });
 
-  it('disables selection and displays the reason when disabledReason is set', () => {
-    const { props, tree } = row({ disabledReason: 'Unlock folder to use' });
-    (tree.props.onClick as () => void)();
-    (tree.props.onPointerDown as (e: unknown) => void)(fakeEvent());
-    expect(props.onChoose).not.toHaveBeenCalled();
-    const html = renderToStaticMarkup(tree);
-    expect(html).toContain('aria-disabled="true"');
-    expect(html).toContain('data-disabled="true"');
-    expect(html).toContain('Unlock folder to use');
-    expect(html).toContain('cursor-not-allowed');
-  });
-
   it('renders a filled star for favorites and none when favorites are unavailable', () => {
     expect(renderToStaticMarkup(row({ favorite: true }).tree)).toContain('fill-current');
     expect(renderToStaticMarkup(row({ favorite: true }).tree)).toContain('Unpin GPT-5 from favorites');
