@@ -170,23 +170,27 @@ impl Inner {
     }
 }
 
+/// Transport plaintexts a message of `length` bytes is split into.
+pub fn chunk_count(length: usize) -> usize {
+    length.div_ceil(CHUNK_LEN).max(1)
+}
+
+/// The transport plaintexts (`flags ‖ chunk`) of a message, built one by one.
+pub fn chunks(message: &[u8]) -> impl ExactSizeIterator<Item = Vec<u8>> + '_ {
+    let count = chunk_count(message.len());
+    (0..count).map(move |index| {
+        let start = index * CHUNK_LEN;
+        let end = message.len().min(start + CHUNK_LEN);
+        let mut chunk = Vec::with_capacity(end - start + 1);
+        chunk.push(u8::from(index + 1 < count));
+        chunk.extend_from_slice(&message[start..end]);
+        chunk
+    })
+}
+
 /// Split one application message into transport plaintexts (`flags ‖ chunk`).
 pub fn chunk_message(message: &[u8]) -> Vec<Vec<u8>> {
-    let mut chunks = Vec::with_capacity(message.len() / CHUNK_LEN + 1);
-    let mut rest = message;
-    while rest.len() > CHUNK_LEN {
-        let (head, tail) = rest.split_at(CHUNK_LEN);
-        let mut chunk = Vec::with_capacity(CHUNK_LEN + 1);
-        chunk.push(1);
-        chunk.extend_from_slice(head);
-        chunks.push(chunk);
-        rest = tail;
-    }
-    let mut last = Vec::with_capacity(rest.len() + 1);
-    last.push(0);
-    last.extend_from_slice(rest);
-    chunks.push(last);
-    chunks
+    chunks(message).collect()
 }
 
 /// Reassembly failure.

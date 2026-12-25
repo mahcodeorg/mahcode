@@ -1,12 +1,16 @@
 //! In-memory routing: machine → tunnel, stream table, pairing windows.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-
-use super::limits::{MAX_CONNECT_STREAMS, MAX_PAIR_ATTEMPTS, MAX_PAIR_STREAMS, MAX_WINDOWS};
+use super::limits::{
+    MAX_CONNECT_STREAMS, MAX_PAIR_ATTEMPTS, MAX_PAIR_STREAMS, MAX_WINDOWS, QueueLimits,
+};
+use super::stream_queue::{self, ITEM_OVERHEAD, StreamSender};
+pub use super::stream_queue::{StreamEvent, StreamReceiver};
+use crate::byte_queue::{self, ByteReceiver, ByteSender};
 use crate::relay_proto::frame::{Frame, OpenPayload};
 use crate::relay_proto::ids::{constant_time_eq, unix_now};
 
@@ -16,15 +20,6 @@ pub enum TunnelOut {
     /// Encoded frame.
     Frame(Vec<u8>),
     /// Close the tunnel.
-    Close(u16, String),
-}
-
-/// Outbound item for a client socket.
-#[derive(Debug)]
-pub enum StreamEvent {
-    /// One Noise message.
-    Data(Vec<u8>),
-    /// Close the client socket.
     Close(u16, String),
 }
 
@@ -43,21 +38,41 @@ enum StreamKind {
     Pair { pairing_id: String },
 }
 
+/// Receiving end of a tunnel's outbound queue.
+pub(crate) type TunnelReceiver = ByteReceiver<TunnelOut>;
+/// Sending end of a tunnel's outbound queue.
+pub(crate) type TunnelSender = ByteSender<TunnelOut>;
+
+/// A stream that wrote nothing for this long is preferred when bytes run out.
+const STALLED_AFTER: Duration = Duration::from_secs(5);
+
 struct Tunnel {
     generation: u64,
-    tx: UnboundedSender<TunnelOut>,
+    tx: TunnelSender,
     next_stream: u32,
-    streams: HashMap<u32, (UnboundedSender<StreamEvent>, StreamKind)>,
+    streams: HashMap<u32, (StreamSender, StreamKind)>,
 }
 
 impl Tunnel {
+    /// Queue a relay-originated frame. A daemon that lets these pile up is
+    /// not reading: its queue overflows and the tunnel writer closes it.
     fn send(&self, frame: &Frame) {
-        let _ = self.tx.send(TunnelOut::Frame(frame.encode()));
+        let bytes = frame.encode();
+        let cost = bytes.len() + ITEM_OVERHEAD;
+        let _ = self.tx.control(TunnelOut::Frame(bytes), cost);
+    }
+
+    /// Drop `stream_id` at once and tell both sides.
+    fn abort_stream(&mut self, stream_id: u32, code: u16, reason: &str) {
+        if let Some((stream, _)) = self.streams.remove(&stream_id) {
+            stream.abort(code, reason);
+            self.send(&Frame::close(stream_id, code, reason));
+        }
     }
 
     fn close_all(&mut self, code: u16, reason: &str) {
-        for (_, (tx, _)) in self.streams.drain() {
-            let _ = tx.send(StreamEvent::Close(code, reason.to_string()));
+        for (_, (stream, _)) in self.streams.drain() {
+            stream.abort(code, reason);
         }
     }
 }
@@ -72,6 +87,8 @@ struct Window {
 struct Machine {
     tunnel: Option<Tunnel>,
     pairings: HashMap<String, Window>,
+    /// Bytes queued for this machine's clients.
+    queued: Arc<AtomicUsize>,
 }
 
 /// Shared routing state of the relay.
@@ -79,9 +96,75 @@ struct Machine {
 pub struct Hub {
     machines: Mutex<HashMap<String, Machine>>,
     generations: AtomicU64,
+    limits: QueueLimits,
+    /// Bytes queued for all clients.
+    queued: Arc<AtomicUsize>,
+}
+
+/// Close streams until `queued` is within `limit`: the one with the most bytes
+/// among those not draining, else the one with the most bytes.
+fn shed<'a>(
+    mut machines: impl Iterator<Item = &'a mut Machine>,
+    queued: &AtomicUsize,
+    limit: usize,
+) {
+    if queued.load(Ordering::Acquire) <= limit {
+        return;
+    }
+    let mut tunnels: Vec<&mut Tunnel> = machines
+        .by_ref()
+        .filter_map(|machine| machine.tunnel.as_mut())
+        .collect();
+    while queued.load(Ordering::Acquire) > limit {
+        let victim = tunnels
+            .iter()
+            .enumerate()
+            .flat_map(|(index, tunnel)| {
+                tunnel.streams.iter().map(move |(id, (stream, _))| {
+                    let stalled = stream.waiting() >= STALLED_AFTER;
+                    ((stalled, stream.queued_bytes()), index, *id)
+                })
+            })
+            .filter(|((_, bytes), ..)| *bytes > 0)
+            .max();
+        let Some((_, index, id)) = victim else {
+            return;
+        };
+        tracing::warn!(
+            stream_id = id,
+            "relay: queue memory full; closing a slow client"
+        );
+        tunnels[index].abort_stream(id, 1001, "client_too_slow");
+    }
 }
 
 impl Hub {
+    /// A hub with non-default queue limits.
+    pub fn with_limits(limits: QueueLimits) -> Self {
+        Self {
+            limits,
+            ..Self::default()
+        }
+    }
+
+    /// The queue limits in force.
+    pub fn limits(&self) -> QueueLimits {
+        self.limits
+    }
+
+    /// Bytes currently queued for client sockets.
+    pub fn queued_bytes(&self) -> usize {
+        self.queued.load(Ordering::Acquire)
+    }
+
+    /// Open client streams of a machine.
+    pub fn stream_count(&self, machine_id: &str) -> usize {
+        self.lock()
+            .get(machine_id)
+            .and_then(|m| m.tunnel.as_ref())
+            .map_or(0, |tunnel| tunnel.streams.len())
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Machine>> {
         self.machines
             .lock()
@@ -89,22 +172,23 @@ impl Hub {
     }
 
     /// Attach a new tunnel for `machine_id`, replacing (and closing) any old one.
-    pub fn attach_tunnel(&self, machine_id: &str) -> (u64, UnboundedReceiver<TunnelOut>) {
+    pub(crate) fn attach_tunnel(&self, machine_id: &str) -> (u64, TunnelSender, TunnelReceiver) {
         let generation = self.generations.fetch_add(1, Ordering::Relaxed) + 1;
-        let (tx, rx) = unbounded_channel();
+        let (tx, rx) = byte_queue::channel(self.limits.tunnel_bytes, self.limits.control_bytes);
         let mut machines = self.lock();
         let machine = machines.entry(machine_id.to_string()).or_default();
         if let Some(mut old) = machine.tunnel.take() {
             old.close_all(4503, "machine_offline");
-            let _ = old.tx.send(TunnelOut::Close(4409, "replaced".into()));
+            old.tx
+                .abort(Some(TunnelOut::Close(4409, "replaced".into())));
         }
         machine.tunnel = Some(Tunnel {
             generation,
-            tx,
+            tx: tx.clone(),
             next_stream: 1,
             streams: HashMap::new(),
         });
-        (generation, rx)
+        (generation, tx, rx)
     }
 
     /// Detach a tunnel if it is still the current one; its streams close `4503`.
@@ -136,10 +220,11 @@ impl Hub {
         machine_id: &str,
         kind: StreamKind,
         open: OpenPayload,
-    ) -> Result<(StreamHandle, UnboundedReceiver<StreamEvent>), u16> {
+        limit: usize,
+    ) -> Result<(StreamHandle, StreamReceiver), u16> {
         let stream_id = tunnel.next_stream;
         tunnel.next_stream = stream_id.checked_add(1).ok_or(4409_u16)?;
-        let (tx, rx) = unbounded_channel();
+        let (tx, rx) = stream_queue::channel(limit);
         tunnel.streams.insert(stream_id, (tx, kind));
         tunnel.send(&Frame::open(stream_id, &open));
         let handle = StreamHandle {
@@ -156,7 +241,7 @@ impl Hub {
         machine_id: &str,
         token_id: &str,
         client_ip: &str,
-    ) -> Result<(StreamHandle, UnboundedReceiver<StreamEvent>), u16> {
+    ) -> Result<(StreamHandle, StreamReceiver), u16> {
         let mut machines = self.lock();
         let tunnel = machines
             .get_mut(machine_id)
@@ -177,7 +262,7 @@ impl Hub {
             token_id: token_id.to_string(),
             client_ip: client_ip.to_string(),
         };
-        Self::open(tunnel, machine_id, kind, open)
+        Self::open(tunnel, machine_id, kind, open, self.limits.stream_bytes)
     }
 
     /// Admit a pair stream by gate hash (`4408` no window, `4503`, `4409`).
@@ -186,7 +271,7 @@ impl Hub {
         machine_id: &str,
         gate_hash: &str,
         client_ip: &str,
-    ) -> Result<(StreamHandle, UnboundedReceiver<StreamEvent>), u16> {
+    ) -> Result<(StreamHandle, StreamReceiver), u16> {
         let now = unix_now();
         let mut machines = self.lock();
         let machine = machines.get_mut(machine_id).ok_or(4408_u16)?;
@@ -218,22 +303,30 @@ impl Hub {
             pairing_id,
             client_ip: client_ip.to_string(),
         };
-        Self::open(tunnel, machine_id, kind, open)
+        Self::open(tunnel, machine_id, kind, open, self.limits.stream_bytes)
     }
 
-    /// Forward one client message to the daemon.
-    pub fn client_data(&self, handle: &StreamHandle, bytes: Vec<u8>) {
-        let machines = self.lock();
-        let Some(tunnel) = machines
-            .get(&handle.machine_id)
-            .and_then(|m| m.tunnel.as_ref())
-        else {
-            return;
+    /// Forward one client message to the daemon, waiting while the tunnel is
+    /// behind so a fast client is slowed down instead of buffered.
+    pub(crate) async fn client_data(&self, handle: &StreamHandle, bytes: Vec<u8>) {
+        let tx = {
+            let machines = self.lock();
+            let Some(tunnel) = machines
+                .get(&handle.machine_id)
+                .and_then(|m| m.tunnel.as_ref())
+            else {
+                return;
+            };
+            if tunnel.generation != handle.generation
+                || !tunnel.streams.contains_key(&handle.stream_id)
+            {
+                return;
+            }
+            tunnel.tx.clone()
         };
-        if tunnel.generation == handle.generation && tunnel.streams.contains_key(&handle.stream_id)
-        {
-            tunnel.send(&Frame::data(handle.stream_id, bytes));
-        }
+        let frame = Frame::data(handle.stream_id, bytes).encode();
+        let cost = frame.len() + ITEM_OVERHEAD;
+        let _ = tx.send(TunnelOut::Frame(frame), cost).await;
     }
 
     /// The client socket ended: drop the stream and tell the daemon (if still open).
@@ -261,18 +354,39 @@ impl Hub {
         event: StreamEvent,
     ) {
         let mut machines = self.lock();
-        let Some(tunnel) = machines.get_mut(machine_id).and_then(|m| m.tunnel.as_mut()) else {
+        let Some(machine) = machines.get_mut(machine_id) else {
             return;
         };
-        if tunnel.generation != generation {
+        let queued = Arc::clone(&machine.queued);
+        let Some(tunnel) = machine
+            .tunnel
+            .as_mut()
+            .filter(|tunnel| tunnel.generation == generation)
+        else {
             return;
-        }
-        if matches!(event, StreamEvent::Close(..)) {
-            if let Some((tx, _)) = tunnel.streams.remove(&stream_id) {
-                let _ = tx.send(event);
+        };
+        match event {
+            StreamEvent::Data(bytes) => {
+                let Some((stream, _)) = tunnel.streams.get(&stream_id) else {
+                    return;
+                };
+                if stream.data(bytes, &queued, &self.queued).is_err() {
+                    tracing::warn!(%machine_id, stream_id, "relay: client is not reading; closing it");
+                    tunnel.abort_stream(stream_id, 1001, "client_too_slow");
+                }
+                shed(std::iter::once(machine), &queued, self.limits.machine_bytes);
+                shed(machines.values_mut(), &self.queued, self.limits.total_bytes);
             }
-        } else if let Some((tx, _)) = tunnel.streams.get(&stream_id) {
-            let _ = tx.send(event);
+            StreamEvent::Close(code, reason) => {
+                if let Some((stream, _)) = tunnel.streams.remove(&stream_id) {
+                    // Lost access takes effect at once, whatever is queued.
+                    if matches!(code, 4401 | 4403) {
+                        stream.abort(code, &reason);
+                    } else {
+                        stream.finish(code, &reason);
+                    }
+                }
+            }
         }
     }
 
@@ -294,10 +408,7 @@ impl Hub {
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
-            if let Some((tx, _)) = tunnel.streams.remove(&id) {
-                let _ = tx.send(StreamEvent::Close(code, reason.to_string()));
-                tunnel.send(&Frame::close(id, code, reason));
-            }
+            tunnel.abort_stream(id, code, reason);
         }
     }
 
@@ -356,9 +467,9 @@ impl Hub {
         if let Some(mut machine) = self.lock().remove(machine_id) {
             if let Some(mut tunnel) = machine.tunnel.take() {
                 tunnel.close_all(4503, "machine_offline");
-                let _ = tunnel
+                tunnel
                     .tx
-                    .send(TunnelOut::Close(1000, "unregistered".into()));
+                    .finish(TunnelOut::Close(1000, "unregistered".into()));
             }
         }
     }

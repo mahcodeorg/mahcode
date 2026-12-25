@@ -24,6 +24,39 @@ pub const IDLE_TIMEOUT: Duration = Duration::from_secs(75);
 /// Maximum machine name length.
 pub const MAX_NAME: usize = 64;
 
+/// Byte bounds of the relay's queues.
+#[derive(Clone, Copy, Debug)]
+pub struct QueueLimits {
+    /// Waiting for one client socket. The largest legitimate daemon message
+    /// (32 MiB assembled) plus a burst of live events has to fit: the relay
+    /// cannot slow one stream down without stalling the whole tunnel.
+    pub stream_bytes: usize,
+    /// Waiting for all clients of one machine.
+    pub machine_bytes: usize,
+    /// Waiting for all clients of the relay.
+    pub total_bytes: usize,
+    /// Client data waiting for one tunnel; clients are slowed beyond this.
+    pub tunnel_bytes: usize,
+    /// Relay-originated frames waiting for one tunnel; beyond this it closes.
+    pub control_bytes: usize,
+    /// Longest one socket write (at most 64 KiB) may take.
+    pub write_stall: Duration,
+}
+
+impl Default for QueueLimits {
+    fn default() -> Self {
+        const MIB: usize = 1024 * 1024;
+        Self {
+            stream_bytes: 40 * MIB,
+            machine_bytes: 96 * MIB,
+            total_bytes: 256 * MIB,
+            tunnel_bytes: 2 * MIB,
+            control_bytes: 4 * MIB,
+            write_stall: Duration::from_secs(60),
+        }
+    }
+}
+
 /// Counts concurrent client sockets per IP.
 #[derive(Clone, Default)]
 pub struct IpCounter {

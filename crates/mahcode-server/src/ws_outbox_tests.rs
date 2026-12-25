@@ -21,7 +21,8 @@ fn bytes_are_counted_until_written() {
 
     let first = receiver.try_recv().unwrap();
     assert_eq!(outbox.queued_bytes(), 6, "in flight still counts");
-    receiver.written(first.len());
+    assert_eq!(first, "abcd");
+    receiver.written();
     assert_eq!(outbox.queued_bytes(), 2);
 }
 
@@ -36,8 +37,8 @@ fn overflow_fails_the_send_and_stays_signalled() {
     assert!(early.now_or_never().is_some(), "a waiter from before");
     assert!(outbox.overflowed().now_or_never().is_some(), "and after");
 
-    let queued = receiver.try_recv().unwrap();
-    receiver.written(queued.len());
+    receiver.try_recv().unwrap();
+    receiver.written();
     assert!(outbox.send("a".into()).is_err(), "no gap after overflow");
     assert!(receiver.try_recv().is_err());
 }
@@ -57,8 +58,8 @@ fn an_oversized_message_passes_an_empty_queue() {
     let (outbox, mut receiver) = channel(4);
     outbox.send("0123456789".into()).unwrap();
     assert!(outbox.overflowed().now_or_never().is_none());
-    let length = receiver.try_recv().unwrap().len();
-    receiver.written(length);
+    receiver.try_recv().unwrap();
+    receiver.written();
     outbox.send("0123456789".into()).unwrap();
 }
 
@@ -92,7 +93,10 @@ async fn a_stuck_writer_can_be_aborted_and_frees_the_queue() {
 
     writer.abort();
     assert!(writer.await.unwrap_err().is_cancelled());
-    assert!(outbox.tx.is_closed(), "the receiver and its queue are gone");
+    assert!(
+        outbox.queue.is_closed(),
+        "the receiver and its queue are gone"
+    );
 }
 
 const TEST_LIMIT: usize = 256 * 1024;
