@@ -6,6 +6,14 @@
 
 ---
 
+### Show turn failure errors visibly and guard locked personal bot models (2026-12-25)
+
+- Added locked personal bot engine guards in `frontend/src/components/bots/permissionState.ts` matching `personal::lock::engine_refusal` (refuses Antigravity, including `agy/`, and Codex; keeps API models and Claude Code selectable; unlocked personal bots and project bots unchanged).
+- Extended `ModelPicker`, `ModelPickerView`, and `ModelRow` with `disabledModelReason` to render disabled rows (`aria-disabled="true"`, `"Unlock folder to use"`) and block selection on click, pointerDown, or Enter. Wired into `SessionPane` (main composer + private chat) and `CreateBotDialog`. `BotSettingsModal`'s only model picker is `compactorModel`, which already sets `nativeOnly`.
+- Added `sendDisabled` to `Composer` so sending is blocked without disabling the model picker. When a locked personal bot already has Antigravity/Codex selected, `SessionPane` and `CreateBotDialog` show an inline warning and block sending / `Continue` / submit until switched or unlocked.
+- Updated `Transcript` so error notices in a failed turn render visibly right below the red `Failed` header even when collapsed; removed the empty disclosure chevron when there are no foldable intermediate steps while keeping tool steps collapsible.
+- Gates: `vitest run --run` 296 files / 2,004 tests passed, `tsc --noEmit`, `npm run build`, `./scripts/check-naming.sh` clean. Frontend only; no Rust changes.
+
 ### Personal bot schedules use explicit `send_telegram` (2026-12-25)
 
 - Removed automatic Telegram forwarding for scheduled runs of personal bots: dropped `crates/mahcode-server/src/telegram/scheduled.rs`, the `await_scheduled` / `forget_scheduled` calls in `automation_runner.rs`, and `Inbound::scheduled_at` (with its handling in `answers.rs` and `deliver.rs`; `Inbound` has no `deny_unknown_fields`, so existing `chat.json` files remain readable).

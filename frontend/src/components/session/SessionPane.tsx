@@ -1,3 +1,4 @@
+import { AlertTriangle } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CombineJobView } from '../../api/combine';
 import type { ApiClient } from '../../api/http';
@@ -44,6 +45,7 @@ import type { BotView } from '../../api/bots';
 import type { BotOverviewActions } from './overview/BotOverview';
 import { BotSettingsModal, type BotSettingsTab } from './overview/BotSettingsModal';
 import { isPersonalBot } from '../../api/bots';
+import { isLocked, lockedBotDisabledReason, lockedBotModelWarning } from '../bots/permissionState';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
@@ -250,6 +252,9 @@ export function SessionPane({
   const compactingSince = state.compactingSince ?? (isCompacting ? state.turnStartedAt : null);
   // A compaction does not lock the chat: messages wait for it in the daemon.
   const isBusy = isCombining || isMigrating || isHandingOff;
+  const lockedPersonalBot = Boolean(bot && isPersonalBot(bot) && isLocked(bot.permissions ?? {}));
+  const disabledModelReason = lockedPersonalBot ? lockedBotDisabledReason : undefined;
+  const lockedModelWarning = lockedPersonalBot ? lockedBotModelWarning(model, 'settings') : null;
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -453,6 +458,7 @@ export function SessionPane({
 
   const sendMessage = useCallback(
     async (text: string, attachments: Attachment[]): Promise<boolean> => {
+      if (lockedModelWarning) return false;
       if (model) {
         const seq = ++previewSeqRef.current;
         try {
@@ -475,7 +481,7 @@ export function SessionPane({
       }
       return deliverMessage(text, attachments, model);
     },
-    [api, sessionId, model, deliverMessage],
+    [api, sessionId, model, deliverMessage, lockedModelWarning],
   );
   const ui = useMemo(
     () => ({
@@ -717,7 +723,7 @@ export function SessionPane({
             onOpenSettings={bot && botActions ? () => openBotSettings('general') : undefined}
           >
             {!isChild && (
-              <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy || isCompacting} />
+              <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy || isCompacting} disabledModelReason={disabledModelReason} />
             )}
           </PrivateChatView>
         ) : (
@@ -748,7 +754,7 @@ export function SessionPane({
             loadingOlder={session.loadingOlder}
             onLoadMore={session.loadOlderHistory}
             onTrimToLatest={session.trimHistory}
-            onContinue={record?.status === 'faulted' ? () => void sendMessage('continue', []) : undefined}
+            onContinue={record?.status === 'faulted' && !lockedModelWarning ? () => void sendMessage('continue', []) : undefined}
             onScrollbarWidth={setScrollbarWidth}
             onOpenSession={onSelectSession ? showAttachedSession : undefined}
             bot={bot}
@@ -801,6 +807,27 @@ export function SessionPane({
               onOpenSession={onSelectSession ? showAttachedSession : undefined}
             />
           )}
+          {lockedModelWarning && (
+            <div className="px-4 pt-2 sm:px-8">
+              <div
+                role="alert"
+                data-testid="locked-bot-model-warning"
+                className="mx-auto flex w-full max-w-[46rem] items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-fg"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" aria-hidden />
+                <span className="min-w-0 flex-1">{lockedModelWarning}</span>
+                {bot && botActions && (
+                  <button
+                    type="button"
+                    onClick={() => openBotSettings('permissions')}
+                    className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium text-warn underline-offset-2 hover:bg-warn/15 hover:underline"
+                  >
+                    Settings
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
           {(() => {
             const permissionInfo = record as (SessionRecord & Partial<SessionPermissionInfo>) | null;
@@ -811,6 +838,7 @@ export function SessionPane({
                 draftKey={`mahcode.draft.${server.id}.${sessionId}`}
                 running={state.running}
                 disabled={connection !== 'open' || roleUnknown || isBusy}
+                sendDisabled={Boolean(lockedModelWarning)}
                 placeholder={
                   isCombining
                     ? 'Combining sessions… chat is locked until it finishes or is cancelled'
@@ -868,7 +896,7 @@ export function SessionPane({
                   </div>
                 }
                 leftToolbar={
-                  <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy || isCompacting} className="min-w-0 shrink" />
+                  <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy || isCompacting} disabledModelReason={disabledModelReason} className="min-w-0 shrink" />
                 }
               />
             );

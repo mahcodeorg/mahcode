@@ -5,6 +5,7 @@ import { buildPickerRows } from '../../lib/modelPickerNav';
 import { buildProviderEntries } from '../../lib/modelProviders';
 import { groupModels, isNativeModel, ModelPicker, pickerModels, shortModelName } from './ModelPicker';
 import { ModelPickerView, type ModelPickerViewProps } from './ModelPickerView';
+import { LOCKED_BOT_MODEL_REASON, lockedBotDisabledReason } from '../bots/permissionState';
 
 const TEST_MODELS: ModelInfo[] = [
   { id: 'antigravity/gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)', provider: 'antigravity', status: 'discovered', isActive: false },
@@ -154,6 +155,91 @@ describe('ModelPicker two-panel view', () => {
     const { deduped } = pickerModels(MODELS, true);
     const keys = buildProviderEntries(deduped, []).map((entry) => entry.key);
     expect(keys).toEqual(['favorites', 'opencode-go', 'wirellm']);
+  });
+
+  it('disables Antigravity and Codex models for locked personal bots while keeping API and Claude Code enabled', () => {
+    const allModels: ModelInfo[] = [
+      ...MODELS,
+      { id: 'codex/gpt-5', name: 'GPT-5', provider: 'codex', status: 'discovered', isActive: false },
+    ];
+    const renderSearch = (disabledModelReason?: (m: ModelInfo) => string | null) => {
+      const { deduped } = pickerModels(allModels, false);
+      const entries = buildProviderEntries(deduped, []);
+      return renderToStaticMarkup(
+        <ModelPickerView
+          listboxId="mp"
+          query="a"
+          onQueryChange={vi.fn()}
+          entries={entries}
+          panel="antigravity"
+          pane="models"
+          onSelectPanel={vi.fn()}
+          rows={buildPickerRows({ models: deduped, query: 'm', panel: 'antigravity', favoriteIds: [], olderOpen: false })}
+          activeIndex={-1}
+          onHoverRow={vi.fn()}
+          value="wirellm/smart"
+          favoriteIds={null}
+          onToggleFavorite={vi.fn()}
+          hasReasoning={() => false}
+          disabledModelReason={disabledModelReason}
+          onChoose={vi.fn()}
+          onToggleOlder={vi.fn()}
+        />,
+      );
+    };
+
+    // Locked personal bot: Antigravity disabled with reason; API/Claude Code enabled
+    const lockedAgy = view({ panel: 'antigravity', disabledModelReason: lockedBotDisabledReason });
+    expect(lockedAgy).toContain('aria-disabled="true"');
+    expect(lockedAgy).toContain(LOCKED_BOT_MODEL_REASON);
+
+    const lockedClaude = view({ panel: 'claude-code', disabledModelReason: lockedBotDisabledReason });
+    expect(lockedClaude).not.toContain('aria-disabled="true"');
+    expect(lockedClaude).not.toContain(LOCKED_BOT_MODEL_REASON);
+
+    const lockedApi = view({ panel: 'opencode-go', disabledModelReason: lockedBotDisabledReason });
+    expect(lockedApi).not.toContain('aria-disabled="true"');
+    expect(lockedApi).not.toContain(LOCKED_BOT_MODEL_REASON);
+
+    // Search results across locked bot keep Codex/Antigravity disabled while API models stay enabled
+    const lockedSearch = renderSearch(lockedBotDisabledReason);
+    expect(lockedSearch).toContain(LOCKED_BOT_MODEL_REASON);
+
+    // Unlocked personal bot / project bot: no disabled models
+    const unlockedAgy = view({ panel: 'antigravity' });
+    expect(unlockedAgy).not.toContain('aria-disabled="true"');
+    expect(unlockedAgy).not.toContain(LOCKED_BOT_MODEL_REASON);
+
+    const codexRows = buildPickerRows({
+      models: pickerModels(allModels, false).deduped,
+      query: '',
+      panel: 'codex',
+      favoriteIds: [],
+      olderOpen: false,
+    });
+    const lockedCodex = renderToStaticMarkup(
+      <ModelPickerView
+        listboxId="mp"
+        query=""
+        onQueryChange={vi.fn()}
+        entries={buildProviderEntries(pickerModels(allModels, false).deduped, [])}
+        panel="codex"
+        pane="models"
+        onSelectPanel={vi.fn()}
+        rows={codexRows}
+        activeIndex={-1}
+        onHoverRow={vi.fn()}
+        value="wirellm/smart"
+        favoriteIds={null}
+        onToggleFavorite={vi.fn()}
+        hasReasoning={() => false}
+        disabledModelReason={lockedBotDisabledReason}
+        onChoose={vi.fn()}
+        onToggleOlder={vi.fn()}
+      />,
+    );
+    expect(lockedCodex).toContain('aria-disabled="true"');
+    expect(lockedCodex).toContain(LOCKED_BOT_MODEL_REASON);
   });
 });
 

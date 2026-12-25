@@ -101,6 +101,24 @@ describe('Composer token estimate badge', () => {
     expect(html).toContain('aria-label="Send"');
   });
 
+  it('disables only sending when sendDisabled is set so the model picker stays usable', () => {
+    stubLocalStorage({ 'draft.blocked': 'Hello' });
+    const html = renderToStaticMarkup(
+      <Composer
+        running={false}
+        sendDisabled
+        leftToolbar={<button type="button">Model picker</button>}
+        onSend={() => true}
+        onStop={() => undefined}
+        draftKey="draft.blocked"
+      />,
+    );
+    const sendButton = html.match(/<button[^>]*aria-label="Send"[^>]*>/)?.[0] ?? '';
+    expect(sendButton).toContain('disabled=""');
+    expect(html).not.toMatch(/<textarea[^>]*disabled=""/);
+    expect(html).toContain('>Model picker<');
+  });
+
   it('uses text-accent-fg (not text-white) on the accent-filled primary Send button', () => {
     stubLocalStorage({ 'draft.send': 'Ready to send' });
     const html = renderToStaticMarkup(

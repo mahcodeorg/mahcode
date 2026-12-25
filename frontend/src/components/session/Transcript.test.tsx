@@ -148,6 +148,60 @@ describe('Transcript §6.3 styling', () => {
     expect(fallbackThought).not.toContain('Thought for');
   });
 
+  it('shows turn failure error text visibly right below Failed without expanding', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        items={[
+          { kind: 'user', key: 'u1', text: 'Hi' },
+          {
+            kind: 'notice',
+            key: 'n1',
+            tone: 'error',
+            text: "A locked bot can't use Antigravity: mahcode can't verify that Antigravity's own tools stay in the folder.",
+          },
+        ]}
+        running={false}
+        retry={null}
+        loaded
+      />,
+    );
+    expect(html).toContain('data-status="failed"');
+    expect(html).toContain('Failed');
+    expect(html).toContain("A locked bot can&#x27;t use Antigravity");
+    // No pointless empty toggle chevron when the only item in the turn is the error notice.
+    expect(html).not.toContain('aria-expanded=');
+  });
+
+  it('keeps tool steps collapsed while showing the error text visibly below Failed', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        items={[
+          { kind: 'user', key: 'u1', text: 'Run check' },
+          {
+            kind: 'assistant',
+            key: 'a1',
+            messageId: 'm1',
+            startedAt: 1000,
+            thinking: null,
+            thinkingDone: true,
+            content: '',
+            tools: [{ callId: 'r1', name: 'read', args: { path: 'a.ts' }, output: 'ok', isError: false, completed: true }],
+            durationMs: 400,
+            streaming: false,
+          },
+          { kind: 'notice', key: 'n1', tone: 'error', text: 'Provider exploded' },
+        ]}
+        running={false}
+        retry={null}
+        loaded
+      />,
+    );
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('Failed');
+    expect(html).toContain('Provider exploded');
+    expect(html).not.toContain('quiet-tool-group');
+  });
+
   it('renders notices as centered faint rows', () => {
     const html = renderToStaticMarkup(
       <Transcript

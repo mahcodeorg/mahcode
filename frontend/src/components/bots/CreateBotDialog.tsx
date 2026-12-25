@@ -17,7 +17,12 @@ import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
 import { BOT_AVATAR_FIRST_ID, botColorStyle } from './botVisuals';
 import { PermissionSwitches } from './PermissionSwitches';
-import { defaultPermissions } from './permissionState';
+import {
+  defaultPermissions,
+  isLocked,
+  lockedBotDisabledReason,
+  lockedBotModelWarning,
+} from './permissionState';
 import { PersonalFolderField } from './PersonalFolderField';
 import { usePermissionList } from './usePermissionList';
 
@@ -77,6 +82,8 @@ export function CreateBotDialog({
   const [chosen, setChosen] = useState<BotPermissions | null>(null);
   const permissionList = usePermissionList(api, model, open && personal);
   const permissions = chosen ?? defaultPermissions(permissionList.items);
+  const lockedPersonal = personal && isLocked(permissions);
+  const lockedModelWarning = lockedPersonal ? lockedBotModelWarning(model, 'below') : null;
 
   useEffect(() => {
     if (open) {
@@ -99,7 +106,10 @@ export function CreateBotDialog({
   if (!open) return null;
 
   const canSubmit =
-    name.trim().length > 0 && !pending && (folder === null || folder.trim().length > 0);
+    name.trim().length > 0 &&
+    !pending &&
+    !lockedModelWarning &&
+    (folder === null || folder.trim().length > 0);
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -331,6 +341,7 @@ export function CreateBotDialog({
                   onChange={(next) => setModel(next)}
                   placement="up"
                   disabled={pending}
+                  disabledModelReason={lockedPersonal ? lockedBotDisabledReason : undefined}
                   className="min-w-0 flex-1"
                 />
                 {model ? (
@@ -344,7 +355,13 @@ export function CreateBotDialog({
                   </button>
                 ) : null}
               </div>
-              <p className="mt-1 text-[10px] text-faint">Leave unset to use the default model.</p>
+              {lockedModelWarning ? (
+                <p role="alert" data-testid="locked-bot-model-warning" className="mt-1 text-[11px] text-warn">
+                  {lockedModelWarning}
+                </p>
+              ) : (
+                <p className="mt-1 text-[10px] text-faint">Leave unset to use the default model.</p>
+              )}
             </div>
 
             <div className="min-w-0">

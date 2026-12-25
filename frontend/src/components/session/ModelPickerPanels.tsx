@@ -157,6 +157,7 @@ export function ModelRow({
   reasoning,
   showProvider = false,
   nested = false,
+  disabledReason = null,
   onChoose,
   onToggleFavorite,
   onHover,
@@ -171,6 +172,8 @@ export function ModelRow({
   /** Name the provider in the meta line (Favorites / search results). */
   showProvider?: boolean;
   nested?: boolean;
+  /** When set, disables selecting this model and displays the short reason. */
+  disabledReason?: string | null;
   onChoose: (id: string) => void;
   onToggleFavorite?: (id: string) => void;
   onHover?: () => void;
@@ -178,14 +181,18 @@ export function ModelRow({
   const slash = model.id.indexOf('/');
   const shortId = slash > 0 ? model.id.slice(slash + 1) : model.id;
   const provider = providerKey(model);
+  const disabled = Boolean(disabledReason);
   return (
     <div
       id={domId}
       role="option"
       aria-selected={selected}
+      aria-disabled={disabled || undefined}
+      data-disabled={disabled ? 'true' : undefined}
       data-active={active ? 'true' : undefined}
-      title={model.id}
+      title={disabledReason ?? model.id}
       onPointerDown={(e) => {
+        if (disabled) return;
         // WKWebView can drop the first click while the search field has focus; select on mouse press.
         if (e.pointerType === 'mouse' && e.button === 0) {
           e.preventDefault();
@@ -196,14 +203,18 @@ export function ModelRow({
       onPointerMove={(e) => {
         if (e.pointerType === 'mouse' && !active) onHover?.();
       }}
-      onClick={() => onChoose(model.id)}
+      onClick={() => {
+        if (disabled) return;
+        onChoose(model.id);
+      }}
       className={clsx(
-        'group relative flex min-h-[46px] w-full cursor-pointer select-none items-center gap-2.5 rounded-lg py-1.5 pr-1.5',
+        'group relative flex min-h-[46px] w-full select-none items-center gap-2.5 rounded-lg py-1.5 pr-1.5',
         nested ? 'pl-8' : 'pl-2.5',
+        disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer',
         selected && 'selected-bar bg-accent/[0.12]',
-        active && !selected && 'bg-fg/[0.07]',
-        active && selected && 'bg-accent/[0.18]',
-        !active && !selected && 'hover:bg-fg/[0.05]',
+        !disabled && active && !selected && 'bg-fg/[0.07]',
+        !disabled && active && selected && 'bg-accent/[0.18]',
+        !disabled && !active && !selected && 'hover:bg-fg/[0.05]',
       )}
     >
       {(showProvider || externalEngine(model.provider, model.id)) && <ProviderIcon provider={provider} className="h-4 w-4" />}
@@ -214,7 +225,8 @@ export function ModelRow({
           <span className="truncate font-mono">{shortId}</span>
           {model.contextWindowTokens ? <span className="shrink-0 tabular-nums">· {formatContextWindow(model.contextWindowTokens)}</span> : null}
           {model.isActive && <span className="shrink-0">· default</span>}
-          {reasoning && (
+          {disabledReason && <span className="shrink-0 text-warn">· {disabledReason}</span>}
+          {!disabledReason && reasoning && (
             <span className="ml-0.5 inline-flex shrink-0 items-center gap-0.5 rounded bg-accent/[0.14] px-1 py-px text-[10px] font-medium text-accent">
               <Brain className="h-2.5 w-2.5" aria-hidden />
               Reasoning

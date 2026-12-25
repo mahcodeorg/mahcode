@@ -471,6 +471,16 @@ export function Transcript({
                 const isRunning = turn.status === 'running';
                 const expandKey = turnExpandKey(turn);
                 const expanded = isRunning || Boolean(expandedTurns[expandKey]);
+                const failedErrors =
+                  !expanded && turn.status === 'failed'
+                    ? turn.items.filter(
+                        (item): item is NoticeItem => item.kind === 'notice' && item.tone === 'error',
+                      )
+                    : [];
+                const foldableItems =
+                  turn.status === 'failed'
+                    ? turn.items.filter((item) => !(item.kind === 'notice' && item.tone === 'error'))
+                    : turn.items;
                 const showHeader =
                   isRunning ||
                   turn.status === 'failed' ||
@@ -487,14 +497,19 @@ export function Transcript({
                       />
                     )}
                     {showHeader && (
-                      <TurnHeader
-                        status={turn.status}
-                        startedAt={turn.startedAt}
-                        durationMs={turn.durationMs}
-                        expanded={expanded}
-                        canToggle={!isRunning && turn.items.length > 0}
-                        onToggle={() => toggleTurn(expandKey)}
-                      />
+                      <div className={failedErrors.length > 0 ? 'space-y-1.5' : undefined}>
+                        <TurnHeader
+                          status={turn.status}
+                          startedAt={turn.startedAt}
+                          durationMs={turn.durationMs}
+                          expanded={expanded}
+                          canToggle={!isRunning && foldableItems.length > 0}
+                          onToggle={() => toggleTurn(expandKey)}
+                        />
+                        {failedErrors.map((item) => (
+                          <Row key={item.key} item={item} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />
+                        ))}
+                      </div>
                     )}
                     {expanded &&
                       turn.items.map((item) => (

@@ -57,6 +57,7 @@ function isTouchPrimary(): boolean {
 export function Composer({
   running,
   disabled,
+  sendDisabled = false,
   placeholder,
   onSend,
   onQueue,
@@ -82,6 +83,8 @@ export function Composer({
 }: {
   running: boolean;
   disabled?: boolean;
+  /** Blocks sending messages without disabling toolbar controls (e.g. model picker). */
+  sendDisabled?: boolean;
   placeholder?: string;
   /** Returns false when the message could not be delivered (text and images are kept). */
   onSend: (text: string, attachments: Attachment[]) => boolean | Promise<boolean>;
@@ -222,12 +225,13 @@ export function Composer({
     const content = text.trim();
     const attached = images.attachments;
     if ((!content && attached.length === 0) || disabled || sending || images.preparing) return;
-    if (content) setHistory(pushPromptHistory(historyKey, content));
-    setHistoryNav({ index: null, draft: '' });
     if (attached.length === 0 && onCommand?.(content)) {
       setText('');
       return;
     }
+    if (sendDisabled) return;
+    if (content) setHistory(pushPromptHistory(historyKey, content));
+    setHistoryNav({ index: null, draft: '' });
     const done = (ok: boolean) => {
       if (!ok) return;
       setText('');
@@ -308,7 +312,7 @@ export function Composer({
   };
 
   const hasContent = text.trim().length > 0 || images.attachments.length > 0;
-  const canSend = hasContent && !disabled && !sending && !images.preparing;
+  const canSend = hasContent && !disabled && !sendDisabled && !sending && !images.preparing;
   const estimatedTokens = hasContent ? estimateDraftTokens(text, images.attachments.length) : 0;
   const estimateTitle =
     images.attachments.length > 0
