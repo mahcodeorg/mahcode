@@ -6,6 +6,14 @@
 
 ---
 
+### Model switching: review follow-up (2026-12-25)
+
+- `agy` keeps only about 192,000 bytes of one stdin message and drops the rest from the end, the person's words included. Antigravity's carry budget now fits under that, so such a chat is asked about or summarized instead.
+- "As is" to an API model whose window cannot hold the chat now really leaves the oldest turns out (for that model, the chat keeps everything) and the card counts them.
+- Queued messages: one line with quiet Edit / Remove / Interrupt actions, icons on narrow screens. Bot rows say "Summarizing" during a switch summary.
+- Checked through a throwaway daemon with real `agy` (Gemini Helium Low), `wirellm/main`, a small-window API model and the scripted Claude Code stand-in.
+- Gates: `cargo check`, `cargo test --workspace` (3364 passed, 1 ignored), `clippy --all-targets -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest` 2004 passed, `tsc -b`, production build.
+
 ### Quieter model switching between providers (2026-12-25)
 
 - A switch asks nothing while what the new model would receive is under 50,000 estimated tokens (or 3/5 of a small context window), measured from the latest compaction summary on, or only the missed messages when going back to an engine that keeps its conversation. All of it is carried. `engine_switch.rs` decides, so every client behaves the same.

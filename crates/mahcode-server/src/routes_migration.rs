@@ -133,7 +133,7 @@ async fn get_migration_preview(
     // Already chosen, or being summarized: nothing left to ask.
     let decided = crate::migration_state::active_migration(&state, &session_id).is_some()
         || crate::engine_switch::pending_choice(&state, session_id, to_key).is_some();
-    if let Some(switch) = crate::engine_switch::assess(&state, &session, model, "") {
+    if let Some(switch) = crate::engine_switch::assess(&state, &session, model, "", 0) {
         preview.required = switch.too_large() && !decided;
         preview.messages = switch.messages;
         preview.carried = switch.carried;

@@ -189,16 +189,21 @@ export function botActivityBorderClass(state: BotActivityState): string | null {
   return null;
 }
 
+/** What the bot is busy with while its history is being rewritten. */
+export function compactingLabel(bot: Pick<BotView, 'summarizing'>): string {
+  return bot.summarizing ? 'Summarizing' : 'Compacting…';
+}
+
 /** Corner status dot: compacting > amber attention > purple working > purple waiting > green unread. */
 export function botStatusDot(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'access_waiting'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'summarizing' | 'access_waiting'>,
   runningManagedCount = 0,
   compacting = false,
 ): BotStatusDotInfo | null {
   if (compacting || bot.compacting) {
     return {
       className: 'bg-accent',
-      label: 'Compacting…',
+      label: compactingLabel(bot),
       compacting: true,
     };
   }
@@ -230,11 +235,11 @@ export function botStatusDot(
 }
 
 export function botStatusLabel(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'access_waiting'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'summarizing' | 'access_waiting'>,
   runningManagedCount = 0,
   compacting = false,
 ): string {
-  if (compacting || bot.compacting) return 'Compacting…';
+  if (compacting || bot.compacting) return compactingLabel(bot);
   if (bot.attention === 'permission') return 'needs permission';
   if (bot.attention === 'question') return 'needs input';
   if (bot.access_waiting) return 'asks for a folder';

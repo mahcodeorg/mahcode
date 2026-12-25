@@ -422,6 +422,7 @@ pub(crate) async fn dispatch_turn_locked(
     };
     let (base_model_id, effort) =
         crate::dispatch_provider::parse_model_and_effort(&selected_model_id);
+    let history = crate::engine_switch::without_left_out(&state, session_id, &selected_model_id, history);
 
     let _ = state.event_bus.publish(
         crate::watchdog_runtime::compaction_settings_event_for_model(

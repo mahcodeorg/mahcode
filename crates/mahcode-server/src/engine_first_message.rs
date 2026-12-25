@@ -8,7 +8,7 @@ use crate::AppState;
 use crate::db::SessionRecord;
 use crate::dispatch_external::ExternalEngineKind;
 use crate::engine_prompt::{BotPromptContext, bot_prompt_context, engine_identity_note_with_bot};
-use crate::engine_switch::{SwitchPlan, carry_budget, estimate_tokens};
+use crate::engine_switch::{SwitchPlan, estimate_tokens, external_budget};
 
 /// The turn a first prompt is composed for.
 pub(crate) struct Turn<'a> {
@@ -71,7 +71,7 @@ pub(crate) fn new_conversation(state: &AppState, turn: Turn<'_>) -> FirstPrompt 
     let session_id = turn.session.id;
     let from = turn.session.last_engine.as_deref();
     let switched = from.is_some_and(|from| from != turn.engine.key());
-    let budget = turn.model.map_or(crate::engine_switch::SWITCH_ASK_TOKENS, |model| carry_budget(state, model));
+    let budget = external_budget(state, session_id, turn.engine, turn.model, turn.user_prompt.len());
     let seed = (!turn.switch.fresh)
         .then(|| crate::bot_compactor::build_external_checkpoint_seed(state, session_id, turn.user_prompt))
         .flatten()
@@ -109,7 +109,7 @@ pub(crate) fn resumed_conversation(
     synced_at: Option<DateTime<Utc>>,
 ) -> FirstPrompt {
     let session_id = turn.session.id;
-    let budget = turn.model.map_or(crate::engine_switch::SWITCH_ASK_TOKENS, |model| carry_budget(state, model));
+    let budget = external_budget(state, session_id, turn.engine, turn.model, turn.user_prompt.len());
     let catch_up = (!turn.switch.fresh)
         .then(|| {
             crate::engine_catch_up::resume_catch_up(state, session_id, synced_at, turn.user_prompt, budget)
@@ -161,7 +161,7 @@ fn announce(state: &AppState, turn: &Turn<'_>, carried: usize, omitted: usize, h
     crate::engine_migration::record_last_engine(state, session_id, turn.engine.key());
 }
 
-fn with_identity_note(
+pub(crate) fn with_identity_note(
     state: &AppState,
     session_id: SessionId,
     engine: ExternalEngineKind,

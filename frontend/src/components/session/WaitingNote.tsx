@@ -23,13 +23,14 @@ export interface WaitingMessages {
 export const WaitingContext = createContext<WaitingMessages>({ waiting: [] });
 
 const actionClass =
-  'inline-flex min-h-[28px] items-center gap-1 rounded-md border border-border bg-surface px-2 font-medium text-muted transition-colors hover:border-fg/30 hover:text-fg disabled:cursor-default disabled:opacity-60 touch:min-h-[44px] touch:px-3';
+  'inline-flex min-h-[28px] shrink-0 items-center justify-center gap-1 rounded-md px-2 font-medium text-muted transition-colors hover:bg-raised hover:text-fg disabled:cursor-default disabled:opacity-60 max-sm:min-h-[44px] max-sm:min-w-[44px] touch:min-h-[44px] touch:min-w-[44px]';
 
-function Action({ icon, children, ...props }: { icon: ReactNode; children: ReactNode; disabled?: boolean; title?: string; onClick: () => void }) {
+/** Icon and word; narrow screens show the icon alone and keep the word as its name. */
+function Action({ icon, children, title, ...props }: { icon: ReactNode; children: string; disabled?: boolean; title?: string; onClick: () => void }) {
   return (
-    <button type="button" className={actionClass} {...props}>
+    <button type="button" className={actionClass} title={title ?? children} {...props}>
       {icon}
-      {children}
+      <span className="max-sm:sr-only">{children}</span>
     </button>
   );
 }
@@ -52,7 +53,7 @@ export function WaitingNote({ item }: { item: UserItem }) {
     ? 'Sending after compaction'
     : held
       ? summarizing
-        ? 'Queued, sends after the summary'
+        ? 'Sends after the summary'
         : 'Queued behind the current reply'
       : delivery === 'sending'
         ? 'Sending'
@@ -60,8 +61,8 @@ export function WaitingNote({ item }: { item: UserItem }) {
           ? 'Queued'
           : 'Waiting for the current step to finish';
   return (
-    <div className="mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs text-faint">
-      <span className="flex items-center gap-1">
+    <div className="mt-1 flex items-center justify-end gap-x-1 text-xs text-faint">
+      <span className="mr-1 flex min-w-0 items-center gap-1">
         {compacting ? (
           <span className="spinner-ring h-3 w-3 shrink-0 text-progress" aria-hidden />
         ) : (
@@ -71,18 +72,18 @@ export function WaitingNote({ item }: { item: UserItem }) {
         {compacting && compactingSince !== null ? <Elapsed since={compactingSince} /> : null}
       </span>
       {entry?.after_compaction && onEdit && (
-        <Action icon={<Pencil className="h-3 w-3 shrink-0" aria-hidden />} onClick={() => onEdit(item.key, item.text)}>
+        <Action icon={<Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden />} onClick={() => onEdit(item.key, item.text)}>
           Edit
         </Action>
       )}
       {entry?.after_compaction && onRemove && (
-        <Action icon={<X className="h-3 w-3 shrink-0" aria-hidden />} onClick={() => onRemove(item.key)}>
+        <Action icon={<X className="h-3.5 w-3.5 shrink-0" aria-hidden />} onClick={() => onRemove(item.key)}>
           Remove
         </Action>
       )}
       {entry?.can_force && !compacting && onForce && (
         <Action
-          icon={<Zap className="h-3 w-3 shrink-0" aria-hidden />}
+          icon={<Zap className="h-3.5 w-3.5 shrink-0" aria-hidden />}
           disabled={forcing}
           title="Stops what is running and delivers your waiting messages"
           onClick={() => {

@@ -9,7 +9,7 @@
 //! model is available. Summarizing is a compaction: the transcript stays, and
 //! messages sent meanwhile wait in the daemon.
 
-use mahcode_core::{Message, MessageId, MigrationStrategy, SessionId, SystemEvent};
+use mahcode_core::{Message, MessageId, MigrationStrategy, Role, SessionId, SystemEvent};
 
 use crate::AppState;
 use crate::db::{EngineBinding, SessionRecord};
@@ -53,6 +53,32 @@ fn window_room(state: &AppState, model: &str) -> usize {
 /// What may be carried to `model` without asking, and at most with "as is".
 pub(crate) fn carry_budget(state: &AppState, model: &str) -> usize {
     window_room(state, model).min(SWITCH_ASK_TOKENS)
+}
+
+/// `agy` keeps this many bytes of one stdin message and drops the rest from the
+/// end, the person's own words with it.
+pub(crate) const ANTIGRAVITY_MESSAGE_BYTES: usize = 192_000;
+/// Room for the headings and separators around the carried messages.
+const FRAMING_BYTES: usize = 4_000;
+
+/// [`carry_budget`] for a CLI turn: what `engine` reads whole, next to the
+/// instructions and the `prompt_bytes` of the message itself.
+pub(crate) fn external_budget(
+    state: &AppState,
+    session_id: SessionId,
+    engine: ExternalEngineKind,
+    model: Option<&str>,
+    prompt_bytes: usize,
+) -> usize {
+    let budget = model.map_or(SWITCH_ASK_TOKENS, |model| carry_budget(state, model));
+    if engine != ExternalEngineKind::Antigravity {
+        return budget;
+    }
+    let bot = crate::engine_prompt::bot_prompt_context(state, session_id);
+    let note = crate::engine_first_message::with_identity_note(state, session_id, engine, "", bot.as_ref());
+    let used = note.len() + prompt_bytes + FRAMING_BYTES;
+    // A token is never estimated at less than a quarter of its bytes.
+    budget.min(ANTIGRAVITY_MESSAGE_BYTES.saturating_sub(used) / 4)
 }
 
 /// The engine key a turn with `model` runs on.
@@ -111,6 +137,7 @@ pub(crate) fn assess(
     session: &SessionRecord,
     model: &str,
     prompt: &str,
+    prompt_bytes: usize,
 ) -> Option<Assessment> {
     let from_key = session.last_engine.clone()?;
     let to_key = engine_key(session, Some(model));
@@ -121,7 +148,10 @@ pub(crate) fn assess(
     if from_key == to_key && !left_behind {
         return None;
     }
-    let budget = carry_budget(state, model);
+    let budget = match engine {
+        Some(engine) => external_budget(state, session.id, engine, Some(model), prompt_bytes),
+        None => carry_budget(state, model),
+    };
     let (tokens, messages, carried) = match (engine, binding) {
         (None, _) => measure_native(state, session.id, model),
         (Some(_), Some(binding)) => {
@@ -159,18 +189,80 @@ fn measure_native(state: &AppState, session_id: SessionId, model: &str) -> (usiz
     let history = crate::dispatch::load_session_history(&state.db, &session_id).unwrap_or_default();
     let mut history = crate::bot_compactor::apply_bot_checkpoint_to_native_history(state, session_id, history);
     mahcode_agent::context::ContextAssembler::bound_tool_history(&mut history);
-    let sizes: Vec<usize> = history.iter().map(message_tokens).collect();
-    let room = window_room(state, model);
-    let mut used = 0usize;
-    let fitting = sizes
-        .iter()
-        .rev()
-        .take_while(|size| {
-            used = used.saturating_add(**size);
-            used <= room
-        })
-        .count();
-    (sizes.iter().sum(), sizes.len(), fitting)
+    let tokens = history.iter().map(message_tokens).sum();
+    let (lead, start) = fitting_tail(&history, window_room(state, model));
+    (tokens, history.len() - lead, history.len() - start)
+}
+
+/// `(leading system messages, where the newest run that fits `room` starts)`.
+/// The run begins with a user message, so no tool result loses its call.
+fn fitting_tail(history: &[Message], room: usize) -> (usize, usize) {
+    let lead = history.iter().take_while(|m| m.role == Role::System).count();
+    let mut used: usize = history[..lead].iter().map(message_tokens).sum();
+    let mut start = history.len();
+    while start > lead {
+        used = used.saturating_add(message_tokens(&history[start - 1]));
+        if used > room {
+            break;
+        }
+        start -= 1;
+    }
+    if start > lead {
+        start += history[start..].iter().take_while(|m| m.role != Role::User).count();
+    }
+    (lead, start)
+}
+
+fn cut_key(session_id: SessionId) -> String {
+    format!("switch_cut:{session_id}")
+}
+
+/// Keep from `model` what does not fit it: its requests start at the oldest
+/// turn that does. The chat itself is untouched. Returns how many were left out.
+fn leave_out_older(state: &AppState, session_id: SessionId, model: &str) -> usize {
+    let history = crate::dispatch::load_session_history(&state.db, &session_id).unwrap_or_default();
+    let history = crate::bot_compactor::apply_bot_checkpoint_to_native_history(state, session_id, history);
+    let (lead, start) = fitting_tail(&history, window_room(state, model));
+    if start == lead {
+        return 0;
+    }
+    // With nothing old that fits, the cut sits after the last message.
+    let last_left_out = history[start - 1].id;
+    let base = crate::dispatch_provider::parse_model_and_effort(model).0;
+    if let Err(error) = state.db.set_preference(&cut_key(session_id), &format!("{last_left_out} {base}")) {
+        tracing::warn!(%session_id, %error, "failed to record the left-out messages");
+        return 0;
+    }
+    start - lead
+}
+
+/// `history` as `model` receives it after [`leave_out_older`]. Another model
+/// gets everything, and so does this one once a summary has replaced the cut.
+pub(crate) fn without_left_out(
+    state: &AppState,
+    session_id: SessionId,
+    model: &str,
+    mut history: Vec<Message>,
+) -> Vec<Message> {
+    let Some(cut) = state.db.get_preference(&cut_key(session_id)).ok().flatten() else {
+        return history;
+    };
+    let base = crate::dispatch_provider::parse_model_and_effort(model).0;
+    let Some(id) = cut.split_once(' ').and_then(|(id, of)| (of == base).then_some(id)) else {
+        return history;
+    };
+    let lead = history.iter().take_while(|m| m.role == Role::System).count();
+    let Some(at) = history.iter().position(|m| m.id.to_string() == id).filter(|at| *at >= lead) else {
+        return history;
+    };
+    history.splice(
+        lead..=at,
+        [Message::system(
+            session_id,
+            "Older messages of this chat were left out when the model was switched.",
+        )],
+    );
+    history
 }
 
 fn message_tokens(message: &Message) -> usize {
@@ -229,6 +321,8 @@ pub(crate) struct SwitchPlan {
     pub summarized_by: Option<String>,
     /// A summary was tried and failed.
     pub summary_failed: bool,
+    /// Messages an API model does not receive; a CLI hand-over counts its own.
+    pub left_out: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,13 +378,25 @@ pub(crate) async fn prepare(
     else {
         return Some(plan);
     };
-    let Some(assessment) = assess(state, session, &model, "") else {
+    let prompt_bytes = incoming.messages.iter().map(|(content, _)| content.len()).sum();
+    let Some(assessment) = assess(state, session, &model, "", prompt_bytes) else {
         return Some(plan);
     };
     let choice = pending_choice(state, session_id, assessment.to_key);
     let summarizer = summary_model(state, session_id);
+    let native = external.is_none();
+    if native {
+        // A cut belongs to the switch that made it.
+        let _ = state.db.delete_preference(&cut_key(session_id));
+    }
+    let too_large_for_window = native && assessment.omitted > 0;
     match decide(&assessment, choice, summarizer.is_some()) {
-        Action::Carry => return Some(plan),
+        Action::Carry => {
+            if too_large_for_window {
+                plan.left_out = leave_out_older(state, session_id, &model);
+            }
+            return Some(plan);
+        }
         Action::Fresh => {
             plan.fresh = true;
             return Some(plan);
@@ -354,11 +460,18 @@ pub(crate) async fn prepare(
     }
     match result {
         // Too few turns to summarize: carry what fits.
-        Ok(outcome) if outcome.noop => {}
+        Ok(outcome) if outcome.noop => {
+            if too_large_for_window {
+                plan.left_out = leave_out_older(state, session_id, &model);
+            }
+        }
         Ok(_) => plan.summarized_by = Some(label),
         Err(error) => {
             tracing::warn!(%session_id, %error, "summary for a model switch failed; carrying what fits");
             plan.summary_failed = true;
+            if too_large_for_window {
+                plan.left_out = leave_out_older(state, session_id, &model);
+            }
         }
     }
     Some(plan)

@@ -415,7 +415,7 @@ pub(crate) fn start_native_turn(
         "native",
         to_model,
         carried,
-        0,
+        plan.left_out,
         carried > 0,
         plan,
     ) {

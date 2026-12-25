@@ -58,3 +58,8 @@ describe('botCountsText', () => {
 it('keys the collapsed BOTS section apart from project keys', () => {
   expect(botsCollapsedKey('p1')).toBe('bots:p1');
 });
+
+it('says a switch summary is summarizing, not compacting', () => {
+  expect(botRowStatus({ ...idle, summarizing: true, compacting: true })?.label).toBe('Summarizing');
+  expect(botRowStatus({ ...idle, compacting: true })?.label).toBe('Compacting…');
+});

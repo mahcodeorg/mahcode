@@ -96,6 +96,14 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
         void refreshBots();
         return;
       }
+      if (msg.type === 'session_migration_started' || msg.type === 'session_migration_finished') {
+        if (botSessionIdsRef.current.has(msg.session_id)) {
+          const summarizing = msg.type === 'session_migration_started';
+          setBots((prev) => prev.map((b) => (b.session_id === msg.session_id ? { ...b, summarizing } : b)));
+          void refreshBots();
+        }
+        return;
+      }
       if (msg.type === 'compaction_started') {
         if (botSessionIdsRef.current.has(msg.session_id)) {
           setCompactingSessionIds((prev) => {

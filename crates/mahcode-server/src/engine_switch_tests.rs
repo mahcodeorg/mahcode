@@ -40,7 +40,7 @@ fn record(fx: &Fixture, id: SessionId) -> SessionRecord {
 }
 
 fn measure(fx: &Fixture, id: SessionId, model: &str) -> Option<Assessment> {
-    assess(&fx.state, &record(fx, id), model, "")
+    assess(&fx.state, &record(fx, id), model, "", 0)
 }
 
 fn small_window(fx: &mut Fixture, tokens: u64) {
@@ -77,13 +77,17 @@ async fn until(what: &str, done: impl Fn() -> bool) {
 
 /// Send like the websocket does, to the native model.
 fn send(fx: &Fixture, id: SessionId, text: &str) -> JoinHandle<()> {
+    send_to(fx, id, text, NATIVE_MODEL)
+}
+
+fn send_to(fx: &Fixture, id: SessionId, text: &str, model: &'static str) -> JoinHandle<()> {
     let messages = vec![(text.to_string(), Some(MessageId::new()))];
     let mut ticket = crate::turn_queue::QueuedTurn::enter(&fx.state.db, id);
-    ticket.hold(&fx.state, &messages, Some(NATIVE_MODEL), None, None);
+    ticket.hold(&fx.state, &messages, Some(model), None, None);
     let state = fx.state.clone();
     tokio::spawn(async move {
         crate::turn_queue::dispatch_turn_queued(
-            state, id, messages, Some(NATIVE_MODEL.into()), None, None, ticket,
+            state, id, messages, Some(model.into()), None, None, ticket,
         )
         .await;
     })
@@ -258,6 +262,61 @@ async fn an_unattended_large_switch_to_a_cli_engine_is_summarized() {
     assert!(!measure(&fx, id, CLAUDE).unwrap().too_large());
     assert_eq!(waiting(&fx, id), ["from telegram"]);
     assert!(messages[0].1.is_some());
+}
+
+/// What the last turn request held, as one string.
+fn last_turn(fx: &Fixture) -> String {
+    let requests = fx.model.requests.lock().unwrap();
+    let (_, messages) = requests.iter().rev().find(|(k, _)| *k == Kind::Turn).expect("a turn");
+    messages.iter().map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n")
+}
+
+#[tokio::test]
+async fn as_is_to_a_small_api_model_leaves_out_the_oldest_turns_and_says_so() {
+    let mut fx = fixture();
+    small_window(&mut fx, 40_000);
+    let id = chat(&fx, "claude_code", 0, 0);
+    say(&fx, id, &format!("FIRST-FACT {}", "x".repeat(24_000)), "ok");
+    for turn in 0..6 {
+        say(&fx, id, &format!("q{turn} {}", "x".repeat(24_000)), "ok");
+    }
+    say(&fx, id, "SECOND-FACT", "ok");
+    let preview = measure(&fx, id, "mock/small").unwrap();
+    assert!(preview.too_large() && preview.omitted > 0, "{preview:?}");
+    fx.state.db.set_preference(&choice_key(id), "native:as_is").unwrap();
+
+    for text in ["what now", "and again"] {
+        send_to(&fx, id, text, "mock/small").await.unwrap();
+        let sent = last_turn(&fx);
+        assert!(sent.contains("SECOND-FACT") && !sent.contains("FIRST-FACT"), "{text}");
+        assert!(sent.contains("were left out when the model was switched"));
+    }
+    assert_eq!(requests(&fx, Kind::Summary), 0);
+    assert_eq!(card(&fx, id), format!("Switched to mahcode · {} older messages left out", preview.omitted));
+    assert!(texts(&fx, id).iter().any(|t| t.starts_with("FIRST-FACT")), "the chat keeps everything");
+    let history = crate::dispatch::load_session_history(&fx.state.db, &id).unwrap();
+    let count = history.len();
+    assert_eq!(without_left_out(&fx.state, id, "mock/other", history).len(), count);
+}
+
+/// `agy` cuts a longer message from the end, so nothing may be that long.
+#[tokio::test]
+async fn antigravity_is_never_handed_more_than_it_reads() {
+    let fx = fixture();
+    // Under 50,000 tokens, yet over what `agy` reads.
+    let id = chat(&fx, "claude_code", 8, 24_200);
+    let model = "antigravity/gemini-helium-low";
+    let to_agy = measure(&fx, id, model).unwrap();
+    assert!(to_agy.tokens < SWITCH_ASK_TOKENS && to_agy.too_large(), "{to_agy:?}");
+    assert!(to_agy.omitted > 0);
+
+    let engine = ExternalEngineKind::Antigravity;
+    let budget = external_budget(&fx.state, id, engine, Some(model), 9);
+    let first = crate::engine_first_message::first_message_with_note(
+        &fx.state, id, engine, "say hello", false, budget,
+    );
+    assert!(first.prompt.len() <= ANTIGRAVITY_MESSAGE_BYTES, "{}", first.prompt.len());
+    assert!(first.prompt.ends_with("User: say hello") && first.omitted > 0);
 }
 
 #[tokio::test]
