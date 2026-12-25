@@ -220,6 +220,9 @@ pub struct ToolContext {
     pub process_host: Option<Arc<dyn ProcessHost>>,
     /// Effective permission mode for this turn.
     pub permission_mode: PermissionMode,
+    /// Set for a confined session: commands run as `prefix… sh -c <command>`
+    /// (a sandbox launcher) with an empty environment.
+    pub command_prefix: Option<Arc<[String]>>,
 }
 
 impl ToolContext {
@@ -235,6 +238,7 @@ impl ToolContext {
             permission_prompt_session_id: None,
             process_host: None,
             permission_mode: PermissionMode::FullAccess,
+            command_prefix: None,
         }
     }
 

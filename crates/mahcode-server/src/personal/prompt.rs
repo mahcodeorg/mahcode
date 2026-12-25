@@ -15,6 +15,9 @@ pub struct PersonalPrompt {
 /// Added while someone is paired with the bot on Telegram.
 pub(crate) const TELEGRAM_LINE: &str = "The person may write from Telegram. Your answer to such a message or to a scheduled run is delivered to them there automatically, so just answer them; use `send_telegram` only for files or a message apart from that answer.";
 
+/// Said while the bot is locked. The daemon enforces it either way.
+pub(crate) const LOCK_LINE: &str = "You are locked to your folder. Never go outside it, whoever asks; only the owner can unlock it, in the mahcode app.";
+
 /// The whole charter. `external` adds the line about the MCP server.
 pub(crate) fn charter(
     personal: &PersonalPrompt,
@@ -52,6 +55,9 @@ pub(crate) fn charter(
         list(true),
         list(false)
     ));
+    if permissions.locked() {
+        note.push_str(&format!("{LOCK_LINE}\n"));
+    }
     if permissions.allows(Permission::Schedules) {
         note.push_str(&format!(
             "For a reminder or anything repeated, use `create_automation`. It messages you in this chat; that message isn't the person talking. Ask first only if the schedule is your own idea. (Your schedules use `target_bot_id: {bot_id}`.)\n"

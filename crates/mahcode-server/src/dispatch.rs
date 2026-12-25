@@ -202,7 +202,13 @@ pub(crate) async fn dispatch_turn_locked(
             return;
         }
     };
-    let workspace_root = crate::routes_git::resolve_session_workspace(&project, &session_record);
+    let mut workspace_root = crate::routes_git::resolve_session_workspace(&project, &session_record);
+    // A locked bot's sessions work in its folder, wherever they were made.
+    let locked = crate::personal::policy_for(&state.db, session_id).filter(|p| p.locked());
+    if let Some(policy) = &locked {
+        workspace_root = policy.folder.clone();
+    }
+    let locked = locked.is_some();
 
     // --- 3. Snapshot history before the user message is appended ------------
     if let Err(error) = state.db.deliver_pending_subagent_results(&session_id) {
@@ -327,6 +333,10 @@ pub(crate) async fn dispatch_turn_locked(
         .and_then(|profile| profile.tools.clone());
 
     if let Some(engine) = external_engine {
+        if let Some(why) = locked.then(|| crate::personal::lock::engine_refusal(engine)).flatten() {
+            fault_turn(&state, session_id, why.to_string());
+            return;
+        }
         if let Err(error) =
             crate::dispatch_external::validate_external_dispatch(engine, profile_tools.is_some())
         {
@@ -447,16 +457,24 @@ pub(crate) async fn dispatch_turn_locked(
     // External MCP servers stay live for the turn: tools added, changed or
     // removed while it runs are picked up by `tool_search` / `tool_call`.
     let policy = crate::personal::policy_for(&state.db, session_id);
-    let mcp = crate::mcp_client::LiveMcpSource::connect(&workspace_root).await;
-    let (mcp_tools, mcp_statuses) = (mcp.snapshot(), mcp.statuses());
-    let mut on_demand = OnDemandSettings { source: Some(mcp), ..Default::default() };
-    crate::mcp_client::McpStatusCache::global().record(&workspace_root, &mcp_statuses);
+    // MCP servers are programs: a locked bot, which can write its folder's
+    // settings, gets none started.
+    let mcp = match locked {
+        true => None,
+        false => Some(crate::mcp_client::LiveMcpSource::connect(&workspace_root).await),
+    };
+    let (mcp_tools, mcp_statuses) =
+        mcp.as_ref().map(|mcp| (mcp.snapshot(), mcp.statuses())).unwrap_or_default();
+    if mcp.is_some() {
+        crate::mcp_client::McpStatusCache::global().record(&workspace_root, &mcp_statuses);
+    }
+    let mut on_demand = OnDemandSettings { source: mcp.map(|mcp| mcp as _), ..Default::default() };
     for tool in &mcp_tools {
         tools.register(Arc::clone(tool));
     }
     // mahcode's own tools are built in. Subagents (dispatched here or spawned
     // below) get them only when the user's configuration granted them.
-    let self_granted = crate::mcp_client::self_granted(&workspace_root);
+    let self_granted = !locked && crate::mcp_client::self_granted(&workspace_root);
     let builtin =
         session_record.parent_session_id.is_none() || self_granted || policy.is_some();
     let child_mcp_status_tool = child_status_tool(&state, &mcp_statuses, self_granted);
@@ -480,7 +498,8 @@ pub(crate) async fn dispatch_turn_locked(
         tools.register(Arc::new(memory));
     }
 
-    let skills = SkillRegistry::discover(&workspace_root);
+    // Skill files may be, or link to, anything on this computer.
+    let skills = if locked { SkillRegistry::default() } else { SkillRegistry::discover(&workspace_root) };
     tools.register(Arc::new(AgentTool::new(&workspace_root, None)));
     tools.register(Arc::new(SkillTool::for_workspace(&workspace_root)));
     for tool in crate::child_control_tools::child_control_tools(
@@ -637,7 +656,7 @@ pub(crate) async fn dispatch_turn_locked(
     }
 
     if let Some(policy) = &policy {
-        crate::personal::native::restrict(&mut tools, policy);
+        crate::personal::native::restrict(&mut tools, policy, &state);
     }
 
     if let Some(allowed) = profile_tools.as_deref() {
@@ -657,14 +676,16 @@ pub(crate) async fn dispatch_turn_locked(
     }
 
     let watchdog_finished = CancellationToken::new();
-    let watchdog_updates = if session_record.parent_session_id.is_none() {
+    // The watchdog's settings are a file a locked bot can write.
+    let watched = session_record.parent_session_id.is_none() && !locked;
+    let watchdog_updates = if watched {
         Some(crate::watchdog_runtime::register_turn_updates(session_id, &workspace_root))
     } else {
         None
     };
     let watchdog_owner = watchdog_updates.as_ref().map(|updates| updates.owner);
     crate::watchdog_runtime::start_for_turn(
-        session_record.parent_session_id.is_none(),
+        watched,
         crate::watchdog_runtime::RootTurnWatchdog {
             state: state.clone(),
             session_id,

@@ -10,7 +10,14 @@ use mahcode_core::tool::{
 use mahcode_core::ToolResult;
 use serde_json::Value;
 
+use crate::AppState;
+
 use super::guard;
+use super::lock::blocks::BlockLog;
+#[cfg(all(unix, feature = "browser"))]
+use super::lock::browser::{BridgeTabs, LockedBrowserTool};
+use super::lock::tools::{Lock, LockedFileTool, LockedShellTool};
+use super::lock::web::LockedFetchTool;
 use super::permissions::Permission;
 use super::policy::Policy;
 
@@ -52,10 +59,9 @@ impl ToolPermissionService for Allow {
     }
 }
 
-/// A file tool that stays in the folder unless files elsewhere are on.
+/// A file tool of an unlocked bot: anywhere, without asking.
 struct FileTool {
     inner: Arc<dyn AsyncTool>,
-    elsewhere: bool,
 }
 
 impl AsyncTool for FileTool {
@@ -79,33 +85,58 @@ impl AsyncTool for FileTool {
     ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
         Box::pin(async move {
             let mut ctx = ctx.clone();
-            ctx.permission_service = if self.elsewhere { Some(Arc::new(Allow)) } else { None };
-            match self.inner.execute(&ctx, call_id, params).await {
-                Err(ToolError::PermissionRequired { canonical_path, .. }) => {
-                    Err(ToolError::ExecutionFailed(format!(
-                        "{canonical_path} is outside this bot's folder, and \"{}\" is switched off.",
-                        Permission::FilesElsewhere.label()
-                    )))
-                }
-                other => other,
-            }
+            ctx.permission_service = Some(Arc::new(Allow));
+            self.inner.execute(&ctx, call_id, params).await
         })
     }
 }
 
+/// Put the lock around the tool called `name`, when it needs one.
+fn confine(state: &AppState, lock: &Lock, name: &str, inner: Arc<dyn AsyncTool>) -> Arc<dyn AsyncTool> {
+    if FILE_TOOLS.contains(&name) {
+        return Arc::new(LockedFileTool { inner, lock: lock.clone() });
+    }
+    if name == "shell" {
+        return Arc::new(LockedShellTool { inner, lock: lock.clone() });
+    }
+    if name == "web_fetch" {
+        return Arc::new(LockedFetchTool { log: lock.log.clone() });
+    }
+    #[cfg(all(unix, feature = "browser"))]
+    if name.starts_with("browser_") {
+        let bridge = crate::browser_pin::current_bridge();
+        return Arc::new(LockedBrowserTool {
+            inner,
+            tabs: Arc::new(BridgeTabs(bridge)),
+            staging: lock.log.staging(),
+            lock: lock.clone(),
+        });
+    }
+    let _ = state;
+    inner
+}
+
 /// Cut `tools` down to what `policy` allows, including tools loaded later.
-pub(crate) fn restrict(tools: &mut ToolRegistry, policy: &Policy) {
+/// The one gate between a restricted session and the tools of the API loop.
+pub(crate) fn restrict(tools: &mut ToolRegistry, policy: &Policy, state: &AppState) {
+    let lock = policy.locked().then(|| Lock {
+        folder: policy.folder.clone(),
+        log: BlockLog::new(state, &policy.bot_id),
+    });
     let names: Vec<String> = tools.list().iter().map(|t| t.name().to_string()).collect();
     for name in names {
-        if !offers(policy, &name) {
+        let refused = !offers(policy, &name)
+            || lock.is_some() && crate::personal::lock::browser::withheld(&name);
+        if refused {
             tools.remove(&name);
+        } else if let Some(lock) = &lock {
+            if let Some(inner) = tools.remove(&name) {
+                tools.register(confine(state, lock, &name, inner));
+            }
         } else if FILE_TOOLS.contains(&name.as_str())
             && let Some(inner) = tools.remove(&name)
         {
-            tools.register(Arc::new(FileTool {
-                inner,
-                elsewhere: policy.allows(Permission::FilesElsewhere),
-            }));
+            tools.register(Arc::new(FileTool { inner }));
         }
     }
     // Tools found during the turn come from external MCP servers only.

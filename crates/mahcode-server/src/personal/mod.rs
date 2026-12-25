@@ -6,6 +6,7 @@
 pub(crate) mod engines;
 pub(crate) mod guard;
 pub(crate) mod home;
+pub(crate) mod lock;
 pub(crate) mod native;
 pub mod permissions;
 pub(crate) mod policy;

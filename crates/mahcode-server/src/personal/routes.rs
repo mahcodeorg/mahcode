@@ -119,6 +119,7 @@ fn create_in(
         }
     }
     let permissions = req.permissions.unwrap_or_else(BotPermissions::new_bot);
+    super::lock::git::register(folder);
     let response = create_bot_in(state, &project, req.bot, Some((permissions, created)));
     if response.status() != StatusCode::CREATED {
         let _ = state.db.delete_project(&project.id);
@@ -145,6 +146,9 @@ pub(crate) async fn delete(state: &AppState, bot: &BotRecord, delete_folder: boo
     }
     if let Some(telegram) = crate::telegram::TelegramHandle::for_state(state) {
         telegram.personal().forget_bot(&bot.id);
+    }
+    if let Err(error) = state.db.delete_lock_blocks(&bot.id) {
+        tracing::warn!(bot_id = %bot.id, %error, "failed to delete the refused-attempt list");
     }
     if let Err(error) = state.db.delete_schedules_for_bot(&bot.id) {
         tracing::warn!(bot_id = %bot.id, %error, "failed to delete bot-targeted schedules");
@@ -186,6 +190,7 @@ async fn permissions(
         .ok()
         .or(query.model);
     let notes = super::engines::notes(model.as_deref());
+    let locked_notes = super::engines::locked_notes(model.as_deref());
     let defaults = BotPermissions::new_bot();
     let list: Vec<_> = ALL
         .iter()
@@ -197,6 +202,8 @@ async fn permissions(
                 "default": defaults.allows(*p),
                 "requires": (*p == Permission::FilesElsewhere).then_some("files"),
                 "note": notes.get(p.key()),
+                "locked_note": locked_notes.get(p.key()),
+                "needs_unlock": matches!(p, Permission::Mahcode | Permission::Mcp),
             })
         })
         .collect();
@@ -207,4 +214,5 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/personal-bots", post(create))
         .route("/api/bot-permissions", get(permissions))
+        .route("/api/bots/{id}/blocked", get(super::lock::blocks::list))
 }

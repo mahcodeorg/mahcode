@@ -195,14 +195,21 @@ fn spawn_shell(
     stdout: std::process::Stdio,
     stderr: std::process::Stdio,
 ) -> Result<tokio::process::Child, ToolError> {
-    let mut command = tokio::process::Command::new("sh");
+    let mut command = match &ctx.command_prefix {
+        None => {
+            let mut command = tokio::process::Command::new("sh");
+            command
+                .scrub_sensitive_env()
+                .env(mahcode_core::env_scrub::TOOL_PROCESS_ENV, "1");
+            command
+        }
+        Some(prefix) => sandboxed(prefix)?,
+    };
     // Lead a fresh process group so cancellation can kill every descendant
     // (pipelines, `&` jobs, `sleep`), not just `sh`.
     #[cfg(unix)]
     command.process_group(0);
     command
-        .scrub_sensitive_env()
-        .env(mahcode_core::env_scrub::TOOL_PROCESS_ENV, "1")
         .arg("-c")
         .arg(command_text)
         .current_dir(&ctx.workspace_dir)
@@ -215,6 +222,31 @@ fn spawn_shell(
         .kill_on_drop(!cfg!(unix))
         .spawn()
         .map_err(|e| ToolError::ExecutionFailed(format!("failed to spawn shell command: {e}")))
+}
+
+/// `prefix… sh`: the sandbox launcher gets none of the daemon's environment
+/// (it stays readable inside as the sandbox's first process) and no
+/// descriptors beyond the standard three.
+fn sandboxed(prefix: &[String]) -> Result<tokio::process::Command, ToolError> {
+    let (launcher, rest) = prefix
+        .split_first()
+        .ok_or_else(|| ToolError::Internal("empty command sandbox".to_string()))?;
+    let mut command = tokio::process::Command::new(launcher);
+    command.env_clear().args(rest).arg("sh");
+    #[cfg(target_os = "linux")]
+    // SAFETY: a single async-signal-safe syscall between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            const CLOSE_RANGE_CLOEXEC: libc::c_uint = 4;
+            let done = libc::syscall(libc::SYS_close_range, 3, u32::MAX, CLOSE_RANGE_CLOEXEC);
+            if done == 0 {
+                Ok(())
+            } else {
+                Err(std::io::Error::last_os_error())
+            }
+        });
+    }
+    Ok(command)
 }
 
 fn take_pipes(

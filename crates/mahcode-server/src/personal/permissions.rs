@@ -93,7 +93,7 @@ impl Permission {
             Self::FilesElsewhere => "Read and write any file you can.",
             Self::Commands => "Run programs on this computer.",
             Self::Web => "Search the web and read pages.",
-            Self::Browser => "Click and type in your browser.",
+            Self::Browser => "Click and type in your browser, which is signed in to your accounts.",
             Self::Schedules => "Its own reminders and repeated tasks.",
             Self::Memory => "Its own notes and Bot Context.",
             Self::Mahcode => "Your projects, sessions, other bots and shared memories.",
@@ -135,6 +135,22 @@ impl BotPermissions {
             Permission::Mahcode => self.mahcode,
             Permission::Mcp => self.mcp,
         }
+    }
+
+    /// Locked to its own folder: "Files elsewhere on the computer" is off.
+    pub fn locked(&self) -> bool {
+        !(self.files && self.files_elsewhere)
+    }
+
+    /// What is in force. The stored switches stay, but while locked, those
+    /// that reach unrestricted programs or sessions have no effect.
+    pub fn effective(mut self) -> Self {
+        self = self.normalized();
+        if self.locked() {
+            self.mahcode = false;
+            self.mcp = false;
+        }
+        self
     }
 
     /// Files elsewhere without files at all is meaningless.

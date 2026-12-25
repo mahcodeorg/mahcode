@@ -632,8 +632,10 @@ pub(crate) async fn run_external_turn(
         crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
     let permission_mode =
         crate::routes_permissions::effective_permission_mode_for_session(&state, &session_record);
-    let restricted = crate::personal::policy_for(&state.db, session_id)
-        .map(|policy| crate::personal::engines::prepare(&policy, engine, session_id));
+    let policy = crate::personal::policy_for(&state.db, session_id);
+    let locked = policy.as_ref().is_some_and(|p| p.locked());
+    let restricted =
+        policy.map(|policy| crate::personal::engines::prepare(&state, &policy, engine, session_id));
     let _mcp_config_guard = match restricted {
         Some(_) => None,
         None => crate::external_permissions::prepare_claude_mcp_config(
@@ -659,6 +661,9 @@ pub(crate) async fn run_external_turn(
     );
     if engine == ExternalEngineKind::ClaudeCode {
         crate::claude_auth::apply(&mut cmd).await;
+        if locked {
+            cmd.envs(crate::personal::engines::LOCKED_CLAUDE_ENV);
+        }
     }
 
     let mut child = match cmd.spawn() {

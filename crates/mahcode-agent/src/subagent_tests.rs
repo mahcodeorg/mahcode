@@ -883,6 +883,7 @@ async fn test_cancelling_parent_token_cancels_child() {
         permission_prompt_session_id: None,
         process_host: None,
         permission_mode: mahcode_core::PermissionMode::FullAccess,
+        command_prefix: None,
     };
 
     let err = tool.execute(&ctx, "call-9", params).await.unwrap_err();
