@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { AlarmClock, Brain, Settings } from 'lucide-react';
+import { CalendarClock, Brain, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface LeftNavRailProps {
@@ -69,7 +69,7 @@ export function LeftNavRail({
       className="relative z-30 flex h-full w-[49px] shrink-0 flex-col items-center border-r border-border bg-shell pt-[7px] select-none"
     >
       <div className="flex flex-col items-center gap-1">
-        <RailButton icon={AlarmClock} label="Automations" active={automationsActive} onClick={onOpenAutomations} />
+        <RailButton icon={CalendarClock} label="Automations" active={automationsActive} onClick={onOpenAutomations} />
         <RailButton icon={Brain} label="Memories" active={memoriesActive} onClick={onOpenMemories} />
       </div>
       <div className="mt-auto flex h-[41px] w-full shrink-0 items-center justify-center border-t border-border">

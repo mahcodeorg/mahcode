@@ -8,7 +8,7 @@
 
 ### Calmer left rail (2026-12-25)
 
-- Desktop web rail: 49px, neutral 18px icons with no idle tile, hover surface, active = accent plus an edge bar, plain name tooltip, no visible labels. The first icon lines up with the sidebar's host row, the Settings divider with the sidebar footer's. Automations uses an alarm clock in the rail; other screens keep the calendar clock. The sidebar's tab row is inset like its neighbours at 900px and up.
+- Desktop web rail: 49px, neutral 18px icons with no idle tile, hover surface, active = accent plus an edge bar, plain name tooltip, no visible labels. The first icon lines up with the sidebar's host row, the Settings divider with the sidebar footer's. The sidebar's tab row is inset like its neighbours at 900px and up.
 - Checked in headless Chrome against a throwaway daemon at 1280 and 1920, dark and light, plus the 390px layout. Not tried: the macOS app, a touch screen, a screen reader, several hosts.
 - Gates: `vitest run` 1,942 passed, `tsc -b`, production build, `check-naming.sh`. No Rust change.
 
