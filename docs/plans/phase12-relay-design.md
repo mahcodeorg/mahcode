@@ -92,7 +92,7 @@ cookies; the credential is the subprotocol value). No CORS endpoints exist.
 | Code | Meaning | Client behaviour |
 |---|---|---|
 | 1000 | normal | reconnect only if still needed |
-| 1001 | going away / idle / relay restart | reconnect with backoff |
+| 1001 | going away / idle / relay restart / `client_too_slow` / `overloaded` | reconnect with backoff |
 | 4400 | protocol error (also Noise decrypt failure, from daemon) | reconnect with backoff |
 | 4401 | client token unknown/revoked | **terminal**: mark "Access revoked — pair again" |
 | 4403 | daemon refused this device (key not paired, or key/token mismatch) | **terminal**, same as 4401 |
@@ -102,6 +102,35 @@ cookies; the credential is the subprotocol value). No CORS endpoints exist.
 | 4429 | throttled, reason `retry_after=<secs>` | `markThrottled`, no attempts until expiry |
 | 4500 | relay internal error | backoff |
 | 4503 | machine offline | backoff (cap 60 s) |
+
+### 2.4a Queue limits and backpressure
+Every queue between a producer and a socket is bounded by bytes, the message being written included
+(`byte_queue.rs`, also behind `WsOutbox`). A message is never dropped on its own: the stream or socket
+it belongs to is closed, and the client reconnects and re-reads history. No wire-format change.
+
+| Queue | Bound | When full |
+|---|---|---|
+| relay → one client | 40 MiB | close that stream `1001 client_too_slow`, `CLOSE` to the daemon |
+| relay → all clients of a machine / of the relay | 48 MiB / 64 MiB | same, for the fullest stalled stream (else the fullest) |
+| relay → one tunnel: client data | 2 MiB | the relay stops reading that client until there is room |
+| relay → one tunnel: its own frames (`OPEN`, `CLOSE`, acks) | 4 MiB | close the tunnel `1001 backlog` |
+| daemon → tunnel: session data | 2 MiB | the session waits |
+| daemon → tunnel: control and close frames | 4 MiB | reconnect the tunnel |
+| tunnel → one daemon session | 16 MiB | `CLOSE 1001 overloaded` |
+| daemon session → client (inner messages) | 8 MiB (+1 MiB pongs and errors) | producers wait; the loopback `/api/ws` outbox (8 MiB) then closes, giving `ws_close 1011` |
+| client → one virtual socket | 8 MiB | `ws_close 1013 overloaded` |
+
+The relay totals are constants sized for the Helm chart's 256Mi limit; they do not follow the
+container's limit.
+
+One socket write (at most 64 KiB) that takes over 60 s closes the client or tunnel. Reads and writes
+run side by side on every relay and tunnel socket. A revocation (`4401`/`4403`, device revocation,
+pairing closed, tunnel gone) discards what is queued and closes at once; a daemon's other `CLOSE`
+follows the queued data.
+
+The relay cannot slow one stream without stalling the tunnel, so the per-client bound has to hold the
+largest message a client accepts (32 MiB). A phone with more than 40 MiB of responses waiting is
+closed even if it is reading. Per-stream flow control would need a protocol change.
 
 ### 2.5 Relay database (`<data-dir>/relay.db`, rusqlite, WAL)
 ```sql
@@ -299,6 +328,8 @@ Rules:
   `connection`, `upgrade`, `te`, `transfer-encoding`, `content-length`, `x-forwarded-*`, `x-mahcode-*`) is dropped silently.
 - **Response headers (allow-list):** `content-type`, `cache-control`, `etag`, `last-modified`, `retry-after`,
   `content-disposition`, `www-authenticate`. Others (incl. `set-cookie`, CORS, hop-by-hop) are dropped.
+- A session runs 6 ordinary requests against the daemon at once and queues the rest (long-running paths,
+  see Timeouts, are not counted), which bounds the response bodies it holds in memory.
 - Concurrency per session: ≤ 64 in-flight HTTP requests, ≤ 8 open virtual WebSockets; excess → `error`
   `too_many_requests` with that `id` (HTTP) / `ws_close 1013` (WS).
 - Timeouts (daemon side): 120 s per HTTP request, except paths ending `/wait` or `/wait_idle`: 600 s →

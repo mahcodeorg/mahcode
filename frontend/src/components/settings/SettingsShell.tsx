@@ -2,13 +2,21 @@ import { clsx } from 'clsx';
 import { X, type LucideIcon } from 'lucide-react';
 import {
   useEffect,
+  useId,
+  useLayoutEffect,
   useMemo,
+  useRef,
   type FormEventHandler,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { IconButton } from '../ui/primitives';
+import { useMediaQuery } from '../../workspace/useMediaQuery';
+import { useCoarsePointer, useVisualViewport } from '../terminal/useVisualViewport';
+import { SlideDrawer } from '../ui/SlideDrawer';
+import { SettingsNavList } from './SettingsNavList';
+import { SettingsPhoneHeader } from './SettingsPhoneHeader';
+import { useSettingsMenu } from './useSettingsMenu';
 
 export interface SettingsNavItem<Id extends string = string> {
   id: Id;
@@ -33,6 +41,8 @@ export interface SettingsShellProps<Id extends string = string> {
   activeId: Id;
   onSelect: (id: Id) => void;
   onClose: () => void;
+  /** Small line above the phone title; defaults to `ariaLabel`. */
+  phoneContext?: string;
   /** When true, Escape, backdrop click, and close buttons are disabled. */
   closeDisabled?: boolean;
   /** Optional top slot inside the sidebar (e.g. search filter input). */
@@ -65,6 +75,9 @@ const SIDEBAR_WIDTH_CLASSES: Record<'sm' | 'md', string> = {
   md: 'md:w-60',
 };
 
+/** Below Tailwind's `md`, the sidebar becomes a slide-in menu. */
+const WIDE_QUERY = '(min-width: 768px)';
+
 /**
  * Shared floating tonal settings modal shell:
  * - centered `sm:rounded-2xl` dialog over a soft blurred backdrop
@@ -81,6 +94,7 @@ export function SettingsShell<Id extends string = string>({
   activeId,
   onSelect,
   onClose,
+  phoneContext,
   closeDisabled = false,
   sidebarTop,
   sidebarWidth = 'md',
@@ -102,16 +116,38 @@ export function SettingsShell<Id extends string = string>({
     return null;
   }, [groups, activeId]);
 
+  const phone = !useMediaQuery(WIDE_QUERY);
+  const menu = useSettingsMenu(phone);
+  const panelId = useId();
+  const panelRef = useRef<HTMLElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // A filterable list keeps its button even when the filter leaves one match.
+  const hasMenu = sidebarTop != null || groups.reduce((n, group) => n + group.items.length, 0) > 1;
+  const menuOpen = phone && menu.open;
+  // iOS overlays the keyboard: fit the dialog to what is left so the footer stays visible.
+  const coarse = useCoarsePointer();
+  const viewport = useVisualViewport(phone && coarse);
+  const keyboardBox = viewport?.keyboardOpen ? viewport : null;
+
+  const { hide } = menu;
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !closeDisabled) onClose();
+      if (event.key !== 'Escape') return;
+      if (menuOpen) hide();
+      else if (!closeDisabled) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, closeDisabled]);
+  }, [onClose, closeDisabled, menuOpen, hide]);
 
-  const resolvedEyebrow =
-    sectionEyebrow !== undefined
+  // A phone shows one section at a time: each starts from the top.
+  useLayoutEffect(() => {
+    if (phone && scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [phone, activeId]);
+
+  const resolvedEyebrow = phone
+    ? null
+    : sectionEyebrow !== undefined
       ? sectionEyebrow
       : showEyebrow && activeMeta ? (
           <div className="mb-3 flex items-center gap-2 text-[11px] font-medium text-faint">
@@ -134,93 +170,45 @@ export function SettingsShell<Id extends string = string>({
     'relative flex h-full w-full flex-col overflow-hidden bg-panel shadow-2xl ring-1 ring-fg/[0.08] sm:rounded-2xl md:flex-row',
     SIZE_CLASSES[size],
   );
+  const closeLabel = `Close ${ariaLabel.toLowerCase()}`;
+  const navLabel = navAriaLabel ?? `${ariaLabel} sections`;
+
+  const sidebar = phone ? (
+    <SettingsPhoneHeader
+      context={phoneContext ?? ariaLabel}
+      title={activeMeta?.item.label ?? ariaLabel}
+      menu={
+        hasMenu
+          ? {
+              open: menu.open,
+              panelId,
+              buttonRef: menu.buttonRef,
+              onOpen: menu.show,
+              hint: menu.hint,
+              onDismissHint: menu.dismissHint,
+            }
+          : undefined
+      }
+      closeLabel={closeLabel}
+      closeDisabled={closeDisabled}
+      onClose={onClose}
+    />
+  ) : (
+    <aside
+      className={clsx('flex shrink-0 flex-col border-r border-fg/[0.06] bg-fg/[0.02]', SIDEBAR_WIDTH_CLASSES[sidebarWidth])}
+      onKeyDown={onNavKeyDown}
+    >
+      <div className="px-4 pt-4 pb-2.5">{header}</div>
+      {sidebarTop ? <div className="px-3 pb-2.5">{sidebarTop}</div> : null}
+      <SettingsNavList label={navLabel} groups={groups} activeId={activeId} onSelect={onSelect} emptyNav={emptyNav} />
+    </aside>
+  );
 
   const panelContent = (
     <>
-      <aside
-        className={clsx(
-          'flex shrink-0 flex-col border-b border-fg/[0.06] bg-fg/[0.02] md:border-r md:border-b-0',
-          SIDEBAR_WIDTH_CLASSES[sidebarWidth],
-        )}
-        onKeyDown={onNavKeyDown}
-      >
-        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2.5">
-          <div className="min-w-0 flex-1">{header}</div>
-          <IconButton
-            label={`Close ${ariaLabel.toLowerCase()}`}
-            onClick={onClose}
-            disabled={closeDisabled}
-            className="md:hidden"
-          >
-            <X className="h-4 w-4" />
-          </IconButton>
-        </div>
+      {sidebar}
 
-        {sidebarTop ? <div className="hidden px-3 pb-2.5 md:block">{sidebarTop}</div> : null}
-
-        <nav
-          aria-label={navAriaLabel ?? `${ariaLabel} sections`}
-          className="scroll-thin flex gap-1 overflow-x-auto px-2 pb-2 md:flex-1 md:flex-col md:gap-0 md:overflow-x-visible md:overflow-y-auto md:pb-3"
-        >
-          {groups.map((group, groupIndex) => (
-            <div
-              key={group.heading ?? `group-${groupIndex}`}
-              className={clsx(
-                'flex gap-1 md:flex-col md:gap-0.5',
-                group.heading ? 'md:mt-2.5' : groupIndex > 0 ? 'md:mt-2' : 'md:mt-1',
-              )}
-            >
-              {group.heading ? (
-                <div className="hidden px-3 pt-1 pb-1 text-[10.5px] font-semibold tracking-[0.06em] text-faint uppercase md:block">
-                  {group.heading}
-                </div>
-              ) : null}
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active = activeId === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onSelect(item.id)}
-                    aria-current={active ? 'page' : undefined}
-                    className={clsx(
-                      'group relative flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
-                      active
-                        ? 'bg-fg/[0.08] font-medium text-fg ring-1 ring-fg/[0.06]'
-                        : 'text-muted hover:bg-fg/[0.04] hover:text-fg',
-                    )}
-                  >
-                    {active ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-1/2 left-0 hidden h-4 w-[2px] -translate-y-1/2 rounded-r-full bg-accent md:block"
-                      />
-                    ) : null}
-                    <span
-                      aria-hidden="true"
-                      className={clsx(
-                        'flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all duration-150',
-                        item.iconClass,
-                        active
-                          ? 'ring-1 shadow-xs'
-                          : 'opacity-90 group-hover:opacity-100 group-hover:ring-1',
-                      )}
-                    >
-                      <Icon className="h-3.5 w-3.5" strokeWidth={active ? 2.1 : 1.8} />
-                    </span>
-                    <span className="truncate">{item.label}</span>
-                    {item.badge ? <span className="ml-auto shrink-0">{item.badge}</span> : null}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-          {groups.length === 0 ? emptyNav : null}
-        </nav>
-      </aside>
-
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" inert={menuOpen}>
         <button
           type="button"
           aria-label="Close"
@@ -233,7 +221,13 @@ export function SettingsShell<Id extends string = string>({
         </button>
 
         <div
-          className="scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-10 md:py-8"
+          ref={scrollRef}
+          className={clsx(
+            'scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 md:px-10 md:py-8',
+            // The phone title bar already names the section.
+            phone && '[&_[data-section-title]]:sr-only',
+            phone && !footer && 'pb-[calc(1.25rem+var(--safe-bottom))]',
+          )}
           data-settings-scroll
           data-section={activeId}
         >
@@ -244,17 +238,46 @@ export function SettingsShell<Id extends string = string>({
         </div>
 
         {footer ? (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-fg/[0.06] bg-fg/[0.015] px-5 py-3.5 md:px-8">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-fg/[0.06] bg-fg/[0.015] px-4 py-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))] max-md:[&_button]:min-h-11 md:px-8 md:py-3.5">
             {footer}
           </div>
         ) : null}
       </div>
+
+      {phone && hasMenu ? (
+        <SlideDrawer
+          open={menu.open}
+          onOpen={menu.show}
+          onClose={() => menu.hide()}
+          swipeArea={panelRef}
+          className="absolute inset-0 z-drawer overflow-hidden"
+          panelClassName={clsx('w-[84%] max-w-[320px] flex-col border-r border-fg/[0.08] bg-panel', menu.open && 'shadow-floating')}
+          panelId={panelId}
+          panelRef={menu.panelRef}
+        >
+          <div className="px-4 pt-[calc(1rem+var(--safe-top))] pb-3">{header}</div>
+          {sidebarTop ? (
+            <div className="px-3 pb-1 [&_input]:min-h-11 [&_input]:text-base">{sidebarTop}</div>
+          ) : null}
+          <div className="flex min-h-0 flex-1 flex-col pb-[var(--safe-bottom)]">
+            <SettingsNavList
+              label={navLabel}
+              groups={groups}
+              activeId={activeId}
+              // Switch once the menu's history entry is gone, so the new section's URL stays.
+              onSelect={(id) => menu.hide(() => onSelect(id))}
+              emptyNav={emptyNav}
+            />
+          </div>
+        </SlideDrawer>
+      ) : null}
     </>
   );
 
   const body = (
     <div
       className="fixed inset-0 z-modal flex items-center justify-center sm:p-6 lg:p-10"
+      style={keyboardBox ? { top: keyboardBox.top, height: keyboardBox.height, bottom: 'auto' } : undefined}
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}
@@ -267,11 +290,13 @@ export function SettingsShell<Id extends string = string>({
         onClick={onClose}
       />
       {onSubmit ? (
-        <form onSubmit={onSubmit} className={panelClass}>
+        <form ref={(node) => void (panelRef.current = node)} onSubmit={onSubmit} className={panelClass}>
           {panelContent}
         </form>
       ) : (
-        <div className={panelClass}>{panelContent}</div>
+        <div ref={(node) => void (panelRef.current = node)} className={panelClass}>
+          {panelContent}
+        </div>
       )}
     </div>
   );

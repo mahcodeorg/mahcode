@@ -1,10 +1,11 @@
 //! The pair-purpose stream: pairing request, approval wait, device creation
 //! (design §7.4).
 
-use tokio::sync::{mpsc::UnboundedReceiver, oneshot};
+use tokio::sync::oneshot;
 
 use super::pairing::{Decision, PairState};
-use super::session::{Channel, Incoming, StreamCtx};
+use super::session::{Channel, Incoming, StreamCtx, next_message};
+use crate::byte_queue::ByteReceiver;
 use crate::db::RelayDeviceRecord;
 use crate::relay_proto::control::Control;
 use crate::relay_proto::ids::{constant_time_eq, new_secret, new_short_id, sha256_hex, unix_now};
@@ -14,9 +15,9 @@ use crate::relay_proto::pairing::{PLATFORMS, sanitize_device_name};
 
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-async fn recv_message(channel: &mut Channel, rx: &mut UnboundedReceiver<Vec<u8>>) -> Option<Inner> {
+async fn recv_message(channel: &mut Channel, rx: &mut ByteReceiver<Vec<u8>>) -> Option<Inner> {
     loop {
-        let ciphertext = rx.recv().await?;
+        let ciphertext = next_message(rx).await?;
         match channel.receive(&ciphertext).ok()? {
             Incoming::Message(message) => return Some(message),
             Incoming::Partial => {}
@@ -39,7 +40,7 @@ fn result(status: &str) -> Inner {
 pub(crate) async fn run_pair_stream(
     ctx: StreamCtx,
     mut channel: Channel,
-    mut rx: UnboundedReceiver<Vec<u8>>,
+    mut rx: ByteReceiver<Vec<u8>>,
     pairing_id: String,
     remote: [u8; 32],
     hash: [u8; 32],
@@ -78,14 +79,14 @@ pub(crate) async fn run_pair_stream(
         Ok(())
     });
     if let Err(status) = admitted.unwrap_or(Err("expired")) {
-        let _ = channel.send(&ctx, &result(status));
+        let _ = channel.send(&ctx, &result(status)).await;
         return ctx.close(1000, status);
     }
     tracing::info!(%pairing_id, device = %name, %platform, fingerprint = %fp, "relay: pairing request awaiting approval");
     let status = Inner::PairStatus {
         status: "waiting_approval".into(),
     };
-    if channel.send(&ctx, &status).is_err() {
+    if channel.send(&ctx, &status).await.is_err() {
         return ctx.close(4400, "encrypt_failed");
     }
     let outcome = tokio::select! {
@@ -97,14 +98,14 @@ pub(crate) async fn run_pair_stream(
             approve(&ctx, &mut channel, &pairing_id, remote, name, platform).await
         }
         Some(Decision::Reject) => {
-            let _ = channel.send(&ctx, &result("rejected"));
+            let _ = channel.send(&ctx, &result("rejected")).await;
             ctx.close(1000, "rejected");
             handle
                 .finish_pairing(&pairing_id, PairState::Rejected, None)
                 .await;
         }
         Some(Decision::Expire) => {
-            let _ = channel.send(&ctx, &result("expired"));
+            let _ = channel.send(&ctx, &result("expired")).await;
             ctx.close(1000, "expired");
         }
         None => {
@@ -115,8 +116,8 @@ pub(crate) async fn run_pair_stream(
     }
 }
 
-async fn drain_until_closed(rx: &mut UnboundedReceiver<Vec<u8>>) {
-    while rx.recv().await.is_some() {}
+async fn drain_until_closed(rx: &mut ByteReceiver<Vec<u8>>) {
+    while next_message(rx).await.is_some() {}
 }
 
 async fn approve(
@@ -160,7 +161,7 @@ async fn approve(
                 .request(|req| Control::RevokeClientToken { req, token_id })
                 .await;
         }
-        let _ = channel.send(ctx, &result("error"));
+        let _ = channel.send(ctx, &result("error")).await;
         ctx.close(1000, "error");
         handle
             .finish_pairing(pairing_id, PairState::Failed, None)
@@ -175,7 +176,7 @@ async fn approve(
         machine_id: file.as_ref().map(|f| f.machine_id.clone()),
         machine_name: file.map(|f| f.machine_name),
     };
-    let _ = channel.send(ctx, &message);
+    let _ = channel.send(ctx, &message).await;
     ctx.close(1000, "approved");
     handle.set_pairing_state(pairing_id, PairState::Approved);
     handle

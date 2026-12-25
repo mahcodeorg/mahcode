@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { Loader2 } from 'lucide-react';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ComponentPropsWithRef, ReactNode } from 'react';
 import type { SessionStatus } from '../../api/types';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -38,7 +38,7 @@ export function IconButton({
   className,
   children,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; children: ReactNode }) {
+}: ComponentPropsWithRef<'button'> & { label: string; children: ReactNode }) {
   return (
     <button
       type="button"

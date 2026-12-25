@@ -14,7 +14,7 @@ export function SectionHeader({
     <header className={icon ? 'flex items-start gap-3' : undefined}>
       {icon && <div className="mt-0.5 shrink-0">{icon}</div>}
       <div className="min-w-0">
-        <h2 className="text-[22px] font-semibold tracking-tight text-fg">{title}</h2>
+        <h2 data-section-title className="text-[22px] font-semibold tracking-tight text-fg">{title}</h2>
         {description && <p className="mt-1 text-[13px] leading-relaxed text-muted">{description}</p>}
       </div>
     </header>
@@ -39,7 +39,7 @@ export function SettingsGroup({ title, children, aside }: { title: string; child
 /** Label + hint on the left, control on the right (stacked on phones). */
 export function SettingRow({ title, hint, children }: { title: string; hint?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2.5 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:flex-row sm:items-center sm:justify-between sm:px-5">
+    <div className="flex flex-col gap-2.5 px-4 py-3.5 transition-colors hover:bg-fg/[0.02] sm:flex-row sm:items-center sm:justify-between sm:px-5 max-sm:has-[[role=switch]]:flex-row max-sm:has-[[role=switch]]:items-center max-sm:has-[[role=switch]]:justify-between">
       <div className="min-w-0">
         <div className="text-[13.5px] font-medium text-fg">{title}</div>
         {hint && <div className="mt-0.5 text-[12.5px] leading-snug text-muted">{hint}</div>}

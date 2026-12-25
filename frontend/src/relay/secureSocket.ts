@@ -38,6 +38,8 @@ export interface SecureSocketOptions {
 
 export interface SecureSocketEvents {
   onHandshake?(keys: TransportKeys): void;
+  /** Any decrypted transport message, also one chunk of a larger message. */
+  onChunk?(): void;
   onMessage(message: Record<string, unknown>): void;
   onClose(code: number, reason: string): void;
 }
@@ -123,7 +125,9 @@ export class SecureSocket {
         this.events.onHandshake?.(this.keys);
         return;
       }
-      const message = this.reassembler.push(this.keys.recv.decrypt(bytes));
+      const plaintext = this.keys.recv.decrypt(bytes);
+      this.events.onChunk?.();
+      const message = this.reassembler.push(plaintext);
       if (message) this.events.onMessage(message);
     } catch (error) {
       if (error instanceof FramingError) this.fail(error.code, error.message);

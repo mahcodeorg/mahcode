@@ -5,6 +5,7 @@ import { MahcodeSocket } from '../api/ws';
 import { RELAY_REVOKED_MESSAGE, getAuthState, resetAuthStates } from '../store/authState';
 import { RelayChannel, IDLE_TIMEOUT_MS, PING_INTERVAL_MS } from './channel';
 import { FakeRelay, flush, type DaemonPeer } from './fakeRelay.testutil';
+import { encodeMessage } from './framing';
 import { keyPairFromPrivate } from './noise';
 import { toHex } from './b64';
 
@@ -196,6 +197,34 @@ describe('RelayChannel close codes', () => {
     await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS + PING_INTERVAL_MS);
     expect(relay.last.ws.closedWith?.code).toBe(4000);
     expect(channel.isReady).toBe(false);
+  });
+
+  it('counts each chunk of a large response as life on a slow link', async () => {
+    const { api } = setup();
+    const first = api.health();
+    await settle();
+    await first;
+    relay.handler = () => {};
+    const slow = channel.request({ method: 'GET', path: '/api/health', headers: [] });
+    await settle();
+    const request = relay.last.received.at(-1)!;
+    const chunks = encodeMessage({
+      t: 'http_response',
+      id: request.id as number,
+      status: 200,
+      headers: [['Content-Type', 'application/json']],
+      body: JSON.stringify({ version: 'x'.repeat(300_000) }),
+    });
+    expect(chunks.length).toBeGreaterThan(4);
+    // Far longer than the idle timeout in total, never that long between chunks.
+    for (const plaintext of chunks) {
+      await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS - PING_INTERVAL_MS);
+      relay.last.ws.deliver(relay.last.keys!.send.encrypt(plaintext));
+      await flush();
+    }
+    await settle();
+    await expect(slow).resolves.toMatchObject({ status: 200 });
+    expect(channel.isReady).toBe(true);
   });
 
   it('resets a silent channel so in-flight requests fail and the next one reconnects', async () => {

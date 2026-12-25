@@ -226,7 +226,7 @@ export function QuotaTab({ api, socket, models = [], ui, usageProviders }: Quota
   return (
     <div className="space-y-6">
       <header className="pr-10">
-        <h2 className="text-lg font-semibold tracking-tight text-fg">Quota</h2>
+        <h2 data-section-title className="text-lg font-semibold tracking-tight text-fg">Quota</h2>
         <p className="mt-0.5 text-xs text-muted">
           Configure the usage panel and automatic weekly quota warm-up.
         </p>
