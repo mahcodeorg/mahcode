@@ -255,6 +255,10 @@ export class RelayChannel {
         factory,
       },
       {
+        // A large response on a slow link is alive long before it is complete.
+        onChunk: () => {
+          this.lastInbound = Date.now();
+        },
         onMessage: (message) => this.receive(message as InnerMessage),
         onClose: (code, reason) => {
           if (this.secure !== secure) return;
@@ -268,7 +272,6 @@ export class RelayChannel {
   }
 
   private receive(message: InnerMessage): void {
-    this.lastInbound = Date.now();
     if (!this.ready) {
       if (message.t !== 'hello') return;
       if (message.v !== 1) {

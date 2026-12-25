@@ -111,7 +111,7 @@ it belongs to is closed, and the client reconnects and re-reads history. No wire
 | Queue | Bound | When full |
 |---|---|---|
 | relay → one client | 40 MiB | close that stream `1001 client_too_slow`, `CLOSE` to the daemon |
-| relay → all clients of a machine / of the relay | 96 MiB / 256 MiB | same, for the fullest stalled stream (else the fullest) |
+| relay → all clients of a machine / of the relay | 48 MiB / 64 MiB | same, for the fullest stalled stream (else the fullest) |
 | relay → one tunnel: client data | 2 MiB | the relay stops reading that client until there is room |
 | relay → one tunnel: its own frames (`OPEN`, `CLOSE`, acks) | 4 MiB | close the tunnel `1001 backlog` |
 | daemon → tunnel: session data | 2 MiB | the session waits |
@@ -119,6 +119,9 @@ it belongs to is closed, and the client reconnects and re-reads history. No wire
 | tunnel → one daemon session | 16 MiB | `CLOSE 1001 overloaded` |
 | daemon session → client (inner messages) | 8 MiB (+1 MiB pongs and errors) | producers wait; the loopback `/api/ws` outbox (8 MiB) then closes, giving `ws_close 1011` |
 | client → one virtual socket | 8 MiB | `ws_close 1013 overloaded` |
+
+The relay totals are constants sized for the Helm chart's 256Mi limit; they do not follow the
+container's limit.
 
 One socket write (at most 64 KiB) that takes over 60 s closes the client or tunnel. Reads and writes
 run side by side on every relay and tunnel socket. A revocation (`4401`/`4403`, device revocation,
