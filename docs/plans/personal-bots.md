@@ -89,7 +89,7 @@ Unlocked, a bot behaves as before; with commands on, its file limits cannot hold
 - Files the bot writes are untrusted: opening or running them yourself is outside the lock.
 - A background process started while unlocked that detached itself (`setsid`, `nohup`) survives locking.
 - A running turn keeps its old switches until the next message.
-- Attachments stored outside the folder, such as documents sent over Telegram, cannot be read by file tools.
+- Attachments stored outside the folder, such as files added in the app, cannot be read by file tools.
 - Claude Code's web search runs at Anthropic; it is allowed with the web switch.
 
 ## How each engine enforces them
@@ -114,6 +114,10 @@ The settings page shows the engine's note next to the switch.
 - Images in an answer arrive as photos, within the bot's folder limits ([`telegram.md`](telegram.md#images-in-an-answer)).
 - The owner can read the chat in the app, and the greeting says so. What the owner types there is answered there only.
 - Unpairing or deleting the bot ends access at once. A turn already running finishes, but nothing more is sent.
+
+Files the person sends are written to `Telegram files/` in the bot's folder, under a new name if one is taken, and the bot
+is told that path. A picture is also kept as a chat attachment, so the apps show it. If the folder cannot take a file
+(for example `Telegram files` is a link), the file stays an attachment and both the bot and the person are told.
 
 ## Not built
 

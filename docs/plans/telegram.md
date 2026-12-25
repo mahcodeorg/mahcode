@@ -169,6 +169,8 @@ was off are handled when it starts (Telegram keeps them for 24 hours).
   removed with the session. Images up to 10 MB are handed over like app
   attachments (the path on its own line); other files as a named path with a
   note that they are data. Telegram's file path is never used as a path.
+- A personal bot's files go into its own folder instead ([`personal-bots.md`](personal-bots.md#telegram-step-2)); pictures are
+  also kept as attachments.
 - Voice, video, video notes, audio, stickers, locations, contacts and anything
   else get a one-line answer. There is no speech-to-text on the server
   (dictation runs in the client).
