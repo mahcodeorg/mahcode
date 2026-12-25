@@ -164,6 +164,8 @@ export interface OriginMessageRowProps {
   time?: string;
   onOpen?: () => void;
   defaultOpen?: boolean;
+  /** Shown instead of the kind's icon, e.g. the sender's avatar. */
+  icon?: ReactNode;
 }
 
 function oneLinePreview(text?: string): string | undefined {
@@ -186,6 +188,7 @@ export function OriginMessageRow({
   time,
   onOpen,
   defaultOpen = false,
+  icon,
 }: OriginMessageRowProps) {
   const displayTitle = originTitle?.trim() || 'another session';
   const prefix =
@@ -200,7 +203,7 @@ export function OriginMessageRow({
   return (
     <TimelineRow
       data-testid="origin-message-row"
-      icon={<Icon className="h-3.5 w-3.5 text-muted" aria-hidden />}
+      icon={icon ?? <Icon className="h-3.5 w-3.5 text-muted" aria-hidden />}
       prefix={prefix}
       title={displayTitle}
       subtitle={preview}

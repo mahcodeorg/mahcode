@@ -9,6 +9,7 @@ use crate::db::Database;
 use crate::error::ServerError;
 
 use super::permissions::{BotKind, BotPermissions, Permission};
+use super::turn_limit::TurnLimit;
 
 /// The restrictions on one session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +21,8 @@ pub(crate) struct Policy {
     /// The bot's folder.
     pub folder: PathBuf,
     pub permissions: BotPermissions,
+    /// Set while the turn answers another bot; `permissions` already has it.
+    pub bot_turn: Option<TurnLimit>,
 }
 
 impl Policy {
@@ -111,6 +114,7 @@ pub(crate) fn policy_for(db: &Database, session_id: SessionId) -> Option<Policy>
         project_id: String::new(),
         folder: PathBuf::from("/nonexistent"),
         permissions: BotPermissions::default(),
+        bot_turn: None,
     };
     let bot_id = match db.governing_bot(&session_id) {
         Ok(Some(id)) => id,
@@ -129,11 +133,19 @@ pub(crate) fn policy_for(db: &Database, session_id: SessionId) -> Option<Policy>
     let Ok(Some(project)) = db.get_project_by_id(&bot.project_id) else {
         return Some(denied(bot_id));
     };
+    let Ok(bot_turn) = db.turn_limit(&session_id) else {
+        return Some(denied(bot.id));
+    };
+    let mut permissions = bot.permissions.unwrap_or_default().effective();
+    if let Some(limit) = &bot_turn {
+        permissions = limit.apply(permissions);
+    }
     Some(Policy {
         bot_id: bot.id,
         bot_session: Some(bot.session_id),
         project_id: bot.project_id,
         folder: PathBuf::from(project.path),
-        permissions: bot.permissions.unwrap_or_default().effective(),
+        permissions,
+        bot_turn,
     })
 }

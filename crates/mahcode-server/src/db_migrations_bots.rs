@@ -125,6 +125,7 @@ fn migrate_personal_bots(conn: &Connection) -> Result<(), ServerError> {
         ("bots", "folder_created", "INTEGER NOT NULL DEFAULT 0"),
         ("projects", "kind", "TEXT NOT NULL DEFAULT 'project'"),
         ("sessions", "restricted_by_bot_id", "TEXT"),
+        ("sessions", "bot_turn", "TEXT"),
     ] {
         if !table_column_exists(conn, table, column)? {
             conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"), [])?;
@@ -140,6 +141,8 @@ fn migrate_personal_bots(conn: &Connection) -> Result<(), ServerError> {
         );
         CREATE INDEX IF NOT EXISTS idx_lock_blocks_bot ON lock_blocks(bot_id, id DESC);",
     )?;
+    crate::personal::turn_limit::migrate(conn)?;
+    crate::personal::messages::store::migrate(conn)?;
     Ok(())
 }
 

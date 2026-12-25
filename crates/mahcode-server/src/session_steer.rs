@@ -88,6 +88,13 @@ pub(crate) fn begin_steer(
     content: String,
     interrupt: bool,
 ) -> SteerStart {
+    // A turn answering another bot takes nothing in, and a limited message
+    // joins no turn: both wait for a turn of their own.
+    let apart = !matches!(state.db.turn_limit(&session_id), Ok(None))
+        || !matches!(state.db.message_limit(steer_id), Ok(None));
+    if apart {
+        return SteerStart::Done(settle_unsent(state, session_id, steer_id));
+    }
     let active = state
         .active_steers
         .read()

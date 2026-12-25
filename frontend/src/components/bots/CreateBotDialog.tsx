@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   BOT_COLORS,
   DEFAULT_AUTO_COMPACT_TOKENS,
+  PERSONAL_AUTO_COMPACT_TOKENS,
   type BotPermissions,
   type CreatePersonalBotRequest,
 } from '../../api/bots';
@@ -11,6 +12,7 @@ import type { ModelInfo } from '../../api/types';
 import { ModelPicker } from '../session/ModelPicker';
 import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from '../session/overview/context/contextText';
 import { AutoCompactSlider } from './AutoCompactSlider';
+import { BelongsToField } from './BelongsToField';
 import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
 import { BOT_AVATAR_FIRST_ID, botColorStyle } from './botVisuals';
@@ -62,7 +64,10 @@ export function CreateBotDialog({
   const [color, setColor] = useState<string>('purple');
   const [instructions, setInstructions] = useState('');
   const [model, setModel] = useState('');
-  const [autoCompactTokens, setAutoCompactTokens] = useState<number>(DEFAULT_AUTO_COMPACT_TOKENS);
+  /** Null until moved, so the daemon can fit a personal bot's to its model. */
+  const [threshold, setThreshold] = useState<number | null>(null);
+  const autoCompactTokens = threshold ?? (personal ? PERSONAL_AUTO_COMPACT_TOKENS : DEFAULT_AUTO_COMPACT_TOKENS);
+  const [belongsTo, setBelongsTo] = useState('');
   const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(true);
   const [keepContext, setKeepContext] = useState(true);
   const [quotaResumeEnabled, setQuotaResumeEnabled] = useState(true);
@@ -83,7 +88,8 @@ export function CreateBotDialog({
       setColor('purple');
       setInstructions('');
       setModel('');
-      setAutoCompactTokens(DEFAULT_AUTO_COMPACT_TOKENS);
+      setThreshold(null);
+      setBelongsTo('');
       setAutoCompactOnIdle(true);
       setKeepContext(true);
       setQuotaResumeEnabled(true);
@@ -102,7 +108,7 @@ export function CreateBotDialog({
       name: name.trim(),
       icon,
       color,
-      auto_compact_tokens: autoCompactTokens,
+      ...(personal && threshold === null ? {} : { auto_compact_tokens: autoCompactTokens }),
       auto_compact_on_idle: autoCompactOnIdle,
     };
     const trimmedDescription = description.trim();
@@ -113,6 +119,7 @@ export function CreateBotDialog({
     if (contextSupported) req.context_enabled = keepContext;
     if (quotaResumeSupported) req.quota_resume_enabled = quotaResumeEnabled;
     if (personal) {
+      if (belongsTo.trim()) req.belongs_to = belongsTo.trim();
       if (folder !== null) req.folder = folder.trim();
       if (chosen) req.permissions = chosen;
     }
@@ -169,6 +176,17 @@ export function CreateBotDialog({
               />
             </div>
           </div>
+
+          {personal ? (
+            <BelongsToField
+              id="bot-belongs-to"
+              value={belongsTo}
+              onChange={setBelongsTo}
+              disabled={pending}
+              inputClass={INPUT_CLASS}
+              labelClass={LABEL_CLASS}
+            />
+          ) : null}
 
           <div className="divide-y divide-border/60 rounded-lg border border-border/70 bg-surface/50">
             {quotaResumeSupported ? (
@@ -334,7 +352,7 @@ export function CreateBotDialog({
                 id="bot-compact-threshold"
                 label="Auto-compact threshold"
                 value={autoCompactTokens}
-                onChange={setAutoCompactTokens}
+                onChange={setThreshold}
                 disabled={pending}
               />
             </div>

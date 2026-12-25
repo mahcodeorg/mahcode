@@ -21,7 +21,7 @@ use mahcode_agent::{
     subagent_tool_policy::filter_registry,
     system_prompts::manager_system_prompt,
 };
-use mahcode_core::{EventBus, Message, MessageId, Session, SessionId, SessionStatus, SystemEvent, tool::ToolRegistry};
+use mahcode_core::{Message, MessageId, Session, SessionId, SessionStatus, SystemEvent, tool::ToolRegistry};
 use mahcode_core::tool_deferral::{OnDemandSettings, ToolSource};
 use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
@@ -39,6 +39,8 @@ pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
 
 #[path = "dispatch_history.rs"]
 mod history;
+#[path = "dispatch_outcome.rs"]
+mod outcome;
 #[path = "dispatch_live_persistence.rs"]
 mod live_persistence;
 #[path = "dispatch_question.rs"]
@@ -46,6 +48,8 @@ mod question;
 #[path = "dispatch_session.rs"]
 mod session_bootstrap;
 pub(crate) use session_bootstrap::load_or_create_session;
+use outcome::{child_status_tool, fault_turn};
+pub(crate) use outcome::publish_error;
 pub(crate) use question::{event_from_pending_question, question_requested_event};
 pub(crate) use question::dispatch_answer_question_locked;
 pub use question::dispatch_answer_question;
@@ -204,6 +208,11 @@ pub(crate) async fn dispatch_turn_locked(
         }
     };
     let mut workspace_root = crate::routes_git::resolve_session_workspace(&project, &session_record);
+    // Before anything asks what this turn may do.
+    if !is_question_resume && let Err(error) = state.db.begin_turn(&session_id, &messages) {
+        publish_error(&state.event_bus, session_id, format!("failed to set the turn's limits: {error}"));
+        return;
+    }
     // A locked bot's sessions work in its folder, wherever they were made.
     let locked = crate::personal::policy_for(&state.db, session_id).filter(|p| p.locked());
     if let Some(policy) = &locked {
@@ -489,6 +498,7 @@ pub(crate) async fn dispatch_turn_locked(
         mcp_statuses.insert(0, crate::native_mcp::status(&state));
     }
     crate::telegram::tool::load_directly(&state, session_id, &mut tools, &mut on_demand);
+    crate::personal::messages::tool::load_directly(&state, session_id, &mut tools, &mut on_demand);
     tools.register(crate::mcp_client::status_tool(mcp_statuses));
     register_web_tools(&mut tools, Arc::clone(&state.web_provider));
     #[cfg(all(unix, feature = "browser"))]
@@ -684,7 +694,9 @@ pub(crate) async fn dispatch_turn_locked(
 
     let watchdog_finished = CancellationToken::new();
     // The watchdog's settings are a file a locked bot can write.
-    let watched = session_record.parent_session_id.is_none() && !locked;
+    let watched = session_record.parent_session_id.is_none()
+        && !locked
+        && policy.as_ref().is_none_or(|p| p.bot_turn.is_none());
     let watchdog_updates = if watched {
         Some(crate::watchdog_runtime::register_turn_updates(session_id, &workspace_root))
     } else {
@@ -958,37 +970,6 @@ pub(crate) async fn dispatch_turn_locked(
         selected_model_id,
         watchdog_owner,
     );
-}
-
-/// The `mcp_status` tool of spawned subagents.
-fn child_status_tool(
-    state: &AppState,
-    statuses: &[crate::mcp_client::McpServerStatus],
-    builtin: bool,
-) -> Arc<dyn mahcode_core::tool::AsyncTool> {
-    let mut statuses = statuses.to_vec();
-    if builtin {
-        statuses.insert(0, crate::native_mcp::status(state));
-    }
-    crate::mcp_client::status_tool(statuses)
-}
-
-fn fault_turn(state: &AppState, session_id: SessionId, message: String) {
-    let _ = state.db.finish_session_run_with_error(&session_id, SessionStatus::Faulted, "failed", Some(&message));
-    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-        session_id,
-        status: SessionStatus::Faulted,
-    });
-    crate::bot_quota_resume::spawn_check_for_session(state, session_id);
-    publish_error(&state.event_bus, session_id, message);
-}
-
-/// Best-effort publication of an error event for `session_id`.
-pub(crate) fn publish_error(bus: &EventBus, session_id: SessionId, message: String) {
-    let _ = bus.publish(SystemEvent::ErrorOccurred {
-        session_id: Some(session_id),
-        message,
-    });
 }
 
 #[cfg(test)]

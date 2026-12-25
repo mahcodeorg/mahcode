@@ -28,6 +28,8 @@ pub struct CreatePersonalBotRequest {
     /// An existing folder; absent makes a new one.
     pub folder: Option<String>,
     pub permissions: Option<BotPermissions>,
+    /// Who it belongs to, e.g. "Dad".
+    pub belongs_to: Option<String>,
 }
 
 fn invalid(code: &str, message: impl Into<String>) -> Response {
@@ -60,6 +62,11 @@ async fn create(
         Ok(name) => name,
         Err((code, message)) => return invalid(code, message),
     };
+    if let Some(owner) = req.belongs_to.as_deref()
+        && let Err(message) = super::messages::validate_owner(owner)
+    {
+        return invalid("invalid_belongs_to", message);
+    }
     let chosen = req.folder.as_deref().map(str::trim).filter(|f| !f.is_empty());
     let (folder, created) = match chosen {
         Some(raw) => match existing_folder(raw) {
@@ -120,9 +127,22 @@ fn create_in(
     }
     let permissions = req.permissions.unwrap_or_else(BotPermissions::new_bot);
     super::lock::git::register(folder);
-    let response = create_bot_in(state, &project, req.bot, Some((permissions, created)));
+    let owner = req.belongs_to.as_deref().map(super::messages::validate_owner);
+    let mut response = create_bot_in(state, &project, req.bot, Some((permissions, created)));
     if response.status() != StatusCode::CREATED {
         let _ = state.db.delete_project(&project.id);
+    } else if let Some(Ok(owner)) = owner
+        && !owner.is_empty()
+        && let Ok(bots) = state.db.list_bots(Some(&project.id))
+        && let Some(bot) = bots.into_iter().next()
+    {
+        if let Err(error) = state.db.set_bot_owner(&bot.id, &owner) {
+            tracing::warn!(%error, "could not save who the bot belongs to");
+        }
+        // Answered with the name in it.
+        let stats = state.db.session_message_stats().unwrap_or_default();
+        let view = crate::routes_bots::build_bot_view(state, bot, &stats);
+        response = (StatusCode::CREATED, Json(view)).into_response();
     }
     response
 }
@@ -154,6 +174,7 @@ pub(crate) async fn delete(state: &AppState, bot: &BotRecord, delete_folder: boo
         tracing::warn!(bot_id = %bot.id, %error, "failed to delete bot-targeted schedules");
     }
     let _ = state.db.delete_bot(&bot.id);
+    let _ = state.db.set_bot_owner(&bot.id, "");
     if let Err(error) = state.db.delete_project(&bot.project_id) {
         tracing::warn!(bot_id = %bot.id, %error, "failed to delete the bot's project");
     }

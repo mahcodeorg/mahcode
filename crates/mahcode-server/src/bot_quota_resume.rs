@@ -363,6 +363,12 @@ pub(crate) fn evaluate_bot_with_usage(
         };
         match automations::create(state, patch, now) {
             Ok(record) => {
+                // Following up a turn that answered another bot.
+                if let Ok(Some(limit)) = state.db.turn_limit(&bot.session_id)
+                    && let Err(error) = state.db.limit_automation(&record.id, &limit)
+                {
+                    tracing::warn!(%error, "quota resume: could not limit the follow-up");
+                }
                 tracing::info!(
                     bot_id = %bot.id,
                     automation_id = %record.id,

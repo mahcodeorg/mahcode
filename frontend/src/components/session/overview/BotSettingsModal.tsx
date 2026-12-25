@@ -1,3 +1,4 @@
+import { BelongsToField } from '../../bots/BelongsToField';
 import { CalendarClock, FileText, Loader2, Mailbox, Palette, Send, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Automation } from '../../../api/automationTypes';
@@ -35,6 +36,7 @@ export type BotSettingsPatch = Pick<
   PatchBotRequest,
   | 'name'
   | 'description'
+  | 'belongs_to'
   | 'icon'
   | 'instructions'
   | 'compactor_model'
@@ -53,6 +55,7 @@ export type BotSettingsBot = Pick<
   BotView,
   | 'name'
   | 'description'
+  | 'belongs_to'
   | 'icon'
   | 'instructions'
   | 'compactor_model'
@@ -200,6 +203,7 @@ export function BotSettingsForm({
   const [activeTab, setActiveTab] = useState<BotSettingsTab>(initialTab);
   const [name, setName] = useState(bot.name);
   const [description, setDescription] = useState(bot.description ?? '');
+  const [belongsTo, setBelongsTo] = useState(bot.belongs_to ?? '');
   const [instructions, setInstructions] = useState(bot.instructions);
   const [icon, setIcon] = useState(bot.icon);
   const [compactorModel, setCompactorModel] = useState(bot.compactor_model ?? '');
@@ -246,6 +250,7 @@ export function BotSettingsForm({
   useEffect(() => {
     setName(bot.name);
     setDescription(bot.description ?? '');
+    setBelongsTo(bot.belongs_to ?? '');
     setInstructions(bot.instructions);
     setIcon(bot.icon);
     setCompactorModel(bot.compactor_model ?? '');
@@ -261,6 +266,7 @@ export function BotSettingsForm({
   }, [
     bot.auto_compact_on_idle,
     bot.auto_compact_tokens,
+    bot.belongs_to,
     bot.compactor_model,
     bot.context_enabled,
     bot.description,
@@ -292,6 +298,7 @@ export function BotSettingsForm({
     permissionsDirty ||
     trimmedName !== bot.name ||
     normalizedDescription !== (bot.description ?? '') ||
+    (personal && belongsTo.trim() !== (bot.belongs_to ?? '')) ||
     icon !== bot.icon ||
     instructions !== bot.instructions ||
     normalizedCompactorModel !== (bot.compactor_model ?? null) ||
@@ -334,6 +341,7 @@ export function BotSettingsForm({
     void onSave({
       name: trimmedName,
       description: normalizedDescription,
+      ...(personal ? { belongs_to: belongsTo.trim() } : {}),
       icon,
       instructions,
       compactor_model: normalizedCompactorModel,
@@ -526,6 +534,18 @@ export function BotSettingsForm({
             </SettingsGroup>
 
             <SettingsGroup title="Details">
+              {personal ? (
+                <div className="px-4 py-3.5 sm:px-5">
+                  <BelongsToField
+                    id="bot-settings-belongs-to"
+                    value={belongsTo}
+                    onChange={setBelongsTo}
+                    disabled={busy}
+                    inputClass={INPUT_CLASS}
+                    labelClass="mb-1.5 block text-[13px] font-medium text-fg"
+                  />
+                </div>
+              ) : null}
               <div className="px-4 py-3.5 sm:px-5">
                 <label
                   htmlFor="bot-settings-description"

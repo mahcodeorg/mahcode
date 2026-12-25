@@ -6,6 +6,13 @@
 
 ---
 
+### Messages between personal bots (2026-12-25)
+
+- Personal bots message each other (`message_bot`, `tell_person`, a "Who it belongs to" field); a turn started by another bot is limited to what both bots may do, with commands and Work with mahcode off. New personal bots compact at 200k or less. See [`plans/personal-bots.md`](plans/personal-bots.md#messages-between-personal-bots).
+- Schema: `bot_messages`, `message_limits`, `sessions.bot_turn`, `bots.belongs_to`.
+- Checked in a throwaway daemon with a fake Telegram and `wirellm/main` (ask and answer, no reply needed, thank-you loop, attack), screenshots at desktop and phone width. Not checked: `claude-code/haiku` (the local Claude login had expired), Codex, Antigravity, real Telegram, a real phone.
+- Gates (with private chat merged): `cargo check --workspace`, `cargo test --workspace` 3,266 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run` 1940 passed, `tsc -b`, production build. Project Bot snapshots unchanged.
+
 ### Folder lock follow-ups (2026-12-25)
 
 - **Hole closed:** the API provider sent the model any image whose path was written in a user message, so a locked bot's person could ask for any picture. A request now attaches no files unless it is a conversation turn (background title, summary and compaction calls no longer do), and a locked turn only files under its folder or attachments.

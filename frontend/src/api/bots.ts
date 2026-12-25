@@ -8,6 +8,8 @@ import type { WorkspaceHttpClient } from './workspacesHttp';
 import { MODEL_ACTION_TIMEOUT_MS } from './workspacesHttp';
 
 export const DEFAULT_AUTO_COMPACT_TOKENS = 300_000;
+/** New personal bots; the daemon lowers it for a model with a smaller window. */
+export const PERSONAL_AUTO_COMPACT_TOKENS = 200_000;
 export const DEFAULT_KEEP_RECENT_TURNS = 3;
 
 export const BOT_COLORS = ['purple', 'blue', 'emerald', 'amber', 'rose', 'slate'] as const;
@@ -116,6 +118,8 @@ export interface BotView extends BotRecord {
   latest_checkpoint: BotCheckpointRecord | null;
   /** A personal bot's folder. */
   folder?: string | null;
+  /** Who a personal bot belongs to, e.g. "Dad"; empty when not said. */
+  belongs_to?: string;
   /** A personal bot's chat is hidden from the apps. */
   private?: boolean;
   /** Private, and the paired person has not been told yet. */
@@ -150,11 +154,13 @@ export interface CreatePersonalBotRequest extends CreateBotRequest {
   /** An existing folder; absent makes a new one. */
   folder?: string;
   permissions?: BotPermissions;
+  belongs_to?: string;
 }
 
 /** Body for `PATCH /api/bots/{id}` (`UpdateBotRequest`). */
 export interface PatchBotRequest {
   permissions?: BotPermissions;
+  belongs_to?: string;
   telegram_enabled?: boolean;
   telegram_important?: boolean;
   /** Empty restores the avatar's default. */

@@ -72,7 +72,7 @@ async fn run(fake: &Fake, dir: &TempDir, params: Value) -> Result<String, ToolEr
         inner: Arc::new(fake.clone()),
         tabs: Arc::new(fake.clone()),
         staging: dir.path().join("staging"),
-        lock: Lock { folder: folder.clone(), log: BlockLog::new(&state, "bot") },
+        lock: Lock { folder: folder.clone(), log: BlockLog::new(&state, "bot"), bot_turn: false },
     };
     let ctx = ToolContext::new(SessionId::new(), MessageId::new(), folder);
     gate.execute(&ctx, "c", params).await.map(|r| r.output)

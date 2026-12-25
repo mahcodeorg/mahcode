@@ -91,6 +91,38 @@ impl AsyncTool for FileTool {
     }
 }
 
+/// `question` in a turn that answers another bot.
+struct NoQuestion {
+    inner: Arc<dyn AsyncTool>,
+}
+
+impl AsyncTool for NoQuestion {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn description(&self) -> &str {
+        self.inner.description()
+    }
+
+    fn parameters_schema(&self) -> Value {
+        self.inner.parameters_schema()
+    }
+
+    fn execute<'a>(
+        &'a self,
+        _ctx: &'a ToolContext,
+        _call_id: &'a str,
+        _params: Value,
+    ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
+        Box::pin(async {
+            Err(ToolError::ExecutionFailed(
+                "Not while answering another bot. Ask your person with `tell_person`; they answer in a later message.".into(),
+            ))
+        })
+    }
+}
+
 /// Put the lock around the tool called `name`, when it needs one.
 fn confine(state: &AppState, lock: &Lock, name: &str, inner: Arc<dyn AsyncTool>) -> Arc<dyn AsyncTool> {
     if FILE_TOOLS.contains(&name) {
@@ -122,6 +154,7 @@ pub(crate) fn restrict(tools: &mut ToolRegistry, policy: &Policy, state: &AppSta
     let lock = policy.locked().then(|| Lock {
         folder: policy.folder.clone(),
         log: BlockLog::new(state, &policy.bot_id),
+        bot_turn: policy.bot_turn.is_some(),
     });
     let names: Vec<String> = tools.list().iter().map(|t| t.name().to_string()).collect();
     for name in names {
@@ -138,6 +171,13 @@ pub(crate) fn restrict(tools: &mut ToolRegistry, policy: &Policy, state: &AppSta
         {
             tools.register(Arc::new(FileTool { inner }));
         }
+    }
+    // A question would block the chat, and this turn's answer reaches nobody.
+    // The tool stays listed so the prompt cache holds.
+    if policy.bot_turn.is_some()
+        && let Some(inner) = tools.remove("question")
+    {
+        tools.register(Arc::new(NoQuestion { inner }));
     }
     // Tools found during the turn come from external MCP servers only.
     if !policy.allows(Permission::Mcp)

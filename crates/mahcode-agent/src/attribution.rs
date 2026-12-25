@@ -19,6 +19,8 @@ pub const PROCESS_WAKE_PREFIX: &str = "[background process ";
 pub const SCHEDULED_PING_PREFIX: &str = "[Scheduled ping — \"";
 /// New entries in a bot's agent mailbox.
 pub const MAILBOX_PREFIX: &str = "[Agent mailbox — ";
+/// A message from another personal bot.
+pub const BOT_MESSAGE_PREFIX: &str = "[From another bot: ";
 /// Markers and notes mahcode puts in a transcript.
 pub const NOTE_PREFIX: &str = "[mahcode";
 
@@ -40,6 +42,7 @@ pub fn is_automated(content: &str) -> bool {
         PROCESS_WAKE_PREFIX,
         SCHEDULED_PING_PREFIX,
         MAILBOX_PREFIX,
+        BOT_MESSAGE_PREFIX,
         NOTE_PREFIX,
         HANDOFF_SEED_PREFIX,
         COMBINE_SEED_PREFIX,
