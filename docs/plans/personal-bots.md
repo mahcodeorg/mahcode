@@ -74,8 +74,34 @@ The settings page shows the engine's note next to the switch.
 - One person per bot and one bot per Telegram account, joined by a single-use link that lasts 7 days.
 - A paired bot gets `send_telegram` (no switch) and one charter line. Its scheduled runs are answered to its person.
 - Images in an answer arrive as photos, within the bot's folder limits ([`telegram.md`](telegram.md#images-in-an-answer)).
-- The owner can read the chat in the app, and the greeting says so. What the owner types there is answered there only.
+- Unless the chat is private, the owner can read it in the app, and the greeting says which applies. What the owner
+  types there is answered there only.
 - Unpairing or deleting the bot ends access at once. A turn already running finishes, but nothing more is sent.
+
+## Private chat
+
+A per-bot switch, off by default, for personal bots only. Only the owner changes it, in the app
+(`PUT /api/bots/{id}/private`); no tool or chat message does. The text is **hidden, not encrypted**.
+
+- While private, the app and the TUI say "This bot is private". Name, avatar, model, context size, status, settings,
+  compaction, token usage and Stop stay.
+- Turning it on hides at once. The person is told on Telegram, retried until Telegram accepts it.
+- Turning it off needs the bot's name. Everybody who was ever told the chat is private is told first that it is now
+  visible, whether still paired or not, so unpairing is no shortcut. Only then is it shown; otherwise it stays private.
+  With nobody to tell, the typed name is enough.
+- State is in `bot_privacy`, `bot_privacy_told` and `bot_privacy_memories`, so a restart continues where it was.
+
+Code: `crates/mahcode-server/src/privacy/`. Every HTTP route is classified in `gate.rs`; a test fails on an unlisted
+one. WebSocket messages pass `events.rs`. MCP tools are checked in `tools.rs` only when the caller is a personal bot
+or a session it started. Project bots, plain sessions and external MCP clients see everything, by decision.
+
+What can still show the text:
+
+- The database, transcript files and the bot's folder on disk. A personal bot with commands or "files elsewhere" can
+  read them, or call the local API, including the switch.
+- A project bot, plain session or outside MCP client that reads the chat may quote it in its own transcript.
+- Text a private bot writes into another session is hidden only where its origin is recorded.
+- If the person blocked the bot, or the Telegram bot was disconnected or replaced, the chat cannot be revealed.
 
 ## Not built
 

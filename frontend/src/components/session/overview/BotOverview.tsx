@@ -268,7 +268,7 @@ export function BotOverview({
             </div>
           </div>
 
-          {bot.context_enabled && botContext ? (
+          {bot.context_enabled && !bot.private && botContext ? (
             <BotContextUpdateCard context={botContext} onOpen={onOpenContext} />
           ) : null}
           <CompactionCard compaction={isCompacting ? (compaction ?? { since: null, progress: null }) : null} />
@@ -349,7 +349,7 @@ export function BotOverview({
           </>
         ) : null}
 
-        {bot.context_enabled && botContext ? (
+        {bot.context_enabled && !bot.private && botContext ? (
           <>
             <BotContextRow context={botContext} onOpen={onOpenContext} />
             <div className="mx-2.5 my-1 h-px bg-border/60" />

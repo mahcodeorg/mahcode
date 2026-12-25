@@ -6,6 +6,12 @@
 
 ---
 
+### Private chat for personal bots (2026-12-25)
+
+- A per-bot switch hides the chat from the owner in the app and from other personal bots; hidden, not encrypted. The paired person is told on Telegram when it goes on, and before it goes off. See [`plans/personal-bots.md`](plans/personal-bots.md#private-chat).
+- Checked in a throwaway daemon with a fake Telegram and `wirellm/main`, in headless Chrome (desktop and phone width) and the TUI. Not tried against real Telegram or on a real phone.
+- Gates: `cargo check --workspace`, `cargo test --workspace` 3,211 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run` 1932 passed, `tsc -b`, production build. Project Bot snapshots unchanged.
+
 ### Images in Telegram answers (2026-12-25)
 
 - Images in a bot's answer arrive as photos in order, with alt captions, for Project Bots and personal bots; local files go through the `send_telegram` checks and approval, `https` ones are fetched by Telegram. See [`plans/telegram.md`](plans/telegram.md#images-in-an-answer).

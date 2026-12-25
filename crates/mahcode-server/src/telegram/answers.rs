@@ -254,6 +254,13 @@ pub(super) async fn watch(handle: TelegramHandle, state: AppState) {
             },
             Ok(_) = permissions.recv() => handle.sync_prompts(&state).await,
             _ = tick.tick() => {
+                if handle.role() == super::Role::Personal {
+                    // Its own task: a slow notice must not hold up answers.
+                    let (handle, state) = (handle.clone(), state.clone());
+                    tokio::spawn(async move {
+                        crate::privacy::switch::deliver_due(&state, &handle).await;
+                    });
+                }
                 // Before settling: a request is sent only while its turn is awaited.
                 handle.sync_prompts(&state).await;
                 let waiting = handle.awaiting(&state.db);

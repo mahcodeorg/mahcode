@@ -139,7 +139,8 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
         msg.type === 'session_deleted' ||
         msg.type === 'session_attention_changed' ||
         msg.type === 'session_read_changed' ||
-        msg.type === 'session_history_changed'
+        msg.type === 'session_history_changed' ||
+        msg.type === 'session_renamed'
       ) {
         if (msg.type === 'session_deleted' || (msg.type === 'session_status_changed' && msg.status !== 'running')) {
           setCompactingSessionIds((prev) => {

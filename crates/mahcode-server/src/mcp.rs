@@ -465,7 +465,9 @@ async fn handle_tools_call(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    if let Err(message) = crate::personal::guard::check(state, session_id, name, &mut arguments) {
+    if let Err(message) = crate::personal::guard::check(state, session_id, name, &mut arguments)
+        .and_then(|()| crate::privacy::tools::check(state, session_id, &arguments))
+    {
         return Ok(to_call_tool_error(message));
     }
 
@@ -516,7 +518,16 @@ async fn handle_tools_call(
     };
 
     Ok(match tool_result {
-        Ok(value) => to_call_tool_result(value),
+        Ok(mut value) => {
+            if name == "memory_remember"
+                && value["deduped"] == false
+                && let Some(id) = value["memory"]["id"].as_str()
+            {
+                crate::privacy::tools::note_memory(state, session_id, id);
+            }
+            crate::privacy::tools::scrub(state, session_id, &mut value);
+            to_call_tool_result(value)
+        }
         Err((_code, message, _data)) => to_call_tool_error(message),
     })
 }
