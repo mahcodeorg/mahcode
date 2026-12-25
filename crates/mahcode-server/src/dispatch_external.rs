@@ -494,7 +494,16 @@ pub(crate) async fn run_external_turn(
     set_status(&state, session_id, SessionStatus::Running, None);
     let start_time = Instant::now();
 
-    let binding = existing_conversation(&state, session_id, engine);
+    let policy = crate::personal::policy_for(&state.db, session_id);
+    let locked = policy.as_ref().is_some_and(|p| p.locked());
+    let found = existing_conversation(&state, session_id, engine);
+    let had_conversation = found.is_some();
+    let binding = found.filter(|b| {
+        crate::personal::engine_home::Home::current(session_id)
+            .may_resume(engine, locked, &b.conversation_id)
+    });
+    // Locking or unlocking leaves the conversation behind; its history goes along.
+    let left_behind = had_conversation && binding.is_none();
     let conversation_id = binding.as_ref().map(|b| b.conversation_id.clone());
     let synced_at = binding.as_ref().and_then(|b| b.synced_at);
     let conversation_id_for_watcher = conversation_id.clone();
@@ -502,6 +511,7 @@ pub(crate) async fn run_external_turn(
     let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
     // Decided BEFORE this turn stamps the model (compares to the previous one).
     let mut pending_checkpoint_id: Option<String> = None;
+    let mut charter_changed = false;
     let mut first_prompt = if conversation_id.is_none() {
         if let Some((cp_id, seed_block)) =
             crate::bot_compactor::build_external_checkpoint_seed(&state, session_id, &user_prompt)
@@ -519,14 +529,15 @@ pub(crate) async fn run_external_turn(
             )
         } else {
             let from_key = session_record.last_engine.as_deref();
-            let is_migration = from_key.is_some_and(|from| from != engine.key());
+            let switched = from_key.is_some_and(|from| from != engine.key());
+            let is_migration = switched || left_behind;
             let strategy = session_record
                 .migration_strategy
                 .as_deref()
                 .and_then(|s| s.parse::<mahcode_core::MigrationStrategy>().ok())
                 .unwrap_or_default();
             let has_prior_messages =
-                is_migration && state.db.session_has_messages(&session_id).unwrap_or(false);
+                switched && state.db.session_has_messages(&session_id).unwrap_or(false);
             let migration_guard = if has_prior_messages && let Some(from_key_str) = from_key {
                 let from_name = crate::engine_migration::engine_display(from_key_str);
                 let to_name = engine.display_name();
@@ -618,6 +629,7 @@ pub(crate) async fn run_external_turn(
             prefixes.push(marker);
         }
         if let Some(bot_marker) = crate::external_turn::resume_bot_catch_up(&state, session_id, engine, bot_ctx.as_ref()) {
+            charter_changed = true;
             prefixes.push(bot_marker);
         }
         let prompt = if prefixes.is_empty() {
@@ -632,10 +644,23 @@ pub(crate) async fn run_external_turn(
         crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
     let permission_mode =
         crate::routes_permissions::effective_permission_mode_for_session(&state, &session_record);
-    let policy = crate::personal::policy_for(&state.db, session_id);
-    let locked = policy.as_ref().is_some_and(|p| p.locked());
-    let restricted =
-        policy.map(|policy| crate::personal::engines::prepare(&state, &policy, engine, session_id));
+    let restricted = policy
+        .map(|policy| crate::personal::engines::prepare(&state, &policy, engine, session_id))
+        .transpose();
+    let restricted = match restricted {
+        Ok(restricted) => restricted,
+        Err(err) => {
+            let error = format!("could not set up the folder lock: {err}");
+            fail_to_start(&state, session_id, "lock_setup_failed", error);
+            return;
+        }
+    };
+    if let Some(note) = restricted.as_ref().and_then(|launch| launch.note.as_deref())
+        && (conversation_id.is_none() || charter_changed)
+    {
+        first_prompt = format!("{note}\n\n{first_prompt}");
+    }
+    let cwd = restricted.as_ref().and_then(|launch| launch.cwd.as_deref());
     let _mcp_config_guard = match restricted {
         Some(_) => None,
         None => crate::external_permissions::prepare_claude_mcp_config(
@@ -648,7 +673,7 @@ pub(crate) async fn run_external_turn(
     let mut cmd = build_command_with_permissions_and_bot(
         engine,
         &bin,
-        &workspace_root,
+        cwd.unwrap_or(&workspace_root),
         conversation_id.as_deref(),
         model.as_deref(),
         session_id,
@@ -659,6 +684,9 @@ pub(crate) async fn run_external_turn(
         bot_ctx.as_ref(),
         restricted.as_ref().map(|launch| launch.args.as_slice()),
     );
+    if let Some(launch) = &restricted {
+        cmd.envs(launch.env.iter().map(|(key, value)| (key, value)));
+    }
     if engine == ExternalEngineKind::ClaudeCode {
         crate::claude_auth::apply(&mut cmd).await;
         if locked {
@@ -672,10 +700,7 @@ pub(crate) async fn run_external_turn(
             let bin_name = engine.binary_name();
             tracing::error!(%session_id, error = %err, binary = %bin_name, "failed to spawn external engine");
             let error = format!("failed to start external agent '{bin_name}': {err}. Make sure '{bin_name}' is installed in your PATH.");
-            let _ = state.db.finish_session_run_with_error(&session_id, SessionStatus::Faulted, "spawn_failed", Some(&error));
-            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status: SessionStatus::Faulted });
-            crate::dispatch::publish_error(&state.event_bus, session_id, error);
-            clean_up_active_controls(&state, session_id);
+            fail_to_start(&state, session_id, "spawn_failed", error);
             return;
         }
     };
@@ -869,6 +894,14 @@ pub(crate) async fn run_external_turn(
     }
 
     steers.finish(state, session_id, model, bin);
+}
+
+/// End a turn whose engine never ran.
+fn fail_to_start(state: &AppState, session_id: SessionId, outcome: &str, error: String) {
+    let _ = state.db.finish_session_run_with_error(&session_id, SessionStatus::Faulted, outcome, Some(&error));
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status: SessionStatus::Faulted });
+    crate::dispatch::publish_error(&state.event_bus, session_id, error);
+    clean_up_active_controls(state, session_id);
 }
 
 fn quota_refusal(text: &str) -> Option<String> {

@@ -6,6 +6,14 @@
 
 ---
 
+### The folder lock is enforced on Antigravity and Codex (2026-12-25)
+
+- A locked `agy` or `codex` turn runs in an empty directory with its own config directory under `<data>/locked-engines/<session>/`, without its own file and shell tools, using mahcode's sandboxed tools over `/api/mcp` under a session-scoped token. See [`plans/personal-bots.md`](plans/personal-bots.md#how-each-engine-enforces-them). No model is refused.
+- Found on the way: both CLIs run hooks and start MCP servers from their working directory, which was the bot's folder; a resumed `agy` conversation brings that directory back. Today's `agy` allow rules do not confine reads.
+- `/api/mcp` now answers a notification with `202` and no body; Codex's MCP client could not connect before.
+- Checked through a throwaway daemon with a locked bot and dummy files: `agy` 1.6.2 on Gemini Helium Low (outside reads and writes, `..`, symlinks, home, shell, resources, other servers, built-ins, subagents, mahcode session tools, planted hooks and plugin, resume, web off); Codex 0.180.0 with a scripted model (the same, plus `apply_patch`). Not checked: Codex with a real sign-in, macOS.
+- Gates: `cargo check`, `clippy --all-targets -D warnings`, `cargo test --workspace`, `check-naming.sh`, no `.rs` over 1,000 lines. Project Bot snapshots and `frontend/` unchanged.
+
 ### Allow any model on locked personal bots (2026-12-25)
 
 - Removed `personal::lock::engine_refusal` and its call sites in `dispatch.rs`, `personal/engines.rs`, and `personal/messages/deliver.rs` so locked personal bots can run on Antigravity and Codex instead of faulting. They still receive the normal personal-bot prompt (`LOCK_LINE`), MCP restrictions (`local-mahcode` only), and permission flags.

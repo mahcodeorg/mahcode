@@ -211,7 +211,7 @@ async fn permissions(
         .ok()
         .or(query.model);
     let notes = super::engines::notes(model.as_deref());
-    let locked_notes = super::engines::locked_notes(model.as_deref());
+    let locked_notes = super::engines::locked_notes();
     let defaults = BotPermissions::new_bot();
     let list: Vec<_> = ALL
         .iter()
