@@ -40,7 +40,7 @@ Project bots are not offered them. Older apps and Telegram treat the icon as unk
 | Switch | Default |
 | --- | --- |
 | Files in its own folder | on |
-| Files elsewhere on the computer (needs the one above) | off |
+| Files elsewhere on the computer (needs the one above; off = locked) | off |
 | Run commands | off |
 | Search and read the web | on |
 | Control the browser | off |
@@ -49,22 +49,59 @@ Project bots are not offered them. Older apps and Telegram treat the icon as unk
 | Work with mahcode (projects, sessions, other bots, shared memories) | off |
 | Other MCP servers | off |
 
-With commands on, the file limits cannot hold. The UI says so. This is not a sandbox.
+"Files elsewhere on the computer" is the **lock**, shown in the apps as **Locked to its folder** (off = locked, the
+default). Only the owner changes it, the other switches or the folder, in the app's bot settings.
 
-A session started by a personal bot, and any subagent, carries the same switches (`sessions.restricted_by_bot_id`).
-A change applies from the next message. Unlisted tools are off.
+A session started by a personal bot, and any subagent or scheduled run, carries the same switches and lock
+(`sessions.restricted_by_bot_id`). A change applies from the next message. Unlisted tools are off.
+
+## The lock
+
+The threat: someone holding a paired phone sends malicious requests, and the model does what they ask. So nothing here
+relies on the model. Code: `crates/mahcode-server/src/personal/lock/`; the tool gate is `personal/native.rs::restrict`.
+
+While locked:
+
+| What | Rule |
+| --- | --- |
+| File tools, `send_telegram` files | Resolved component by component inside the folder (symlinks, `..`, absolute paths). On Linux the tool also runs on a thread under Landlock. |
+| Run commands | bubblewrap: folder read-write, `/usr` and a few `/etc` files read-only, private `/tmp`, `/proc`, `/dev`, new user, pid, ipc and network namespaces, clean environment, dies with the daemon. No home, sockets or network. |
+| No bwrap, or not Linux | Commands are refused; the settings page says why. |
+| Web fetch | Public http(s) addresses only, checked after DNS and on every redirect; the connection is pinned to the checked address. |
+| Browser | Public web pages only, no page scripts or batches, uploads and downloads stay in the folder. |
+| Work with mahcode, Other MCP servers | No effect. The stored switch is kept. |
+| Also off | git in the folder by the daemon, project MCP configs and skills from the folder, the session title helper, the watchdog. |
+| Too broad a folder | `/`, system directories, the home directory, a hidden directory directly in it, mahcode's data or the bots root: tools are refused. |
+
+Refusals are recorded (`lock_blocks`, shown in the bot overview, `GET /api/bots/{id}/blocked`) and sent to the owner
+through the system Telegram bot, at most one message per bot in 10 minutes. A sandboxed command that just finds nothing
+outside is not an attempt and is not recorded.
+
+Unlocked, a bot behaves as before; with commands on, its file limits cannot hold.
+
+### Limits
+
+- The sandbox has no CPU, memory, process or disk limits.
+- On macOS commands are off, and file tools rely on the path check alone.
+- The browser is signed in to the owner's accounts. A public page can still reach web apps the owner uses, or make
+  requests to the LAN (DNS rebinding included). Tested with a stand-in, not a real browser.
+- Files the bot writes are untrusted: opening or running them yourself is outside the lock.
+- A background process started while unlocked that detached itself (`setsid`, `nohup`) survives locking.
+- A running turn keeps its old switches until the next message.
+- Attachments stored outside the folder, such as documents sent over Telegram, cannot be read by file tools.
+- Claude Code's web search runs at Anthropic; it is allowed with the web switch.
 
 ## How each engine enforces them
 
 mahcode's own tools are filtered by the daemon for every engine (`guard.rs`): what is off is not listed, is refused when
 called, and arguments are narrowed to the bot's own schedules, notes and folder.
 
-| Engine | How | Cannot enforce | Checked |
+| Engine | Locked | Unlocked: how, and what it cannot enforce | Checked |
 | --- | --- | --- | --- |
-| API models | The daemon builds the tool list; file tools refuse paths outside the folder | nothing | real model |
-| Claude Code | `--tools`, `--allowedTools`, `--setting-sources ""`, `--strict-mcp-config`, own `--mcp-config` | nothing | real model |
-| Antigravity | `--settings` allow and deny rules, without `--dangerously-skip-permissions` | web search stays; some browser tools may stay | `agy` alone, not through mahcode |
-| Codex | `sandbox_mode`, `web_search`, `approval_policy` | reading outside the folder, commands, the user's MCP servers | not run (not installed) |
+| API models | Enforced: the daemon builds and runs the tools | Daemon tool list; nothing | real model |
+| Claude Code | Enforced: `--restricted`, no native file or shell tools (the sandboxed ones are served over MCP), no settings, CLAUDE.md, `@` mentions or git | `--tools`, `--allowedTools`; nothing | real model |
+| Antigravity | **Refused**: the bot cannot reply; its tools are not verified to stay in the folder | allow and deny rules; web search and some browser tools may stay | `agy` alone, not through mahcode |
+| Codex | **Refused**: the bot cannot reply; Codex reads any file | `sandbox_mode`, `web_search`, `approval_policy`; outside reads, commands, user MCP servers | not run (not installed) |
 
 The settings page shows the engine's note next to the switch.
 

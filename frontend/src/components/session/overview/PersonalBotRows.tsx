@@ -1,13 +1,15 @@
 // The personal part of the bot overview. A dedicated personal overview, if one
 // is built later, plugs in here.
 
-import { Folder, Send, ShieldCheck } from 'lucide-react';
-import { PERMISSION_KEYS, type BotView } from '../../../api/bots';
+import { Folder, Lock, LockOpen, Send, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { listBlockedAttempts, PERMISSION_KEYS, type BlockedAttempt, type BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
+import { isLocked } from '../../bots/permissionState';
 import { usePersonalTelegram } from '../../telegram/usePersonalTelegram';
 
 export interface PersonalBotRowsProps {
-  bot: Pick<BotView, 'folder' | 'permissions'>;
+  bot: Pick<BotView, 'folder' | 'permissions'> & Partial<Pick<BotView, 'status'>>;
   onOpenPermissions?: () => void;
   api?: ApiClient;
   botId?: string;
@@ -47,8 +49,55 @@ function TelegramRow({ api, botId, onOpen }: { api: ApiClient; botId: string; on
   );
 }
 
+const SHOWN = 5;
+
+/** The newest things the lock refused. */
+export function BlockedAttempts({ items }: { items: readonly BlockedAttempt[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="space-y-1 pt-1" aria-label="Refused attempts">
+      <h3 className="text-[11px] font-medium text-warn">Refused by the lock</h3>
+      <ul className="space-y-1">
+        {items.slice(0, SHOWN).map((item, index) => (
+          <li key={`${item.at}-${index}`} className="text-[11px] leading-snug text-muted">
+            <span className="text-faint">
+              {new Date(item.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+            </span>{' '}
+            <span className="font-medium">{item.tool}</span>{' '}
+            <span className="break-all">{item.detail}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Reloads when the bot starts or finishes a turn. */
+function useBlockedAttempts(api: ApiClient | undefined, botId: string | undefined, status?: string) {
+  const [items, setItems] = useState<readonly BlockedAttempt[]>([]);
+  useEffect(() => {
+    if (!api || !botId) return;
+    let active = true;
+    listBlockedAttempts(api.workspaceClient(), botId)
+      .then((list) => {
+        if (active) setItems(Array.isArray(list) ? list : []);
+      })
+      // An older daemon has no such list.
+      .catch(() => {
+        if (active) setItems([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, botId, status]);
+  return items;
+}
+
 export function PersonalBotRows({ bot, onOpenPermissions, api, botId, onOpenTelegram }: PersonalBotRowsProps) {
   const on = PERMISSION_KEYS.filter((key) => bot.permissions?.[key]).length;
+  const locked = isLocked(bot.permissions ?? {});
+  const Icon = locked ? Lock : LockOpen;
+  const blocked = useBlockedAttempts(api, botId, bot.status);
   return (
     <section aria-label="Personal bot" className="space-y-1 px-2.5 py-1">
       {bot.folder ? (
@@ -59,6 +108,12 @@ export function PersonalBotRows({ bot, onOpenPermissions, api, botId, onOpenTele
           </span>
         </div>
       ) : null}
+      <div className="flex items-center gap-2 text-[12px]">
+        <Icon className={`h-3.5 w-3.5 shrink-0 ${locked ? 'text-muted' : 'text-warn'}`} aria-hidden />
+        <span className={locked ? 'text-muted' : 'text-warn'}>
+          {locked ? 'Locked to its folder' : 'Unlocked: reaches your files'}
+        </span>
+      </div>
       <button
         type="button"
         onClick={onOpenPermissions}
@@ -71,6 +126,7 @@ export function PersonalBotRows({ bot, onOpenPermissions, api, botId, onOpenTele
         </span>
       </button>
       {api && botId ? <TelegramRow api={api} botId={botId} onOpen={onOpenTelegram} /> : null}
+      <BlockedAttempts items={blocked} />
     </section>
   );
 }

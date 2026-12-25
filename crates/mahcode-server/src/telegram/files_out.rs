@@ -86,6 +86,8 @@ struct Policy {
     roots: Vec<PathBuf>,
     /// A personal bot allowed to use files elsewhere.
     anywhere: bool,
+    /// A locked personal bot: the opened file must be the checked one.
+    lock: Option<crate::personal::lock::blocks::BlockLog>,
     data_dir: Option<PathBuf>,
     tokens: Vec<String>,
 }
@@ -180,6 +182,9 @@ fn policy(state: &AppState, handle: &TelegramHandle, bot: &BotRecord) -> (Policy
             .filter(|r| r.parent().is_some())
             .collect(),
         anywhere,
+        lock: (bot.kind == BotKind::Personal
+            && bot.permissions.unwrap_or_default().locked())
+        .then(|| crate::personal::lock::blocks::BlockLog::new(state, &bot.id)),
         data_dir: data_dir.and_then(|d| d.canonicalize().ok()),
         tokens,
     };
@@ -198,6 +203,9 @@ async fn read(policy: &Policy, base: &Path, raw: &str) -> Result<Outgoing, Strin
         return Err(refused("it looks like a secret or credential file"));
     }
     if let Some(why) = policy.refuse(&path) {
+        if let Some(log) = &policy.lock {
+            log.record(super::tool::NAME, &format!("{} ({why})", path.display()));
+        }
         return Err(refused(why));
     }
     let checked = tokio::fs::symlink_metadata(&path)
@@ -214,6 +222,16 @@ async fn read(policy: &Policy, base: &Path, raw: &str) -> Result<Outgoing, Strin
         .metadata()
         .await
         .map_err(|_| refused("it cannot be read"))?;
+    // A command of the bot could swap a folder for a link between the check
+    // and the opening; the descriptor says what was really opened.
+    #[cfg(target_os = "linux")]
+    if policy.lock.is_some() {
+        use std::os::fd::AsRawFd as _;
+        let real = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()));
+        if real.ok().as_deref() != Some(path.as_path()) {
+            return Err(refused("it changed while being checked"));
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;

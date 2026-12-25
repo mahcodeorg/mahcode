@@ -31,20 +31,25 @@ fn claude(permissions: BotPermissions) -> Vec<String> {
 
 #[test]
 fn claude_gets_only_the_switched_on_tools() {
-    let all_off = claude(BotPermissions::default());
-    assert_eq!(after(&all_off, "--tools"), "TodoWrite");
-    assert_eq!(after(&all_off, "--allowedTools"), "mcp__local-mahcode");
+    let all_off = claude(BotPermissions { files_elsewhere: true, files: true, ..Default::default() });
+    assert!(!after(&all_off, "--tools").contains("Bash"));
+
     assert_eq!(after(&all_off, "--setting-sources"), "");
     assert!(all_off.contains(&"--strict-mcp-config".to_string()));
     assert!(!all_off.iter().any(|a| a == "--dangerously-skip-permissions"));
 
-    let new = claude(BotPermissions::new_bot());
-    let tools = after(&new, "--tools");
-    assert!(tools.contains("Write") && tools.contains("WebSearch"));
-    assert!(!tools.contains("Bash") && !tools.contains("Skill") && !tools.contains("Agent"));
-    // No allow rule for files: the folder is the only place they work.
-    assert!(!after(&new, "--allowedTools").contains("Read"));
-    assert_eq!(after(&new, "--permission-mode"), "acceptEdits");
+    // Locked: none of its own tools that touch this computer, whatever is on.
+    let locked = claude(BotPermissions {
+        commands: true,
+        browser: true,
+        mcp: true,
+        ..BotPermissions::new_bot()
+    });
+    assert_eq!(after(&locked, "--tools"), "TodoWrite,WebSearch");
+    assert_eq!(after(&locked, "--allowedTools"), "mcp__local-mahcode,WebSearch");
+    assert!(locked.contains(&"--restricted".to_string()));
+    assert!(locked.contains(&"--no-chrome".to_string()));
+    assert_eq!(after(&locked, "--permission-mode"), "default");
 
     let full = claude(BotPermissions {
         files: true,

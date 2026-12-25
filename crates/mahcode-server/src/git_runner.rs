@@ -218,6 +218,11 @@ pub async fn run_git_env<S: AsRef<OsStr>>(
     options: &GitRunOptions,
     envs: &[(&str, String)],
 ) -> Result<GitOutput, GitError> {
+    if crate::personal::lock::git::holds(repo) {
+        return Err(GitError::Spawn(std::io::Error::other(
+            "git is not run in a personal bot's folder",
+        )));
+    }
     let mut cmd = Command::new("git");
     // Pin diff prefixes to `a/` / `b/`: a user's `diff.mnemonicPrefix` or
     // `diff.noprefix` would otherwise change the headers the UI parses.

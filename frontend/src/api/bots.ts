@@ -45,6 +45,18 @@ export interface PermissionInfo {
   requires: PermissionKey | null;
   /** Set when the model's engine cannot enforce the switch. */
   note: string | null;
+  /** What applies to this switch while the bot is locked to its folder. */
+  locked_note?: string | null;
+  /** Has no effect while the bot is locked. */
+  needs_unlock?: boolean;
+}
+
+/** Something the folder lock refused (`GET /api/bots/{id}/blocked`). */
+export interface BlockedAttempt {
+  /** RFC 3339. */
+  at: string;
+  tool: string;
+  detail: string;
 }
 
 /** Persisted metadata for a bot (`BotRecord`). */
@@ -176,6 +188,7 @@ export const botRoutes = {
   bot: (botId: string): string => `/api/bots/${encodeURIComponent(botId)}`,
   compact: (botId: string): string => `/api/bots/${encodeURIComponent(botId)}/compact`,
   personal: '/api/personal-bots',
+  blocked: (botId: string): string => `/api/bots/${encodeURIComponent(botId)}/blocked`,
   permissions: (model?: string | null): string =>
     model ? `/api/bot-permissions?model=${encodeURIComponent(model)}` : '/api/bot-permissions',
 } as const;
@@ -198,6 +211,14 @@ export function listBotPermissions(
   model?: string | null,
 ): Promise<PermissionInfo[]> {
   return client.request<PermissionInfo[]>('GET', botRoutes.permissions(model));
+}
+
+/** `GET /api/bots/{id}/blocked`, newest first. */
+export function listBlockedAttempts(
+  client: WorkspaceHttpClient,
+  botId: string,
+): Promise<BlockedAttempt[]> {
+  return client.request<BlockedAttempt[]>('GET', botRoutes.blocked(botId));
 }
 
 /** `GET /api/bots` (optional `?project_id=...`) */

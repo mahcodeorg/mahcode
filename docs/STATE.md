@@ -6,6 +6,13 @@
 
 ---
 
+### Personal bots are locked to their folder (2026-12-25)
+
+- "Files elsewhere" off (the default) is now enforced: confined file tools (path check plus Landlock), commands in bubblewrap without network, public-only web fetch and browser, no Work with mahcode or other MCP servers. Claude Code gets the sandboxed tools over MCP; Codex and Antigravity refuse locked bots. Refusals are listed in the overview and sent through the system Telegram bot. See [`plans/personal-bots.md`](plans/personal-bots.md#the-lock), including its limits.
+- Checked against a throwaway daemon with `wirellm/main` and `claude-code/haiku`. Not checked: a real browser, real Telegram, macOS, `agy`, Codex.
+- Schema: `lock_blocks` table.
+- Gates: `cargo check`, `cargo test --workspace` 3,213 passed, 1 ignored, `clippy -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest run` 1934 passed, `tsc -b`, production build.
+
 ### Images in Telegram answers (2026-12-25)
 
 - Images in a bot's answer arrive as photos in order, with alt captions, for Project Bots and personal bots; local files go through the `send_telegram` checks and approval, `https` ones are fetched by Telegram. See [`plans/telegram.md`](plans/telegram.md#images-in-an-answer).

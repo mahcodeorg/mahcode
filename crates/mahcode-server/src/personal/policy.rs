@@ -26,6 +26,10 @@ impl Policy {
     pub fn allows(&self, permission: Permission) -> bool {
         self.permissions.allows(permission)
     }
+
+    pub fn locked(&self) -> bool {
+        self.permissions.locked()
+    }
 }
 
 impl Database {
@@ -58,6 +62,42 @@ impl Database {
             params![bot_id, session_id.0],
         )?;
         Ok(())
+    }
+}
+
+impl Database {
+    /// The folders of all personal bots.
+    pub(crate) fn personal_folders(&self) -> Result<Vec<String>, ServerError> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare("SELECT path FROM projects WHERE kind <> 'project'")?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
+    }
+
+    /// Every session `bot_id` governs.
+    pub(crate) fn sessions_of_bot(&self, bot_id: &str) -> Result<Vec<SessionId>, ServerError> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT s.id FROM sessions s WHERE s.restricted_by_bot_id = ?1
+              OR s.project_id = (SELECT project_id FROM bots WHERE id = ?1)",
+        )?;
+        let rows = stmt.query_map(params![bot_id], |row| row.get::<_, String>(0))?;
+        Ok(rows.filter_map(|id| id.ok()?.parse().ok()).collect())
+    }
+}
+
+/// Locking also stops the background commands the bot left running: they were
+/// started without the sandbox.
+pub(crate) fn stop_processes(state: &crate::AppState, bot_id: &str) {
+    use mahcode_core::ProcessHost as _;
+    let sessions = state.db.sessions_of_bot(bot_id).unwrap_or_default();
+    for process in sessions.into_iter().flat_map(|id| state.processes.list(id)) {
+        if process.killable
+            && process.status == mahcode_core::ProcessStatus::Running
+            && let Err(error) = state.processes.kill(&process.id)
+        {
+            tracing::warn!(%error, "could not stop a command when locking a bot");
+        }
     }
 }
 
@@ -94,6 +134,6 @@ pub(crate) fn policy_for(db: &Database, session_id: SessionId) -> Option<Policy>
         bot_session: Some(bot.session_id),
         project_id: bot.project_id,
         folder: PathBuf::from(project.path),
-        permissions: bot.permissions.unwrap_or_default().normalized(),
+        permissions: bot.permissions.unwrap_or_default().effective(),
     })
 }

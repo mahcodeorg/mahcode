@@ -271,6 +271,12 @@ async fn files_go_both_ways_and_only_from_where_the_bot_may() {
     }
     assert_eq!(both.pal.data.lock().unwrap().uploads.len(), 2);
     assert!(both.chat.fake.data.lock().unwrap().uploads.is_empty());
+    // Neither a link inside the folder nor `..` leads out of it.
+    let link = both.chat.dir.path().join("folder-Nova/link.txt");
+    std::os::unix::fs::symlink(&others, link).unwrap();
+    assert!(send("link.txt".into()).await.is_err());
+    assert!(send("../telegram-personal/state.json".into()).await.is_err());
+    assert!(!both.chat.state.db.lock_blocks(&nova.id, 9).unwrap().is_empty());
 
     // With the switch, files elsewhere too, but never the Telegram files.
     let mut open = BotPermissions::new_bot();
@@ -282,4 +288,27 @@ async fn files_go_both_ways_and_only_from_where_the_bot_may() {
     both.chat.state.db.update_bot(&nova.id, &patch).unwrap();
     send(others.to_string_lossy().into_owned()).await.unwrap();
     assert!(send(secret.to_string_lossy().into_owned()).await.is_err());
+}
+
+#[tokio::test]
+async fn refused_attempts_reach_the_owner_once_and_only_on_the_system_bot() {
+    let (both, nova, _, _) = crowd().await;
+    let log = crate::personal::lock::blocks::BlockLog::new(&both.chat.state, &nova.id);
+    log.record("read", "/etc/shadow");
+    log.record("read", "/etc/shadow");
+    log.record("web_fetch", "http://127.0.0.1/");
+    both.settle().await;
+    let told: Vec<String> = both
+        .chat
+        .fake
+        .sent()
+        .into_iter()
+        .filter(|(chat, text)| *chat == OWNER && text.contains("refused"))
+        .map(|(_, text)| text)
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("Nova") && told[0].contains("/etc/shadow"), "{told:?}");
+    // The person chatting with the bot hears nothing of it.
+    assert!(both.to(ANNA).iter().all(|text| !text.contains("refused")));
+    assert_eq!(both.chat.state.db.lock_blocks(&nova.id, 9).unwrap().len(), 3);
 }

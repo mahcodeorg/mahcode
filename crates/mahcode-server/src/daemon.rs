@@ -289,6 +289,7 @@ pub async fn start_server(
 
     // 2. Subsystems.
     let db = Arc::new(Database::open(&config.db_path)?);
+    crate::personal::lock::git::load(&db);
     let interrupted = crate::recover_interrupted_sessions(&db)?;
     if interrupted > 0 {
         tracing::warn!(

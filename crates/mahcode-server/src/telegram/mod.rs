@@ -11,6 +11,7 @@ mod files_in;
 mod files_out;
 mod format;
 mod inbound;
+mod notice;
 mod outbound;
 mod pairing;
 mod personal_chat;

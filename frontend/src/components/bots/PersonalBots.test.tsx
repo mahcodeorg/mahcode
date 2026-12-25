@@ -4,7 +4,8 @@ import type { BotView, PermissionInfo } from '../../api/bots';
 import { BotSettingsForm } from '../session/overview/BotSettingsModal';
 import { DeleteFolderChoice } from '../session/overview/DeleteFolderChoice';
 import { BotsSidebarView } from '../sidebar/BotsSidebarView';
-import { PermissionSwitches, COMMANDS_NOTE } from './PermissionSwitches';
+import { BlockedAttempts } from '../session/overview/PersonalBotRows';
+import { PermissionSwitches, COMMANDS_NOTE, LOCK_LABEL, NEEDS_UNLOCK_NOTE, UNLOCK_WARNING } from './PermissionSwitches';
 import { togglePermission } from './permissionState';
 import { botsOfKind, personalProjects } from './personalProjects';
 
@@ -87,7 +88,7 @@ describe('permission switches', () => {
 
   it('says what commands and the engine cannot hold', () => {
     const html = renderToStaticMarkup(
-      <PermissionSwitches items={items} value={{ commands: true }} onChange={() => undefined} />,
+      <PermissionSwitches items={items} value={{ files: true, files_elsewhere: true, commands: true }} onChange={() => undefined} />,
     );
     expect(html).toContain(COMMANDS_NOTE);
     expect(html).toContain('cannot switch off its web search');
@@ -122,5 +123,40 @@ describe('personal bot settings', () => {
     );
     expect(existing).toContain('Its files are kept');
     expect(existing).not.toContain('type="checkbox"');
+  });
+});
+
+describe('the folder lock', () => {
+  const all = [...items, info('mahcode', { needs_unlock: true })];
+  const render = (value: Record<string, boolean>) =>
+    renderToStaticMarkup(<PermissionSwitches items={all} value={value} onChange={() => undefined} />);
+
+  it('is shown as a lock that is on by default', () => {
+    const html = render({ files: true, mahcode: true });
+    expect(html).toContain(LOCK_LABEL);
+    expect(html).toMatch(/id="bot-permission-files_elsewhere"[^>]*checked=""/);
+    expect(html).not.toContain(UNLOCK_WARNING);
+    expect(html).not.toContain(COMMANDS_NOTE);
+  });
+
+  it('keeps the stored switches that need it off, and says so', () => {
+    const html = render({ files: true, mahcode: true });
+    expect(html).toContain(NEEDS_UNLOCK_NOTE);
+    expect(html).toMatch(/id="bot-permission-mahcode"[^>]*disabled=""[^>]*checked=""/);
+  });
+
+  it('warns while unlocked', () => {
+    const html = render({ files: true, files_elsewhere: true, commands: true });
+    expect(html).toContain(UNLOCK_WARNING);
+    expect(html).toContain(COMMANDS_NOTE);
+    expect(html).not.toContain(NEEDS_UNLOCK_NOTE);
+  });
+
+  it('lists what was refused', () => {
+    const html = renderToStaticMarkup(
+      <BlockedAttempts items={[{ at: '2026-12-25T10:00:00Z', tool: 'read', detail: '/home/u/.ssh' }]} />,
+    );
+    expect(html).toContain('Refused by the lock');
+    expect(html).toContain('/home/u/.ssh');
   });
 });

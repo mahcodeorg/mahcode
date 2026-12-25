@@ -53,9 +53,9 @@ pub fn bot_prompt_context(
     let project = state.db.get_project_by_id(&bot.project_id).ok().flatten();
     let personal = (bot.kind == crate::personal::BotKind::Personal).then(|| PersonalPrompt {
         folder: project.as_ref().map(|p| p.path.clone()).unwrap_or_default().into(),
-        permissions: bot.permissions.unwrap_or_default(),
+        permissions: bot.permissions.unwrap_or_default().effective(),
     });
-    let git = project.as_ref().is_some_and(|project| {
+    let git = personal.is_none() && project.as_ref().is_some_and(|project| {
         crate::workspace_create::is_git_repo_blocking(std::path::Path::new(&project.path))
     });
     let project_name = project
