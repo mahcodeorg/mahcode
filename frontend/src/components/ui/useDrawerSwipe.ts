@@ -1,6 +1,12 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { DRAWER_OPEN_ZONE, drawerCommits, drawerIntent, type DrawerIntent } from '../../lib/drawerSwipe';
+import { hasTextSelection, type SwipeGuard } from '../../lib/drawerSwipeGuard';
+
+/** A finger resting this long is a long press (menu, selection, drag and drop). */
+const LONG_PRESS_MS = 450;
+/** How long after a drag a synthesized click is still swallowed. */
+const CLICK_GUARD_MS = 400;
 
 export interface DrawerSwipeOptions {
   /** Element that receives the gesture; the drawer lives inside it. */
@@ -11,6 +17,10 @@ export interface DrawerSwipeOptions {
   enabled: boolean;
   onOpen: () => void;
   onClose: () => void;
+  /** The finger took hold of the drawer, or let go. */
+  onDragChange?: (dragging: boolean) => void;
+  /** Also leaves long presses, selections and whatever it names alone. */
+  guard?: SwipeGuard;
 }
 
 /** Text fields, sliders and sideways-scrolled content keep their own drags. */
@@ -38,6 +48,23 @@ export function useDrawerSwipe(options: DrawerSwipeOptions) {
     let travel = 0;
     let velocity = 0;
     let last = { t: 0, x: 0 };
+    let startedAt = 0;
+    let dragging = false;
+    let clickTimer: number | undefined;
+
+    const swallow = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const allowClicks = () => {
+      window.clearTimeout(clickTimer);
+      area.removeEventListener('click', swallow, true);
+    };
+    const setDragging = (next: boolean) => {
+      if (dragging === next) return;
+      dragging = next;
+      latest.current.onDragChange?.(next);
+    };
 
     const width = () => latest.current.panelRef.current?.offsetWidth || 300;
 
@@ -56,7 +83,9 @@ export function useDrawerSwipe(options: DrawerSwipeOptions) {
     };
 
     const onStart = (event: TouchEvent) => {
-      start = null;
+      // A second finger (or a lost touchend) puts the drawer back.
+      finish(true);
+      allowClicks();
       if (event.touches.length !== 1) return;
       const touch = event.touches[0]!;
       const opening = !latest.current.open;
@@ -65,6 +94,11 @@ export function useDrawerSwipe(options: DrawerSwipeOptions) {
         if (touch.clientX - box.left > (box.width || window.innerWidth) * DRAWER_OPEN_ZONE) return;
         if (ownsHorizontalDrag(event.target, area)) return;
       }
+      if (latest.current.guard?.(event.target, area, opening)) return;
+      // Content that is re-rendered mid-swipe no longer bubbles to the area.
+      event.target?.addEventListener('touchend', onEnd, { once: true });
+      event.target?.addEventListener('touchcancel', onCancel, { once: true });
+      startedAt = event.timeStamp;
       start = { x: touch.clientX, y: touch.clientY, opening };
       intent = 'pending';
       travel = 0;
@@ -79,11 +113,19 @@ export function useDrawerSwipe(options: DrawerSwipeOptions) {
       const dx = touch.clientX - start.x;
       const dy = touch.clientY - start.y;
       if (intent === 'pending') {
+        const guarded = latest.current.guard !== undefined;
+        if (guarded && (event.timeStamp - startedAt > LONG_PRESS_MS || (start.opening && hasTextSelection()))) {
+          start = null;
+          return;
+        }
         // Claim a sideways drag from its first move: once native scrolling
         // starts, preventDefault is ignored.
         if (dx * direction > 0 && Math.abs(dx) > Math.abs(dy) && event.cancelable) event.preventDefault();
         intent = drawerIntent(dx, dy, direction);
-        if (intent === 'drag') (document.activeElement as HTMLElement | null)?.blur?.();
+        if (intent === 'drag') {
+          (document.activeElement as HTMLElement | null)?.blur?.();
+          setDragging(true);
+        }
       }
       if (intent !== 'drag') return;
       if (event.cancelable) event.preventDefault();
@@ -100,11 +142,21 @@ export function useDrawerSwipe(options: DrawerSwipeOptions) {
       const { opening } = start;
       start = null;
       if (intent !== 'drag') return;
+      intent = 'pending';
+      if (!cancelled && latest.current.guard) {
+        area.addEventListener('click', swallow, true);
+        clickTimer = window.setTimeout(allowClicks, CLICK_GUARD_MS);
+      }
       // Apply the new state first so the panel animates on from the finger.
       if (!cancelled && drawerCommits(travel, velocity, width())) {
         flushSync(() => (opening ? latest.current.onOpen() : latest.current.onClose()));
       }
       paint(null);
+      setDragging(false);
+    };
+    /** A context menu or a native drag took the finger over. */
+    const onTakenOver = () => {
+      if (latest.current.guard) finish(true);
     };
     const onEnd = () => finish(false);
     const onCancel = () => finish(true);
@@ -113,12 +165,18 @@ export function useDrawerSwipe(options: DrawerSwipeOptions) {
     area.addEventListener('touchmove', onMove, { passive: false });
     area.addEventListener('touchend', onEnd);
     area.addEventListener('touchcancel', onCancel);
+    area.addEventListener('contextmenu', onTakenOver);
+    area.addEventListener('dragstart', onTakenOver);
     return () => {
       area.removeEventListener('touchstart', onStart);
       area.removeEventListener('touchmove', onMove);
       area.removeEventListener('touchend', onEnd);
       area.removeEventListener('touchcancel', onCancel);
+      area.removeEventListener('contextmenu', onTakenOver);
+      area.removeEventListener('dragstart', onTakenOver);
+      allowClicks();
       paint(null);
+      setDragging(false);
     };
   }, [areaRef, enabled]);
 }

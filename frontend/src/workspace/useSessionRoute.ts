@@ -6,18 +6,11 @@ import type { MahcodeSocket } from '../api/ws';
 import { automationHash, parseAutomationHash, type AutomationRoute } from '../lib/automations/route';
 import { initialSession, isStaleSession, rememberSession } from '../store/lastSession';
 import { browserStore } from '../store/servers';
+import { replaceHash } from '../lib/overlayHistory';
 
 export function sessionFromHash(): string | null {
   const match = /^#\/s\/([0-9a-f-]{36})$/i.exec(window.location.hash);
   return match?.[1] ?? null;
-}
-
-function replaceHash(hash: string): void {
-  try {
-    window.history.replaceState(null, '', hash);
-  } catch {
-    /* sandboxed contexts may block history access */
-  }
 }
 
 export interface SessionRoute {

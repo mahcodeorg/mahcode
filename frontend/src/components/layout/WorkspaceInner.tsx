@@ -56,6 +56,7 @@ import {
   unpinTab,
 } from '../../tabs/pinnedTabs';
 import { WorkspaceView } from './WorkspaceView';
+import { useOverlayEntry } from '../ui/useOverlayEntry';
 
 export interface WorkspaceProps {
   server: ServerConfig;
@@ -105,6 +106,7 @@ export function WorkspaceInner({
     [tree.workspaces, personal.ids],
   );
   const { drawerOpen, setDrawerOpen, closeDrawer, paletteOpen, setPaletteOpen, creating, setCreating } = useShellOverlays();
+  useOverlayEntry(!desktop && drawerOpen, closeDrawer);
   const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
   const auth = useAuthState(server.id);
   const [editingServer, setEditingServer] = useState(false);
@@ -641,6 +643,7 @@ export function WorkspaceInner({
         sidebarWidth={sidebarWidth.width}
         onResizeSidebar={sidebarWidth.setWidth}
         drawerOpen={drawerOpen}
+        onOpenDrawer={() => setDrawerOpen(true)}
         onCloseDrawer={closeDrawer}
         rightPanelOpen={panels.right_panel_open}
         rightPanelWidth={panels.right_panel_width}

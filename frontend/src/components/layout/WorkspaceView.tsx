@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import type { ConnectionState } from '../../api/ws';
+import { sidebarSwipeGuard } from '../../lib/drawerSwipeGuard';
 import { SlideDrawer } from '../ui/SlideDrawer';
 import { AppShell } from '../shell/AppShell';
 import { HeaderBar } from '../shell/HeaderBar';
@@ -14,6 +15,7 @@ export interface WorkspaceViewProps {
   sidebarWidth: number;
   onResizeSidebar: (width: number | null, persist?: boolean) => void;
   drawerOpen: boolean;
+  onOpenDrawer: () => void;
   onCloseDrawer: () => void;
   rightPanelOpen: boolean;
   rightPanelWidth: number;
@@ -45,18 +47,23 @@ export interface WorkspaceViewProps {
  * review panel, status bar) and a slide-over drawer below 900 px.
  */
 export function WorkspaceView(p: WorkspaceViewProps) {
+  const phoneRef = useRef<HTMLDivElement>(null);
   if (!p.desktop) {
     return (
-      <div className="app-shell flex overflow-hidden">
+      <div ref={phoneRef} className="app-shell flex overflow-hidden">
         <main className="flex min-w-0 flex-1 flex-col">{p.main}</main>
         <SlideDrawer
           open={p.drawerOpen}
+          onOpen={p.onOpenDrawer}
           onClose={p.onCloseDrawer}
+          swipeArea={phoneRef}
+          swipeGuard={sidebarSwipeGuard}
+          unmountWhenClosed
           className="fixed inset-0 z-drawer"
           panelClassName="w-[92vw] max-w-[480px] border-r border-border/60 bg-panel shadow-floating"
           panelStyle={{ paddingLeft: 'var(--safe-left)' }}
         >
-          {p.drawerOpen && p.sidebar}
+          {p.sidebar}
         </SlideDrawer>
       </div>
     );
