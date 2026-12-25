@@ -42,6 +42,8 @@ export type ActivitySource = Pick<
   SessionViewState,
   'items' | 'phase' | 'lastEventAt' | 'turnStartedAt' | 'retry' | 'permissions' | 'question' | 'compacting' | 'subagents'
 > & {
+  /** A model switch is being summarized; its own line says so. */
+  migration?: unknown;
   /** Background processes of the session; reported while no turn runs. */
   processes?: BackgroundProcess[];
 };
@@ -184,6 +186,7 @@ export function backgroundProcessActivity(processes: BackgroundProcess[] | undef
  * model has sent nothing for `QUIET_AFTER_MS`.
  */
 export function deriveActivity(source: ActivitySource, running: boolean, now: number): Activity | null {
+  if (source.migration) return null;
   if (!running) return backgroundProcessActivity(source.processes);
   const { phase } = source;
   const lastAt = source.lastEventAt ?? source.turnStartedAt;

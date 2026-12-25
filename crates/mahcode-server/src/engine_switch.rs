@@ -255,14 +255,15 @@ fn decide(assessment: &Assessment, choice: Option<MigrationStrategy>, can_summar
 
 /// The incoming messages of the turn being prepared.
 pub(crate) struct Incoming<'a> {
-    pub messages: &'a mut [(String, Option<MessageId>)],
+    pub messages: &'a mut Vec<(String, Option<MessageId>)>,
     pub model: Option<&'a str>,
     pub ack_tx: &'a mut Option<WsOutbox>,
     pub batch_id: Option<MessageId>,
 }
 
 /// Summarize first when this turn's switch calls for it; the messages wait
-/// meanwhile. `None` when the person stopped the summary: nothing runs.
+/// meanwhile. `None` when the person stopped the summary or took the messages
+/// back: nothing runs.
 ///
 /// The caller holds the session's turn lock and has not written the messages.
 pub(crate) async fn prepare(
@@ -303,7 +304,7 @@ pub(crate) async fn prepare(
     for (_, id) in incoming.messages.iter_mut() {
         id.get_or_insert_with(MessageId::new);
     }
-    if crate::held_messages::keep(
+    let held = crate::held_messages::keep(
         state,
         session_id,
         incoming.messages,
@@ -311,8 +312,8 @@ pub(crate) async fn prepare(
         incoming.ack_tx.as_ref(),
         incoming.batch_id,
     )
-    .is_some()
-    {
+    .is_some();
+    if held {
         // The sender has been answered.
         *incoming.ack_tx = None;
     }
@@ -337,7 +338,14 @@ pub(crate) async fn prepare(
     let result = Box::pin(crate::bot_compactor::compact_session_locked(state, session_id, None)).await;
     let stopped = state.db.turn_epoch(session_id) != epoch;
     guard.finish(0, 0, "direct");
-    if stopped {
+    // A message removed (or taken back to edit) while it waited is not sent.
+    if held && !stopped {
+        match state.db.held_messages(session_id) {
+            Ok(waiting) => incoming.messages.retain(|(_, id)| waiting.iter().any(|m| Some(m.id) == *id)),
+            Err(error) => tracing::warn!(%session_id, %error, "failed to read waiting messages"),
+        }
+    }
+    if stopped || incoming.messages.is_empty() {
         forget_choice(state, session_id);
         let status = mahcode_core::SessionStatus::Idle;
         let _ = state.db.finish_session_run(&session_id, status, "cancelled");

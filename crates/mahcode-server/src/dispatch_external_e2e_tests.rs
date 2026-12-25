@@ -142,6 +142,7 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
         Some("antigravity/default".into()),
         ExternalEngineKind::Antigravity,
         fake_agy(&dir),
+        Default::default(),
     ));
 
     let child_id = SessionId(uuid::Uuid::parse_str(CHILD_CONV).unwrap());
@@ -288,6 +289,7 @@ async fn resumed_conversation_announces_a_model_change_exactly_once() {
         Some("antigravity/gemini-new#high".into()),
         ExternalEngineKind::Antigravity,
         fake_agy_single(&dir),
+        Default::default(),
     ));
     let stdin_now = std::fs::read_to_string(dir.path().join("stdin.log")).unwrap_or_default();
     tokio::time::timeout(Duration::from_secs(30), turn).await.unwrap_or_else(|_| panic!("turn hung; stdin so far: {stdin_now}")).unwrap();
@@ -343,6 +345,7 @@ async fn resumed_conversation_with_the_same_model_gets_no_marker() {
         Some("antigravity/gemini-pro#high".into()),
         ExternalEngineKind::Antigravity,
         fake_agy_single(&dir),
+        Default::default(),
     );
     tokio::time::timeout(Duration::from_secs(30), turn).await.expect("turn finishes");
 
@@ -400,6 +403,7 @@ async fn resume_agy(state: &AppState, session_id: SessionId, record: crate::db::
         Some(model.into()),
         ExternalEngineKind::Antigravity,
         fake_agy_single(dir),
+        Default::default(),
     );
     tokio::time::timeout(Duration::from_secs(30), turn).await.expect("turn finishes");
     let stdin = std::fs::read_to_string(dir.path().join("stdin.log")).unwrap();
@@ -485,6 +489,7 @@ async fn assert_engine_outcome(engine: ExternalEngineKind, script: &str, expecte
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
     tokio::time::timeout(Duration::from_secs(10), run_external_turn(
         state.clone(), session_id, record, dir.path().to_path_buf(), "hello".into(), None, engine, binary,
+        Default::default(),
     )).await.expect("engine exits");
     let record = state.db.get_session(&session_id).unwrap().unwrap();
     let error = state.db.get_session_last_error(&session_id).unwrap();
@@ -573,10 +578,9 @@ async fn external_migration_records_last_engine_before_turn_exits() {
         Some("antigravity/default".into()),
         ExternalEngineKind::Antigravity,
         fake_agy(&dir),
+        Default::default(),
     ));
 
-    // Wait for migration to finish while the Antigravity turn is still running.
-    next_matching(&mut rx, |e| matches!(e, SystemEvent::SessionMigrationFinished { .. })).await;
     next_matching(&mut rx, |e| matches!(e, SystemEvent::SubagentSpawned { .. })).await;
 
     let mid_turn = state.db.get_session(&session_id).unwrap().unwrap();

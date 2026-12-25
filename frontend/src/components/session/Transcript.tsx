@@ -93,6 +93,7 @@ export function Transcript({
   waiting = NO_WAITING,
   onForceSend,
   compacting = false,
+  summarizing = false,
   compactingSince = null,
   onRemoveWaiting,
   onEditWaiting,
@@ -135,13 +136,15 @@ export function Transcript({
   /** A compaction runs: waiting messages say so, with its elapsed time. */
   compacting?: boolean;
   compactingSince?: number | null;
+  /** The chat is being summarized for a model switch. */
+  summarizing?: boolean;
   /** Take back, or take back to edit, a message held for a compaction. */
   onRemoveWaiting?: (messageId: string) => void;
   onEditWaiting?: (messageId: string, text: string) => void;
 }) {
   const waitingValue = useMemo(
-    () => ({ waiting, onForce: onForceSend, compacting, compactingSince, onRemove: onRemoveWaiting, onEdit: onEditWaiting }),
-    [waiting, onForceSend, compacting, compactingSince, onRemoveWaiting, onEditWaiting],
+    () => ({ waiting, onForce: onForceSend, compacting, summarizing, compactingSince, onRemove: onRemoveWaiting, onEdit: onEditWaiting }),
+    [waiting, onForceSend, compacting, summarizing, compactingSince, onRemoveWaiting, onEditWaiting],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const listWrapRef = useRef<HTMLDivElement>(null);

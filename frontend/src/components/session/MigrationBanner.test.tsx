@@ -1,130 +1,119 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
-import type { ActiveMigration, MigrationPreviewResponse, ModelInfo } from '../../api/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ActiveMigration, MigrationPreviewResponse } from '../../api/types';
+import { useOpenSettingsRequests } from '../../lib/openSettings';
 import { MigrationBanner } from './MigrationBanner';
 
-const MODELS: ModelInfo[] = [
-  { id: 'claude-code/sonnet', name: 'Claude Sonnet', provider: 'claude-code', status: 'discovered', isActive: false },
-  { id: 'antigravity/gemini-4-hydrogen-medium', name: 'Gemini 4 Hydrogen (Medium)', provider: 'antigravity', status: 'discovered', isActive: false },
-  { id: 'opencode-free/glm-5-free', name: 'GLM-5 Free', provider: 'opencode-free', status: 'discovered', isActive: false },
-  { id: 'wirellm/smart', name: 'WireLLM Smart', provider: 'wirellm', status: 'configured', isActive: true },
-];
-
-const BASE_PREVIEW: MigrationPreviewResponse = {
+const PREVIEW: MigrationPreviewResponse = {
   required: true,
   from: 'Claude Code',
   from_key: 'claude_code',
   to: 'Antigravity',
   to_key: 'antigravity',
-  model_label: 'Gemini 4 Hydrogen (Medium)',
+  model_label: 'Gemini 4 Hydrogen (antigravity/gemini-4-hydrogen)',
   messages: 420,
   carried: 180,
   omitted: 240,
   fits: false,
-  remembered: null,
-  remembered_model: 'opencode-free/glm-5-free',
   summary_available: true,
 };
 
-describe('MigrationBanner', () => {
-  it('renders pre-switch banner with counts when transcript does not fit and preselects remembered_model', () => {
-    const html = renderToStaticMarkup(
-      <MigrationBanner
-        preview={BASE_PREVIEW}
-        models={MODELS}
-        onConfirm={vi.fn()}
-        onDismiss={vi.fn()}
-      />,
-    );
-    expect(html).toContain('data-testid="migration-banner-preview"');
-    expect(html).toContain('Moving this session from Claude Code to Antigravity.');
-    expect(html).toContain('420 messages — 180 carried, 240 too old to fit.');
-    expect(html).toContain('Continue as is');
-    expect(html).toContain('Summarize with');
-    // Preselects free native remembered_model.
-    expect(html).toContain('GLM-5 Free');
-    expect(html).toContain('Next');
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+const radio = (value: string) => host.querySelector<HTMLInputElement>(`input[value="${value}"]`)!;
+const submit = () => act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+
+describe('the question for a long chat', () => {
+  it('offers two choices, summary preselected, focused and sent', () => {
+    const onConfirm = vi.fn();
+    act(() => root.render(<MigrationBanner preview={PREVIEW} onConfirm={onConfirm} />));
+    expect(host.textContent).toContain('Switch to Gemini 4 Hydrogen');
+    expect(host.textContent).not.toContain('antigravity/');
+    expect(host.textContent).toContain('Sends the newest 180 of 420 messages. 240 older messages are left out.');
+    expect(host.textContent).not.toMatch(/engine|migrat/i);
+    expect(host.querySelector('select')).toBeNull();
+    expect(radio('summarize').checked).toBe(true);
+    expect(document.activeElement).toBe(radio('summarize'));
+    submit();
+    expect(onConfirm).toHaveBeenCalledWith('summarize');
   });
 
-  it('omits the counts line when transcript fits', () => {
-    const html = renderToStaticMarkup(
-      <MigrationBanner
-        preview={{ ...BASE_PREVIEW, fits: true, omitted: 0, carried: 12, messages: 12 }}
-        models={MODELS}
-        onConfirm={vi.fn()}
-        onDismiss={vi.fn()}
-      />,
-    );
-    expect(html).toContain('Moving this session from Claude Code to Antigravity.');
-    expect(html).not.toContain('too old to fit');
+  it('sends everything as is when chosen', () => {
+    const onConfirm = vi.fn();
+    act(() => root.render(<MigrationBanner preview={{ ...PREVIEW, omitted: 0, carried: 420 }} onConfirm={onConfirm} />));
+    expect(host.textContent).toContain('Sends the whole conversation.');
+    act(() => radio('as_is').click());
+    submit();
+    expect(onConfirm).toHaveBeenCalledWith('as_is');
   });
 
-  it('disables summarize option and explains why when summary_available is false', () => {
-    const html = renderToStaticMarkup(
-      <MigrationBanner
-        preview={{ ...BASE_PREVIEW, summary_available: false }}
-        models={MODELS}
-        onConfirm={vi.fn()}
-        onDismiss={vi.fn()}
-      />,
-    );
-    expect(html).toContain('No native model available to summarize with.');
-    expect(html).toMatch(/<input[^>]*disabled=""[^>]*value="summarize"/);
+  it('closes on Escape', () => {
+    const onDismiss = vi.fn();
+    act(() => root.render(<MigrationBanner preview={PREVIEW} onDismiss={onDismiss} />));
+    act(() => {
+      radio('summarize').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onDismiss).toHaveBeenCalled();
   });
 
-  it('renders in-progress banner with headline, spinner, and discouraged Cancel button', () => {
-    const active: ActiveMigration = {
-      from: 'Codex',
-      from_key: 'codex',
-      to: 'Claude Code',
-      to_key: 'claude_code',
-      model: 'Opus (claude-code/opus)',
-      strategy: 'summarize',
-      summary_model: 'Gemini 4 Hydrogen (Medium)',
-      headline: 'Summarizing with Gemini 4 Hydrogen (Medium) and migrating to Claude Code from Codex',
-    };
+  it('without a summary model says so and leads to Settings', () => {
+    const open = vi.fn();
+    function Listener() {
+      useOpenSettingsRequests(open);
+      return null;
+    }
+    act(() =>
+      root.render(
+        <>
+          <Listener />
+          <MigrationBanner preview={{ ...PREVIEW, summary_available: false }} />
+        </>,
+      ),
+    );
+    expect(radio('summarize').disabled).toBe(true);
+    expect(radio('as_is').checked).toBe(true);
+    expect(host.textContent).toContain('No model is set up to write summaries.');
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Open Settings')!.click());
+    expect(open).toHaveBeenCalledWith('models');
+  });
+});
+
+describe('the line shown while summarizing', () => {
+  const active: ActiveMigration = {
+    from: 'Codex',
+    from_key: 'codex',
+    to: 'mahcode',
+    to_key: 'native',
+    model: 'GLM',
+    strategy: 'summarize',
+    summary_model: 'GLM',
+    headline: 'Summarizing the earlier conversation…',
+  };
+
+  it('is one quiet line that replaces the question', () => {
     const html = renderToStaticMarkup(
-      <MigrationBanner
-        active={active}
-        preview={BASE_PREVIEW}
-        models={MODELS}
-        onCancel={vi.fn()}
-      />,
+      <MigrationBanner active={active} preview={PREVIEW} startedAt={Date.now() - 65_000} onCancel={() => {}} />,
     );
     expect(html).toContain('data-testid="migration-banner-active"');
     expect(html).not.toContain('data-testid="migration-banner-preview"');
     expect(html).toContain(active.headline);
-    expect(html).toContain('Cancelling mid-migration may leave the conversation partly moved.');
-    expect(html).toContain('Cancel');
-    expect(html).toContain('snake-border');
-    expect(html).toContain('Preparing context for Claude Code');
-    expect(html).toContain('Summarizing with Gemini 4 Hydrogen (Medium)');
-    // An external target reports no summary output, so no Read/Write steps.
-    expect(html).not.toContain('data-step=');
-  });
-
-  it('follows the stages of a native summary and shows the real start', () => {
-    const active: ActiveMigration = {
-      from: 'Codex',
-      from_key: 'codex',
-      to: 'mahcode',
-      to_key: 'native',
-      model: 'GLM',
-      strategy: 'summarize',
-      summary_model: 'GLM',
-      headline: 'Summarizing with GLM and migrating to mahcode from Codex',
-    };
-    const html = renderToStaticMarkup(
-      <MigrationBanner
-        active={active}
-        models={MODELS}
-        startedAt={Date.now() - 65_000}
-        summaryProgress={{ words: 1234, writing: true, thinking: false }}
-      />,
-    );
-    expect(html).toContain('Writing the summary');
-    expect(html).toContain('About 1,200 words written');
     expect(html).toContain('1m 05s');
-    expect(html).toContain('data-step="writing" data-state="active"');
+    expect(html).toContain('Cancel');
+    expect(html).not.toContain('snake-border');
   });
 });

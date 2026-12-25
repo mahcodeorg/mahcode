@@ -352,12 +352,15 @@ pub(crate) fn migration_card_payloads(notice: &MigrationNotice) -> (serde_json::
     } else {
         mahcode_core::MigrationStrategy::AsIs
     };
+    let (headline, notes) = migration_card_text(notice);
+    // The card's one line in a client: the move, and what was not as it was.
+    let note = headline.split_once(" · ").map(|(_, detail)| detail);
     let args = serde_json::json!({
         "from": from_name,
         "to": to_name,
         "model": notice.to_model,
+        "note": note,
     });
-    let (headline, notes) = migration_card_text(notice);
     let output = serde_json::json!({
         "status": "migrated",
         "headline": headline,

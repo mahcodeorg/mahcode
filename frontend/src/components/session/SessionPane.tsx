@@ -5,7 +5,7 @@ import { searchWorkspaceFiles } from '../../api/filesHttp';
 import type { SessionPermissionInfo } from '../../api/permissions';
 import { updateSessionPermission } from '../../api/permissionsHttp';
 import { transportFor } from '../../api/transportFor';
-import type { MigrationPreviewResponse, ModelInfo, SessionRecord } from '../../api/types';
+import type { ModelInfo, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { queuedMessages } from '../../session/reducer';
 import { contextView } from '../../session/telemetry';
@@ -31,6 +31,7 @@ import { CombineProgressBanner } from './CombineProgressBanner';
 import { Composer } from './Composer';
 import { addOutput, EMPTY_PROGRESS, type SummaryProgress } from '../../session/summaryProgress';
 import { MigrationBanner } from './MigrationBanner';
+import { useModelSwitch } from './useModelSwitch';
 import { ModelPicker } from './ModelPicker';
 import { PermissionModePicker } from './PermissionModePicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
@@ -184,17 +185,9 @@ export function SessionPane({
   const lastRecordModelRef = useRef<string | null>(record?.selected_model ?? null);
   const prevSessionIdRef = useRef(sessionId);
 
-  const [pendingMigration, setPendingMigration] = useState<{
-    candidateModel: string;
-    preview: MigrationPreviewResponse;
-    pendingSend: { text: string; attachments: Attachment[] };
-    submitting: boolean;
-    error: string | null;
-  } | null>(null);
   const [composerClearSeq, setComposerClearSeq] = useState(0);
   const [composerInsert, setComposerInsert] = useState<{ seq: number; text: string } | null>(null);
   useEffect(() => setComposerInsert(null), [sessionId]);
-  const previewSeqRef = useRef(0);
 
   // The handoff run this client started (the daemon also announces it to every
   // other client through the `session_handoff_*` events).
@@ -212,8 +205,6 @@ export function SessionPane({
       prevSessionIdRef.current = sessionId;
       lastRecordModelRef.current = record?.selected_model ?? null;
       setUserPicked(false);
-      setPendingMigration(null);
-      previewSeqRef.current += 1;
       setModel(pickDefaultModel(record, models, server.id));
       return;
     }
@@ -232,13 +223,8 @@ export function SessionPane({
     if (next) setModel(next);
   }, [sessionId, record, models, server.id, userPicked]);
 
-  useEffect(() => {
-    if (state.migration) setPendingMigration(null);
-  }, [state.migration]);
-
   const applyModelChange = useCallback(
     (id: string) => {
-      setPendingMigration(null);
       setModel(id);
       setUserPicked(true);
       saveLastModel(browserStore(), server.id, id);
@@ -250,14 +236,6 @@ export function SessionPane({
     [api, sessionId, server.id, onSessionChanged],
   );
 
-  const changeModel = useCallback(
-    (id: string) => {
-      previewSeqRef.current += 1;
-      applyModelChange(id);
-    },
-    [applyModelChange],
-  );
-
   // Subagent child sessions are view-only (like the TUI); input belongs to the parent.
   const isChild = !!record?.parent_session_id || !!state.parentSessionId;
   const roleUnknown = !record && !state.loaded;
@@ -267,10 +245,11 @@ export function SessionPane({
   const isHandingOff = handoffRun !== null || state.handoff !== null;
   // The view's own state is the truth: hydrated from a fresh fetch, then kept by
   // events. The record and bot flags are older snapshots, good only until then.
-  const isCompacting = state.compacting || (!state.loaded && Boolean(record?.compacting || bot?.compacting));
+  // A summary for a model switch has its own quiet line, and locks nothing.
+  const isCompacting = !isMigrating && (state.compacting || (!state.loaded && Boolean(record?.compacting || bot?.compacting)));
   const compactingSince = state.compactingSince ?? (isCompacting ? state.turnStartedAt : null);
   // A compaction does not lock the chat: messages wait for it in the daemon.
-  const isBusy = isCombining || isMigrating || isHandingOff;
+  const isBusy = isCombining || isHandingOff;
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -443,60 +422,29 @@ export function SessionPane({
     [api, sessionId, session, notify, record?.selected_model, onSessionChanged],
   );
 
-  const confirmMigration = useCallback(
-    (strategy: 'as_is' | 'summarize', summaryModel: string | null) => {
-      if (!pendingMigration) return;
-      const { candidateModel, pendingSend } = pendingMigration;
-      setPendingMigration((prev) => (prev ? { ...prev, submitting: true, error: null } : null));
-      api
-        .updateSession(sessionId, {
-          selected_model: candidateModel,
-          migration_strategy: strategy,
-          ...(strategy === 'summarize' && summaryModel ? { migration_summary_model: summaryModel } : {}),
-        })
-        .then((updated) => {
-          setModel(candidateModel);
-          setUserPicked(true);
-          saveLastModel(browserStore(), server.id, candidateModel);
-          setPendingMigration(null);
-          onSessionChanged(updated);
-          setComposerClearSeq((n) => n + 1);
-          void deliverMessage(pendingSend.text, pendingSend.attachments, candidateModel);
-        })
-        .catch((error: Error) => {
-          setPendingMigration((prev) =>
-            prev ? { ...prev, submitting: false, error: error.message || 'Failed to update session' } : null,
-          );
-        });
+  const onSwitchChosen = useCallback(
+    (updated: SessionRecord, chosen: string) => {
+      setModel(chosen);
+      setUserPicked(true);
+      saveLastModel(browserStore(), server.id, chosen);
+      onSessionChanged(updated);
+      setComposerClearSeq((n) => n + 1);
     },
-    [api, sessionId, server.id, pendingMigration, onSessionChanged, deliverMessage],
+    [server.id, onSessionChanged],
   );
-
-  const sendMessage = useCallback(
-    async (text: string, attachments: Attachment[]): Promise<boolean> => {
-      if (model) {
-        const seq = ++previewSeqRef.current;
-        try {
-          const preview = await api.getMigrationPreview(sessionId, model);
-          if (seq !== previewSeqRef.current) return false;
-          if (preview.required) {
-            setPendingMigration({
-              candidateModel: model,
-              preview,
-              pendingSend: { text, attachments },
-              submitting: false,
-              error: null,
-            });
-            return false;
-          }
-        } catch (error) {
-          if (seq !== previewSeqRef.current) return false;
-          console.warn('Migration preview failed; sending message directly:', error);
-        }
-      }
-      return deliverMessage(text, attachments, model);
+  const modelSwitch = useModelSwitch({ api, sessionId, model, deliver: deliverMessage, onChosen: onSwitchChosen });
+  const sendMessage = modelSwitch.send;
+  const resetSwitch = modelSwitch.reset;
+  useEffect(() => resetSwitch(), [sessionId, resetSwitch]);
+  useEffect(() => {
+    if (state.migration) resetSwitch();
+  }, [state.migration, resetSwitch]);
+  const changeModel = useCallback(
+    (id: string) => {
+      resetSwitch();
+      applyModelChange(id);
     },
-    [api, sessionId, model, deliverMessage],
+    [resetSwitch, applyModelChange],
   );
   const ui = useMemo(
     () => ({
@@ -758,6 +706,7 @@ export function SessionPane({
             waiting={state.waiting}
             onForceSend={session.forceSend}
             compacting={isCompacting}
+            summarizing={isMigrating}
             compactingSince={compactingSince}
             onRemoveWaiting={isChild ? undefined : session.removeWaiting}
             onEditWaiting={isChild ? undefined : editWaiting}
@@ -805,12 +754,11 @@ export function SessionPane({
         <>
           <MigrationBanner
             active={state.migration}
-            preview={pendingMigration?.preview ?? null}
-            models={models}
-            submitting={pendingMigration?.submitting ?? false}
-            error={pendingMigration?.error ?? null}
-            onConfirm={confirmMigration}
-            onDismiss={() => setPendingMigration(null)}
+            preview={modelSwitch.pending?.preview ?? null}
+            submitting={modelSwitch.pending?.submitting ?? false}
+            error={modelSwitch.pending?.error ?? null}
+            onConfirm={modelSwitch.confirm}
+            onDismiss={resetSwitch}
             onCancel={session.cancel}
             summaryProgress={state.summaryProgress}
             startedAt={state.migrationSince}
@@ -844,12 +792,12 @@ export function SessionPane({
                     ? 'Combining sessions… chat is locked until it finishes or is cancelled'
                     : isHandingOff
                       ? 'Handing off… chat is locked until it finishes'
-                      : isMigrating
-                        ? 'Migrating session… chat is locked until it finishes'
-                        : connection !== 'open'
+                      : connection !== 'open'
                           ? 'Waiting for connection…'
-                          : isCompacting
-                            ? 'Message sends after compaction'
+                          : isMigrating
+                            ? 'Message sends after the summary'
+                            : isCompacting
+                              ? 'Message sends after compaction'
                             : undefined
                 }
                 onSend={sendMessage}
@@ -865,14 +813,14 @@ export function SessionPane({
                 searchFiles={searchFiles}
                 clearSeq={composerClearSeq}
                 insert={composerInsert}
-                sendLabel={isCompacting ? 'Send' : undefined}
+                sendLabel={isCompacting || isMigrating ? 'Send' : undefined}
                 permissionPicker={
                   // A personal bot's switches replace the permission mode.
                   bot && isPersonalBot(bot) ? undefined : <PermissionModePicker
                     value={permissionInfo?.permission_mode}
                     effectiveMode={permissionInfo?.effective_permission_mode}
                     permissionModes={permissionInfo?.permission_modes}
-                    disabled={connection !== 'open' || isBusy || isCompacting}
+                    disabled={connection !== 'open' || isBusy || isCompacting || isMigrating}
                     onChange={(mode) => {
                       void updateSessionPermission(api, sessionId, { permission_mode: mode })
                         .then(onSessionChanged)
@@ -886,7 +834,7 @@ export function SessionPane({
                       <BranchPicker
                         api={api}
                         sessionId={sessionId}
-                        disabled={connection !== 'open' || isBusy || isCompacting}
+                        disabled={connection !== 'open' || isBusy || isCompacting || isMigrating}
                         running={state.running}
                         workingDir={record?.working_dir}
                         onSessionChanged={onSessionChanged}
@@ -896,7 +844,7 @@ export function SessionPane({
                   </div>
                 }
                 leftToolbar={
-                  <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy || isCompacting} className="min-w-0 shrink" />
+                  <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isBusy || isCompacting || isMigrating} className="min-w-0 shrink" />
                 }
               />
             );

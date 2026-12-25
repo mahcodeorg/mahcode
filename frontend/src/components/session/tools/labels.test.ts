@@ -57,10 +57,11 @@ describe('quietLabel', () => {
 
   it('labels session_migration with prose arrow subject', () => {
     expect(quietLabel('session_migration', { from: 'Claude Code', to: 'Codex' }, false)).toEqual({
-      verb: 'Migrated session',
+      verb: 'Switched',
       subject: 'Claude Code → Codex',
       mono: false,
     });
-    expect(quietLabel('session_migration', { from: 'Claude Code', to: 'Codex' }, true).verb).toBe('Migrating session');
+    expect(quietLabel('session_migration', { from: 'Claude Code', to: 'Codex' }, true).verb).toBe('Switching');
+    expect(quietLabel('session_migration', { from: 'A', to: 'B', note: 'earlier messages summarized' }, false).subject).toBe('A → B · earlier messages summarized');
   });
 });

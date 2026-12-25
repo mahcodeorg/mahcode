@@ -1,6 +1,5 @@
-//! Integration tests for `GET /api/sessions/{id}/migration-preview`,
-//! `PATCH /api/sessions/{id}` `migration_strategy`, and dispatch strategy
-//! handling (`Fresh` and `Summarize` fallback).
+//! Integration tests for `GET /api/sessions/{id}/migration-preview` and
+//! `PATCH /api/sessions/{id}` `migration_strategy`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock};
@@ -13,7 +12,6 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::dispatch_external::{ExternalEngineKind, first_message_with_note};
 use crate::engine_test_support::AssumeEnginesInstalled;
 use crate::routes::ConfiguredModel;
 use crate::{AppState, Database, TranscriptManager, build_router};
@@ -183,56 +181,65 @@ async fn migration_preview_reports_required_false_for_null_same_and_empty_and_re
     let preview: MigrationPreviewResponse = serde_json::from_value(body).unwrap();
     assert!(!preview.required);
 
-    // 4. Cross-engine with messages -> required: true with real counts
+    // 4. A small chat switching engines is silent, whatever was stored before.
     fx.state
         .db
         .set_migration_strategy(&session_id, Some(MigrationStrategy::Summarize))
         .unwrap();
-    let (status, body) = send(
-        &fx.router,
-        Method::GET,
-        &format!(
-            "/api/sessions/{session_id}/migration-preview?model=antigravity/gemini-4-hydrogen-medium"
-        ),
-        None,
-    )
-    .await;
+    let uri = format!(
+        "/api/sessions/{session_id}/migration-preview?model=antigravity/gemini-4-hydrogen-medium"
+    );
+    let (status, body) = send(&fx.router, Method::GET, &uri, None).await;
     assert_eq!(status, StatusCode::OK);
     let preview: MigrationPreviewResponse = serde_json::from_value(body).unwrap();
-    assert!(preview.required);
+    assert!(!preview.required);
     assert_eq!(preview.from, "Claude Code");
     assert_eq!(preview.from_key, "claude_code");
     assert_eq!(preview.to, "Antigravity");
     assert_eq!(preview.to_key, "antigravity");
-    assert_eq!(preview.messages, 2);
-    assert_eq!(preview.carried, 2);
-    assert_eq!(preview.omitted, 0);
+    assert_eq!((preview.messages, preview.carried, preview.omitted), (2, 2, 0));
     assert!(preview.fits);
-    assert_eq!(preview.remembered, Some(MigrationStrategy::Summarize));
-    assert_eq!(preview.remembered_model, None);
     assert!(!preview.summary_available);
 
-    // 4b. Set preference -> preview reports remembered_model & summary_available: true
+    // 4b. A large one asks, and says what "as is" leaves out.
+    for i in 0..12 {
+        let filler = "x".repeat(10_000);
+        fx.state
+            .db
+            .insert_message(&Message::user(session_id, format!("q{i} {filler}")))
+            .unwrap();
+        fx.state
+            .db
+            .insert_message(&Message::assistant(session_id, format!("a{i} {filler}")))
+            .unwrap();
+    }
     fx.state
         .db
-        .set_preference(
-            crate::dispatch_handoff::MIGRATION_SUMMARY_MODEL_PREF_KEY,
-            "openai/gpt-4o",
-        )
+        .set_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY, "openai/gpt-4o")
         .unwrap();
-    let (status, body) = send(
+    let (_, body) = send(&fx.router, Method::GET, &uri, None).await;
+    let preview: MigrationPreviewResponse = serde_json::from_value(body).unwrap();
+    assert!(preview.required && !preview.fits, "{preview:?}");
+    assert_eq!(preview.messages, 26);
+    assert_eq!(preview.carried + preview.omitted, 26);
+    assert!(preview.omitted > 0);
+    assert!(preview.summary_available);
+
+    // 4c. Once chosen, it is not asked again.
+    let (status, _) = send(
         &fx.router,
-        Method::GET,
-        &format!(
-            "/api/sessions/{session_id}/migration-preview?model=antigravity/gemini-4-hydrogen-medium"
-        ),
-        None,
+        Method::PATCH,
+        &format!("/api/sessions/{session_id}"),
+        Some(json!({
+            "selected_model": "antigravity/gemini-4-hydrogen-medium",
+            "migration_strategy": "as_is"
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    let (_, body) = send(&fx.router, Method::GET, &uri, None).await;
     let preview: MigrationPreviewResponse = serde_json::from_value(body).unwrap();
-    assert_eq!(preview.remembered_model.as_deref(), Some("openai/gpt-4o"));
-    assert!(preview.summary_available);
+    assert!(!preview.required);
 
     // 5. Unknown model -> 400
     let (status, _) = send(
@@ -311,195 +318,7 @@ async fn patch_session_stores_migration_strategy() {
 }
 
 #[tokio::test]
-async fn fresh_strategy_omits_transcript_and_summarize_falls_back_to_as_is_on_compaction_failure() {
-    let fx = fixture();
-    let session_id = seed_session(&fx, "p1", "/tmp/mig-dispatch");
-    fx.state
-        .db
-        .insert_message(&Message::user(session_id, "secret prior question"))
-        .unwrap();
-    fx.state
-        .db
-        .insert_message(&Message::assistant(session_id, "secret prior answer"))
-        .unwrap();
-    fx.state
-        .db
-        .insert_message(&Message::user(session_id, "new prompt"))
-        .unwrap();
-
-    // Fresh: no transcript carried, carried=0, omitted=0
-    let fresh = first_message_with_note(
-        &fx.state,
-        session_id,
-        ExternalEngineKind::ClaudeCode,
-        "new prompt",
-        true,
-        MigrationStrategy::Fresh,
-    )
-    .await;
-    assert_eq!(fresh.prompt, "new prompt");
-    assert!(!fresh.prompt.contains("secret prior"));
-    assert_eq!(fresh.carried, 0);
-    assert_eq!(fresh.omitted, 0);
-    assert!(fresh.has_prior_context);
-    assert_eq!(fresh.strategy, MigrationStrategy::Fresh);
-
-    // Summarize with no native default model configured -> compaction fails -> falls back to AsIs
-    let fallback = first_message_with_note(
-        &fx.state,
-        session_id,
-        ExternalEngineKind::ClaudeCode,
-        "new prompt",
-        true,
-        MigrationStrategy::Summarize,
-    )
-    .await;
-    assert_eq!(fallback.strategy, MigrationStrategy::AsIs);
-    assert!(fallback.prompt.contains("secret prior question"));
-    assert_eq!(fallback.carried, 2);
-}
-
-#[tokio::test]
-async fn summarize_migration_runs_handoff_while_session_is_running() {
-    use async_trait::async_trait;
-    use futures_util::stream;
-    use mahcode_core::SessionStatus;
-    use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk};
-
-    struct StatusAssertingProvider {
-        db: Arc<Database>,
-        session_id: SessionId,
-        saw_running: Arc<std::sync::atomic::AtomicBool>,
-    }
-
-    #[async_trait]
-    impl LlmProvider for StatusAssertingProvider {
-        fn provider_name(&self) -> &'static str {
-            "status-asserting-stub"
-        }
-
-        async fn stream(&self, _req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
-            let status = self.db.get_session(&self.session_id).unwrap().unwrap().status;
-            assert_eq!(status, SessionStatus::Running, "session must be Running during summarize handoff");
-            self.saw_running.store(true, std::sync::atomic::Ordering::SeqCst);
-            Ok(Box::pin(stream::iter(vec![
-                Ok(StreamChunk::Content("Summary of prior work.".to_string())),
-                Ok(StreamChunk::Done(None)),
-            ])))
-        }
-    }
-
-    let mut fx = fixture();
-    let session_id = seed_session(&fx, "p1", "/tmp/mig-running");
-    fx.state
-        .db
-        .insert_message(&Message::user(session_id, "prior question"))
-        .unwrap();
-    fx.state
-        .db
-        .insert_message(&Message::assistant(session_id, "prior answer"))
-        .unwrap();
-    fx.state
-        .db
-        .insert_message(&Message::user(session_id, "next prompt"))
-        .unwrap();
-    fx.state
-        .db
-        .update_session_status(&session_id, SessionStatus::Running)
-        .unwrap();
-    fx.state
-        .db
-        .set_migration_summary_model(&session_id, Some("openai/gpt-4o"))
-        .unwrap();
-
-    let saw_running = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    fx.state.provider = Some(Arc::new(StatusAssertingProvider {
-        db: Arc::clone(&fx.state.db),
-        session_id,
-        saw_running: Arc::clone(&saw_running),
-    }));
-
-    let res = first_message_with_note(
-        &fx.state,
-        session_id,
-        ExternalEngineKind::ClaudeCode,
-        "next prompt",
-        true,
-        MigrationStrategy::Summarize,
-    )
-    .await;
-    assert!(saw_running.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(res.strategy, MigrationStrategy::Summarize);
-    assert!(res.prompt.contains("Summary of prior work."));
-    assert_eq!(
-        fx.state.db.get_session(&session_id).unwrap().unwrap().status,
-        SessionStatus::Running
-    );
-}
-
-#[tokio::test]
-async fn as_is_migration_drops_overflow_without_calling_a_summarizing_model() {
-    use async_trait::async_trait;
-    use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError};
-
-    struct PanickingProvider;
-
-    #[async_trait]
-    impl LlmProvider for PanickingProvider {
-        fn provider_name(&self) -> &'static str {
-            "panicking-stub"
-        }
-
-        async fn stream(&self, _req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
-            panic!("as_is migration must not invoke a summarizing model");
-        }
-    }
-
-    let mut fx = fixture();
-    let session_id = seed_session(&fx, "p1", "/tmp/mig-as-is");
-    // Oversized transcript: forces `portable_context` to truncate.
-    for i in 0..12 {
-        let filler = "x".repeat(10_000);
-        fx.state
-            .db
-            .insert_message(&Message::user(session_id, format!("q{i} {filler}")))
-            .unwrap();
-        fx.state
-            .db
-            .insert_message(&Message::assistant(session_id, format!("a{i} {filler}")))
-            .unwrap();
-    }
-    fx.state
-        .db
-        .insert_message(&Message::user(session_id, "new prompt"))
-        .unwrap();
-    // A native summarizer IS resolvable, so only the strategy gate can stop it.
-    fx.state.default_model = Some("openai/gpt-4o".to_string());
-    fx.state.provider = Some(Arc::new(PanickingProvider));
-
-    let res = first_message_with_note(
-        &fx.state,
-        session_id,
-        ExternalEngineKind::ClaudeCode,
-        "new prompt",
-        true,
-        MigrationStrategy::AsIs,
-    )
-    .await;
-
-    assert_eq!(res.strategy, MigrationStrategy::AsIs);
-    assert!(res.omitted > 0, "transcript should have overflowed");
-    assert!(res.prompt.contains(crate::engine_migration::OMITTED));
-    assert!(!res.prompt.contains("written by"));
-    assert_eq!(res.bridge_model, None);
-    assert_eq!(
-        res.method,
-        crate::engine_bridge_summary::MigrationMethod::Direct
-    );
-}
-
-#[tokio::test]
-async fn native_migration_records_last_engine_immediately_and_clears_preview_requirement() {
+async fn native_takeover_records_last_engine_immediately() {
     let fx = fixture();
     let session_id = seed_session(&fx, "p1", "/tmp/mig-native-immediate");
     fx.state
@@ -515,33 +334,15 @@ async fn native_migration_records_last_engine_immediately_and_clears_preview_req
         .insert_message(&Message::assistant(session_id, "prior reply"))
         .unwrap();
 
-    // Before migration, preview reports migration required.
-    let (status, body) = send(
-        &fx.router,
-        Method::GET,
-        &format!("/api/sessions/{session_id}/migration-preview?model=openai/gpt-4o"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let before: MigrationPreviewResponse = serde_json::from_value(body).unwrap();
-    assert!(before.required);
-
-    // Run native migration prep (before any turn completes).
+    // A native turn takes over: the engine is recorded at once.
     let record = fx.state.db.get_session(&session_id).unwrap().unwrap();
-    let mut history = crate::dispatch::load_session_history(&fx.state.db, &session_id).unwrap();
-    let cancel_token = crate::engine_migration::prepare_native_migration_or_cancel(
+    crate::engine_migration::start_native_turn(
         &fx.state,
         &record,
-        &mut history,
-        "follow up",
+        2,
         "openai/gpt-4o",
-    )
-    .await;
-    assert!(cancel_token.is_some());
-
-    // Immediately after migration prep, last_engine is native and preview no
-    // longer prompts for migration on follow-ups.
+        Default::default(),
+    );
     assert_eq!(
         fx.state
             .db

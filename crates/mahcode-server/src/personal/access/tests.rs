@@ -636,3 +636,67 @@ fn the_notice_says_what_was_decided() {
         "{text}"
     );
 }
+
+#[tokio::test]
+async fn an_answer_during_a_switch_summary_waits_and_arrives_once() {
+    use crate::bot_context_test_support::Kind;
+    let mut bot = bot().await;
+    // A large chat leaving Claude Code, summarized by a model held at a gate.
+    let model = crate::bot_context_test_support::fixture().model;
+    bot.state.provider = Some(model.clone());
+    bot.state.default_model = Some("mock/model".into());
+    bot.state.models.insert(
+        "mock/model".into(),
+        crate::routes::ConfiguredModel { name: None, context_window_tokens: None, vision: None },
+    );
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    *model.summary_gate.lock().unwrap() = Some(gate.clone());
+    for turn in 0..10 {
+        let filler = "x".repeat(24_000);
+        for message in [
+            mahcode_core::Message::user(bot.session, format!("q{turn} {filler}")),
+            mahcode_core::Message::assistant(bot.session, format!("a{turn}")),
+        ] {
+            bot.state.db.insert_message(&message).unwrap();
+        }
+    }
+    bot.state.db.set_last_engine(&bot.session, "claude_code").unwrap();
+    bot.state.db.set_preference(&format!("switch_choice:{}", bot.session), "native:summarize").unwrap();
+    let docs = bot.other("docs");
+    bot.ask(&docs, "read").await.unwrap();
+    let id = bot.pending().remove(0).id;
+
+    let state = bot.state.clone();
+    let session = bot.session;
+    let turn = tokio::spawn(crate::dispatch::dispatch_turn(state, session, "switch now".into(), None));
+    let asked = |kind: Kind| model.requests.lock().unwrap().iter().filter(|(k, _)| *k == kind).count();
+    for _ in 0..1000 {
+        if asked(Kind::Summary) == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(asked(Kind::Summary), 1);
+
+    // The owner answers while the summary runs.
+    requests::decide(&bot.state, &id, Answer::Allow).unwrap();
+    let delivering = deliver::pass(&bot.state);
+    gate.add_permits(4);
+    turn.await.unwrap();
+    for handle in delivering {
+        handle.await.unwrap();
+    }
+    for _ in 0..3 {
+        for handle in deliver::pass(&bot.state) {
+            handle.await.unwrap();
+        }
+    }
+    let rows = bot.state.db.list_messages(&bot.session).unwrap();
+    let at = |what: &str| -> Vec<usize> {
+        rows.iter().enumerate().filter(|(_, m)| m.content.contains(what)).map(|(i, _)| i).collect()
+    };
+    let (sent, answer) = (at("switch now"), at("[mahcode: The owner allowed"));
+    assert_eq!((sent.len(), answer.len()), (1, 1), "each exactly once");
+    assert!(sent[0] < answer[0]);
+    assert_eq!((asked(Kind::Summary), asked(Kind::Turn)), (1, 2));
+}

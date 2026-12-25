@@ -13,6 +13,7 @@ export interface WaitingMessages {
   /** Absent in view-only transcripts. Returns false when it could not be sent. */
   onForce?: (messageId: string) => boolean;
   compacting?: boolean;
+  summarizing?: boolean;
   compactingSince?: number | null;
   /** Messages held for a compaction can be taken back. */
   onRemove?: (messageId: string) => void;
@@ -40,7 +41,7 @@ function Elapsed({ since }: { since: number }) {
 }
 
 export function WaitingNote({ item }: { item: UserItem }) {
-  const { waiting, onForce, compacting = false, compactingSince = null, onRemove, onEdit } = useContext(WaitingContext);
+  const { waiting, onForce, compacting = false, summarizing = false, compactingSince = null, onRemove, onEdit } = useContext(WaitingContext);
   const [asked, setAsked] = useState(false);
   const entry = waiting.find((m) => m.id === item.key);
   const delivery = entry ? 'steering' : item.delivery;
@@ -50,7 +51,9 @@ export function WaitingNote({ item }: { item: UserItem }) {
   const label = compacting
     ? 'Sending after compaction'
     : held
-      ? 'Queued behind the current reply'
+      ? summarizing
+        ? 'Queued, sends after the summary'
+        : 'Queued behind the current reply'
       : delivery === 'sending'
         ? 'Sending'
         : delivery === 'queued'
