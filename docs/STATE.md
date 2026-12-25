@@ -6,6 +6,12 @@
 
 ---
 
+### Phone: back from a session to its bot (2026-12-26)
+
+- A session with an owner now has a 44px back arrow where the phone header had the menu button (menu: swipe right, or from the bot). The small "Back to" status link is gone; desktop is unchanged.
+- Android / browser back does the same. An open sidebar or dialog closes first, and there is at most one history entry (`lib/overlayHistory.ts` now keeps a stack behind it).
+- Checked in Chrome at 360 px, light and dark, against a throwaway daemon. Gates: `vitest` 2011 passed, `tsc -b`, production build, `check-naming.sh`. No Rust changes.
+
 ### Model switching: review follow-up (2026-12-25)
 
 - `agy` keeps only about 192,000 bytes of one stdin message and drops the rest from the end, the person's words included. Antigravity's carry budget now fits under that, so such a chat is asked about or summarized instead.

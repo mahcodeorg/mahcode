@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeHistory, settled } from '../testutil/history';
-import { openOverlayEntry, replaceHash } from './overlayHistory';
+import { dismissTopDialog, openOverlayEntry, replaceHash } from './overlayHistory';
 
 let history: ReturnType<typeof fakeHistory>;
 let heard: string[];
@@ -63,5 +63,74 @@ describe('the sidebar history entry', () => {
     history.back();
     await settled();
     expect(onBack).toHaveBeenCalledOnce();
+  });
+});
+
+describe('back from a session to its bot', () => {
+  const toBot = () => replaceHash('#/s/bot');
+
+  beforeEach(() => replaceHash('#/s/child'));
+
+  it('goes to the bot once, leaving nothing to come back to', async () => {
+    replaceHash('#/s/bot');
+    const release = openOverlayEntry(toBot, { navigation: true });
+    replaceHash('#/s/child');
+    history.back();
+    await settled();
+    release();
+    await settled();
+    expect(history.hashes()).toEqual(['#/s/bot']);
+    expect(heard).toEqual([]);
+  });
+
+  it('keeps one entry while moving between sessions', async () => {
+    openOverlayEntry(toBot, { navigation: true })();
+    const release = openOverlayEntry(toBot, { navigation: true });
+    replaceHash('#/s/other');
+    await settled();
+    expect(history.depth()).toBe(2);
+    release();
+    await settled();
+    expect(history.hashes()).toEqual(['#/s/other']);
+  });
+
+  it('closes an overlay first, even one registered earlier', async () => {
+    const onClose = vi.fn();
+    const onBot = vi.fn();
+    openOverlayEntry(onClose);
+    const release = openOverlayEntry(onBot, { navigation: true });
+    history.back();
+    await settled();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onBot).not.toHaveBeenCalled();
+    expect(history.depth()).toBe(2);
+    release();
+    await settled();
+    expect(history.depth()).toBe(1);
+  });
+
+  it('stays registered while back closes a dialog', async () => {
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('role', 'dialog');
+    dialog.addEventListener('keydown', (e) => e.key === 'Escape' && dialog.remove());
+    const onBot = vi.fn();
+    const release = openOverlayEntry(() => (dismissTopDialog() ? true : onBot()), { navigation: true });
+    history.back();
+    await settled();
+    expect(dialog.isConnected).toBe(false);
+    expect(onBot).not.toHaveBeenCalled();
+    history.back();
+    await settled();
+    expect(onBot).toHaveBeenCalledOnce();
+    release();
+  });
+
+  it('reuses the entry a reload left behind', async () => {
+    window.history.pushState({ mahcodeDrawer: true }, '');
+    const release = openOverlayEntry(toBot, { navigation: true });
+    expect(history.depth()).toBe(2);
+    release();
+    await settled();
+    expect(history.depth()).toBe(1);
   });
 });

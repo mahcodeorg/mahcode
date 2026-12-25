@@ -6,6 +6,8 @@ import { BotAvatar } from '../bots/BotAvatar';
 import { botAvatarMood } from '../bots/botVisuals';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { IconButton } from '../ui/primitives';
+import { useOverlayEntry } from '../ui/useOverlayEntry';
+import { dismissTopDialog } from '../../lib/overlayHistory';
 import { Elapsed } from './Elapsed';
 import type { SessionHeaderProps } from './SessionHeader';
 
@@ -74,7 +76,6 @@ function StatusLink({ icon, children, ...props }: {
   children: ReactNode;
   title: string;
   onClick: () => void;
-  'data-owner-session'?: string;
 }) {
   return (
     <button
@@ -88,7 +89,7 @@ function StatusLink({ icon, children, ...props }: {
   );
 }
 
-/** The phone-sized session bar: menu, identity and title, then 44px actions. */
+/** The phone-sized session bar: menu or back, identity and title, then 44px actions. */
 export function MobileSessionHeader({
   title,
   agent,
@@ -120,13 +121,22 @@ export function MobileSessionHeader({
   const since = phase === 'compacting' ? (compactingSince ?? turnStartedAt) : turnStartedAt;
   const engine = externalEngine(agent, model, title);
   const subagents = `${activeSubagents} subagent${activeSubagents > 1 ? 's' : ''}`;
+  const back = bot ? null : ownerSession;
+  // The system back button does what the arrow does, once any dialog is closed.
+  useOverlayEntry(Boolean(back), () => (dismissTopDialog() ? true : back?.onOpen()), { navigation: true });
 
   return (
     <header className="pt-safe relative z-header shrink-0 bg-panel after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-gradient-to-b after:from-[rgb(var(--panel))] after:to-transparent after:content-['']">
       <div className="flex h-14 items-center px-1">
-        <IconButton label="Open menu" onClick={onOpenMenu}>
-          <Menu className="h-5 w-5" />
-        </IconButton>
+        {back ? (
+          <IconButton label={`Back to ${back.title}`} onClick={back.onOpen} data-owner-session={back.title}>
+            <ArrowLeft className="h-5 w-5" />
+          </IconButton>
+        ) : (
+          <IconButton label="Open menu" onClick={onOpenMenu}>
+            <Menu className="h-5 w-5" />
+          </IconButton>
+        )}
         <div className="relative flex h-11 min-w-0 flex-1 items-center gap-2.5 pl-0.5">
           <Identity
             bot={bot}
@@ -138,7 +148,7 @@ export function MobileSessionHeader({
             <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs leading-4">
               <span
                 role="status"
-                className={clsx('tabular-nums', automation || ownerSession ? 'shrink-0' : 'truncate', TEXT[phase])}
+                className={clsx('tabular-nums', automation ? 'shrink-0' : 'truncate', TEXT[phase])}
               >
                 {phase === 'compacting' && 'Compacting'}
                 {phase === 'waiting' && 'Waiting for you'}
@@ -164,16 +174,6 @@ export function MobileSessionHeader({
                   onClick={automation.onOpen}
                 >
                   Run of {automation.name}
-                </StatusLink>
-              )}
-              {ownerSession && (
-                <StatusLink
-                  icon={<ArrowLeft className="h-3 w-3 shrink-0" aria-hidden />}
-                  title={`Back to ${ownerSession.title}`}
-                  onClick={ownerSession.onOpen}
-                  data-owner-session={ownerSession.title}
-                >
-                  Back to {ownerSession.title}
                 </StatusLink>
               )}
             </div>

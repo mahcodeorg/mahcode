@@ -59,14 +59,23 @@ describe('SessionHeader on a phone', () => {
     expect(html).toContain('title="2 subagents"');
   });
 
-  it('keeps the terminal toggle and the owner link', () => {
-    const html = render({
-      onToggleTerminal: () => undefined,
-      terminalCount: 3,
-      ownerSession: { title: 'Manager', onOpen: () => undefined },
-    });
+  it('keeps the terminal toggle', () => {
+    const html = render({ onToggleTerminal: () => undefined, terminalCount: 3 });
     expect(html).toContain('aria-label="Toggle project terminal"');
     expect(html).toContain('>3</span>');
-    expect(html).toContain('title="Back to Manager"');
+  });
+
+  it('leads back to the owner in place of the menu', () => {
+    const html = render({ ownerSession: { title: 'Manager', onOpen: () => undefined } });
+    expect(html).toContain('aria-label="Back to Manager"');
+    expect(html).toContain('lucide-arrow-left');
+    expect(html).not.toContain('Open menu');
+    expect(html).not.toContain('>Back to');
+  });
+
+  it('keeps the menu for a bot', () => {
+    const html = render({ bot, ownerSession: { title: 'Manager', onOpen: () => undefined } });
+    expect(html).toContain('aria-label="Open menu"');
+    expect(html).not.toContain('Back to Manager');
   });
 });
