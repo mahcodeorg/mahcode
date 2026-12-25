@@ -1970,3 +1970,10 @@ non-empty content. Not yet fixed.
 - The reconnect banner appears after 1 s and has "Retry now".
 - No relay or daemon change: an abandoned client stream is held up to 75 s but does not block a new one (limits 32 per machine, 16 per IP). No native project sync needed.
 - Wake to open, before → after. Direct (real daemon, web UI in headless Chrome, silent-cut TCP proxy): 60 s suspend 5.5 s → under 10 ms; 5 s switch 5.9 → 2.9 s; hung reconnect 5.9 s → under 10 ms; network up 2 s late 3.9 → 2.8 s. Relay (real sockets, Noise test responder instead of daemon and relay, Node not a browser): 60 s suspend 5.5 → 0.02 s; mid-handshake 13.5 → 0.02 s; channel backing off 12.7 → 0.02 s; 5 s switch 5.4 → 2.0 s; network up 2 s late 3.3 → 2.3 s. Not tried on a real phone.
+
+### `reload-all.sh` cleans up build leftovers (2026-12-25)
+
+- After a healthy daemon deploy, `scripts/clean-build.sh` removes this checkout's `target/debug`, empties `target/release` once it is over 15 GB (`RELEASE_LIMIT_GB`) and prunes Docker build cache unused for 7 days. `--no-clean` or `--no-daemon` skips it; it never fails the reload.
+- A profile folder is left alone when cargo holds its lock or a process runs from it, and all of `target/` when it is a symlink or cargo builds elsewhere.
+- `reload-all.sh` sets `MAHCODE_SKIP_DEBUG_BUILD=1`; plain `daemon.sh build` / `deploy` still build both.
+- Checked with stub `cargo`/`docker` and with real cargo 1.100 on Linux; `bash -n` and `check-naming.sh` clean. Not run: shellcheck (not installed), macOS, a real reload or Docker prune.
