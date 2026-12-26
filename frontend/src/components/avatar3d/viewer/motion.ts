@@ -43,8 +43,8 @@ export const POSED_BONES = [
 
 export const FACES = ['happy', 'relaxed', 'sad', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh', 'blink'] as const;
 
-/** Arms hang this far from the T pose, leaving room for sleeves and skirt. */
-const ARM_DOWN = 1.08;
+/** Arms hang relaxed from the T pose, leaving room for sleeves and skirt. */
+const ARM_DOWN = 1.22;
 const CLICK_SECONDS = 1.6;
 const DROP_SECONDS = 1.2;
 const WAVE_SECONDS = 2.6;
@@ -67,20 +67,20 @@ export function poseAt(input: MotionInput): Pose {
   const headX = clamp(-input.lookY * 0.18, -0.16, 0.16) * move;
 
   const bones: Pose['bones'] = {
-    spine: [breathe * 0.015, sway * 0.035, sway * 0.012],
-    chest: [breathe * 0.022, 0, 0],
+    spine: [breathe * 0.015, sway * 0.035, sway * 0.018],
+    chest: [breathe * 0.022, 0, -sway * 0.008],
     neck: [headX * 0.4, headY * 0.4, 0],
     head: [headX * 0.6 + breathe * 0.012, headY * 0.6 + sway * 0.03, sway * 0.035],
-    leftUpperArm: [-0.06, -0.06, -ARM_DOWN - breathe * 0.02],
-    leftLowerArm: [0, -0.32, -0.08],
-    leftHand: [0, 0, 0],
-    rightUpperArm: [-0.06, 0.06, ARM_DOWN + breathe * 0.02],
-    rightLowerArm: [0, 0.32, 0.08],
-    rightHand: [0, 0, 0],
-    leftUpperLeg: [0, 0, 0],
-    leftLowerLeg: [0, 0, 0],
-    rightUpperLeg: [0, 0, 0],
-    rightLowerLeg: [0, 0, 0],
+    leftUpperArm: [-0.08, -0.06, -ARM_DOWN - breathe * 0.02],
+    leftLowerArm: [0, -0.42, -0.04],
+    leftHand: [0, 0, 0.04],
+    rightUpperArm: [-0.08, 0.06, ARM_DOWN + breathe * 0.02],
+    rightLowerArm: [0, 0.42, 0.04],
+    rightHand: [0, 0, -0.04],
+    leftUpperLeg: [0, 0, -0.015 * sway],
+    leftLowerLeg: [0.02 * Math.max(0, sway), 0, 0],
+    rightUpperLeg: [0, 0, -0.015 * sway],
+    rightLowerLeg: [0.02 * Math.max(0, -sway), 0, 0],
   };
   const faces: Pose['faces'] = { relaxed: 0.25, blink: blinkAt(t) };
   let lift = 0;

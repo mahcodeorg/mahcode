@@ -215,13 +215,19 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
       loaded.springBoneManager?.setInitState();
       for (let i = 0; i < 20; i += 1) loaded.update(1 / 30);
       draw();
+      animation.setIdleLoop(mood === 'idle' && !options.still);
       run();
     },
     setMood(next) {
       if (next === mood) return;
       mood = next;
       moodSince = now();
-      animation.stop();
+      const shouldIdle = next === 'idle' && !options.still;
+      animation.setIdleLoop(shouldIdle);
+      if (!shouldIdle && animation.isPlaying()) {
+        animation.fadeOut();
+      }
+      if (!disposed && active && vrm) run();
     },
     setTalking(next) {
       talking = next;
