@@ -6,7 +6,7 @@ import { BASE, CHROME, WORK } from './config.mjs';
 /** Height headless Chrome keeps for its own window frame. */
 const WINDOW_CHROME = 87;
 
-export async function launch({ width, height, scale, mobile = false, sidebar, gpu = false }) {
+export async function launch({ width, height, scale, mobile = false, sidebar }) {
   const profile = fs.mkdtempSync(path.join(WORK, 'chrome-'));
   const browser = await puppeteer.launch({
     executablePath: CHROME,
@@ -15,8 +15,6 @@ export async function launch({ width, height, scale, mobile = false, sidebar, gp
     env: { PATH: '/usr/bin', HOME: profile, TZ: 'Europe/Lisbon', LANG: 'en_GB.UTF-8' },
     args: [
       '--lang=en-GB', '--force-color-profile=srgb', '--hide-scrollbars', '--font-render-hinting=none',
-      // Headless Chrome has no WebGL unless told to use the graphics card.
-      ...(gpu ? ['--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'] : []),
       // Screencast frames are only full size when the scale is set here, not by emulation.
       ...(mobile ? [] : [`--force-device-scale-factor=${scale}`, `--window-size=${width},${height + WINDOW_CHROME}`]),
     ],

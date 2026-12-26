@@ -6,7 +6,9 @@ const read = (path) => tool('read', { path });
 
 export const ASKS = {
   mondays: "We don't eat meat on Mondays.",
+  soup: 'What goes well with leek soup?',
   garlic: 'Is it too late to plant garlic?',
+  tomatoes: 'The tomatoes are finished for the year.',
   dinners: "Plan this week's dinners from our list. Friday we're out.",
   sowing: 'What can I sow now? Check the allotment folder.',
 };
@@ -16,6 +18,8 @@ export const SOWN = 'on a windowsill.';
 
 export const personalChat = [
   [ASKS.mondays, [{ text: "OK. I'll keep Mondays meat-free." }]],
+  [ASKS.soup, [{ text: 'Crusty bread, or cheese on toast if you want it more filling.' }]],
+  [ASKS.tomatoes, [{ text: 'Then clear the old plants and keep the canes for spring.' }]],
   [ASKS.garlic, [{ text: 'No. Plant it in the next few weeks, in a sunny spot that drains well.' }]],
   [ASKS.dinners, [
     { tools: [read('dinners.md')] },

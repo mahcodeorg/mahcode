@@ -7,7 +7,6 @@ import { record, encode, still } from './capture.mjs';
 import { seed, settle, say } from './seed.mjs';
 import { workersClip } from './reviewer.mjs';
 import { personalClip } from './personal.mjs';
-import { startAvatarServer } from './avatar-server.mjs';
 import { api, until } from './api.mjs';
 import { LINES } from './script-chat.mjs';
 import { BASE, PORT, sleep } from './config.mjs';
@@ -120,7 +119,6 @@ async function compact() {
 if (await portBusy(PORT)) throw new Error(`port ${PORT} is in use`);
 writeHome();
 const model = await startModel();
-const avatars = await startAvatarServer();
 const daemon = await startDaemon();
 try {
   const world = await seed();
@@ -147,8 +145,6 @@ try {
 } finally {
   await stopDaemon(daemon);
   model.close();
-  avatars.close();
-  avatars.closeAllConnections();
   model.closeAllConnections();
   console.log((await portBusy(PORT)) ? `port ${PORT} still busy` : `port ${PORT} is free`);
 }
