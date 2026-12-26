@@ -34,7 +34,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).toContain('aria-label="Bot settings sections"');
     expect(html).toContain('>General<');
     expect(html).toContain('>Avatar<');
-    expect(html).toContain('>Compaction<');
+    expect(html).toContain('>Utility model<');
     expect(html).toContain('>Schedules<');
 
     // General tab fields
@@ -58,7 +58,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).toContain('rounded-r-full bg-accent');
     expect(html).toContain('bg-sky-500/15');
     expect(html).toContain('bg-violet-500/15');
-    expect(html).toContain('bg-amber-500/15');
+    expect(html).toContain('bg-lime-500/15');
     expect(html).toContain('bg-emerald-500/15');
     expect(html).toContain('settings-section-enter');
     expect(html).toContain('data-section="general"');
@@ -141,7 +141,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(backdropHtml).toContain('Backdrop');
   });
 
-  it('opens directly on the Compaction tab with model picker, keep turns, and threshold slider without behavior checkboxes or prompt field', () => {
+  it('opens directly on the Utility model tab with model picker, keep turns, and threshold slider without behavior checkboxes or prompt field', () => {
     const html = renderToStaticMarkup(
       <BotSettingsForm
         bot={{
@@ -172,8 +172,16 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).toContain('value="300000"');
     expect(html).toContain('300k tokens');
     expect(html).toContain('Save failed');
+    expect(html).toContain('The model that works in the background for this bot');
+    expect(html).toContain('Shortening long chats');
+    expect(html).toContain('aria-label="Keep recent turns"');
+    // The nav names the page as Settings does, not "Compaction".
+    expect(html).toContain('Utility model');
+    expect(html).not.toContain('>Compaction<');
+    // The choice comes before the shortening settings.
+    expect(html.indexOf('General or Private')).toBeLessThan(html.indexOf('Shortening long chats'));
 
-    // Behavior checkboxes live in General, not Compaction
+    // Behavior checkboxes live in General, not Utility model
     expect(html).not.toContain('id="bot-auto-compact-idle"');
     expect(html).not.toContain('id="bot-keep-context"');
     expect(html).not.toContain('id="bot-quota-resume"');

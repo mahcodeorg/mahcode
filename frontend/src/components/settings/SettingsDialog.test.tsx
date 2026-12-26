@@ -56,7 +56,7 @@ describe('SettingsDialog', () => {
     }
     expect(html.indexOf('>General</h3>')).toBeGreaterThan(0);
     expect(html.indexOf('>Private</h3>')).toBeGreaterThan(html.indexOf('>General</h3>'));
-    expect(html).toContain('It never goes to the General model.');
+    expect(html).toContain('Never uses General.');
   });
 
   it('uses centered tonal surfaces without harsh borders or dashed callouts', () => {

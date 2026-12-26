@@ -3,13 +3,13 @@ import type { ApiClient } from '../../../api/http';
 import {
   getUtilityModels,
   putUtilityModels,
-  SECTION_LABEL,
   type UtilityModels,
   type UtilityModelsPatch,
   type UtilitySection,
 } from '../../../api/utilityModels';
 import type { ModelInfo } from '../../../api/types';
 import { PANELS_CLASS, UtilityPanel } from '../../utility/UtilityPanel';
+import { SectionSwitch } from '../../utility/SectionSwitch';
 import { WhyItMatters } from '../../utility/WhyItMatters';
 import { UTILITY_INTRO } from '../../utility/utilityText';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../SettingsParts';
@@ -99,19 +99,15 @@ export function UtilityModelsSection({ api, models = [] }: UtilityModelsSectionP
   const disabled = !saved || saving;
   const defaultRow = (kind: 'new_project_bots' | 'new_personal_bots', title: string) => (
     <SettingRow title={title}>
-      <select
-        aria-label={title}
-        className="min-h-[44px] rounded-lg border border-border bg-surface px-2.5 text-xs text-fg focus:border-accent focus:outline-none sm:min-h-[34px]"
-        value={saved?.[kind] ?? 'general'}
-        disabled={disabled}
-        onChange={(e) => void persist('defaults', { [kind]: e.target.value as UtilitySection })}
-      >
-        {(['general', 'private'] as const).map((section) => (
-          <option key={section} value={section}>
-            {SECTION_LABEL[section]}
-          </option>
-        ))}
-      </select>
+      <SectionSwitch
+        label={title}
+        value={saved ? saved[kind] : 'general'}
+        disabled={!saved}
+        onChange={(section) => {
+          // Not disabled while saving, so the keyboard keeps its place.
+          if (!saving) void persist('defaults', { [kind]: section });
+        }}
+      />
     </SettingRow>
   );
 
@@ -128,7 +124,7 @@ export function UtilityModelsSection({ api, models = [] }: UtilityModelsSectionP
     <div className="space-y-6">
       <SectionHeader title="Utility models" description={UTILITY_INTRO} />
       {note('load')}
-      <WhyItMatters compact />
+      <WhyItMatters />
       <div className="space-y-2">
         <div className={PANELS_CLASS.lg}>
           {(['general', 'private'] as const).map((section) => (
@@ -140,6 +136,7 @@ export function UtilityModelsSection({ api, models = [] }: UtilityModelsSectionP
               models={models}
               free={saved?.free_models ?? []}
               disabled={disabled}
+              loading={!saved}
               standIn={saved?.general_off ? null : undefined}
               waiting={Boolean(saved && !saved[section] && (section === 'private' || saved.general_off))}
               onChange={(model) => void persist(section, { [section]: model })}

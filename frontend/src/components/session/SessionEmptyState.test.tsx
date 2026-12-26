@@ -72,7 +72,7 @@ describe('SessionEmptyState', () => {
 
     // Prompt & sub-agent model setup card + trigger button
     expect(html).toContain('Prompt &amp; Model Setup');
-    expect(html).toContain('Compaction settings');
+    expect(html).toContain('Utility model settings');
     expect(html).toContain('Custom instructions set');
     expect(html).toContain('custom prompt');
 
@@ -106,7 +106,7 @@ describe('SessionEmptyState', () => {
     expect(html).toContain('Default role instructions');
     expect(html).toContain('General utility model');
     expect(html).toContain('Configurable per task');
-    expect(html).not.toContain('Compaction settings');
+    expect(html).not.toContain('Utility model settings');
     expect(html).toContain('Editable in bot overview');
   });
 

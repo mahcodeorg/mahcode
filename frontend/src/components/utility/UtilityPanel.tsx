@@ -1,25 +1,38 @@
-// One of the two utility models: what it is for, a picker, suggestions and
-// where the text goes. The two sit side by side and line up row by row.
+// One of the two utility models: the model first, then where its text goes (or
+// what happens without one), suggestions and what it is for. The two sit side by side and line up row by row.
 
+import { Briefcase, Check, Code2, Coffee, Globe, HeartPulse, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { useId } from 'react';
 import { SECTION_LABEL, type UtilitySection } from '../../api/utilityModels';
 import type { ModelInfo } from '../../api/types';
 import { ExternalLink } from '../onboarding/ChoiceCard';
-import { isNativeModel, ModelPicker, shortModelName } from '../session/ModelPicker';
+import { isNativeModel, shortModelName } from '../session/ModelPicker';
 import { Spinner } from '../ui/primitives';
+import { ModelControl } from './ModelControl';
+import { SectionTile } from './sectionIdentity';
+import { StatusLine } from './StatusLine';
 import { FREE_PRIVATE_WARNING, isFreeModel, privacyNote, recordsText } from './utilityNotes';
-import { emptyText, FACT_LABELS, SECTION_FACTS } from './utilityText';
+import { CHOOSE, emptyText, GOOD_FOR, TAGLINE } from './utilityText';
 
-export type Check = 'checking' | 'ok' | 'failed' | undefined;
+export type CheckState = 'checking' | 'ok' | 'failed' | undefined;
 
 /** The two panels: stacked on phones, from `side` up in columns with equal rows. */
 export const PANELS_CLASS = {
-  md: 'grid gap-3 md:grid-cols-2 md:grid-rows-[repeat(6,auto)]',
-  lg: 'grid gap-3 lg:grid-cols-2 lg:grid-rows-[repeat(6,auto)]',
+  md: 'grid gap-3 md:grid-cols-2 md:grid-rows-[repeat(5,auto)] md:gap-y-0',
+  lg: 'grid gap-3 lg:grid-cols-2 lg:grid-rows-[repeat(5,auto)] lg:gap-y-0',
 };
 const PANEL_ROWS = {
-  md: { panel: 'md:row-span-6 md:grid-rows-subgrid', facts: 'md:row-span-4 md:grid-rows-subgrid' },
-  lg: { panel: 'lg:row-span-6 lg:grid-rows-subgrid', facts: 'lg:row-span-4 lg:grid-rows-subgrid' },
+  md: 'md:row-span-5 md:grid-rows-subgrid',
+  lg: 'lg:row-span-5 lg:grid-rows-subgrid',
+};
+const GOOD_FOR_ICONS: Record<(typeof GOOD_FOR)[UtilitySection][number], LucideIcon> = {
+  Coding: Code2,
+  Public: Globe,
+  Everyday: Coffee,
+  Family: Users,
+  Health: HeartPulse,
+  Money: Wallet,
+  'Client work': Briefcase,
 };
 
 /** What a section may use: API models, and no recording ones for private work. */
@@ -57,6 +70,7 @@ export function UtilityPanel({
   side = 'md',
   standIn,
   waiting = false,
+  loading = false,
   onChange,
 }: {
   section: UtilitySection;
@@ -64,7 +78,7 @@ export function UtilityPanel({
   models: readonly ModelInfo[];
   /** Free models that answer without a key, best first. */
   free?: readonly string[];
-  check?: Check;
+  check?: CheckState;
   disabled?: boolean;
   /** Where the two panels go side by side. */
   side?: keyof typeof PANEL_ROWS;
@@ -72,6 +86,8 @@ export function UtilityPanel({
   standIn?: string | null;
   /** Nothing is chosen and nothing stands in, so work is waiting now. */
   waiting?: boolean;
+  /** What is chosen isn't known yet. */
+  loading?: boolean;
   onChange: (model: string | null) => void;
 }) {
   const heading = useId();
@@ -79,68 +95,33 @@ export function UtilityPanel({
   const offered = suggestions(section, models, free);
   const note = value ? privacyNote(value) : null;
   const title = SECTION_LABEL[section];
+  // Each block below is one row, kept even when empty so both panels line up.
   return (
     <section
       aria-labelledby={heading}
-      className={`grid min-w-0 content-start gap-y-1.5 rounded-xl border border-border bg-surface p-3 ${PANEL_ROWS[side].panel}`}
+      className={`grid min-w-0 content-start rounded-xl border border-border bg-surface p-3 sm:p-4 ${PANEL_ROWS[side]}`}
     >
-      <h3 id={heading} className="text-sm font-semibold text-fg">
-        {title}
-      </h3>
-      <dl className={`grid content-start gap-y-1.5 text-xs leading-snug ${PANEL_ROWS[side].facts}`}>
-        {(['what', 'pickFor', 'choose', 'empty'] as const).map((key) => (
-          <div key={key} className="flex gap-2">
-            <dt className="w-[4.75rem] shrink-0 font-medium text-fg">{FACT_LABELS[key]}</dt>
-            <dd className={`min-w-0 ${key === 'empty' && waiting ? 'text-warn' : 'text-muted'}`}>
-              {key === 'empty' ? emptyText(section, standIn) : SECTION_FACTS[section][key]}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <div className="min-w-0 space-y-2 pt-1">
-        {offered.length > 0 && (
-          <div role="group" aria-label={`Suggested ${title} models`} className="flex flex-wrap gap-1.5">
-            {offered.map((id) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={value === id}
-                disabled={disabled}
-                onClick={() => onChange(value === id ? null : id)}
-                className={`max-w-full truncate rounded-lg border px-2 py-1 text-xs transition-colors motion-reduce:transition-none ${
-                  value === id ? 'border-accent bg-accent/10 text-fg' : 'border-border text-muted hover:bg-raised'
-                }`}
-              >
-                {shortModelName(id, [...models])}
-                {recordsText(id) ? ' · records text' : ''}
-              </button>
-            ))}
-          </div>
-        )}
+      <div className="flex items-center gap-3">
+        <SectionTile section={section} />
+        <div className="min-w-0">
+          <h3 id={heading} className="text-[15px] font-semibold leading-tight text-fg">
+            {title}
+          </h3>
+          <p className="text-xs leading-snug text-muted">{TAGLINE[section]}</p>
+        </div>
+      </div>
+      <div className="min-w-0 pt-3">
         {usable.length > 0 ? (
-          <div className="flex items-center gap-1.5">
-            <div className="min-w-0 rounded-lg border border-border px-1">
-              <ModelPicker
-                models={usable}
-                value={value}
-                onChange={onChange}
-                placement="down"
-                nativeOnly
-                emptyLabel="Choose a model"
-                disabled={disabled}
-              />
-            </div>
-            {value && (
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => onChange(null)}
-                className="rounded-md px-2 py-1 text-xs text-muted hover:bg-fg/10 hover:text-fg"
-              >
-                Clear
-              </button>
-            )}
-          </div>
+          <ModelControl
+            groupLabel={`${title} model`}
+            models={usable}
+            value={value}
+            emptyLabel="Choose a model"
+            clearText="Clear"
+            clearLabel={`Clear ${title} model`}
+            disabled={disabled}
+            onChange={onChange}
+          />
         ) : (
           <p className="text-xs text-muted">
             {section === 'private'
@@ -148,35 +129,93 @@ export function UtilityPanel({
               : 'No model is available yet. Add one under Models & providers.'}
           </p>
         )}
-        {note && (
-          <p
-            className={`text-xs leading-relaxed ${section === 'private' && note.keepsText ? 'text-warn' : 'text-muted'}`}
-          >
-            {note.text}
-            {note.links.map((link) => (
-              <span key={link.href}>
-                {' '}
-                <ExternalLink href={link.href}>{link.label}</ExternalLink>.
-              </span>
-            ))}
-          </p>
+      </div>
+      <div className="min-w-0">
+        {!value && !loading && (
+          <div className="pt-2">
+            <StatusLine tone={waiting ? 'waiting' : 'calm'}>{emptyText(section, standIn)}</StatusLine>
+          </div>
         )}
-        {section === 'private' && value && isFreeModel(value) && (
-          <p className="text-xs leading-relaxed text-warn">{FREE_PRIVATE_WARNING}</p>
-        )}
-        <p role="status" className="flex items-center gap-1.5 text-xs text-muted empty:hidden">
-          {value && check === 'checking' && (
-            <>
-              <Spinner className="h-3 w-3 motion-reduce:animate-none" /> Checking that it answers…
-            </>
+        <div className={value ? 'space-y-1.5 pt-2' : undefined}>
+          {note && (
+            <p
+              className={`text-xs leading-relaxed ${section === 'private' && note.keepsText ? 'text-warn' : 'text-muted'}`}
+            >
+              {note.text}
+              {note.links.map((link) => (
+                <span key={link.href}>
+                  {' '}
+                  <ExternalLink href={link.href}>{link.label}</ExternalLink>.
+                </span>
+              ))}
+            </p>
           )}
-          {value && check === 'ok' && <span className="text-success">It answered just now.</span>}
-          {value && check === 'failed' && (
-            <span className="text-warn">
-              It didn’t answer just now. Check your computer’s internet connection or choose another.
+          {section === 'private' && value && isFreeModel(value) && (
+            <StatusLine tone="warn">{FREE_PRIVATE_WARNING}</StatusLine>
+          )}
+          <div role="status" className="empty:hidden">
+            {value && check === 'checking' && (
+              <p className="flex items-center gap-1.5 text-xs text-muted">
+                <Spinner className="h-3.5 w-3.5 motion-reduce:animate-none" /> Checking that it answers…
+              </p>
+            )}
+            {value && check === 'ok' && <StatusLine tone="ok">It answered just now.</StatusLine>}
+            {value && check === 'failed' && (
+              <StatusLine tone="warn">
+                It didn’t answer just now. Check your computer’s internet connection or choose another.
+              </StatusLine>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="min-w-0">
+        {offered.length > 0 && (
+          <div role="group" aria-label={`Suggested ${title} models`} className="flex flex-wrap items-center gap-x-1.5 pt-3 can-hover:gap-y-1.5">
+            <span aria-hidden="true" className="w-full text-2xs text-muted">
+              Suggested
             </span>
-          )}
-        </p>
+            {offered.map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={value === id}
+                disabled={disabled}
+                onClick={() => onChange(value === id ? null : id)}
+                className="group flex min-h-[44px] min-w-[44px] max-w-full items-center rounded-full outline-none disabled:opacity-50 can-hover:min-h-0"
+              >
+                <span
+                  className={`flex min-h-[32px] min-w-0 items-center gap-1 rounded-full border px-3 text-xs transition-colors group-focus-visible:ring-2 group-focus-visible:ring-accent motion-reduce:transition-none can-hover:min-h-[30px] ${
+                    value === id
+                      ? 'border-accent bg-accent/10 text-fg'
+                      : 'border-border text-muted group-hover:bg-raised group-hover:text-fg'
+                  }`}
+                >
+                  {value === id && <Check aria-hidden="true" className="h-3 w-3 shrink-0" />}
+                  <span className="truncate">
+                    {shortModelName(id, [...models])}
+                    {recordsText(id) ? ' · records text' : ''}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="min-w-0 pt-3">
+        <div className="space-y-2 border-t border-border/70 pt-3">
+          <ul aria-label={`${title} is good for`} className="flex flex-wrap gap-1.5">
+            {GOOD_FOR[section].map((use) => {
+              const Icon = GOOD_FOR_ICONS[use];
+              return (
+                <li key={use} className="flex items-center gap-1 rounded-md bg-raised px-2 py-1 text-xs text-fg">
+                  <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+                  {use}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-xs leading-relaxed text-muted">{CHOOSE[section]}</p>
+        </div>
       </div>
     </section>
   );

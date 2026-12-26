@@ -234,7 +234,7 @@ export function BotSetupSummaryCard({
             className="inline-flex items-center gap-1 rounded-md border border-border bg-raised px-2 py-1 text-[11px] font-medium text-fg transition-colors hover:border-accent/50 hover:text-accent"
           >
             <SlidersHorizontal className="h-3 w-3" aria-hidden />
-            Compaction settings
+            Utility model settings
           </button>
         ) : (
           <span className="text-[10px] text-faint">Editable in bot overview</span>

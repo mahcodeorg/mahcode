@@ -6,6 +6,14 @@
 
 ---
 
+### Utility models: easier to read, with icons; bot page renamed (web, 2026-12-27)
+
+- General and Private each have an icon and tint (lightning, sky; lock, violet) everywhere: Settings, first launch, bot settings, create dialog (`utility/sectionIdentity.tsx`).
+- A panel reads: header, full-width Model control with Clear, then the provider note or (only while nothing is chosen) a status line, suggestions, "good for" chips and one sentence on which model. The four-row table is gone. Amber means work is really waiting.
+- "Why it matters" is three points with icons; defaults for new bots are a General/Private switch.
+- A bot's "Compaction" settings page is now "Utility model" (same tile as Settings): the General/Private choice, then "Shortening long chats". The tab id is still `compaction`.
+- Frontend only. Checked in headless Chrome against a throwaway daemon with a local fake model, dark and light, 1440x900, 412x915, 360 px; no LLM calls. Not checked on a real phone, WebKit or with a screen reader.
+
 ### Utility models: own settings page, two cards per bot, clearer first launch (2026-12-26)
 
 - Settings > Utility models is a new page (`#/settings/utility`): what they do, why it matters, General and Private side by side, defaults for new bots, parallel calls. Models & providers no longer has them; every "choose a utility model" link opens the new page.

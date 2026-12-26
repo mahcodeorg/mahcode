@@ -318,7 +318,7 @@ export function BotOverview({
             <button
               type="button"
               onClick={() => onOpenSettings?.('compaction')}
-              title="Edit compaction settings"
+              title="Edit utility model settings"
               className="group min-w-0 flex-1 space-y-0.5 rounded-md px-1 py-0.5 text-left text-[10px] leading-4 text-faint transition-colors hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]"
             >
               <div className="truncate font-medium text-muted group-hover:text-fg">
