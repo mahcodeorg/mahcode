@@ -277,7 +277,7 @@ fn db_persistence_and_bot_view_propagation() {
 #[test]
 fn held_messages_separates_compaction_and_quota_reset() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(&dir.path().join("test.db")).unwrap();
+    let db = Database::open(dir.path().join("test.db")).unwrap();
     let project = crate::db::ProjectRecord {
         id: "proj-1".to_string(),
         path: dir.path().to_string_lossy().to_string(),
