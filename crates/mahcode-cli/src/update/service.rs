@@ -102,6 +102,34 @@ fn restart_command(runner: &dyn Runner) -> Result<(), CliError> {
     Ok(())
 }
 
+/// Poll `manager.status()` and the health endpoint until the restarted service
+/// is running with a new PID and answers healthy, ignoring transient status errors.
+pub(crate) async fn wait_for_restart<F, Fut>(
+    manager: &dyn ServiceManager,
+    old_pid: Option<u32>,
+    timeout: Duration,
+    mut health_check: F,
+) -> Result<(), CliError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<bool, CliError>>,
+{
+    let started = Instant::now();
+    while started.elapsed() < timeout {
+        if let Ok(status) = manager.status()
+            && status.state == ServiceState::Running
+            && status.pid != old_pid
+            && health_check().await?
+        {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Err(CliError::Daemon(
+        "updated, but the service did not become healthy; see `mahcode server logs`".into(),
+    ))
+}
+
 /// Restart and wait for the new process to answer.
 pub async fn restart(
     paths: &ServicePaths,
@@ -112,19 +140,10 @@ pub async fn restart(
     restart_command(runner)?;
     let manager = platform_manager(paths, runner)?;
     let host = probe_host(&service.host);
-    let started = Instant::now();
-    while started.elapsed() < HEALTH_WAIT {
-        let status = manager.status()?;
-        if status.state == ServiceState::Running
-            && status.pid != service.pid
-            && check_daemon_health(&host, service.port).await?
-        {
-            println!("mahcode is running at http://{host}:{}", service.port);
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-    Err(CliError::Daemon(
-        "updated, but the service did not become healthy; see `mahcode server logs`".into(),
-    ))
+    wait_for_restart(manager.as_ref(), service.pid, HEALTH_WAIT, || {
+        check_daemon_health(&host, service.port)
+    })
+    .await?;
+    println!("mahcode is running at http://{host}:{}", service.port);
+    Ok(())
 }

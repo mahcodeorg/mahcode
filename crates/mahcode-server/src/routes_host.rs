@@ -45,10 +45,12 @@ pub(crate) fn current_platform() -> &'static str {
 }
 
 pub(crate) fn read_hostname() -> String {
-    if let Ok(h) = std::env::var("HOSTNAME")
-        && !h.trim().is_empty()
-    {
-        return h.trim().to_string();
+    for var in ["HOSTNAME", "COMPUTERNAME"] {
+        if let Ok(h) = std::env::var(var)
+            && !h.trim().is_empty()
+        {
+            return h.trim().to_string();
+        }
     }
     if let Ok(content) = std::fs::read_to_string("/etc/hostname")
         && !content.trim().is_empty()

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::release::{Fetcher, Release, check_runs, listed_sha, run_tool, unpack_tar};
 use crate::error::CliError;
-use crate::service::bundle::sha256_file;
+use crate::service::bundle::{sha256_file, swap_bundle_dir};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledApp {
@@ -147,8 +147,8 @@ pub async fn stage(
     }))
 }
 
-/// Swap the new app in and record it.
-pub fn apply(staged: &StagedApp, home: &Path, version: &str) -> Result<(), CliError> {
+/// Swap the new app files into place without updating the install record yet.
+pub fn replace(staged: &StagedApp, home: &Path) -> Result<(), CliError> {
     let executable = &staged.installed.executable;
     if let Some(bundle) = bundle_of(executable) {
         // Beside the app, so both renames stay on its filesystem.
@@ -157,16 +157,40 @@ pub fn apply(staged: &StagedApp, home: &Path, version: &str) -> Result<(), CliEr
         let _ = std::fs::remove_dir_all(&new);
         let _ = std::fs::remove_dir_all(&old);
         run_tool("ditto", &[staged.source.as_os_str(), new.as_os_str()])?;
-        std::fs::rename(bundle, &old)?;
-        std::fs::rename(&new, bundle)?;
+        swap_bundle_dir(bundle, &new, &old)?;
         let _ = std::fs::remove_dir_all(&old);
     } else {
         let new = executable.with_extension("new");
         std::fs::copy(&staged.source, &new)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))?;
+        }
         std::fs::rename(&new, executable)?;
+        if let Some(parent) = staged.source.parent() {
+            let icon_src = parent.join("mahcode.png");
+            if icon_src.is_file() {
+                let icon_dst = home.join(".local/share/icons/hicolor/256x256/apps/mahcode.png");
+                if let Some(dir) = icon_dst.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::copy(&icon_src, &icon_dst);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Persist the installed app record after both daemon and app replacements succeed.
+pub fn write_record(staged: &StagedApp, home: &Path, version: &str) -> Result<(), CliError> {
+    let executable = &staged.installed.executable;
+    let record = record_path(home);
+    if let Some(dir) = record.parent() {
+        std::fs::create_dir_all(dir)?;
     }
     std::fs::write(
-        record_path(home),
+        record,
         format!(
             "path={}\nsha256={}\nversion={version}\n",
             executable.display(),
@@ -174,4 +198,11 @@ pub fn apply(staged: &StagedApp, home: &Path, version: &str) -> Result<(), CliEr
         ),
     )?;
     Ok(())
+}
+
+/// Swap the new app in and record it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn apply(staged: &StagedApp, home: &Path, version: &str) -> Result<(), CliError> {
+    replace(staged, home)?;
+    write_record(staged, home, version)
 }

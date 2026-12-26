@@ -87,7 +87,7 @@ jobs:
         env:
           # Lets `mahcode update` replace this binary.
           MAHCODE_RELEASE_BUILD: "1"
-        run: cargo build --release --bin mahcode
+        run: cargo build --release --locked --bin mahcode
 
       - name: Package release archive
         shell: bash
@@ -153,7 +153,7 @@ jobs:
         env:
           # Lets `mahcode update` replace this binary.
           MAHCODE_RELEASE_BUILD: "1"
-        run: cargo build --release --bin mahcode
+        run: cargo build --release --locked --bin mahcode
 
       - name: Package release archive
         shell: bash

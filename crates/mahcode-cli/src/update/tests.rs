@@ -247,3 +247,187 @@ fn only_a_service_running_this_binary_is_restarted() {
         .unwrap();
     assert_eq!((running.port, running.pid), (5050, Some(42)));
 }
+
+#[tokio::test]
+async fn stage_never_downgrades_newer_installed_app() {
+    let work = tempfile::tempdir().unwrap();
+    let home = work.path().join("home");
+    let exe = install(&home);
+    // Mark the installed app as newer than release v2.0.0.
+    let newer_app = InstalledApp {
+        executable: home.join(".local/bin/mahcode-gui"),
+        version: "3.0.0".into(),
+    };
+    let files = published(&work.path().join("assets"), true);
+    let plan = Plan {
+        current: "1.0.0",
+        exe: &exe,
+        home: &home,
+        target: TARGET,
+    };
+    let release = Release { tag: "v2.0.0".into() };
+    let staged = stage(&files, &plan, &release, Some(&newer_app))
+        .await
+        .unwrap();
+    assert!(staged.binary.is_some(), "older daemon should still stage");
+    assert!(staged.app.is_none(), "newer app must not be downgraded");
+}
+
+#[tokio::test]
+async fn apply_rolls_back_daemon_when_app_replace_fails() {
+    let work = tempfile::tempdir().unwrap();
+    let home = work.path().join("home");
+    let exe = install(&home);
+    let files = published(&work.path().join("assets"), true);
+    let plan = Plan {
+        current: "1.0.0",
+        exe: &exe,
+        home: &home,
+        target: TARGET,
+    };
+    let release = Release { tag: "v2.0.0".into() };
+    let installed_app = app::installed(&home).unwrap();
+    let mut staged = stage(&files, &plan, &release, installed_app.as_ref())
+        .await
+        .unwrap();
+
+    // Remove the staged app source to force app::replace() to fail.
+    let app_dir = staged.dir.join(format!("mahcode-gui-2.0.0-{TARGET}"));
+    std::fs::remove_dir_all(&app_dir).unwrap();
+    assert!(staged.app.is_some());
+
+    let err = apply(&staged, &plan, &release).unwrap_err();
+    assert!(!err.to_string().is_empty());
+    assert!(
+        read(&exe).contains("old-daemon"),
+        "daemon binary must be rolled back when app replacement fails"
+    );
+    assert_eq!(
+        app::installed(&home).unwrap().unwrap().version,
+        "1.0.0",
+        "app-install record must not advance on failure"
+    );
+    // Keep staged alive until after assertions.
+    let _ = staged.binary.take();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn linux_update_sets_executable_mode_and_refreshes_icon() {
+    let work = tempfile::tempdir().unwrap();
+    let home = work.path().join("home");
+    let exe = install(&home);
+    let assets_dir = work.path().join("assets");
+    let daemon_tar = archive(
+        &assets_dir,
+        &format!("mahcode-2.0.0-{TARGET}"),
+        "mahcode",
+        "new-daemon",
+    );
+    // Build GUI tarball with mahcode-gui (non-executable inside staging checked after copy)
+    // and mahcode.png icon.
+    let gui_dir_name = format!("mahcode-gui-2.0.0-{TARGET}");
+    let gui_dir = assets_dir.join(&gui_dir_name);
+    script(&gui_dir.join("mahcode-gui"), "new-app");
+    std::fs::write(gui_dir.join("mahcode.png"), b"PNG-ICON-V2").unwrap();
+    let gui_tar_path = assets_dir.join(format!("{gui_dir_name}.tar.gz"));
+    release::run_tool(
+        "tar",
+        &[
+            "-czf".as_ref(),
+            gui_tar_path.as_os_str(),
+            "-C".as_ref(),
+            assets_dir.as_os_str(),
+            gui_dir_name.as_ref(),
+        ],
+    )
+    .unwrap();
+    let gui_tar = std::fs::read(&gui_tar_path).unwrap();
+
+    let daemon_name = format!("mahcode-2.0.0-{TARGET}.tar.gz");
+    let gui_name = format!("{gui_dir_name}.tar.gz");
+    let sums = format!(
+        "{}  {daemon_name}\n{}  {gui_name}\n",
+        sha(&daemon_tar),
+        sha(&gui_tar)
+    );
+    let mut map = HashMap::new();
+    map.insert(asset_url("v2.0.0", &daemon_name), daemon_tar);
+    map.insert(asset_url("v2.0.0", &gui_name), gui_tar);
+    map.insert(asset_url("v2.0.0", "SHA256SUMS"), sums.into_bytes());
+    let files = Files(map);
+
+    run(&home, &files).await.unwrap();
+
+    let gui = home.join(".local/bin/mahcode-gui");
+    let mode = std::fs::metadata(&gui).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o755, "updated mahcode-gui must be executable (0755)");
+
+    let icon_dst = home.join(".local/share/icons/hicolor/256x256/apps/mahcode.png");
+    assert_eq!(std::fs::read(&icon_dst).unwrap(), b"PNG-ICON-V2");
+    assert!(read(&exe).contains("new-daemon"));
+}
+
+struct FlakyStatusManager {
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl crate::service::ServiceManager for FlakyStatusManager {
+    fn label(&self) -> String {
+        "flaky".into()
+    }
+    fn definition_path(&self) -> &Path {
+        Path::new("/tmp/flaky")
+    }
+    fn render(&self, _spec: &crate::service::ServiceSpec) -> String {
+        String::new()
+    }
+    fn parse_binary(&self, _definition: &str) -> Option<PathBuf> {
+        None
+    }
+    fn status(&self) -> Result<crate::service::ServiceStatus, CliError> {
+        let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if n == 0 {
+            return Err(CliError::Daemon("transient systemctl error".into()));
+        }
+        Ok(crate::service::ServiceStatus {
+            state: crate::service::ServiceState::Running,
+            pid: Some(99),
+            detail: None,
+        })
+    }
+    fn reload(&self, _changed: bool) -> Result<(), CliError> {
+        Ok(())
+    }
+    fn start(&self, _changed: bool) -> Result<(), CliError> {
+        Ok(())
+    }
+    fn restart(&self, _changed: bool) -> Result<(), CliError> {
+        Ok(())
+    }
+    fn stop(&self) -> Result<(), CliError> {
+        Ok(())
+    }
+    fn remove(&self) -> Result<(), CliError> {
+        Ok(())
+    }
+    fn log_command(&self, _log_file: &Path, _lines: usize, _follow: bool) -> (String, Vec<String>) {
+        ("true".into(), vec![])
+    }
+}
+
+#[tokio::test]
+async fn wait_for_restart_ignores_transient_status_errors() {
+    let mgr = FlakyStatusManager {
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    };
+    service::wait_for_restart(&mgr, Some(42), std::time::Duration::from_secs(2), || async {
+        Ok(true)
+    })
+    .await
+    .expect("transient status error should be tolerated until service recovers");
+    assert!(
+        mgr.calls.load(std::sync::atomic::Ordering::SeqCst) >= 2,
+        "status should have been polled again after the transient error"
+    );
+}

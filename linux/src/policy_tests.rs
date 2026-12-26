@@ -1,4 +1,9 @@
-use crate::policy::{NavigationDecision, classify_navigation, offline_html, url_origin};
+use std::time::{Duration, Instant};
+
+use crate::policy::{
+    CRASH_WINDOW, CrashTracker, NavigationDecision, classify_navigation, crash_html,
+    is_trusted_origin, offline_html, should_show_offline_page, url_origin,
+};
 
 #[test]
 fn classifies_same_origin_and_external_links() {
@@ -34,4 +39,42 @@ fn parses_http_origins_and_escapes_offline_html() {
     let html = offline_html("http://127.0.0.1:4040", "<script>alert(1)</script>");
     assert!(!html.contains("<script>alert(1)</script>"));
     assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+}
+
+#[test]
+fn offline_page_ignores_cancelled_data_and_non_target_uris() {
+    let app = "http://127.0.0.1:4040";
+    assert!(should_show_offline_page(app, app, false));
+    assert!(!should_show_offline_page(app, app, true));
+    assert!(!should_show_offline_page("data:text/html,hi", app, false));
+    assert!(!should_show_offline_page("https://example.com/", app, false));
+}
+
+#[test]
+fn trusted_origin_checks_app_origin_and_loopback() {
+    let app = "https://mahcode.internal:8443";
+    assert!(is_trusted_origin("https://mahcode.internal:8443/chat", app));
+    assert!(is_trusted_origin("http://127.0.0.1:4040/", app));
+    assert!(!is_trusted_origin("https://evil.example.com/", app));
+    assert!(!is_trusted_origin("file:///etc/passwd", app));
+}
+
+#[test]
+fn crash_tracker_caps_reloads_and_recovers_after_window_or_reset() {
+    let mut tracker = CrashTracker::default();
+    let t0 = Instant::now();
+    assert!(tracker.record_and_should_reload(t0));
+    assert!(tracker.record_and_should_reload(t0 + Duration::from_secs(5)));
+    assert!(!tracker.record_and_should_reload(t0 + Duration::from_secs(10)));
+
+    // After the rolling window elapses, automatic reload is allowed again.
+    assert!(tracker.record_and_should_reload(t0 + CRASH_WINDOW + Duration::from_secs(11)));
+    tracker.reset();
+    assert!(tracker.record_and_should_reload(t0 + CRASH_WINDOW + Duration::from_secs(12)));
+
+    let html = crash_html("http://127.0.0.1:4040/<x>");
+    assert!(html.contains("Reload"));
+    assert!(!html.contains("setTimeout"));
+    assert!(!html.contains("<x>"));
+    assert!(html.contains("&lt;x&gt;"));
 }

@@ -33,6 +33,17 @@ fn unit_quotes_paths_with_spaces() {
 }
 
 #[test]
+fn parse_binary_respects_escaped_quotes_and_backslashes() {
+    let runner = FakeRunner::new(|_, _| ok(""));
+    let mgr = Systemd::new(&runner, "/u".into(), "/e".into());
+    let unit = "[Service]\nExecStart=\"/opt/a\\\"b\\\\c/mahcode\" serve --port 4040\n";
+    assert_eq!(
+        mgr.parse_binary(unit),
+        Some(PathBuf::from("/opt/a\"b\\c/mahcode"))
+    );
+}
+
+#[test]
 fn show_parsing_maps_states() {
     let running =
         parse_show("LoadState=loaded\nActiveState=active\nSubState=running\nMainPID=77\n");

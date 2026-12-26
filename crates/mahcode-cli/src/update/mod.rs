@@ -86,21 +86,58 @@ pub async fn stage(
         release::check_runs(&binary)?;
         staged.binary = Some(binary);
     }
-    if let Some(installed) = installed_app.filter(|a| a.version != version) {
+    if let Some(installed) = installed_app.filter(|a| is_newer(version, &a.version)) {
         staged.app = app::stage(fetcher, release, &sums, installed, plan.target, &staged.dir).await?;
     }
     Ok(staged)
 }
 
-/// Move the staged files into place.
+fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    name.push(".old");
+    path.with_file_name(name)
+}
+
+/// Move the staged files into place. The daemon binary is replaced first (with
+/// a `.old` backup rolled back if app replacement fails), and the `app-install`
+/// record is only written once both replacements succeed.
 pub fn apply(staged: &Staged, plan: &Plan<'_>, release: &Release) -> Result<(), CliError> {
-    if let Some(app) = &staged.app {
-        app::apply(app, plan.home, release.version())?;
-        println!("Updated the desktop app at {}.", app.location().display());
-    }
+    let mut exe_backup: Option<PathBuf> = None;
     if let Some(binary) = &staged.binary {
-        std::fs::rename(binary, plan.exe)?;
+        let backup = backup_path(plan.exe);
+        let _ = std::fs::remove_file(&backup);
+        let had_existing = plan.exe.exists();
+        if had_existing {
+            std::fs::rename(plan.exe, &backup)?;
+            exe_backup = Some(backup);
+        }
+        if let Err(err) = std::fs::rename(binary, plan.exe) {
+            if let Some(backup) = exe_backup.take() {
+                let _ = std::fs::rename(&backup, plan.exe);
+            }
+            return Err(err.into());
+        }
+    }
+    if let Some(app) = &staged.app {
+        if let Err(err) = app::replace(app, plan.home) {
+            if let Some(backup) = exe_backup.take() {
+                let _ = std::fs::rename(&backup, plan.exe);
+            }
+            return Err(err);
+        }
+        app::write_record(app, plan.home, release.version())?;
+    }
+    if let Some(backup) = exe_backup {
+        let _ = std::fs::remove_file(&backup);
+    }
+    if staged.binary.is_some() {
         println!("Updated {} to {}.", plan.exe.display(), release.version());
+    }
+    if let Some(app) = &staged.app {
+        println!("Updated the desktop app at {}.", app.location().display());
     }
     Ok(())
 }

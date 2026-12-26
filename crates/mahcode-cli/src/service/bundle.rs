@@ -63,6 +63,22 @@ impl SigningConfig {
     }
 }
 
+/// Swap `staging` into `target`, moving any existing `target` aside to `old`.
+/// If the second rename fails, `old` is restored back to `target`.
+pub(crate) fn swap_bundle_dir(target: &Path, staging: &Path, old: &Path) -> Result<(), CliError> {
+    let had_existing = target.exists();
+    if had_existing {
+        std::fs::rename(target, old)?;
+    }
+    if let Err(err) = std::fs::rename(staging, target) {
+        if had_existing {
+            let _ = std::fs::rename(old, target);
+        }
+        return Err(err.into());
+    }
+    Ok(())
+}
+
 /// Result of [`AgentBundle::prepare`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
@@ -337,10 +353,7 @@ impl<'a> AgentBundle<'a> {
         // Swap in with renames: a running daemon keeps its open executable.
         let old = self.root.with_extension("app.old");
         let _ = std::fs::remove_dir_all(&old);
-        if self.root.exists() {
-            std::fs::rename(&self.root, &old)?;
-        }
-        std::fs::rename(&staging, &self.root)?;
+        swap_bundle_dir(&self.root, &staging, &old)?;
         let _ = std::fs::remove_dir_all(&old);
         let root = self.root.display().to_string();
         let _ = self.runner.run(LSREGISTER, &["-f", &root]);

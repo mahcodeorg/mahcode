@@ -70,16 +70,26 @@ INSTALLED_BIN="$BIN_DIR/mahcode-gui"
 install_icon() {
     local icon_dir="$DATA_HOME/icons/hicolor/256x256/apps"
     local icon_dst="$icon_dir/mahcode.png"
+    local svg="$PROJECT_ROOT/macos/AppIcon.svg"
     mkdir -p "$icon_dir"
-    if [[ -f "$icon_dst" ]]; then
+    if [[ ! -f "$svg" ]]; then
         return 0
     fi
-    local svg="$PROJECT_ROOT/macos/AppIcon.svg"
-    if [[ -f "$svg" ]]; then
-        if command -v rsvg-convert >/dev/null 2>&1; then
-            rsvg-convert -w 256 -h 256 "$svg" -o "$icon_dst"
-        elif command -v magick >/dev/null 2>&1; then
-            magick -background none "$svg" -resize 256x256 "$icon_dst"
+    if [[ -f "$icon_dst" && ! "$svg" -nt "$icon_dst" ]]; then
+        return 0
+    fi
+    local tmp_icon="$icon_dir/.mahcode.png.tmp.$$"
+    if command -v rsvg-convert >/dev/null 2>&1; then
+        if rsvg-convert -w 256 -h 256 "$svg" -o "$tmp_icon"; then
+            mv -f "$tmp_icon" "$icon_dst"
+        else
+            rm -f "$tmp_icon"
+        fi
+    elif command -v magick >/dev/null 2>&1; then
+        if magick -background none "$svg" -resize 256x256 "$tmp_icon"; then
+            mv -f "$tmp_icon" "$icon_dst"
+        else
+            rm -f "$tmp_icon"
         fi
     fi
 }
@@ -95,7 +105,7 @@ if [[ "$INSTALL" -eq 1 ]]; then
 Version=1.0
 Name=Mahcode
 Comment=mahcode desktop client (WebKitGTK)
-Exec=$INSTALLED_BIN
+Exec="$INSTALLED_BIN"
 Terminal=false
 Type=Application
 Icon=mahcode

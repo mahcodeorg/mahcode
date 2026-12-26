@@ -134,6 +134,14 @@ fn spawn_detached(config: &MahcodeConfig, host: &str, port: u16, url: &str) -> R
     command.stdin(std::process::Stdio::null());
     command.stdout(std::process::Stdio::null());
     command.stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    }
     configure_spawned_daemon(&mut command, config)?;
     let child = command
         .spawn()
@@ -218,7 +226,7 @@ pub fn open_browser(url: &str) -> Result<(), CliError> {
 
     let mut command = std::process::Command::new(opener);
     if cfg!(target_os = "windows") {
-        command.args(["/c", "start"]);
+        command.args(["/c", "start", ""]);
     }
     command.arg(url);
 

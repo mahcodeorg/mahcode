@@ -131,10 +131,11 @@ impl ServicePaths {
         }
     }
 
-    /// Paths for the current user (`$HOME`).
+    /// Paths for the current user (`$HOME`, falling back to `%USERPROFILE%`).
     pub fn current() -> Result<Self, CliError> {
         let home = std::env::var_os("HOME")
             .filter(|h| !h.is_empty())
+            .or_else(|| std::env::var_os("USERPROFILE").filter(|h| !h.is_empty()))
             .ok_or_else(|| CliError::Daemon("HOME is not set".to_string()))?;
         Ok(Self::new(Path::new(&home)))
     }
@@ -186,20 +187,26 @@ impl ServiceSpec {
         if let Some(path) = env_file::get(&self.env, "PATH") {
             return path.to_string();
         }
-        let home = self.home.display();
-        [
-            "/opt/homebrew/bin".to_string(),
-            "/opt/homebrew/sbin".to_string(),
-            format!("{home}/.cargo/bin"),
-            format!("{home}/.local/bin"),
-            format!("{home}/.bin"),
-            "/usr/local/bin".to_string(),
-            "/usr/bin".to_string(),
-            "/bin".to_string(),
-            "/usr/sbin".to_string(),
-            "/sbin".to_string(),
-        ]
-        .join(":")
+        let dirs = [
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/opt/homebrew/sbin"),
+            self.home.join(".cargo/bin"),
+            self.home.join(".local/bin"),
+            self.home.join(".bin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/bin"),
+            PathBuf::from("/usr/sbin"),
+            PathBuf::from("/sbin"),
+        ];
+        std::env::join_paths(&dirs)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| {
+                dirs.iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(":")
+            })
     }
 }
 
@@ -238,17 +245,40 @@ pub fn resolve_binary(
     }
 }
 
-/// Value following `flag` in a rendered definition (plist or unit).
+/// Value following exact `flag` in a rendered definition (plist or systemd unit).
 pub fn definition_arg(text: &str, flag: &str) -> Option<String> {
-    let idx = text.find(flag)?;
-    let rest = &text[idx + flag.len()..];
-    let rest = rest.trim_start_matches("</string>").trim_start();
-    let rest = rest.strip_prefix("<string>").unwrap_or(rest);
-    let value: String = rest
-        .chars()
-        .take_while(|c| !c.is_whitespace() && *c != '<')
-        .collect();
-    (!value.is_empty()).then_some(value)
+    if text.contains("<string>") {
+        let needle = format!("<string>{flag}</string>");
+        let mut rest = text;
+        while let Some(idx) = rest.find(&needle) {
+            let after = &rest[idx + needle.len()..];
+            let trimmed = after.trim_start();
+            if let Some(value_start) = trimmed.strip_prefix("<string>")
+                && let Some(end) = value_start.find("</string>")
+            {
+                let value = &value_start[..end];
+                if !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+            rest = after;
+        }
+        return None;
+    }
+
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some(exec) = trimmed.strip_prefix("ExecStart=") {
+            let tokens = systemd::split_exec_start(exec.trim());
+            let mut iter = tokens.into_iter();
+            while let Some(tok) = iter.next() {
+                if tok == flag {
+                    return iter.next().filter(|v| !v.is_empty());
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Port the installed service definition serves on, if any.
