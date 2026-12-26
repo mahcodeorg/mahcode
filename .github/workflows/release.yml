@@ -63,9 +63,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The speech engine (voice messages) is C++ built with CMake.
-      - name: Install CMake
-        run: apt-get update && apt-get install -y --no-install-recommends cmake
+      # The speech engine (voice messages) is C++ built with CMake; the desktop
+      # app needs GTK 3 and WebKitGTK 4.1, and rsvg-convert for its icon.
+      - name: Install build dependencies
+        run: >-
+          apt-get update && apt-get install -y --no-install-recommends
+          cmake pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-bin
 
       - uses: actions/setup-node@v4
         with:
@@ -81,6 +84,9 @@ jobs:
           npm --prefix frontend run build
 
       - name: Build release binary
+        env:
+          # Lets `mahcode update` replace this binary.
+          MAHCODE_RELEASE_BUILD: "1"
         run: cargo build --release --bin mahcode
 
       - name: Package release archive
@@ -96,10 +102,25 @@ jobs:
           done
           tar -czf "${stage}.tar.gz" "${stage}"
 
+      # Installed by scripts/install.sh next to the daemon.
+      - name: Build and package the desktop app
+        shell: bash
+        run: |
+          cargo build --release --locked --manifest-path linux/Cargo.toml
+          ver="$(tr -d '[:space:]' < VERSION)"
+          stage="mahcode-gui-${ver}-${{ matrix.target }}"
+          mkdir -p "${stage}"
+          cp linux/target/release/mahcode-gui "${stage}/"
+          strip "${stage}/mahcode-gui"
+          rsvg-convert -w 256 -h 256 macos/AppIcon.svg -o "${stage}/mahcode.png"
+          tar -czf "${stage}.tar.gz" "${stage}"
+
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
-          path: mahcode-*.tar.gz
+          path: |
+            mahcode-*.tar.gz
+            mahcode-*.zip
           if-no-files-found: error
           retention-days: 1
 
@@ -129,6 +150,9 @@ jobs:
           npm --prefix frontend run build
 
       - name: Build release binary
+        env:
+          # Lets `mahcode update` replace this binary.
+          MAHCODE_RELEASE_BUILD: "1"
         run: cargo build --release --bin mahcode
 
       - name: Package release archive
@@ -144,10 +168,23 @@ jobs:
           done
           tar -czf "${stage}.tar.gz" "${stage}"
 
+      # macos-app.sh needs a bash newer than the system's 3.2 when no signing
+      # keychain is configured. The app is ad-hoc signed; a notarized build
+      # would be published under the same asset name.
+      - name: Build and package the desktop app
+        run: |
+          brew install bash
+          "$(brew --prefix)/bin/bash" scripts/macos-app.sh --skip-web --no-dmg
+          ver="$(tr -d '[:space:]' < VERSION)"
+          # ditto keeps the signature, permissions and extended attributes.
+          ditto -c -k --keepParent target/macos/mahcode.app "mahcode-app-${ver}-${{ matrix.target }}.zip"
+
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
-          path: mahcode-*.tar.gz
+          path: |
+            mahcode-*.tar.gz
+            mahcode-*.zip
           if-no-files-found: error
           retention-days: 1
 
@@ -163,9 +200,17 @@ jobs:
           pattern: release-*
           merge-multiple: true
 
+      # All or nothing: a missing daemon or app asset fails the release.
       - name: Generate SHA256SUMS
         working-directory: dist
-        run: sha256sum *.tar.gz > SHA256SUMS
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          assets=()
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            assets+=("mahcode-${ver}-${target}.tar.gz" "mahcode-gui-${ver}-${target}.tar.gz")
+          done
+          assets+=("mahcode-${ver}-aarch64-apple-darwin.tar.gz" "mahcode-app-${ver}-aarch64-apple-darwin.zip")
+          sha256sum "${assets[@]}" > SHA256SUMS
 
       - name: Create GitHub Release
         env:

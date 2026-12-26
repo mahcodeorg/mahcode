@@ -1,0 +1,139 @@
+//! The desktop app the installer added, recorded in
+//! `~/.local/share/mahcode/app-install` as the path and checksum of its
+//! executable. A copy that no longer matches was rebuilt or replaced by
+//! someone else and is left alone.
+
+use std::path::{Path, PathBuf};
+
+use super::release::{Fetcher, Release, check_runs, listed_sha, run_tool, unpack_tar};
+use crate::error::CliError;
+use crate::service::bundle::sha256_file;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledApp {
+    pub executable: PathBuf,
+    pub version: String,
+}
+
+/// A downloaded app, ready to replace the installed one.
+pub struct StagedApp {
+    source: PathBuf,
+    installed: InstalledApp,
+}
+
+impl StagedApp {
+    /// What gets replaced: the `.app` directory on macOS, else the executable.
+    pub fn location(&self) -> &Path {
+        bundle_of(&self.installed.executable).unwrap_or(&self.installed.executable)
+    }
+}
+
+fn bundle_of(executable: &Path) -> Option<&Path> {
+    executable
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|e| e == "app"))
+}
+
+fn record_path(home: &Path) -> PathBuf {
+    home.join(".local/share/mahcode/app-install")
+}
+
+/// The app the installer put here, if it is still that one.
+pub fn installed(home: &Path) -> Result<Option<InstalledApp>, CliError> {
+    let Ok(record) = std::fs::read_to_string(record_path(home)) else {
+        return Ok(None);
+    };
+    let field = |name: &str| {
+        record
+            .lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
+    };
+    let (Some(path), Some(sha), Some(version)) = (field("path"), field("sha256"), field("version"))
+    else {
+        return Ok(None);
+    };
+    let executable = PathBuf::from(path);
+    if !executable.is_file() || sha256_file(&executable)? != sha {
+        return Ok(None);
+    }
+    Ok(Some(InstalledApp {
+        executable,
+        version: version.to_string(),
+    }))
+}
+
+/// Download the app of `release`. `None` when the release has none for this
+/// platform, or the new one cannot run here.
+pub async fn stage(
+    fetcher: &dyn Fetcher,
+    release: &Release,
+    sums: &str,
+    installed: &InstalledApp,
+    target: &str,
+    dir: &Path,
+) -> Result<Option<StagedApp>, CliError> {
+    let version = release.version();
+    let mac = target.ends_with("apple-darwin");
+    let asset = if mac {
+        format!("mahcode-app-{version}-{target}.zip")
+    } else {
+        format!("mahcode-gui-{version}-{target}.tar.gz")
+    };
+    if listed_sha(sums, &asset).is_none() {
+        return Ok(None);
+    }
+    release.download(fetcher, sums, &asset, dir).await?;
+    let source = if mac {
+        let out = dir.join("app");
+        run_tool(
+            "ditto",
+            &["-x".as_ref(), "-k".as_ref(), dir.join(&asset).as_os_str(), out.as_os_str()],
+        )?;
+        let app = out.join("mahcode.app");
+        run_tool("codesign", &["--verify".as_ref(), "--strict".as_ref(), app.as_os_str()])?;
+        app
+    } else {
+        unpack_tar(&dir.join(&asset), dir)?;
+        let gui = dir
+            .join(format!("mahcode-gui-{version}-{target}"))
+            .join("mahcode-gui");
+        if let Err(e) = check_runs(&gui) {
+            eprintln!("warning: keeping the old desktop app: {e}");
+            return Ok(None);
+        }
+        gui
+    };
+    Ok(Some(StagedApp {
+        source,
+        installed: installed.clone(),
+    }))
+}
+
+/// Swap the new app in and record it.
+pub fn apply(staged: &StagedApp, home: &Path, version: &str) -> Result<(), CliError> {
+    let executable = &staged.installed.executable;
+    if let Some(bundle) = bundle_of(executable) {
+        // Beside the app, so both renames stay on its filesystem.
+        let new = bundle.with_extension("app.new");
+        let old = bundle.with_extension("app.old");
+        let _ = std::fs::remove_dir_all(&new);
+        let _ = std::fs::remove_dir_all(&old);
+        run_tool("ditto", &[staged.source.as_os_str(), new.as_os_str()])?;
+        std::fs::rename(bundle, &old)?;
+        std::fs::rename(&new, bundle)?;
+        let _ = std::fs::remove_dir_all(&old);
+    } else {
+        let new = executable.with_extension("new");
+        std::fs::copy(&staged.source, &new)?;
+        std::fs::rename(&new, executable)?;
+    }
+    std::fs::write(
+        record_path(home),
+        format!(
+            "path={}\nsha256={}\nversion={version}\n",
+            executable.display(),
+            sha256_file(executable)?
+        ),
+    )?;
+    Ok(())
+}

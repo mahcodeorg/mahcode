@@ -76,6 +76,7 @@ use Guard as G;
 pub(crate) const ROUTES: &[(&str, Guard)] = &[
     ("/api/health", G::Open),
     ("/api/host", G::Open),
+    ("/api/updates", G::Open), // release versions only
     ("/api/ws", G::Open), // filtered message by message, see `events`
     ("/api/mcp", G::Open), // mahcode's tools, see `tools`
     ("/api/projects", G::Open),

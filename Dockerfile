@@ -90,6 +90,7 @@ COPY --from=builder /workspace/target/release/mahcode /usr/local/bin/mahcode
 RUN chmod +x /usr/local/bin/mahcode
 
 ENV MAHCODE_DATA_DIR=/data \
+    MAHCODE_INSTALL_KIND=container \
     HOME=/home/mahcode \
     PATH="/usr/local/bin:/usr/bin:/bin"
 

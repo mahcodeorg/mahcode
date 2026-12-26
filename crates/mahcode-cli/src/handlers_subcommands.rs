@@ -99,6 +99,7 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
                 .map_err(CliError::Server)
         }
         Commands::Relay { action } => crate::relay_cmd::handle_relay(action, config).await,
+        Commands::Update { yes, check } => crate::update::handle_update(yes, check).await,
         Commands::Server { action } => crate::service::cmd::handle_server(action, config).await,
         #[cfg(all(unix, feature = "browser"))]
         Commands::Browser { action } => crate::browser_cmd::handle_browser(action).await,

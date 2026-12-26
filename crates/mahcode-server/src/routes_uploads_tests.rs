@@ -92,7 +92,7 @@ async fn a_large_file_arrives_in_pieces_and_downloads_in_parts() {
     assert_eq!(std::fs::read(record["path"].as_str().unwrap()).unwrap(), bytes);
 
     // Every piece's JSON stays under the relay's request cap.
-    assert!(MAX_CHUNK_BODY < 4 * 1024 * 1024);
+    const { assert!(MAX_CHUNK_BODY < 4 * 1024 * 1024) };
     let (status, headers, whole) = chat.download(stored).await;
     assert_eq!((status, whole.len()), (StatusCode::OK, bytes.len()));
     assert_eq!(headers[header::CONTENT_TYPE], "application/octet-stream");

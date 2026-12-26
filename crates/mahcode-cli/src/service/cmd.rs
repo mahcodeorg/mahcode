@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::bundle::AgentBundle;
+use super::bundle::{AgentBundle, SigningConfig};
 use super::env_file::{self, Source};
 use super::sync::{LOG_ROTATE_BYTES, SyncInput, SyncMode, SyncOutcome, rotate_log, sync};
 use super::{
@@ -176,6 +176,17 @@ pub async fn handle_server(action: ServerAction, config: &MahcodeConfig) -> Resu
                 report.bundle = Some((agent.root().to_path_buf(), agent.signature_summary()));
             }
             print!("{}", format_status(&report));
+            Ok(())
+        }
+        ServerAction::RefreshBundle => {
+            if let Some(agent) = agent.as_ref() {
+                let env = std::fs::read_to_string(&paths.env_file)
+                    .map(|t| env_file::parse(&t))
+                    .unwrap_or_default();
+                let daemon = |k: &str| env_file::get(&env, k).map(str::to_string);
+                let signing = SigningConfig::resolve(&[&process_env, &daemon]);
+                agent.prepare(&std::fs::canonicalize(std::env::current_exe()?)?, &signing)?;
+            }
             Ok(())
         }
         ServerAction::Logs { follow, lines } => show_logs(mgr, &paths, lines, follow),

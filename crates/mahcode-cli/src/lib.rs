@@ -35,6 +35,7 @@ pub mod relay_cmd;
 pub mod relay_pair;
 pub mod resume;
 pub mod service;
+pub mod update;
 
 pub use cli::{AuthAction, Cli, Commands, McpAction, RelayAction, ServerAction};
 pub use config::{MahcodeConfig, load_config};

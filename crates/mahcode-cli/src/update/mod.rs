@@ -1,0 +1,206 @@
+//! `mahcode update` — replace a release install with the latest release.
+//!
+//! The binary (and the desktop app the installer added) is downloaded,
+//! verified against `SHA256SUMS` and only then renamed into place. The service
+//! is restarted only when it runs this binary, and its definition is not
+//! rewritten.
+
+pub mod app;
+pub mod release;
+pub mod service;
+
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+
+use mahcode_core::release::{InstallKind, is_newer};
+
+use crate::error::CliError;
+use crate::service::{ServicePaths, SystemRunner};
+use app::InstalledApp;
+use release::{Fetcher, HttpFetcher, Release};
+
+/// What one run of `update` works on.
+pub struct Plan<'a> {
+    pub current: &'a str,
+    pub exe: &'a Path,
+    pub home: &'a Path,
+    pub target: &'a str,
+}
+
+/// Files that are downloaded, verified and ready to be moved into place.
+pub struct Staged {
+    dir: PathBuf,
+    binary: Option<PathBuf>,
+    app: Option<app::StagedApp>,
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Release asset platform of this build.
+pub fn target() -> Result<&'static str, CliError> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => Ok("aarch64-apple-darwin"),
+        ("linux", "x86_64") => Ok("x86_64-unknown-linux-gnu"),
+        ("linux", "aarch64") => Ok("aarch64-unknown-linux-gnu"),
+        (os, arch) => Err(CliError::Daemon(format!(
+            "no published release for {os}/{arch}"
+        ))),
+    }
+}
+
+/// Download everything that changes. The app is included when the installed
+/// one is ours and at another version, so both stay together.
+pub async fn stage(
+    fetcher: &dyn Fetcher,
+    plan: &Plan<'_>,
+    release: &Release,
+    installed_app: Option<&InstalledApp>,
+) -> Result<Staged, CliError> {
+    let version = release.version();
+    let parent = plan
+        .exe
+        .parent()
+        .ok_or_else(|| CliError::Daemon("the binary has no parent directory".into()))?;
+    // Next to the binary, so the final rename stays on one filesystem.
+    let dir = parent.join(format!(".mahcode-update-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        CliError::Daemon(format!("cannot write to {}: {e}", parent.display()))
+    })?;
+    let mut staged = Staged {
+        dir,
+        binary: None,
+        app: None,
+    };
+    let sums = release.checksums(fetcher).await?;
+    if is_newer(version, plan.current) {
+        let name = format!("mahcode-{version}-{}", plan.target);
+        release
+            .download(fetcher, &sums, &format!("{name}.tar.gz"), &staged.dir)
+            .await?;
+        release::unpack_tar(&staged.dir.join(format!("{name}.tar.gz")), &staged.dir)?;
+        let binary = staged.dir.join(name).join("mahcode");
+        release::check_runs(&binary)?;
+        staged.binary = Some(binary);
+    }
+    if let Some(installed) = installed_app.filter(|a| a.version != version) {
+        staged.app = app::stage(fetcher, release, &sums, installed, plan.target, &staged.dir).await?;
+    }
+    Ok(staged)
+}
+
+/// Move the staged files into place.
+pub fn apply(staged: &Staged, plan: &Plan<'_>, release: &Release) -> Result<(), CliError> {
+    if let Some(app) = &staged.app {
+        app::apply(app, plan.home, release.version())?;
+        println!("Updated the desktop app at {}.", app.location().display());
+    }
+    if let Some(binary) = &staged.binary {
+        std::fs::rename(binary, plan.exe)?;
+        println!("Updated {} to {}.", plan.exe.display(), release.version());
+    }
+    Ok(())
+}
+
+fn confirm_restart() -> Result<bool, CliError> {
+    println!("Updating restarts the mahcode service, which interrupts running chats.");
+    if !std::io::stdin().is_terminal() {
+        return Err(CliError::Daemon(
+            "not a terminal, so nothing was changed; run `mahcode update --yes`".into(),
+        ));
+    }
+    print!("Update and restart now? [y/N] ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+}
+
+/// Entry point for `mahcode update`.
+pub async fn handle_update(yes: bool, check: bool) -> Result<(), CliError> {
+    let current = mahcode_core::VERSION;
+    let kind = InstallKind::current();
+    let fetcher = HttpFetcher::new()?;
+    if check {
+        let release = Release::latest(&fetcher).await?;
+        if is_newer(release.version(), current) {
+            println!(
+                "mahcode {} is available (you have {current}). Update with: {}",
+                release.version(),
+                kind.update_command()
+            );
+        } else {
+            println!("mahcode {current} is up to date.");
+        }
+        return Ok(());
+    }
+    match kind {
+        InstallKind::Release => {}
+        InstallKind::Source => {
+            return Err(CliError::Daemon(format!(
+                "this mahcode was built from source, so `update` leaves it alone. \
+                 In your checkout run: {}",
+                kind.update_command()
+            )));
+        }
+        InstallKind::Container => {
+            return Err(CliError::Daemon(format!(
+                "this mahcode is part of a container image. Run `{}` and recreate the container.",
+                kind.update_command()
+            )));
+        }
+    }
+
+    let release = Release::latest(&fetcher).await?;
+    let paths = ServicePaths::current()?;
+    let exe = std::fs::canonicalize(std::env::current_exe()?)?;
+    let plan = Plan {
+        current,
+        exe: &exe,
+        home: &paths.home,
+        target: target()?,
+    };
+    let installed_app = app::installed(plan.home)?;
+    let binary_behind = is_newer(release.version(), current);
+    let app_behind = installed_app
+        .as_ref()
+        .is_some_and(|a| is_newer(release.version(), &a.version));
+    if !binary_behind && !app_behind {
+        println!("mahcode {current} is up to date.");
+        return Ok(());
+    }
+
+    let runner = SystemRunner;
+    // Looked up before the binary is replaced: macOS compares checksums.
+    let running = if binary_behind {
+        service::running_service(&paths, &runner, &exe)?
+    } else {
+        None
+    };
+    if running.is_some() && !yes && !confirm_restart()? {
+        println!("Nothing was changed.");
+        return Ok(());
+    }
+    let staged = stage(&fetcher, &plan, &release, installed_app.as_ref()).await?;
+    apply(&staged, &plan, &release)?;
+    if staged.app.is_some() {
+        println!("Reopen the app to use the new version.");
+    } else if app_behind {
+        println!("The desktop app was not updated (release {} has none that works here).", release.version());
+    }
+    match running {
+        Some(service) => service::restart(&paths, &runner, &exe, &service).await?,
+        None if binary_behind => println!(
+            "No running service uses this binary. A server you started yourself keeps the old version until restarted."
+        ),
+        None => {}
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

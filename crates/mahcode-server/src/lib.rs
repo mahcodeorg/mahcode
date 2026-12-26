@@ -41,6 +41,7 @@ mod api_auth_relay_tests;
 #[cfg(test)]
 mod security_tests;
 pub mod assets;
+pub mod update_check;
 pub(crate) mod automated_messages;
 mod db_mailboxes;
 mod git_watch;
