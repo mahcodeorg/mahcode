@@ -326,6 +326,8 @@ export type HandoffStreamEvent =
 
 export interface HandoffModelPreference {
   model: string | null;
+  /** Nothing names a model, so background jobs wait; absent on older daemons. */
+  off?: boolean;
 }
 
 export interface QuestionOption {

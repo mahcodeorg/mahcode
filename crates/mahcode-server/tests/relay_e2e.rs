@@ -47,6 +47,7 @@ async fn start_daemon(dir: &std::path::Path) -> (String, tokio::sync::oneshot::S
         transcripts_dir: dir.join("transcripts"),
         models: Default::default(),
         default_model: None,
+        default_model_is_builtin: false,
         max_provider_retries: 0,
         api_token: None,
         allowed_origins: Default::default(),

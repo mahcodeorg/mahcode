@@ -65,6 +65,19 @@ pub(crate) async fn dispatch_watchdog_compact(
         expected_settings,
         expected_config_generation,
     };
+    // Nobody asked for this one: without a model it may use, it just waits.
+    let bot = state.db.get_bot_by_session_id(&session_id).ok().flatten();
+    if matches!(
+        crate::bot_compactor::resolve_compactor_model(
+            &state,
+            bot.as_ref().and_then(|bot| bot.compactor_model.as_deref()),
+            model.as_deref(),
+            Some(session_id),
+        ),
+        Err(crate::ServerError::HelperNeeded)
+    ) {
+        return;
+    }
     let lock = state.db.turn_lock(session_id);
     let _guard = tokio::select! {
         _ = config_updates.changed() => return,

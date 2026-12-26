@@ -62,6 +62,8 @@ pub(crate) struct ContextView {
     /// Where the running update is; absent before its first stage.
     progress: Option<crate::bot_context_update::Progress>,
     pending_messages: usize,
+    /// Notes and shortening are off until a helper model is chosen.
+    helper_missing: bool,
     rendered: String,
     rendered_chars: usize,
     budget_chars: usize,
@@ -91,6 +93,7 @@ pub(crate) fn view(state: &AppState, bot: &BotRecord) -> Result<ContextView, Ser
         updating: crate::bot_context_update::is_updating(state, &bot.id),
         progress: crate::bot_context_update::progress_of(state, &bot.id),
         pending_messages: crate::bot_context_update::pending_messages(state, bot),
+        helper_missing: crate::helper_model::missing_for(state, bot),
         rendered_chars: rendered.chars().count(),
         rendered,
         budget_chars: BUDGET_CHARS,

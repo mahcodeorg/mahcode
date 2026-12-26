@@ -62,6 +62,9 @@ pub(crate) fn sweep_trigger(
         // An unbuilt page is due even so, to mark it built.
         return (!at.built).then_some("idle");
     }
+    if crate::helper_model::missing_for(state, bot) {
+        return None;
+    }
     if quiet && !is_turn_busy(state, &bot.session_id) {
         return Some("idle");
     }
@@ -99,6 +102,7 @@ pub(crate) async fn update_before_compaction(state: AppState, bot_id: String) {
         || must_wait(&at, Utc::now())
         || !near_limit(&bot, tokens)
         || pending_messages(&state, &bot) == 0
+        || crate::helper_model::missing_for(&state, &bot)
     {
         return;
     }

@@ -29,6 +29,7 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [limit, setLimit] = useState<number | null>(null);
+  const [off, setOff] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -72,6 +73,7 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
       .then((res) => {
         if (!active) return;
         setModel(res?.model ?? null);
+        setOff(res?.off === true);
       })
       .catch((err: Error) => {
         if (!active) return;
@@ -96,6 +98,7 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
     try {
       const saved = await api.setHandoffModel(next);
       setModel(saved?.model ?? null);
+      setOff(saved?.off === true);
       setStatus(saved?.model ? 'Saved default utility model.' : 'Reset to daemon default.');
     } catch (err) {
       setError((err as Error).message || 'Could not save default utility model.');
@@ -119,7 +122,7 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
     >
       <SettingRow
         title="Default utility model"
-        hint="Used as the default for compacting, summarizing, and handoffs. Leave empty to fall back to the daemon default (external CLI engines excluded)."
+        hint="Used for compacting, summarizing, and handoffs. With none chosen, only a default model set in your config is used (external CLI engines excluded)."
       >
         <ModelPicker
           models={models}
@@ -140,6 +143,11 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
           </Button>
         ) : null}
       </SettingRow>
+      {off ? (
+        <p className="px-3.5 py-2.5 text-xs text-muted">
+          Bot notes and shortening are off until a helper model is chosen.
+        </p>
+      ) : null}
       {limit !== null ? (
         <SettingRow
           title="Parallel utility calls"

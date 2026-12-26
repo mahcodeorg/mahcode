@@ -5,7 +5,7 @@ import { clsx } from 'clsx';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ActiveMigration, MigrationPreviewResponse, MigrationStrategy } from '../../api/types';
 import { formatDuration, retryText, WAITING_FOR_SLOT } from '../../lib/format';
-import { openSettingsSection } from '../../lib/openSettings';
+import { CHOOSE_HELPER, HelperSettingsLink } from '../ui/ErrorText';
 import type { SummaryProgress } from '../../session/summaryProgress';
 import { Button } from '../ui/primitives';
 import { useNow } from './tools/SubagentRow';
@@ -186,10 +186,7 @@ function SwitchQuestion({
 
         {!canSummarize && (
           <p className="mt-2 text-xs text-muted">
-            No model is set up to write summaries.{' '}
-            <button type="button" onClick={() => openSettingsSection('models')} className="text-accent underline underline-offset-2">
-              Open Settings
-            </button>
+            {CHOOSE_HELPER} to get a summary. <HelperSettingsLink />
           </p>
         )}
         {error && (

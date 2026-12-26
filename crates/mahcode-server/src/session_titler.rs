@@ -45,17 +45,21 @@ pub fn apply_provisional_title_if_placeholder(
 }
 
 /// The API model that writes the title of a chat on `model_id`. A chat on a
-/// CLI engine whose own titling did not work falls back to the configured
-/// default when that is an API model, else keeps its provisional title.
+/// CLI engine whose own titling did not work falls back to the helper model or
+/// a default the user chose, else keeps its provisional title.
 pub(crate) fn title_model(state: &AppState, model_id: Option<&str>) -> Option<String> {
     let chat = model_id.unwrap_or("default");
     if !is_cli_model(chat) {
         return Some(chat.to_string());
     }
-    state
-        .default_model
-        .clone()
-        .filter(|default| !is_cli_model(default))
+    crate::helper_model::pick(
+        state,
+        &[],
+        crate::helper_model::Named {
+            settings: vec![crate::helper_model::setting(state).filter(|m| !is_cli_model(m))],
+            ..Default::default()
+        },
+    )
 }
 
 pub(crate) fn clean_generated_title(raw: &str) -> String {

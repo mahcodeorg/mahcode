@@ -8,6 +8,7 @@ use mahcode_agent::utility::{UtilityCall, UtilityEvent};
 use mahcode_agent::utility_queue::Urgency;
 use mahcode_provider::CompletionRequest;
 
+use mahcode_core::SessionId;
 use crate::AppState;
 use crate::db::SessionRecord;
 use crate::dispatch::resolve_configured_model;
@@ -26,47 +27,29 @@ fn validate_native_summary_model(state: &AppState, candidate: &str) -> Option<St
     Some(resolved)
 }
 
-/// Steps 1–3 of the summarizing model resolution order:
-/// 1. the session's `migration_summary_model`, if set, available, and native;
-/// 2. the `MIGRATION_SUMMARY_MODEL_PREF_KEY` preference, same checks;
-/// 3. the `HANDOFF_MODEL_PREF_KEY` preference, same checks.
-pub(crate) fn resolve_remembered_summary_model(
-    state: &AppState,
-    session: Option<&SessionRecord>,
-) -> Option<String> {
-    if let Some(model) = session.and_then(|s| s.migration_summary_model.as_deref())
-        && let Some(resolved) = validate_native_summary_model(state, model)
-    {
-        return Some(resolved);
-    }
-
-    for key in [MIGRATION_SUMMARY_MODEL_PREF_KEY, HANDOFF_MODEL_PREF_KEY] {
-        if let Some(pref) = state.db.get_preference(key).ok().flatten()
-            && let Some(resolved) = validate_native_summary_model(state, &pref)
-        {
-            return Some(resolved);
-        }
-    }
-
-    None
-}
-
-/// Resolve a native model for bridge summarization or `Summarize` migration:
-/// steps 1–3 from [`resolve_remembered_summary_model`], then step 4 (the
-/// configured default model, if native), otherwise `None`.
+/// The model for a bridge summary or a git draft: the session's own
+/// `migration_summary_model`, the migration and helper settings, then what
+/// [`crate::helper_model::pick`] falls back to.
 pub(crate) fn resolve_bridge_model(
     state: &AppState,
     session: Option<&SessionRecord>,
 ) -> Option<String> {
-    if let Some(remembered) = resolve_remembered_summary_model(state, session) {
-        return Some(remembered);
-    }
-
-    let default_id = resolve_configured_model(state, None).ok()?;
-    if is_cli_model(&default_id) {
-        return None;
-    }
-    Some(default_id)
+    let usable = |m: Option<String>| m.and_then(|m| validate_native_summary_model(state, &m));
+    let own = session.and_then(|s| s.migration_summary_model.clone());
+    let sessions: Vec<SessionId> = session.map(|s| s.id).into_iter().collect();
+    let picked = crate::helper_model::pick(
+        state,
+        &sessions,
+        crate::helper_model::Named {
+            for_this: usable(own).as_deref(),
+            settings: [MIGRATION_SUMMARY_MODEL_PREF_KEY, HANDOFF_MODEL_PREF_KEY]
+                .iter()
+                .map(|key| usable(state.db.get_preference(key).ok().flatten()))
+                .collect(),
+            ..Default::default()
+        },
+    )?;
+    validate_native_summary_model(state, &picked)
 }
 
 /// The utility call for a prepared summary request to `model_id`. A request

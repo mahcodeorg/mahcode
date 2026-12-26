@@ -88,6 +88,7 @@ async fn create_session_for_project_dir_scopes_to_provided_dir_and_falls_back_to
         transcripts_dir: test_dir.join("transcripts"),
         models: Default::default(),
         default_model: None,
+        default_model_is_builtin: false,
         max_provider_retries: 10,
         api_token: None,
         allowed_origins: Default::default(),

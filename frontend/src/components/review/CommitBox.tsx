@@ -1,6 +1,7 @@
 import { Sparkles } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { canSubmitCommit } from './changesModel';
+import { ErrorText } from '../ui/ErrorText';
 
 export interface CommitBoxProps {
   message: string;
@@ -44,7 +45,7 @@ export function CommitBox({
           data-testid="commit-error"
           className="mb-2 rounded-md border border-red-300 bg-red-50 px-2.5 py-1.5 text-[12px] text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
         >
-          {error}
+          <ErrorText text={error} />
         </div>
       ) : null}
 

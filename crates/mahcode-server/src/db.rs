@@ -441,9 +441,20 @@ pub struct Database {
     pub(crate) conn: Mutex<Connection>,
     turn_locks: Mutex<std::collections::HashMap<SessionId, std::sync::Arc<tokio::sync::Mutex<()>>>>,
     turn_epochs: Mutex<std::collections::HashMap<SessionId, turn_epoch::TurnQueueState>>,
+    /// Set at start when nobody chose the default model. Not stored.
+    builtin_default: std::sync::atomic::AtomicBool,
 }
 
 impl Database {
+    /// The server's default model is mahcode's own fallback, not a choice.
+    pub(crate) fn mark_default_model_builtin(&self) {
+        self.builtin_default.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub(crate) fn default_model_is_builtin(&self) -> bool {
+        self.builtin_default.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Open (or create) the SQLite database at `path`.
     ///
     /// Applies the durability PRAGMAs (`journal_mode = WAL`,
@@ -504,6 +515,7 @@ impl Database {
             conn: Mutex::new(conn),
             turn_locks: Mutex::new(std::collections::HashMap::new()),
             turn_epochs: Mutex::new(std::collections::HashMap::new()),
+            builtin_default: Default::default(),
         })
     }
 

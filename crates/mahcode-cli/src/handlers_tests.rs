@@ -510,6 +510,7 @@ async fn spawn_daemon(port: u16, dir: &std::path::Path) -> tokio::sync::oneshot:
         transcripts_dir: dir.join("transcripts"),
         models: Default::default(),
         default_model: None,
+        default_model_is_builtin: false,
         max_provider_retries: 10,
         api_token: None,
         allowed_origins: Default::default(),

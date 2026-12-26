@@ -67,6 +67,11 @@ async fn start_update(State(state): State<AppState>, Path(id): Path<String>) -> 
                 "Bot Context is off",
             );
         }
+        if crate::bot_context_update::pending_messages(&state, &bot) > 0
+            && crate::helper_model::missing_for(&state, &bot)
+        {
+            return crate::ServerError::HelperNeeded.into_response();
+        }
         if crate::bot_context_update::try_spawn_update(&state, &bot.id, "manual").is_none() {
             return err_resp(StatusCode::CONFLICT, "already_updating", "already updating");
         }

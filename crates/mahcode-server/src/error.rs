@@ -69,6 +69,10 @@ pub enum ServerError {
     #[error("bad request: {0}")]
     BadRequest(String),
 
+    /// A background job the user started has no model it may use.
+    #[error("Choose a helper model first")]
+    HelperNeeded,
+
     /// A utility model call failed for good: its transport retries are used
     /// up or the failure is permanent, so callers must not restart it.
     #[error("{0}")]

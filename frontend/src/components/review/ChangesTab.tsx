@@ -21,6 +21,7 @@ import {
   toFileDiffModels,
   type ChangeEntry,
 } from './changesModel';
+import { ErrorText } from '../ui/ErrorText';
 
 export interface ChangesTabSnapshot {
   status?: GitStatus | null;
@@ -363,7 +364,9 @@ export function ChangesTab({
           role="alert"
           className="flex shrink-0 items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-3 py-1.5 text-[12px] text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
         >
-          <span className="truncate">{actionError}</span>
+          <span className="truncate">
+            <ErrorText text={actionError} />
+          </span>
           <button type="button" aria-label="Dismiss error" onClick={() => setActionError(null)}>
             <X size={12} />
           </button>

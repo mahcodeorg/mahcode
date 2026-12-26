@@ -502,8 +502,12 @@ async fn update(
         )?;
         return Ok(());
     }
-    let model =
-        crate::bot_compactor::resolve_compactor_model(state, bot.compactor_model.as_deref(), None)?;
+    let model = crate::bot_compactor::resolve_compactor_model(
+        state,
+        bot.compactor_model.as_deref(),
+        None,
+        Some(bot.session_id),
+    )?;
     let total = chunks.len();
     for (index, chunk) in chunks.into_iter().enumerate() {
         let number = index + 1;

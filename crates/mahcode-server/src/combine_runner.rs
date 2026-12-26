@@ -16,7 +16,7 @@ use crate::combine_state::{
     register_combine_locks, release_combine_locks, update_combine_locks,
 };
 use crate::db_combine::{CombineItemStatus, CombineJobStatus, CombineJobWithItems};
-use crate::dispatch_handoff::{HANDOFF_MODEL_PREF_KEY, MIGRATION_SUMMARY_MODEL_PREF_KEY};
+use crate::dispatch_handoff::MIGRATION_SUMMARY_MODEL_PREF_KEY;
 use crate::combine_input::load_combine_source;
 use crate::combine_reduce::{retention_warning, summarize_source, synthesize};
 pub use crate::combine_summarizer::{CombineSummarizer, LlmCombineSummarizer};
@@ -33,24 +33,30 @@ const STARTUP_RESUME_DELAY: Duration = Duration::from_secs(3);
 /// Resolve the utility model used for combine summarization/synthesis.
 ///
 /// Checks handoff model preference, reflection model setting, migration summary
-/// model preference, and finally the server's default model.
-pub fn resolve_combine_model(state: &AppState) -> Option<String> {
-    let handoff = state.db.get_preference(HANDOFF_MODEL_PREF_KEY).ok().flatten();
-    let reflection = ReflectionSettings::load(&state.db).model;
+/// model preference, a default model the user chose, and finally the free model
+/// that every chat being combined already runs on.
+pub fn resolve_combine_model(state: &AppState, sessions: &[SessionId]) -> Option<String> {
+    // A setting naming a CLI engine is passed over: combining needs an API model.
+    let api = |m: Option<String>| m.filter(|m| !is_cli_model(m.trim()));
     let migration = state
         .db
         .get_preference(MIGRATION_SUMMARY_MODEL_PREF_KEY)
         .ok()
         .flatten();
-    let default_model = state.default_model.clone();
-
-    [handoff, reflection, migration, default_model]
-        .into_iter()
-        .flatten()
-        .map(|m| m.trim().to_string())
-        .find(|m| {
-            !m.is_empty() && !is_cli_model(m)
-        })
+    let reflection = ReflectionSettings::load(&state.db).model;
+    crate::helper_model::pick(
+        state,
+        sessions,
+        crate::helper_model::Named {
+            settings: vec![
+                api(crate::helper_model::setting(state)),
+                api(reflection),
+                api(migration),
+            ],
+            ..Default::default()
+        },
+    )
+    .filter(|m| !is_cli_model(m))
 }
 
 fn lock_snapshot(
@@ -151,7 +157,7 @@ pub async fn run_combine_job_with_backoff(
     let project_id = data.job.project_id.clone();
     let session_ids = data.session_ids();
     let total = data.total_count();
-    let model = match data.job.model.clone().or_else(|| resolve_combine_model(&state)) {
+    let model = match data.job.model.clone().or_else(|| resolve_combine_model(&state, &session_ids)) {
         Some(m) => {
             if data.job.model.is_none() {
                 let _ = state.db.set_combine_job_model(&job_id, &m);
@@ -159,7 +165,7 @@ pub async fn run_combine_job_with_backoff(
             m
         }
         None => {
-            let msg = "No utility model configured for session combine".to_string();
+            let msg = ServerError::HelperNeeded.to_string();
             sync_stage(
                 &state,
                 &job_id,
@@ -193,7 +199,7 @@ pub async fn run_combine_job_with_backoff(
 
     // A job stored with a CLI model (older data) picks a usable one instead.
     let model = if is_cli_model(&model) {
-        match resolve_combine_model(&state) {
+        match resolve_combine_model(&state, &session_ids) {
             Some(usable) => {
                 let _ = state.db.set_combine_job_model(&job_id, &usable);
                 usable

@@ -60,6 +60,9 @@ pub struct HandoffResponse {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct HandoffPreferenceResponse {
     pub model: Option<String>,
+    /// Nothing names a model, so background jobs wait.
+    #[serde(default)]
+    pub off: bool,
 }
 
 /// NDJSON progress events emitted by `POST /api/sessions/{id}/handoff/stream`.
@@ -134,11 +137,21 @@ fn prepare_handoff(
     let settings = HandoffSettings::load(&workspace_root)
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
 
-    let candidate_model = requested_model
-        .as_deref()
-        .map(str::trim)
-        .filter(|m| !m.is_empty())
-        .or(settings.model.as_deref());
+    let candidate_model = crate::helper_model::pick(
+        state,
+        &[source_session_id],
+        crate::helper_model::Named {
+            // The request's model, then the project's `.mc/handoff.md`.
+            for_this: requested_model
+                .as_deref()
+                .filter(|m| !m.trim().is_empty())
+                .or(settings.model.as_deref()),
+            settings: vec![crate::helper_model::setting(state)],
+            ..Default::default()
+        },
+    )
+    .ok_or(ServerError::HelperNeeded)?;
+    let candidate_model = Some(candidate_model.as_str());
 
     if candidate_model.is_some_and(is_cli_model) {
         return Err(ServerError::BadRequest(
@@ -522,12 +535,17 @@ pub struct SetHandoffModelRequest {
     pub model: Option<String>,
 }
 
+fn preference(state: &AppState, model: Option<String>) -> HandoffPreferenceResponse {
+    let off = model.is_none() && crate::helper_model::chosen_default(state).is_none();
+    HandoffPreferenceResponse { model, off }
+}
+
 /// `GET /api/handoff/model` — return the cached handoff/utility model preference.
 pub async fn get_handoff_model_handler(
     axum::extract::State(state): axum::extract::State<AppState>,
 ) -> Result<axum::Json<HandoffPreferenceResponse>, ServerError> {
     let model = state.db.get_preference(HANDOFF_MODEL_PREF_KEY)?;
-    Ok(axum::Json(HandoffPreferenceResponse { model }))
+    Ok(axum::Json(preference(&state, model)))
 }
 
 /// `PUT /api/handoff/model` — persist or clear the global default utility model
@@ -544,7 +562,7 @@ pub async fn set_handoff_model_handler(
 
     let Some(raw_model) = trimmed else {
         state.db.delete_preference(HANDOFF_MODEL_PREF_KEY)?;
-        return Ok(axum::Json(HandoffPreferenceResponse { model: None }));
+        return Ok(axum::Json(preference(&state, None)));
     };
 
     require_api_model(raw_model, "The utility model")?;
@@ -555,7 +573,5 @@ pub async fn set_handoff_model_handler(
     require_api_model(&resolved, "The utility model")?;
 
     state.db.set_preference(HANDOFF_MODEL_PREF_KEY, &resolved)?;
-    Ok(axum::Json(HandoffPreferenceResponse {
-        model: Some(resolved),
-    }))
+    Ok(axum::Json(preference(&state, Some(resolved))))
 }

@@ -28,7 +28,6 @@ pub use crate::bot_compactor_split::{
 use crate::db_bots::{BotCheckpointRecord, BotRecord, DEFAULT_KEEP_RECENT_TURNS};
 pub(crate) use crate::bot_context_size::effective_context_tokens_for_checkpoint;
 use crate::dispatch::{load_session_history, resolve_configured_model};
-use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
 use crate::utility_model::is_cli_model;
 use crate::error::ServerError;
 
@@ -238,22 +237,19 @@ pub(crate) fn resolve_compactor_model(
     state: &AppState,
     bot_override: Option<&str>,
     caller_override: Option<&str>,
+    session_id: Option<SessionId>,
 ) -> Result<String, ServerError> {
-    let handoff_pref = state
-        .db
-        .get_preference(HANDOFF_MODEL_PREF_KEY)
-        .ok()
-        .flatten()
-        .filter(|s| !s.trim().is_empty());
-
-    let bot_candidate = bot_override.map(str::trim).filter(|s| !s.is_empty());
-    let caller_candidate = caller_override
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && !is_cli_model(s));
-
-    let candidate = bot_candidate
-        .or(caller_candidate)
-        .or(handoff_pref.as_deref());
+    let candidate = crate::helper_model::pick(
+        state,
+        session_id.as_slice(),
+        crate::helper_model::Named {
+            for_this: bot_override,
+            passed: caller_override.filter(|model| !is_cli_model(model.trim())),
+            settings: vec![crate::helper_model::setting(state)],
+        },
+    )
+    .ok_or(ServerError::HelperNeeded)?;
+    let candidate = Some(candidate.as_str());
 
     if candidate.is_some_and(is_cli_model) {
         return Err(ServerError::BadRequest(
@@ -393,6 +389,7 @@ async fn compact_session_inner(
         state,
         bot.and_then(|b| b.compactor_model.as_deref()),
         model_override,
+        Some(session_id),
     )?;
     let prompt = bot
         .and_then(|b| b.compactor_prompt.as_deref())
@@ -662,6 +659,9 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             if !has_assistant_turn_since_checkpoint(&state, &session_id) {
                 continue;
             }
+            if crate::helper_model::missing_for(&state, &bot) {
+                continue;
+            }
             // Stop cancelled it: do not start it again before the next message.
             if state.db.stop_latch_source(&session_id).ok().flatten()
                 == Some(crate::db::SessionStopSource::ManualUser)
@@ -795,6 +795,7 @@ fn idle_compaction_due(state: &AppState, bot: &BotRecord, now: chrono::DateTime<
         }
     };
     bot_needs_idle_compaction(&messages, latest_cp.as_ref(), now, BOT_IDLE_COMPACT_AFTER_SECS)
+        && !crate::helper_model::missing_for(state, bot)
 }
 
 /// Start a context update in the background when one is due.

@@ -41,6 +41,7 @@ import {
   VIRTUALIZE_THRESHOLD,
   type VirtualWindow,
 } from './transcriptVirtual';
+import { ErrorText } from '../ui/ErrorText';
 
 export { SessionStoreContext };
 
@@ -769,7 +770,9 @@ function NoticeRow({ item }: { item: NoticeItem }) {
     return (
       <div className="flex items-center justify-center gap-2 py-1 text-center text-xs text-danger/90">
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-        <span className="min-w-0 whitespace-pre-wrap break-words">{item.text}</span>
+        <span className="min-w-0 whitespace-pre-wrap break-words">
+          <ErrorText text={item.text} />
+        </span>
       </div>
     );
   }

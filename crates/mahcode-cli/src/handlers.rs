@@ -135,7 +135,9 @@ fn daemon_config(host: &str, port: u16, config: &MahcodeConfig) -> DaemonConfig 
                 )
             })
             .collect(),
-        default_model: config.effective_default_model().map(str::to_string),
+        // `--model` passed to the daemon counts as the user's choice.
+        default_model: config.selected_model().map(str::to_string),
+        default_model_is_builtin: config.model_override.is_none() && config.default_model.is_none(),
         max_provider_retries: config.max_provider_retries(),
         api_token: mahcode_core::secrets::get("MAHCODE_API_TOKEN"),
         allowed_origins: mahcode_server::cors::AllowedOrigins::from_env(),

@@ -302,7 +302,7 @@ fn cli_engine_models_never_become_utility_calls() {
     }
     let mut cli_only = fx.state.clone();
     cli_only.default_model = Some("claude-code/sonnet".into());
-    assert_eq!(crate::combine_runner::resolve_combine_model(&cli_only), None);
+    assert_eq!(crate::combine_runner::resolve_combine_model(&cli_only, &[]), None);
     assert_eq!(
         crate::session_titler::title_model(&cli_only, Some("codex/gpt")),
         None

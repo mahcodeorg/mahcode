@@ -5,6 +5,7 @@ import type { SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import { sessionTitle } from '../../lib/sessionLabels';
 import { Spinner } from '../ui/primitives';
+import { ErrorText } from '../ui/ErrorText';
 
 export interface CombineSessionsModalProps {
   open: boolean;
@@ -221,7 +222,9 @@ export function CombineSessionsModal({
               className="flex items-start gap-2 rounded-xl bg-danger/10 px-3.5 py-2.5 text-[12.5px] text-danger ring-1 ring-danger/25"
             >
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1">{error}</span>
+              <span className="min-w-0 flex-1">
+                <ErrorText text={error} onOpen={onCancel} />
+              </span>
             </div>
           ) : null}
         </div>

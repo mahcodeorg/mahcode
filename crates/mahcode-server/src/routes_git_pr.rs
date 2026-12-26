@@ -444,9 +444,9 @@ where
     if title.is_empty() || body.is_empty() {
         let model_id = resolve_bridge_model(state, None).ok_or_else(|| {
             ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal_error",
-                Some("no native summary model configured".to_string()),
+                StatusCode::BAD_REQUEST,
+                "helper_model_needed",
+                Some(crate::ServerError::HelperNeeded.to_string()),
             )
         })?;
         let normalized = model_id

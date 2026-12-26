@@ -11,6 +11,7 @@ import { summaryStage, type SummaryProgress, type SummaryStage } from '../../ses
 import { Button } from '../ui/primitives';
 import { SummaryAnimation } from './SummaryAnimation';
 import { useNow } from './tools/SubagentRow';
+import { ErrorText } from '../ui/ErrorText';
 
 /** One segment of the stage bar. Waiting and reasoning are not segments of their own. */
 export interface SummaryStep {
@@ -135,7 +136,9 @@ export function SummaryProgressCard({
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-fg">{headline}</p>
-              <p className="mt-1 text-xs text-danger">{error}</p>
+              <p className="mt-1 text-xs text-danger">
+                <ErrorText text={error} />
+              </p>
             </div>
             {onDismiss ? (
               <Button

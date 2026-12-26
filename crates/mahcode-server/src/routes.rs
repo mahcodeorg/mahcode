@@ -903,6 +903,11 @@ async fn list_session_skills(
 
 impl IntoResponse for ServerError {
     fn into_response(self) -> Response {
+        // A code of its own, so clients can offer the way to the setting.
+        if matches!(self, ServerError::HelperNeeded) {
+            let body = serde_json::json!({ "error": "helper_model_needed", "message": self.to_string() });
+            return (StatusCode::BAD_REQUEST, Json(body)).into_response();
+        }
         let (status, error) = match &self {
             ServerError::NotFoundSession(_) | ServerError::NotFoundProject(_) => {
                 (StatusCode::NOT_FOUND, self.to_string())

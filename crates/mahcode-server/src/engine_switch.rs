@@ -282,6 +282,7 @@ pub(crate) fn summary_model(state: &AppState, session_id: SessionId) -> Option<S
         state,
         bot.as_ref().and_then(|b| b.compactor_model.as_deref()),
         None,
+        Some(session_id),
     )
     .ok()
 }

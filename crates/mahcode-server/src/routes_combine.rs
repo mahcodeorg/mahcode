@@ -191,7 +191,10 @@ async fn create_combine(
         .title
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty());
-    let model = resolve_combine_model(&state);
+    let model = resolve_combine_model(&state, &ordered_ids);
+    if model.is_none() {
+        return Err(ServerError::HelperNeeded);
+    }
     let job_id = Uuid::new_v4().to_string();
 
     let created = state.db.create_combine_job(

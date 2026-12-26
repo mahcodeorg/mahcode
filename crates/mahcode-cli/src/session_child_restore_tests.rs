@@ -26,6 +26,7 @@ async fn test_daemon() -> (String, tokio::sync::oneshot::Sender<()>) {
         transcripts_dir: dir.join("transcripts"),
         models: Default::default(),
         default_model: None,
+        default_model_is_builtin: false,
         max_provider_retries: 10,
         api_token: None,
         allowed_origins: Default::default(),

@@ -54,6 +54,8 @@ export interface BotContext {
   read_messages: number | null;
   total_messages: number | null;
   updating: boolean;
+  /** Notes and shortening are off until a helper model is chosen; absent on older daemons. */
+  helper_missing?: boolean;
   /** Where the running update is; absent before its first stage and on older daemons. */
   progress?: BotContextProgress | null;
   pending_messages: number;

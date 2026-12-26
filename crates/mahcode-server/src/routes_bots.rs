@@ -709,6 +709,7 @@ pub async fn compact_bot(State(state): State<AppState>, Path(id): Path<String>) 
             "bot_running",
             "cannot compact a bot while its session is running",
         ),
+        Err(error @ ServerError::HelperNeeded) => error.into_response(),
         Err(ServerError::BadRequest(msg) | ServerError::UtilityModel(msg)) => {
             err_resp(StatusCode::BAD_REQUEST, "compaction_failed", msg)
         }

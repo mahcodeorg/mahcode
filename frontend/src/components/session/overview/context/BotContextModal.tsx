@@ -20,6 +20,7 @@ import { ContextHistory } from './ContextHistory';
 import { ContextItemEditor, draftDirty, type ItemDraft } from './ContextItemEditor';
 import { ContextItems } from './ContextItems';
 import { historyText, plural, progressText, timeAgo } from './contextText';
+import { ErrorText, HelperSettingsLink } from '../../../ui/ErrorText';
 
 type Tab = 'items' | 'rendered' | 'history';
 
@@ -197,6 +198,12 @@ export function BotContextModal({
                 Update now
               </Button>
             </div>
+            {data.helper_missing ? (
+              <p className="text-xs text-muted">
+                Bot notes and shortening are off until a helper model is chosen.{' '}
+                <HelperSettingsLink label="Choose one" onOpen={onClose} />
+              </p>
+            ) : null}
             {data.building ? (
               <p className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-fg">
                 Reading this bot’s history for the first time. The bot gets the page when that is done, from its next
@@ -231,7 +238,7 @@ export function BotContextModal({
             ) : null}
             {actionError ? (
               <p role="alert" className="text-xs text-danger">
-                {actionError}
+                <ErrorText text={actionError} onOpen={onClose} />
               </p>
             ) : null}
 

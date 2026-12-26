@@ -120,6 +120,8 @@ pub struct DaemonConfig {
     pub models: std::collections::BTreeMap<String, crate::routes::ConfiguredModel>,
     /// Optional default model ID from that catalog.
     pub default_model: Option<String>,
+    /// `default_model` is mahcode's own fallback, which background jobs skip.
+    pub default_model_is_builtin: bool,
     /// Maximum retries after the initial transient provider failure.
     pub max_provider_retries: usize,
     /// Bearer token required when the HTTP API is exposed beyond loopback.
@@ -215,6 +217,7 @@ impl Default for DaemonConfig {
             transcripts_dir: dir.join("transcripts"),
             models: std::collections::BTreeMap::new(),
             default_model: None,
+            default_model_is_builtin: false,
             max_provider_retries: 10,
             api_token: None,
             allowed_origins: crate::cors::AllowedOrigins::default(),
@@ -338,6 +341,9 @@ pub async fn start_server(
         None,
         Arc::clone(&db),
     ));
+    if config.default_model_is_builtin {
+        db.mark_default_model_builtin();
+    }
     let state = AppState {
         db,
         transcript_mgr,

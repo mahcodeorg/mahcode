@@ -47,6 +47,7 @@ import { McpSection } from './McpSection';
 import { PersonalBotRows } from './PersonalBotRows';
 import type { OverviewData } from './OverviewCard';
 import { QuotaSection } from './QuotaSection';
+import { ErrorText } from '../../ui/ErrorText';
 
 export interface BotOverviewActions {
   onUpdateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
@@ -216,7 +217,7 @@ export function BotOverview({
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-1 pb-1">
         {error ? (
           <p role="alert" className="mx-1.5 mb-2 rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[11px] text-danger">
-            {error}
+            <ErrorText text={error} />
           </p>
         ) : null}
 

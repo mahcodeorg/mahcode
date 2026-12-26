@@ -9,6 +9,7 @@ import { retryText, WAITING_FOR_SLOT } from '../../lib/format';
 import type { SummaryStage } from '../../session/summaryProgress';
 import { Button } from '../ui/primitives';
 import { SummaryAnimation } from './SummaryAnimation';
+import { ErrorText } from '../ui/ErrorText';
 
 export interface CombineProgressBannerProps {
   job: CombineJobView | ActiveCombine;
@@ -57,7 +58,9 @@ export function CombineProgressBanner({
                 ) : null}
               </p>
               {job.error ? (
-                <p className="mt-0.5 text-xs text-danger">{job.error}</p>
+                <p className="mt-0.5 text-xs text-danger">
+                  <ErrorText text={job.error} />
+                </p>
               ) : (
                 <p className="mt-0.5 text-xs text-muted">
                   This session is locked until the combine job is resumed or cancelled.
