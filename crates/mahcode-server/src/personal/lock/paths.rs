@@ -76,6 +76,23 @@ fn parts(path: &Path) -> VecDeque<OsString> {
         .collect()
 }
 
+/// The system path `path` as written and where it really leads. Folders are
+/// judged by their real path, and on macOS `/etc` is `/private/etc`.
+pub(crate) fn spellings(path: &Path) -> [PathBuf; 2] {
+    let real = path.canonicalize().ok();
+    let real = real.or_else(|| path.is_absolute().then(|| resolve(path)).flatten());
+    [path.to_path_buf(), real.unwrap_or_else(|| path.to_path_buf())]
+}
+
+/// Where `path` leads. While it does not fully exist, also as written, so that
+/// following its symlinks never drops a match.
+pub(crate) fn places(path: &Path) -> Vec<PathBuf> {
+    match path.canonicalize() {
+        Ok(real) => vec![real],
+        Err(_) => spellings(path).into(),
+    }
+}
+
 /// Places a lock folder must not contain, and places it must not be in.
 #[derive(Debug, Default)]
 pub(crate) struct Protected {
@@ -98,7 +115,6 @@ impl Protected {
     /// Why `folder` cannot hold a lock: locking to it would not keep the bot
     /// away from the owner's things.
     pub(crate) fn refusal(&self, folder: &Path) -> Option<&'static str> {
-        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let Ok(folder) = folder.canonicalize() else {
             return Some("its folder does not exist");
         };
@@ -107,11 +123,12 @@ impl Protected {
         }
         if ["/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib"]
             .iter()
+            .flat_map(|system| spellings(Path::new(system)))
             .any(|system| folder.starts_with(system))
         {
             return Some("its folder is a system folder");
         }
-        if let Some(home) = self.home.as_deref().map(real) {
+        for home in self.home.iter().flat_map(|home| places(home)) {
             if home.starts_with(&folder) {
                 return Some("its folder contains your whole home directory");
             }
@@ -123,12 +140,12 @@ impl Protected {
                 return Some("its folder is one of your hidden settings folders");
             }
         }
-        if self.data_dirs.iter().map(|d| real(d)).any(|data| {
+        if self.data_dirs.iter().flat_map(|d| places(d)).any(|data| {
             data.starts_with(&folder) || folder.starts_with(&data)
         }) {
             return Some("its folder overlaps mahcode's own data");
         }
-        if self.bots_root.as_deref().map(real).is_some_and(|root| root.starts_with(&folder)) {
+        if self.bots_root.iter().flat_map(|r| places(r)).any(|root| root.starts_with(&folder)) {
             return Some("its folder contains the other bots' folders");
         }
         None

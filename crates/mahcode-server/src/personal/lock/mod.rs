@@ -26,5 +26,8 @@ pub(crate) mod web;
 #[path = "browser_tests.rs"]
 mod browser_tests;
 #[cfg(test)]
+#[path = "paths_tests.rs"]
+mod paths_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

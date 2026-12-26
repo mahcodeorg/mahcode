@@ -6,6 +6,11 @@
 
 ---
 
+### Bot folders: protected paths reached through symlinks (2026-12-27, mailbox #130/#138)
+
+- `access/folders.rs` and `lock/paths.rs` compare a folder with each protected path both as written and resolved (`paths::spellings` / `places`), so on macOS `/private/etc` is refused like `/etc`; `/var` and `/tmp` stay exact matches (Mac temp folders live under `/private/var/folders`). `git::holds` follows symlinked parents of a folder that does not exist yet. Tests in `lock/paths_tests.rs`.
+- Draft by nchanged (Linux), finished and verified on varg's Mac: `personal::` 157/157, `cargo test --workspace --no-fail-fast` 3513 passed / 0 failed, clippy `-D warnings` and naming clean.
+
 ### macOS app: sandbox file access, downloads, prompt, safer Keychain migration (2026-12-27, mailbox #131)
 
 - MAS/TestFlight entitlements add `files.user-selected.read-write` (file attach/save in the sandbox).

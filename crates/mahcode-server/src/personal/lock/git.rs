@@ -10,6 +10,8 @@ use std::sync::{LazyLock, RwLock};
 
 use crate::personal::access::store::Repo;
 
+use super::paths::places;
+
 static FOLDERS: LazyLock<RwLock<HashSet<PathBuf>>> = LazyLock::new(Default::default);
 
 pub(crate) fn register(folder: &Path) {
@@ -129,12 +131,13 @@ fn planted(dir: &Path) -> bool {
 
 /// Whether the daemon must not run git in `dir`.
 pub(crate) fn holds(dir: &Path) -> bool {
-    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let own = {
-        let folders = FOLDERS.read().unwrap_or_else(|e| e.into_inner());
-        folders.iter().any(|folder| dir.starts_with(folder))
-    };
-    own || planted(&dir)
+    places(dir).iter().any(|dir| {
+        let own = {
+            let folders = FOLDERS.read().unwrap_or_else(|e| e.into_inner());
+            folders.iter().any(|folder| dir.starts_with(folder))
+        };
+        own || planted(dir)
+    })
 }
 
 /// Remember the folders of the bots that already exist.
