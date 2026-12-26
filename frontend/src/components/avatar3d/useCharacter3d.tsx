@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } fro
 import type { ApiClient } from '../../api/http';
 import { isPersonalBot, type BotView } from '../../api/bots';
 import type { MahcodeSocket } from '../../api/ws';
+import type { ReplySource } from '../../session/watchReply';
 import { BotAvatar } from '../bots/BotAvatar';
 import { characterOfIcon } from './catalog';
 import { CharacterFigure } from './CharacterFigure';
@@ -26,7 +27,6 @@ import { useMediaQuery } from './useMediaQuery';
 /** Phones use the picture only. */
 export const DESKTOP_QUERY = '(min-width: 768px)';
 const REPLY_JOY_MS = 4500;
-const TALK_MS = 450;
 
 export interface Character3dOptions {
   api: ApiClient;
@@ -37,8 +37,8 @@ export interface Character3dOptions {
   compacting: boolean;
   asking: boolean;
   waitingOn: number;
-  /** Length of the reply being streamed, or 0. */
-  streamed: number;
+  /** The chat's store: the mouth moves while its streamed reply grows. */
+  replies?: ReplySource;
   /** Width taken by the overview panel. */
   inset: number;
   /** The transcript block; the composer is what follows it. */
@@ -52,7 +52,6 @@ function useLately<T>(value: T, ms: number, when: (next: T, previous: T) => bool
   if (previous !== value) {
     setPrevious(value);
     if (when(value, previous)) setMark((n) => n + 1);
-    else if (mark !== 0 && value === 0) setMark(0);
   }
   const [expired, setExpired] = useState(0);
   useEffect(() => {
@@ -112,7 +111,6 @@ export function useCharacter3d(options: Character3dOptions) {
   );
 
   const newReply = useLately(options.running, REPLY_JOY_MS, (running) => !running);
-  const talking = useLately(options.streamed, TALK_MS, (next, previous) => next > previous && previous > 0);
   const mood = characterMood({
     running: options.running,
     compacting: options.compacting,
@@ -148,7 +146,7 @@ export function useCharacter3d(options: Character3dOptions) {
             placement={placement}
             size={prefs.size}
             mood={mood}
-            talking={talking}
+            replies={options.replies}
             still={still}
             onMove={(spot) => change({ spot })}
             onSize={(size) => change({ size })}

@@ -6,6 +6,12 @@
 
 ---
 
+### 3D characters talk again while a reply streams (2026-12-26)
+
+- The mouth never moved: `SessionPane` passed the reply's length from coarse state, which text chunks do not refresh. The character now follows the streaming item itself (`session/watchReply.ts`) and tells the viewer directly, so neither the pane nor React re-renders per chunk. Only a live 3D character subscribes. It stops after a 450 ms pause, at the end of the reply, on stop, error and retry.
+- A `.vrma` clip playing still overrides the face, so the mouth does not move during an `avatar_animate` clip.
+- Gates: `vitest run`, `tsc -b`, production build, `check-naming.sh`. Frontend only.
+
 ### Bot Context: paged history and old items (2026-12-26)
 
 - `GET /api/bots/{id}/context/changes` takes `before=<change id>` and returns `next_cursor` (null at the end); `limit` and `changes` are unchanged. A cursor that is not this bot's answers 400 `bad_cursor`. New index `(bot_id, created_at)`.

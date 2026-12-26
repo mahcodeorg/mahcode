@@ -58,7 +58,7 @@ function Chat(props: Partial<Character3dOptions>) {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const { layer, reserve } = useCharacter3d({
     api, serverId: 's', bot: bot('b1'), running: false, compacting: false, asking: false,
-    waitingOn: 0, streamed: 0, inset: 0, transcriptRef, ...props,
+    waitingOn: 0, inset: 0, transcriptRef, ...props,
   });
   return (
     <div data-reserve={reserve}>
@@ -233,13 +233,6 @@ describe('useCharacter3d', () => {
     await show(<Chat />);
     expect(mood()).toBe('happy');
     expect(viewers[0]!.setMood).toHaveBeenLastCalledWith('happy');
-  });
-
-  it('moves its mouth while the reply grows', async () => {
-    await show(<Chat running streamed={0} />);
-    await show(<Chat running streamed={20} />);
-    await show(<Chat running streamed={60} />);
-    expect(viewers[0]!.setTalking).toHaveBeenLastCalledWith(true);
   });
 
   it('keeps the picture while the download fails and retries quietly', async () => {
