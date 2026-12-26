@@ -36,7 +36,7 @@ use crate::routes_bots::{
 pub type ForkBotRequest = CreatePersonalBotRequest;
 
 /// Copy all files and subdirectories recursively from `src` to `dst`.
-fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;

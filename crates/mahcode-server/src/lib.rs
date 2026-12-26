@@ -349,6 +349,10 @@ pub(crate) mod telegram;
 pub(crate) mod voice;
 mod routes_session_meta;
 mod session_delete;
+pub mod session_fork;
+#[cfg(test)]
+#[path = "session_fork_tests.rs"]
+mod session_fork_tests;
 pub mod session_ttl;
 pub mod terminals;
 #[cfg(test)]

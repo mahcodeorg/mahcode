@@ -294,6 +294,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         )
         .route("/api/sessions/{id}/transcript", get(get_transcript))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
+        .route("/api/sessions/{id}/fork", post(crate::session_fork::fork_session))
         .route("/api/sessions/{id}/handoff", post(handoff_session_handler))
         .route("/api/sessions/{id}/handoff/stream", post(handoff_session_stream_handler))
         .route(
