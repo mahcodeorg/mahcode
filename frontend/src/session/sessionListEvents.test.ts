@@ -131,4 +131,29 @@ describe('unread on session_status_changed', () => {
     const read = session('a', { status: 'idle', unread: false });
     expect(status([read], 'idle').unread).toBe(true);
   });
+
+  it('tracks compaction_started and preserves read state when compaction finishes', () => {
+    const read = [session('a', { status: 'idle', unread: false, status_changed_at: '2026-11-01T00:00:00Z' })];
+    const started = applySessionListEvent(read, { type: 'compaction_started', session_id: 'a' }, NOW).sessions;
+    expect(started[0]!.compacting).toBe(true);
+    const finished = status(started, 'idle');
+    expect(finished).toMatchObject({
+      status: 'idle',
+      compacting: false,
+      unread: false,
+      status_changed_at: '2026-11-01T00:00:00Z',
+    });
+  });
+
+  it('preserves unread state when a compacting or summarizing session finishes', () => {
+    const unread = [session('a', { status: 'running', unread: true, activity: 'summarizing', status_changed_at: '2026-11-01T00:00:00Z' })];
+    const finished = status(unread, 'idle');
+    expect(finished).toMatchObject({
+      status: 'idle',
+      compacting: false,
+      activity: null,
+      unread: true,
+      status_changed_at: '2026-11-01T00:00:00Z',
+    });
+  });
 });

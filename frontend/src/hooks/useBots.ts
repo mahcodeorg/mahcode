@@ -149,11 +149,19 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
         }
         return;
       }
+      if (msg.type === 'session_read_changed') {
+        if (botSessionIdsRef.current.has(msg.session_id)) {
+          setBots((prev) =>
+            prev.map((b) => (b.session_id === msg.session_id ? { ...b, unread: msg.unread } : b)),
+          );
+          void refreshBots();
+        }
+        return;
+      }
       if (
         msg.type === 'session_status_changed' ||
         msg.type === 'session_deleted' ||
         msg.type === 'session_attention_changed' ||
-        msg.type === 'session_read_changed' ||
         msg.type === 'session_history_changed' ||
         msg.type === 'session_renamed'
       ) {
@@ -173,9 +181,14 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     const offState = socket.onState((state) => {
       if (state === 'open') void refreshBots();
     });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshBots();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       offMsg();
       offState();
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [socket, refreshBots]);
 

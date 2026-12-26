@@ -3,6 +3,7 @@ const REPO = 'https://github.com/mahcodeorg/mahcode';
 export const DOWNLOAD_LINKS = {
   repoUrl: REPO,
   releasesUrl: `${REPO}/releases`,
+  latestReleaseUrl: `${REPO}/releases/latest`,
   installGuideUrl: `${REPO}/blob/main/docs/agents/install.md`,
   relayGuideUrl: `${REPO}/blob/main/docs/guides/relay.md`,
   phoneGuideUrl: `${REPO}/blob/main/docs/agents/phone.md`,
