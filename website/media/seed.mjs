@@ -11,7 +11,7 @@ const BOTS = [
   ['tidepool', 'Docs', 'panda-pod', 'Keeps the docs current'],
   ['harbor-api', 'Backend', 'mint-cube', 'Station data and predictions'],
 ];
-function avatarIds(repo) {
+export function avatarIds(repo) {
   const source = fs.readFileSync(`${repo}/frontend/src/components/bots/botAnimatedAvatars.ts`, 'utf8');
   const slugs = [...source.matchAll(/\{ slug: '([a-z0-9-]+)'/g)].map((m) => m[1]);
   return (slug) => `avatar:${200 + slugs.indexOf(slug)}`;
