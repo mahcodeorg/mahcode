@@ -11,8 +11,14 @@ import { BotDirectoryContext } from './botDirectory';
 /** Opens a bot's settings window; `returnFocus` gets the keyboard back on close. */
 export type OpenBotPreferences = (botId: string, returnFocus?: HTMLElement | null) => void;
 
+/** Opens the Fork bot dialog for `bot`. */
+export type OpenBotFork = (bot: BotView) => void;
+
 /** Absent where no settings window can be hosted; bot menus then omit Preferences. */
 export const BotPreferencesContext = createContext<OpenBotPreferences | null>(null);
+
+/** Absent where no fork dialog can be hosted; bot menus then omit Fork bot. */
+export const BotForkContext = createContext<OpenBotFork | null>(null);
 
 export interface BotPreferencesProviderProps {
   /** The active host's bots: the only ones the sidebar lists. */
@@ -21,6 +27,7 @@ export interface BotPreferencesProviderProps {
   socket: MahcodeSocket;
   models: readonly ModelInfo[];
   actions: Pick<BotOverviewActions, 'onUpdateBot' | 'onDeleteBot'>;
+  onForkBot?: OpenBotFork;
   children: ReactNode;
 }
 
@@ -28,7 +35,12 @@ export interface BotPreferencesProviderProps {
  * Hosts the settings window for any bot, whether or not its chat is open. It
  * sits above the sidebar, which unmounts with the phone drawer.
  */
-export function BotPreferencesProvider({ children, bots, ...props }: BotPreferencesProviderProps) {
+export function BotPreferencesProvider({
+  children,
+  bots,
+  onForkBot,
+  ...props
+}: BotPreferencesProviderProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const open = useCallback<OpenBotPreferences>((botId, returnFocus = null) => {
@@ -44,10 +56,12 @@ export function BotPreferencesProvider({ children, bots, ...props }: BotPreferen
 
   return (
     <BotDirectoryContext.Provider value={bots}>
-      <BotPreferencesContext.Provider value={open}>
-        {children}
-        {bot ? <BotPreferencesDialog key={bot.id} bot={bot} onClose={close} {...props} /> : null}
-      </BotPreferencesContext.Provider>
+      <BotForkContext.Provider value={onForkBot ?? null}>
+        <BotPreferencesContext.Provider value={open}>
+          {children}
+          {bot ? <BotPreferencesDialog key={bot.id} bot={bot} onClose={close} {...props} /> : null}
+        </BotPreferencesContext.Provider>
+      </BotForkContext.Provider>
     </BotDirectoryContext.Provider>
   );
 }

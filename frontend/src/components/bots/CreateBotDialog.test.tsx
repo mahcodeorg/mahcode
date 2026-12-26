@@ -3,8 +3,9 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import type { BotView } from '../../api/bots';
 import type { ModelInfo } from '../../api/types';
-import { CreateBotDialog } from './CreateBotDialog';
+import { CreateBotDialog, MAX_BOT_NAME_CHARS, formatForkBotName } from './CreateBotDialog';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -174,4 +175,166 @@ describe('CreateBotDialog', () => {
     expect(render(false)).not.toContain('Proactive quota-reset reminder');
   });
 
+  it('truncates forked bot names to 48 characters while preserving the (fork) suffix', () => {
+    expect(formatForkBotName('Release Manager')).toBe('Release Manager (fork)');
+    const long = 'A'.repeat(48);
+    const forked = formatForkBotName(long);
+    expect(forked.length).toBe(MAX_BOT_NAME_CHARS);
+    expect(forked.endsWith(' (fork)')).toBe(true);
+  });
+
+  it('pre-populates fields and submits when forking a project bot', async () => {
+    const onSubmit = vi.fn();
+    const sourceBot = {
+      id: 'bot-src',
+      kind: 'project',
+      project_id: 'proj-1',
+      session_id: 'sess-1',
+      name: 'Release Bot',
+      description: 'Tracks releases',
+      icon: 'shield',
+      color: 'blue',
+      instructions: 'Stay sharp',
+      selected_model: 'openai/gpt-5',
+      auto_compact_tokens: 250_000,
+      auto_compact_on_idle: false,
+      context_enabled: false,
+      quota_resume_enabled: false,
+      keep_recent_turns: 3,
+      created_at: 1,
+      updated_at: 1,
+      status: 'idle',
+      unread: false,
+      attention: null,
+      context_tokens: null,
+      managed_session_count: 0,
+      schedule_count: 0,
+      latest_checkpoint: null,
+    } as unknown as BotView;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <CreateBotDialog
+            open
+            forkFrom={sourceBot}
+            projectLabel="mahcode"
+            models={MODELS}
+            onSubmit={onSubmit}
+            onCancel={vi.fn()}
+          />,
+        );
+      });
+
+      const dialog = container.querySelector('[role="dialog"]')!;
+      expect(dialog.getAttribute('aria-label')).toBe('Fork bot');
+      expect(container.querySelector('h2')?.textContent).toBe('Fork bot');
+      expect(container.querySelector('button[type="submit"]')?.textContent?.trim()).toBe('Fork bot');
+      expect((container.querySelector('#bot-name-input') as HTMLInputElement).value).toBe('Release Bot (fork)');
+      expect((container.querySelector('#bot-description-input') as HTMLInputElement).value).toBe('Tracks releases');
+      expect((container.querySelector('#bot-instructions-input') as HTMLTextAreaElement).value).toBe('Stay sharp');
+      expect((container.querySelector('#bot-create-auto-compact-idle') as HTMLInputElement).checked).toBe(false);
+      expect((container.querySelector('#bot-create-keep-context') as HTMLInputElement).checked).toBe(false);
+      expect((container.querySelector('#bot-create-quota-resume') as HTMLInputElement).checked).toBe(false);
+
+      const form = container.querySelector('form') as HTMLFormElement;
+      await act(async () => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      expect(onSubmit).toHaveBeenCalledWith({
+        name: 'Release Bot (fork)',
+        description: 'Tracks releases',
+        icon: 'shield',
+        color: 'blue',
+        instructions: 'Stay sharp',
+        model: 'openai/gpt-5',
+        auto_compact_tokens: 250_000,
+        auto_compact_on_idle: false,
+        context_enabled: false,
+        quota_resume_enabled: false,
+      });
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
+
+  it('pre-populates personal bot fields and leaves folder null when forking a personal bot', async () => {
+    const onSubmit = vi.fn();
+    const sourceBot = {
+      id: 'bot-p',
+      kind: 'personal',
+      project_id: 'own-p',
+      session_id: 'sess-p',
+      name: 'Home Bot',
+      description: 'Family helper',
+      icon: 'bot',
+      color: 'emerald',
+      instructions: 'Be helpful',
+      selected_model: 'anthropic/claude-sonnet-4',
+      auto_compact_tokens: 200_000,
+      auto_compact_on_idle: true,
+      context_enabled: true,
+      quota_resume_enabled: true,
+      belongs_to: 'Sam',
+      folder: '/home/u/mahcode-bots/home-bot',
+      permissions: { files: true, web: false },
+      keep_recent_turns: 3,
+      created_at: 1,
+      updated_at: 1,
+      status: 'idle',
+      unread: false,
+      attention: null,
+      context_tokens: null,
+      managed_session_count: 0,
+      schedule_count: 0,
+      latest_checkpoint: null,
+    } as unknown as BotView;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <CreateBotDialog
+            open
+            forkFrom={sourceBot}
+            models={MODELS}
+            onSubmit={onSubmit}
+            onCancel={vi.fn()}
+          />,
+        );
+      });
+
+      const dialog = container.querySelector('[role="dialog"]')!;
+      expect(dialog.getAttribute('aria-label')).toBe('Fork personal bot');
+      expect(container.querySelector('h2')?.textContent).toBe('Fork personal bot');
+      expect((container.querySelector('#bot-belongs-to') as HTMLInputElement).value).toBe('Sam');
+
+      const form = container.querySelector('form') as HTMLFormElement;
+      await act(async () => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      const submitted = onSubmit.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(submitted.name).toBe('Home Bot (fork)');
+      expect(submitted.belongs_to).toBe('Sam');
+      expect(submitted.permissions).toEqual({ files: true, web: false });
+      expect(submitted.folder).toBeUndefined();
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
 });

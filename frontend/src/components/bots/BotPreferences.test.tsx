@@ -44,7 +44,11 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function render(bots: BotView[], children: React.ReactNode) {
+function render(
+  bots: BotView[],
+  children: React.ReactNode,
+  onForkBot?: (bot: BotView) => void,
+) {
   const actions = {
     onUpdateBot: vi.fn(async () => bots[0]!),
     onDeleteBot: vi.fn(async () => undefined),
@@ -53,7 +57,14 @@ function render(bots: BotView[], children: React.ReactNode) {
   root = createRoot(container);
   act(() =>
     root!.render(
-      <BotPreferencesProvider bots={bots} api={api} socket={socket} models={[]} actions={actions}>
+      <BotPreferencesProvider
+        bots={bots}
+        api={api}
+        socket={socket}
+        models={[]}
+        actions={actions}
+        onForkBot={onForkBot}
+      >
         {children}
       </BotPreferencesProvider>,
     ),
@@ -95,7 +106,7 @@ describe.each(['project', 'personal'] as const)('Preferences of a %s bot', (kind
     const bots = [bot('a', kind), bot('b', kind)];
     render(bots, sidebar(bots, personal));
     rightClick('b');
-    expect(items()).toEqual(['Preferences', 'Move up', 'Move down']);
+    expect(items()).toEqual(['Preferences', 'Copy bot name', 'Move up', 'Move down']);
     expect(document.querySelector('[role="menu"] [role="separator"]')).not.toBeNull();
     preferences();
     expect(dialog()?.querySelector<HTMLInputElement>('input')?.value).toBe('Bot b');
@@ -107,18 +118,18 @@ describe.each(['project', 'personal'] as const)('Preferences of a %s bot', (kind
     const bots = [bot('a', kind)];
     render(bots, sidebar(bots, personal));
     click(q('[data-bot-menu="a"]'));
-    expect(items()).toEqual(['Preferences', 'Move up', 'Move down']);
+    expect(items()).toEqual(['Preferences', 'Copy bot name', 'Move up', 'Move down']);
     preferences();
     expect(dialog()?.querySelector<HTMLInputElement>('input')?.value).toBe('Bot a');
   });
 });
 
 describe('bot menu without reordering', () => {
-  it('has only Preferences when the list cannot be reordered', () => {
+  it('has Preferences and Copy bot name when the list cannot be reordered', () => {
     const bots = [bot('a')];
     render(bots, <BotsSidebarView projects={[project]} botsByProject={byProject(bots)} />);
     rightClick('a');
-    expect(items()).toEqual(['Preferences']);
+    expect(items()).toEqual(['Preferences', 'Copy bot name']);
     expect(document.querySelector('[role="menu"] [role="separator"]')).toBeNull();
   });
 
@@ -126,9 +137,20 @@ describe('bot menu without reordering', () => {
     const bots = [bot('a')];
     render(bots, <BotSection bots={bots} projectLabel="p1" collapsed={collapsed} />);
     rightClick('a');
-    expect(items()).toEqual(['Preferences']);
+    expect(items()).toEqual(['Preferences', 'Copy bot name']);
     preferences();
     expect(dialog()?.querySelector<HTMLInputElement>('input')?.value).toBe('Bot a');
+  });
+
+  it('includes Fork bot when onForkBot is provided and calls it with the clicked bot', () => {
+    const bots = [bot('a'), bot('b')];
+    const onForkBot = vi.fn();
+    render(bots, sidebar(bots, false), onForkBot);
+    rightClick('b');
+    expect(items()).toEqual(['Preferences', 'Copy bot name', 'Fork bot', 'Move up', 'Move down']);
+    click([...document.querySelectorAll('[role="menuitem"]')].find((n) => n.textContent === 'Fork bot')!);
+    expect(onForkBot).toHaveBeenCalledWith(bots[1]);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 
   it('saves to the bot it was opened for, closes and returns focus', async () => {

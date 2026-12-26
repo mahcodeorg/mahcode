@@ -6,12 +6,14 @@ import {
   createBot as apiCreateBot,
   createPersonalBot as apiCreatePersonalBot,
   deleteBot as apiDeleteBot,
+  forkBot as apiForkBot,
   listBots as apiListBots,
   updateBot as apiUpdateBot,
   type BotCompactOutcome,
   type BotView,
   type CreateBotRequest,
   type CreatePersonalBotRequest,
+  type ForkBotRequest,
   type PatchBotRequest,
 } from '../api/bots';
 import type { ApiClient } from '../api/http';
@@ -29,6 +31,7 @@ export interface UseBotsResult {
   createBot: (projectId: string, body: CreateBotRequest) => Promise<BotView>;
   updateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
   createPersonalBot: (body: CreatePersonalBotRequest) => Promise<BotView>;
+  forkBot: (botId: string, body: ForkBotRequest) => Promise<BotView>;
   deleteBot: (botId: string, deleteFolder?: boolean) => Promise<void>;
   compactBot: (botId: string) => Promise<BotCompactOutcome>;
 }
@@ -215,6 +218,15 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     [api],
   );
 
+  const forkBot = useCallback(
+    async (botId: string, body: ForkBotRequest) => {
+      const created = await apiForkBot(api.workspaceClient(), botId, body);
+      setBots((prev) => [...prev.filter((b) => b.id !== created.id), created]);
+      return created;
+    },
+    [api],
+  );
+
   const updateBot = useCallback(
     async (botId: string, patch: PatchBotRequest) => {
       const updated = await apiUpdateBot(api.workspaceClient(), botId, patch);
@@ -272,6 +284,7 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     refreshBots,
     createBot,
     createPersonalBot,
+    forkBot,
     updateBot,
     deleteBot,
     compactBot,

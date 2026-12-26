@@ -273,6 +273,7 @@ export function WorkspaceInner({
 
   const [createBotProjectId, setCreateBotProjectId] = useState<string | null>(null);
   const [creatingPersonalBot, setCreatingPersonalBot] = useState(false);
+  const [forkingBot, setForkingBot] = useState<BotView | null>(null);
   const [creatingBot, setCreatingBot] = useState(false);
   const [createBotError, setCreateBotError] = useState<string | null>(null);
 
@@ -333,26 +334,38 @@ export function WorkspaceInner({
     [data.sessions, actions],
   );
 
+  const handleForkBot = useCallback((bot: BotView) => {
+    setCreateBotError(null);
+    setCreateBotProjectId(null);
+    setCreatingPersonalBot(false);
+    setForkingBot(bot);
+  }, []);
+
   const handleCreateBotSubmit = useCallback(
     async (req: CreateBotRequest) => {
-      if (!createBotProjectId && !creatingPersonalBot) return;
+      if (!createBotProjectId && !creatingPersonalBot && !forkingBot) return;
       setCreatingBot(true);
       setCreateBotError(null);
       try {
-        const created = createBotProjectId
-          ? await bots.createBot(createBotProjectId, req)
-          : await bots.createPersonalBot(req);
+        const created = forkingBot
+          ? await bots.forkBot(forkingBot.id, req)
+          : createBotProjectId
+            ? await bots.createBot(createBotProjectId, req)
+            : await bots.createPersonalBot(req);
         setCreateBotProjectId(null);
         setCreatingPersonalBot(false);
+        setForkingBot(null);
         await data.refresh();
         actions.openSession(created.session_id, null);
       } catch (err) {
-        setCreateBotError((err as Error).message || 'Could not create bot');
+        setCreateBotError(
+          (err as Error).message || (forkingBot ? 'Could not fork bot' : 'Could not create bot'),
+        );
       } finally {
         setCreatingBot(false);
       }
     },
-    [createBotProjectId, creatingPersonalBot, bots, data, actions],
+    [createBotProjectId, creatingPersonalBot, forkingBot, bots, data, actions],
   );
 
   const botActions = useMemo<BotOverviewActions>(
@@ -638,7 +651,14 @@ export function WorkspaceInner({
     desktop && !autoRoute && !memoriesOpen && hasTabShell(layoutShell?.layout ?? null, ui.pinnedTabs.length);
 
   return (
-    <BotPreferencesProvider bots={bots.bots} api={api} socket={socket} models={slash.models} actions={botActions}>
+    <BotPreferencesProvider
+      bots={bots.bots}
+      api={api}
+      socket={socket}
+      models={slash.models}
+      actions={botActions}
+      onForkBot={handleForkBot}
+    >
       <WorkspaceView
         desktop={desktop}
         sidebarOpen={panels.sidebar_open}
@@ -790,10 +810,13 @@ export function WorkspaceInner({
         onManageServers={onSwitchServer}
       />
       <CreateBotDialog
-        open={createBotProjectId !== null || creatingPersonalBot}
+        open={createBotProjectId !== null || creatingPersonalBot || forkingBot !== null}
         personal={creatingPersonalBot}
+        forkFrom={forkingBot}
         api={api}
-        projectLabel={data.projects.find((p) => p.id === createBotProjectId)?.name}
+        projectLabel={
+          data.projects.find((p) => p.id === (forkingBot?.project_id ?? createBotProjectId))?.name
+        }
         models={data.models}
         // Unknown with no bots yet; an older daemon lists them without the field.
         contextSupported={bots.bots.length === 0 || bots.bots.some((b) => b.context_enabled !== undefined)}
@@ -805,6 +828,7 @@ export function WorkspaceInner({
           if (creatingBot) return;
           setCreateBotProjectId(null);
           setCreatingPersonalBot(false);
+          setForkingBot(null);
         }}
       />
       <Toaster />

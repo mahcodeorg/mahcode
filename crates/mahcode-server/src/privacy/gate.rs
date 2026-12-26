@@ -123,6 +123,7 @@ pub(crate) const ROUTES: &[(&str, Guard)] = &[
     ("/api/bots/{id}/private", G::Bots),
     ("/api/bots/{id}/blocked", G::Blocked),
     ("/api/bots/{id}/compact", G::Bots),
+    ("/api/bots/{id}/fork", G::Bots),
     ("/api/bots/{id}/access", G::Access),
     ("/api/bots/{id}/access/folders", G::Access),
     ("/api/bots/{id}/access/folders/{folder_id}", G::Access),

@@ -86,6 +86,10 @@ pub mod db_bots;
 pub mod bot_mcp_setup;
 pub mod bot_compactor_split;
 pub mod bot_compactor;
+pub mod bot_fork;
+#[cfg(test)]
+#[path = "bot_fork_tests.rs"]
+mod bot_fork_tests;
 pub(crate) mod bot_compactor_summary;
 mod bot_context_size;
 pub mod bot_quota_resume;

@@ -151,7 +151,7 @@ pub(crate) fn validate_name(raw: &str) -> Result<String, (&'static str, String)>
     Ok(trimmed.to_string())
 }
 
-fn validate_badge_field(
+pub(crate) fn validate_badge_field(
     raw: &str,
     field: &str,
     code: &'static str,
@@ -732,6 +732,7 @@ pub fn router() -> Router<AppState> {
             get(get_bot).patch(update_bot).delete(delete_bot),
         )
         .route("/api/bots/{id}/compact", post(compact_bot))
+        .route("/api/bots/{id}/fork", post(crate::bot_fork::fork_bot))
         .route("/api/bots/{id}/private", axum::routing::put(crate::privacy::switch::put_private))
         .merge(crate::routes_bot_context::router())
         .merge(crate::routes_mailbox::router())

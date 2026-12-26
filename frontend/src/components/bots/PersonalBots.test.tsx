@@ -68,7 +68,7 @@ describe('personal bot lookups', () => {
     );
     expect(html).toContain('Personal bots');
     expect(html).toContain('Bot b');
-    expect(html).not.toContain('Bot a');
+    expect(html).not.toContain('data-bot-id="a"');
   });
 
   it('offers to create the first one', () => {

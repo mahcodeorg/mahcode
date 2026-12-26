@@ -158,10 +158,11 @@ describe('BotsSidebarView order', () => {
     act(() => el.querySelector<HTMLButtonElement>('[data-bot-menu="c"]')!.click());
     const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
     expect(items.map((i) => [i.textContent, i.disabled])).toEqual([
+      ['Copy bot name', false],
       ['Move up', false],
       ['Move down', true],
     ]);
-    act(() => items[0]!.click());
+    act(() => items[1]!.click());
     expect(onMoveBot).toHaveBeenCalledWith({ id: 'c', targetId: 'a', place: 'before' }, ['a', 'h', 'c']);
   });
 

@@ -37,7 +37,7 @@ fn invalid(code: &str, message: impl Into<String>) -> Response {
 }
 
 /// `~/x` and absolute paths to an existing directory.
-fn existing_folder(raw: &str) -> Result<PathBuf, String> {
+pub(crate) fn existing_folder(raw: &str) -> Result<PathBuf, String> {
     let expanded = match raw.strip_prefix("~/") {
         Some(rest) => std::env::var_os("HOME")
             .map(|home| PathBuf::from(home).join(rest))

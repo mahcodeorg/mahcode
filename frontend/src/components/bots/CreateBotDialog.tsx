@@ -4,7 +4,9 @@ import {
   BOT_COLORS,
   DEFAULT_AUTO_COMPACT_TOKENS,
   PERSONAL_AUTO_COMPACT_TOKENS,
+  isPersonalBot,
   type BotPermissions,
+  type BotView,
   type CreatePersonalBotRequest,
 } from '../../api/bots';
 import type { ApiClient } from '../../api/http';
@@ -21,10 +23,23 @@ import { defaultPermissions } from './permissionState';
 import { PersonalFolderField } from './PersonalFolderField';
 import { usePermissionList } from './usePermissionList';
 
+export const MAX_BOT_NAME_CHARS = 48;
+const FORK_SUFFIX = ' (fork)';
+
+/** Builds `<name> (fork)` clamped to `MAX_BOT_NAME_CHARS` while preserving ` (fork)`. */
+export function formatForkBotName(sourceName: string): string {
+  const trimmed = sourceName.trim();
+  const maxBase = MAX_BOT_NAME_CHARS - FORK_SUFFIX.length;
+  const base = Array.from(trimmed).slice(0, maxBase).join('').trimEnd();
+  return `${base}${FORK_SUFFIX}`;
+}
+
 export interface CreateBotDialogProps {
   open: boolean;
   /** Create a personal bot: adds its folder and permission switches. */
   personal?: boolean;
+  /** When set, pre-populates the dialog to fork this bot. */
+  forkFrom?: BotView | null;
   /** Loads the permission switches of a personal bot. */
   api?: ApiClient;
   projectLabel?: string;
@@ -47,6 +62,7 @@ const LABEL_CLASS = 'mb-1 block text-[11px] font-medium text-muted';
 export function CreateBotDialog({
   open,
   personal = false,
+  forkFrom = null,
   api,
   projectLabel,
   models = [],
@@ -57,6 +73,8 @@ export function CreateBotDialog({
   onSubmit,
   onCancel,
 }: CreateBotDialogProps) {
+  const isFork = forkFrom !== null;
+  const isPersonal = Boolean(personal || (forkFrom && isPersonalBot(forkFrom)));
   const defaultIcon = `avatar:${BOT_AVATAR_FIRST_ID}`;
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -66,7 +84,7 @@ export function CreateBotDialog({
   const [model, setModel] = useState('');
   /** Null until moved, so the daemon can fit a personal bot's to its model. */
   const [threshold, setThreshold] = useState<number | null>(null);
-  const autoCompactTokens = threshold ?? (personal ? PERSONAL_AUTO_COMPACT_TOKENS : DEFAULT_AUTO_COMPACT_TOKENS);
+  const autoCompactTokens = threshold ?? (isPersonal ? PERSONAL_AUTO_COMPACT_TOKENS : DEFAULT_AUTO_COMPACT_TOKENS);
   const [belongsTo, setBelongsTo] = useState('');
   const [autoCompactOnIdle, setAutoCompactOnIdle] = useState(true);
   const [keepContext, setKeepContext] = useState(true);
@@ -75,26 +93,45 @@ export function CreateBotDialog({
   const [folder, setFolder] = useState<string | null>(null);
   /** Null until a switch is touched, so the daemon's defaults show. */
   const [chosen, setChosen] = useState<BotPermissions | null>(null);
-  const permissionList = usePermissionList(api, model, open && personal);
+  const permissionList = usePermissionList(api, model, open && isPersonal);
   const permissions = chosen ?? defaultPermissions(permissionList.items);
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    if (forkFrom) {
+      const forkPersonal = isPersonalBot(forkFrom);
       setFolder(null);
-      setChosen(null);
-      setName('');
-      setDescription('');
-      setIcon(defaultIcon);
-      setColor('purple');
-      setInstructions('');
-      setModel('');
-      setThreshold(null);
-      setBelongsTo('');
-      setAutoCompactOnIdle(true);
-      setKeepContext(true);
-      setQuotaResumeEnabled(true);
+      setChosen(forkPersonal ? (forkFrom.permissions ?? null) : null);
+      setName(formatForkBotName(forkFrom.name));
+      setDescription(forkFrom.description ?? '');
+      setIcon(forkFrom.icon);
+      setColor(forkFrom.color);
+      setInstructions(forkFrom.instructions);
+      setModel(forkFrom.selected_model ?? '');
+      setThreshold(
+        forkFrom.auto_compact_tokens ??
+          (forkPersonal ? PERSONAL_AUTO_COMPACT_TOKENS : DEFAULT_AUTO_COMPACT_TOKENS),
+      );
+      setBelongsTo(forkPersonal ? (forkFrom.belongs_to ?? '') : '');
+      setAutoCompactOnIdle(forkFrom.auto_compact_on_idle);
+      setKeepContext(forkFrom.context_enabled ?? true);
+      setQuotaResumeEnabled(forkFrom.quota_resume_enabled ?? true);
+      return;
     }
-  }, [open]);
+    setFolder(null);
+    setChosen(null);
+    setName('');
+    setDescription('');
+    setIcon(defaultIcon);
+    setColor('purple');
+    setInstructions('');
+    setModel('');
+    setThreshold(null);
+    setBelongsTo('');
+    setAutoCompactOnIdle(true);
+    setKeepContext(true);
+    setQuotaResumeEnabled(true);
+  }, [open, forkFrom]);
 
   if (!open) return null;
 
@@ -108,7 +145,7 @@ export function CreateBotDialog({
       name: name.trim(),
       icon,
       color,
-      ...(personal && threshold === null ? {} : { auto_compact_tokens: autoCompactTokens }),
+      ...(isPersonal && threshold === null ? {} : { auto_compact_tokens: autoCompactTokens }),
       auto_compact_on_idle: autoCompactOnIdle,
     };
     const trimmedDescription = description.trim();
@@ -118,7 +155,7 @@ export function CreateBotDialog({
     if (model.trim()) req.model = model.trim();
     if (contextSupported) req.context_enabled = keepContext;
     if (quotaResumeSupported) req.quota_resume_enabled = quotaResumeEnabled;
-    if (personal) {
+    if (isPersonal) {
       if (belongsTo.trim()) req.belongs_to = belongsTo.trim();
       if (folder !== null) req.folder = folder.trim();
       if (chosen) req.permissions = chosen;
@@ -126,11 +163,26 @@ export function CreateBotDialog({
     void onSubmit(req);
   };
 
+  const dialogLabel = isFork
+    ? isPersonal
+      ? 'Fork personal bot'
+      : 'Fork bot'
+    : isPersonal
+      ? 'New personal bot'
+      : 'New project bot';
+  const dialogTitle = isFork
+    ? isPersonal
+      ? 'Fork personal bot'
+      : 'Fork bot'
+    : isPersonal
+      ? 'New personal bot'
+      : 'New bot';
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={personal ? 'New personal bot' : 'New project bot'}
+      aria-label={dialogLabel}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !pending) onCancel();
@@ -139,7 +191,7 @@ export function CreateBotDialog({
       <div className="scroll-thin max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-[rgb(var(--panel))] shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
-            <h2 className="text-[14px] font-semibold text-fg">{personal ? 'New personal bot' : 'New bot'}</h2>
+            <h2 className="text-[14px] font-semibold text-fg">{dialogTitle}</h2>
             {projectLabel ? <p className="text-[11px] text-muted">{projectLabel}</p> : null}
           </div>
           <button
@@ -169,15 +221,15 @@ export function CreateBotDialog({
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={personal ? 'Sam\u2019s assistant' : 'Release Manager'}
-                maxLength={48}
+                placeholder={isPersonal ? 'Sam\u2019s assistant' : 'Release Manager'}
+                maxLength={MAX_BOT_NAME_CHARS}
                 autoFocus
                 className={INPUT_CLASS}
               />
             </div>
           </div>
 
-          {personal ? (
+          {isPersonal ? (
             <BelongsToField
               id="bot-belongs-to"
               value={belongsTo}
@@ -273,7 +325,7 @@ export function CreateBotDialog({
 
           <div>
             <span className={LABEL_CLASS}>Avatar</span>
-            <BotAvatarPicker value={icon} onChange={setIcon} threeD={personal} />
+            <BotAvatarPicker value={icon} onChange={setIcon} threeD={isPersonal} />
           </div>
 
           <div>
@@ -312,7 +364,7 @@ export function CreateBotDialog({
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
               placeholder={
-                personal
+                isPersonal
                   ? 'Help with homework, keep the shopping list, remind me about appointments.'
                   : 'Track release readiness across workspaces, summarize PRs, and escalate blockers.'
               }
@@ -358,7 +410,7 @@ export function CreateBotDialog({
             </div>
           </div>
 
-          {personal ? (
+          {isPersonal ? (
             <>
               <PersonalFolderField value={folder} onChange={setFolder} disabled={pending} />
               <div>
@@ -397,7 +449,7 @@ export function CreateBotDialog({
               className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-fg transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {pending ? <Loader2 size={12} className="animate-spin" /> : null}
-              Create bot
+              {isFork ? 'Fork bot' : 'Create bot'}
             </button>
           </div>
         </form>

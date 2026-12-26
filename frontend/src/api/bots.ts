@@ -161,6 +161,9 @@ export interface CreatePersonalBotRequest extends CreateBotRequest {
   belongs_to?: string;
 }
 
+/** Body for `POST /api/bots/{id}/fork`. */
+export type ForkBotRequest = CreatePersonalBotRequest;
+
 /** Body for `PATCH /api/bots/{id}` (`UpdateBotRequest`). */
 export interface PatchBotRequest {
   permissions?: BotPermissions;
@@ -201,6 +204,7 @@ export const botRoutes = {
     `/api/projects/${encodeURIComponent(projectId)}/bots`,
   bot: (botId: string): string => `/api/bots/${encodeURIComponent(botId)}`,
   compact: (botId: string): string => `/api/bots/${encodeURIComponent(botId)}/compact`,
+  fork: (botId: string): string => `/api/bots/${encodeURIComponent(botId)}/fork`,
   personal: '/api/personal-bots',
   blocked: (botId: string): string => `/api/bots/${encodeURIComponent(botId)}/blocked`,
   permissions: (model?: string | null): string =>
@@ -294,6 +298,15 @@ export function deleteBot(
 ): Promise<{ deleted: boolean; id: string }> {
   const path = deleteFolder ? `${botRoutes.bot(botId)}?delete_folder=true` : botRoutes.bot(botId);
   return client.request<{ deleted: boolean; id: string }>('DELETE', path);
+}
+
+/** `POST /api/bots/{id}/fork` */
+export function forkBot(
+  client: WorkspaceHttpClient,
+  botId: string,
+  body: ForkBotRequest,
+): Promise<BotView> {
+  return client.request<BotView>('POST', botRoutes.fork(botId), body);
 }
 
 /** `POST /api/bots/{id}/compact` */
