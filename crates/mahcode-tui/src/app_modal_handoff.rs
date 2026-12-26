@@ -50,8 +50,10 @@ pub(crate) fn open_handoff_modal(app: &mut App) {
         in_progress: false,
         stage: String::new(),
         streamed_text: String::new(),
-        override_current: false,
+        awaiting_section: true,
+        ..Default::default()
     }));
+    app.pending_handoff_lookup = app.active_session_id;
 }
 
 /// Handles key events while [`TuiModal::Handoff`] is open.
@@ -84,6 +86,7 @@ pub(crate) fn handle_handoff_key(app: &mut App, key: KeyEvent) {
             app.active_modal = Some(TuiModal::Handoff(state));
         }
         KeyCode::Up => {
+            state.picked = true;
             let rows = handoff_rows(
                 &app.available_models,
                 &app.favorite_models,
@@ -98,6 +101,7 @@ pub(crate) fn handle_handoff_key(app: &mut App, key: KeyEvent) {
             app.active_modal = Some(TuiModal::Handoff(state));
         }
         KeyCode::Down => {
+            state.picked = true;
             let rows = handoff_rows(
                 &app.available_models,
                 &app.favorite_models,
@@ -118,8 +122,17 @@ pub(crate) fn handle_handoff_key(app: &mut App, key: KeyEvent) {
                 app.modal_filter.clear();
                 return;
             }
+            if state.awaiting_section {
+                app.status_hint = Some("Checking which model this chat uses...".to_string());
+                app.status_hint_ttl = 60;
+                return;
+            }
             let Some(model_id) = state.selected_model.clone() else {
-                app.status_hint = Some("No native model available for handoff".to_string());
+                app.status_hint = Some(if state.private {
+                    "Pick a model: no Private utility model is set".to_string()
+                } else {
+                    "No native model available for handoff".to_string()
+                });
                 app.status_hint_ttl = 60;
                 return;
             };
@@ -127,7 +140,9 @@ pub(crate) fn handle_handoff_key(app: &mut App, key: KeyEvent) {
                 app.active_modal = None;
                 return;
             };
-            save_cached_handoff_model(&model_id);
+            if !state.private {
+                save_cached_handoff_model(&model_id);
+            }
             state.in_progress = true;
             state.stage = format!("Summarizing with {model_id}...");
             state.streamed_text.clear();
@@ -144,11 +159,13 @@ pub(crate) fn handle_handoff_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Backspace => {
             app.modal_filter.pop();
+            state.picked = true;
             sync_filtered_selection(app, &mut state);
             app.active_modal = Some(TuiModal::Handoff(state));
         }
         KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
             app.modal_filter.push(c);
+            state.picked = true;
             sync_filtered_selection(app, &mut state);
             app.active_modal = Some(TuiModal::Handoff(state));
         }

@@ -246,16 +246,25 @@ async fn workers_and_combined_chats_of_a_private_bot_stay_private() {
 }
 
 #[tokio::test]
-async fn a_picker_default_or_project_file_does_not_move_a_private_handoff_to_general() {
-    let case = case(Chat::Private, Set { general: true, private: true });
-    let state = &case.fx.state;
-    crate::dispatch_handoff::handoff_session(state, case.session, Some(GENERAL.into()), false, false)
+async fn a_private_handoff_uses_the_model_that_was_picked_and_never_another() {
+    for (picked, expected) in [(None, PRIVATE), (Some(GENERAL), GENERAL)] {
+        let case = case(Chat::Private, Set { general: true, private: true });
+        let state = &case.fx.state;
+        crate::dispatch_handoff::handoff_session(
+            state,
+            case.session,
+            picked.map(String::from),
+            false,
+            false,
+        )
         .await
         .unwrap();
-    let asked = case.fx.model.asked.lock().unwrap().clone();
-    assert!(asked.iter().all(|m| m.ends_with("private")), "{asked:?}");
-    // The remembered General model is left alone.
-    assert_eq!(crate::utility_choice::setting(state).as_deref(), Some(GENERAL));
+        let asked = case.fx.model.asked.lock().unwrap().clone();
+        let base = expected.split_once('/').map_or(expected, |(_, model)| model);
+        assert!(!asked.is_empty() && asked.iter().all(|m| m.ends_with(base)), "{asked:?}");
+        // The remembered General model is left alone.
+        assert_eq!(crate::utility_choice::setting(state).as_deref(), Some(GENERAL));
+    }
 }
 
 #[test]

@@ -3,6 +3,7 @@ import type { HandoffModelPreference, ModelInfo } from '../../api/types';
 import { COMMAND_CATALOG } from '../../lib/commands';
 import { Sheet } from '../ui/Sheet';
 import { Button, inputClass } from '../ui/primitives';
+import { handoffPreset } from './handoffPreset';
 import { ModelPicker } from './ModelPicker';
 import { UtilitySettingsLink } from '../ui/ErrorText';
 
@@ -202,27 +203,33 @@ export function HandoffSheet({
 
   /** Undefined until the daemon has said which utility model this chat uses. */
   const [privateWork, setPrivateWork] = useState<boolean>();
+  const [privateModel, setPrivateModel] = useState<string | null>(null);
+  const [unknown, setUnknown] = useState(false);
+  // A model picked by hand is never replaced by a late answer.
+  const picked = useRef(false);
+  const pick = (model: string) => {
+    picked.current = true;
+    setSelectedModel(model);
+  };
   // Asked once per opening: a new callback on every render must not undo a pick.
   const load = useRef(loadCachedModel);
   useEffect(() => {
     let active = true;
     void load
       .current()
+      .catch(() => 'failed' as const)
       .then((saved) => {
         if (!active) return;
-        const isPrivate = saved?.section === 'private';
-        setPrivateWork(isPrivate);
-        const model = saved?.model ?? null;
-        const usable = model && !isExternalCliModelId(model) && nativeModels.some((m) => m.id === model);
-        // A Private chat starts from the Private model, never the remembered one.
-        if (isPrivate) setSelectedModel(usable ? model : null);
-        else if (usable && !readCachedHandoffModel()) {
-          writeCachedHandoffModel(model);
-          setSelectedModel(model);
-        }
-      })
-      .catch(() => {
-        if (active) setPrivateWork(false);
+        const preset = handoffPreset(saved, {
+          usable: (model) => !isExternalCliModelId(model) && nativeModels.some((m) => m.id === model),
+          picked: picked.current,
+          remembered: !!readCachedHandoffModel(),
+        });
+        setPrivateWork(preset.section === 'private');
+        setPrivateModel(preset.privateModel);
+        setUnknown(preset.section === 'unknown');
+        if (preset.select !== undefined) setSelectedModel(preset.select);
+        if (preset.section === 'general' && preset.select) writeCachedHandoffModel(preset.select);
       });
     return () => {
       active = false;
@@ -233,7 +240,7 @@ export function HandoffSheet({
   // picks the model and closes.
   const confirm = () => {
     if (!selectedModel || privateWork === undefined) return;
-    if (!privateWork) writeCachedHandoffModel(selectedModel);
+    if (!privateWork && !unknown) writeCachedHandoffModel(selectedModel);
     onConfirm(selectedModel, overrideCurrent);
   };
 
@@ -257,10 +264,16 @@ export function HandoffSheet({
       </p>
       <div className="flex flex-col gap-1.5">
         <label className="text-xs font-medium text-muted">Handoff model</label>
-        <ModelPicker models={nativeModels} value={selectedModel} onChange={setSelectedModel} placement="down" />
+        <ModelPicker models={nativeModels} value={selectedModel} onChange={pick} placement="down" />
+        {unknown && (
+          <p className="text-xs text-warn">
+            Could not check which utility model this chat uses. Pick the model for this handoff.
+          </p>
+        )}
         {privateWork && (
           <p className="text-xs text-muted">
             This chat’s background work uses the Private utility model.
+            {selectedModel && selectedModel !== privateModel && ' This handoff will use the model you picked instead.'}
             {!selectedModel && (
               <>
                 {' '}

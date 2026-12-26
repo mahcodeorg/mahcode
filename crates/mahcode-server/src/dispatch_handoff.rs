@@ -144,9 +144,9 @@ fn prepare_handoff(
 
     let sessions = [source_session_id];
     let general = crate::utility_choice::setting(state);
-    // For a Private chat, a request naming the General model is the picker's
-    // default rather than a choice, and `.mc/handoff.md` is a project default.
-    let private = state.db.sessions_section(&sessions) == Section::Private;
+    // A requested model was chosen for exactly this handoff, so it is used as
+    // asked; the dialogs preselect the model of the chat's section. A Private
+    // chat ignores the project's `.mc/handoff.md`.
     let candidate_model = crate::utility_choice::pick(
         state,
         &sessions,
@@ -154,9 +154,9 @@ fn prepare_handoff(
             for_this: requested_model
                 .as_deref()
                 .map(str::trim)
-                .filter(|m| !m.is_empty() && !(private && general.as_deref() == Some(*m))),
+                .filter(|m| !m.is_empty()),
             // The project's `.mc/handoff.md`, then the General utility model.
-            settings: vec![settings.model.clone(), general.clone()],
+            settings: vec![settings.model.clone(), general],
             ..Default::default()
         },
     )

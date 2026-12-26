@@ -80,6 +80,7 @@ impl Clone for App {
             pending_session_rename: self.pending_session_rename.clone(),
             pending_provider_refresh: self.pending_provider_refresh,
             pending_handoff: self.pending_handoff.clone(),
+            pending_handoff_lookup: self.pending_handoff_lookup,
             quota_display: self.quota_display.clone(),
             pending_question_answer: self.pending_question_answer.clone(),
             active_question_request: self.active_question_request.clone(),

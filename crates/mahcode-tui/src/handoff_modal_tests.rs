@@ -86,6 +86,7 @@ fn slash_handoff_opens_modal_and_confirm_queues_pending_handoff() {
     );
 
     // Move down to second native model and confirm.
+    answer(&mut app, false, None);
     app.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &ws_sender());
     app.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &ws_sender());
 
@@ -117,6 +118,7 @@ fn handoff_modal_space_toggles_override_current_checkbox() {
     assert!(state.override_current);
     assert!(app.modal_filter.is_empty());
 
+    answer(&mut app, false, None);
     app.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &ws_sender());
     let (queued_sid, _, override_current) =
         app.pending_handoff.expect("pending_handoff should be set");
@@ -155,6 +157,7 @@ fn handoff_modal_renders_confirm_and_cancel_buttons() {
         stage: String::new(),
         streamed_text: String::new(),
         override_current: true,
+        ..Default::default()
     };
     let modal = TuiModal::Handoff(state);
     let backend = TestBackend::new(90, 28);
@@ -203,6 +206,7 @@ fn handoff_modal_renders_live_streaming_progress() {
         stage: "Summarizing with wirellm/main...".into(),
         streamed_text: "### Objective\nKeep streaming".into(),
         override_current: false,
+        ..Default::default()
     };
     let modal = TuiModal::Handoff(state);
     let backend = TestBackend::new(90, 28);
@@ -244,4 +248,61 @@ fn codex_cli_models_are_not_handoff_targets() {
     assert!(is_external_cli_model_id("codex/gpt-6-luna#high"));
     assert!(is_external_cli_model_id("Codex-CLI/default"));
     assert!(!is_external_cli_model_id("chatgpt/gpt-6-luna"));
+}
+
+fn open_modal(app: &mut App) {
+    app.available_models = sample_models();
+    app.active_session_id = Some(SessionId::new());
+    type_text(app, "/handoff", &ws_sender());
+    enter(app, &ws_sender());
+}
+
+fn modal(app: &App) -> HandoffModalState {
+    match &app.active_modal {
+        Some(TuiModal::Handoff(state)) => state.clone(),
+        other => panic!("no handoff dialog: {other:?}"),
+    }
+}
+
+fn answer(app: &mut App, private: bool, model: Option<&str>) {
+    let Some(TuiModal::Handoff(state)) = &mut app.active_modal else {
+        panic!("no handoff dialog");
+    };
+    state.apply_section(private, model.map(String::from));
+}
+
+#[test]
+fn handoff_waits_for_the_section_and_preselects_the_private_model() {
+    let sender = ws_sender();
+    let mut app = App::new();
+    open_modal(&mut app);
+    assert_eq!(app.pending_handoff_lookup, app.active_session_id);
+    enter(&mut app, &sender);
+    assert!(app.pending_handoff.is_none());
+
+    answer(&mut app, true, Some("opencode-go/glm-5.3-flash#high"));
+    enter(&mut app, &sender);
+    let (_, model, _) = app.pending_handoff.take().expect("confirmed");
+    assert_eq!(model, "opencode-go/glm-5.3-flash#high");
+}
+
+#[test]
+fn a_late_section_answer_keeps_a_model_the_user_picked() {
+    let sender = ws_sender();
+    let mut app = App::new();
+    open_modal(&mut app);
+    app.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &sender);
+    let picked = modal(&app).selected_model;
+    answer(&mut app, true, Some("private/model"));
+    assert_eq!(modal(&app).selected_model, picked);
+}
+
+#[test]
+fn a_private_chat_without_a_private_model_preselects_nothing() {
+    let sender = ws_sender();
+    let mut app = App::new();
+    open_modal(&mut app);
+    answer(&mut app, true, None);
+    enter(&mut app, &sender);
+    assert!(app.pending_handoff.is_none());
 }

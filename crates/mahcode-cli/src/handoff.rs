@@ -45,6 +45,48 @@ pub(super) enum HandoffStreamUpdate {
     Discard,
     Done(HandoffApiSession),
     Error(String),
+    /// Which utility model section the dialog's chat uses.
+    Section {
+        session_id: SessionId,
+        answer: Result<HandoffModelAnswer, String>,
+    },
+}
+
+#[derive(Deserialize)]
+pub(super) struct HandoffModelAnswer {
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Present only for a Private chat.
+    #[serde(default)]
+    pub section: Option<String>,
+}
+
+/// Asks `GET /api/handoff/model` for the dialog's chat when it was just opened.
+fn dispatch_section_lookup(
+    app: &mut App,
+    client: &reqwest::Client,
+    base_url: &str,
+    tx: &tokio::sync::mpsc::UnboundedSender<HandoffStreamUpdate>,
+) {
+    let Some(session_id) = app.pending_handoff_lookup.take() else {
+        return;
+    };
+    let request = client
+        .get(format!("{base_url}/api/handoff/model?session={session_id}"))
+        .timeout(std::time::Duration::from_secs(30));
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        let answer = async {
+            request
+                .send()
+                .await?
+                .error_for_status()?
+                .json::<HandoffModelAnswer>()
+                .await
+        };
+        let answer = answer.await.map_err(|err| err.to_string());
+        let _ = tx.send(HandoffStreamUpdate::Section { session_id, answer });
+    });
 }
 
 /// Spawns `POST /api/sessions/{id}/handoff/stream` when `app.pending_handoff` is set.
@@ -54,6 +96,7 @@ pub(super) fn dispatch_pending_handoff(
     base_url: &str,
     tx: &tokio::sync::mpsc::UnboundedSender<HandoffStreamUpdate>,
 ) {
+    dispatch_section_lookup(app, client, base_url, tx);
     let Some((session_id, model, override_current)) = app.pending_handoff.take() else {
         return;
     };
@@ -147,6 +190,26 @@ pub(super) fn dispatch_pending_handoff(
 /// Applies a streamed handoff update to the TUI modal or switches sessions on completion.
 pub(super) fn apply_handoff_update(app: &mut App, update: HandoffStreamUpdate) {
     match update {
+        HandoffStreamUpdate::Section { session_id, answer } => {
+            if app.active_session_id != Some(session_id) {
+                return;
+            }
+            let Some(TuiModal::Handoff(state)) = &mut app.active_modal else {
+                return;
+            };
+            match answer {
+                Ok(answer) => {
+                    let private = answer.section.as_deref() == Some("private");
+                    state.apply_section(private, answer.model);
+                }
+                Err(message) => {
+                    app.active_modal = None;
+                    app.transcript.push(TranscriptItem::System(format!(
+                        "Handoff could not check which model to use: {message}"
+                    )));
+                }
+            }
+        }
         HandoffStreamUpdate::Stage(stage) => {
             if let Some(TuiModal::Handoff(state)) = &mut app.active_modal {
                 state.stage = stage;

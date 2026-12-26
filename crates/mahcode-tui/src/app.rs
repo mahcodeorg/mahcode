@@ -282,6 +282,8 @@ pub struct App {
     pub pending_provider_refresh: bool,
     /// Handoff request `(source_session_id, model_id, override_current)` queued for the CLI event loop.
     pub pending_handoff: Option<(SessionId, String, bool)>,
+    /// The chat the open `/handoff` dialog still needs a utility section for.
+    pub pending_handoff_lookup: Option<SessionId>,
     /// Latest provider quota snapshot for the telemetry drawer.
     pub quota_display: Option<crate::telemetry_quota::QuotaDisplay>,
     /// Structured question answer queued for submission by the CLI event loop.
@@ -388,6 +390,7 @@ impl Default for App {
             pending_session_rename: None,
             pending_provider_refresh: false,
             pending_handoff: None,
+            pending_handoff_lookup: None,
             quota_display: None,
             pending_question_answer: None,
             active_question_request: None,

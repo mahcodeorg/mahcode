@@ -29,6 +29,13 @@ pub struct HandoffModalState {
     pub streamed_text: String,
     /// When `true`, replace the current session in place instead of creating a new one.
     pub override_current: bool,
+    /// Waiting to hear which utility model section the chat uses; Confirm
+    /// waits too, so the model shown is the one that will be used.
+    pub awaiting_section: bool,
+    /// The chat's background work is Private: its pick is not remembered.
+    pub private: bool,
+    /// The user moved the selection, so a late answer does not replace it.
+    pub picked: bool,
 }
 
 impl Default for HandoffModalState {
@@ -40,6 +47,9 @@ impl Default for HandoffModalState {
             stage: String::new(),
             streamed_text: String::new(),
             override_current: false,
+            awaiting_section: false,
+            private: false,
+            picked: false,
         }
     }
 }
@@ -63,6 +73,18 @@ pub fn native_handoff_models(models: &[ModelSummary]) -> Vec<ModelSummary> {
         .filter(|m| !is_external_cli_model_id(&m.id))
         .cloned()
         .collect()
+}
+
+impl HandoffModalState {
+    /// Take the server's answer: a Private chat preselects the Private utility
+    /// model, or nothing when none is set, unless the user already picked.
+    pub fn apply_section(&mut self, private: bool, model: Option<String>) {
+        self.awaiting_section = false;
+        self.private = private;
+        if private && !self.picked {
+            self.selected_model = model;
+        }
+    }
 }
 
 /// Path to the cached handoff model JSON file (`~/.config/mahcode/handoff_model.json`).
