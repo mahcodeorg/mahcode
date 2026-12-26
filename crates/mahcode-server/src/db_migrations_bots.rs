@@ -189,6 +189,8 @@ fn migrate_bot_context(conn: &Connection) -> Result<(), ServerError> {
             undone INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_bot_context_changes_bot ON bot_context_changes(bot_id);
+        CREATE INDEX IF NOT EXISTS idx_bot_context_changes_page
+            ON bot_context_changes(bot_id, created_at);
         CREATE TABLE IF NOT EXISTS bot_context_state (
             bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
             bookmark_message_id TEXT,

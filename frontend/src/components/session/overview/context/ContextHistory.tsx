@@ -1,63 +1,41 @@
-import { useNow } from '../../../../lib/useNow';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { listContextChanges, undoContextChange, type BotContextChange, type BotContextItem } from '../../../../api/botContext';
+import { useRef, useState } from 'react';
+import { undoContextChange, type BotContextChange } from '../../../../api/botContext';
 import { ApiError } from '../../../../api/errors';
 import type { ApiClient } from '../../../../api/http';
+import { useNow } from '../../../../lib/useNow';
 import { Button, Spinner } from '../../../ui/primitives';
-import { ACTION_LABELS, SECTION_LABELS, TRIGGER_LABELS, timeAgo } from './contextText';
+import { ContextChangeEntry } from './ContextChangeEntry';
+import { useContextChanges } from './useContextChanges';
+import { useScrollHold } from './useScrollHold';
 
 export const UNDO_CONFLICT =
   'This item has changed since then, so the change can no longer be undone. Edit the item directly instead.';
 
-function describe(item: BotContextItem): string {
-  const flags = [SECTION_LABELS[item.section], item.status, item.pinned ? 'pinned' : null].filter(Boolean);
-  return `${item.text} (${flags.join(', ')})`;
-}
-
-function Side({ label, item }: { label: string; item: BotContextItem | null }) {
-  if (!item) return null;
-  return (
-    <p className="break-words text-xs">
-      <span className="text-faint">{label}: </span>
-      <span className="whitespace-pre-wrap text-muted">{describe(item)}</span>
-    </p>
-  );
-}
-
-/** Change history with Undo. Re-read whenever `revision` moves. */
-export function ContextHistory({
-  api,
-  botId,
-  revision,
-  onUndone,
-}: {
+interface Props {
   api: ApiClient;
   botId: string;
   revision: number;
   onUndone: () => void;
-}) {
+}
+
+/** Change history with Undo. Re-read whenever `revision` moves. */
+export function ContextHistory(props: Props) {
+  // Nothing loaded or in flight for one bot may show up under another.
+  return <History key={props.botId} {...props} />;
+}
+
+function History({ api, botId, revision, onUndone }: Props) {
   const now = useNow();
-  const [changes, setChanges] = useState<BotContextChange[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const hold = useScrollHold(listRef);
+  const { changes, cursor, error, olderError, loadingOlder, load, loadOlder } = useContextChanges(
+    api,
+    botId,
+    revision,
+    hold,
+  );
   const [undoError, setUndoError] = useState<{ id: string; message: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const seqRef = useRef(0);
-
-  const load = useCallback(() => {
-    const seq = ++seqRef.current;
-    listContextChanges(api.workspaceClient(), botId).then(
-      (next) => {
-        if (seq !== seqRef.current) return;
-        setChanges(next);
-        setError(null);
-      },
-      (err: Error) => {
-        if (seq === seqRef.current) setError(err.message || 'Could not load history');
-      },
-    );
-  }, [api, botId]);
-
-  useEffect(load, [load, revision]);
 
   const undo = async (change: BotContextChange) => {
     setBusyId(change.id);
@@ -68,8 +46,8 @@ export function ContextHistory({
     } catch (err) {
       const conflict = err instanceof ApiError && err.status === 409;
       setUndoError({ id: change.id, message: conflict ? UNDO_CONFLICT : (err as Error).message || 'Could not undo' });
-      load();
     } finally {
+      load();
       setBusyId(null);
     }
   };
@@ -79,7 +57,9 @@ export function ContextHistory({
       {error ? (
         <div role="alert" className="flex items-center justify-between gap-2 text-xs text-danger">
           <span>{error}</span>
-          <Button onClick={load}>Retry</Button>
+          <Button className="min-h-[44px]" onClick={load}>
+            Retry
+          </Button>
         </div>
       ) : null}
       {!changes && !error ? (
@@ -88,43 +68,38 @@ export function ContextHistory({
         </p>
       ) : null}
       {changes?.length === 0 ? <p className="text-sm text-muted">No changes yet.</p> : null}
-      <ul className="space-y-2">
+      <ul ref={listRef} className="space-y-2">
         {changes?.map((change) => (
-          <li key={change.id} className="space-y-1 rounded-lg bg-fg/[0.025] p-2.5 ring-1 ring-fg/[0.06]">
-            <div className="flex items-start justify-between gap-2">
-              <p className="min-w-0 text-xs text-fg">
-                <span className="font-medium">{ACTION_LABELS[change.action] ?? change.action}</span>
-                <span className="text-faint">
-                  {` by ${change.actor === 'user' ? 'you' : 'the bot'} · ${TRIGGER_LABELS[change.trigger] ?? change.trigger} · ${timeAgo(change.created_at, now)}`}
-                </span>
-              </p>
-              {change.undone ? (
-                <span className="shrink-0 text-xs text-faint">Undone</span>
-              ) : change.action !== 'undo' ? (
-                <Button
-                  className="min-h-[36px] shrink-0 px-2.5 text-xs"
-                  disabled={busyId !== null}
-                  onClick={() => void undo(change)}
-                >
-                  Undo
-                </Button>
-              ) : null}
-            </div>
-            <Side label="Before" item={change.before} />
-            <Side label="After" item={change.after} />
-            {change.quote ? (
-              <blockquote className="whitespace-pre-wrap break-words border-l-2 border-border pl-2 text-xs text-faint">
-                {change.quote}
-              </blockquote>
-            ) : null}
-            {undoError?.id === change.id ? (
-              <p role="alert" className="text-xs text-danger">
-                {undoError.message}
-              </p>
-            ) : null}
-          </li>
+          <ContextChangeEntry
+            key={change.id}
+            change={change}
+            now={now}
+            busy={busyId !== null}
+            error={undoError?.id === change.id ? undoError.message : null}
+            onUndo={() => void undo(change)}
+          />
         ))}
       </ul>
+      {olderError ? (
+        <div role="alert" className="flex items-center justify-between gap-2 text-xs text-danger">
+          <span>{olderError}</span>
+          <Button className="min-h-[44px]" onClick={loadOlder}>
+            Retry
+          </Button>
+        </div>
+      ) : cursor ? (
+        <Button className="min-h-[44px] w-full" disabled={loadingOlder} onClick={loadOlder}>
+          {loadingOlder ? (
+            <>
+              <Spinner className="h-3.5 w-3.5" /> Loading older changes…
+            </>
+          ) : (
+            'Show older'
+          )}
+        </Button>
+      ) : cursor === null && changes?.length ? (
+        <p className="py-2 text-center text-xs text-faint">No older changes.</p>
+      ) : null}
     </div>
   );
 }
