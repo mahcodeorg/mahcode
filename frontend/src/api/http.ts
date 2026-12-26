@@ -319,6 +319,13 @@ export class ApiClient {
     return response.arrayBuffer();
   }
 
+  /** A `.vrma` animation clip for 3D characters, cached by the daemon. */
+  async getCharacterAnimation(clip: string): Promise<ArrayBuffer> {
+    const path = `/api/avatars-3d/vrma/${encodeURIComponent(clip)}`;
+    const response = await this.send('GET', path, undefined, 30_000, 'model/gltf-binary');
+    return response.arrayBuffer();
+  }
+
   cancelSession(id: string): Promise<CancelResponse> {
     return this.request('POST', `/api/sessions/${encodeURIComponent(id)}/cancel`);
   }

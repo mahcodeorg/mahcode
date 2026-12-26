@@ -561,6 +561,8 @@ export type SystemEvent =
   | { type: 'bot_access_changed'; session_id: Uuid; bot_id: string }
   /** Read `GET /api/bots/{id}/mailbox` again. */
   | { type: 'mailbox_changed'; bot_id: string }
+  /** Play a `.vrma` animation clip on the bot's mounted 3D avatar. */
+  | { type: 'bot_avatar_animate'; bot_id: string; animation: string; loop?: boolean }
   | CombineEvent
   | WorkspaceEvent
   | UiStateEvent

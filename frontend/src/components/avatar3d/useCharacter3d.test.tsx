@@ -4,9 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BotView } from '../../api/bots';
 import type { ApiClient } from '../../api/http';
+import type { ServerMessage } from '../../api/types';
+import type { MahcodeSocket } from '../../api/ws';
 import { loadPrefs } from './placement';
 import { useCharacter3d, type Character3dOptions } from './useCharacter3d';
-import { forgetModels } from './useCharacterViewer';
+import { fetchAnimation, forgetModels } from './useCharacterViewer';
 
 const viewers: Array<Record<string, ReturnType<typeof vi.fn>>> = [];
 let loaded = 0;
@@ -17,9 +19,12 @@ vi.mock('./viewer/viewer', () => {
     createViewer: () => {
       if (!webgl) throw new Error('no WebGL');
       const viewer = Object.fromEntries(
-        ['setMood', 'setTalking', 'setHeld', 'click', 'lookAt', 'resize', 'setActive', 'dispose'].map((n) => [n, vi.fn()]),
+        ['setMood', 'setTalking', 'setHeld', 'stopAnimation', 'click', 'lookAt', 'resize', 'setActive', 'dispose'].map(
+          (n) => [n, vi.fn()],
+        ),
       );
       viewer.load = vi.fn(async () => undefined);
+      viewer.playAnimation = vi.fn(async () => undefined);
       viewer.readAlpha = vi.fn(() => null);
       viewers.push(viewer);
       return viewer;
@@ -31,7 +36,23 @@ const bot = (id: string, icon = '3d:miku', kind: 'personal' | 'project' = 'perso
   ({ id, icon, kind, attention: null, unread: false }) as unknown as BotView;
 
 const getCharacterModel = vi.fn(async (_id: string) => new ArrayBuffer(8));
-const api = { getCharacterModel } as unknown as ApiClient;
+const getCharacterAnimation = vi.fn(async (_clip: string) => new ArrayBuffer(12));
+const api = { getCharacterModel, getCharacterAnimation } as unknown as ApiClient;
+
+function makeSocket() {
+  const listeners = new Set<(message: ServerMessage) => void>();
+  return {
+    socket: {
+      onMessage: (fn: (message: ServerMessage) => void) => {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+    } as unknown as MahcodeSocket,
+    emit: (message: ServerMessage) => {
+      listeners.forEach((fn) => fn(message));
+    },
+  };
+}
 
 function Chat(props: Partial<Character3dOptions>) {
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -68,6 +89,8 @@ beforeEach(() => {
   forgetModels();
   getCharacterModel.mockClear();
   getCharacterModel.mockResolvedValue(new ArrayBuffer(8));
+  getCharacterAnimation.mockClear();
+  getCharacterAnimation.mockResolvedValue(new ArrayBuffer(12));
   viewers.length = 0;
   webgl = true;
   host = document.body.appendChild(document.createElement('div'));
@@ -236,5 +259,28 @@ describe('useCharacter3d', () => {
     await show(<Chat />);
     expect(figure()!.dataset.characterStatus).toBe('failed');
     expect(figure()!.querySelector('.bot-avatar-sprite')).not.toBeNull();
+  });
+
+  it('plays VRMA animations for matching bot_avatar_animate events only', async () => {
+    const { socket, emit } = makeSocket();
+    await show(<Chat socket={socket} />);
+    await act(async () => {
+      emit({ kind: 'event', type: 'bot_avatar_animate', bot_id: 'other-bot', animation: 'jump', loop: false });
+      emit({ kind: 'event', type: 'bot_avatar_animate', bot_id: 'b1', animation: 'clapping' });
+      emit({ kind: 'event', type: 'bot_avatar_animate', bot_id: 'b1', animation: 'thinking', loop: true });
+    });
+    expect(viewers[0]!.playAnimation!.mock.calls).toEqual([
+      ['clapping', false],
+      ['thinking', true],
+    ]);
+  });
+
+  it('caches VRMA downloads per server and clip and forgets failures', async () => {
+    getCharacterAnimation.mockRejectedValueOnce(new Error('offline'));
+    await expect(fetchAnimation(api, 's', 'jump')).rejects.toThrow('offline');
+    const [a, b] = await Promise.all([fetchAnimation(api, 's', 'jump'), fetchAnimation(api, 's', 'jump')]);
+    expect(a).toBe(b);
+    expect(getCharacterAnimation).toHaveBeenCalledTimes(2);
+    expect(getCharacterAnimation).toHaveBeenLastCalledWith('jump');
   });
 });

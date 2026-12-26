@@ -12,6 +12,7 @@ import type { CharacterViewer } from './viewer/viewer';
 export const RETRY_SECONDS = [5, 20, 60, 300];
 
 const models = new Map<string, Promise<ArrayBuffer>>();
+const animations = new Map<string, Promise<ArrayBuffer>>();
 
 /** One download per model and server; a failure is forgotten, so it can be tried again. */
 export function fetchModel(api: ApiClient, serverId: string, character: Character3d): Promise<ArrayBuffer> {
@@ -25,8 +26,21 @@ export function fetchModel(api: ApiClient, serverId: string, character: Characte
   return pending;
 }
 
+/** One download per clip and server; a failure is forgotten, so it can be tried again. */
+export function fetchAnimation(api: ApiClient, serverId: string, clip: string): Promise<ArrayBuffer> {
+  const key = `${serverId}:${clip}`;
+  let pending = animations.get(key);
+  if (!pending) {
+    pending = api.getCharacterAnimation(clip);
+    animations.set(key, pending);
+    pending.catch(() => animations.delete(key));
+  }
+  return pending;
+}
+
 export function forgetModels(): void {
   models.clear();
+  animations.clear();
 }
 
 export type ViewerStatus = 'loading' | 'live' | 'failed';
@@ -90,7 +104,11 @@ export function useCharacterViewer({
       }
       if (cancelled) return;
       try {
-        const viewer = create(host, { still, onLost: fail });
+        const viewer = create(host, {
+          still,
+          loadAnimation: (clipName) => fetchAnimation(apiRef.current, serverId, clipName),
+          onLost: fail,
+        });
         viewerRef.current = viewer;
         viewer.resize(size.current.width, size.current.height);
         await viewer.load(model);

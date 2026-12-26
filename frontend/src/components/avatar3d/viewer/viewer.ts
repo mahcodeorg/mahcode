@@ -7,10 +7,13 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import type { BotAvatarMood } from '../../bots/botAnimatedAvatars';
+import { createAnimationPlayer } from './animation';
 import { FACES, POSED_BONES, poseAt, type MotionInput } from './motion';
 
 export interface ViewerOptions {
   still: boolean;
+  /** Fetches binary `.vrma` clip bytes by canonical snake_case clip id. */
+  loadAnimation?: (clip: string) => Promise<ArrayBuffer>;
   /** The graphics context was taken away; show the picture instead. */
   onLost: () => void;
 }
@@ -20,6 +23,8 @@ export interface CharacterViewer {
   setMood: (mood: BotAvatarMood) => void;
   setTalking: (talking: boolean) => void;
   setHeld: (held: boolean) => void;
+  playAnimation: (clip: string, loop?: boolean) => Promise<void>;
+  stopAnimation: () => void;
   click: () => void;
   /** The pointer in page coordinates, so the head can follow it. */
   lookAt: (x: number, y: number) => void;
@@ -63,6 +68,7 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
 
   const gaze = new THREE.Object3D();
   scene.add(gaze);
+  const animation = createAnimationPlayer(options.loadAnimation);
 
   let vrm: VRM | null = null;
   let modelHeight = 1.6;
@@ -91,6 +97,10 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
 
   const step = (dt: number, blend: number) => {
     if (!vrm) return;
+    if (animation.update(dt)) {
+      vrm.update(dt);
+      return;
+    }
     const t = now();
     const input: MotionInput = {
       time: t,
@@ -152,7 +162,8 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
     step(dt, 1 - Math.exp(-dt * 8));
     draw();
     const t = now();
-    const lively = held || talking || t - droppedAt < 1.5 || t - clickedAt < 1.8 || t - moodSince < 3;
+    const lively =
+      animation.isPlaying() || held || talking || t - droppedAt < 1.5 || t - clickedAt < 1.8 || t - moodSince < 3;
     const fps = lively ? FPS_LIVELY : options.still ? FPS_STILL : FPS_IDLE;
     timer = setTimeout(() => requestAnimationFrame(tick), Math.max(0, 1000 / fps - 12));
   };
@@ -183,6 +194,11 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
         VRMUtils.deepDispose(loaded.scene);
         return;
       }
+      if (vrm) {
+        animation.dispose();
+        scene.remove(vrm.scene);
+        VRMUtils.deepDispose(vrm.scene);
+      }
       VRMUtils.rotateVRM0(loaded);
       loaded.scene.traverse((object) => {
         object.frustumCulled = false;
@@ -192,6 +208,7 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
       scene.add(loaded.scene);
       if (loaded.lookAt) loaded.lookAt.target = gaze;
       vrm = loaded;
+      animation.attach(loaded);
       frame();
       // Stand in the pose at once: never a frame of the T pose, and settle the hair.
       step(0, 1);
@@ -204,6 +221,7 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
       if (next === mood) return;
       mood = next;
       moodSince = now();
+      animation.stop();
     },
     setTalking(next) {
       talking = next;
@@ -211,6 +229,15 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
     setHeld(next) {
       if (held && !next) droppedAt = now();
       held = next;
+    },
+    playAnimation(clip, loop = false) {
+      if (disposed || !vrm) return Promise.resolve();
+      return animation.play(clip, loop).then(() => {
+        if (!disposed && active && vrm) run();
+      });
+    },
+    stopAnimation() {
+      animation.stop();
     },
     click() {
       clickedAt = now();
@@ -246,6 +273,7 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
       disposed = true;
       stop();
       canvas.removeEventListener('webglcontextlost', onLost);
+      animation.dispose();
       if (vrm) VRMUtils.deepDispose(vrm.scene);
       vrm = null;
       shadow.geometry.dispose();

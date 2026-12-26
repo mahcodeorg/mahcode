@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react';
 import './CharacterFigure.css';
 import type { ApiClient } from '../../api/http';
+import type { MahcodeSocket } from '../../api/ws';
 import { BotAvatar } from '../bots/BotAvatar';
 import type { BotAvatarMood } from '../bots/botAnimatedAvatars';
 import type { Character3d } from './catalog';
@@ -18,7 +19,9 @@ const LINGER_MS = 900;
 
 export interface CharacterFigureProps {
   api: ApiClient;
+  socket?: MahcodeSocket;
   serverId: string;
+  botId?: string;
   character: Character3d;
   area: ChatArea;
   placement: Placement;
@@ -34,7 +37,7 @@ export interface CharacterFigureProps {
 }
 
 export function CharacterFigure(props: CharacterFigureProps) {
-  const { api, serverId, character, area, placement, size, mood, talking, still, onMove } = props;
+  const { api, socket, serverId, botId, character, area, placement, size, mood, talking, still, onMove } = props;
   const { width, height } = placement;
   const hostRef = useRef<HTMLDivElement>(null);
   const { status, clip, viewerRef } = useCharacterViewer({
@@ -59,6 +62,18 @@ export function CharacterFigure(props: CharacterFigureProps) {
     viewerRef.current?.setMood(mood);
     viewerRef.current?.setTalking(talking);
   }, [mood, talking, status, viewerRef]);
+  useEffect(() => {
+    if (!socket || !botId || status !== 'live') return;
+    return socket.onMessage((message) => {
+      if (
+        message.kind === 'event' &&
+        message.type === 'bot_avatar_animate' &&
+        message.bot_id === botId
+      ) {
+        void viewerRef.current?.playAnimation(message.animation, message.loop ?? false);
+      }
+    });
+  }, [socket, botId, status, viewerRef]);
   useEffect(() => () => clearTimeout(linger.current), []);
 
   const reveal = () => {

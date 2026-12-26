@@ -389,6 +389,7 @@ export function SessionPane({
   const lastItem = state.items[state.items.length - 1];
   const character3d = useCharacter3d({
     api,
+    socket,
     serverId: server.id,
     bot,
     running: state.running,

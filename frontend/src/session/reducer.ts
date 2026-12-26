@@ -76,6 +76,7 @@ export function eventSessionId(event: SystemEvent): string | null {
     case 'workspace_layout_changed':
     case 'usage_updated':
     case 'mailbox_changed':
+    case 'bot_avatar_animate':
       return null;
     default:
       return event.session_id;

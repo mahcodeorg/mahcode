@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import type { ApiClient } from '../../api/http';
 import { isPersonalBot, type BotView } from '../../api/bots';
+import type { MahcodeSocket } from '../../api/ws';
 import { BotAvatar } from '../bots/BotAvatar';
 import { characterOfIcon } from './catalog';
 import { CharacterFigure } from './CharacterFigure';
@@ -29,6 +30,7 @@ const TALK_MS = 450;
 
 export interface Character3dOptions {
   api: ApiClient;
+  socket?: MahcodeSocket;
   serverId: string;
   bot: BotView | null;
   running: boolean;
@@ -89,7 +91,7 @@ function useChatArea(
 }
 
 export function useCharacter3d(options: Character3dOptions) {
-  const { api, serverId, bot, inset, transcriptRef } = options;
+  const { api, socket, serverId, bot, inset, transcriptRef } = options;
   const character = bot && isPersonalBot(bot) ? characterOfIcon(bot.icon) : null;
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const still = useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -138,7 +140,9 @@ export function useCharacter3d(options: Character3dOptions) {
           <CharacterFigure
             key={`${key}:${character.id}`}
             api={api}
+            socket={socket}
             serverId={serverId}
+            botId={botId}
             character={character}
             area={area}
             placement={placement}
