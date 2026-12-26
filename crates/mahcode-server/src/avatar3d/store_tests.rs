@@ -6,8 +6,8 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use sha2::{Digest, Sha256};
 
-use super::routes::model_response;
-use super::store::{Catalog, CatalogModel, ModelError, ModelStore, model_id_of_icon};
+use super::routes::{model_response, vrma_response};
+use super::store::{ANIMATIONS, Catalog, CatalogModel, ModelError, ModelStore, animation_file, model_id_of_icon};
 
 const BODY: &[u8] = b"a tiny stand-in for a model";
 
@@ -117,4 +117,49 @@ async fn a_failed_download_is_a_gateway_error() {
         Some("http://127.0.0.1:1".into()),
     ));
     assert_eq!(model_response(store, "miku").await.status(), StatusCode::BAD_GATEWAY);
+}
+
+#[test]
+fn built_in_vrma_clips_match_allowlist() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/avatars-3d/vrma");
+    assert_eq!(ANIMATIONS.len(), 11);
+    for (id, file) in ANIMATIONS {
+        assert_eq!(animation_file(id), Some(*file));
+        let path = root.join(file);
+        assert!(path.is_file(), "missing VRMA clip {id}: {}", path.display());
+    }
+    assert_eq!(animation_file("unknown"), None);
+    assert_eq!(animation_file("Jump.vrma"), None);
+    assert_eq!(animation_file("../Jump.vrma"), None);
+}
+
+#[tokio::test]
+async fn vrma_downloads_once_caches_and_rejects_unknown_clips() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counted = hits.clone();
+    let app = Router::new().route(
+        "/vrma/Jump.vrma",
+        get(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            async move { b"fake-vrma-bytes" }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(ModelStore::new(catalog(BODY), dir.path().into(), Some(url)));
+
+    for bad in ["unknown", "Jump.vrma", "../Jump.vrma", "walk"] {
+        assert_eq!(vrma_response(store.clone(), bad).await.status(), StatusCode::NOT_FOUND, "{bad}");
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+    let first = vrma_response(store.clone(), "jump").await;
+    assert_eq!(first.status(), StatusCode::OK);
+    let second = vrma_response(store, "jump").await;
+    assert_eq!(second.status(), StatusCode::OK);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    assert!(dir.path().join("vrma/Jump.vrma").is_file());
 }

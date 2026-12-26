@@ -22,6 +22,9 @@ use crate::routes::strip_model_effort_suffix;
 /// exposed to agents (`ReflectionSettings.expose_to_agents == true`).
 pub const MEMORY_IDENTITY_NOTE: &str = "mahcode keeps long-term memory about this user and their projects: call the local-mahcode memory_search tool with a few keywords before starting a non-trivial task or picking conventions, and memory_remember when the user states a lasting preference.\n";
 
+/// Static line appended to a bot's prompt when it has a `3d:*` avatar.
+pub const AVATAR_ANIMATE_LINE: &str = "Your 3D avatar is visible; you can call avatar_animate(animation) naturally when it fits (jump, clapping, goodbye, relax, thinking, look_around, blush, sleepy, surprised, sad, angry).";
+
 /// Project bot metadata injected as a byte-stable charter into bot sessions
 /// across native and external CLI engines.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +40,8 @@ pub struct BotPromptContext {
     pub memory_enabled: bool,
     /// `Some(report_important_events)` when the bot can message over Telegram.
     pub telegram: Option<bool>,
+    /// Whether the bot uses a `3d:*` avatar and can call `avatar_animate`.
+    pub has_3d_avatar: bool,
     /// How an engine CLI would reach this daemon's MCP server.
     pub mcp: McpLaunch,
     /// Set for a personal bot, which has its own charter.
@@ -63,6 +68,7 @@ pub fn bot_prompt_context(
             .into_iter()
             .map(|(other, owner)| (crate::personal::messages::plain(&other.name), owner))
             .collect(),
+        has_3d_avatar: crate::avatar3d::model_id_of_icon(&bot.icon).is_some(),
     });
     let git = personal.is_none() && project.as_ref().is_some_and(|project| {
         crate::workspace_create::is_git_repo_blocking(std::path::Path::new(&project.path))
@@ -80,6 +86,7 @@ pub fn bot_prompt_context(
         git,
         memory_enabled: crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents,
         telegram,
+        has_3d_avatar: crate::avatar3d::model_id_of_icon(&bot.icon).is_some(),
         mcp: McpLaunch::current(),
         personal,
     })
@@ -150,6 +157,9 @@ pub fn format_bot_prompt_note_for(
     ));
     if let Some(important) = bot.telegram {
         note.push_str(&format!("- {}\n", telegram_line(important)));
+    }
+    if bot.has_3d_avatar {
+        note.push_str(&format!("- {AVATAR_ANIMATE_LINE}\n"));
     }
     if let BotPromptTarget::External(engine) = target {
         let setup = bot.mcp.setup_instruction(engine);

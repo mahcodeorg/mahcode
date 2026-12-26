@@ -90,6 +90,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::AutomationRun { .. }
         | SystemEvent::ReflectionStarted { .. }
         | SystemEvent::MailboxChanged { .. }
+        | SystemEvent::BotAvatarAnimate { .. }
         | SystemEvent::SessionCombineUpdated { .. }
         | SystemEvent::SessionCombineRemoved { .. }
         | SystemEvent::SessionCombineRetry { .. }

@@ -16,6 +16,8 @@ pub struct PersonalPrompt {
     pub folders: Vec<(PathBuf, bool)>,
     /// The other personal bots: name and who each belongs to.
     pub others: Vec<(String, String)>,
+    /// Whether the bot uses a `3d:*` avatar and can call `avatar_animate`.
+    pub has_3d_avatar: bool,
 }
 
 /// Added while someone is paired with the bot on Telegram.
@@ -83,6 +85,9 @@ pub(crate) fn charter(
     }
     if telegram {
         note.push_str(&format!("{TELEGRAM_LINE}\n"));
+    }
+    if personal.has_3d_avatar {
+        note.push_str(&format!("{}\n", crate::engine_prompt::AVATAR_ANIMATE_LINE));
     }
     if !personal.others.is_empty() {
         note.push_str("Other personal bots (reach them with `message_bot`):\n");

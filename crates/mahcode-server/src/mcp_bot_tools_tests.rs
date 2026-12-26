@@ -557,3 +557,95 @@ async fn list_bots_returns_all_or_filters_by_project_id() {
     assert_eq!(filtered["bots"][0]["id"], "bot-p2");
     assert_eq!(filtered["bots"][0]["project_id"], other_project);
 }
+
+#[tokio::test]
+async fn avatar_animate_validates_icon_and_animation_and_broadcasts_event() {
+    let h = harness();
+    let state = &h.state;
+    let bot_2d = seed_bot(state, "bot-2d", "Two Dee");
+    let bot_3d = seed_bot(state, "bot-3d", "Three Dee");
+    state
+        .db
+        .update_bot(
+            &bot_3d.id,
+            &crate::db_bots::BotPatch {
+                icon: Some("3d:miku".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    // Invalid animation lists valid names.
+    let err = call_tool(
+        state,
+        "avatar_animate",
+        json!({ "animation": "backflip" }),
+        Some(bot_3d.session_id),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.contains("jump") && err.contains("angry"), "{err}");
+
+    // 2D bot is rejected.
+    let err = call_tool(
+        state,
+        "avatar_animate",
+        json!({ "animation": "jump" }),
+        Some(bot_2d.session_id),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.contains("3D avatar"), "{err}");
+
+    // Valid call broadcasts SystemEvent::BotAvatarAnimate and returns ok payload.
+    let mut rx = state.event_bus.subscribe();
+    let out = call_tool(
+        state,
+        "avatar_animate",
+        json!({ "animation": "clapping", "loop": true }),
+        Some(bot_3d.session_id),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out,
+        json!({
+            "ok": true,
+            "bot_id": "bot-3d",
+            "animation": "clapping",
+            "loop": true,
+        })
+    );
+
+    let event = rx.try_recv().expect("expected BotAvatarAnimate event");
+    assert_eq!(
+        event,
+        mahcode_core::SystemEvent::BotAvatarAnimate {
+            bot_id: "bot-3d".into(),
+            animation: "clapping".into(),
+            r#loop: true,
+        }
+    );
+    let wire = serde_json::to_value(&event).unwrap();
+    assert_eq!(
+        wire,
+        json!({
+            "type": "bot_avatar_animate",
+            "bot_id": "bot-3d",
+            "animation": "clapping",
+            "loop": true,
+        })
+    );
+
+    // Explicit bot_id with default loop=false.
+    let out2 = call_tool(
+        state,
+        "avatar_animate",
+        json!({ "bot_id": "bot-3d", "animation": "look_around" }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(out2["loop"], false);
+    assert_eq!(out2["animation"], "look_around");
+}

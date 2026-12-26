@@ -132,6 +132,7 @@ fn for_hidden(hidden: &Hidden, session: SessionId, mut event: SystemEvent) -> Op
         | E::WorkspaceLayoutChanged { .. }
         | E::UsageUpdated { .. }
         | E::MailboxChanged { .. }
+        | E::BotAvatarAnimate { .. }
         | E::SessionCombineUpdated { .. }
         | E::SessionCombineRemoved { .. }
         | E::SessionCombineRetry { .. }

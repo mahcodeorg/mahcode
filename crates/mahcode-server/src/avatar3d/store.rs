@@ -13,6 +13,27 @@ const BUILT_IN_CATALOG: &str = include_str!("../../../../assets/avatars-3d/catal
 const BASE_URL_ENV: &str = "MAHCODE_AVATARS_3D_URL";
 /// How a 3D character is written in a bot's `icon`.
 pub(crate) const ICON_PREFIX: &str = "3d:";
+/// Maximum accepted size for a downloaded `.vrma` animation clip (20 MiB).
+const MAX_VRMA_BYTES: u64 = 20 * 1024 * 1024;
+/// Canonical allowlist mapping snake_case animation id to `.vrma` filename.
+pub(crate) const ANIMATIONS: &[(&str, &str)] = &[
+    ("jump", "Jump.vrma"),
+    ("clapping", "Clapping.vrma"),
+    ("goodbye", "Goodbye.vrma"),
+    ("relax", "Relax.vrma"),
+    ("thinking", "Thinking.vrma"),
+    ("look_around", "LookAround.vrma"),
+    ("blush", "Blush.vrma"),
+    ("sleepy", "Sleepy.vrma"),
+    ("surprised", "Surprised.vrma"),
+    ("sad", "Sad.vrma"),
+    ("angry", "Angry.vrma"),
+];
+
+/// Returns the `.vrma` filename for an allowlisted animation id.
+pub(crate) fn animation_file(id: &str) -> Option<&'static str> {
+    ANIMATIONS.iter().find(|(name, _)| *name == id).map(|(_, file)| *file)
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Catalog {
@@ -116,6 +137,54 @@ impl ModelStore {
         }
         if !Self::matches(model, &bytes) {
             return Err(ModelError::Download("the file failed its checksum".into()));
+        }
+        Ok(bytes)
+    }
+
+    /// An allowlisted `.vrma` animation clip, from the cache or downloaded now.
+    pub(crate) async fn load_vrma(&self, clip: &str) -> Result<Vec<u8>, ModelError> {
+        let file = animation_file(clip).ok_or(ModelError::Unknown)?;
+        let vrma_dir = self.dir.join("vrma");
+        let path = vrma_dir.join(file);
+        if let Ok(bytes) = tokio::fs::read(&path).await
+            && !bytes.is_empty()
+        {
+            return Ok(bytes);
+        }
+        let _turn = self.downloading.lock().await;
+        if let Ok(bytes) = tokio::fs::read(&path).await
+            && !bytes.is_empty()
+        {
+            return Ok(bytes);
+        }
+        let bytes = self.download_vrma(file).await?;
+        tokio::fs::create_dir_all(&vrma_dir).await?;
+        let partial = path.with_extension("part");
+        tokio::fs::write(&partial, &bytes).await?;
+        tokio::fs::rename(&partial, &path).await?;
+        Ok(bytes)
+    }
+
+    async fn download_vrma(&self, file: &str) -> Result<Vec<u8>, ModelError> {
+        let failed = |e: reqwest::Error| ModelError::Download(e.without_url().to_string());
+        let url = format!("{}/vrma/{file}", self.base_url.trim_end_matches('/'));
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            .build()
+            .map_err(failed)?;
+        let response = client.get(url).send().await.map_err(failed)?;
+        let response = response.error_for_status().map_err(failed)?;
+        let mut bytes = Vec::new();
+        let mut body = response.bytes_stream();
+        while let Some(chunk) = body.next().await {
+            bytes.extend_from_slice(&chunk.map_err(failed)?);
+            if bytes.len() as u64 > MAX_VRMA_BYTES {
+                return Err(ModelError::Download("the file is larger than expected".into()));
+            }
+        }
+        if bytes.is_empty() {
+            return Err(ModelError::Download("the file is empty".into()));
         }
         Ok(bytes)
     }

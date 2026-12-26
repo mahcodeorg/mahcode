@@ -443,6 +443,16 @@ pub enum SystemEvent {
         /// Bot whose mailbox changed.
         bot_id: String,
     },
+    /// A bot triggered an animation clip on its 3D avatar.
+    BotAvatarAnimate {
+        /// Bot whose 3D avatar should play the animation.
+        bot_id: String,
+        /// Canonical snake_case clip id (e.g. `jump`, `clapping`, `thinking`).
+        animation: String,
+        /// Whether the animation should loop until another animation plays.
+        #[serde(default)]
+        r#loop: bool,
+    },
     /// A runner turn completed for a session; the TUI finalizes its animation.
     TurnCompleted {
         /// Session whose turn completed.

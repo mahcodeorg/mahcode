@@ -32,6 +32,7 @@ pub(crate) fn is_global_event(event: &SystemEvent) -> bool {
             | SystemEvent::ReflectionStarted { .. }
             | SystemEvent::ReflectionFinished { .. }
             | SystemEvent::MailboxChanged { .. }
+            | SystemEvent::BotAvatarAnimate { .. }
     )
 }
 
@@ -90,6 +91,7 @@ pub(crate) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::AutomationRun { .. }
         | SystemEvent::ReflectionStarted { .. }
         | SystemEvent::MailboxChanged { .. }
+        | SystemEvent::BotAvatarAnimate { .. }
         | SystemEvent::SessionCombineUpdated { .. }
         | SystemEvent::SessionCombineRemoved { .. }
         | SystemEvent::SessionCombineRetry { .. }

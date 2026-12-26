@@ -33,7 +33,7 @@ Environment:
 # More tools
 These tools are available but their schemas are not loaded: get them with `tool_search`, run them with `tool_call`. Full names are the group prefix plus the name. Tools added during this chat are found by `tool_search` right away.
 built-in: cancel_child, child_sessions, inspect_latest_messages, interrupt_child, mcp_status, memory, resume_child, steer_child, subagent, web_crawl, web_screenshot
-mcp__local-mahcode__: bot_compact, bot_context_get, bot_context_save, bot_get, bot_update, create_workspace, delete_automation, delete_session, delete_workspace, get_automation, get_session_logs, get_session_status, list_bots, list_projects, list_workspaces, preview_schedule, register_model, relay_list_devices, relay_revoke_device, relay_status, run_automation, search_sessions, set_session_ttl, stop_session, update_automation, wait_for_session, wait_idle
+mcp__local-mahcode__: avatar_animate, bot_compact, bot_context_get, bot_context_save, bot_get, bot_update, create_workspace, delete_automation, delete_session, delete_workspace, get_automation, get_session_logs, get_session_status, list_bots, list_projects, list_workspaces, preview_schedule, register_model, relay_list_devices, relay_revoke_device, relay_status, run_automation, search_sessions, set_session_ttl, stop_session, update_automation, wait_for_session, wait_idle
 
 
 

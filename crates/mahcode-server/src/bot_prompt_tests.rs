@@ -25,6 +25,7 @@ fn sample_bot(instructions: &str) -> BotPromptContext {
     BotPromptContext {
         personal: None,
         telegram: None,
+        has_3d_avatar: false,
         bot_id: "bot-123".into(),
         name: "Release Lead".into(),
         project_id: PROJECT.into(),
@@ -418,4 +419,36 @@ fn telegram_changes_reach_running_conversations_once() {
         .unwrap();
     assert_eq!(catch_up(&off), None);
     assert_eq!(catch_up(&with(Some(false))).as_deref(), Some(asked));
+}
+
+#[test]
+fn avatar_animate_line_is_injected_only_for_3d_avatars() {
+    let mut bot_2d = sample_bot("Keep releases green.");
+    bot_2d.has_3d_avatar = false;
+    for note in variants(&bot_2d) {
+        assert!(!note.contains("avatar_animate"));
+    }
+
+    let mut bot_3d = sample_bot("Keep releases green.");
+    bot_3d.has_3d_avatar = true;
+    for note in variants(&bot_3d) {
+        assert!(note.contains(crate::engine_prompt::AVATAR_ANIMATE_LINE));
+    }
+
+    let h = harness();
+    let rec_2d = insert_bot(&h.state, "Bot 2D", "");
+    assert!(!bot_prompt_context(&h.state, rec_2d.session_id).unwrap().has_3d_avatar);
+
+    let rec_3d = insert_bot(&h.state, "Bot 3D", "");
+    h.state
+        .db
+        .update_bot(
+            &rec_3d.id,
+            &crate::db_bots::BotPatch {
+                icon: Some("3d:miku".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(bot_prompt_context(&h.state, rec_3d.session_id).unwrap().has_3d_avatar);
 }

@@ -131,6 +131,20 @@ pub fn tools_catalog() -> Vec<Value> {
             }),
             &[],
         ),
+        tool(
+            "avatar_animate",
+            "Play an animation clip on a bot's 3D avatar. Defaults to the caller session's bot when bot_id is omitted.",
+            json!({
+                "animation": {
+                    "type": "string",
+                    "enum": crate::avatar3d::ANIMATIONS.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+                    "description": "Animation clip id to play.",
+                },
+                "bot_id": { "type": "string", "description": "Optional bot id (defaults to caller's bot)." },
+                "loop": { "type": "boolean", "description": "Loop the animation until another one plays (defaults to false)." },
+            }),
+            &["animation"],
+        ),
     ]
     .into_iter()
     .chain(crate::mcp_bot_context_tools::tools_catalog())
@@ -155,6 +169,7 @@ pub async fn call(
         "bot_get" => handle_bot_get(state, arguments, caller),
         "bot_update" => handle_bot_update(state, arguments, caller).await,
         "bot_compact" => handle_bot_compact(state, arguments, caller).await,
+        "avatar_animate" => handle_avatar_animate(state, arguments, caller),
         "bot_context_get" | "bot_context_save" => resolve_target_bot(state, arguments, caller)
             .and_then(|bot| crate::mcp_bot_context_tools::call(state, name, arguments, &bot)),
         _ => return None,
@@ -601,4 +616,46 @@ async fn handle_bot_compact(
             other => db_err(other),
         })?;
     serde_json::to_value(outcome).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))
+}
+
+fn handle_avatar_animate(
+    state: &AppState,
+    arguments: &Map<String, Value>,
+    caller: Option<SessionId>,
+) -> Result<Value, MethodError> {
+    let animation = require_str(arguments, "animation")?;
+    let r#loop = match arguments.get("loop") {
+        None => false,
+        Some(Value::Bool(v)) => *v,
+        Some(_) => return Err(invalid("invalid_param", "loop must be a boolean")),
+    };
+    if crate::avatar3d::animation_file(animation).is_none() {
+        let valid = crate::avatar3d::ANIMATIONS
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(invalid(
+            "invalid_animation",
+            format!("unknown animation `{animation}`; valid animations: {valid}"),
+        ));
+    }
+    let bot = resolve_target_bot(state, arguments, caller)?;
+    if crate::avatar3d::model_id_of_icon(&bot.icon).is_none() {
+        return Err(invalid(
+            "no_3d_avatar",
+            format!("bot `{}` does not have a 3D avatar (icon must start with `3d:`)", bot.id),
+        ));
+    }
+    let _ = state.event_bus.publish(mahcode_core::SystemEvent::BotAvatarAnimate {
+        bot_id: bot.id.clone(),
+        animation: animation.to_string(),
+        r#loop,
+    });
+    Ok(json!({
+        "ok": true,
+        "bot_id": bot.id,
+        "animation": animation,
+        "loop": r#loop,
+    }))
 }

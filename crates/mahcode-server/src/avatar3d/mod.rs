@@ -8,7 +8,7 @@
 pub(crate) mod routes;
 mod store;
 
-pub(crate) use store::prefetch;
+pub(crate) use store::{ANIMATIONS, animation_file, model_id_of_icon, prefetch};
 
 #[cfg(test)]
 #[path = "store_tests.rs"]
