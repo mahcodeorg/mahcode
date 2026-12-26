@@ -5,6 +5,7 @@ use mahcode_core::SessionStatus;
 fn session(project: &str, parent: Option<SessionId>, minutes_ago: i64) -> SessionRecord {
     let time = Utc::now() - Duration::minutes(minutes_ago);
     SessionRecord {
+        quota_blocked: None,
         id: SessionId::new(),
         project_id: project.into(),
         parent_session_id: parent,
