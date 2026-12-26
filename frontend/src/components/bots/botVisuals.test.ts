@@ -77,8 +77,8 @@ describe('botVisuals avatar resolution', () => {
     }
     const robotCount = BOT_ANIMATED_AVATARS.filter((a) => a.category === 'robot').length;
     const animalCount = BOT_ANIMATED_AVATARS.filter((a) => a.category === 'animal').length;
-    expect(robotCount).toBe(13);
-    expect(animalCount).toBe(33);
+    expect(robotCount).toBe(21);
+    expect(animalCount).toBe(25);
   });
 
   it('exposes curated static flat icons and backdrops with display metadata helpers', () => {
@@ -130,8 +130,8 @@ describe('botVisuals avatar resolution', () => {
     expect(resolveBotAvatarDisplay('avatar:202')).toEqual({
       id: 'avatar:202',
       label: 'Coral Cat',
-      category: 'animal',
-      categoryLabel: 'Animal',
+      category: 'robot',
+      categoryLabel: 'Robot',
       isStatic: false,
     });
   });
