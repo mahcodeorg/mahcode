@@ -155,7 +155,7 @@ export function HomePage() {
           src={personalVideo}
           poster={personalPoster}
           ratio="16 / 10"
-          narrow={{ ratio: '4 / 5', position: '100% 50%' }}
+          narrow={{ ratio: '4 / 5', position: '50% 50%' }}
           alt="A personal bot plans a week of dinners, then another one asks for a folder and is allowed to use it."
         />
         <div className="columns columns--three">
