@@ -805,6 +805,7 @@ pub fn read_antigravity_subagent_session_from_path(
         last_read_at: None,
         unread: false,
         attention: None,
+        quota_blocked: None,
     })
 }
 

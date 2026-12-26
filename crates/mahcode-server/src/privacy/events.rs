@@ -122,6 +122,7 @@ fn for_hidden(hidden: &Hidden, session: SessionId, mut event: SystemEvent) -> Op
         | E::ProcessOutput { .. }
         | E::ProcessFinished { .. }
         | E::UserMessageAdded { .. }
+        | E::MessageAdded { .. }
         | E::SessionSummaryProgress { .. }
         | E::UtilityRetry { .. } => return None,
         // About no session, so never here.

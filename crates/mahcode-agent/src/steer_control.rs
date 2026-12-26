@@ -78,7 +78,15 @@ impl WaitingSteers {
                     return false;
                 }
                 let content = content.to_string();
-                messages.push(WaitingMessage { id, content, can_force, forcing: false, after_compaction: false });
+                messages.push(WaitingMessage {
+                    id,
+                    content,
+                    can_force,
+                    forcing: false,
+                    after_compaction: false,
+                    hold_reason: None,
+                    resume_at: None,
+                });
                 true
             },
             &[],

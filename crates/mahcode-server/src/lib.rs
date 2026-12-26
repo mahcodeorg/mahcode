@@ -346,6 +346,7 @@ mod session_launch;
 mod session_steer;
 mod session_stop;
 mod held_messages;
+pub mod quota_block;
 mod turn_queue;
 mod routes_relay;
 pub(crate) mod telegram;

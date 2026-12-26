@@ -12,10 +12,94 @@ use crate::AppState;
 use crate::ws_outbox::WsOutbox;
 use crate::db_held_messages::HeldMessage;
 
-/// Whether a message arriving now has to wait: a compaction is running, or
-/// earlier messages still wait for one and must stay ahead.
+pub(crate) const HOLD_COMPACTION: &str = "compaction";
+pub(crate) const HOLD_QUOTA_RESET: &str = "quota_reset";
+
+/// Whether a message arriving now has to wait: a compaction is running, the
+/// session is quota-blocked (and not switching provider), or earlier messages
+/// still wait and must stay ahead.
 pub(crate) fn should_hold(state: &AppState, session_id: SessionId) -> bool {
-    crate::bot_compactor::is_compacting(&session_id) || !list(state, session_id).is_empty()
+    should_hold_reason(state, session_id, None).is_some()
+}
+
+/// Return `(hold_reason, resume_at)` when a message arriving with `model` must wait.
+pub(crate) fn should_hold_reason(
+    state: &AppState,
+    session_id: SessionId,
+    model: Option<&str>,
+) -> Option<(String, Option<String>)> {
+    should_hold_reason_with_opts(state, session_id, model, false)
+}
+
+/// [`should_hold_reason`] with optional `skip_quota_preflight` bypass (used by
+/// force-send, the quota-release tick, and scheduled wake-up delivery).
+pub(crate) fn should_hold_reason_with_opts(
+    state: &AppState,
+    session_id: SessionId,
+    model: Option<&str>,
+    skip_quota_preflight: bool,
+) -> Option<(String, Option<String>)> {
+    if crate::bot_compactor::is_compacting(&session_id) {
+        return Some((HOLD_COMPACTION.to_string(), None));
+    }
+    let now = chrono::Utc::now();
+    let mut switched_away_from_quota = false;
+    if let Ok(Some(session)) = state.db.get_session(&session_id) {
+        if let Some(qb) = session.quota_blocked {
+            if crate::quota_block::is_different_quota_lane(
+                session.selected_model.as_deref(),
+                session.last_engine.as_deref(),
+                model,
+            ) {
+                // Switching to a different provider / quota group: if it's also
+                // exhausted, hold for the new lane; otherwise clear the block
+                // and drop old quota-held entries so this message runs now.
+                if !skip_quota_preflight
+                    && let Some(new_info) =
+                        crate::quota_block::preflight_exhausted_provider(state, session_id, model, now)
+                {
+                    return Some((HOLD_QUOTA_RESET.to_string(), new_info.resume_at));
+                }
+                crate::quota_block::clear_quota_blocked_and_publish(state, session_id);
+                let _ = drain_quota_held_for_delivery(state, session_id);
+                switched_away_from_quota = true;
+            } else if !skip_quota_preflight {
+                // Already quota-blocked on this lane: ensure wake-up exists
+                // and hold quietly without emitting duplicate cards.
+                if let Some(auto_at) = crate::quota_block::ensure_auto_resume_for_existing_block(
+                    state,
+                    session_id,
+                    &qb,
+                    now,
+                ) && !qb.auto_resume_scheduled
+                {
+                    let mut updated = qb.clone();
+                    updated.auto_resume_scheduled = true;
+                    updated.auto_resume_at =
+                        Some(crate::quota_block::format_rfc3339_secs(auto_at));
+                    let _ = state.db.set_session_quota_blocked(&session_id, Some(&updated));
+                }
+                return Some((HOLD_QUOTA_RESET.to_string(), qb.resume_at));
+            }
+        } else if !skip_quota_preflight
+            && let Some(info) =
+                crate::quota_block::preflight_exhausted_provider(state, session_id, model, now)
+        {
+            return Some((HOLD_QUOTA_RESET.to_string(), info.resume_at));
+        }
+    }
+    let existing = list(state, session_id);
+    if switched_away_from_quota || skip_quota_preflight {
+        // Only compaction holds still block when bypassing/switching away from quota.
+        if let Some(last) = existing.iter().rev().find(|m| m.hold_reason == HOLD_COMPACTION) {
+            return Some((last.hold_reason.clone(), last.resume_at.clone()));
+        }
+        return None;
+    }
+    if let Some(last) = existing.last() {
+        return Some((last.hold_reason.clone(), last.resume_at.clone()));
+    }
+    None
 }
 
 fn list(state: &AppState, session_id: SessionId) -> Vec<HeldMessage> {
@@ -28,18 +112,18 @@ fn list(state: &AppState, session_id: SessionId) -> Vec<HeldMessage> {
 /// Keep `messages` when they have to wait, tell their sender they arrived and
 /// every client that they wait. Returns their group; `None` means the normal
 /// turn path applies.
-pub(crate) fn hold(
+pub(crate) fn hold_with_opts(
     state: &AppState,
     session_id: SessionId,
     messages: &[(String, Option<MessageId>)],
     model: Option<&str>,
     ack_tx: Option<&WsOutbox>,
     batch_id: Option<MessageId>,
+    skip_quota_preflight: bool,
 ) -> Option<MessageId> {
-    if !should_hold(state, session_id) {
-        return None;
-    }
-    keep(state, session_id, messages, model, ack_tx, batch_id)
+    let (reason, resume_at) =
+        should_hold_reason_with_opts(state, session_id, model, skip_quota_preflight)?;
+    keep_with_reason(state, session_id, messages, model, ack_tx, batch_id, &reason, resume_at.as_deref())
 }
 
 /// [`hold`] for work that is about to start: the messages wait from now on.
@@ -50,6 +134,21 @@ pub(crate) fn keep(
     model: Option<&str>,
     ack_tx: Option<&WsOutbox>,
     batch_id: Option<MessageId>,
+) -> Option<MessageId> {
+    keep_with_reason(state, session_id, messages, model, ack_tx, batch_id, HOLD_COMPACTION, None)
+}
+
+/// Store `messages` in `held_messages` with an explicit `hold_reason` and optional `resume_at`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn keep_with_reason(
+    state: &AppState,
+    session_id: SessionId,
+    messages: &[(String, Option<MessageId>)],
+    model: Option<&str>,
+    ack_tx: Option<&WsOutbox>,
+    batch_id: Option<MessageId>,
+    hold_reason: &str,
+    resume_at: Option<&str>,
 ) -> Option<MessageId> {
     if messages.is_empty() {
         return None;
@@ -71,6 +170,8 @@ pub(crate) fn keep(
             model: model.map(str::to_string),
             origin,
             via: via.map(str::to_string),
+            hold_reason: hold_reason.to_string(),
+            resume_at: resume_at.map(str::to_string),
         };
         if let Err(error) = state.db.hold_message(session_id, &held) {
             tracing::warn!(%session_id, %error, "failed to keep a waiting message");
@@ -89,14 +190,20 @@ pub(crate) fn keep(
     Some(group)
 }
 
-/// Hold a `steer` sent during a compaction; `false` hands it to the running turn.
+/// Hold a `steer` sent during a compaction or while quota-blocked;
+/// `false` hands it to the running turn.
 pub(crate) fn hold_steer(state: &AppState, session_id: SessionId, steer_id: MessageId, content: &str) -> bool {
-    if !should_hold(state, session_id) {
+    let Some((reason, _)) = should_hold_reason(state, session_id, None) else {
         return false;
-    }
+    };
     let messages = vec![(content.to_string(), Some(steer_id))];
     let mut ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
     ticket.hold(state, &messages, None, None, None);
+    if reason == HOLD_QUOTA_RESET {
+        // Stay held without blocking a turn lock until quota resets, force-send,
+        // or a provider switch releases it.
+        return true;
+    }
     let state = state.clone();
     tokio::spawn(async move {
         crate::turn_queue::dispatch_turn_queued(state, session_id, messages, None, None, None, ticket).await;
@@ -121,14 +228,88 @@ pub(crate) fn waiting_list(state: &AppState, session_id: SessionId) -> Vec<Waiti
 pub(crate) fn entries(state: &AppState, session_id: SessionId) -> Vec<WaitingMessage> {
     list(state, session_id)
         .into_iter()
-        .map(|held| WaitingMessage {
-            id: held.id,
-            content: held.content,
-            can_force: false,
-            forcing: false,
-            after_compaction: true,
+        .map(|held| {
+            let is_compaction = held.hold_reason == HOLD_COMPACTION;
+            let is_quota = held.hold_reason == HOLD_QUOTA_RESET;
+            WaitingMessage {
+                id: held.id,
+                content: held.content,
+                can_force: is_quota,
+                forcing: false,
+                after_compaction: is_compaction,
+                hold_reason: Some(held.hold_reason),
+                resume_at: held.resume_at,
+            }
         })
         .collect()
+}
+
+/// Whether `group` currently contains any `quota_reset` held messages.
+pub(crate) fn group_is_quota_held(state: &AppState, session_id: SessionId, group: MessageId) -> bool {
+    list(state, session_id)
+        .iter()
+        .any(|m| m.group == group && m.hold_reason == HOLD_QUOTA_RESET)
+}
+
+/// Clear `quota_blocked` on `session_id` and immediately dispatch all
+/// `quota_reset` held messages when `message_id` belongs to one.
+pub(crate) fn force_send_quota(state: &AppState, session_id: SessionId, message_id: MessageId) -> bool {
+    let is_quota = list(state, session_id)
+        .iter()
+        .any(|m| m.id == message_id && m.hold_reason == HOLD_QUOTA_RESET);
+    if !is_quota {
+        return false;
+    }
+    crate::quota_block::clear_quota_blocked_and_publish(state, session_id);
+    release_quota_held_if_any(state, session_id, None)
+}
+
+/// Drain all `quota_reset` held messages for `session_id` and return them
+/// ready to pass into a turn batch (re-registering origin/via metadata).
+pub(crate) fn drain_quota_held_for_delivery(
+    state: &AppState,
+    session_id: SessionId,
+) -> (Vec<(String, Option<MessageId>)>, Option<String>) {
+    let held = match state.db.drain_quota_held_messages(session_id) {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%session_id, %error, "failed to drain quota-held messages");
+            return (Vec::new(), None);
+        }
+    };
+    if held.is_empty() {
+        return (Vec::new(), None);
+    }
+    let taken: Vec<MessageId> = held.iter().map(|m| m.id).collect();
+    let model = held.iter().rev().find_map(|m| m.model.clone());
+    let messages = held
+        .into_iter()
+        .map(|m| {
+            reregister(&m);
+            (m.content, Some(m.id))
+        })
+        .collect();
+    publish(state, session_id, taken);
+    (messages, model)
+}
+
+/// Drain any `quota_reset` held messages and spawn one batched turn for them.
+pub(crate) fn release_quota_held_if_any(
+    state: &AppState,
+    session_id: SessionId,
+    override_model: Option<String>,
+) -> bool {
+    let (messages, held_model) = drain_quota_held_for_delivery(state, session_id);
+    if messages.is_empty() {
+        return false;
+    }
+    let model = override_model.or(held_model);
+    let ticket = crate::turn_queue::QueuedTurn::enter_skip_quota_preflight(&state.db, session_id);
+    let state = state.clone();
+    tokio::spawn(async move {
+        crate::turn_queue::dispatch_turn_queued(state, session_id, messages, model, None, None, ticket).await;
+    });
+    true
 }
 
 fn publish(state: &AppState, session_id: SessionId, taken: Vec<MessageId>) {
@@ -230,12 +411,16 @@ fn reregister(held: &HeldMessage) {
     }
 }
 
-/// Answer what was still waiting when the daemon stopped.
+/// Answer compaction-held messages that were still waiting when the daemon
+/// stopped. Quota-held messages stay held until `resume_at` arrives.
 pub(crate) fn resume(state: &AppState) {
-    let groups = state.db.all_held_groups().unwrap_or_else(|error| {
-        tracing::warn!(%error, "failed to read waiting messages at startup");
-        Vec::new()
-    });
+    let groups = state
+        .db
+        .all_held_groups_for_reason(HOLD_COMPACTION)
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "failed to read waiting messages at startup");
+            Vec::new()
+        });
     for (session_id, group) in groups {
         let ticket = crate::turn_queue::QueuedTurn::resume(&state.db, session_id, group);
         let state = state.clone();
