@@ -127,6 +127,13 @@ impl CompactionRunGuard {
         let _ = self
             .state
             .event_bus
+            .publish(SystemEvent::SessionStatusChanged {
+                session_id: self.session_id,
+                status: self.previous_status,
+            });
+        let _ = self
+            .state
+            .event_bus
             .publish(SystemEvent::CompactionCompleted {
                 session_id: self.session_id,
                 original_message_count,
@@ -140,13 +147,6 @@ impl CompactionRunGuard {
             .event_bus
             .publish(SystemEvent::SessionHistoryChanged {
                 session_id: self.session_id,
-            });
-        let _ = self
-            .state
-            .event_bus
-            .publish(SystemEvent::SessionStatusChanged {
-                session_id: self.session_id,
-                status: self.previous_status,
             });
         publish_session_read_changed(&self.state, self.session_id);
     }
