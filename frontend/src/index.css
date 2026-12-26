@@ -199,8 +199,12 @@ body {
 :root[data-keyboard] {
   --safe-bottom: 0px;
 }
+/* Fixed, because --vv-top is measured from the layout viewport: iOS can leave
+   the document scrolled, which would drag an in-flow shell along. */
 :root[data-keyboard] .app-shell {
-  position: relative;
+  position: fixed;
+  left: 0;
+  right: 0;
   top: var(--vv-top);
   height: var(--vv-height);
 }

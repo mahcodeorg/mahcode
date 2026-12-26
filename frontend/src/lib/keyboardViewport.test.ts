@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installKeyboardViewport } from './keyboardViewport';
 
@@ -141,6 +142,59 @@ describe('installKeyboardViewport', () => {
     start();
     change(vv, { height: 460 });
     stop?.();
+    expect(state()).toBeNull();
+  });
+});
+
+/** Values read in the iOS 18.4 Simulator (iPhone Xs, Safari), docs/coordination/MAILBOX.md #109. */
+describe('measured iOS 18.4 keyboard', () => {
+  const css = readFileSync('src/index.css', 'utf8');
+  const rules = css.slice(css.indexOf(':root[data-keyboard] {'), css.indexOf('.pt-safe {'));
+
+  function page() {
+    document.head.innerHTML = `<style>.fixed { position: fixed; } ${rules}</style>`;
+    document.body.innerHTML = '<div class="app-shell"></div><div class="kb-dialog fixed"></div>';
+  }
+
+  /** Where a box sits on the layout viewport; an in-flow one moves with the document. */
+  function placed(selector: string) {
+    const style = getComputedStyle(document.querySelector(selector)!);
+    const px = (value: string) => Number.parseFloat(value.replace('var(--vv-top)', root.style.getPropertyValue('--vv-top')).replace('var(--vv-height)', root.style.getPropertyValue('--vv-height')));
+    const scrolled = style.position === 'fixed' ? 0 : root.scrollTop;
+    return { top: px(style.top) - scrolled, height: px(style.height) };
+  }
+
+  afterEach(() => {
+    root.scrollTop = 0;
+    document.head.innerHTML = '';
+  });
+
+  it('composer focused: the shell ends where the keyboard begins', () => {
+    const vv = fakeViewport(375, 634);
+    page();
+    start();
+    change(vv, { height: 365.66 });
+    expect(placed('.app-shell')).toEqual({ top: 0, height: 366 });
+    expect(placed('.kb-dialog')).toEqual({ top: 0, height: 366 });
+  });
+
+  it('dialog or sidebar input with the document left scrolled, then the composer, then closed', () => {
+    const vv = fakeViewport(375, 634);
+    page();
+    start();
+    // #109 gives no visualViewport.height for this case; the composer's is used.
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 515 });
+    root.scrollTop = 97;
+    change(vv, { height: 365.66, offsetTop: 96.58 });
+    expect(placed('.app-shell')).toEqual({ top: 97, height: 366 });
+    expect(placed('.kb-dialog')).toEqual({ top: 97, height: 366 });
+
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 634 });
+    root.scrollTop = 0;
+    change(vv, { offsetTop: 0 }, 'scroll');
+    expect(placed('.app-shell')).toEqual({ top: 0, height: 366 });
+
+    change(vv, { height: 634 });
     expect(state()).toBeNull();
   });
 });

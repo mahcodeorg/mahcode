@@ -8,7 +8,7 @@
 
 ### iPhone keyboard no longer hides the composer (2026-12-26)
 
-- iOS shrinks only `visualViewport` for the keyboard, so the `100dvh` app shell ran behind it (also measured in the Simulator, mailbox #109). `lib/keyboardViewport.ts` now sets `--vv-top` / `--vv-height` and `data-keyboard` on the root; `index.css` fits the app shell, the sidebar drawer and dialogs into them and drops the bottom safe area. It shares `lib/visualViewport.ts` with the terminal overlay and Settings, and ignores pinch zoom and fine pointers.
+- iOS shrinks only `visualViewport` for the keyboard, so the `100dvh` app shell ran behind it (also measured in the Simulator, mailbox #109). The shell is `position: fixed` while the keyboard is up, so a document iOS leaves scrolled (also seen there) does not drag it. `lib/keyboardViewport.ts` now sets `--vv-top` / `--vv-height` and `data-keyboard` on the root; `index.css` fits the app shell, the sidebar drawer and dialogs into them and drops the bottom safe area. It shares `lib/visualViewport.ts` with the terminal overlay and Settings, and ignores pinch zoom and fine pointers.
 - Also fixed, with or without a keyboard: a growing composer could unpin a chat that was at the bottom.
 - Checked with unit tests and a simulated keyboard in headless Chrome (390x844, 360x740, light and dark). Not checked on an iPhone, the Simulator or WebKit. Web only, no native change.
 - Left: toasts stay at the bottom behind the keyboard; in landscape a file chip scrolls out of view above a long draft.
