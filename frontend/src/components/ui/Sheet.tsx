@@ -37,11 +37,11 @@ export function Sheet({
 
   // Portaled so a transformed ancestor (e.g. the mobile drawer) can't trap it.
   return createPortal(
-    <div className="fixed inset-0 z-modal flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="kb-dialog fixed inset-0 z-modal flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <button ref={backdropRef} type="button" aria-label="Close dialog" className="absolute inset-0 cursor-default bg-black/40" onClick={onClose} />
       <div
         ref={panelRef}
-        className={`relative flex max-h-[90dvh] w-full flex-col rounded-t-xl border shadow-floating sm:rounded-xl ${maxWidth} ${
+        className={`kb-max relative flex max-h-[90dvh] w-full flex-col rounded-t-xl border shadow-floating sm:rounded-xl ${maxWidth} ${
           animatedBorder ? 'snake-border bg-border/60' : 'border-border/60 bg-panel'
         }`}
       >

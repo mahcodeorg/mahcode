@@ -108,11 +108,11 @@ export function CommandPalette({
       aria-modal="true"
       aria-label="Command palette"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[12vh] px-4"
+      className="kb-dialog fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[12vh] px-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-border/60 bg-panel text-fg shadow-floating"
+        className="kb-max flex w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border/60 bg-panel text-fg shadow-floating"
       >
         <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2.5">
           <Search size={15} className="shrink-0 text-faint" />
@@ -150,7 +150,7 @@ export function CommandPalette({
           />
         </div>
 
-        <div className="max-h-[50vh] overflow-y-auto p-1.5">
+        <div className="max-h-[50vh] min-h-0 overflow-y-auto p-1.5">
           {filtered.length === 0 ? (
             <div className="px-3 py-6 text-center text-[12px] text-muted">
               No matches found.

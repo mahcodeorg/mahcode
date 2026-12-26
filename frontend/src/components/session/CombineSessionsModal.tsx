@@ -78,7 +78,7 @@ export function CombineSessionsModal({
 
   const body = (
     <div
-      className="fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6"
+      className="kb-dialog fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Combine sessions"
