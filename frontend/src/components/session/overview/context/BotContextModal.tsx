@@ -20,7 +20,8 @@ import { ContextHistory } from './ContextHistory';
 import { ContextItemEditor, draftDirty, type ItemDraft } from './ContextItemEditor';
 import { ContextItems } from './ContextItems';
 import { historyText, plural, progressText, timeAgo } from './contextText';
-import { ErrorText, HelperSettingsLink } from '../../../ui/ErrorText';
+import { SECTION_LABEL } from '../../../../api/utilityModels';
+import { ErrorText, UtilitySettingsLink } from '../../../ui/ErrorText';
 
 type Tab = 'items' | 'rendered' | 'history';
 
@@ -198,10 +199,10 @@ export function BotContextModal({
                 Update now
               </Button>
             </div>
-            {data.helper_missing ? (
+            {data.utility_missing ? (
               <p className="text-xs text-muted">
-                Bot notes and shortening are off until a helper model is chosen.{' '}
-                <HelperSettingsLink label="Choose one" onOpen={onClose} />
+                Bot notes and shortening are off: no {SECTION_LABEL[data.utility_missing]} utility model is chosen.{' '}
+                <UtilitySettingsLink label="Choose one" onOpen={onClose} />
               </p>
             ) : null}
             {data.building ? (

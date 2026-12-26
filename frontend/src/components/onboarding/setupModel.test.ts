@@ -8,9 +8,9 @@ import {
   defaultModelFor,
   folderSlug,
   loadDraft,
-  privacyNote,
   saveDraft,
 } from './setupModel';
+import { privacyNote } from '../utility/utilityNotes';
 
 const FREE = 'kilo/nvidia/nemotron-3.5-super-vl:free';
 const model = (id: string): ModelInfo => ({ id, name: id, provider: id.split('/')[0]!, status: 'discovered', isActive: false });

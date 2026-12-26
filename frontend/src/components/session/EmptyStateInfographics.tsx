@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { CSSProperties } from 'react';
+import { SECTION_LABEL } from '../../api/utilityModels';
 import type { BotView } from '../../api/bots';
 import { formatTokenCount } from '../bots/botVisuals';
 import { shortModelName } from './ModelPicker';
@@ -211,7 +212,7 @@ export function BotSetupSummaryCard({
   const hasCompactorPrompt = Boolean(bot.compactor_prompt?.trim());
   const compactorModelLabel = bot.compactor_model
     ? shortModelName(bot.compactor_model, [])
-    : 'Global utility model';
+    : `${SECTION_LABEL[bot.utility ?? 'general']} utility model`;
   const activeModel = model ?? bot.selected_model;
   const subAgentModelLabel = activeModel ? shortModelName(activeModel, []) : 'Configurable per task';
 

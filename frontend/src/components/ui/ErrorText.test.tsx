@@ -7,9 +7,11 @@ describe('ErrorText', () => {
     expect(renderToStaticMarkup(<ErrorText text="500 boom" />)).toBe('500 boom');
   });
 
-  it('offers the setting when a helper model is missing', () => {
-    const html = renderToStaticMarkup(<ErrorText text="400 Choose a helper model first" />);
-    expect(html).toContain('Choose a helper model first. <button');
+  it('says which utility model is missing and offers the setting', () => {
+    const html = renderToStaticMarkup(
+      <ErrorText text="400 Choose a utility model first. The Private one is not set." />,
+    );
+    expect(html).toContain('Choose a utility model first. The Private one is not set. <button');
     expect(html).not.toContain('400');
   });
 });

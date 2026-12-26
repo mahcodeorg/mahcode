@@ -105,11 +105,11 @@ async fn create_list_lock_and_cancel_combine() {
     let s1 = fx.add_session(&fx.project_a.id, SessionStatus::Idle);
     let s2 = fx.add_session(&fx.project_a.id, SessionStatus::Idle);
     let app = crate::routes::build_unprotected_router(fx.state.clone(), false);
-    // A job needs a helper model; this one is not configured, so the runner pauses.
+    // A job needs a utility model; this one is not configured, so the runner pauses.
     fx.state
         .db
-        .set_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY, "test/helper")
-        .expect("set helper");
+        .set_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY, "test/utility")
+        .expect("set utility model");
 
     let create_req = Request::builder()
         .method(Method::POST)

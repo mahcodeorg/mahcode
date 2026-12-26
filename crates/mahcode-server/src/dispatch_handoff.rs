@@ -64,6 +64,10 @@ pub struct HandoffPreferenceResponse {
     /// Nothing names a model, so background jobs wait.
     #[serde(default)]
     pub off: bool,
+    /// Set when asked about a chat: which utility model its handoff uses.
+    /// `model` is then that section's model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<Section>,
 }
 
 /// NDJSON progress events emitted by `POST /api/sessions/{id}/handoff/stream`.
@@ -543,6 +547,11 @@ async fn synthesize_handoff_summary(
 #[path = "dispatch_handoff_tests.rs"]
 mod tests;
 
+#[derive(Debug, Default, Deserialize)]
+pub struct HandoffModelQuery {
+    pub session: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct SetHandoffModelRequest {
     pub model: Option<String>,
@@ -550,13 +559,29 @@ pub struct SetHandoffModelRequest {
 
 fn preference(state: &AppState, model: Option<String>) -> HandoffPreferenceResponse {
     let off = model.is_none() && crate::utility_choice::chosen_default(state).is_none();
-    HandoffPreferenceResponse { model, off }
+    HandoffPreferenceResponse {
+        model,
+        off,
+        section: None,
+    }
 }
 
 /// `GET /api/handoff/model` — return the cached handoff/utility model preference.
 pub async fn get_handoff_model_handler(
     axum::extract::State(state): axum::extract::State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<HandoffModelQuery>,
 ) -> Result<axum::Json<HandoffPreferenceResponse>, ServerError> {
+    if let Some(id) = query.session.as_deref() {
+        let id = crate::routes::parse_session_id(id)?;
+        if state.db.session_section(&id)? == Section::Private {
+            let model = crate::utility_choice::private_setting(&state);
+            return Ok(axum::Json(HandoffPreferenceResponse {
+                off: model.is_none(),
+                model,
+                section: Some(Section::Private),
+            }));
+        }
+    }
     let model = state.db.get_preference(HANDOFF_MODEL_PREF_KEY)?;
     Ok(axum::Json(preference(&state, model)))
 }

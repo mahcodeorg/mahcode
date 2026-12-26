@@ -1,4 +1,4 @@
-// The first-launch flow: your AI, the helper model, your first bot.
+// The first-launch flow: your AI, the utility models, your first bot.
 
 import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,16 +11,19 @@ import {
   saveOnboarding,
   type OnboardingSetup,
 } from '../../api/onboarding';
+import { getUtilityModels, putUtilityModels, type UtilityModels } from '../../api/utilityModels';
 import type { ModelInfo } from '../../api/types';
 import { browserStore } from '../../store/servers';
 import { MahcodeLogo } from '../ui/MahcodeLogo';
 import { Button, Spinner } from '../ui/primitives';
 import { AiStep } from './AiStep';
 import { BotStep } from './BotStep';
-import { HelperStep, type Check } from './HelperStep';
-import { apiModels, choices, defaultChoice, defaultModelFor, loadDraft, saveDraft, type Choice, type Draft } from './setupModel';
+import { recordsText } from '../utility/utilityNotes';
+import type { Check } from '../utility/UtilityPanel';
+import { UtilityStep } from './UtilityStep';
+import { choices, defaultChoice, defaultModelFor, loadDraft, saveDraft, type Choice, type Draft } from './setupModel';
 
-const TITLES = ['Your AI', 'Helper model', 'Your first bot'];
+const TITLES = ['Your AI', 'Utility models', 'Your first bot'];
 /** Model discovery can be slow right after mahcode starts. */
 const RELOOK_MS = 4000;
 const RELOOK_TIMES = 8;
@@ -44,6 +47,7 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
 
   const [setup, setSetup] = useState<OnboardingSetup | null>(null);
   const [models, setModels] = useState<ModelInfo[]>([]);
+  const [saved, setSaved] = useState<UtilityModels | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [looks, setLooks] = useState(0);
@@ -61,9 +65,14 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
 
   const load = useCallback(async () => {
     try {
-      const [next, list] = await Promise.all([getOnboardingSetup(client), api.listModels()]);
+      const [next, list, utility] = await Promise.all([
+        getOnboardingSetup(client),
+        api.listModels(),
+        getUtilityModels(client),
+      ]);
       if (!alive.current) return;
       setSetup(next);
+      setSaved(utility);
       setModels(list);
       setLoadError(false);
     } catch {
@@ -96,26 +105,25 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   const choiceId = current?.id ?? defaultChoice(all);
   const choice = all.find((c) => c.id === choiceId);
   const model = choice && setup ? (choice.models.some((m) => m.id === draft.model) ? draft.model : defaultModelFor(choice, setup)) : null;
-  const freeModel = setup?.free_models[0] ?? null;
-  const saved = setup?.utility_model ?? null;
-  const helper: Draft['helper'] =
-    draft.helper === 'keep' && !saved ? null : draft.helper ?? (saved ? 'keep' : freeModel ? 'free' : 'later');
-  const others = useMemo(() => apiModels(models), [models]);
-  const otherModel = others.some((m) => m.id === draft.otherModel) ? draft.otherModel : (others[0]?.id ?? null);
-  const helperModel = helper === 'free' ? freeModel : helper === 'other' ? otherModel : helper === 'later' ? (setup?.default_model ?? null) : null;
+  const general = draft.general === undefined ? (saved?.general ?? null) : draft.general;
+  const pickedPrivate = draft.private === undefined ? (saved?.private ?? null) : draft.private;
+  const privateModel = draft.same && general && !recordsText(general) ? general : pickedPrivate;
 
-  // Ask the shown helper for one word, so a dead or unreachable one is seen.
+  // Ask each shown model for one word, so a dead or unreachable one is seen.
   const asked = useRef(new Set<string>());
   useEffect(() => {
-    if (draft.step !== 1 || !helperModel || asked.current.has(helperModel)) return;
-    asked.current.add(helperModel);
-    const set = (state: Check) => alive.current && setChecks((c) => ({ ...c, [helperModel]: state }));
-    set('checking');
-    checkModel(client, helperModel).then(
-      (result) => set(result.ok ? 'ok' : 'failed'),
-      () => set(undefined),
-    );
-  }, [client, draft.step, helperModel]);
+    if (draft.step !== 1) return;
+    for (const id of [general, privateModel]) {
+      if (!id || asked.current.has(id)) continue;
+      asked.current.add(id);
+      const set = (state: Check) => alive.current && setChecks((c) => ({ ...c, [id]: state }));
+      set('checking');
+      checkModel(client, id).then(
+        (result) => set(result.ok ? 'ok' : 'failed'),
+        () => set(undefined),
+      );
+    }
+  }, [client, draft.step, general, privateModel]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -126,13 +134,13 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
     change({ step, choice: choiceId, model });
   };
 
-  const saveHelper = async () => {
-    const value = helper === 'free' ? freeModel : helper === 'other' ? otherModel : null;
+  const saveUtility = async () => {
     setBusy(true);
     setError(null);
     try {
-      if (value) await api.setHandoffModel(value);
-      change({ step: 2, helper, otherModel });
+      const personal = privateModel && draft.personalPrivate ? 'private' : 'general';
+      setSaved(await putUtilityModels(client, { general, private: privateModel, new_personal_bots: personal }));
+      change({ step: 2 });
     } catch (e) {
       setError(`Could not save that choice. ${message(e)}`);
     } finally {
@@ -203,7 +211,9 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
       </header>
       <main className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <form
-          className="mahcode-hero-enter mx-auto flex min-h-full w-full max-w-xl flex-col justify-center px-4 py-3 motion-reduce:animate-none"
+          className={`mahcode-hero-enter mx-auto flex min-h-full w-full flex-col justify-center px-4 py-3 motion-reduce:animate-none ${
+            step === 1 ? 'max-w-4xl' : 'max-w-xl'
+          }`}
           aria-labelledby="setup-title"
           onSubmit={(e) => {
             e.preventDefault();
@@ -239,16 +249,19 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
             </>
           )}
           {setup && step === 1 && (
-            <HelperStep
-              helper={helper}
-              otherModel={otherModel}
-              freeModel={freeModel}
-              current={saved}
-              defaultModel={setup.default_model}
+            <UtilityStep
+              general={general}
+              privateModel={privateModel}
+              same={draft.same}
+              personalPrivate={draft.personalPrivate}
+              defaultModel={saved && !saved.general && !saved.general_off ? setup.default_model : null}
+              free={setup.free_models}
               models={models}
               check={(id) => checks[id]}
-              onHelper={(next) => change({ helper: next })}
-              onOtherModel={(id) => change({ otherModel: id })}
+              onGeneral={(id) => change({ general: id })}
+              onPrivate={(id) => change({ private: id })}
+              onSame={(same) => change({ same })}
+              onPersonalPrivate={(personalPrivate) => change({ personalPrivate })}
             />
           )}
           {setup && step === 2 && <BotStep client={client} draft={draft} onChange={change} />}
@@ -275,16 +288,25 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
                   {draft.personal ? 'Make a project bot instead' : 'Make a personal bot instead'}
                 </Button>
               )}
-              <div className="ml-auto">
+              <div className="ml-auto flex items-center gap-2">
                 {step === 0 && (
                   <Button variant="primary" onClick={() => go(1)} disabled={!model}>
                     Continue
                   </Button>
                 )}
                 {step === 1 && (
-                  <Button variant="primary" onClick={() => void saveHelper()} disabled={busy || (helper === 'other' && !otherModel)}>
-                    {busy && <Spinner />} Continue
-                  </Button>
+                  <>
+                    <Button variant="ghost" onClick={() => change({ step: 2 })} disabled={busy}>
+                      Decide later
+                    </Button>
+                    <Button
+                      variant="primary"
+                      onClick={() => void saveUtility()}
+                      disabled={busy || (!general && !privateModel)}
+                    >
+                      {busy && <Spinner />} Continue
+                    </Button>
+                  </>
                 )}
                 {step === 2 && (
                   <Button variant="primary" type="submit" disabled={!canCreate || busy}>

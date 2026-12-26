@@ -9,7 +9,7 @@ import {
   Settings2,
   Square,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Automation } from '../../../api/automationTypes';
 import type { BotCompactOutcome, BotView, PatchBotRequest } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
@@ -48,6 +48,9 @@ import { PersonalBotRows } from './PersonalBotRows';
 import type { OverviewData } from './OverviewCard';
 import { QuotaSection } from './QuotaSection';
 import { ErrorText } from '../../ui/ErrorText';
+import { SECTION_LABEL } from '../../../api/utilityModels';
+import { useUtilityModels } from '../../../hooks/useUtilityModels';
+import { sectionModelName } from '../../utility/UtilityModelField';
 
 export interface BotOverviewActions {
   onUpdateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
@@ -123,7 +126,8 @@ export function BotOverview({
 
   const [localCompacting, setLocalCompacting] = useState(false);
   const [compactMsg, setCompactMsg] = useState<string | null>(null);
-  const [defaultUtilityModel, setDefaultUtilityModel] = useState<string | null>(null);
+  const utility = useUtilityModels(api);
+  const utilitySection = bot.utility ?? 'general';
 
   const [error, setError] = useState<string | null>(null);
 
@@ -145,19 +149,6 @@ export function BotOverview({
     [sortedSessions],
   );
 
-  useEffect(() => {
-    if (typeof api?.getHandoffModel !== 'function') return;
-    let active = true;
-    api
-      .getHandoffModel()
-      .then((res) => {
-        if (active) setDefaultUtilityModel(res?.model ?? null);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [api]);
 
   const contextTokens = bot.context_tokens ?? 0;
   const threshold = bot.auto_compact_tokens ?? 0;
@@ -320,9 +311,7 @@ export function BotOverview({
               <div className="truncate font-medium text-muted group-hover:text-fg">
                 {bot.compactor_model
                   ? shortModelName(bot.compactor_model, [...models])
-                  : defaultUtilityModel
-                    ? `Global utility model (${shortModelName(defaultUtilityModel, [...models])})`
-                    : 'Global utility model'}
+                  : `${SECTION_LABEL[utilitySection]} utility model (${sectionModelName(utilitySection, utility, models)})`}
               </div>
               <div className="truncate tabular-nums group-hover:text-muted">
                 {threshold > 0 ? `Auto ${formatTokenCount(threshold)}` : 'Auto off'}

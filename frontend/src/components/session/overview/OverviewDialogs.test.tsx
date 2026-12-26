@@ -192,6 +192,8 @@ describe('dialogs opened from the overview popover', () => {
     await openOverview();
     await tap(button('Bot settings'));
     await tap(button('Compaction'));
+    const radios = dialog('Bot settings')!.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    await tap(radios[radios.length - 1]!);
     const picker = dialog('Bot settings')!.querySelector<HTMLElement>('[aria-haspopup]')!;
     await tap(picker);
     const dialogs = () => document.querySelectorAll('[role="dialog"]').length;

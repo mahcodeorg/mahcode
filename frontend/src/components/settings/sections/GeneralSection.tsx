@@ -31,7 +31,7 @@ export function GeneralSection({ ui }: { ui?: UiPrefsAccess }) {
       </SettingsGroup>
 
       <SettingsGroup title="First steps">
-        <SettingRow title="Set up mahcode" hint="Choose your AI and the helper model, and make a bot.">
+        <SettingRow title="Set up mahcode" hint="Choose your AI and the utility models, and make a bot.">
           <Button onClick={requestSetup}>Open</Button>
         </SettingRow>
       </SettingsGroup>

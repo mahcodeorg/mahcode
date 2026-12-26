@@ -894,7 +894,7 @@ export function SessionPane({
         <HandoffSheet
           models={models}
           currentModel={model}
-          loadCachedModel={() => api.getHandoffModel().then((r) => r.model)}
+          loadCachedModel={() => api.getHandoffModel(sessionId)}
           onClose={() => setDialog(null)}
           onConfirm={startHandoff}
         />

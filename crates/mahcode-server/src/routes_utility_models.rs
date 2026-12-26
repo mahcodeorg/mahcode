@@ -23,6 +23,8 @@ pub struct UtilityModels {
     pub private: Option<String>,
     /// General jobs have no model at all: they are paused.
     pub general_off: bool,
+    /// Free models that answer without a key, best first.
+    pub free_models: Vec<String>,
     pub new_project_bots: Section,
     pub new_personal_bots: Section,
 }
@@ -63,6 +65,7 @@ fn view(state: &AppState) -> Result<UtilityModels, ServerError> {
     Ok(UtilityModels {
         general_off: general.is_none() && crate::utility_choice::chosen_default(state).is_none(),
         general,
+        free_models: crate::onboarding::free_models(|id| state.model_is_available(id)),
         private: state.db.get_preference(PRIVATE_MODEL_PREF_KEY)?,
         new_project_bots: default_section(state, BotKind::Project),
         new_personal_bots: default_section(state, BotKind::Personal),

@@ -12,7 +12,6 @@ import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
 import { resolveBotAvatar } from '../../bots/botVisuals';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings/SettingsParts';
 import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
-import { ModelPicker } from '../ModelPicker';
 import { samePermissions } from '../../bots/permissionState';
 import { PersonalTelegramPage } from '../../telegram/PersonalTelegramPage';
 import { AgentMailboxSection } from './AgentMailboxSection';
@@ -23,6 +22,8 @@ import { DeleteFolderChoice } from './DeleteFolderChoice';
 import { BotSchedulesTab } from './BotSchedulesTab';
 import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from './context/contextText';
 import { useAgentMailbox } from './useAgentMailbox';
+import { useUtilityModels } from '../../../hooks/useUtilityModels';
+import { UtilityModelField } from '../../utility/UtilityModelField';
 
 export type BotSettingsTab =
   | 'general'
@@ -41,6 +42,7 @@ export type BotSettingsPatch = Pick<
   | 'icon'
   | 'instructions'
   | 'compactor_model'
+  | 'utility'
   | 'auto_compact_tokens'
   | 'auto_compact_on_idle'
   | 'context_enabled'
@@ -60,6 +62,7 @@ export type BotSettingsBot = Pick<
   | 'icon'
   | 'instructions'
   | 'compactor_model'
+  | 'utility'
   | 'auto_compact_tokens'
   | 'auto_compact_on_idle'
   | 'context_enabled'
@@ -207,7 +210,10 @@ export function BotSettingsForm({
   const [belongsTo, setBelongsTo] = useState(bot.belongs_to ?? '');
   const [instructions, setInstructions] = useState(bot.instructions);
   const [icon, setIcon] = useState(bot.icon);
-  const [compactorModel, setCompactorModel] = useState(bot.compactor_model ?? '');
+  /** Null: no specific model. */
+  const [compactorModel, setCompactorModel] = useState<string | null>(bot.compactor_model);
+  const [utility, setUtility] = useState(bot.utility ?? 'general');
+  const utilityModels = useUtilityModels(api);
   const [autoCompactTokens, setAutoCompactTokens] = useState<number>(
     initialThreshold(bot.auto_compact_tokens),
   );
@@ -254,7 +260,8 @@ export function BotSettingsForm({
     setBelongsTo(bot.belongs_to ?? '');
     setInstructions(bot.instructions);
     setIcon(bot.icon);
-    setCompactorModel(bot.compactor_model ?? '');
+    setCompactorModel(bot.compactor_model);
+    setUtility(bot.utility ?? 'general');
     setAutoCompactTokens(initialThreshold(bot.auto_compact_tokens));
     setAutoCompactOnIdle(Boolean(bot.auto_compact_on_idle));
     setKeepContext(Boolean(bot.context_enabled));
@@ -269,6 +276,7 @@ export function BotSettingsForm({
     bot.auto_compact_tokens,
     bot.belongs_to,
     bot.compactor_model,
+    bot.utility,
     bot.context_enabled,
     bot.description,
     bot.icon,
@@ -288,7 +296,7 @@ export function BotSettingsForm({
     : bot.keep_recent_turns;
   const trimmedName = name.trim();
   const normalizedDescription = description.replace(/\s+/g, ' ').trim();
-  const normalizedCompactorModel = compactorModel.trim() || null;
+  const normalizedCompactorModel = compactorModel?.trim() || null;
   const normalizedThreshold =
     Number.isFinite(autoCompactTokens) && autoCompactTokens > 0 ? autoCompactTokens : null;
 
@@ -303,6 +311,7 @@ export function BotSettingsForm({
     icon !== bot.icon ||
     instructions !== bot.instructions ||
     normalizedCompactorModel !== (bot.compactor_model ?? null) ||
+    utility !== (bot.utility ?? 'general') ||
     normalizedThreshold !== (bot.auto_compact_tokens ?? null) ||
     autoCompactOnIdle !== Boolean(bot.auto_compact_on_idle) ||
     keepContext !== Boolean(bot.context_enabled) ||
@@ -346,6 +355,7 @@ export function BotSettingsForm({
       icon,
       instructions,
       compactor_model: normalizedCompactorModel,
+      ...(utility !== (bot.utility ?? 'general') ? { utility } : {}),
       auto_compact_tokens: normalizedThreshold,
       auto_compact_on_idle: autoCompactOnIdle,
       ...(contextSupported ? { context_enabled: keepContext } : {}),
@@ -724,29 +734,20 @@ export function BotSettingsForm({
 
             <SettingsGroup title="Model & retention">
               <SettingRow
-                title="Compactor model"
-                hint="Defaults to the global utility model (external CLI engines excluded)."
+                title="Utility model"
+                hint="Who does this bot's background work: shortening its chat, its notes and handoffs. The chat itself still goes to the chat's model."
               >
-                <div className="flex w-full items-center gap-1.5 rounded-xl bg-fg/[0.045] px-1 py-0.5 ring-1 ring-fg/[0.07] sm:w-[260px]">
-                  <ModelPicker
-                    models={[...models]}
-                    value={compactorModel || null}
-                    onChange={(next) => setCompactorModel(next)}
-                    nativeOnly
-                    placement="down"
+                <div className="w-full sm:w-[280px]">
+                  <UtilityModelField
+                    section={utility}
+                    onSection={setUtility}
+                    saved={utilityModels}
+                    models={models}
+                    specific={compactorModel}
+                    onSpecific={setCompactorModel}
                     disabled={saving}
-                    className="min-w-0 flex-1"
+                    onLeave={onClose}
                   />
-                  {compactorModel ? (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => setCompactorModel('')}
-                      className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-fg/10 hover:text-fg disabled:opacity-50"
-                    >
-                      Clear
-                    </button>
-                  ) : null}
                 </div>
               </SettingRow>
 

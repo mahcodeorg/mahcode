@@ -1,10 +1,12 @@
 import { openSettingsSection } from '../../lib/openSettings';
 
-/** What the daemon answers when a job you started has no model it may use. */
-export const CHOOSE_HELPER = 'Choose a helper model first';
+/** How the daemon starts its answer when a job you started has no model. */
+export const CHOOSE_UTILITY = 'Choose a utility model first';
 
-/** The way to the helper model setting, as text inside a sentence. */
-export function HelperSettingsLink({ label = 'Open Settings', onOpen }: { label?: string; onOpen?: () => void }) {
+const NEEDED = new RegExp(`${CHOOSE_UTILITY}(\\. The (General|Private) one is not set)?`);
+
+/** The way to the utility model setting, as text inside a sentence. */
+export function UtilitySettingsLink({ label = 'Open Settings', onOpen }: { label?: string; onOpen?: () => void }) {
   return (
     <button
       type="button"
@@ -19,12 +21,13 @@ export function HelperSettingsLink({ label = 'Open Settings', onOpen }: { label?
   );
 }
 
-/** An error message; a missing helper model gets the way to its setting. */
+/** An error message; a missing utility model says which and links to it. */
 export function ErrorText({ text, onOpen }: { text: string; onOpen?: () => void }) {
-  if (!text.includes(CHOOSE_HELPER)) return <>{text}</>;
+  const needed = NEEDED.exec(text);
+  if (!needed) return <>{text}</>;
   return (
     <>
-      {CHOOSE_HELPER}. <HelperSettingsLink onOpen={onOpen} />
+      {needed[0]}. <UtilitySettingsLink onOpen={onOpen} />
     </>
   );
 }

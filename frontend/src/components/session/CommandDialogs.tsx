@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { ModelInfo } from '../../api/types';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { HandoffModelPreference, ModelInfo } from '../../api/types';
 import { COMMAND_CATALOG } from '../../lib/commands';
 import { Sheet } from '../ui/Sheet';
 import { Button, inputClass } from '../ui/primitives';
 import { ModelPicker } from './ModelPicker';
+import { UtilitySettingsLink } from '../ui/ErrorText';
 
 const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
@@ -183,7 +184,8 @@ export function HandoffSheet({
 }: {
   models: ModelInfo[];
   currentModel: string | null;
-  loadCachedModel: () => Promise<string | null>;
+  /** The saved utility model for this chat, and whether it is a Private one. */
+  loadCachedModel: () => Promise<HandoffModelPreference | null>;
   onClose: () => void;
   onConfirm: (model: string, overrideCurrent: boolean) => void;
 }) {
@@ -198,28 +200,40 @@ export function HandoffSheet({
   });
   const [overrideCurrent, setOverrideCurrent] = useState(false);
 
+  /** Undefined until the daemon has said which utility model this chat uses. */
+  const [privateWork, setPrivateWork] = useState<boolean>();
+  // Asked once per opening: a new callback on every render must not undo a pick.
+  const load = useRef(loadCachedModel);
   useEffect(() => {
-    if (readCachedHandoffModel()) return;
     let active = true;
-    void loadCachedModel()
-      .then((serverModel) => {
-        if (!active || !serverModel || isExternalCliModelId(serverModel)) return;
-        if (nativeModels.some((m) => m.id === serverModel)) {
-          writeCachedHandoffModel(serverModel);
-          setSelectedModel(serverModel);
+    void load
+      .current()
+      .then((saved) => {
+        if (!active) return;
+        const isPrivate = saved?.section === 'private';
+        setPrivateWork(isPrivate);
+        const model = saved?.model ?? null;
+        const usable = model && !isExternalCliModelId(model) && nativeModels.some((m) => m.id === model);
+        // A Private chat starts from the Private model, never the remembered one.
+        if (isPrivate) setSelectedModel(usable ? model : null);
+        else if (usable && !readCachedHandoffModel()) {
+          writeCachedHandoffModel(model);
+          setSelectedModel(model);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setPrivateWork(false);
+      });
     return () => {
       active = false;
     };
-  }, [loadCachedModel, nativeModels]);
+  }, [nativeModels]);
 
   // The run itself is shown in the session's progress card, so the dialog only
   // picks the model and closes.
   const confirm = () => {
-    if (!selectedModel) return;
-    writeCachedHandoffModel(selectedModel);
+    if (!selectedModel || privateWork === undefined) return;
+    if (!privateWork) writeCachedHandoffModel(selectedModel);
     onConfirm(selectedModel, overrideCurrent);
   };
 
@@ -232,7 +246,7 @@ export function HandoffSheet({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={confirm} disabled={!selectedModel} autoFocus>
+          <Button variant="primary" onClick={confirm} disabled={!selectedModel || privateWork === undefined} autoFocus>
             Confirm
           </Button>
         </div>
@@ -244,6 +258,17 @@ export function HandoffSheet({
       <div className="flex flex-col gap-1.5">
         <label className="text-xs font-medium text-muted">Handoff model</label>
         <ModelPicker models={nativeModels} value={selectedModel} onChange={setSelectedModel} placement="down" />
+        {privateWork && (
+          <p className="text-xs text-muted">
+            This chat’s background work uses the Private utility model.
+            {!selectedModel && (
+              <>
+                {' '}
+                None is chosen. <UtilitySettingsLink onOpen={onClose} />
+              </>
+            )}
+          </p>
+        )}
       </div>
       <label className="mt-3 flex cursor-pointer select-none items-center gap-2 text-sm text-fg">
         <input

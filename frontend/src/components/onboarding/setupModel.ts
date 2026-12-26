@@ -74,36 +74,6 @@ export function defaultModelFor(choice: Choice, setup: OnboardingSetup): string 
   return wanted && has(wanted) ? wanted : (choice.models[0]?.id ?? null);
 }
 
-export interface PrivacyNote {
-  text: string;
-  links: { label: string; href: string }[];
-}
-
-export const KILO_TERMS = 'https://kilo.ai/docs/gateway/models-and-providers';
-export const NVIDIA_TERMS =
-  'https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf';
-
-/** Where the text of a chat goes when `model` works on it. */
-export function privacyNote(model: string): PrivacyNote {
-  if (model.startsWith('kilo/nvidia/') && model.endsWith(':free')) {
-    return {
-      text: 'The text of the chats it works on is sent to Kilo and on to NVIDIA. NVIDIA offers this model as a free trial: it records what is sent, may use it to improve its products, and asks you not to send personal or confidential information. For private or work code, choose something else.',
-      links: [
-        { label: 'What Kilo says', href: KILO_TERMS },
-        { label: 'NVIDIA’s trial terms', href: NVIDIA_TERMS },
-      ],
-    };
-  }
-  if (isKilo(model)) {
-    return {
-      text: 'The text of the chats it works on is sent to Kilo and to the company running the model. Free services may record it. For private or work code, choose something else.',
-      links: [{ label: 'What Kilo says', href: KILO_TERMS }],
-    };
-  }
-  const provider = model.split('/')[0];
-  return { text: `The text of the chats it works on is sent to your “${provider}” provider, under its terms.`, links: [] };
-}
-
 export const EXAMPLES = [
   'Look after this project and help me ship changes.',
   'Keep the docs up to date and answer questions about the code.',
@@ -126,9 +96,13 @@ export interface Draft {
   step: number;
   choice: ChoiceId | null;
   model: string | null;
-  /** `keep` leaves the setting as it is. */
-  helper: 'free' | 'other' | 'later' | 'keep' | null;
-  otherModel: string | null;
+  /** Utility model picks; absent means untouched, so the saved one shows. */
+  general?: string | null;
+  private?: string | null;
+  /** The Private one follows the General one. */
+  same: boolean;
+  /** Whether new personal bots use the Private one. */
+  personalPrivate: boolean;
   name: string;
   icon: string;
   purpose: string;
@@ -143,8 +117,8 @@ export const EMPTY_DRAFT: Draft = {
   step: 0,
   choice: null,
   model: null,
-  helper: null,
-  otherModel: null,
+  same: false,
+  personalPrivate: true,
   name: '',
   icon: 'avatar:200',
   purpose: '',

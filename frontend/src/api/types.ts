@@ -328,6 +328,8 @@ export interface HandoffModelPreference {
   model: string | null;
   /** Nothing names a model, so background jobs wait; absent on older daemons. */
   off?: boolean;
+  /** `private` when the chat asked about uses the Private utility model. */
+  section?: 'general' | 'private';
 }
 
 export interface QuestionOption {

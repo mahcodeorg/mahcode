@@ -62,7 +62,7 @@ pub(crate) struct ContextView {
     /// Where the running update is; absent before its first stage.
     progress: Option<crate::bot_context_update::Progress>,
     pending_messages: usize,
-    /// Notes and shortening are off until a helper model is chosen.
+    /// Notes and shortening are off until a utility model is chosen.
     utility_missing: Option<crate::db_utility::Section>,
     rendered: String,
     rendered_chars: usize,

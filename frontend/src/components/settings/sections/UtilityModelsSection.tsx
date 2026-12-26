@@ -1,9 +1,16 @@
 import { AlertCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ApiClient } from '../../../api/http';
+import {
+  getUtilityModels,
+  putUtilityModels,
+  SECTION_LABEL,
+  type UtilityModels,
+  type UtilityModelsPatch,
+  type UtilitySection,
+} from '../../../api/utilityModels';
 import type { ModelInfo } from '../../../api/types';
-import { ModelPicker } from '../../session/ModelPicker';
-import { Button } from '../../ui/primitives';
+import { UtilityPanel } from '../../utility/UtilityPanel';
 import { SettingRow, SettingsGroup } from '../SettingsParts';
 
 /** 1 to 10, plus a larger value set through the API. */
@@ -17,19 +24,13 @@ export interface UtilityModelsCardProps {
   models?: ModelInfo[];
 }
 
-/**
- * Settings card for the global default utility model (`handoff_model` pref),
- * used for compacting, summarizing, and handoffs when no per-bot or per-session
- * override is configured.
- */
+/** Settings for the General and Private utility models. */
 export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) {
-  const [model, setModel] = useState<string | null>(null);
-  const [loading, setLoading] = useState(Boolean(api));
+  const [saved, setSaved] = useState<UtilityModels | null>(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [limit, setLimit] = useState<number | null>(null);
-  const [off, setOff] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -61,57 +62,58 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
   };
 
   useEffect(() => {
-    if (!api) {
-      setLoading(false);
-      return;
-    }
+    if (typeof api?.workspaceClient !== 'function') return;
     let active = true;
-    setLoading(true);
     setError(null);
-    api
-      .getHandoffModel()
-      .then((res) => {
-        if (!active) return;
-        setModel(res?.model ?? null);
-        setOff(res?.off === true);
+    getUtilityModels(api.workspaceClient())
+      .then((next) => {
+        if (active) setSaved(next);
       })
       .catch((err: Error) => {
-        if (!active) return;
-        setError(err.message || 'Could not load default utility model.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        if (active) setError(err.message || 'Could not load the utility models.');
       });
     return () => {
       active = false;
     };
   }, [api]);
 
-  const persist = async (next: string | null) => {
-    if (!api) {
-      setModel(next);
-      return;
-    }
+  const persist = async (patch: UtilityModelsPatch) => {
+    if (!api) return;
     setSaving(true);
     setError(null);
     setStatus(null);
     try {
-      const saved = await api.setHandoffModel(next);
-      setModel(saved?.model ?? null);
-      setOff(saved?.off === true);
-      setStatus(saved?.model ? 'Saved default utility model.' : 'Reset to daemon default.');
+      setSaved(await putUtilityModels(api.workspaceClient(), patch));
+      setStatus('Saved.');
     } catch (err) {
-      setError((err as Error).message || 'Could not save default utility model.');
+      setError((err as Error).message.replace(/^\d+ (bad request: )?/, '') || 'Could not save.');
     } finally {
       setSaving(false);
     }
   };
 
-  const disabled = loading || saving || !api;
+  const disabled = !saved || saving;
+  const defaultRow = (kind: 'new_project_bots' | 'new_personal_bots', title: string) => (
+    <SettingRow title={title}>
+      <select
+        aria-label={title}
+        className="min-h-[34px] rounded-lg border border-border bg-surface px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
+        value={saved?.[kind] ?? 'general'}
+        disabled={disabled}
+        onChange={(e) => void persist({ [kind]: e.target.value as UtilitySection })}
+      >
+        {(['general', 'private'] as const).map((section) => (
+          <option key={section} value={section}>
+            {SECTION_LABEL[section]}
+          </option>
+        ))}
+      </select>
+    </SettingRow>
+  );
 
   return (
     <SettingsGroup
-      title="Utility Models"
+      title="Utility models"
       aside={
         status ? (
           <span className="text-[11px] text-success" role="status">
@@ -120,34 +122,31 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
         ) : null
       }
     >
-      <SettingRow
-        title="Default utility model"
-        hint="Used for compacting, summarizing, and handoffs. With none chosen, only a default model set in your config is used (external CLI engines excluded)."
-      >
-        <ModelPicker
-          models={models}
-          value={model}
-          onChange={(next) => void persist(next)}
-          nativeOnly
-          placement="down"
-          disabled={disabled}
-        />
-        {model ? (
-          <Button
-            variant="ghost"
-            className="min-h-[34px] px-2 text-xs"
-            disabled={disabled}
-            onClick={() => void persist(null)}
-          >
-            Clear
-          </Button>
-        ) : null}
-      </SettingRow>
-      {off ? (
-        <p className="px-3.5 py-2.5 text-xs text-muted">
-          Bot notes and shortening are off until a helper model is chosen.
+      <div className="space-y-2 px-3.5 py-3">
+        <p className="text-xs leading-relaxed text-muted">
+          A utility model shortens long chats, writes a bot’s notes and prepares handoffs in the background, so it
+          matters for how well long chats work. Each bot uses the General or the Private one. This only chooses who
+          gets that background work: the chat itself still goes to the model the chat runs on.
         </p>
-      ) : null}
+        {(['general', 'private'] as const).map((section) => (
+          <UtilityPanel
+            key={section}
+            section={section}
+            value={saved?.[section] ?? null}
+            models={models}
+            free={saved?.free_models ?? []}
+            disabled={disabled}
+            onChange={(model) => void persist({ [section]: model })}
+          />
+        ))}
+        {saved?.general_off ? (
+          <p className="text-xs text-warn">
+            No General utility model is chosen: long chats of General bots aren’t shortened and they keep no notes.
+          </p>
+        ) : null}
+      </div>
+      {defaultRow('new_project_bots', 'New project bots use')}
+      {defaultRow('new_personal_bots', 'New personal bots use')}
       {limit !== null ? (
         <SettingRow
           title="Parallel utility calls"

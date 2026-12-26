@@ -48,9 +48,10 @@ describe('SettingsDialog', () => {
 
   it('renders the Utility Models card inside Models & providers', () => {
     const html = render({ initialSection: 'models' });
-    expect(html).toContain('Utility Models');
-    expect(html).toContain('Default utility model');
-    expect(html).toContain('compacting, summarizing, and handoffs');
+    expect(html).toContain('Utility models');
+    expect(html).toContain('General work');
+    expect(html).toContain('Private work');
+    expect(html).toContain('New personal bots use');
   });
 
   it('uses centered tonal surfaces without harsh borders or dashed callouts', () => {

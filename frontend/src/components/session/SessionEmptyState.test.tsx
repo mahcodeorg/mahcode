@@ -104,7 +104,7 @@ describe('SessionEmptyState', () => {
     expect(html).toContain('Off · in bot settings');
     expect(html).toContain('Auto');
     expect(html).toContain('Default role instructions');
-    expect(html).toContain('Global utility model');
+    expect(html).toContain('General utility model');
     expect(html).toContain('Configurable per task');
     expect(html).not.toContain('Compaction settings');
     expect(html).toContain('Editable in bot overview');

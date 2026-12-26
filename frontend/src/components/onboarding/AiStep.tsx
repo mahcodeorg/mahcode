@@ -8,7 +8,8 @@ import { ModelPicker } from '../session/ModelPicker';
 import { EngineIcon } from '../ui/EngineIcon';
 import { Button, Spinner } from '../ui/primitives';
 import { ChoiceCard, ExternalLink } from './ChoiceCard';
-import { KILO_TERMS, NVIDIA_TERMS, type Choice, type ChoiceId } from './setupModel';
+import { KILO_TERMS, NVIDIA_TERMS } from '../utility/utilityNotes';
+import type { Choice, ChoiceId } from './setupModel';
 
 const STATUS: Record<EngineStatus, { label: string; tone: string }> = {
   ready: { label: 'Ready', tone: 'border-success/40 bg-success/10 text-success' },

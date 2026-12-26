@@ -134,8 +134,8 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
 
     expect(html).toContain('WireLLM Smart');
     expect(html).toContain('aria-haspopup="listbox"');
-    expect(html).toContain('>Clear<');
-    expect(html).toContain('global utility model');
+    expect(html).toContain('A specific model');
+    expect(html).toContain('Handoffs and combining use');
     expect(html).toContain('id="bot-keep-turns"');
     expect(html).toContain('value="8"');
     expect(html).toContain('type="range"');
@@ -154,7 +154,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).not.toMatch(/charter/i);
   });
 
-  it('omits Clear button on Compaction tab when compactor_model is null', () => {
+  it('offers General and Private without a model picker when the bot has no specific model', () => {
     const html = renderToStaticMarkup(
       <BotSettingsForm
         bot={baseBot}
@@ -165,8 +165,9 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
       />,
     );
 
-    expect(html).toContain('Default model');
-    expect(html).not.toContain('>Clear<');
+    expect(html).toContain('General');
+    expect(html).toContain('Private');
+    expect(html).not.toContain('aria-haspopup="listbox"');
     expect(html).not.toContain('<select');
   });
 

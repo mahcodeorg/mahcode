@@ -87,7 +87,7 @@ describe('the question for a long chat', () => {
     );
     expect(radio('summarize').disabled).toBe(true);
     expect(radio('as_is').checked).toBe(true);
-    expect(host.textContent).toContain('Choose a helper model first to get a summary.');
+    expect(host.textContent).toContain('Choose a utility model first to get a summary.');
     act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Open Settings')!.click());
     expect(open).toHaveBeenCalledWith('models');
   });

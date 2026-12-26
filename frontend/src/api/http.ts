@@ -394,8 +394,9 @@ export class ApiClient {
     return done;
   }
 
-  getHandoffModel(): Promise<import('./types').HandoffModelPreference> {
-    return this.request('GET', '/api/handoff/model');
+  getHandoffModel(session?: string): Promise<import('./types').HandoffModelPreference> {
+    const query = session ? `?session=${encodeURIComponent(session)}` : '';
+    return this.request('GET', `/api/handoff/model${query}`);
   }
 
   setHandoffModel(model: string | null): Promise<import('./types').HandoffModelPreference> {

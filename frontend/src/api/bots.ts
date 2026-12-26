@@ -2,6 +2,7 @@
 // Matches `crates/mahcode-server/src/routes_bots.rs`, `db_bots.rs`, and
 // `bot_compactor.rs`.
 
+import type { UtilitySection } from './utilityModels';
 import type { SessionStatus, Uuid } from './types';
 import type { SessionAttention } from './workspaces';
 import type { WorkspaceHttpClient } from './workspacesHttp';
@@ -107,6 +108,8 @@ export interface BotCheckpointRecord {
 
 /** Enriched bot representation returned by REST endpoints (`BotView`). */
 export interface BotView extends BotRecord {
+  /** Which utility model does this bot's background work. Missing on older daemons. */
+  utility?: UtilitySection;
   status: SessionStatus;
   compacting?: boolean;
   /** The chat is being summarized for a model switch. */
@@ -151,6 +154,8 @@ export interface CreateBotRequest {
   context_enabled?: boolean;
   quota_resume_enabled?: boolean;
   keep_recent_turns?: number;
+  /** Absent takes the default for new bots. */
+  utility?: UtilitySection;
 }
 
 /** Body for `POST /api/personal-bots`. */
@@ -166,6 +171,7 @@ export type ForkBotRequest = CreatePersonalBotRequest;
 
 /** Body for `PATCH /api/bots/{id}` (`UpdateBotRequest`). */
 export interface PatchBotRequest {
+  utility?: UtilitySection;
   permissions?: BotPermissions;
   belongs_to?: string;
   telegram_enabled?: boolean;

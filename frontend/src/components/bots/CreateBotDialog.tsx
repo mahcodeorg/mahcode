@@ -11,6 +11,9 @@ import {
 } from '../../api/bots';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo } from '../../api/types';
+import type { UtilitySection } from '../../api/utilityModels';
+import { useUtilityModels } from '../../hooks/useUtilityModels';
+import { UtilityModelField } from '../utility/UtilityModelField';
 import { ModelPicker } from '../session/ModelPicker';
 import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from '../session/overview/context/contextText';
 import { AutoCompactSlider } from './AutoCompactSlider';
@@ -95,9 +98,18 @@ export function CreateBotDialog({
   const [chosen, setChosen] = useState<BotPermissions | null>(null);
   const permissionList = usePermissionList(api, model, open && isPersonal);
   const permissions = chosen ?? defaultPermissions(permissionList.items);
+  const utility = useUtilityModels(api, open);
+  /** Null until picked, so the default for new bots (or the source's) holds. */
+  const [pickedUtility, setPickedUtility] = useState<UtilitySection | null>(null);
+  const utilitySection =
+    pickedUtility ??
+    forkFrom?.utility ??
+    (isPersonal ? utility?.new_personal_bots : utility?.new_project_bots) ??
+    'general';
 
   useEffect(() => {
     if (!open) return;
+    setPickedUtility(null);
     if (forkFrom) {
       const forkPersonal = isPersonalBot(forkFrom);
       setFolder(null);
@@ -153,6 +165,7 @@ export function CreateBotDialog({
     const trimmedInstructions = instructions.trim();
     if (trimmedInstructions) req.instructions = trimmedInstructions;
     if (model.trim()) req.model = model.trim();
+    if (pickedUtility) req.utility = pickedUtility;
     if (contextSupported) req.context_enabled = keepContext;
     if (quotaResumeSupported) req.quota_resume_enabled = quotaResumeEnabled;
     if (isPersonal) {
@@ -409,6 +422,21 @@ export function CreateBotDialog({
               />
             </div>
           </div>
+
+          {utility ? (
+            <div>
+              <span className={LABEL_CLASS}>Utility model</span>
+              <UtilityModelField
+                section={utilitySection}
+                onSection={setPickedUtility}
+                saved={utility}
+                models={models}
+                disabled={pending}
+                onLeave={onCancel}
+              />
+              <p className="mt-1 text-[10px] text-faint">Does this bot&apos;s background work: shortening, notes, handoffs.</p>
+            </div>
+          ) : null}
 
           {isPersonal ? (
             <>

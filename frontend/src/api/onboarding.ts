@@ -15,7 +15,7 @@ export type CliEngineId = 'claude-code' | 'codex' | 'antigravity';
 
 export interface OnboardingSetup {
   engines: { id: CliEngineId; status: EngineStatus }[];
-  /** What background jobs use while no helper model is chosen. */
+  /** What background jobs use while no utility model is chosen. */
   default_model: string | null;
   utility_model: string | null;
   /** Free models that answer without a key, best first. */

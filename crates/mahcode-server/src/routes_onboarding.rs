@@ -50,7 +50,7 @@ async fn write(
 #[derive(Debug, Serialize)]
 struct Setup {
     engines: Vec<Engine>,
-    /// What background jobs use while no helper model is chosen.
+    /// The model new chats use when none is picked.
     default_model: Option<String>,
     utility_model: Option<String>,
     free_models: Vec<String>,

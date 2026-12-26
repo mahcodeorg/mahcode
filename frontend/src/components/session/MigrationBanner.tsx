@@ -5,7 +5,7 @@ import { clsx } from 'clsx';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ActiveMigration, MigrationPreviewResponse, MigrationStrategy } from '../../api/types';
 import { formatDuration, retryText, WAITING_FOR_SLOT } from '../../lib/format';
-import { CHOOSE_HELPER, HelperSettingsLink } from '../ui/ErrorText';
+import { CHOOSE_UTILITY, UtilitySettingsLink } from '../ui/ErrorText';
 import type { SummaryProgress } from '../../session/summaryProgress';
 import { Button } from '../ui/primitives';
 import { useNow } from './tools/SubagentRow';
@@ -186,7 +186,7 @@ function SwitchQuestion({
 
         {!canSummarize && (
           <p className="mt-2 text-xs text-muted">
-            {CHOOSE_HELPER} to get a summary. <HelperSettingsLink />
+            {CHOOSE_UTILITY} to get a summary. <UtilitySettingsLink />
           </p>
         )}
         {error && (

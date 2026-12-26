@@ -45,7 +45,7 @@ pub fn apply_provisional_title_if_placeholder(
 }
 
 /// The API model that writes the title of a chat on `model_id`. A chat on a
-/// CLI engine whose own titling did not work falls back to the helper model or
+/// CLI engine whose own titling did not work falls back to the utility model or
 /// a default the user chose, else keeps its provisional title.
 pub(crate) fn title_model(
     state: &AppState,
