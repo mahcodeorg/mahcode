@@ -2123,5 +2123,6 @@ non-empty content. Not yet fixed.
 
 - `system_prompts::WORK_NOTES` (CLI identity note, native chat and Project Bot): temporary files, clean up when done, ask other bots with `list_bots` / `send_message`. Its temp-files rule drops the "delete that folder" clause, which the clean-up line covers. Personal bots keep `TEMP_FILES_NOTE` and their prompt is unchanged.
 - MCP `list_bots` is now a compact directory (id, name, description ≤160, kind, project id and name, session_id, status); `bot_get` has the rest. `GET /api/bots` is unchanged.
+- A project bot with an empty or blank description gets `instructions_excerpt` there instead: the first 200 characters of its instructions on one line, cut at a word end where possible, with `…` when cut; `description` is then empty. Personal bots (the only ones that can be private) never get it.
 - A received `send_message` shows the model only its text, not the sender, so the line asks for the sender's session id.
 - Gates on the tree merged with `origin/main` (c82a6c62): `cargo check`, `cargo test --workspace` 3499 passed, clippy `-D warnings`, file length, `check-naming.sh`. `a_request_survives_a_restart` (Telegram) failed once under full load, then passed alone 6/6 and in the next full run.
