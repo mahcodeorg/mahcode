@@ -46,16 +46,28 @@ describe('sentMail', () => {
     expect(sentMail(card(), bots, 's-worker')).toBeNull();
   });
 
-  it('shows a send to a session that does not exist as failed', () => {
-    const lost = { args: { session_id: 'gone', content: 'Hello' }, isError: true, output: 'session not found: gone' };
-    expect(mine(lost)).toMatchObject({ name: 'unknown recipient', state: 'failed', sessionId: undefined });
+  it('leaves a send to a session that does not exist as a tool row', () => {
+    for (const output of ['session not found: gone', 'invalid session_id: gone']) {
+      expect(mine({ args: { session_id: 'gone', content: 'Hello' }, isError: true, output })).toBeNull();
+    }
+  });
+
+  it('says a known refusal plainly and keeps any other error', () => {
+    const why = (output: string) => mine({ isError: true, output })?.error;
+    expect(why('Not sent: 6 messages went between bots with no person writing. Stop here.')).toBe('Too many messages between bots without a person writing');
+    expect(why('Error: Not sent: you already messaged Rex in this turn. Finish your turn.')).toBe('Already messaged them in this turn');
+    expect(why('Not sent: you and Rex exchanged 10 messages in 10 minutes. Stop.')).toBe('Too many messages between these two bots just now');
+    expect(why('`text` is longer than 4000 characters')).toBe('The message is longer than 4000 characters');
+    expect(why('that is another personal bot: use `message_bot`')).toBe('This personal bot cannot be messaged this way');
+    expect(why('MCP error -32602: session s-mgr has no running turn to steer; use mode "auto"')).toBe('They had no running turn to add it to');
+    expect(why('disk is full')).toBe('disk is full');
   });
 
   it('resolves message_bot by name or person', () => {
     const send = (to: string, over: Partial<ToolCard> = {}) =>
       sentMail(card({ name: 'mcp__local-mahcode__message_bot', args: { to, text: 'Yes' }, ...over }), bots, 's-p1');
     for (const to of ['Rex', 'rex (Dad)', 'Dad']) expect(send(to)).toMatchObject({ name: 'Rex (Dad)', sessionId: 's-p2' });
-    expect(send('Nobody', { isError: true, output: 'no single bot matches `Nobody`' })).toMatchObject({ name: 'Nobody', state: 'failed' });
+    expect(send('Nobody', { isError: true, output: 'no single bot matches `Nobody`' })).toMatchObject({ name: 'Nobody', state: 'failed', error: 'No single bot goes by that name' });
   });
 
   it('keeps a sent letter out of the quiet tool groups', () => {
