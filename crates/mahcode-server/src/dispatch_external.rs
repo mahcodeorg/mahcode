@@ -596,17 +596,42 @@ pub(crate) async fn run_external_turn(
             .and_then(|u| crate::quota_block::find_exhausted_window(u, model.as_deref()))
             .is_some();
         if explicit_quota.is_some() || cached_exhausted {
+            let now = chrono::Utc::now();
             let raw_message = explicit_quota.unwrap_or_else(|| error.clone());
-            crate::bot_quota_resume::check_for_session(state.clone(), session_id);
-            let auto_resume_at = crate::quota_block::auto_resume_for_session(&state, session_id);
-            let info = crate::quota_block::build_quota_block_info(
+            let mut info = crate::quota_block::build_quota_block_info(
                 provider,
                 raw_message,
                 cached_usage.as_ref(),
                 model.as_deref(),
-                chrono::Utc::now(),
-                auto_resume_at,
+                now,
+                None,
             );
+            let exhausted_group = cached_usage
+                .as_ref()
+                .and_then(|u| crate::quota_block::find_exhausted_window(u, model.as_deref()));
+            let (group_label, multi_group, used_fraction) = match (&cached_usage, exhausted_group) {
+                (Some(u), Some((g, w))) => (g.label.as_str(), u.groups.len() > 1, w.used_fraction),
+                _ => ("All models", false, 1.0),
+            };
+            let resume_dt = info
+                .resume_at
+                .as_deref()
+                .and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
+                .map(|dt| dt.with_timezone(&chrono::Utc));
+            // Always schedule a wake-up automation on an actual quota hit (even
+            // when `quota_resume_enabled` is unchecked).
+            let auto_resume_at = crate::quota_block::ensure_auto_resume_for_session(
+                &state,
+                session_id,
+                provider,
+                group_label,
+                multi_group,
+                used_fraction,
+                resume_dt,
+                now,
+            );
+            info.auto_resume_scheduled = auto_resume_at.is_some();
+            info.auto_resume_at = auto_resume_at.map(crate::quota_block::format_rfc3339_secs);
             let _ = state.db.set_session_quota_blocked(&session_id, Some(&info));
             let marker = crate::quota_block::format_quota_limit_marker(&info);
             crate::quota_block::persist_quota_limit_card(&state, session_id, engine, &marker);

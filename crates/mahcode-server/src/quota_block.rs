@@ -480,9 +480,11 @@ pub(crate) fn find_matching_auto_resume(state: &AppState, bot_id: &str) -> Optio
         .min()
 }
 
-/// Find the owning bot (backing session or managed child) for `session_id` and
-/// return its soonest enabled `Quota reset follow-up` schedule timestamp.
-pub(crate) fn auto_resume_for_session(state: &AppState, session_id: SessionId) -> Option<DateTime<Utc>> {
+/// Find the owning bot (backing session or managed child) for `session_id`.
+pub(crate) fn find_owning_bot(
+    state: &AppState,
+    session_id: SessionId,
+) -> Option<crate::db_bots::BotRecord> {
     let bots = state.db.list_bots(None).ok()?;
     for bot in bots {
         let in_scope = if bot.session_id == session_id {
@@ -494,13 +496,163 @@ pub(crate) fn auto_resume_for_session(state: &AppState, session_id: SessionId) -
                 .map(|rows| rows.iter().any(|s| s.id == session_id))
                 .unwrap_or(false)
         };
-        if in_scope
-            && let Some(at) = find_matching_auto_resume(state, &bot.id)
-        {
-            return Some(at);
+        if in_scope {
+            return Some(bot);
         }
     }
     None
+}
+
+/// Guarantee a one-shot wake-up automation is scheduled for the bot owning
+/// `session_id` whenever `resume_at` is known — **regardless** of
+/// `bot.quota_resume_enabled` (which only gates proactive 90% reminders).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ensure_auto_resume_for_session(
+    state: &AppState,
+    session_id: SessionId,
+    provider: UsageProviderId,
+    group_label: &str,
+    multi_group: bool,
+    used_fraction: f64,
+    resume_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let bot = find_owning_bot(state, session_id)?;
+    if let Some(resume_dt) = resume_at {
+        return crate::bot_quota_resume::ensure_quota_wakeup_automation(
+            state,
+            &bot,
+            provider,
+            group_label,
+            multi_group,
+            used_fraction,
+            resume_dt,
+            now,
+        );
+    }
+    find_matching_auto_resume(state, &bot.id)
+}
+
+/// Ensure a wake-up automation exists for an already-persisted [`QuotaBlockInfo`]
+/// on `session_id` (used when queueing additional user follow-ups).
+pub(crate) fn ensure_auto_resume_for_existing_block(
+    state: &AppState,
+    session_id: SessionId,
+    info: &QuotaBlockInfo,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let provider = parse_provider_slug(&info.provider)?;
+    let resume_dt = info
+        .resume_at
+        .as_deref()
+        .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
+        .map(|dt| dt.with_timezone(&Utc))
+        .filter(|dt| *dt > now);
+    ensure_auto_resume_for_session(state, session_id, provider, "All models", false, 1.0, resume_dt, now)
+}
+
+/// Pre-flight check on message dispatch: if `session_id`'s effective model
+/// maps to a CLI provider whose cached quota snapshot is already exhausted
+/// (`used_fraction >= 1.0` with a future `resets_at`), persist `quota_blocked`,
+/// ensure the bot's wake-up automation exists, emit a single
+/// `[[mahcode:quota-limit]]` card per quota window, and return the block info.
+pub(crate) fn preflight_exhausted_provider(
+    state: &AppState,
+    session_id: SessionId,
+    model: Option<&str>,
+    now: DateTime<Utc>,
+) -> Option<QuotaBlockInfo> {
+    preflight_exhausted_provider_with_usage(
+        state,
+        session_id,
+        model,
+        now,
+        |provider| read_cached_provider_usage(state, provider),
+    )
+}
+
+pub(crate) fn preflight_exhausted_provider_with_usage(
+    state: &AppState,
+    session_id: SessionId,
+    model: Option<&str>,
+    now: DateTime<Utc>,
+    usage_lookup: impl FnOnce(UsageProviderId) -> Option<ProviderUsage>,
+) -> Option<QuotaBlockInfo> {
+    let session = state.db.get_session(&session_id).ok().flatten()?;
+    let explicit_model = model.map(str::trim).filter(|m| !m.is_empty());
+    let effective_model = explicit_model.or(session.selected_model.as_deref());
+    let last_engine = if explicit_model.is_some() {
+        None
+    } else {
+        session.last_engine.as_deref()
+    };
+    let provider = model_to_provider(effective_model, last_engine)?;
+    if !matches!(
+        provider,
+        UsageProviderId::Claude | UsageProviderId::Codex | UsageProviderId::Antigravity
+    ) {
+        return None;
+    }
+    let usage = usage_lookup(provider)?;
+    let (group, window) = find_5h_window(&usage, effective_model)?;
+    if !window.used_fraction.is_finite() || window.used_fraction < 1.0 {
+        return None;
+    }
+    let resets_dt = window
+        .resets_at
+        .as_deref()
+        .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
+        .map(|dt| dt.with_timezone(&Utc))
+        .filter(|dt| *dt > now)?;
+    let resume_dt = compute_quota_resume_at(resets_dt, now)?;
+    let auto_resume_at = ensure_auto_resume_for_session(
+        state,
+        session_id,
+        provider,
+        &group.label,
+        usage.groups.len() > 1,
+        window.used_fraction,
+        Some(resume_dt),
+        now,
+    );
+    let raw_message = format!(
+        "{} quota limit reached (resets at {})",
+        provider_display_label(provider),
+        format_rfc3339_secs(resets_dt)
+    );
+    let info = build_quota_block_info(
+        provider,
+        raw_message,
+        Some(&usage),
+        effective_model,
+        now,
+        auto_resume_at,
+    );
+    let same_window = session.quota_blocked.as_ref().is_some_and(|existing| {
+        existing.provider == info.provider && existing.resets_at == info.resets_at
+    });
+    let _ = state.db.set_session_quota_blocked(&session_id, Some(&info));
+    if !same_window {
+        let marker = format_quota_limit_marker(&info);
+        let card = mahcode_core::Message::assistant(session_id, &marker);
+        if state.db.insert_message(&card).is_ok() {
+            let _ = state.event_bus.publish(SystemEvent::TokenDelta {
+                session_id,
+                message_id: card.id,
+                delta: marker,
+            });
+        }
+    }
+    Some(info)
+}
+
+/// Find the owning bot (backing session or managed child) for `session_id` and
+/// return its soonest enabled `Quota reset follow-up` schedule timestamp.
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn auto_resume_for_session(state: &AppState, session_id: SessionId) -> Option<DateTime<Utc>> {
+    let bot = find_owning_bot(state, session_id)?;
+    find_matching_auto_resume(state, &bot.id)
 }
 
 /// Return `true` when `session_id` is a bot backing session with an enabled

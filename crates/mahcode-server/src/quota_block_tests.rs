@@ -330,3 +330,108 @@ fn held_messages_separates_compaction_and_quota_reset() {
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].id, c_id);
 }
+
+#[test]
+fn ensure_auto_resume_schedules_even_when_checkbox_disabled() {
+    let h = harness();
+    let state = h.state;
+    let bot_sid = seed_session(&state, PROJECT, None, Some("claude-code/sonnet"), SessionStatus::Idle);
+    let mut bot = seed_bot(&state, PROJECT, bot_sid);
+    bot.quota_resume_enabled = false;
+    state
+        .db
+        .update_bot(
+            &bot.id,
+            &crate::db_bots::BotPatch {
+                quota_resume_enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let now = utc(2026, 5, 10, 12, 0, 0);
+    let resume_at = utc(2026, 5, 10, 14, 15, 0);
+
+    let first = ensure_auto_resume_for_session(
+        &state,
+        bot_sid,
+        UsageProviderId::Claude,
+        "All models",
+        false,
+        1.0,
+        Some(resume_at),
+        now,
+    );
+    assert_eq!(first, Some(resume_at));
+
+    // Second call for the same reset window deduplicates instead of creating another automation.
+    let second = ensure_auto_resume_for_session(
+        &state,
+        bot_sid,
+        UsageProviderId::Claude,
+        "All models",
+        false,
+        1.0,
+        Some(resume_at),
+        now,
+    );
+    assert_eq!(second, Some(resume_at));
+
+    let autos = state.db.list_automations_for_bot(&bot.id).unwrap();
+    assert_eq!(autos.len(), 1);
+    assert!(autos[0].enabled);
+    assert!(autos[0].name.starts_with(QUOTA_RESUME_AUTOMATION_PREFIX));
+}
+
+#[test]
+fn preflight_exhausted_provider_persists_once_and_schedules_wakeup() {
+    let h = harness();
+    let state = h.state;
+    let bot_sid = seed_session(&state, PROJECT, None, Some("claude-code/sonnet"), SessionStatus::Idle);
+    let bot = seed_bot(&state, PROJECT, bot_sid);
+    state
+        .db
+        .update_bot(
+            &bot.id,
+            &crate::db_bots::BotPatch {
+                quota_resume_enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let now = utc(2026, 5, 10, 12, 0, 0);
+    let usage = mock_usage(UsageProviderId::Claude, 1.0, Some("2026-05-10T14:11:00Z"));
+
+    let info = preflight_exhausted_provider_with_usage(
+        &state,
+        bot_sid,
+        None,
+        now,
+        |_| Some(usage.clone()),
+    )
+    .expect("should detect exhausted cached window");
+    assert_eq!(info.provider, "claude");
+    assert!(info.auto_resume_scheduled);
+    assert_eq!(info.auto_resume_at.as_deref(), Some("2026-05-10T14:15:00Z"));
+    assert_eq!(info.resume_at.as_deref(), Some("2026-05-10T14:15:00Z"));
+
+    // Calling again for the same window must not emit a duplicate card or automation.
+    let info2 = preflight_exhausted_provider_with_usage(
+        &state,
+        bot_sid,
+        None,
+        now,
+        |_| Some(usage.clone()),
+    )
+    .expect("still exhausted");
+    assert_eq!(info2.resets_at, info.resets_at);
+
+    let messages = state.db.list_messages(&bot_sid).unwrap();
+    let cards: Vec<_> = messages
+        .iter()
+        .filter(|m| m.content.starts_with(QUOTA_LIMIT_MARKER))
+        .collect();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(state.db.list_automations_for_bot(&bot.id).unwrap().len(), 1);
+}

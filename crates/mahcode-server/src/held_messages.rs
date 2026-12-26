@@ -31,15 +31,45 @@ pub(crate) fn should_hold_reason(
     if crate::bot_compactor::is_compacting(&session_id) {
         return Some((HOLD_COMPACTION.to_string(), None));
     }
-    if let Ok(Some(session)) = state.db.get_session(&session_id)
-        && let Some(qb) = session.quota_blocked
-        && !crate::quota_block::is_different_provider(
-            session.selected_model.as_deref(),
-            session.last_engine.as_deref(),
-            model,
-        )
-    {
-        return Some((HOLD_QUOTA_RESET.to_string(), qb.resume_at));
+    let now = chrono::Utc::now();
+    if let Ok(Some(session)) = state.db.get_session(&session_id) {
+        if let Some(qb) = session.quota_blocked {
+            if crate::quota_block::is_different_provider(
+                session.selected_model.as_deref(),
+                session.last_engine.as_deref(),
+                model,
+            ) {
+                // Switching to a different provider: if it's also exhausted,
+                // hold for the new provider; otherwise clear the block and run.
+                if let Some(new_info) =
+                    crate::quota_block::preflight_exhausted_provider(state, session_id, model, now)
+                {
+                    return Some((HOLD_QUOTA_RESET.to_string(), new_info.resume_at));
+                }
+                crate::quota_block::clear_quota_blocked_and_publish(state, session_id);
+            } else {
+                // Already quota-blocked on this provider: ensure wake-up exists
+                // and hold quietly without emitting duplicate cards.
+                if let Some(auto_at) = crate::quota_block::ensure_auto_resume_for_existing_block(
+                    state,
+                    session_id,
+                    &qb,
+                    now,
+                ) && !qb.auto_resume_scheduled
+                {
+                    let mut updated = qb.clone();
+                    updated.auto_resume_scheduled = true;
+                    updated.auto_resume_at =
+                        Some(crate::quota_block::format_rfc3339_secs(auto_at));
+                    let _ = state.db.set_session_quota_blocked(&session_id, Some(&updated));
+                }
+                return Some((HOLD_QUOTA_RESET.to_string(), qb.resume_at));
+            }
+        } else if let Some(info) =
+            crate::quota_block::preflight_exhausted_provider(state, session_id, model, now)
+        {
+            return Some((HOLD_QUOTA_RESET.to_string(), info.resume_at));
+        }
     }
     let existing = list(state, session_id);
     if let Some(last) = existing.last() {

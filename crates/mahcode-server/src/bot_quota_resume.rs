@@ -185,6 +185,92 @@ pub fn reminder_prompt(label: &str, used_fraction: f64) -> String {
     )
 }
 
+/// Find an enabled one-shot reminder timestamp matching `target_name` within
+/// ±15 minutes of `resume_at`, if one already exists.
+pub fn find_duplicate_reminder_at(
+    existing: &[AutomationRecord],
+    target_name: &str,
+    resume_at: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let max_delta = Duration::minutes(DEDUP_WINDOW_MINUTES);
+    existing.iter().find_map(|record| {
+        if !record.enabled || record.name != target_name {
+            return None;
+        }
+        let Schedule::Once { at } = serde_json::from_str::<Schedule>(&record.schedule_json).ok()?
+        else {
+            return None;
+        };
+        let scheduled = DateTime::parse_from_rfc3339(&at).ok()?.with_timezone(&Utc);
+        let delta = scheduled - resume_at;
+        (delta.abs() <= max_delta).then_some(scheduled)
+    })
+}
+
+/// Force-schedule a one-shot wake-up automation for `bot` at `resume_at`
+/// (deduplicated via [`find_duplicate_reminder_at`]), **regardless** of
+/// `bot.quota_resume_enabled`. Used on actual quota hits and when queueing
+/// user follow-up messages while out of quota.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ensure_quota_wakeup_automation(
+    state: &AppState,
+    bot: &BotRecord,
+    provider: UsageProviderId,
+    group_label: &str,
+    multi_group: bool,
+    used_fraction: f64,
+    resume_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let label = reminder_label(provider, multi_group, group_label);
+    let name = reminder_name(&label);
+    let existing = state.db.list_automations_for_bot(&bot.id).unwrap_or_default();
+    if let Some(scheduled) = find_duplicate_reminder_at(&existing, &name, resume_at) {
+        return Some(scheduled);
+    }
+    let patch = AutomationPatch {
+        name: Some(name),
+        project_id: Some(bot.project_id.clone()),
+        prompt: Some(reminder_prompt(&label, used_fraction)),
+        schedule: Some(Schedule::Once {
+            at: resume_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        }),
+        enabled: Some(true),
+        overlap: Some("skip".to_string()),
+        catch_up: Some("run_once".to_string()),
+        target_bot_id: Some(Some(bot.id.clone())),
+        ..Default::default()
+    };
+    match automations::create(state, patch, now) {
+        Ok(record) => {
+            if let Ok(Some(limit)) = state.db.turn_limit(&bot.session_id)
+                && let Err(error) = state.db.limit_automation(&record.id, &limit)
+            {
+                tracing::warn!(%error, "quota resume: could not limit the follow-up");
+            }
+            tracing::info!(
+                bot_id = %bot.id,
+                automation_id = %record.id,
+                provider = provider.as_str(),
+                group = %group_label,
+                used_fraction,
+                resume_at = %resume_at,
+                "ensured quota-reset wake-up automation"
+            );
+            Some(resume_at)
+        }
+        Err(err) => {
+            tracing::warn!(
+                bot_id = %bot.id,
+                provider = provider.as_str(),
+                error = %err,
+                "failed to ensure quota-reset wake-up automation"
+            );
+            None
+        }
+    }
+}
+
 /// Return `true` when `existing` already contains an enabled one-shot reminder
 /// with `target_name` scheduled within ±15 minutes of `resume_at`.
 pub fn is_duplicate_reminder(
@@ -192,21 +278,7 @@ pub fn is_duplicate_reminder(
     target_name: &str,
     resume_at: DateTime<Utc>,
 ) -> bool {
-    let max_delta = Duration::minutes(DEDUP_WINDOW_MINUTES);
-    existing.iter().any(|record| {
-        if !record.enabled || record.name != target_name {
-            return false;
-        }
-        let Ok(Schedule::Once { at }) = serde_json::from_str::<Schedule>(&record.schedule_json)
-        else {
-            return false;
-        };
-        let Ok(scheduled) = DateTime::parse_from_rfc3339(&at) else {
-            return false;
-        };
-        let delta = scheduled.with_timezone(&Utc) - resume_at;
-        delta.abs() <= max_delta
-    })
+    find_duplicate_reminder_at(existing, target_name, resume_at).is_some()
 }
 
 /// Read a provider's already-cached usage snapshot without making any network,
