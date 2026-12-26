@@ -1,9 +1,12 @@
+import alpacaSrc from '../../assets/bot-animated/alpaca.webp';
 import amberIndustrialSrc from '../../assets/bot-animated/amber-industrial.webp';
 import arcticFoxSrc from '../../assets/bot-animated/arctic-fox.webp';
 import axolotlSrc from '../../assets/bot-animated/axolotl.webp';
 import babyDragonSrc from '../../assets/bot-animated/baby-dragon.webp';
 import bumbleSrc from '../../assets/bot-animated/bumble.webp';
 import capybaraSrc from '../../assets/bot-animated/capybara.webp';
+import chameleonSrc from '../../assets/bot-animated/chameleon.webp';
+import copperLanternSrc from '../../assets/bot-animated/copper-lantern.webp';
 import coralCatSrc from '../../assets/bot-animated/coral-cat.webp';
 import cosmicVioletSrc from '../../assets/bot-animated/cosmic-violet.webp';
 import deerFawnSrc from '../../assets/bot-animated/deer-fawn.webp';
@@ -26,6 +29,7 @@ import raccoonSrc from '../../assets/bot-animated/raccoon.webp';
 import redPandaSrc from '../../assets/bot-animated/red-panda.webp';
 import retroGameboySrc from '../../assets/bot-animated/retro-gameboy.webp';
 import roseBunnySrc from '../../assets/bot-animated/rose-bunny.webp';
+import seaTurtleSrc from '../../assets/bot-animated/sea-turtle.webp';
 import sealPupSrc from '../../assets/bot-animated/seal-pup.webp';
 import shibaSrc from '../../assets/bot-animated/shiba.webp';
 import skySphereSrc from '../../assets/bot-animated/sky-sphere.webp';
@@ -34,6 +38,7 @@ import snowOwlSrc from '../../assets/bot-animated/snow-owl.webp';
 import tabbyKittenSrc from '../../assets/bot-animated/tabby-kitten.webp';
 import tangerineTvSrc from '../../assets/bot-animated/tangerine-tv.webp';
 import tealAstronautSrc from '../../assets/bot-animated/teal-astronaut.webp';
+import toucanSrc from '../../assets/bot-animated/toucan.webp';
 import whiteWolfSrc from '../../assets/bot-animated/white-wolf.webp';
 import type { BotView } from '../../api/bots';
 import { characterOfIcon } from '../avatar3d/catalog';
@@ -110,6 +115,11 @@ export const BOT_ANIMATED_AVATARS: readonly BotAvatarDefinition[] = [
   { slug: 'sloth', label: 'Sloth', src: slothSrc },
   { slug: 'deer-fawn', label: 'Fawn', src: deerFawnSrc },
   { slug: 'white-wolf', label: 'White Wolf', src: whiteWolfSrc },
+  { slug: 'alpaca', label: 'Alpaca', src: alpacaSrc },
+  { slug: 'chameleon', label: 'Chameleon', src: chameleonSrc },
+  { slug: 'copper-lantern', label: 'Copper Lantern', src: copperLanternSrc },
+  { slug: 'toucan', label: 'Toucan', src: toucanSrc },
+  { slug: 'sea-turtle', label: 'Sea Turtle', src: seaTurtleSrc },
 ];
 
 export const BOT_ANIMATED_AVATAR_COUNT = BOT_ANIMATED_AVATARS.length;

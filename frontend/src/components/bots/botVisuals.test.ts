@@ -55,11 +55,17 @@ describe('botVisuals avatar resolution', () => {
       'sloth',
       'deer-fawn',
       'white-wolf',
+      'alpaca',
+      'chameleon',
+      'copper-lantern',
+      'toucan',
+      'sea-turtle',
     ]);
+    expect(BOT_ANIMATED_AVATARS).toHaveLength(42);
   });
 
   it('resolves current ids, retired static ids via fixed mod 11, bare numbers, legacy names, and fallbacks', () => {
-    // Current ids (200..236)
+    // Current ids (200..241)
     expect(resolveBotAvatar('avatar:200').slug).toBe('lavender-antenna');
     expect(resolveBotAvatar('avatar:200').id).toBe('avatar:200');
     expect(resolveBotAvatar('avatar:200').index).toBe(0);
@@ -81,6 +87,21 @@ describe('botVisuals avatar resolution', () => {
     expect(resolveBotAvatar('avatar:236').slug).toBe('white-wolf');
     expect(resolveBotAvatar('avatar:236').id).toBe('avatar:236');
     expect(resolveBotAvatar('avatar:236').index).toBe(36);
+    expect(resolveBotAvatar('avatar:237').slug).toBe('alpaca');
+    expect(resolveBotAvatar('avatar:237').id).toBe('avatar:237');
+    expect(resolveBotAvatar('avatar:237').index).toBe(37);
+    expect(resolveBotAvatar('avatar:238').slug).toBe('chameleon');
+    expect(resolveBotAvatar('avatar:238').id).toBe('avatar:238');
+    expect(resolveBotAvatar('avatar:238').index).toBe(38);
+    expect(resolveBotAvatar('avatar:239').slug).toBe('copper-lantern');
+    expect(resolveBotAvatar('avatar:239').id).toBe('avatar:239');
+    expect(resolveBotAvatar('avatar:239').index).toBe(39);
+    expect(resolveBotAvatar('avatar:240').slug).toBe('toucan');
+    expect(resolveBotAvatar('avatar:240').id).toBe('avatar:240');
+    expect(resolveBotAvatar('avatar:240').index).toBe(40);
+    expect(resolveBotAvatar('avatar:241').slug).toBe('sea-turtle');
+    expect(resolveBotAvatar('avatar:241').id).toBe('avatar:241');
+    expect(resolveBotAvatar('avatar:241').index).toBe(41);
     expect(resolveBotAvatar('200').slug).toBe('lavender-antenna');
     expect(resolveBotAvatar('210').slug).toBe('teal-astronaut');
     expect(resolveBotAvatar('211').slug).toBe('arctic-fox');
@@ -88,6 +109,11 @@ describe('botVisuals avatar resolution', () => {
     expect(resolveBotAvatar('227').slug).toBe('capybara');
     expect(resolveBotAvatar('235').slug).toBe('deer-fawn');
     expect(resolveBotAvatar('236').slug).toBe('white-wolf');
+    expect(resolveBotAvatar('237').slug).toBe('alpaca');
+    expect(resolveBotAvatar('238').slug).toBe('chameleon');
+    expect(resolveBotAvatar('239').slug).toBe('copper-lantern');
+    expect(resolveBotAvatar('240').slug).toBe('toucan');
+    expect(resolveBotAvatar('241').slug).toBe('sea-turtle');
 
     // Retired static ids (0..199) map deterministically via n % 11
     expect(resolveBotAvatar('avatar:0').index).toBe(0);
@@ -107,7 +133,7 @@ describe('botVisuals avatar resolution', () => {
     expect(resolveBotAvatar('199').slug).toBe('mint-cube');
 
     // Legacy names, empty, unknown, and out-of-range fall back to default (Lavender Antenna)
-    for (const value of ['bot', 'rocket', 'broom', 'shield', 'spark', 'wrench', 'eye', 'brain', '', 'unknown', 'avatar:-1', 'avatar:237', '237', 'avatar:abc']) {
+    for (const value of ['bot', 'rocket', 'broom', 'shield', 'spark', 'wrench', 'eye', 'brain', '', 'unknown', 'avatar:-1', 'avatar:242', '242', 'avatar:abc']) {
       const resolved = resolveBotAvatar(value);
       expect(resolved.index).toBe(0);
       expect(resolved.slug).toBe('lavender-antenna');
