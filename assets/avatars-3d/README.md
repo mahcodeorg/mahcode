@@ -8,7 +8,7 @@ Optional, ultra-lightweight `.vrm` 3D companion models for Personal Bots in `mah
 
 ## Preview playground
 
-Open [`playground.html`](./playground.html) in a browser to preview every avatar in `catalog.json` (plus drag-and-drop local `.vrm` files), inspect bones with `SkeletonHelper`, and test moods and expressions:
+Open [`playground.html`](./playground.html) in a browser to preview every avatar in `catalog.json` (plus drag-and-drop local `.vrm` files), inspect bones with `SkeletonHelper`, test moods and expressions, and play the 11 `.vrma` animation clips from [`vrma/`](./vrma/) (`Jump`, `Clapping`, `Goodbye`, `Relax`, `Thinking`, `LookAround`, `Blush`, `Sleepy`, `Surprised`, `Sad`, `Angry`):
 
 ```bash
 python3 -m http.server 8765 -d assets/avatars-3d
