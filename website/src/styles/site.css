@@ -342,6 +342,11 @@ ol.features {
   border-top: 1px solid var(--rule);
 }
 
+/* The odd last item takes both columns, so they stay level. */
+.also > div:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .also dt {
   display: flex;
   align-items: center;

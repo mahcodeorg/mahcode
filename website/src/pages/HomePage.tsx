@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   CalendarClock,
   EyeOff,
+  Feather,
   FileText,
   FolderLock,
   GitCompareArrows,
@@ -41,7 +42,6 @@ import { AGENT_PROMPTS, INSTALL_COMMAND } from '../content/downloadLinks';
 
 const ALSO_INCLUDED = [
   [CalendarClock, 'Schedules', 'Run a bot every morning, every hour or just once.'],
-  [Plug, 'MCP', 'Any MCP client can start sessions, send messages and read logs.'],
   [SquareTerminal, 'Terminal', 'A full terminal app, if you prefer to stay there.'],
   [AppWindow, 'Your browser', 'Build it from source and bots can also work in your own Chrome.'],
   [FileText, 'Any file', 'Drop in a PDF, a Word document or a spreadsheet and the bot can read it.'],
@@ -50,28 +50,28 @@ const ALSO_INCLUDED = [
     'Two computers',
     'Project bots on different machines can write to each other through a file in your Git repo.',
   ],
+  [Scale, 'Open source', 'MIT or Apache 2.0.'],
   [
     NotebookPen,
     'Helper model',
     "A second model shortens long chats and keeps the bot's notes. If you haven't set up a model of your own for this, it is a free online one. Pick your own for private work.",
   ],
-  [Scale, 'Open source', 'MIT or Apache 2.0, written in Rust.'],
 ] as const;
 
 const TEAMWORK = [
   [
     Users,
-    'It sees who is there',
+    'They know the neighbours',
     'Every bot in any of your projects, with its name and what it is for.',
   ],
   [
     MessagesSquare,
-    'It asks the right one',
+    'They ask the right one',
     "The question lands in that bot's chat. A busy bot gets it at its next step.",
   ],
   [
     MessageSquareReply,
-    'The answer comes back',
+    'They get an answer',
     'The other bot writes back, and the first one carries on with the work.',
   ],
 ] as const;
@@ -82,12 +82,13 @@ export function HomePage() {
       <section className="hero">
         <h1>Agents that thrive.</h1>
         <p>
-          Give each job its own bot. They can see who else is there, pick the right specialist and
-          talk it through. You don't have to pass messages between them.
+          mahcode is where your agents get a life of their own. They know their neighbours and ask
+          them for help. They keep notes, hire workers when a job gets big, and when the quota runs
+          out, they sleep until the reset and pick up where they left off.
         </p>
         <p>
-          mahcode runs on your own computer, with the Claude Code, Codex or Antigravity login you
-          already have, or with API keys.
+          They live on your computer and use the Claude Code, Codex or Antigravity login you already
+          have, or API keys.
         </p>
         <div className="hero__install">
           <CopyText text={INSTALL_COMMAND} command />
@@ -116,10 +117,10 @@ export function HomePage() {
       </section>
 
       <section>
-        <h2>They find each other</h2>
+        <h2>They talk to each other</h2>
         <p>
-          Say the website bot needs a change in the backend. It looks at which bots there are, picks
-          the backend one and asks. You can open either chat, read what was said and step in.
+          The website bot needs something from the backend. It doesn't come to you. It looks up who
+          does the backend and asks. You can open either chat, read along and step in.
         </p>
         <ol className="columns columns--three features features--steps">
           {TEAMWORK.map(([icon, title, text]) => (
@@ -136,9 +137,31 @@ export function HomePage() {
         </p>
       </section>
 
+      <section>
+        <h2>They don't eat much</h2>
+        <div className="columns features">
+          <div>
+            <Icon of={Feather} size={36} />
+            <h3>Light on memory</h3>
+            <p>
+              mahcode is written in Rust. Freshly started, it needs less than 40 MB of memory, and
+              it is one single program to install.
+            </p>
+          </div>
+          <div>
+            <Icon of={Plug} size={36} />
+            <h3>Open to others, MCP first</h3>
+            <p>
+              The home you give your agents is open to other tools too. Any MCP client can start
+              sessions, message your bots and read along, for whatever you have in mind.
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section className="split">
         <div>
-          <h2>Long chats stay usable</h2>
+          <h2>They never lose the thread</h2>
           <p>
             When a chat gets too long, the bot summarizes the older part and keeps your latest
             messages word for word. You can keep typing while it does that, and your message is
@@ -157,7 +180,7 @@ export function HomePage() {
 
       <section className="split">
         <div>
-          <h2>It writes down what matters, and checks it</h2>
+          <h2>They keep a diary, and fact-check it</h2>
           <p>
             Decisions, preferences and open questions go on a page that the bot keeps up to date by
             itself. Every fact it picks up has to quote the message it came from, and a second check
@@ -178,7 +201,7 @@ export function HomePage() {
       </section>
 
       <section>
-        <h2>Workers do the coding</h2>
+        <h2>They hire help</h2>
         <p>
           The bot gives each task to a worker in its own git worktree, so your checkout stays clean.
           When a worker finishes or gets stuck, the bot wakes up and deals with it. You don't have
@@ -194,15 +217,17 @@ export function HomePage() {
         <div className="columns features">
           <div>
             <Icon of={TimerReset} size={36} />
-            <h3>Out of quota? It continues later</h3>
+            <h3>Out of quota? They sleep on it</h3>
             <p>
-              If your five-hour limit is almost used up and there is still work to do, the bot books
-              itself a follow-up for just after the reset.
+              With a Claude Code, Codex or Antigravity login, a bot that hits its limit books a
+              wake-up for just after the reset. It can also book one ahead of time, when the
+              five-hour limit is almost used up and there is still work to do. That is on for new
+              bots.
             </p>
           </div>
           <div>
             <Icon of={ArrowLeftRight} size={36} />
-            <h3>Change models mid-chat</h3>
+            <h3>New brain, same memories</h3>
             <p>
               Start with Claude and finish with Codex. The conversation comes along, either in full
               or as a summary.
@@ -212,7 +237,7 @@ export function HomePage() {
       </section>
 
       <section>
-        <h2>Personal bots, for you and your family</h2>
+        <h2>Some of them join the family</h2>
         <p>
           Not everything is a coding project. Make a bot for yourself or for someone close to you
           and send them an invite link. They chat with it on Telegram and don't have to install
@@ -228,7 +253,7 @@ export function HomePage() {
         <div className="columns columns--three features">
           <div>
             <Icon of={FolderLock} size={36} />
-            <h3>It stays in its folder</h3>
+            <h3>They stay in their room</h3>
             <p>
               Unless you unlock it, a personal bot can only open files in its own folder. If it needs
               another one it asks you, and you answer in the app or on Telegram.
@@ -236,7 +261,7 @@ export function HomePage() {
           </div>
           <div>
             <Icon of={EyeOff} size={36} />
-            <h3>Private when it should be</h3>
+            <h3>They can keep a secret</h3>
             <p>
               Turn on private chat and you no longer see their messages in the app. They are hidden,
               not encrypted.
@@ -244,15 +269,15 @@ export function HomePage() {
           </div>
           <div>
             <Icon of={AlarmClock} size={36} />
-            <h3>Reminders just by asking</h3>
-            <p>Ask it to remind you, or to do something every week. It sets up the schedule itself.</p>
+            <h3>They remember for you</h3>
+            <p>Ask a bot to remind you, or to do something every week. It sets up the schedule itself.</p>
           </div>
         </div>
       </section>
 
       <section className="phone">
         <div>
-          <h2>Answer from your phone</h2>
+          <h2>They text you</h2>
           <p>
             Bots message you on Telegram. Reply to a message and your answer goes to the bot that
             sent it. You can approve a permission request there too, or stop a bot. Voice messages
@@ -294,7 +319,7 @@ export function HomePage() {
       </section>
 
       <section>
-        <h2>Install it</h2>
+        <h2>Give them a home</h2>
         <CopyText text={INSTALL_COMMAND} command />
         <p>Or paste this into the coding agent you already use:</p>
         <CopyText text={AGENT_PROMPTS.daemon} />
