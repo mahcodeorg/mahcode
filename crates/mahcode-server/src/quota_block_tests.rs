@@ -211,6 +211,7 @@ fn tick_clearance_rules() {
     let info = QuotaBlockInfo {
         provider: "claude".to_string(),
         provider_label: "Claude".to_string(),
+        group_label: None,
         window_label: Some("5h".to_string()),
         resets_at: Some("2026-05-10T13:55:00Z".to_string()),
         resume_at: Some("2026-05-10T14:05:00Z".to_string()),
@@ -245,6 +246,7 @@ fn db_persistence_and_bot_view_propagation() {
     let info = QuotaBlockInfo {
         provider: "claude".to_string(),
         provider_label: "Claude".to_string(),
+        group_label: None,
         window_label: Some("5h".to_string()),
         resets_at: Some("2026-05-10T15:00:00Z".to_string()),
         resume_at: Some("2026-05-10T15:05:00Z".to_string()),
@@ -434,4 +436,203 @@ fn preflight_exhausted_provider_persists_once_and_schedules_wakeup() {
         .collect();
     assert_eq!(cards.len(), 1);
     assert_eq!(state.db.list_automations_for_bot(&bot.id).unwrap().len(), 1);
+}
+
+#[test]
+fn rejects_long_prose_generic_rate_limit_and_4290() {
+    let long_prose = format!("You've hit your limit {}", "word ".repeat(150));
+    assert!(detect_quota_refusal(ExternalEngineKind::ClaudeCode, &long_prose).is_none());
+    let many_lines = "You've hit your 5-hour limit\nline2\nline3\nline4\nline5";
+    assert!(detect_quota_refusal(ExternalEngineKind::ClaudeCode, many_lines).is_none());
+    assert!(detect_quota_refusal(ExternalEngineKind::Codex, "rate limit details for docs").is_none());
+    assert!(detect_quota_refusal(ExternalEngineKind::ClaudeCode, "rate limit handling guide").is_none());
+    assert!(detect_fatal_quota_line("[error] failed request id 4290").is_none());
+    assert!(detect_fatal_quota_line("[error] HTTP 429 response").is_some());
+}
+
+#[test]
+fn multi_group_does_not_bleed_across_groups() {
+    let usage = ProviderUsage {
+        id: UsageProviderId::Antigravity,
+        label: "Antigravity".to_string(),
+        plan: None,
+        status: UsageStatus::Ok,
+        message: None,
+        fetched_at: None,
+        can_refresh: true,
+        groups: vec![
+            UsageGroup {
+                label: "Claude".to_string(),
+                windows: vec![UsageWindow {
+                    id: "5h".to_string(),
+                    label: "5h".to_string(),
+                    used_fraction: 1.0,
+                    resets_at: Some("2026-05-10T16:00:00Z".to_string()),
+                    multiplier: None,
+                }],
+            },
+            UsageGroup {
+                label: "Gemini".to_string(),
+                windows: vec![UsageWindow {
+                    id: "5h".to_string(),
+                    label: "5h".to_string(),
+                    used_fraction: 0.1,
+                    resets_at: Some("2026-05-10T16:00:00Z".to_string()),
+                    multiplier: None,
+                }],
+            },
+        ],
+        headline: None,
+    };
+    assert!(find_exhausted_window(&usage, Some("antigravity/gemini-2.5-pro")).is_none());
+    let (g, _) = find_exhausted_window(&usage, Some("antigravity/claude-sonnet")).unwrap();
+    assert_eq!(g.label, "Claude");
+    assert!(is_different_quota_lane(
+        Some("antigravity/claude-sonnet"),
+        Some("antigravity"),
+        Some("antigravity/gemini-2.5-pro"),
+    ));
+    assert!(!is_different_quota_lane(
+        Some("antigravity/gemini-2.5-pro"),
+        Some("antigravity"),
+        Some("antigravity/gemini-2.5-flash"),
+    ));
+}
+
+#[test]
+fn clears_unknown_reset_on_recovery_or_ttl() {
+    let info = QuotaBlockInfo {
+        provider: "claude".to_string(),
+        provider_label: "Claude".to_string(),
+        group_label: None,
+        window_label: Some("5h".to_string()),
+        resets_at: None,
+        resume_at: None,
+        raw_message: "limit".to_string(),
+        hit_at: "2026-05-10T10:00:00Z".to_string(),
+        auto_resume_scheduled: false,
+        auto_resume_at: None,
+    };
+    let still_exhausted = mock_usage(UsageProviderId::Claude, 1.0, None);
+    let recovered = mock_usage(UsageProviderId::Claude, 0.2, None);
+
+    assert!(!should_clear_on_tick(&info, Some(&still_exhausted), None, utc(2026, 5, 10, 12, 0, 0)));
+    assert!(should_clear_on_tick(&info, Some(&recovered), None, utc(2026, 5, 10, 12, 0, 0)));
+    assert!(should_clear_on_tick(&info, None, None, utc(2026, 5, 10, 15, 0, 0)));
+}
+
+#[test]
+fn model_switch_and_skip_preflight_bypass_stale_quota_hold() {
+    let h = harness();
+    let state = h.state;
+    let sid = seed_session(&state, PROJECT, None, Some("claude-code/sonnet"), SessionStatus::Idle);
+    let info = QuotaBlockInfo {
+        provider: "claude".to_string(),
+        provider_label: "Claude".to_string(),
+        group_label: None,
+        window_label: Some("5h".to_string()),
+        resets_at: Some("2026-05-10T15:00:00Z".to_string()),
+        resume_at: Some("2026-05-10T15:05:00Z".to_string()),
+        raw_message: "limit".to_string(),
+        hit_at: "2026-05-10T14:00:00Z".to_string(),
+        auto_resume_scheduled: false,
+        auto_resume_at: None,
+    };
+    state.db.set_session_quota_blocked(&sid, Some(&info)).unwrap();
+    let q_id = MessageId::new();
+    state
+        .db
+        .hold_message(
+            sid,
+            &HeldMessage {
+                id: q_id,
+                group: q_id,
+                content: "queued while blocked".to_string(),
+                model: Some("claude-code/sonnet".to_string()),
+                origin: None,
+                via: None,
+                hold_reason: "quota_reset".to_string(),
+                resume_at: info.resume_at.clone(),
+            },
+        )
+        .unwrap();
+
+    // Force-send / wake-up bypass must not re-hold behind the quota block.
+    assert!(crate::held_messages::should_hold_reason_with_opts(&state, sid, None, true).is_none());
+
+    // Switching to another provider clears quota_blocked and drains old quota holds.
+    assert!(
+        crate::held_messages::should_hold_reason_with_opts(&state, sid, Some("codex/gpt-5"), false)
+            .is_none()
+    );
+    assert!(state.db.get_session(&sid).unwrap().unwrap().quota_blocked.is_none());
+    assert!(state.db.held_messages(sid).unwrap().is_empty());
+}
+
+#[test]
+fn multi_group_existing_block_dedups_automation_name() {
+    let h = harness();
+    let state = h.state;
+    let bot_sid = seed_session(&state, PROJECT, None, Some("antigravity/gemini-2.5-pro"), SessionStatus::Idle);
+    let bot = seed_bot(&state, PROJECT, bot_sid);
+    let now = utc(2026, 5, 10, 12, 0, 0);
+    let info = QuotaBlockInfo {
+        provider: "antigravity".to_string(),
+        provider_label: "Antigravity".to_string(),
+        group_label: Some("Gemini".to_string()),
+        window_label: Some("5h".to_string()),
+        resets_at: Some("2026-05-10T14:11:00Z".to_string()),
+        resume_at: Some("2026-05-10T14:15:00Z".to_string()),
+        raw_message: "quota reached".to_string(),
+        hit_at: "2026-05-10T12:00:00Z".to_string(),
+        auto_resume_scheduled: false,
+        auto_resume_at: None,
+    };
+
+    ensure_auto_resume_for_existing_block(&state, bot_sid, &info, now);
+    ensure_auto_resume_for_existing_block(&state, bot_sid, &info, now);
+    let autos = state.db.list_automations_for_bot(&bot.id).unwrap();
+    assert_eq!(autos.len(), 1);
+    assert_eq!(autos[0].name, "Quota reset follow-up (Antigravity - Gemini)");
+}
+
+#[test]
+fn persist_quota_limit_card_emits_message_added() {
+    let h = harness();
+    let state = h.state;
+    let sid = seed_session(&state, PROJECT, None, Some("claude-code/sonnet"), SessionStatus::Idle);
+    let mut rx = state.event_bus.subscribe();
+    let raw = mahcode_core::Message::assistant(sid, "You've hit your 5-hour limit");
+    state.db.insert_message(&raw).unwrap();
+
+    persist_quota_limit_card(&state, sid, ExternalEngineKind::ClaudeCode, "[[mahcode:quota-limit]]\n{}");
+    let event = rx.try_recv().expect("expected MessageAdded event");
+    match event {
+        SystemEvent::MessageAdded {
+            session_id,
+            message_id,
+            role,
+            content,
+        } => {
+            assert_eq!(session_id, sid);
+            assert_eq!(message_id, raw.id);
+            assert_eq!(role, "assistant");
+            assert!(content.starts_with(QUOTA_LIMIT_MARKER));
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+}
+
+#[test]
+fn parse_clock_reset_skips_non_time_resets_and_handles_dst_gap() {
+    let now = utc(2026, 5, 10, 12, 0, 0);
+    let dt = extract_reset_at_from_text("counter resets soon; actual resets 5:20pm (Europe/Helsinki)", now)
+        .unwrap();
+    assert_eq!(dt, utc(2026, 5, 10, 14, 20, 0));
+
+    // Europe/Helsinki springs forward from 03:00 to 04:00 on 2026-03-29.
+    let dst_now = utc(2026, 3, 29, 0, 0, 0);
+    let dst_dt = extract_reset_at_from_text("resets 3:30am (Europe/Helsinki)", dst_now).unwrap();
+    // 03:30 doesn't exist -> shifted to 04:30 EEST (UTC+3) = 01:30 UTC.
+    assert_eq!(dst_dt, utc(2026, 3, 29, 1, 30, 0));
 }

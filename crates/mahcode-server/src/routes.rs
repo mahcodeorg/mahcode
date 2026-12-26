@@ -623,7 +623,7 @@ async fn update_session(
         let old_engine = session.last_engine.clone();
         state.db.update_session_selected_model(&session_id, Some(selected_model))?;
         session.selected_model = Some(selected_model.to_string());
-        if crate::quota_block::is_different_provider(
+        if crate::quota_block::is_different_quota_lane(
             old_model.as_deref(),
             old_engine.as_deref(),
             Some(selected_model),

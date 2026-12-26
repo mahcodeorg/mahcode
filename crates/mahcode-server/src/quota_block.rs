@@ -3,18 +3,25 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, NaiveTime, SecondsFormat, TimeZone, Utc};
-use chrono_tz::Tz;
+use chrono::{DateTime, SecondsFormat, Utc};
 use mahcode_core::{SessionId, SystemEvent};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::automation_schedule::Schedule;
 use crate::bot_quota_resume::{
-    compute_quota_resume_at, find_5h_window, model_to_provider, read_cached_provider_usage,
+    compute_quota_resume_at, find_5h_window, group_match_score, model_to_provider,
+    read_cached_provider_usage,
 };
 use crate::dispatch_external::ExternalEngineKind;
 use crate::usage_overview::{ProviderUsage, UsageGroup, UsageProviderId, UsageWindow};
+
+#[path = "quota_block_parse.rs"]
+mod parse;
+pub use parse::{
+    detect_fatal_quota_line, detect_quota_refusal, extract_reset_at_from_text,
+    is_quota_refusal_only, window_label_from_text,
+};
 
 /// Transcript marker prefix emitted for quota-limit assistant cards.
 pub const QUOTA_LIMIT_MARKER: &str = "[[mahcode:quota-limit]]";
@@ -24,6 +31,10 @@ pub const QUOTA_RESUME_AUTOMATION_PREFIX: &str = "Quota reset follow-up";
 
 /// Utilization threshold above which a cached window is treated as exhausted.
 const EXHAUSTED_USED_THRESHOLD: f64 = 0.99;
+
+/// Fallback TTL (hours) for clearing a `quota_blocked` session whose
+/// `resets_at` and `resume_at` are both unknown (`None`).
+pub const UNKNOWN_RESET_TTL_HOURS: i64 = 5;
 
 /// Interval for the background quota-release tick.
 pub const QUOTA_RELEASE_TICK_INTERVAL: Duration = Duration::from_secs(30);
@@ -39,6 +50,9 @@ pub struct QuotaBlockInfo {
     pub provider: String,
     /// `"Claude"` | `"Codex"` | `"Antigravity"` | `"OpenCode Go"`
     pub provider_label: String,
+    /// Matched group label for multi-group providers (e.g. `"Gemini"`, `"Claude"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_label: Option<String>,
     /// Window label when known (e.g. `"5h"`, `"weekly"`).
     pub window_label: Option<String>,
     /// RFC3339 UTC timestamp when the provider says the window resets.
@@ -104,182 +118,119 @@ pub fn is_different_provider(
     let new_provider = model_to_provider(Some(new_model), None);
     match (old_provider, new_provider) {
         (Some(a), Some(b)) => a != b,
-        (Some(_), None) => true,
-        (None, Some(_)) => true,
+        (Some(_), None) | (None, Some(_)) => true,
         (None, None) => false,
     }
 }
 
-/// Detect a quota-limit refusal message in assistant final text / stderr.
-/// Replaces the legacy `quota_refusal` helper across Claude, Antigravity, and Codex.
-pub fn detect_quota_refusal(engine: ExternalEngineKind, text: &str) -> Option<String> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return None;
+/// Classify the quota family for an Antigravity model slug so switching
+/// `antigravity/gemini-*` ↔ `antigravity/claude-*` is treated as a different
+/// quota lane.
+fn antigravity_model_family(model: &str) -> Option<&'static str> {
+    let lower = model.trim().to_ascii_lowercase();
+    let slug = lower.split_once('/').map_or(lower.as_str(), |(_, m)| m);
+    if slug.contains("claude")
+        || slug.contains("opus")
+        || slug.contains("sonnet")
+        || slug.contains("haiku")
+    {
+        Some("claude")
+    } else if slug.contains("gemini")
+        || slug.contains("flash")
+        || slug.contains("pro")
+        || slug.contains("neon")
+        || slug.contains("carbon")
+        || slug.contains("helium")
+        || slug.contains("hydrogen")
+    {
+        Some("gemini")
+    } else {
+        None
     }
-    let lower = trimmed.to_ascii_lowercase();
-    let lower_body = lower.strip_prefix("> codex:").unwrap_or(&lower).trim_start();
+}
 
-    let matched = match engine {
-        ExternalEngineKind::ClaudeCode => {
-            is_claude_quota_text(lower_body)
-        }
-        ExternalEngineKind::Antigravity => {
-            is_antigravity_quota_text(lower_body)
-        }
-        ExternalEngineKind::Codex => {
-            is_codex_quota_text(lower_body)
-        }
+/// Return `true` when `new_model` targets a different provider OR a different
+/// Antigravity quota group (e.g. `gemini-*` ↔ `claude-*`).
+pub fn is_different_quota_lane(
+    old_model: Option<&str>,
+    old_engine: Option<&str>,
+    new_model: Option<&str>,
+) -> bool {
+    if is_different_provider(old_model, old_engine, new_model) {
+        return true;
+    }
+    let Some(new_m) = new_model.map(str::trim).filter(|m| !m.is_empty()) else {
+        return false;
     };
-    matched.then(|| trimmed.to_string())
-}
-
-fn is_claude_quota_text(lower: &str) -> bool {
-    let body = strip_error_prefix(lower);
-    if body.starts_with("rate_limit_error") || body.starts_with("rate limit") {
-        return true;
-    }
-    if hit_your_limit_phrase_at_start(body) {
-        return true;
-    }
-    ["you've hit your usage limit", "you have hit your usage limit"]
-        .iter()
-        .any(|p| body.starts_with(p))
-}
-
-fn strip_error_prefix(lower: &str) -> &str {
-    let mut s = lower.trim_start();
-    for prefix in ["api error:", "error:", "fatal:", "[error]"] {
-        if let Some(rest) = s.strip_prefix(prefix) {
-            s = rest.trim_start();
-        }
-    }
-    s
-}
-
-fn hit_your_limit_phrase_at_start(lower: &str) -> bool {
-    for prefix in ["you've hit your ", "you have hit your "] {
-        if let Some(rest) = lower.strip_prefix(prefix)
-            && rest.len() <= 160
-            && rest.contains("limit")
-        {
-            return true;
+    let Some(old_m) = old_model.map(str::trim).filter(|m| !m.is_empty()) else {
+        return false;
+    };
+    if model_to_provider(Some(old_m), old_engine) == Some(UsageProviderId::Antigravity)
+        && model_to_provider(Some(new_m), None) == Some(UsageProviderId::Antigravity)
+    {
+        if let (Some(a), Some(b)) = (
+            antigravity_model_family(old_m),
+            antigravity_model_family(new_m),
+        ) {
+            return a != b;
         }
     }
     false
 }
 
-fn is_antigravity_quota_text(lower: &str) -> bool {
-    let body = strip_error_prefix(lower);
-    if ["individual quota reached", "resource_exhausted"]
-        .iter()
-        .any(|p| body.starts_with(p))
-    {
-        return true;
-    }
-    body.starts_with("agy_error")
-        && (body.contains("quota") || body.contains("429") || body.contains("exhausted") || body.contains("limit"))
-}
-
-fn is_codex_quota_text(lower: &str) -> bool {
-    let body = strip_error_prefix(lower);
-    [
-        "you've hit your usage limit",
-        "you have hit your usage limit",
-        "usage limit",
-        "rate limit",
-        "rate_limit",
-        "too many requests",
-        "http 429",
-        "429",
-        "resource_exhausted",
-        "individual quota reached",
-        "quota exceeded",
-        "quota reached",
-    ]
-    .iter()
-    .any(|marker| body.starts_with(marker))
-}
-
-/// Detect a fatal quota error line on stdout/stderr.
-pub fn detect_fatal_quota_line(line: &str) -> Option<String> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
+/// Find the group in a multi-group usage snapshot that best matches `model_hint`.
+fn find_matched_group<'a>(usage: &'a ProviderUsage, model_hint: Option<&str>) -> Option<&'a UsageGroup> {
+    if usage.groups.len() <= 1 {
         return None;
     }
-    let lower = trimmed.to_ascii_lowercase();
-    let diagnostic = [
-        "agy_error",
-        "error",
-        "fatal",
-        "[error]",
-        "http 429",
-        "resource_exhausted",
-        "individual quota reached",
-        "rate_limit_error",
-        "turn.failed",
-    ]
-    .iter()
-    .any(|prefix| lower.starts_with(prefix) || lower.contains("rate_limit_error") || lower.contains("turn.failed"))
-        || serde_json::from_str::<serde_json::Value>(trimmed)
-            .ok()
-            .is_some_and(|value| {
-                value.get("error").is_some_and(|error| !error.is_null())
-                    || ["type", "event"]
-                        .iter()
-                        .any(|key| matches!(value.get(key).and_then(|v| v.as_str()), Some("error" | "turn.failed")))
-            });
-    let quota = [
-        "resource_exhausted",
-        "individual quota reached",
-        "usage limit",
-        "rate limit",
-        "rate_limit_error",
-        "429",
-        "too many requests",
-        "quota",
-    ]
-    .iter()
-    .any(|marker| lower.contains(marker))
-        || hit_your_limit_phrase_at_start(strip_error_prefix(&lower));
-    (diagnostic && quota).then(|| trimmed.to_string())
+    let hint = model_hint.map(str::trim).filter(|s| !s.is_empty())?;
+    usage
+        .groups
+        .iter()
+        .filter_map(|group| {
+            let score = group_match_score(&group.label, hint);
+            (score > 0).then_some((score, group))
+        })
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, group)| group)
 }
 
-/// Returns `true` when `text` contains no real assistant prose beyond a quota
-/// refusal message (or is empty).
-pub fn is_quota_refusal_only(engine: ExternalEngineKind, text: &str) -> bool {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return true;
+/// Select the relevant `5h` window, strictly scoped to the matched group when
+/// `usage` is multi-group and `model_hint` matches a specific group.
+fn find_scoped_5h_window<'a>(
+    usage: &'a ProviderUsage,
+    model_hint: Option<&str>,
+) -> Option<(&'a UsageGroup, &'a UsageWindow)> {
+    if let Some(group) = find_matched_group(usage, model_hint) {
+        let win = group.windows.iter().find(|w| w.id == "5h")?;
+        return Some((group, win));
     }
-    detect_quota_refusal(engine, trimmed).is_some()
-        || detect_fatal_quota_line(trimmed).is_some()
+    find_5h_window(usage, model_hint)
 }
 
-/// Extract a window label (`"5h"`, `"weekly"`, etc.) from free-form refusal text.
-pub fn window_label_from_text(text: &str) -> Option<String> {
-    let lower = text.to_ascii_lowercase();
-    if lower.contains("5-hour") || lower.contains("5 hour") || lower.contains("5h ") || lower.contains("5h limit") {
-        return Some("5h".to_string());
-    }
-    if lower.contains("weekly") || lower.contains("7-day") || lower.contains("7 day") {
-        return Some("weekly".to_string());
-    }
-    if lower.contains("daily") || lower.contains("24-hour") || lower.contains("24 hour") {
-        return Some("daily".to_string());
-    }
-    if lower.contains("extra usage") {
-        return Some("extra".to_string());
-    }
-    None
-}
-
-/// Find an exhausted window in a cached provider usage snapshot (preferring
-/// the matching `5h` window, otherwise any window with `used_fraction >= 0.99`).
+/// Find an exhausted window in a cached provider usage snapshot.
+///
+/// For multi-group providers (e.g. Antigravity), when `model_hint` matches a
+/// specific group, ONLY that group's windows are inspected so an exhausted
+/// sibling group (e.g. Claude) never falsely marks a Gemini turn blocked.
 pub fn find_exhausted_window<'a>(
     usage: &'a ProviderUsage,
     model_hint: Option<&str>,
 ) -> Option<(&'a UsageGroup, &'a UsageWindow)> {
+    if let Some(group) = find_matched_group(usage, model_hint) {
+        if let Some(win) = group
+            .windows
+            .iter()
+            .find(|w| w.id == "5h" && w.used_fraction.is_finite() && w.used_fraction >= EXHAUSTED_USED_THRESHOLD)
+        {
+            return Some((group, win));
+        }
+        let win = group
+            .windows
+            .iter()
+            .find(|w| w.used_fraction.is_finite() && w.used_fraction >= EXHAUSTED_USED_THRESHOLD)?;
+        return Some((group, win));
+    }
     if let Some((group, win)) = find_5h_window(usage, model_hint)
         && win.used_fraction.is_finite()
         && win.used_fraction >= EXHAUSTED_USED_THRESHOLD
@@ -293,131 +244,6 @@ pub fn find_exhausted_window<'a>(
             .find(|w| w.used_fraction.is_finite() && w.used_fraction >= EXHAUSTED_USED_THRESHOLD)?;
         Some((group, win))
     })
-}
-
-/// Parse a reset timestamp from provider error text:
-/// 1. Relative durations via `mahcode_agent::quota_window::parse_reset_duration`
-/// 2. Clock time + optional IANA timezone, e.g. `resets 5:20pm (Europe/Helsinki)`
-///    or `resets 17:20 (UTC)` (picking the next future occurrence after `now`).
-pub fn extract_reset_at_from_text(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    if let Some(dur) = mahcode_agent::quota_window::parse_reset_duration(text) {
-        let secs = dur.as_secs().min(i64::MAX as u64) as i64;
-        if secs > 0 {
-            return Some(now + chrono::Duration::seconds(secs));
-        }
-    }
-    parse_clock_reset(text, now)
-}
-
-fn parse_clock_reset(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    let lower = text.to_ascii_lowercase();
-    let idx = lower.find("resets")?;
-    let after = text[idx + "resets".len()..].trim_start();
-    let after = after
-        .strip_prefix("at ")
-        .or_else(|| after.strip_prefix("AT "))
-        .or_else(|| after.strip_prefix("At "))
-        .unwrap_or(after)
-        .trim_start();
-
-    let (time_token, rest) = split_time_and_tz(after)?;
-    let naive_time = parse_clock_time(&time_token)?;
-    let tz: Tz = parse_optional_tz(rest).unwrap_or(chrono_tz::UTC);
-
-    let now_local = now.with_timezone(&tz);
-    let today = now_local.date_naive();
-    let candidate = today.and_time(naive_time);
-    let candidate_dt = resolve_local_datetime(tz, candidate)?;
-    if candidate_dt > now {
-        return Some(candidate_dt);
-    }
-    let tomorrow = today.succ_opt()?;
-    resolve_local_datetime(tz, tomorrow.and_time(naive_time))
-}
-
-fn split_time_and_tz(s: &str) -> Option<(String, &str)> {
-    let bytes = s.as_bytes();
-    let mut end = 0usize;
-    while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b':') {
-        end += 1;
-    }
-    if end == 0 {
-        return None;
-    }
-    let mut rest = s[end..].trim_start();
-    let mut token = s[..end].to_string();
-    let lower_rest = rest.to_ascii_lowercase();
-    if lower_rest.starts_with("am") || lower_rest.starts_with("pm") {
-        let suffix = &rest[..2];
-        let next_char = rest[2..].chars().next();
-        if next_char.is_none_or(|c| !c.is_ascii_alphabetic()) {
-            token.push_str(suffix);
-            rest = rest[2..].trim_start();
-        }
-    }
-    Some((token, rest))
-}
-
-fn parse_clock_time(raw: &str) -> Option<NaiveTime> {
-    let lower = raw.trim().to_ascii_lowercase();
-    let (digits, meridiem) = if let Some(d) = lower.strip_suffix("am") {
-        (d.trim(), Some(false))
-    } else if let Some(d) = lower.strip_suffix("pm") {
-        (d.trim(), Some(true))
-    } else {
-        (lower.as_str(), None)
-    };
-    let (h_str, m_str) = match digits.split_once(':') {
-        Some((h, m)) => (h, m),
-        None => (digits, "0"),
-    };
-    let mut hour: u32 = h_str.parse().ok()?;
-    let minute: u32 = m_str.parse().ok()?;
-    if minute >= 60 {
-        return None;
-    }
-    match meridiem {
-        Some(false) => {
-            if hour == 0 || hour > 12 {
-                return None;
-            }
-            if hour == 12 {
-                hour = 0;
-            }
-        }
-        Some(true) => {
-            if hour == 0 || hour > 12 {
-                return None;
-            }
-            if hour != 12 {
-                hour += 12;
-            }
-        }
-        None => {
-            if hour >= 24 {
-                return None;
-            }
-        }
-    }
-    NaiveTime::from_hms_opt(hour, minute, 0)
-}
-
-fn parse_optional_tz(rest: &str) -> Option<Tz> {
-    let open = rest.find('(')?;
-    let close = rest[open + 1..].find(')')?;
-    let tz_name = rest[open + 1..open + 1 + close].trim();
-    if tz_name.is_empty() {
-        return None;
-    }
-    tz_name.parse::<Tz>().ok()
-}
-
-fn resolve_local_datetime(tz: Tz, naive: chrono::NaiveDateTime) -> Option<DateTime<Utc>> {
-    match tz.from_local_datetime(&naive) {
-        chrono::LocalResult::Single(dt) => Some(dt.with_timezone(&Utc)),
-        chrono::LocalResult::Ambiguous(early, _) => Some(early.with_timezone(&Utc)),
-        chrono::LocalResult::None => None,
-    }
 }
 
 /// Format a UTC datetime as RFC3339 seconds (`YYYY-MM-DDTHH:MM:SSZ`).
@@ -436,6 +262,11 @@ pub fn build_quota_block_info(
     auto_resume_at: Option<DateTime<Utc>>,
 ) -> QuotaBlockInfo {
     let exhausted = cached_usage.and_then(|u| find_exhausted_window(u, model_hint));
+    let multi_group = cached_usage.is_some_and(|u| u.groups.len() > 1);
+    let group_label = exhausted.and_then(|(g, _)| {
+        (multi_group && !g.label.trim().is_empty() && !g.label.eq_ignore_ascii_case("all models"))
+            .then(|| g.label.clone())
+    });
     let window_label = exhausted
         .map(|(_, win)| win.id.clone())
         .or_else(|| window_label_from_text(&raw_message));
@@ -452,6 +283,7 @@ pub fn build_quota_block_info(
     QuotaBlockInfo {
         provider: provider_slug(provider).to_string(),
         provider_label: provider_display_label(provider).to_string(),
+        group_label,
         window_label,
         resets_at: resets_dt.map(format_rfc3339_secs),
         resume_at: resume_dt.map(format_rfc3339_secs),
@@ -470,7 +302,8 @@ pub(crate) fn find_matching_auto_resume(state: &AppState, bot_id: &str) -> Optio
         .into_iter()
         .filter(|a| a.enabled && a.name.starts_with(QUOTA_RESUME_AUTOMATION_PREFIX))
         .filter_map(|a| {
-            let Schedule::Once { at } = serde_json::from_str::<Schedule>(&a.schedule_json).ok()? else {
+            let Schedule::Once { at } = serde_json::from_str::<Schedule>(&a.schedule_json).ok()?
+            else {
                 return None;
             };
             DateTime::parse_from_rfc3339(&at)
@@ -534,7 +367,8 @@ pub(crate) fn ensure_auto_resume_for_session(
 }
 
 /// Ensure a wake-up automation exists for an already-persisted [`QuotaBlockInfo`]
-/// on `session_id` (used when queueing additional user follow-ups).
+/// on `session_id`, preserving `info.group_label` so multi-group automation
+/// names stay deduplicated.
 pub(crate) fn ensure_auto_resume_for_existing_block(
     state: &AppState,
     session_id: SessionId,
@@ -548,7 +382,20 @@ pub(crate) fn ensure_auto_resume_for_existing_block(
         .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
         .map(|dt| dt.with_timezone(&Utc))
         .filter(|dt| *dt > now);
-    ensure_auto_resume_for_session(state, session_id, provider, "All models", false, 1.0, resume_dt, now)
+    let (group_label, multi_group) = match info.group_label.as_deref() {
+        Some(label) => (label, true),
+        None => ("All models", false),
+    };
+    ensure_auto_resume_for_session(
+        state,
+        session_id,
+        provider,
+        group_label,
+        multi_group,
+        1.0,
+        resume_dt,
+        now,
+    )
 }
 
 /// Pre-flight check on message dispatch: if `session_id`'s effective model
@@ -562,13 +409,9 @@ pub(crate) fn preflight_exhausted_provider(
     model: Option<&str>,
     now: DateTime<Utc>,
 ) -> Option<QuotaBlockInfo> {
-    preflight_exhausted_provider_with_usage(
-        state,
-        session_id,
-        model,
-        now,
-        |provider| read_cached_provider_usage(state, provider),
-    )
+    preflight_exhausted_provider_with_usage(state, session_id, model, now, |provider| {
+        read_cached_provider_usage(state, provider)
+    })
 }
 
 pub(crate) fn preflight_exhausted_provider_with_usage(
@@ -594,7 +437,7 @@ pub(crate) fn preflight_exhausted_provider_with_usage(
         return None;
     }
     let usage = usage_lookup(provider)?;
-    let (group, window) = find_5h_window(&usage, effective_model)?;
+    let (group, window) = find_scoped_5h_window(&usage, effective_model)?;
     if !window.used_fraction.is_finite() || window.used_fraction < 1.0 {
         return None;
     }
@@ -629,30 +472,24 @@ pub(crate) fn preflight_exhausted_provider_with_usage(
         auto_resume_at,
     );
     let same_window = session.quota_blocked.as_ref().is_some_and(|existing| {
-        existing.provider == info.provider && existing.resets_at == info.resets_at
+        existing.provider == info.provider
+            && existing.group_label == info.group_label
+            && existing.resets_at == info.resets_at
     });
     let _ = state.db.set_session_quota_blocked(&session_id, Some(&info));
     if !same_window {
         let marker = format_quota_limit_marker(&info);
         let card = mahcode_core::Message::assistant(session_id, &marker);
         if state.db.insert_message(&card).is_ok() {
-            let _ = state.event_bus.publish(SystemEvent::TokenDelta {
+            let _ = state.event_bus.publish(SystemEvent::MessageAdded {
                 session_id,
                 message_id: card.id,
-                delta: marker,
+                role: "assistant".to_string(),
+                content: marker,
             });
         }
     }
     Some(info)
-}
-
-/// Find the owning bot (backing session or managed child) for `session_id` and
-/// return its soonest enabled `Quota reset follow-up` schedule timestamp.
-#[cfg(test)]
-#[allow(dead_code)]
-pub(crate) fn auto_resume_for_session(state: &AppState, session_id: SessionId) -> Option<DateTime<Utc>> {
-    let bot = find_owning_bot(state, session_id)?;
-    find_matching_auto_resume(state, &bot.id)
 }
 
 /// Return `true` when `session_id` is a bot backing session with an enabled
@@ -690,14 +527,10 @@ pub(crate) fn persist_quota_limit_card(
     engine: ExternalEngineKind,
     marker: &str,
 ) {
-    let last_assistant = state
-        .db
-        .list_messages(&session_id)
-        .ok()
-        .and_then(|mut msgs| {
-            msgs.pop()
-                .filter(|m| m.role == mahcode_core::Role::Assistant)
-        });
+    let last_assistant = state.db.list_messages(&session_id).ok().and_then(|mut msgs| {
+        msgs.pop()
+            .filter(|m| m.role == mahcode_core::Role::Assistant)
+    });
     if let Some(last) = last_assistant
         && last.tool_calls.is_empty()
         && is_quota_refusal_only(engine, &last.content)
@@ -709,19 +542,21 @@ pub(crate) fn persist_quota_limit_card(
         updated.thinking = last.thinking;
         updated.token_usage = last.token_usage;
         let _ = state.db.upsert_message_body(&updated);
-        let _ = state.event_bus.publish(SystemEvent::TokenDelta {
+        let _ = state.event_bus.publish(SystemEvent::MessageAdded {
             session_id,
             message_id: updated.id,
-            delta: String::new(),
+            role: "assistant".to_string(),
+            content: marker.to_string(),
         });
         return;
     }
     let card = mahcode_core::Message::assistant(session_id, marker);
     if state.db.insert_message(&card).is_ok() {
-        let _ = state.event_bus.publish(SystemEvent::TokenDelta {
+        let _ = state.event_bus.publish(SystemEvent::MessageAdded {
             session_id,
             message_id: card.id,
-            delta: marker.to_string(),
+            role: "assistant".to_string(),
+            content: marker.to_string(),
         });
     }
 }
@@ -745,9 +580,9 @@ pub(crate) fn clear_quota_blocked_and_publish(state: &AppState, session_id: Sess
     false
 }
 
-/// When switching a session's model to a different provider, clear any active
-/// `quota_blocked` state and dispatch any `quota_reset` held messages on the
-/// new provider.
+/// When switching a session's model to a different provider or quota lane,
+/// clear any active `quota_blocked` state and dispatch any `quota_reset` held
+/// messages on the new model.
 pub(crate) fn handle_model_provider_switch(
     state: &AppState,
     session_id: SessionId,
@@ -755,12 +590,16 @@ pub(crate) fn handle_model_provider_switch(
     old_engine: Option<&str>,
     new_model: &str,
 ) {
-    if !is_different_provider(old_model, old_engine, Some(new_model)) {
+    if !is_different_quota_lane(old_model, old_engine, Some(new_model)) {
         return;
     }
     let cleared = clear_quota_blocked_and_publish(state, session_id);
     if cleared {
-        crate::held_messages::release_quota_held_if_any(state, session_id, Some(new_model.to_string()));
+        crate::held_messages::release_quota_held_if_any(
+            state,
+            session_id,
+            Some(new_model.to_string()),
+        );
     }
 }
 
@@ -781,9 +620,25 @@ pub fn should_clear_on_tick(
         && let Ok(resets_dt) = DateTime::parse_from_rfc3339(resets_raw)
         && resets_dt.with_timezone(&Utc) <= now
         && let Some(usage) = cached_usage
+        && let Some((_, win)) = find_scoped_5h_window(usage, model_hint)
     {
-        if let Some((_, win)) = find_5h_window(usage, model_hint) {
-            return win.used_fraction.is_finite() && win.used_fraction < 1.0;
+        return win.used_fraction.is_finite() && win.used_fraction < 1.0;
+    }
+    // When neither `resets_at` nor `resume_at` is known, clear once the cached
+    // window recovers OR after a bounded fallback TTL so sessions never stick.
+    if info.resets_at.is_none() && info.resume_at.is_none() {
+        if let Some(usage) = cached_usage
+            && let Some((_, win)) = find_scoped_5h_window(usage, model_hint)
+            && win.used_fraction.is_finite()
+            && win.used_fraction < EXHAUSTED_USED_THRESHOLD
+        {
+            return true;
+        }
+        if let Ok(hit_dt) = DateTime::parse_from_rfc3339(&info.hit_at)
+            && now.signed_duration_since(hit_dt.with_timezone(&Utc))
+                >= chrono::Duration::hours(UNKNOWN_RESET_TTL_HOURS)
+        {
+            return true;
         }
     }
     false

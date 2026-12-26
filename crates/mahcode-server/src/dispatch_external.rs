@@ -315,7 +315,7 @@ pub(crate) async fn run_external_turn(
     switch: SwitchPlan,
 ) {
     let (cancel_token, mut steer_rx, waiting) = register_controls(&state, session_id, &workspace_root);
-    if crate::quota_block::is_different_provider(
+    if crate::quota_block::is_different_quota_lane(
         session_record.selected_model.as_deref(),
         session_record.last_engine.as_deref(),
         model.as_deref(),
@@ -591,10 +591,14 @@ pub(crate) async fn run_external_turn(
             .unwrap_or_else(|| format!("{} exited without a final message", engine.display_name()));
         let provider = crate::quota_block::engine_to_provider(engine);
         let cached_usage = crate::bot_quota_resume::read_cached_provider_usage(&state, provider);
-        let cached_exhausted = cached_usage
-            .as_ref()
-            .and_then(|u| crate::quota_block::find_exhausted_window(u, model.as_deref()))
-            .is_some();
+        let raw_failed = !turn.turn_succeeded
+            || turn.final_text.trim().is_empty()
+            || !exit.as_ref().is_ok_and(|s| s.success());
+        let cached_exhausted = raw_failed
+            && cached_usage
+                .as_ref()
+                .and_then(|u| crate::quota_block::find_exhausted_window(u, model.as_deref()))
+                .is_some();
         if explicit_quota.is_some() || cached_exhausted {
             let now = chrono::Utc::now();
             let raw_message = explicit_quota.unwrap_or_else(|| error.clone());

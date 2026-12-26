@@ -324,6 +324,18 @@ pub enum SystemEvent {
         /// Watchdog-authored content.
         content: String,
     },
+    /// An assistant/system message was persisted or replaced in place (e.g. a
+    /// structured quota-limit card replacing raw CLI refusal text).
+    MessageAdded {
+        /// Session owning the message.
+        session_id: SessionId,
+        /// Persisted message identifier (matches an existing row when replaced).
+        message_id: MessageId,
+        /// Message role (`"assistant"`, `"user"`, `"system"`).
+        role: String,
+        /// Full message content.
+        content: String,
+    },
     /// A recoverable or fatal error was observed.
     ErrorOccurred {
         /// Session the error is associated with, if any.

@@ -28,27 +28,43 @@ pub(crate) fn should_hold_reason(
     session_id: SessionId,
     model: Option<&str>,
 ) -> Option<(String, Option<String>)> {
+    should_hold_reason_with_opts(state, session_id, model, false)
+}
+
+/// [`should_hold_reason`] with optional `skip_quota_preflight` bypass (used by
+/// force-send, the quota-release tick, and scheduled wake-up delivery).
+pub(crate) fn should_hold_reason_with_opts(
+    state: &AppState,
+    session_id: SessionId,
+    model: Option<&str>,
+    skip_quota_preflight: bool,
+) -> Option<(String, Option<String>)> {
     if crate::bot_compactor::is_compacting(&session_id) {
         return Some((HOLD_COMPACTION.to_string(), None));
     }
     let now = chrono::Utc::now();
+    let mut switched_away_from_quota = false;
     if let Ok(Some(session)) = state.db.get_session(&session_id) {
         if let Some(qb) = session.quota_blocked {
-            if crate::quota_block::is_different_provider(
+            if crate::quota_block::is_different_quota_lane(
                 session.selected_model.as_deref(),
                 session.last_engine.as_deref(),
                 model,
             ) {
-                // Switching to a different provider: if it's also exhausted,
-                // hold for the new provider; otherwise clear the block and run.
-                if let Some(new_info) =
-                    crate::quota_block::preflight_exhausted_provider(state, session_id, model, now)
+                // Switching to a different provider / quota group: if it's also
+                // exhausted, hold for the new lane; otherwise clear the block
+                // and drop old quota-held entries so this message runs now.
+                if !skip_quota_preflight
+                    && let Some(new_info) =
+                        crate::quota_block::preflight_exhausted_provider(state, session_id, model, now)
                 {
                     return Some((HOLD_QUOTA_RESET.to_string(), new_info.resume_at));
                 }
                 crate::quota_block::clear_quota_blocked_and_publish(state, session_id);
-            } else {
-                // Already quota-blocked on this provider: ensure wake-up exists
+                let _ = drain_quota_held_for_delivery(state, session_id);
+                switched_away_from_quota = true;
+            } else if !skip_quota_preflight {
+                // Already quota-blocked on this lane: ensure wake-up exists
                 // and hold quietly without emitting duplicate cards.
                 if let Some(auto_at) = crate::quota_block::ensure_auto_resume_for_existing_block(
                     state,
@@ -65,13 +81,21 @@ pub(crate) fn should_hold_reason(
                 }
                 return Some((HOLD_QUOTA_RESET.to_string(), qb.resume_at));
             }
-        } else if let Some(info) =
-            crate::quota_block::preflight_exhausted_provider(state, session_id, model, now)
+        } else if !skip_quota_preflight
+            && let Some(info) =
+                crate::quota_block::preflight_exhausted_provider(state, session_id, model, now)
         {
             return Some((HOLD_QUOTA_RESET.to_string(), info.resume_at));
         }
     }
     let existing = list(state, session_id);
+    if switched_away_from_quota || skip_quota_preflight {
+        // Only compaction holds still block when bypassing/switching away from quota.
+        if let Some(last) = existing.iter().rev().find(|m| m.hold_reason == HOLD_COMPACTION) {
+            return Some((last.hold_reason.clone(), last.resume_at.clone()));
+        }
+        return None;
+    }
     if let Some(last) = existing.last() {
         return Some((last.hold_reason.clone(), last.resume_at.clone()));
     }
@@ -88,15 +112,17 @@ fn list(state: &AppState, session_id: SessionId) -> Vec<HeldMessage> {
 /// Keep `messages` when they have to wait, tell their sender they arrived and
 /// every client that they wait. Returns their group; `None` means the normal
 /// turn path applies.
-pub(crate) fn hold(
+pub(crate) fn hold_with_opts(
     state: &AppState,
     session_id: SessionId,
     messages: &[(String, Option<MessageId>)],
     model: Option<&str>,
     ack_tx: Option<&WsOutbox>,
     batch_id: Option<MessageId>,
+    skip_quota_preflight: bool,
 ) -> Option<MessageId> {
-    let (reason, resume_at) = should_hold_reason(state, session_id, model)?;
+    let (reason, resume_at) =
+        should_hold_reason_with_opts(state, session_id, model, skip_quota_preflight)?;
     keep_with_reason(state, session_id, messages, model, ack_tx, batch_id, &reason, resume_at.as_deref())
 }
 
@@ -278,7 +304,7 @@ pub(crate) fn release_quota_held_if_any(
         return false;
     }
     let model = override_model.or(held_model);
-    let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
+    let ticket = crate::turn_queue::QueuedTurn::enter_skip_quota_preflight(&state.db, session_id);
     let state = state.clone();
     tokio::spawn(async move {
         crate::turn_queue::dispatch_turn_queued(state, session_id, messages, model, None, None, ticket).await;

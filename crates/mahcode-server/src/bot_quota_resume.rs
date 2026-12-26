@@ -76,7 +76,7 @@ pub fn model_to_provider(
 }
 
 /// Score how well `group_label` matches a `model_hint` string.
-fn group_match_score(group_label: &str, model_hint: &str) -> usize {
+pub(crate) fn group_match_score(group_label: &str, model_hint: &str) -> usize {
     let group_lower = group_label.to_ascii_lowercase();
     let hint_lower = model_hint.to_ascii_lowercase();
     let model_part = hint_lower.split_once('/').map_or(hint_lower.as_str(), |(_, m)| m);
