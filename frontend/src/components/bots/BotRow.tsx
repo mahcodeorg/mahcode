@@ -189,44 +189,45 @@ export function BotRow({
           {sessionsToggle && !hasTrailingBadge ? <span className="w-8 shrink-0" aria-hidden /> : null}
         </span>
       </span>
-      {showNoticeBadge ? (
-        <>
-          <span
-            aria-hidden
-            data-testid="bot-row-notice-badge"
-            data-notice-kind={notice === 'attention' ? 'question' : 'update'}
-            title={noticeBadgeTitle}
-            className={clsx(
-              'flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-full border text-base font-extrabold leading-none',
-              notice === 'attention'
-                ? 'border-warn/45 bg-warn/15 text-working-ink bot-attention-ring'
-                : 'border-success/45 bg-success/15 text-success',
-            )}
-          >
-            {notice === 'attention' ? '?' : '!'}
-          </span>
+      {hasTrailingBadge ? (
+        <span
+          data-testid="bot-row-trailing-badge"
+          className="flex shrink-0 items-center gap-1.5"
+        >
+          {showNoticeBadge ? (
+            <span
+              aria-hidden
+              data-testid="bot-row-notice-badge"
+              data-notice-kind={notice === 'attention' ? 'question' : 'update'}
+              title={noticeBadgeTitle}
+              className={clsx(
+                'flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-full border text-base font-extrabold leading-none',
+                notice === 'attention'
+                  ? 'border-warn/45 bg-warn/15 text-working-ink bot-attention-ring'
+                  : 'border-success/45 bg-success/15 text-success',
+              )}
+            >
+              {notice === 'attention' ? '?' : '!'}
+            </span>
+          ) : (
+            <span
+              aria-hidden
+              data-testid="bot-row-compacted-badge"
+              title="Context compacted while you were away"
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-accent/30 bg-accent/10 text-accent/85"
+            >
+              <Minimize2 size={12} aria-hidden />
+            </span>
+          )}
           {sessionsToggle ? (
             <span className="w-8 shrink-0" aria-hidden />
           ) : onMenu ? (
-            <span className="w-5 shrink-0" aria-hidden />
+            <span
+              className="w-5 shrink-0 can-hover:hidden can-hover:group-focus-within/bot:block can-hover:group-hover/bot:block"
+              aria-hidden
+            />
           ) : null}
-        </>
-      ) : showCompactedBadge ? (
-        <>
-          <span
-            aria-hidden
-            data-testid="bot-row-compacted-badge"
-            title="Context compacted while you were away"
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-accent/30 bg-accent/10 text-accent/85"
-          >
-            <Minimize2 size={12} aria-hidden />
-          </span>
-          {sessionsToggle ? (
-            <span className="w-8 shrink-0" aria-hidden />
-          ) : onMenu ? (
-            <span className="w-5 shrink-0" aria-hidden />
-          ) : null}
-        </>
+        </span>
       ) : null}
     </button>
   );

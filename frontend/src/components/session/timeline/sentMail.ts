@@ -11,7 +11,7 @@ export interface SentMail {
   name: string;
   avatar?: string;
   body: string;
-  /** Unset when the recipient could not be told. */
+  /** Unset when `message_bot` named no bot. */
   sessionId?: string;
   state: SentState;
   error?: string;
@@ -53,8 +53,27 @@ function errorText(output: string | null): string {
   return text.replace(/^(MCP error -?\d+|Error):\s*/i, '').slice(0, 300) || 'The message was not delivered';
 }
 
+/** The refusals the daemon words for the model, said for a person. */
+const REASONS: [RegExp, string][] = [
+  [/messages went between bots with no person writing/, 'Too many messages between bots without a person writing'],
+  [/you already messaged .+ in this turn/, 'Already messaged them in this turn'],
+  [/exchanged \d+ messages in \d+ minutes/, 'Too many messages between these two bots just now'],
+  [/no single bot matches/, 'No single bot goes by that name'],
+  [/`text` is longer than (\d+) characters/, 'The message is longer than $1 characters'],
+  [/that is another personal bot/, 'This personal bot cannot be messaged this way'],
+  [/has no running turn to steer/, 'They had no running turn to add it to'],
+];
+
+function plainReason(error: string): string {
+  for (const [pattern, reason] of REASONS) {
+    const match = pattern.exec(error);
+    if (match) return reason.replace('$1', match[1] ?? '');
+  }
+  return error;
+}
+
 function stateOf(card: ToolCard): { state: SentState; error?: string } {
-  if (card.isError) return { state: 'failed', error: errorText(card.output) };
+  if (card.isError) return { state: 'failed', error: plainReason(errorText(card.output)) };
   if (card.steered === 'skipped') return { state: 'failed', error: 'Skipped before it was sent' };
   if (card.interrupted) return { state: 'unconfirmed' };
   return { state: card.completed ? 'sent' : 'sending' };
@@ -79,20 +98,16 @@ export function sentMail(card: ToolCard, bots: readonly BotView[], sessionId: st
   const to = str(tool === 'message_bot' ? args.to : args.session_id);
   if (!body || !to) return null;
 
-  const status = stateOf(card);
   const other = tool === 'message_bot' ? personalBot(bots, own, to) : bots.find((bot) => bot.session_id === to);
-  if (other?.id === own.id) return null;
-  if (!other && tool === 'send_message') {
-    // A session that does not exist cannot be told apart from a bot's.
-    if (status.state !== 'failed' || !/session not found|invalid session_id/i.test(status.error ?? '')) return null;
-  }
-  const name = other?.name ?? (tool === 'message_bot' ? to : 'unknown recipient');
+  // `send_message` also reaches workers and sessions that do not exist: only a bot's chat is mail.
+  if (other?.id === own.id || (!other && tool === 'send_message')) return null;
+  const name = other?.name ?? to;
   return {
     name: other?.belongs_to ? `${name} (${other.belongs_to})` : name,
     avatar: other?.icon,
     body,
     sessionId: other?.session_id,
     keepLineBreaks: tool === 'message_bot',
-    ...status,
+    ...stateOf(card),
   };
 }

@@ -71,4 +71,14 @@ describe('BotMailCard', () => {
     expect(letter().hasAttribute('data-clamped')).toBe(false);
     expect(host.querySelector('article')?.getAttribute('aria-label')).toBe('Message from Nova, 9:28 PM');
   });
+
+  it('says a failed send loudly and a successful one quietly, with no decoration', () => {
+    render({ sent: { state: 'sent', reply: false } });
+    const status = (text: string) => [...host.querySelectorAll('header span')].find((node) => node.textContent === text);
+    expect(status('Sent')?.className).not.toMatch(/border|bg-/);
+    expect(host.querySelectorAll('svg[preserveAspectRatio], [style*="gradient(-45deg"]').length).toBe(0);
+    render({ sent: { state: 'failed', error: 'disk is full', reply: false } });
+    expect(status('Not delivered')?.className).toContain('text-danger');
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('disk is full');
+  });
 });

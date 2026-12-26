@@ -83,4 +83,39 @@ describe('BotRow notice badge', () => {
       expect(html).not.toContain('data-testid="bot-row-compacted-badge"');
     }
   });
+
+  it('wraps trailing badge and hover-only menu spacer in a single gap-1.5 container', () => {
+    const htmlWithMenu = renderToStaticMarkup(
+      <BotRow bot={makeBot({ unread: true })} onMenu={() => {}} />,
+    );
+    expect(htmlWithMenu).toContain('data-testid="bot-row-trailing-badge"');
+    expect(htmlWithMenu).toContain(
+      'class="flex shrink-0 items-center gap-1.5"',
+    );
+    expect(htmlWithMenu).toContain(
+      'w-5 shrink-0 can-hover:hidden can-hover:group-focus-within/bot:block can-hover:group-hover/bot:block',
+    );
+
+    const htmlWithCompactedAndMenu = renderToStaticMarkup(
+      <BotRow bot={makeBot({ compacted_since_read: true })} onMenu={() => {}} />,
+    );
+    expect(htmlWithCompactedAndMenu).toContain('data-testid="bot-row-trailing-badge"');
+    expect(htmlWithCompactedAndMenu).toContain('data-testid="bot-row-compacted-badge"');
+    expect(htmlWithCompactedAndMenu).toContain(
+      'w-5 shrink-0 can-hover:hidden can-hover:group-focus-within/bot:block can-hover:group-hover/bot:block',
+    );
+  });
+
+  it('uses an always-visible w-8 spacer inside the trailing badge container when sessionsToggle is present', () => {
+    const html = renderToStaticMarkup(
+      <BotRow
+        bot={makeBot({ unread: true })}
+        onMenu={() => {}}
+        sessionsToggle={{ count: 2, expanded: false, controlsId: 'c1', onToggle: () => {} }}
+      />,
+    );
+    expect(html).toContain('data-testid="bot-row-trailing-badge"');
+    expect(html).toContain('class="w-8 shrink-0"');
+    expect(html).not.toContain('w-5 shrink-0 can-hover:hidden');
+  });
 });
