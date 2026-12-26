@@ -8,6 +8,7 @@ import path from 'node:path';
 import { BINARY, BASE, DEMO_HOME, MODEL, MODEL_PORT, PORT, WORK, sleep } from './config.mjs';
 import { writeProjects } from './projects.mjs';
 import { PERSONAL_FILES } from './script-personal.mjs';
+import { MODELS } from './world-data.mjs';
 
 const HOST_HOME = path.join(WORK, 'demo-home');
 
@@ -42,7 +43,13 @@ autodiscover = false
 [models."${MODEL}"]
 name = "Demo model"
 context_window_tokens = 200000
-`,
+${Object.entries(MODELS)
+  .map(([key, id]) => `
+[models."${id}"]
+name = "${key[0].toUpperCase()}${key.slice(1)}"
+context_window_tokens = 200000
+`)
+  .join('')}`,
   );
   fs.writeFileSync(
     path.join(HOST_HOME, '.gitconfig'),

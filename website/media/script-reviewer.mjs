@@ -1,6 +1,6 @@
 // The Reviewer bot in harbor-api: four workers on four open issues. Each
 // worker's last sentence is held until the shot releases it, so they finish on cue.
-import { MODEL } from './config.mjs';
+import { MODELS } from './world-data.mjs';
 
 export const ASK = 'Work through the open issues.';
 
@@ -14,7 +14,7 @@ const worker = (title, prompt) => (ctx) =>
     parent_session_id: ctx.sessionId,
     hidden: false,
     title,
-    model: MODEL,
+    model: MODELS.sonnet,
     workspace: 'new',
     prompt,
   });

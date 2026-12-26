@@ -126,20 +126,19 @@ async function storyShots() {
   await say(world.lead, LINES.moved);
   if (wanted('facts')) await facts();
   if (wanted('compact')) await compact();
-  // Last: it adds a bot, which the other shots must not have in their sidebar.
-  if (wanted('workers')) await workersClip();
-  // After the others: the personal bots would show in their tabs.
-  if (wanted('personal')) await personalClip();
 }
 
 if (await portBusy(PORT)) throw new Error(`port ${PORT} is in use`);
 const model = await startModel();
 try {
-  // Its own sandbox: its bots and projects belong to no other shot. Twice: wide,
-  // then the take for phones.
+  // The first three show lists, so each films the full world in a fresh sandbox.
+  // `team` is filmed twice: wide, then the take for phones. The rest hide the
+  // sidebar and share the older, smaller story.
   if (wanted('team'))
     for (const narrow of [false, true]) await inSandbox(() => teamClip({ narrow }));
-  if (['phone', 'facts', 'compact', 'workers', 'personal'].some(wanted)) await inSandbox(storyShots);
+  if (wanted('workers')) await inSandbox(workersClip);
+  if (wanted('personal')) await inSandbox(personalClip);
+  if (['phone', 'facts', 'compact'].some(wanted)) await inSandbox(storyShots);
 } finally {
   model.close();
   model.closeAllConnections();

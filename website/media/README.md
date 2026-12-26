@@ -9,7 +9,7 @@ npm ci && npm run shoot
 ```
 
 `node shoot.mjs team phone` redoes only the named shots: `team`, `phone`,
-`facts`, `compact`, `workers`, `personal`. Contact sheets for review land in
+`facts`, `compact`, `personal`. Contact sheets for review land in
 `.tmp/website-media/review/`.
 
 Needs Linux with `bwrap`, `ffmpeg` (libx264, libwebp), Chrome, git, Node 23.6+
@@ -34,13 +34,16 @@ cd website/media && npm ci && MAHCODE_BIN=$PWD/../../target/release/mahcode npm 
   page: the website bot looks up the other bots, asks the backend bot and gets
   an answer back. It is filmed twice, each in a sandbox of its own: wide, and
   in the app's phone-width layout (`team-narrow.mp4`).
+- `world.mjs` with `world-data.mjs` and `script-world.mjs` fills the lists of
+  the `team`, `workers` and `personal` shots with invented projects, bots,
+  sessions and schedules. It then moves their timestamps back in the sandbox's
+  own database, so the lists do not all say "just now".
 - `projects.mjs` and `seed.mjs` build the invented projects, bots and history.
 - `reviewer.mjs` with `script-reviewer.mjs` films `workers.mp4`: the model
   holds each worker's last sentence until the shot releases it, so they finish
-  on cue. It runs last, so its bot is not in the other shots.
-- `personal.mjs` with `script-personal.mjs` films `personal.mp4`: three
-  personal bots, and a locked bot asking for a folder. It runs last, so those
-  bots are not in the other shots.
+  on cue.
+- `personal.mjs` with `script-personal.mjs` films `personal.mp4`: a list of
+  personal bots, and a locked bot asking for a folder.
 - Promo footage uses the 2D avatars only, never 3D characters (they are an
   optional extra).
 - `shoot.mjs` drives the app; `capture.mjs` records screencast frames, encodes

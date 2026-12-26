@@ -69,8 +69,19 @@ export function stationPage(data: { station: string; tides: string[]; waterC?: n
   'test/page.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert';\nimport { stationPage } from '../src/station-page.ts';\n\ntest('names the station', () => assert.match(stationPage({ station: 'Lisbon', tides: [] }), /Lisbon/));\n",
 };
 
+/** Two more projects, so the lists are full; only their names and a readme matter. */
+const crumbOrders = {
+  'README.md': '# crumb-orders\n\nOnline orders for a small bakery.\n',
+  'src/orders.ts': 'export const total = (prices: number[]) => prices.reduce((a, b) => a + b, 0);\n',
+};
+
+const trailMaps = {
+  'README.md': '# trail-maps\n\nHiking trails on a map that works offline.\n',
+  'src/trails.ts': "export const trails = ['ridge', 'lake', 'forest'];\n",
+};
+
 export function writeProjects(home) {
-  for (const [name, files] of Object.entries({ tidepool, 'harbor-api': harbor, 'surf-site': surfSite })) {
+  for (const [name, files] of Object.entries({ tidepool, 'harbor-api': harbor, 'surf-site': surfSite, 'crumb-orders': crumbOrders, 'trail-maps': trailMaps })) {
     const root = path.join(home, name);
     for (const [file, body] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });

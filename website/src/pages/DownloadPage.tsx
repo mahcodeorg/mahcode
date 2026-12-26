@@ -1,4 +1,4 @@
-import { AppWindowMac, Container, Smartphone, SquareTerminal, Usb, type LucideIcon } from 'lucide-react';
+import { AppWindowMac, Container, Smartphone, SquareTerminal, TabletSmartphone, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CopyText } from '../components/CopyText';
@@ -54,7 +54,7 @@ export function DownloadPage() {
         <Row icon={Smartphone} name="iPhone" line="On TestFlight, by invitation for now.">
           <Link to="/install#phone">How to connect it</Link>
         </Row>
-        <Row icon={Usb} name="Android" line="No store version yet. Your agent can build it and install it over USB.">
+        <Row icon={TabletSmartphone} name="Android" line="No store version yet. Your agent can build it and install it over USB.">
           <Link to="/install#phone">How to install it</Link>
         </Row>
       </div>

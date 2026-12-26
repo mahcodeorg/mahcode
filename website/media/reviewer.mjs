@@ -1,10 +1,11 @@
-// The owl shot: workers finish one by one, the bot wakes and reports, then one
+// The owl shot, in the full world: workers finish one by one, the bot wakes and reports, then one
 // worker's session is opened.
 import { api, tool, until, sessions } from './api.mjs';
 import { launch, clickText } from './browser.mjs';
 import { record, encode } from './capture.mjs';
 import { pace, release, holding } from './mock-model.mjs';
-import { createBot } from './seed.mjs';
+import { buildWorld } from './world.mjs';
+import { BUSY } from './world-data.mjs';
 import { ASK, REPORTS } from './script-reviewer.mjs';
 import { BASE, sleep } from './config.mjs';
 
@@ -13,39 +14,39 @@ const seen = (page, text) =>
 
 const bySession = async (id) => (await sessions()).find((s) => s.id === id);
 
-/** A new bot with its four workers started and waiting to be released. */
+/** The reviewer bot of the world, with its four workers started and waiting to be released. */
 async function prepare() {
-  // Only harbor-api work should count in the status bar.
-  for (const s of await sessions())
-    if (s.status === 'running') await tool('stop_session', { session_id: s.id });
-  const projects = await api('GET', '/api/projects');
-  const harbor = (projects.projects ?? projects).find((p) => p.name === 'harbor-api');
-  const bot = await createBot(harbor.id, 'Reviewer', 'snow-owl', 'Works through open issues');
+  const { bots, projects } = await buildWorld();
+  const bot = bots.Reviewer;
   await tool('send_message', { session_id: bot.session_id, content: ASK, wait: false });
-  await until('four held workers', async () => holding().length === 4, 60_000);
+  await until('four held workers', async () => holding().filter((name) => name !== BUSY).length === 4, 60_000);
   await until('an idle reviewer', async () => (await bySession(bot.session_id)).status !== 'running');
-  return bot;
+  return { bot, projects };
 }
 
-/** Show the harbor-api worktrees, with the other project folded away. */
+/** The Projects tab, every project unfolded. */
 async function arrangeSidebar(page) {
   const show = await page.$('[aria-label="Show sidebar"]');
   await show?.click();
   await sleep(600);
-  const shown = (text) => page.evaluate((text) => document.body.innerText.includes(text), text);
-  if (await shown('Tidepool lead')) await clickText(page, 'tidepool', 'span,div,button');
-  await sleep(400);
-  if (!(await shown('unknown-station'))) await clickText(page, 'harbor-api', 'span,div,button');
+  await clickText(page, 'Projects', '[role=tab]');
+  await sleep(600);
+}
+
+/** Put a project at the top of the list, so its worktrees and sessions show. */
+async function scrollToProject(page, id) {
+  await page.evaluate((id) => document.querySelector(`section[data-project-id="${id}"]`).scrollIntoView(), id);
   await sleep(400);
 }
 
 export async function workersClip() {
-  const bot = await prepare();
+  const { bot, projects } = await prepare();
   // The same window as the hero: the overview docks only beside a wide column.
   const { page, close } = await launch({ width: 1512, height: 945, scale: 2, sidebar: 344 });
   await page.goto(`${BASE}/#/s/${bot.session_id}`);
   await seen(page, 'All four are running.');
   await arrangeSidebar(page);
+  await scrollToProject(page, projects['harbor-api'].id);
   await page.mouse.move(760, 8);
   await sleep(2000);
 

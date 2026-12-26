@@ -4,6 +4,8 @@ import { MODEL } from './config.mjs';
 import { personalChat } from './script-personal.mjs';
 import { reviewerChat, reviewerWorkers } from './script-reviewer.mjs';
 import { teamChat } from './script-team.mjs';
+import { worldScenes, wakeScene } from './script-world.mjs';
+import { BOTS } from './world-data.mjs';
 
 const tool = (name, args) => ({ name, args });
 const read = (path) => tool('read', { path });
@@ -122,10 +124,13 @@ const CONTEXT = [14_000, 38_000, 61_000, 83_000, 104_000, 128_000, 146_000, 153_
 
 export function chatTurn(system, messages) {
   const lead = system.includes('You are "Tidepool lead"');
+  // Bots of the world keep their own context figure through later turns.
+  const bot = BOTS.find((b) => system.includes(`You are "${b.name}"`));
   const sessionId = /Session id: ([0-9a-f-]{36})/.exec(system)?.[1];
   const table = [
     ...personalChat,
-    ...(system.includes('Project Bot') ? [...chat, ...reviewerChat, ...teamChat] : [...workers, ...reviewerWorkers]),
+    ...worldScenes,
+    ...(system.includes('Project Bot') ? [...chat, ...reviewerChat, ...teamChat, wakeScene] : [...workers, ...reviewerWorkers]),
   ];
   // The newest user message that starts a scene; later ones (steers, notes) do not.
   for (let at = messages.length - 1; at >= 0; at--) {
@@ -138,7 +143,7 @@ export function chatTurn(system, messages) {
     return {
       content: step.text ?? '',
       tools: (step.tools ?? []).map((t) => (typeof t === 'function' ? t({ sessionId, messages }) : t)),
-      promptTokens: step.promptTokens ?? (lead ? CONTEXT[Math.min(turn - 1, CONTEXT.length - 1)] + done * 900 : undefined),
+      promptTokens: step.promptTokens ?? (lead ? CONTEXT[Math.min(turn - 1, CONTEXT.length - 1)] + done * 900 : bot && bot.ctx * 1000 + done * 900),
       ...(step.slow ? { speed: 1 } : {}),
       ...(step.hold ? { hold: step.hold } : {}),
     };
