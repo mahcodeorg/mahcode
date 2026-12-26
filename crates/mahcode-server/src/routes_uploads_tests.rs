@@ -242,3 +242,41 @@ async fn a_download_takes_only_a_name_and_follows_no_link() {
         assert_eq!(chat.download(bad).await.0, StatusCode::BAD_REQUEST, "{bad}");
     }
 }
+
+#[tokio::test]
+async fn a_session_reads_its_own_attachments_without_asking() {
+    use mahcode_core::MessageId;
+    use mahcode_core::tool::{
+        PermissionCapability, PermissionDecision, PermissionRequest, ToolPermissionService,
+    };
+    let chat = chat(false).await;
+    let record = chat.upload("a.txt", b"x").await;
+    let path = std::fs::canonicalize(record["path"].as_str().unwrap()).unwrap();
+    let request = |session_id, capability| PermissionRequest {
+        session_id,
+        prompt_session_id: session_id,
+        message_id: MessageId::new(),
+        call_id: "c".into(),
+        workspace_root: chat.dir.path().into(),
+        tool_name: "read".into(),
+        arguments: json!({}),
+        canonical_target: path.clone(),
+        suggested_directory: chat.dir.path().into(),
+        capability,
+        protected_path: false,
+        detail: None,
+    };
+    let ask = |request| {
+        let service = chat.state.permission_service.clone();
+        async move {
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let wait = service.request_permission(request, cancel);
+            tokio::time::timeout(Duration::from_millis(200), wait).await
+        }
+    };
+    let own = ask(request(chat.session, PermissionCapability::Read)).await;
+    assert_eq!(own.unwrap().unwrap(), PermissionDecision::AllowOnce);
+    // Writing it, or another session reading it, still asks.
+    assert!(ask(request(chat.session, PermissionCapability::Write)).await.is_err());
+    assert!(ask(request(SessionId::new(), PermissionCapability::Read)).await.is_err());
+}

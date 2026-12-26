@@ -371,6 +371,9 @@ pub(crate) fn build_router_with_proxies(
     allowed_origins: crate::cors::AllowedOrigins,
     trusted_proxies: crate::client_ip::TrustedProxies,
 ) -> Router {
+    state
+        .permission_service
+        .set_attachments_root(state.transcript_mgr.all_attachments_dir());
     let trusted_proxies = std::sync::Arc::new(trusted_proxies);
     let relay = state.relay.clone();
     build_unprotected_router(state, crate::assets::web_ui_enabled())

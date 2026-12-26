@@ -37,8 +37,11 @@ pub enum Kind {
 
 impl Kind {
     pub fn of(path: &Path) -> Option<Self> {
-        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        Some(match ext.as_str() {
+        Self::from_extension(path.extension()?.to_str()?)
+    }
+
+    fn from_extension(ext: &str) -> Option<Self> {
+        Some(match ext.to_ascii_lowercase().as_str() {
             "pdf" => Self::Pdf,
             "docx" | "docm" => Self::Docx,
             "xlsx" | "xlsm" => Self::Xlsx,
@@ -49,6 +52,20 @@ impl Kind {
             "rtf" => Self::Rtf,
             _ => return None,
         })
+    }
+
+    /// The extension that names this kind to the worker.
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Pdf => "pdf",
+            Self::Docx => "docx",
+            Self::Xlsx => "xlsx",
+            Self::Pptx => "pptx",
+            Self::Odt => "odt",
+            Self::Ods => "ods",
+            Self::Odp => "odp",
+            Self::Rtf => "rtf",
+        }
     }
 
     pub fn label(self) -> &'static str {
@@ -129,8 +146,9 @@ fn wrap(text: &str) -> String {
     out
 }
 
-/// Parse `path` in this process. Errors are sentences for the reader.
-pub(crate) fn parse(path: &Path, kind: Kind) -> Result<String, String> {
+/// The bytes of the document. Read by the caller's thread, so that whatever
+/// confines it (a locked bot's sandbox) decides what may be opened.
+fn load(path: &Path) -> Result<Vec<u8>, String> {
     let unreadable = |_| "the file could not be read".to_string();
     let file = File::open(path).map_err(unreadable)?;
     let meta = file.metadata().map_err(unreadable)?;
@@ -146,6 +164,11 @@ pub(crate) fn parse(path: &Path, kind: Kind) -> Result<String, String> {
     if bytes.len() as u64 > MAX_INPUT_BYTES {
         return Err(too_big());
     }
+    Ok(bytes)
+}
+
+/// Parse in this process. Errors are sentences for the reader.
+pub(crate) fn parse(bytes: Vec<u8>, kind: Kind) -> Result<String, String> {
     let mut sink = Sink::default();
     match kind {
         Kind::Pdf => pdf::extract(&bytes, &mut sink)?,
@@ -159,13 +182,14 @@ pub(crate) fn parse(path: &Path, kind: Kind) -> Result<String, String> {
     Ok(text)
 }
 
-/// The text of the document at `path`, in the worker when there is one.
+/// The text of the document at `path`, parsed in the worker when there is one.
 pub fn extract(path: &Path, kind: Kind) -> Result<String, String> {
-    match worker::program() {
-        Some(program) => worker::run(program, path, kind),
-        None => std::panic::catch_unwind(|| parse(path, kind))
-            .unwrap_or_else(|_| Err("it is damaged and could not be read".into())),
+    let bytes = load(path)?;
+    if worker::enabled() {
+        return worker::run(bytes, kind);
     }
+    std::panic::catch_unwind(|| parse(bytes, kind))
+        .unwrap_or_else(|_| Err("it is damaged and could not be read".into()))
 }
 
 #[cfg(test)]
