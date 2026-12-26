@@ -18,8 +18,8 @@
 
 ### Mail between bots looks like mail (web, 2026-12-26)
 
-- A message from another bot (personal or project) is a letter card: mail icon, the sender's avatar as a stamp, name, time, and about three lines that fade out; click or Enter opens it, a short one is shown whole. Tasks from the session that manages this one, worker reports and automatic updates keep their rows.
-- In a bot's chat, `send_message` / `message_bot` calls to other bots are "To …" cards (blue, set to the right) with Sending / Sent / Not delivered and the error, "Not confirmed" when a call never reported, and "Reply" when it answers the letter that started the turn. They stay visible outside a folded "Worked" group.
+- A message from another bot (personal or project) is a tinted mail card: mail icon, the sender's avatar, name, time, and about three lines that fade out; click or Enter opens it, a short one is shown whole. No envelope drawing or airmail stripes. Tasks from the session that manages this one, worker reports and automatic updates keep their rows.
+- In a bot's chat, `send_message` / `message_bot` calls to other bots are "To …" cards (blue), as wide as any message, with quiet Sending / Sent / "Not confirmed", a prominent "Not delivered" with a plain reason for known refusals (else the original error), and "Reply" when it answers the mail that started the turn. They stay visible outside a folded "Worked" group. A `send_message` to a session that does not exist is an ordinary tool row.
 - Frontend only (`timeline/botMail.ts`, `sentMail.ts`, `BotMailCard.tsx`). History now keeps the time of a send call (`ToolCard.calledAt`). Private senders show the same placeholder as before.
 - A deleted or unknown sender of a project bot cannot be told from a session and keeps the grey row.
 

@@ -9,8 +9,6 @@ import type { SentState } from './sentMail';
 /** About three lines of the letter; `max-h-[66px]` below is the same height. */
 export const CLOSED_BODY_PX = 66;
 
-const AIRMAIL =
-  'repeating-linear-gradient(-45deg, rgb(var(--accent)) 0 10px, transparent 10px 16px, rgb(var(--unread)) 16px 26px, transparent 26px 32px)';
 const POSTMARK: Record<SentState, string> = {
   sending: 'Sending…',
   sent: 'Sent',
@@ -29,7 +27,7 @@ export interface BotMailCardProps {
 }
 
 /**
- * A message from or to another bot, drawn as a letter. A letter longer than about
+ * A message from or to another bot, as a tinted mail card. A letter longer than about
  * three lines is clamped and opens on a click; a short one is simply there.
  */
 export function BotMailCard({ mail, sent, time, onOpen }: BotMailCardProps) {
@@ -69,32 +67,27 @@ export function BotMailCard({ mail, sent, time, onOpen }: BotMailCardProps) {
   const tint = failed ? 'text-danger' : sent ? 'text-unread' : 'text-accent';
   const heading = (
     <>
-      <Envelope className={clsx('h-[18px] w-[18px] shrink-0', tint)} aria-hidden />
-      <span
-        className={clsx('flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] border border-dashed bg-canvas p-0.5', sent ? 'rotate-3 border-unread/60' : '-rotate-3 border-accent/60')}
-        aria-hidden
-      >
+      <Envelope className={clsx('h-4 w-4 shrink-0', tint)} aria-hidden />
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center" aria-hidden>
         {mail.avatar ? (
-          <BotAvatar icon={mail.avatar} sizeClass="h-full w-full" roundedClass="rounded-sm" animate={false} />
+          <BotAvatar icon={mail.avatar} sizeClass="h-full w-full" roundedClass="rounded-md" animate={false} />
         ) : (
-          <Bot className="h-4 w-4 text-muted" />
+          <Bot className="h-5 w-5 text-muted" />
         )}
       </span>
-      <span className="min-w-0 flex-1 py-1 leading-tight">
+      <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate text-[13px] text-muted" title={mail.name}>
-          {sent ? 'To' : 'From'} <span className="font-semibold text-fg">{mail.name}</span>
+          {direction === 'to' ? 'To' : 'From'} <span className="font-semibold text-fg">{mail.name}</span>
         </span>
         {(time || sent) && (
-          <span className="mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums text-faint">
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] leading-4 tabular-nums text-faint">
+            {time && <span>{time}</span>}
             {postmark && (
-              <span
-                className={clsx('inline-flex items-center gap-1 rounded-sm border border-current px-1 text-[10px] font-semibold uppercase leading-[14px] tracking-wide', tint)}
-              >
+              <span className={clsx('inline-flex items-center gap-1', failed && 'rounded bg-danger/15 px-1.5 font-semibold text-danger')}>
                 {sent.state === 'sending' && <span className="spinner-ring h-2 w-2" aria-hidden />}
                 {postmark}
               </span>
             )}
-            {time}
             {sent?.reply && (
               <span className="inline-flex items-center gap-0.5">
                 <Reply className="h-3 w-3" aria-hidden />
@@ -105,11 +98,16 @@ export function BotMailCard({ mail, sent, time, onOpen }: BotMailCardProps) {
         )}
       </span>
       {long && (
-        <ChevronDown className={clsx('h-4 w-4 shrink-0 text-faint motion-safe:transition-transform', open && 'rotate-180')} aria-hidden />
+        <span className="flex h-7 w-5 shrink-0 items-center justify-center" aria-hidden>
+          <ChevronDown className={clsx('h-4 w-4 text-faint motion-safe:transition-transform', open && 'rotate-180')} />
+        </span>
       )}
     </>
   );
-  const headingClass = 'flex min-h-[40px] min-w-0 flex-1 items-center gap-2 px-3 text-left touch:min-h-[44px]';
+  const headingClass = clsx(
+    'flex min-h-[44px] min-w-0 flex-1 items-center gap-2 pl-3 pt-1 text-left',
+    onOpen ? 'pr-1' : 'pr-3',
+  );
 
   return (
     <article
@@ -117,20 +115,15 @@ export function BotMailCard({ mail, sent, time, onOpen }: BotMailCardProps) {
       aria-label={label}
       onClick={onCardClick}
       className={clsx(
-        'overflow-hidden rounded-lg border shadow-sm',
-        // Sent mail sits to the right, on the side of what goes out.
-        sent ? 'ml-6 sm:ml-12' : 'w-full',
+        'w-full overflow-hidden rounded-lg border shadow-sm',
+        // Sends of one step follow each other with no other gap.
+        sent && 'my-1',
         failed ? 'border-danger/50 bg-danger/[0.06]' : sent ? 'border-unread/40 bg-unread/[0.06]' : 'border-accent/40 bg-accent/[0.06]',
         long && 'cursor-pointer transition-colors',
         long && (failed ? 'hover:border-danger/80' : sent ? 'hover:border-unread/70' : 'hover:border-accent/70'),
       )}
     >
-      <div className="h-[3px]" style={{ backgroundImage: AIRMAIL }} aria-hidden />
-      <header className={clsx('relative flex items-center border-b', failed ? 'border-danger/20' : sent ? 'border-unread/20' : 'border-accent/15')}>
-        {/* The envelope's flap. */}
-        <svg className={clsx('pointer-events-none absolute inset-0 h-full w-full opacity-20', tint)} viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden>
-          <path d="M0 0 L50 10 L100 0" fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke" />
-        </svg>
+      <header className="flex items-center">
         {long ? (
           <button
             type="button"
@@ -138,12 +131,12 @@ export function BotMailCard({ mail, sent, time, onOpen }: BotMailCardProps) {
             aria-expanded={open}
             aria-controls={letterId}
             aria-label={`${label}, ${open ? 'expanded' : 'collapsed'}`}
-            className={clsx(headingClass, 'relative rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')}
+            className={clsx(headingClass, 'rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')}
           >
             {heading}
           </button>
         ) : (
-          <div className={clsx(headingClass, 'relative')}>{heading}</div>
+          <div className={headingClass}>{heading}</div>
         )}
         {onOpen && (
           <button
@@ -151,18 +144,18 @@ export function BotMailCard({ mail, sent, time, onOpen }: BotMailCardProps) {
             onClick={onOpen}
             aria-label={`Open ${mail.name}`}
             title={`Open ${mail.name}`}
-            className="relative mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg touch:h-11 touch:w-11"
+            className="mr-1.5 mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg touch:h-11 touch:w-11"
           >
             <ArrowUpRight className="h-4 w-4" aria-hidden />
           </button>
         )}
       </header>
       {sent?.error && (
-        <p role="alert" className="break-words px-3.5 pt-2 text-[12px] leading-snug text-danger">
+        <p role="alert" className="break-words px-3 pt-1.5 text-[12px] leading-snug text-danger">
           {sent.error}
         </p>
       )}
-      <div className="px-3.5 py-2">
+      <div className="px-3 pb-2.5 pt-1.5">
         <div
           id={letterId}
           data-clamped={clamped || undefined}
