@@ -12,6 +12,15 @@ describe('settingsNav', () => {
     expect(new Set(ALL_SECTIONS.map((s) => s.iconClass)).size).toBe(ALL_SECTIONS.length);
   });
 
+  it('has a Utility models page right after Models & providers, found by its words', () => {
+    const ids = ALL_SECTIONS.map((s) => s.id);
+    expect(ids[ids.indexOf('models') + 1]).toBe('utility');
+    for (const word of ['utility', 'private', 'handoff', 'compact']) {
+      expect(filterNav(word).flatMap((g) => g.sections).map((s) => s.id)).toContain('utility');
+    }
+    expect(filterNav('handoff').flatMap((g) => g.sections).map((s) => s.id)).not.toContain('models');
+  });
+
   it('round-trips deep links', () => {
     for (const s of ALL_SECTIONS) expect(parseSettingsHash(settingsHash(s.id))).toBe(s.id);
   });

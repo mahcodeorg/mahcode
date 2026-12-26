@@ -27,6 +27,15 @@ export function recordsText(model: string): boolean {
   );
 }
 
+/** A free model by its id, whichever provider or gateway it comes through. What
+ * such a service keeps is unknown, so none is suggested for Private work. */
+export function isFreeModel(model: string): boolean {
+  return /(?:[:/-]free(?![a-z0-9])|big-pickle)/i.test(model);
+}
+
+export const FREE_PRIVATE_WARNING =
+  'This is a free model reached through a gateway and may record text. Check its terms, or choose another for Private.';
+
 export function privacyNote(model: string): PrivacyNote {
   if (model.startsWith('kilo/nvidia/') && model.endsWith(':free')) {
     return {

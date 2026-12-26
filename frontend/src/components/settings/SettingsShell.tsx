@@ -66,7 +66,7 @@ export interface SettingsShellProps<Id extends string = string> {
 }
 
 const SIZE_CLASSES: Record<'default' | 'compact', string> = {
-  default: 'sm:h-[min(780px,86vh)] sm:max-w-[1040px]',
+  default: 'sm:h-[max(min(780px,86vh),70vh)] sm:max-w-[1040px]',
   compact: 'sm:h-[min(660px,82vh)] sm:max-w-[880px]',
 };
 
