@@ -1,12 +1,22 @@
+import { AppWindowMac, Container, Smartphone, SquareTerminal, Usb, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CopyText } from '../components/CopyText';
+import { Icon } from '../components/Icon';
 import { DOCKER_COMMAND, DOWNLOAD_LINKS, INSTALL_COMMAND } from '../content/downloadLinks';
 
-function Row({ name, line, children }: { name: string; line: string; children: ReactNode }) {
+interface RowProps {
+  icon: LucideIcon;
+  name: string;
+  line: string;
+  children: ReactNode;
+}
+
+function Row({ icon, name, line, children }: RowProps) {
   return (
     <div className="row">
-      <div>
+      <div className="with-icon">
+        <Icon of={icon} size={36} />
         <h2>{name}</h2>
         <p>{line}</p>
       </div>
@@ -24,22 +34,27 @@ export function DownloadPage() {
 
       <div className="rows">
         <Row
+          icon={SquareTerminal}
           name="Linux and macOS"
           line="mahcode itself, used in your browser. Linux x86_64 and arm64, Macs with Apple Silicon."
         >
           <CopyText text={INSTALL_COMMAND} command />
           <a href={DOWNLOAD_LINKS.releasesUrl}>All releases</a>
         </Row>
-        <Row name="Docker" line="For a server, or to run a relay.">
+        <Row icon={Container} name="Docker" line="For a server, or to run a relay.">
           <CopyText text={DOCKER_COMMAND} command />
         </Row>
-        <Row name="Mac app" line="For Apple Silicon, macOS 13 or later. Install mahcode with the command above first.">
+        <Row
+          icon={AppWindowMac}
+          name="Mac app"
+          line="For Apple Silicon, macOS 13 or later. Install mahcode with the command above first."
+        >
           <a href={DOWNLOAD_LINKS.latestReleaseUrl}>Get the .dmg</a>
         </Row>
-        <Row name="iPhone" line="On TestFlight, by invitation for now.">
+        <Row icon={Smartphone} name="iPhone" line="On TestFlight, by invitation for now.">
           <Link to="/install#phone">How to connect it</Link>
         </Row>
-        <Row name="Android" line="No store version yet. Your agent can build it and install it over USB.">
+        <Row icon={Usb} name="Android" line="No store version yet. Your agent can build it and install it over USB.">
           <Link to="/install#phone">How to install it</Link>
         </Row>
       </div>

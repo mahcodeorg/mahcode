@@ -46,7 +46,7 @@ function timeline({ frames, end }) {
 
 const ffmpeg = (...args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
 
-export function encode(name, take, { crop, width, height, crf = 22 }) {
+export function encode(name, take, { crop, width, height, crf = 22, posterFromEnd }) {
   const list = timeline(take);
   const seq = path.join(take.dir, 'seq');
   fs.mkdirSync(seq, { recursive: true });
@@ -71,7 +71,9 @@ export function encode(name, take, { crop, width, height, crf = 22 }) {
     '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryslow', '-tune', 'animation', '-crf', String(crf),
     '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-r', '30', '-movflags', '+faststart', video,
   );
-  ffmpeg('-i', video, '-frames:v', '1', '-c:v', 'libwebp', '-quality', '88', path.join(OUT, `${name}-poster.webp`));
+  // The first frame, unless the shot asks for one from near its end.
+  const at = posterFromEnd ? ['-ss', (length - posterFromEnd).toFixed(3)] : [];
+  ffmpeg(...at, '-i', video, '-frames:v', '1', '-c:v', 'libwebp', '-quality', '88', path.join(OUT, `${name}-poster.webp`));
   contactSheet(name, video);
   return length + fade;
 }

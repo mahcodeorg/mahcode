@@ -1,4 +1,6 @@
+import { Laptop, QrCode, Waypoints } from 'lucide-react';
 import { CopyText } from '../components/CopyText';
+import { Icon } from '../components/Icon';
 import { AGENT_PROMPTS, DOWNLOAD_LINKS, INSTALL_COMMAND } from '../content/downloadLinks';
 
 export function InstallPage() {
@@ -12,7 +14,8 @@ export function InstallPage() {
         </p>
       </section>
 
-      <section id="daemon">
+      <section id="daemon" className="with-icon">
+        <Icon of={Laptop} size={36} />
         <h2>On your computer</h2>
         <p>
           For Linux, and Macs with Apple Silicon. This installs mahcode, starts it in the background
@@ -24,7 +27,8 @@ export function InstallPage() {
         <a href={DOWNLOAD_LINKS.installGuideUrl}>Read the full guide</a>
       </section>
 
-      <section id="relay">
+      <section id="relay" className="with-icon">
+        <Icon of={Waypoints} size={36} />
         <h2>A relay, if you want one</h2>
         <p>
           You only need this to reach your computer from a phone or another network. It runs on any
@@ -35,7 +39,8 @@ export function InstallPage() {
         <a href={DOWNLOAD_LINKS.relayGuideUrl}>Read the relay guide</a>
       </section>
 
-      <section id="phone">
+      <section id="phone" className="with-icon">
+        <Icon of={QrCode} size={36} />
         <h2>Your phone or another Mac</h2>
         <p>
           Android: your agent builds the app and installs it over USB. iPhone: the app is

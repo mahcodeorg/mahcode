@@ -21,7 +21,11 @@ function gate(name) {
   }
   return gates.get(name);
 }
-export const release = (name) => gate(name).open();
+export const release = (name) => {
+  gate(name).open();
+  // So a second take holds again.
+  gates.delete(name);
+};
 export const holding = () => [...held];
 
 const textOf = (content) =>
@@ -75,6 +79,7 @@ async function stream(res, reply, body) {
 }
 
 export function startModel() {
+  fs.mkdirSync(WORK, { recursive: true });
   const log = path.join(WORK, 'model.log');
   fs.writeFileSync(log, '');
   const server = http.createServer((req, res) => {

@@ -1,22 +1,34 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { frameStyle, type Framing } from './framing';
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+/** The same width as the narrow framing in site.css. */
+const PHONE = '(max-width: 640px)';
 
-function subscribe(onChange: () => void) {
-  const query = window.matchMedia(REDUCED_MOTION);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
+function useMedia(media: string) {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const query = window.matchMedia(media);
+      query.addEventListener('change', onChange);
+      return () => query.removeEventListener('change', onChange);
+    },
+    [media],
+  );
+  return useSyncExternalStore(subscribe, () => window.matchMedia(media).matches);
 }
 
 interface AppClipProps extends Framing {
   src: string;
   poster: string;
   alt: string;
+  /** A take filmed for phones, used there instead of a crop of the wide one. */
+  phone?: { src: string; poster: string };
 }
 
-export function AppClip({ src, poster, alt, ...framing }: AppClipProps) {
-  const still = useSyncExternalStore(subscribe, () => window.matchMedia(REDUCED_MOTION).matches);
+export function AppClip({ src, poster, alt, phone, ...framing }: AppClipProps) {
+  const still = useMedia(REDUCED_MOTION);
+  const narrow = useMedia(PHONE);
+  const clip = phone && narrow ? phone : { src, poster };
   const videoRef = useRef<HTMLVideoElement>(null);
   const [inView, setInView] = useState(false);
   const [stopped, setStopped] = useState(false);
@@ -35,7 +47,7 @@ export function AppClip({ src, poster, alt, ...framing }: AppClipProps) {
     );
     observer.observe(video);
     return () => observer.disconnect();
-  }, [still]);
+  }, [still, clip.src]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -46,7 +58,7 @@ export function AppClip({ src, poster, alt, ...framing }: AppClipProps) {
     } else {
       video.pause();
     }
-  }, [inView, stopped, still]);
+  }, [inView, stopped, still, clip.src]);
 
   const toggle = () => {
     if (playing) {
@@ -60,13 +72,15 @@ export function AppClip({ src, poster, alt, ...framing }: AppClipProps) {
   return (
     <div className="media" style={frameStyle(framing)}>
       {still ? (
-        <img src={poster} alt={alt} />
+        <img src={clip.poster} alt={alt} />
       ) : (
         <>
           <video
+            // A new element per take, so it starts clean when the width changes.
+            key={clip.src}
             ref={videoRef}
-            src={src}
-            poster={poster}
+            src={clip.src}
+            poster={clip.poster}
             aria-label={alt}
             muted
             loop

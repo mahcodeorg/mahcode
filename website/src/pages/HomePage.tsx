@@ -1,49 +1,92 @@
 import type { CSSProperties } from 'react';
+import {
+  AlarmClock,
+  AppWindow,
+  ArrowLeftRight,
+  CalendarClock,
+  EyeOff,
+  FileText,
+  FolderLock,
+  GitCompareArrows,
+  MessageSquareReply,
+  MessagesSquare,
+  NotebookPen,
+  Plug,
+  Scale,
+  SquareTerminal,
+  TimerReset,
+  Users,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import compactPoster from '../assets/app/compact-poster.webp';
 import compactVideo from '../assets/app/compact.mp4';
 import factsPoster from '../assets/app/facts-poster.webp';
 import factsVideo from '../assets/app/facts.mp4';
-import heroPoster from '../assets/app/hero-poster.webp';
-import heroVideo from '../assets/app/hero.mp4';
 import personalPoster from '../assets/app/personal-poster.webp';
 import personalVideo from '../assets/app/personal.mp4';
 import phone from '../assets/app/phone.webp';
+import teamNarrowPoster from '../assets/app/team-narrow-poster.webp';
+import teamNarrowVideo from '../assets/app/team-narrow.mp4';
+import teamPoster from '../assets/app/team-poster.webp';
+import teamVideo from '../assets/app/team.mp4';
 import workersPoster from '../assets/app/workers-poster.webp';
 import workersVideo from '../assets/app/workers.mp4';
 import { AppClip } from '../components/AppClip';
 import { BotAvatar } from '../components/BotAvatar';
 import { CopyText } from '../components/CopyText';
 import { frameStyle } from '../components/framing';
+import { Icon } from '../components/Icon';
 import { BOT_GALLERY, PERCHED_BOTS } from '../content/bots';
 import { AGENT_PROMPTS, INSTALL_COMMAND } from '../content/downloadLinks';
 
 const ALSO_INCLUDED = [
-  ['Schedules', 'Run a bot every morning, every hour or just once.'],
-  ['Teams of bots', 'Add as many as you like. They can message each other.'],
-  ['MCP', 'Any MCP client can start sessions, send messages and read logs.'],
-  ['Terminal', 'A full terminal app, if you prefer to stay there.'],
-  ['Your browser', 'Build it from source and bots can also work in your own Chrome.'],
-  ['Any file', 'Drop in a PDF, a Word document or a spreadsheet and the bot can read it.'],
+  [CalendarClock, 'Schedules', 'Run a bot every morning, every hour or just once.'],
+  [Plug, 'MCP', 'Any MCP client can start sessions, send messages and read logs.'],
+  [SquareTerminal, 'Terminal', 'A full terminal app, if you prefer to stay there.'],
+  [AppWindow, 'Your browser', 'Build it from source and bots can also work in your own Chrome.'],
+  [FileText, 'Any file', 'Drop in a PDF, a Word document or a spreadsheet and the bot can read it.'],
   [
+    GitCompareArrows,
     'Two computers',
     'Project bots on different machines can write to each other through a file in your Git repo.',
   ],
   [
+    NotebookPen,
     'Helper model',
     "A second model shortens long chats and keeps the bot's notes. If you haven't set up a model of your own for this, it is a free online one. Pick your own for private work.",
   ],
-  ['Open source', 'MIT or Apache 2.0, written in Rust.'],
+  [Scale, 'Open source', 'MIT or Apache 2.0, written in Rust.'],
+] as const;
+
+const TEAMWORK = [
+  [
+    Users,
+    'It sees who is there',
+    'Every bot in any of your projects, with its name and what it is for.',
+  ],
+  [
+    MessagesSquare,
+    'It asks the right one',
+    "The question lands in that bot's chat. A busy bot gets it at its next step.",
+  ],
+  [
+    MessageSquareReply,
+    'The answer comes back',
+    'The other bot writes back, and the first one carries on with the work.',
+  ],
 ] as const;
 
 export function HomePage() {
   return (
     <div className="container">
       <section className="hero">
-        <h1>Coding bots that don't lose the thread.</h1>
+        <h1>Agents that thrive.</h1>
         <p>
-          Give each job its own bot and keep one chat going for as long as the job lasts. mahcode
-          runs on your own computer and works with the Claude Code, Codex or Antigravity login you
+          Give each job its own bot. They can see who else is there, pick the right specialist and
+          talk it through. You don't have to pass messages between them.
+        </p>
+        <p>
+          mahcode runs on your own computer, with the Claude Code, Codex or Antigravity login you
           already have, or with API keys.
         </p>
         <div className="hero__install">
@@ -52,11 +95,12 @@ export function HomePage() {
         </div>
         <div className="stage">
           <AppClip
-            src={heroVideo}
-            poster={heroPoster}
+            src={teamVideo}
+            poster={teamPoster}
             ratio="16 / 10"
-            narrow={{ ratio: '4 / 5', position: '52% 50%' }}
-            alt="The mahcode app: a bot takes a bug report, hands the fix to a worker and reports back."
+            narrow={{ ratio: '4 / 5', position: '50% 50%' }}
+            phone={{ src: teamNarrowVideo, poster: teamNarrowPoster }}
+            alt="The mahcode app: a website bot looks up the other bots and asks the backend bot for water temperatures. The backend bot adds them and writes back, and the website bot finishes the page."
           />
           <div className="perch">
             {PERCHED_BOTS.map((bot, i) => (
@@ -69,6 +113,27 @@ export function HomePage() {
             ))}
           </div>
         </div>
+      </section>
+
+      <section>
+        <h2>They find each other</h2>
+        <p>
+          Say the website bot needs a change in the backend. It looks at which bots there are, picks
+          the backend one and asks. You can open either chat, read what was said and step in.
+        </p>
+        <ol className="columns columns--three features features--steps">
+          {TEAMWORK.map(([icon, title, text]) => (
+            <li key={title}>
+              <Icon of={icon} size={36} />
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </li>
+          ))}
+        </ol>
+        <p>
+          Personal bots can message each other too, so yours can ask your partner's bot what to
+          bring home.
+        </p>
       </section>
 
       <section className="split">
@@ -126,8 +191,9 @@ export function HomePage() {
           narrow={{ ratio: '4 / 5', position: '100% 50%' }}
           alt="An owl bot with its workers finishing one by one, then the code change one of them made."
         />
-        <div className="columns">
+        <div className="columns features">
           <div>
+            <Icon of={TimerReset} size={36} />
             <h3>Out of quota? It continues later</h3>
             <p>
               If your five-hour limit is almost used up and there is still work to do, the bot books
@@ -135,6 +201,7 @@ export function HomePage() {
             </p>
           </div>
           <div>
+            <Icon of={ArrowLeftRight} size={36} />
             <h3>Change models mid-chat</h3>
             <p>
               Start with Claude and finish with Codex. The conversation comes along, either in full
@@ -158,8 +225,9 @@ export function HomePage() {
           narrow={{ ratio: '4 / 5', position: '50% 50%' }}
           alt="A personal bot plans a week of dinners, then another one asks for a folder and is allowed to use it."
         />
-        <div className="columns columns--three">
+        <div className="columns columns--three features">
           <div>
+            <Icon of={FolderLock} size={36} />
             <h3>It stays in its folder</h3>
             <p>
               Unless you unlock it, a personal bot can only open files in its own folder. If it needs
@@ -167,6 +235,7 @@ export function HomePage() {
             </p>
           </div>
           <div>
+            <Icon of={EyeOff} size={36} />
             <h3>Private when it should be</h3>
             <p>
               Turn on private chat and you no longer see their messages in the app. They are hidden,
@@ -174,8 +243,9 @@ export function HomePage() {
             </p>
           </div>
           <div>
-            <h3>Bots can ask each other</h3>
-            <p>Your bot can ask your partner's bot what to bring home.</p>
+            <Icon of={AlarmClock} size={36} />
+            <h3>Reminders just by asking</h3>
+            <p>Ask it to remind you, or to do something every week. It sets up the schedule itself.</p>
           </div>
         </div>
       </section>
@@ -201,9 +271,12 @@ export function HomePage() {
       <section>
         <h2>Also included</h2>
         <dl className="also">
-          {ALSO_INCLUDED.map(([term, text]) => (
+          {ALSO_INCLUDED.map(([icon, term, text]) => (
             <div key={term}>
-              <dt>{term}</dt>
+              <dt>
+                <Icon of={icon} size={30} />
+                {term}
+              </dt>
               <dd>{text}</dd>
             </div>
           ))}

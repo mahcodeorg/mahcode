@@ -1,4 +1,4 @@
-// Two invented projects, written as small real git repositories.
+// Invented projects, written as small real git repositories.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,8 +58,19 @@ export function getTides(station: string) {
   'test/tides.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert';\nimport { getTides } from '../src/tides.ts';\n\ntest('serves a known station', () => assert.equal(getTides('lisbon').status, 200));\ntest('answers for the station asked', () => assert.equal(getTides('peniche').body.station, 'peniche'));\n",
 };
 
+const surfSite = {
+  'README.md': '# surf-site\n\nThe public pages, one per station.\n',
+  'package.json': '{\n  "name": "surf-site",\n  "private": true,\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}\n',
+  'src/station-page.ts': `// One page per station, filled from GET /tides/:station.
+export function stationPage(data: { station: string; tides: string[]; waterC?: number }) {
+  return \`<h1>\${data.station}</h1><ul>\${data.tides.map((t) => \`<li>\${t}</li>\`).join('')}</ul>\`;
+}
+`,
+  'test/page.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert';\nimport { stationPage } from '../src/station-page.ts';\n\ntest('names the station', () => assert.match(stationPage({ station: 'Lisbon', tides: [] }), /Lisbon/));\n",
+};
+
 export function writeProjects(home) {
-  for (const [name, files] of Object.entries({ tidepool, 'harbor-api': harbor })) {
+  for (const [name, files] of Object.entries({ tidepool, 'harbor-api': harbor, 'surf-site': surfSite })) {
     const root = path.join(home, name);
     for (const [file, body] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });

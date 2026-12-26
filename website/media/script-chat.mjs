@@ -3,6 +3,7 @@
 import { MODEL } from './config.mjs';
 import { personalChat } from './script-personal.mjs';
 import { reviewerChat, reviewerWorkers } from './script-reviewer.mjs';
+import { teamChat } from './script-team.mjs';
 
 const tool = (name, args) => ({ name, args });
 const read = (path) => tool('read', { path });
@@ -124,7 +125,7 @@ export function chatTurn(system, messages) {
   const sessionId = /Session id: ([0-9a-f-]{36})/.exec(system)?.[1];
   const table = [
     ...personalChat,
-    ...(system.includes('Project Bot') ? [...chat, ...reviewerChat] : [...workers, ...reviewerWorkers]),
+    ...(system.includes('Project Bot') ? [...chat, ...reviewerChat, ...teamChat] : [...workers, ...reviewerWorkers]),
   ];
   // The newest user message that starts a scene; later ones (steers, notes) do not.
   for (let at = messages.length - 1; at >= 0; at--) {
@@ -136,7 +137,7 @@ export function chatTurn(system, messages) {
     const turn = messages.filter((m) => m.role === 'user').length;
     return {
       content: step.text ?? '',
-      tools: (step.tools ?? []).map((t) => (typeof t === 'function' ? t({ sessionId }) : t)),
+      tools: (step.tools ?? []).map((t) => (typeof t === 'function' ? t({ sessionId, messages }) : t)),
       promptTokens: step.promptTokens ?? (lead ? CONTEXT[Math.min(turn - 1, CONTEXT.length - 1)] + done * 900 : undefined),
       ...(step.slow ? { speed: 1 } : {}),
       ...(step.hold ? { hold: step.hold } : {}),
