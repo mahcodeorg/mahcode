@@ -1,10 +1,15 @@
 // The daemon's list of messages a running turn has not picked up yet, applied
 // to the transcript: they show on every client and after a reload.
 
-import type { SystemEvent } from '../api/types';
+import type { SystemEvent, WaitingMessage } from '../api/types';
 import type { SessionViewState, TranscriptItem } from './state';
 
 type WaitingEvent = Extract<SystemEvent, { type: 'waiting_messages_changed' }>;
+
+/** True when the daemon holds the message across idle/faulted transitions. */
+export function isHeldWaiting(message: Pick<WaitingMessage, 'after_compaction' | 'hold_reason'>): boolean {
+  return Boolean(message.after_compaction || message.hold_reason === 'quota_reset');
+}
 
 /** Replace the items, keeping `pendingIndex` on the same streaming row. */
 function withItems(state: SessionViewState, items: TranscriptItem[]): SessionViewState {
@@ -23,7 +28,8 @@ export function applyWaiting(state: SessionViewState, event: WaitingEvent): Sess
       const { delivery: _delivery, mirrored: _mirrored, held: _held, ...rest } = item;
       return [rest];
     }
-    if (listed.get(item.key)?.after_compaction) return [item.held ? item : { ...item, held: true }];
+    const entry = listed.get(item.key);
+    if (entry && isHeldWaiting(entry)) return [item.held ? item : { ...item, held: true }];
     if (!gone.has(item.key)) return [item];
     // Refused: its sender is told and queues it; a copy, or a held message
     // that was taken back, just disappears.
@@ -32,7 +38,7 @@ export function applyWaiting(state: SessionViewState, event: WaitingEvent): Sess
   const shown = new Set(items.map((item) => item.key));
   for (const message of event.messages) {
     if (shown.has(message.id)) continue;
-    const held = message.after_compaction ? { held: true } : {};
+    const held = isHeldWaiting(message) ? { held: true } : {};
     items.push({ kind: 'user', key: message.id, text: message.content, delivery: 'steering', mirrored: true, ...held });
   }
   return { ...withItems(state, items), waiting: event.messages };
@@ -40,10 +46,10 @@ export function applyWaiting(state: SessionViewState, event: WaitingEvent): Sess
 
 /**
  * The run is over: nothing is waiting for it, and copies go with it. Messages
- * held for a compaction outlive it.
+ * held for a compaction or quota reset outlive it.
  */
 export function clearWaiting(state: SessionViewState): SessionViewState {
-  const held = state.waiting.filter((m) => m.after_compaction);
+  const held = state.waiting.filter(isHeldWaiting);
   if (state.waiting.length === held.length) return state;
   const items = state.items.filter((item) => !(item.kind === 'user' && item.mirrored && item.delivery && !item.held));
   return { ...withItems(state, items), waiting: held };
@@ -61,5 +67,5 @@ export function placeDelivered(state: SessionViewState, key: string): SessionVie
 export function dropHeld(state: SessionViewState): SessionViewState {
   if (!state.items.some((i) => i.kind === 'user' && i.held)) return state;
   const items = state.items.filter((i) => !(i.kind === 'user' && i.held));
-  return { ...withItems(state, items), waiting: state.waiting.filter((m) => !m.after_compaction) };
+  return { ...withItems(state, items), waiting: state.waiting.filter((m) => !isHeldWaiting(m)) };
 }

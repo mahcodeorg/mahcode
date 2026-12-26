@@ -492,6 +492,50 @@ function applyRoutedEvent(previous: SessionViewState, event: SystemEvent, now: n
         items: [...next.items, userItem],
       };
     }
+    case 'message_added': {
+      const existingIdx = state.items.findIndex(
+        (item) =>
+          (item.kind === 'assistant' && (item.messageId === event.message_id || item.key === event.message_id)) ||
+          (item.kind === 'notice' && item.key === event.message_id),
+      );
+      if (existingIdx !== -1) {
+        const existing = state.items[existingIdx]!;
+        if (existing.kind === 'assistant') {
+          const updated: AssistantItem = {
+            ...existing,
+            content: event.content,
+            streaming: false,
+          };
+          const pendingIndex = state.pendingIndex === existingIdx ? null : state.pendingIndex;
+          return {
+            ...state,
+            pendingIndex,
+            items: replaceItem(state.items, existingIdx, updated),
+          };
+        }
+        return {
+          ...state,
+          items: replaceItem(state.items, existingIdx, { ...existing, text: event.content }),
+        };
+      }
+      const next = finalizePending(state, now);
+      const appended: AssistantItem = {
+        kind: 'assistant',
+        key: event.message_id,
+        messageId: event.message_id,
+        content: event.content,
+        thinking: null,
+        thinkingDone: true,
+        tools: [],
+        streaming: false,
+        startedAt: null,
+        durationMs: null,
+      };
+      return {
+        ...next,
+        items: [...next.items, appended],
+      };
+    }
     default:
       return state;
   }

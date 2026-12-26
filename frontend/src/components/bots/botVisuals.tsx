@@ -196,7 +196,7 @@ export function compactingLabel(bot: Pick<BotView, 'summarizing'>): string {
 
 /** Corner status dot: compacting > amber attention > purple working > purple waiting > green unread. */
 export function botStatusDot(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'summarizing' | 'access_waiting'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'summarizing' | 'access_waiting' | 'quota_blocked'>,
   runningManagedCount = 0,
   compacting = false,
 ): BotStatusDotInfo | null {
@@ -219,6 +219,9 @@ export function botStatusDot(
   if (bot.status === 'running') {
     return { className: 'bg-accent pulse-dot', label: 'Working' };
   }
+  if (bot.quota_blocked) {
+    return { className: 'bg-warn', label: 'Quota limit' };
+  }
   if (runningManagedCount > 0) {
     return {
       className: 'bg-accent/80 pulse-dot',
@@ -235,7 +238,7 @@ export function botStatusDot(
 }
 
 export function botStatusLabel(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'summarizing' | 'access_waiting'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'summarizing' | 'access_waiting' | 'quota_blocked'>,
   runningManagedCount = 0,
   compacting = false,
 ): string {
@@ -244,6 +247,7 @@ export function botStatusLabel(
   if (bot.attention === 'question') return 'needs input';
   if (bot.access_waiting) return 'asks for a folder';
   if (bot.status === 'running') return 'working';
+  if (bot.quota_blocked) return 'quota limit';
   if (runningManagedCount > 0) {
     return runningManagedCount === 1
       ? 'waiting on 1 session'

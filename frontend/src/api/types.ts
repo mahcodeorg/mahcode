@@ -62,6 +62,20 @@ export interface PatchProjectRequest {
   parent_project_id?: string | null;
 }
 
+/** Structured metadata persisted on a session that hit a provider quota limit. */
+export interface QuotaBlockInfo {
+  provider: string;
+  provider_label: string;
+  group_label?: string | null;
+  window_label?: string | null;
+  resets_at?: string | null;
+  resume_at?: string | null;
+  raw_message: string;
+  hit_at: string;
+  auto_resume_scheduled: boolean;
+  auto_resume_at?: string | null;
+}
+
 /** Workspace-era fields (`SessionWorkspaceFields`) are optional: absent on older daemons. */
 export interface SessionRecord
   extends SessionWorkspaceFields,
@@ -110,6 +124,8 @@ export interface SessionRecord
   combining?: ActiveCombine | null;
   /** True while a compaction (bot or `/compact`) is actively running on the daemon. */
   compacting?: boolean;
+  /** Active quota-limit block metadata when this session hit a provider quota limit. */
+  quota_blocked?: QuotaBlockInfo | null;
   /** Start time and stage of the running progress card, if there is one. */
   summary_progress?: SummaryProgressSnapshot | null;
   /**
@@ -215,6 +231,10 @@ export interface WaitingMessage {
   forcing: boolean;
   /** Held until a compaction ends; it then runs as a turn of its own. */
   after_compaction?: boolean;
+  /** Why this message is held (`"compaction"` or `"quota_reset"`). */
+  hold_reason?: 'compaction' | 'quota_reset' | string | null;
+  /** RFC3339 UTC timestamp when a quota-held message is eligible to resume. */
+  resume_at?: string | null;
 }
 
 export interface MessageRecord {
@@ -481,6 +501,7 @@ export type SystemEvent =
   | { type: 'process_output'; session_id: Uuid; process_id: string; tail: string }
   | { type: 'process_finished'; session_id: Uuid; process: BackgroundProcess }
   | { type: 'user_message_added'; session_id: Uuid; message_id: Uuid; content: string; origin_session_id?: Uuid | null; origin_title?: string | null; via?: 'telegram' | 'mailbox' | null }
+  | { type: 'message_added'; session_id: Uuid; message_id: Uuid; role: string; content: string }
   | { type: 'session_history_changed'; session_id: Uuid }
   | {
       type: 'session_migration_started';

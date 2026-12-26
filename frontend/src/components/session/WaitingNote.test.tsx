@@ -99,4 +99,46 @@ describe('WaitingNote', () => {
     host.remove();
     vi.useRealTimers();
   });
+
+  it('renders amber quota_reset status with Edit, Remove, and Send now actions', () => {
+    const onRemove = vi.fn();
+    const onEdit = vi.fn();
+    const onForce = vi.fn(() => true);
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    act(() =>
+      root.render(
+        <WaitingContext.Provider
+          value={{
+            waiting: [
+              {
+                ...entry,
+                can_force: true,
+                hold_reason: 'quota_reset',
+                resume_at: '2026-12-26T17:25:00Z',
+              },
+            ],
+            onRemove,
+            onEdit,
+            onForce,
+          }}
+        >
+          <WaitingNote item={{ ...item, held: true }} />
+        </WaitingContext.Provider>,
+      ),
+    );
+    const status = host.querySelector('[role="status"]');
+    expect(status?.textContent).toMatch(/^Queued · sends when quota resets at /);
+    expect(status?.className).toContain('text-warn');
+    const [edit, remove, sendNow] = [...host.querySelectorAll('button')];
+    expect([edit, remove, sendNow].map((b) => b!.textContent)).toEqual(['Edit', 'Remove', 'Send now']);
+    act(() => edit!.click());
+    act(() => remove!.click());
+    act(() => sendNow!.click());
+    expect(onEdit).toHaveBeenCalledWith('u2', 'also');
+    expect(onRemove).toHaveBeenCalledWith('u2');
+    expect(onForce).toHaveBeenCalledWith('u2');
+    act(() => root.unmount());
+    host.remove();
+  });
 });

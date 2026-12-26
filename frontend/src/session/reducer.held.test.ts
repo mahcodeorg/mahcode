@@ -78,3 +78,74 @@ describe('a message held for a compaction', () => {
     expect(users(hydrate(sent(), record('running')))).toEqual([]);
   });
 });
+
+describe('a message held for quota reset', () => {
+  const quotaHeld = (id: string, content: string) => ({
+    id,
+    content,
+    can_force: true,
+    forcing: false,
+    hold_reason: 'quota_reset',
+    resume_at: '2026-12-26T17:25:00Z',
+  });
+
+  it('survives faulted/idle transitions and history re-fetch', () => {
+    const start = apply(
+      loaded(),
+      { type: 'session_status_changed', status: 'faulted' },
+      { type: 'waiting_messages_changed', messages: [quotaHeld('q1', 'follow up')] },
+    );
+    expect(users(start)).toMatchObject([{ key: 'q1', held: true }]);
+    expect(start.waiting).toHaveLength(1);
+
+    const afterIdle = apply(start, { type: 'session_status_changed', status: 'idle' });
+    expect(users(afterIdle)).toMatchObject([{ key: 'q1', held: true }]);
+    expect(afterIdle.waiting).toHaveLength(1);
+
+    const rehydrated = hydrate(afterIdle, record('faulted'), [], true);
+    expect(users(rehydrated)).toMatchObject([{ key: 'q1', held: true }]);
+    expect(rehydrated.waiting).toHaveLength(1);
+  });
+});
+
+describe('message_added event', () => {
+  it('replaces an existing assistant message in place and appends when absent', () => {
+    const base = hydrate(loaded(), record('idle'), [
+      {
+        id: 'a1',
+        session_id: 's1',
+        role: 'assistant',
+        content: 'Raw quota refusal',
+        created_at: '2026-12-26T16:00:00Z',
+      } as unknown as MessageRecord,
+    ]);
+    const replaced = apply(base, {
+      type: 'message_added',
+      message_id: 'a1',
+      role: 'assistant',
+      content: '[[mahcode:quota-limit]]\n{"provider":"claude","provider_label":"Claude"}',
+    });
+    expect(replaced.items).toHaveLength(1);
+    expect(replaced.items[0]).toMatchObject({
+      kind: 'assistant',
+      key: 'a1',
+      messageId: 'a1',
+      content: '[[mahcode:quota-limit]]\n{"provider":"claude","provider_label":"Claude"}',
+      streaming: false,
+    });
+
+    const appended = apply(replaced, {
+      type: 'message_added',
+      message_id: 'a2',
+      role: 'assistant',
+      content: 'Follow-up card',
+    });
+    expect(appended.items).toHaveLength(2);
+    expect(appended.items[1]).toMatchObject({
+      kind: 'assistant',
+      key: 'a2',
+      messageId: 'a2',
+      content: 'Follow-up card',
+    });
+  });
+});

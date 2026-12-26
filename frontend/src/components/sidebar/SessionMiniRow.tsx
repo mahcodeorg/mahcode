@@ -69,6 +69,7 @@ export function SessionMiniRow({
     attention: session.attention,
     unread: session.unread,
   });
+  const quotaBlocked = session.quota_blocked != null;
   const title = session.title?.trim() || 'Untitled session';
   const model = showModel ? shortModelName(session.selected_model) : null;
   // Last interaction: the latest message, falling back to the last row update.
@@ -158,6 +159,15 @@ export function SessionMiniRow({
             />
           ) : engine ? (
             <EngineIcon engine={engine} className="h-3.5 w-3.5 shrink-0" />
+          ) : quotaBlocked && state === 'failed' ? (
+            <span
+              className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center"
+              role="img"
+              aria-label="Quota limit"
+              title="Quota limit"
+            >
+              <span className="inline-block h-[7px] w-[7px] rounded-full bg-warn" />
+            </span>
           ) : (
             <AgentStatusMark state={state} size={13} />
           )}
@@ -167,7 +177,20 @@ export function SessionMiniRow({
               {activityLabel}
             </span>
           ) : null}
-          {engine && !quietState && !activity ? <AgentStatusMark state={state} size={11} /> : null}
+          {engine && !quietState && !activity ? (
+            quotaBlocked && state === 'failed' ? (
+              <span
+                className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center"
+                role="img"
+                aria-label="Quota limit"
+                title="Quota limit"
+              >
+                <span className="inline-block h-[6px] w-[6px] rounded-full bg-warn" />
+              </span>
+            ) : (
+              <AgentStatusMark state={state} size={11} />
+            )
+          ) : null}
           {session.pinned_at ? <Pin size={10} aria-label="Pinned" className="shrink-0 text-faint" /> : null}
         </span>
         {/* Context percentage, model chip and last interaction; created time and token counts
