@@ -80,4 +80,79 @@ describe('FolderBrowser', () => {
       container.remove();
     }
   });
+
+  it('renders Up one folder when parent is "", sends ?path=, and disables Use this folder on empty root', async () => {
+    const request = vi.fn(async (_method: string, url: string) => {
+      if (url === '/api/onboarding/folders?path=') {
+        return {
+          path: '',
+          parent: null,
+          git: false,
+          folders: [{ name: 'C:\\', path: 'C:\\', git: false }],
+          truncated: false,
+        };
+      }
+      return {
+        path: 'C:\\',
+        parent: '',
+        git: false,
+        folders: [{ name: 'Users', path: 'C:\\Users', git: false }],
+        truncated: false,
+      };
+    });
+    const client = { request } as unknown as WorkspaceHttpClient;
+    const onPick = vi.fn();
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <FolderBrowser
+            client={client}
+            start="C:\\"
+            onPick={onPick}
+            onClose={vi.fn()}
+          />,
+        );
+      });
+      await flush();
+
+      // At C:\, Use this folder is enabled and Up one folder is visible even though parent === "".
+      const upBtn = [...document.body.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Up one folder'),
+      );
+      expect(upBtn).toBeTruthy();
+      const useBtn = [...document.body.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Use this folder'),
+      ) as HTMLButtonElement;
+      expect(useBtn.disabled).toBe(false);
+
+      await act(async () => {
+        upBtn!.click();
+      });
+      await flush();
+
+      // Navigating to parent === "" must send `?path=` explicitly.
+      expect(request).toHaveBeenLastCalledWith('GET', '/api/onboarding/folders?path=');
+      expect(document.body.textContent).toContain('C:\\');
+
+      // On virtual drive root (listing.path === ""), Use this folder must be disabled.
+      const useBtnAfter = [...document.body.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Use this folder'),
+      ) as HTMLButtonElement;
+      expect(useBtnAfter.disabled).toBe(true);
+      await act(async () => {
+        useBtnAfter.click();
+      });
+      expect(onPick).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
 });

@@ -56,6 +56,7 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const asked = useRef(new Set<string>());
+  const checkGenRef = useRef(0);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -96,6 +97,7 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   const refresh = async () => {
     setRefreshing(true);
     setLooks(0);
+    checkGenRef.current += 1;
     asked.current.clear();
     setChecks({});
     await api.refreshModels().catch(() => undefined);
@@ -115,10 +117,12 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   // Ask each shown model for one word, so a dead or unreachable one is seen.
   useEffect(() => {
     if (draft.step !== 1) return;
+    const gen = checkGenRef.current;
     for (const id of [general, privateModel]) {
       if (!id || asked.current.has(id)) continue;
       asked.current.add(id);
-      const set = (state: Check) => alive.current && setChecks((c) => ({ ...c, [id]: state }));
+      const set = (state: Check) =>
+        alive.current && checkGenRef.current === gen && setChecks((c) => ({ ...c, [id]: state }));
       set('checking');
       checkModel(client, id).then(
         (result) => set(result.ok ? 'ok' : 'failed'),

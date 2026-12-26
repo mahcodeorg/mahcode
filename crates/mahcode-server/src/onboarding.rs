@@ -225,14 +225,23 @@ fn is_git(path: &Path) -> bool {
 
 /// Strip Windows extended-length (`\\?\`) verbatim prefixes so paths stay
 /// readable in the UI and match normal paths stored in the database.
+/// Only strips `UNC\<non-empty>` and `<drive>:\` / `<drive>:/` prefixes.
 pub(crate) fn strip_verbatim_str(s: &str) -> String {
-    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{rest}")
-    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
-        rest.to_string()
-    } else {
-        s.to_string()
+    let Some(rest) = s.strip_prefix(r"\\?\") else {
+        return s.to_string();
+    };
+    if rest.len() > 4 && rest.as_bytes()[..4].eq_ignore_ascii_case(br"UNC\") {
+        return format!(r"\\{}", &rest[4..]);
     }
+    let bytes = rest.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+    {
+        return rest.to_string();
+    }
+    s.to_string()
 }
 
 pub(crate) fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
@@ -340,9 +349,12 @@ fn folder_error(path: &Path, error: &std::io::Error) -> ServerError {
 /// An existing folder as typed, `~` expanded, as an absolute real path.
 pub(crate) fn existing_folder(typed: &str, home: &Path) -> Result<PathBuf, ServerError> {
     let typed = typed.trim();
-    let path = match typed.strip_prefix('~') {
-        Some(rest) => home.join(rest.trim_start_matches(['/', '\\'])),
-        None => PathBuf::from(typed),
+    let path = if typed == "~" {
+        home.to_path_buf()
+    } else if let Some(rest) = typed.strip_prefix("~/").or_else(|| typed.strip_prefix(r"~\")) {
+        home.join(rest.trim_start_matches(['/', '\\']))
+    } else {
+        PathBuf::from(typed)
     };
     if !path.is_absolute() {
         return Err(ServerError::BadRequest(

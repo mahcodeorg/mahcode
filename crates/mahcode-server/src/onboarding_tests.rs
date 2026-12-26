@@ -114,7 +114,11 @@ fn typed_folders_must_exist_and_be_absolute() {
         existing_folder(r"~\code", home.path()).unwrap(),
         real.join("code")
     );
-    for bad in ["code", "~/missing", "~/file"] {
+    // Exact `~` expands to home itself.
+    assert_eq!(existing_folder("~", home.path()).unwrap(), real);
+    // `~alice` (without separator) must NOT expand to `<home>/alice`.
+    std::fs::create_dir(home.path().join("alice")).unwrap();
+    for bad in ["code", "~alice", "~/missing", "~/file"] {
         assert!(existing_folder(bad, home.path()).is_err(), "{bad}");
     }
     let err = existing_folder("code", home.path()).unwrap_err();
@@ -135,6 +139,20 @@ fn strip_verbatim_prefix_handles_drive_and_unc_paths() {
         strip_verbatim_str(r"\\?\UNC\server\share\dir"),
         r"\\server\share\dir"
     );
+    assert_eq!(
+        strip_verbatim_str(r"\\?\unc\server\share"),
+        r"\\server\share"
+    );
+    assert_eq!(strip_verbatim_str(r"\\?\"), r"\\?\");
+    assert_eq!(
+        strip_verbatim_str(r"\\?\GLOBALROOT\Device\Harddisk0"),
+        r"\\?\GLOBALROOT\Device\Harddisk0"
+    );
+    assert_eq!(
+        strip_verbatim_str(r"\\?\Volume{abc-123}\"),
+        r"\\?\Volume{abc-123}\"
+    );
+    assert_eq!(strip_verbatim_str(r"\\?\C:/forward/slash"), r"C:/forward/slash");
     assert_eq!(strip_verbatim_str("/home/dev/code"), "/home/dev/code");
     assert_eq!(strip_verbatim_str(r"C:\plain\path"), r"C:\plain\path");
     assert_eq!(

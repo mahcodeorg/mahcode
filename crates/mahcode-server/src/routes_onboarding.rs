@@ -176,9 +176,7 @@ async fn create_project(
     let is_git = tokio::task::spawn_blocking(move || onboarding::has_git(&path_for_git))
         .await
         .map_err(|error| ServerError::Io(std::io::Error::other(error)))?;
-    let text = onboarding::strip_verbatim_prefix(path.clone())
-        .to_string_lossy()
-        .into_owned();
+    let text = path.to_string_lossy().into_owned();
     let existing = state
         .db
         .list_projects()?
