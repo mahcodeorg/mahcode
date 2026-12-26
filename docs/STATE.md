@@ -6,12 +6,26 @@
 
 ---
 
+### Utility models: General and Private; no unasked free model (2026-12-26)
+
+- The built-in default is now `kilo/nvidia/nemotron-3.5-super-vl:free` (answered, tool calls included). A saved id of the dead one gets a readable error, never a silent switch.
+- Background jobs never use the built-in free model unless someone chose it. With no model they wait quietly (nothing lost); jobs a person starts answer "Choose a utility model first".
+- Two utility models, General (the old `handoff_model` preference) and Private, chosen per bot, with no fallback between them (`utility_choice.rs`, `db_utility.rs`, `GET/PUT /api/utility-models`). A bot's workers, forks, handoffs and combined chats stay Private; reflection skips Private chats. Existing bots are General and behave as before. A bot's own compaction model still wins for its shortening, notes and engine switches.
+- `mahcode serve --model X` now counts as a chosen default.
+- Tried in empty folders with `wirellm/main`: "Decide later" then a bot, and Skip then a normal chat.
+
 ### First launch: set up mahcode and create a first bot (2026-12-26)
 
-- Three steps (your AI, helper model, first bot) on a daemon with no projects, bots or sessions. The daemon keeps the state (`GET/PUT /api/onboarding`), so other devices do not show it again; installs with data are marked `existing` and never see it by surprise. Settings > General > "Set up mahcode" reopens it. After Skip the empty state offers "Create your first bot".
+- Three steps (your AI, utility models, first bot) on a daemon with no projects, bots or sessions. The daemon keeps the state (`GET/PUT /api/onboarding`), so other devices do not show it again; installs with data are marked `existing` and never see it by surprise. Settings > General > "Set up mahcode" reopens it. After Skip the empty state offers "Create your first bot".
 - New routes: `/api/onboarding/setup` (engine status), `/check-model`, `/folders`, `/project`. Nothing changes which model an existing install uses; "Decide later" saves nothing.
 - With no saved server the app finds mahcode by itself (the page's origin, then `127.0.0.1:4040`), keeps looking while the page is visible, and says what is wrong when something answers but cannot be used. The daemon allows the macOS app origin `mahcode-app://app` by default.
-- Known: the default `kilo/nvidia/nemotron-3-ultra-550b-a55b:free` answered 404 on this date, and background jobs still fall back to it when no helper model is chosen.
+- Fixed the same day (below): the default `nemotron-3-ultra` free model answered 404 and background jobs fell back to it.
+
+### 3D characters talk again while a reply streams (2026-12-26)
+
+- The mouth never moved: `SessionPane` passed the reply's length from coarse state, which text chunks do not refresh. The character now follows the streaming item itself (`session/watchReply.ts`) and tells the viewer directly, so neither the pane nor React re-renders per chunk. Only a live 3D character subscribes. It stops after a 450 ms pause, at the end of the reply, on stop, error and retry.
+- A `.vrma` clip playing still overrides the face, so the mouth does not move during an `avatar_animate` clip.
+- Gates: `vitest run`, `tsc -b`, production build, `check-naming.sh`. Frontend only.
 
 ### Bot Context: clean-up retires old items (2026-12-26)
 

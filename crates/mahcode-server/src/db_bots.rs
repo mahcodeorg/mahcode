@@ -459,7 +459,7 @@ impl Database {
                     s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at,
                     s.ttl_seconds, s.automation_id, s.external_model, s.external_synced_at,
                     s.working_dir, s.last_engine, s.migration_strategy, s.migration_summary_model,
-                    s.owner_session_id, s.permission_mode, s.workspace_id, s.last_read_at, s.hidden
+                    s.owner_session_id, s.permission_mode, s.workspace_id, s.last_read_at, s.hidden, s.quota_blocked_json
              FROM sessions s JOIN tree ON tree.id = s.id",
         )?;
         let rows = stmt.query_map(params![bot_session_id.0], crate::db::session_from_row)?;

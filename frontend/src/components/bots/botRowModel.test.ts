@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BotView } from '../../api/bots';
+import type { QuotaBlockInfo } from '../../api/types';
 import { botCountsText, botRole, botRowStatus, botsCollapsedKey } from './botRowModel';
+import { botStatusDot, botStatusLabel } from './botVisuals';
 
 type StatusInput = Parameters<typeof botRowStatus>[0];
 const idle: StatusInput = { status: 'idle', unread: false, attention: null };
@@ -62,4 +64,43 @@ it('keys the collapsed BOTS section apart from project keys', () => {
 it('says a switch summary is summarizing, not compacting', () => {
   expect(botRowStatus({ ...idle, summarizing: true, compacting: true })?.label).toBe('Summarizing');
   expect(botRowStatus({ ...idle, compacting: true })?.label).toBe('Compacting…');
+});
+
+describe('quota_blocked bot status', () => {
+  const quota: QuotaBlockInfo = {
+    provider: 'claude',
+    provider_label: 'Claude',
+    window_label: '5h',
+    resets_at: '2026-12-26T17:20:00Z',
+    resume_at: '2026-12-26T17:25:00Z',
+    raw_message: 'limit reached',
+    hit_at: '2026-12-26T16:00:00Z',
+    auto_resume_scheduled: true,
+    auto_resume_at: '2026-12-26T17:25:00Z',
+  };
+
+  it('shows warm amber Quota status instead of red Failed', () => {
+    const status = botRowStatus({ ...idle, status: 'faulted', quota_blocked: quota }, 0, false, Date.parse('2026-12-26T16:00:00Z'));
+    expect(status?.className).toBe('text-warn');
+    expect(status?.label).toMatch(/^Quota · /);
+    expect(botStatusDot({ ...idle, status: 'faulted', quota_blocked: quota })).toEqual({
+      className: 'bg-warn',
+      label: 'Quota limit',
+    });
+    expect(botStatusLabel({ ...idle, status: 'faulted', quota_blocked: quota })).toBe('quota limit');
+  });
+
+  it('falls back to Quota limit when no reset time is known', () => {
+    const unknownQuota: QuotaBlockInfo = { ...quota, resets_at: null, resume_at: null };
+    expect(botRowStatus({ ...idle, status: 'faulted', quota_blocked: unknownQuota })).toEqual({
+      label: 'Quota limit',
+      className: 'text-warn',
+    });
+  });
+
+  it('keeps idle bots without quota_blocked untouched and prioritizes working/attention', () => {
+    expect(botRowStatus(idle)).toBeNull();
+    expect(botRowStatus({ ...idle, status: 'running', quota_blocked: quota })?.label).toBe('Working');
+    expect(botRowStatus({ ...idle, attention: 'permission', quota_blocked: quota })?.label).toBe('Needs permission');
+  });
 });

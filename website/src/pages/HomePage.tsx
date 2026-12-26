@@ -6,6 +6,8 @@ import factsPoster from '../assets/app/facts-poster.webp';
 import factsVideo from '../assets/app/facts.mp4';
 import heroPoster from '../assets/app/hero-poster.webp';
 import heroVideo from '../assets/app/hero.mp4';
+import personalPoster from '../assets/app/personal-poster.webp';
+import personalVideo from '../assets/app/personal.mp4';
 import phone from '../assets/app/phone.webp';
 import workersPoster from '../assets/app/workers-poster.webp';
 import workersVideo from '../assets/app/workers.mp4';
@@ -22,6 +24,15 @@ const ALSO_INCLUDED = [
   ['MCP', 'Any MCP client can start sessions, send messages and read logs.'],
   ['Terminal', 'A full terminal app, if you prefer to stay there.'],
   ['Your browser', 'Build it from source and bots can also work in your own Chrome.'],
+  ['Any file', 'Drop in a PDF, a Word document or a spreadsheet and the bot can read it.'],
+  [
+    'Two computers',
+    'Project bots on different machines can write to each other through a file in your Git repo.',
+  ],
+  [
+    'Helper model',
+    "A second model shortens long chats and keeps the bot's notes. If you haven't set up a model of your own for this, it is a free online one. Pick your own for private work.",
+  ],
   ['Open source', 'MIT or Apache 2.0, written in Rust.'],
 ] as const;
 
@@ -65,7 +76,8 @@ export function HomePage() {
           <h2>Long chats stay usable</h2>
           <p>
             When a chat gets too long, the bot summarizes the older part and keeps your latest
-            messages word for word. Nothing is deleted. You can still scroll back to the first
+            messages word for word. You can keep typing while it does that, and your message is
+            answered right after. Nothing is deleted, so you can still scroll back to the first
             message.
           </p>
         </div>
@@ -80,10 +92,15 @@ export function HomePage() {
 
       <section className="split">
         <div>
-          <h2>It writes down what matters</h2>
+          <h2>It writes down what matters, and checks it</h2>
           <p>
             Decisions, preferences and open questions go on a page that the bot keeps up to date by
-            itself. You can read it, edit it, pin things and undo changes.
+            itself. Every fact it picks up has to quote the message it came from, and a second check
+            compares the two before it is saved.
+          </p>
+          <p>
+            Later it goes over the page again and closes what is done or replaced. You can read it,
+            edit it, pin things and undo changes.
           </p>
         </div>
         <AppClip
@@ -127,12 +144,49 @@ export function HomePage() {
         </div>
       </section>
 
+      <section>
+        <h2>Personal bots, for you and your family</h2>
+        <p>
+          Not everything is a coding project. Make a bot for yourself or for someone close to you
+          and send them an invite link. They chat with it on Telegram and don't have to install
+          mahcode.
+        </p>
+        <AppClip
+          src={personalVideo}
+          poster={personalPoster}
+          ratio="16 / 10"
+          narrow={{ ratio: '4 / 5', position: '50% 50%' }}
+          alt="A personal bot plans a week of dinners, then another one asks for a folder and is allowed to use it."
+        />
+        <div className="columns columns--three">
+          <div>
+            <h3>It stays in its folder</h3>
+            <p>
+              Unless you unlock it, a personal bot can only open files in its own folder. If it needs
+              another one it asks you, and you answer in the app or on Telegram.
+            </p>
+          </div>
+          <div>
+            <h3>Private when it should be</h3>
+            <p>
+              Turn on private chat and you no longer see their messages in the app. They are hidden,
+              not encrypted.
+            </p>
+          </div>
+          <div>
+            <h3>Bots can ask each other</h3>
+            <p>Your bot can ask your partner's bot what to bring home.</p>
+          </div>
+        </div>
+      </section>
+
       <section className="phone">
         <div>
           <h2>Answer from your phone</h2>
           <p>
             Bots message you on Telegram. Reply to a message and your answer goes to the bot that
-            sent it. You can approve a permission request there too, or stop a bot.
+            sent it. You can approve a permission request there too, or stop a bot. Voice messages
+            work too, after a one-time download. They are turned into text on your own computer.
           </p>
           <p>
             For the whole app on your phone, run your own relay. It passes encrypted traffic along
@@ -158,7 +212,7 @@ export function HomePage() {
 
       <section>
         <h2>Pick a face</h2>
-        <p>There are 37 of them.</p>
+        <p>There are 46 of them.</p>
         <div className="gallery">
           {BOT_GALLERY.map((bot, i) => (
             <BotAvatar key={bot.name} bot={bot} label={bot.name} delaySeconds={i * 0.7} />

@@ -9,12 +9,19 @@ npm ci && npm run shoot
 ```
 
 `node shoot.mjs hero phone` redoes only the named shots: `hero`, `workers`,
-`phone`, `facts`, `compact`. Contact sheets for review land in
+`phone`, `facts`, `compact`, `workers`, `personal`. Contact sheets for review land in
 `.tmp/website-media/review/`.
 
 Needs Linux with `bwrap`, `ffmpeg` (libx264, libwebp), Chrome, git, Node 23.6+
 and an installed `mahcode` (`MAHCODE_BIN`, `CHROME_BIN`, `DEMO_PORT`,
 `DEMO_MODEL_PORT` override the defaults). Ports 4199 and 4198 must be free.
+
+To film the current source without installing it (from the repository root):
+
+```sh
+(cd frontend && npm ci && npm run build) && cargo build --release -p mahcode-cli
+cd website/media && npm ci && MAHCODE_BIN=$PWD/../../target/release/mahcode npm run shoot
+```
 
 ## How it works
 
@@ -27,6 +34,11 @@ and an installed `mahcode` (`MAHCODE_BIN`, `CHROME_BIN`, `DEMO_PORT`,
 - `reviewer.mjs` with `script-reviewer.mjs` films `workers.mp4`: the model
   holds each worker's last sentence until the shot releases it, so they finish
   on cue. It runs last, so its bot is not in the other shots.
+- `personal.mjs` with `script-personal.mjs` films `personal.mp4`: three
+  personal bots, and a locked bot asking for a folder. It runs last, so those
+  bots are not in the other shots.
+- Promo footage uses the 2D avatars only, never 3D characters (they are an
+  optional extra).
 - `shoot.mjs` drives the app; `capture.mjs` records screencast frames, encodes
   them and dissolves the end of each clip into its first frame.
 

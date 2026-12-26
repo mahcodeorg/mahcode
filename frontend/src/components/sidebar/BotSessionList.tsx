@@ -68,6 +68,8 @@ export function BotSessionList({
           status: compacting ? 'running' : session.status,
           attention: session.attention,
         });
+        const quotaBlocked = session.quota_blocked != null;
+        const quotaAmber = quotaBlocked && state !== 'working' && state !== 'needs-you';
         const selected = session.id === activeSessionId;
         const label = managedSessionLabel(session);
         const lastAt = session.last_message_at ?? session.updated_at;
@@ -78,9 +80,9 @@ export function BotSessionList({
               type="button"
               data-testid="bot-managed-session-row"
               data-session-id={session.id}
-              data-state={state}
+              data-state={quotaAmber ? 'quota-blocked' : state}
               aria-current={selected ? 'true' : undefined}
-              title={label}
+              title={quotaAmber ? `${label} (Quota limit)` : label}
               onClick={() => onSelect?.(session)}
               className={clsx(
                 // pl-[54px] + 12px mark + 4px gap = the bot row's text column.
@@ -89,18 +91,31 @@ export function BotSessionList({
               )}
             >
               <span className="flex w-3 shrink-0 justify-center">
-                <AgentStatusMark state={state === 'done' ? 'idle' : state} size={10} />
+                {quotaAmber ? (
+                  <span
+                    className="inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
+                    role="img"
+                    aria-label="Quota limit"
+                    title="Quota limit"
+                  >
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-warn" />
+                  </span>
+                ) : (
+                  <AgentStatusMark state={state === 'done' ? 'idle' : state} size={10} />
+                )}
               </span>
               <span
                 className={clsx(
                   'min-w-0 flex-1 truncate text-[12px]',
                   state === 'working'
                     ? 'shimmer-text font-medium'
-                    : state === 'failed'
-                      ? 'text-danger'
-                      : selected || state === 'needs-you'
-                        ? 'font-medium text-fg'
-                        : 'text-muted',
+                    : quotaAmber
+                      ? 'text-warn'
+                      : state === 'failed'
+                        ? 'text-danger'
+                        : selected || state === 'needs-you'
+                          ? 'font-medium text-fg'
+                          : 'text-muted',
                 )}
               >
                 {label}

@@ -5,6 +5,7 @@ import { Clock, Pencil, X, Zap } from 'lucide-react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { WaitingMessage } from '../../api/types';
 import { formatDuration } from '../../lib/format';
+import { formatQuotaLocalTime } from '../../lib/quotaLimitCard';
 import type { UserItem } from '../../session/state';
 import { useNow } from './tools/SubagentRow';
 
@@ -46,51 +47,62 @@ export function WaitingNote({ item }: { item: UserItem }) {
   const [asked, setAsked] = useState(false);
   const entry = waiting.find((m) => m.id === item.key);
   const delivery = entry ? 'steering' : item.delivery;
-  const held = Boolean(entry?.after_compaction || item.held);
+  const quotaHeld = entry?.hold_reason === 'quota_reset';
+  const held = Boolean(entry?.after_compaction || quotaHeld || item.held);
   if (!delivery && !held) return null;
   const forcing = asked || Boolean(entry?.forcing);
-  const label = compacting
-    ? 'Sending after compaction'
-    : held
-      ? summarizing
-        ? 'Sends after the summary'
-        : 'Queued behind the current reply'
-      : delivery === 'sending'
-        ? 'Sending'
-        : delivery === 'queued'
-          ? 'Queued'
-          : 'Waiting for the current step to finish';
+  const quotaResumeTime = quotaHeld ? formatQuotaLocalTime(entry?.resume_at) : null;
+  const label = quotaHeld
+    ? quotaResumeTime
+      ? `Queued · sends when quota resets at ${quotaResumeTime}`
+      : 'Queued · sends when quota resets'
+    : compacting
+      ? 'Sending after compaction'
+      : held
+        ? summarizing
+          ? 'Sends after the summary'
+          : 'Queued behind the current reply'
+        : delivery === 'sending'
+          ? 'Sending'
+          : delivery === 'queued'
+            ? 'Queued'
+            : 'Waiting for the current step to finish';
+  const canEditOrRemove = Boolean(entry?.after_compaction || quotaHeld);
   return (
     <div className="mt-1 flex items-center justify-end gap-x-1 text-xs text-faint">
       <span className="mr-1 flex min-w-0 items-center gap-1">
-        {compacting ? (
+        {compacting && !quotaHeld ? (
           <span className="spinner-ring h-3 w-3 shrink-0 text-progress" aria-hidden />
         ) : (
-          <Clock className="h-3 w-3 shrink-0" aria-hidden />
+          <Clock className={quotaHeld ? 'h-3 w-3 shrink-0 text-warn' : 'h-3 w-3 shrink-0'} aria-hidden />
         )}
-        <span role="status">{label}</span>
-        {compacting && compactingSince !== null ? <Elapsed since={compactingSince} /> : null}
+        <span role="status" className={quotaHeld ? 'text-warn' : undefined}>{label}</span>
+        {compacting && !quotaHeld && compactingSince !== null ? <Elapsed since={compactingSince} /> : null}
       </span>
-      {entry?.after_compaction && onEdit && (
+      {canEditOrRemove && onEdit && (
         <Action icon={<Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden />} onClick={() => onEdit(item.key, item.text)}>
           Edit
         </Action>
       )}
-      {entry?.after_compaction && onRemove && (
+      {canEditOrRemove && onRemove && (
         <Action icon={<X className="h-3.5 w-3.5 shrink-0" aria-hidden />} onClick={() => onRemove(item.key)}>
           Remove
         </Action>
       )}
-      {entry?.can_force && !compacting && onForce && (
+      {entry?.can_force && (quotaHeld || !compacting) && onForce && (
         <Action
           icon={<Zap className="h-3.5 w-3.5 shrink-0" aria-hidden />}
           disabled={forcing}
-          title="Stops what is running and delivers your waiting messages"
+          title={
+            quotaHeld
+              ? 'Send this queued message now without waiting for the quota reset'
+              : 'Stops what is running and delivers your waiting messages'
+          }
           onClick={() => {
             if (onForce(item.key)) setAsked(true);
           }}
         >
-          {forcing ? 'Interrupting…' : 'Interrupt and send now'}
+          {quotaHeld ? (forcing ? 'Sending…' : 'Send now') : forcing ? 'Interrupting…' : 'Interrupt and send now'}
         </Action>
       )}
     </div>

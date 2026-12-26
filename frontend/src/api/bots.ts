@@ -3,7 +3,7 @@
 // `bot_compactor.rs`.
 
 import type { UtilitySection } from './utilityModels';
-import type { SessionStatus, Uuid } from './types';
+import type { QuotaBlockInfo, SessionStatus, Uuid } from './types';
 import type { SessionAttention } from './workspaces';
 import type { WorkspaceHttpClient } from './workspacesHttp';
 import { MODEL_ACTION_TIMEOUT_MS } from './workspacesHttp';
@@ -137,6 +137,8 @@ export interface BotView extends BotRecord {
   /** Custom header emoji; empty for the avatar's default. */
   telegram_emoji?: string;
   telegram_default_emoji?: string;
+  /** Active quota-limit block on the bot's session or most recent faulted managed session. */
+  quota_blocked?: QuotaBlockInfo | null;
 }
 
 /** Body for `POST /api/projects/{project_id}/bots` (`CreateBotRequest`). */

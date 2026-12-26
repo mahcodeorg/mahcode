@@ -624,8 +624,24 @@ async fn update_session(
         if !state.model_is_available(selected_model) {
             return Err(ServerError::BadRequest(format!("selected_model is not configured: {selected_model}")));
         }
+        let old_model = session.selected_model.clone();
+        let old_engine = session.last_engine.clone();
         state.db.update_session_selected_model(&session_id, Some(selected_model))?;
         session.selected_model = Some(selected_model.to_string());
+        if crate::quota_block::is_different_quota_lane(
+            old_model.as_deref(),
+            old_engine.as_deref(),
+            Some(selected_model),
+        ) {
+            crate::quota_block::handle_model_provider_switch(
+                &state,
+                session_id,
+                old_model.as_deref(),
+                old_engine.as_deref(),
+                selected_model,
+            );
+            session.quota_blocked = None;
+        }
         let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionModelChanged { session_id, selected_model: session.selected_model.clone() });
         let _ = state.event_bus.publish(crate::watchdog_runtime::compaction_settings_event(&state, session_id));
     }

@@ -133,6 +133,7 @@ fn supported_permission_modes_by_engine() {
         last_read_at: None,
         unread: false,
         attention: None,
+        quota_blocked: None,
     };
 
     let mut native = base.clone();

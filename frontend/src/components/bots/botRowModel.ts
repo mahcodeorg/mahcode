@@ -1,6 +1,7 @@
 // Pure helpers behind the sidebar's bot rows.
 
 import type { BotView } from '../../api/bots';
+import { formatQuotaBotStatus } from '../../lib/quotaLimitCard';
 import { firstInstructionLine, summarizeInstructions } from './instructionSummary';
 import { botActivityBorderClass, botActivityState, botAvatarNotice, compactingLabel } from './botVisuals';
 
@@ -15,9 +16,10 @@ export interface BotRowStatus {
  * `botAvatarMood`, with a failed session right after attention.
  */
 export function botRowStatus(
-  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'summarizing' | 'access_waiting'>,
+  bot: Pick<BotView, 'status' | 'unread' | 'attention' | 'compacting' | 'summarizing' | 'access_waiting' | 'quota_blocked'>,
   runningManagedCount = 0,
   compacting = false,
+  nowMs?: number,
 ): BotRowStatus | null {
   if (compacting || bot.compacting) return { label: compactingLabel(bot), className: 'text-accent' };
   if (bot.attention) {
@@ -27,8 +29,9 @@ export function botRowStatus(
     };
   }
   if (bot.access_waiting) return { label: 'Wants a folder', className: 'text-working-ink' };
-  if (bot.status === 'faulted') return { label: 'Failed', className: 'text-danger' };
   if (bot.status === 'running') return { label: 'Working', className: 'text-accent' };
+  if (bot.quota_blocked) return { label: formatQuotaBotStatus(bot.quota_blocked, nowMs), className: 'text-warn' };
+  if (bot.status === 'faulted') return { label: 'Failed', className: 'text-danger' };
   if (runningManagedCount > 0) return { label: 'Waiting', className: 'text-accent' };
   if (bot.unread) return { label: 'New reply', className: 'text-success' };
   return null;

@@ -19,14 +19,30 @@ pub(crate) struct QueuedTurn {
     db: Arc<Database>,
     session_id: SessionId,
     epoch: u64,
-    /// Set when the turn's messages wait for a compaction (`held_messages`).
+    /// Set when the turn's messages wait for a compaction or quota (`held_messages`).
     held: Option<MessageId>,
+    /// Skip the cached-quota pre-flight check (force-send, quota-release tick,
+    /// and scheduled wake-up delivery must never re-hold on a stale cache).
+    skip_quota_preflight: bool,
 }
 
 impl QueuedTurn {
     /// Record the current epoch. Call before awaiting the turn lock (and,
     /// for spawned turns, before spawning) so a later stop discards it.
     pub(crate) fn enter(db: &Arc<Database>, session_id: SessionId) -> Self {
+        Self::enter_with_preflight(db, session_id, false)
+    }
+
+    /// [`Self::enter`] bypassing the cached-quota pre-flight check.
+    pub(crate) fn enter_skip_quota_preflight(db: &Arc<Database>, session_id: SessionId) -> Self {
+        Self::enter_with_preflight(db, session_id, true)
+    }
+
+    fn enter_with_preflight(
+        db: &Arc<Database>,
+        session_id: SessionId,
+        skip_quota_preflight: bool,
+    ) -> Self {
         // A message behind a compaction: someone is waiting for it now.
         crate::bot_compactor::hurry(&session_id);
         let epoch = db.enter_turn_queue(session_id);
@@ -35,10 +51,11 @@ impl QueuedTurn {
             session_id,
             epoch,
             held: None,
+            skip_quota_preflight,
         }
     }
 
-    /// Keep this turn's messages when they have to wait for a compaction.
+    /// Keep this turn's messages when they have to wait for a compaction or quota.
     /// Call before spawning, so messages wait in the order they arrived.
     pub(crate) fn hold(
         &mut self,
@@ -49,7 +66,15 @@ impl QueuedTurn {
         batch_id: Option<MessageId>,
     ) {
         if self.held.is_none() {
-            self.held = crate::held_messages::hold(state, self.session_id, messages, model, ack_tx, batch_id);
+            self.held = crate::held_messages::hold_with_opts(
+                state,
+                self.session_id,
+                messages,
+                model,
+                ack_tx,
+                batch_id,
+                self.skip_quota_preflight,
+            );
         }
     }
 
@@ -84,6 +109,11 @@ pub(crate) async fn dispatch_turn_queued(
     mut ticket: QueuedTurn,
 ) {
     ticket.hold(&state, &messages, model.as_deref(), ack_tx.as_ref(), batch_id);
+    if let Some(group) = ticket.held
+        && crate::held_messages::group_is_quota_held(&state, session_id, group)
+    {
+        return;
+    }
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
     let current = ticket.is_current();

@@ -6,6 +6,7 @@ import { launch, clickText } from './browser.mjs';
 import { record, encode, still } from './capture.mjs';
 import { seed, settle, say } from './seed.mjs';
 import { workersClip } from './reviewer.mjs';
+import { personalClip } from './personal.mjs';
 import { api, until } from './api.mjs';
 import { LINES } from './script-chat.mjs';
 import { BASE, PORT, sleep } from './config.mjs';
@@ -64,30 +65,51 @@ async function phone({ lead }) {
 
 async function facts() {
   const { page, close } = await openPane();
-  pace.contextMs = 1600;
+  pace.contextMs = 1300;
   const take = await record(page, 'facts');
-  await sleep(600);
+  await sleep(500);
   await page.locator('[aria-label="Open Bot Context"]').click();
-  await sleep(1100);
+  await sleep(900);
   await clickText(page, 'Update now', 'button');
-  await sleep(450);
+  await sleep(350);
   await page.locator('[aria-label="Close"]').click();
   await seen(page, 'Bot Context updated');
-  await sleep(900);
+  await sleep(600);
   await page.locator('[aria-label="Open Bot Context"]').click();
   await seen(page, "never the phone's.");
-  await sleep(2400);
+  await sleep(2200);
+  await clickText(page, 'History', 'button,[role=tab]');
+  await seen(page, 'Updated');
+  await sleep(1200);
+  // The changed fact: open it for its before, after and the words behind it.
+  const entry = await page.waitForFunction(() =>
+    [...document.querySelectorAll('li[data-change-id]')].find((el) => el.textContent.includes('Updated')),
+  );
+  await (await entry.asElement().$('button[aria-expanded]')).click();
+  await sleep(3600);
   const seconds = encode('facts', await take.stop(), PANE_CLIP);
   console.log(`facts ${seconds.toFixed(1)}s`);
+  await page.locator('[aria-label="Close"]').click();
   await close();
 }
 
 async function compact() {
   const { page, close } = await openPane();
+  const composer = await page.waitForSelector('textarea');
+  pace.summaryCharsPerSecond = 120;
+  pace.thinkMs = 700;
+  pace.charsPerSecond = 90;
   const take = await record(page, 'compact');
-  await sleep(900);
+  await sleep(700);
   await clickText(page, 'Compact now', 'button');
-  await seen(page, 'Context compacted (', 60_000);
+  await seen(page, 'Writing the summary');
+  await sleep(700);
+  await composer.click();
+  await composer.type(LINES.during, { delay: 34 });
+  await sleep(300);
+  await page.keyboard.press('Enter');
+  await seen(page, 'Sending after compaction');
+  await seen(page, 'I will check each one when it finishes.', 60_000);
   await sleep(2600);
   const seconds = encode('compact', await take.stop(), PANE_CLIP);
   console.log(`compact ${seconds.toFixed(1)}s`);
@@ -113,10 +135,13 @@ try {
   if (wanted('phone')) await phone(world);
   await say(world.lead, LINES.rule);
   await say(world.lead, LINES.next);
+  await say(world.lead, LINES.moved);
   if (wanted('facts')) await facts();
   if (wanted('compact')) await compact();
   // Last: it adds a bot, which the other shots must not have in their sidebar.
   if (wanted('workers')) await workersClip();
+  // After the others: the personal bots would show in their tabs.
+  if (wanted('personal')) await personalClip();
 } finally {
   await stopDaemon(daemon);
   model.close();

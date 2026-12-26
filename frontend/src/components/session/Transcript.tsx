@@ -8,6 +8,7 @@ import { splitAttachments } from '../../lib/attachments';
 import { SentFiles } from './FileChips';
 import { formatDuration } from '../../lib/format';
 import { parseMailboxMessage } from '../../lib/mailboxMessage';
+import { parseQuotaLimitCard } from '../../lib/quotaLimitCard';
 import { parseScheduledPing } from '../../lib/scheduledPing';
 import { parseWorkerFeedback } from '../../lib/workerFeedback';
 import type { ActivitySource } from '../../session/activity';
@@ -23,6 +24,7 @@ import { SentImage } from './Attachments';
 import { TranscriptSessionContext } from './ImagePreviews';
 import { Markdown } from './Markdown';
 import { MailboxCard } from './MailboxCard';
+import { QuotaLimitCard } from './QuotaLimitCard';
 import { ScheduledPingCard } from './ScheduledPingCard';
 import { SessionStoreContext } from './sessionStoreContext';
 import { ThinkingBlock } from './ThinkingBlock';
@@ -710,12 +712,30 @@ const AssistantRow = memo(function AssistantRow({ item, liveSlice = 'full' }: { 
     return liveItem;
   }, [liveItem, item, liveSlice]);
 
-  const showFooter = !resolvedItem.streaming && (Boolean(resolvedItem.content) || (resolvedItem.durationMs !== null && resolvedItem.durationMs > 0));
+  const quotaLimit = useMemo(
+    () => (!resolvedItem.streaming && resolvedItem.content ? parseQuotaLimitCard(resolvedItem.content) : null),
+    [resolvedItem.streaming, resolvedItem.content],
+  );
+  const showFooter =
+    !resolvedItem.streaming &&
+    !quotaLimit &&
+    (Boolean(resolvedItem.content) || (resolvedItem.durationMs !== null && resolvedItem.durationMs > 0));
   const toolSegments = useMemo(() => groupToolCards(resolvedItem.tools), [resolvedItem.tools]);
+  if (quotaLimit && !resolvedItem.thinking && toolSegments.length === 0) {
+    return (
+      <div className="group/msg min-w-0">
+        <QuotaLimitCard info={quotaLimit} />
+      </div>
+    );
+  }
   return (
     <div className="group/msg min-w-0">
       {resolvedItem.thinking && <ThinkingBlock text={resolvedItem.thinking} active={resolvedItem.streaming && !resolvedItem.thinkingDone} durationMs={resolvedItem.durationMs} />}
-      {resolvedItem.content && <Markdown text={resolvedItem.content} className="text-[14.5px] leading-[1.6]" />}
+      {quotaLimit ? (
+        <QuotaLimitCard info={quotaLimit} />
+      ) : (
+        resolvedItem.content && <Markdown text={resolvedItem.content} className="text-[14.5px] leading-[1.6]" />
+      )}
       {toolSegments.length > 0 && (
         <div className={clsx('flex flex-col', resolvedItem.content && 'mt-2')}>
           {toolSegments.map((seg) =>

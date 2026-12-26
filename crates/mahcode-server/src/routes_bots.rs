@@ -123,6 +123,9 @@ pub struct BotView {
     /// The person has not been told yet that the chat is private.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub private_notice_pending: bool,
+    /// Active quota-limit block on the bot's session or most recent faulted managed session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_blocked: Option<crate::quota_block::QuotaBlockInfo>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -280,6 +283,19 @@ pub(crate) fn build_bot_view(
         .then(|| state.db.is_private_bot(&bot.id).unwrap_or(true));
     let private_notice_pending = private == Some(true)
         && state.db.told(&bot.id).unwrap_or_default().iter().any(|t| t.private_due);
+    let quota_blocked = session
+        .as_ref()
+        .and_then(|s| s.quota_blocked.clone())
+        .or_else(|| {
+            state
+                .db
+                .list_bot_session_scope(&bot.session_id)
+                .ok()?
+                .into_iter()
+                .filter(|s| s.id != bot.session_id && s.status == SessionStatus::Faulted)
+                .filter_map(|s| s.quota_blocked)
+                .max_by(|a, b| a.hit_at.cmp(&b.hit_at))
+        });
     BotView {
         utility: state.db.bot_section(&bot.id).unwrap_or(Section::Private),
         belongs_to: state.db.bot_owner(&bot.id).unwrap_or_default(),
@@ -302,6 +318,7 @@ pub(crate) fn build_bot_view(
         managed_session_count,
         schedule_count,
         latest_checkpoint,
+        quota_blocked,
     }
 }
 

@@ -315,6 +315,13 @@ pub(crate) async fn run_external_turn(
     switch: SwitchPlan,
 ) {
     let (cancel_token, mut steer_rx, waiting) = register_controls(&state, session_id, &workspace_root);
+    if crate::quota_block::is_different_quota_lane(
+        session_record.selected_model.as_deref(),
+        session_record.last_engine.as_deref(),
+        model.as_deref(),
+    ) {
+        crate::quota_block::clear_quota_blocked_and_publish(&state, session_id);
+    }
     set_status(&state, session_id, SessionStatus::Running, None);
     let start_time = Instant::now();
 
@@ -496,7 +503,7 @@ pub(crate) async fn run_external_turn(
                     }
                 };
                 let events = parse_engine_line(engine, &line);
-                if events.is_empty() && let Some(error) = fatal_quota_line(&line) {
+                if events.is_empty() && let Some(error) = crate::quota_block::detect_fatal_quota_line(&line) {
                     stdout_refusal = Some(error);
                 }
                 for event in events {
@@ -545,8 +552,8 @@ pub(crate) async fn run_external_turn(
     }
     // Engines report subagents before exiting, so children still unresolved
     // here finished with the turn (or died with a failed one).
-    let refusal = quota_refusal(&turn.final_text);
-    let fatal_stderr = stderr.lines().find_map(fatal_quota_line);
+    let refusal = crate::quota_block::detect_quota_refusal(engine, &turn.final_text);
+    let fatal_stderr = stderr.lines().find_map(crate::quota_block::detect_fatal_quota_line);
     let succeeded_turn = turn.turn_succeeded && !turn.final_text.trim().is_empty()
         && refusal.is_none() && fatal_stderr.is_none() && stdout_refusal.is_none()
         && exit.as_ref().is_ok_and(|status| status.success());
@@ -569,13 +576,70 @@ pub(crate) async fn run_external_turn(
     }
     let (status, outcome) = if succeeded { (SessionStatus::Idle, "completed") } else { (SessionStatus::Faulted, "failed") };
     if succeeded {
+        crate::quota_block::clear_quota_blocked_and_publish(&state, session_id);
         set_status(&state, session_id, status, Some(outcome));
     } else {
+        let explicit_quota = refusal
+            .clone()
+            .or_else(|| stdout_refusal.clone())
+            .or_else(|| fatal_stderr.clone())
+            .or_else(|| crate::quota_block::detect_quota_refusal(engine, &stderr));
         let error = turn.last_error.clone().or(refusal)
             .or(stdout_refusal)
-            .or(fatal_stderr).or_else(|| quota_refusal(&stderr))
+            .or(fatal_stderr).or_else(|| crate::quota_block::detect_quota_refusal(engine, &stderr))
             .or_else(|| (!stderr.is_empty()).then_some(stderr))
             .unwrap_or_else(|| format!("{} exited without a final message", engine.display_name()));
+        let provider = crate::quota_block::engine_to_provider(engine);
+        let cached_usage = crate::bot_quota_resume::read_cached_provider_usage(&state, provider);
+        let raw_failed = !turn.turn_succeeded
+            || turn.final_text.trim().is_empty()
+            || !exit.as_ref().is_ok_and(|s| s.success());
+        let cached_exhausted = raw_failed
+            && cached_usage
+                .as_ref()
+                .and_then(|u| crate::quota_block::find_exhausted_window(u, model.as_deref()))
+                .is_some();
+        if explicit_quota.is_some() || cached_exhausted {
+            let now = chrono::Utc::now();
+            let raw_message = explicit_quota.unwrap_or_else(|| error.clone());
+            let mut info = crate::quota_block::build_quota_block_info(
+                provider,
+                raw_message,
+                cached_usage.as_ref(),
+                model.as_deref(),
+                now,
+                None,
+            );
+            let exhausted_group = cached_usage
+                .as_ref()
+                .and_then(|u| crate::quota_block::find_exhausted_window(u, model.as_deref()));
+            let (group_label, multi_group, used_fraction) = match (&cached_usage, exhausted_group) {
+                (Some(u), Some((g, w))) => (g.label.as_str(), u.groups.len() > 1, w.used_fraction),
+                _ => ("All models", false, 1.0),
+            };
+            let resume_dt = info
+                .resume_at
+                .as_deref()
+                .and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
+                .map(|dt| dt.with_timezone(&chrono::Utc));
+            // Always schedule a wake-up automation on an actual quota hit (even
+            // when `quota_resume_enabled` is unchecked).
+            let auto_resume_at = crate::quota_block::ensure_auto_resume_for_session(
+                &state,
+                session_id,
+                provider,
+                group_label,
+                multi_group,
+                used_fraction,
+                resume_dt,
+                now,
+            );
+            info.auto_resume_scheduled = auto_resume_at.is_some();
+            info.auto_resume_at = auto_resume_at.map(crate::quota_block::format_rfc3339_secs);
+            let _ = state.db.set_session_quota_blocked(&session_id, Some(&info));
+            let marker = crate::quota_block::format_quota_limit_marker(&info);
+            crate::quota_block::persist_quota_limit_card(&state, session_id, engine, &marker);
+        }
         let _ = state.db.finish_session_run_with_error(&session_id, status, outcome, Some(&error));
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status });
         crate::bot_quota_resume::spawn_check_for_session(&state, session_id);
@@ -607,28 +671,6 @@ fn fail_to_start(state: &AppState, session_id: SessionId, outcome: &str, error: 
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status: SessionStatus::Faulted });
     crate::dispatch::publish_error(&state.event_bus, session_id, error);
     clean_up_active_controls(state, session_id);
-}
-
-fn quota_refusal(text: &str) -> Option<String> {
-    let trimmed = text.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    let lower = lower.strip_prefix("> codex:").unwrap_or(&lower).trim_start();
-    ["you've hit your usage limit", "you have hit your usage limit", "individual quota reached", "resource_exhausted", "agy_error"]
-        .iter().any(|prefix| lower.starts_with(prefix)).then(|| trimmed.to_string())
-}
-
-fn fatal_quota_line(line: &str) -> Option<String> {
-    let trimmed = line.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    let diagnostic = ["agy_error", "error", "fatal", "[error]", "http 429", "resource_exhausted", "individual quota reached"]
-        .iter().any(|prefix| lower.starts_with(prefix))
-        || serde_json::from_str::<serde_json::Value>(trimmed).ok().is_some_and(|value| {
-            value.get("error").is_some_and(|error| !error.is_null())
-                || ["type", "event"].iter().any(|key| value.get(key).and_then(|v| v.as_str()) == Some("error"))
-        });
-    let quota = ["resource_exhausted", "individual quota reached", "usage limit", "429", "too many requests"]
-        .iter().any(|marker| lower.contains(marker));
-    (diagnostic && quota).then(|| trimmed.to_string())
 }
 
 fn clean_up_active_controls(state: &AppState, session_id: SessionId) {

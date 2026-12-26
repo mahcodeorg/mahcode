@@ -260,23 +260,48 @@ fn start_bot_ping_run(
     tokio::spawn(async move {
         let _guard = guard;
         let mut events = watcher_state.event_bus.subscribe();
-        let delivery = match crate::mcp_send_message::deliver_auto_as(
-            &watcher_state,
-            bot_session_id,
-            message_id,
-            ping,
-        )
-        .await
-        {
-            Ok(delivery) => delivery,
-            Err(error) => {
-                finish(
-                    &watcher_state,
-                    &run_id,
-                    "failed",
-                    Some(&format!("failed to deliver bot ping: {error}")),
-                );
-                return;
+        crate::quota_block::clear_quota_blocked_and_publish(&watcher_state, bot_session_id);
+        let (held_messages, held_model) =
+            crate::held_messages::drain_quota_held_for_delivery(&watcher_state, bot_session_id);
+        let delivery = if !held_messages.is_empty() {
+            let mut combined = Vec::with_capacity(1 + held_messages.len());
+            combined.push((ping, Some(message_id)));
+            combined.extend(held_messages);
+            let ticket =
+                crate::turn_queue::QueuedTurn::enter_skip_quota_preflight(&watcher_state.db, bot_session_id);
+            let dispatch_state = watcher_state.clone();
+            tokio::spawn(async move {
+                crate::turn_queue::dispatch_turn_queued(
+                    dispatch_state,
+                    bot_session_id,
+                    combined,
+                    held_model,
+                    None,
+                    None,
+                    ticket,
+                )
+                .await;
+            });
+            "combined"
+        } else {
+            match crate::mcp_send_message::deliver_auto_as(
+                &watcher_state,
+                bot_session_id,
+                message_id,
+                ping,
+            )
+            .await
+            {
+                Ok(delivery) => delivery,
+                Err(error) => {
+                    finish(
+                        &watcher_state,
+                        &run_id,
+                        "failed",
+                        Some(&format!("failed to deliver bot ping: {error}")),
+                    );
+                    return;
+                }
             }
         };
         if delivery != "steered" {

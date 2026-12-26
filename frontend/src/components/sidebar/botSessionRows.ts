@@ -4,14 +4,15 @@ import type { SessionRecord } from '../../api/types';
 
 export const MANAGED_SESSIONS_LIMIT = 5;
 
-/** Running, compacting, failed or waiting on the user: shown even when folded. */
+/** Running, compacting, failed (non-quota) or waiting on the user: shown even when folded. */
 export function isLiveSession(
   session: SessionRecord,
   compactingSessionIds?: ReadonlySet<string>,
 ): boolean {
+  const quotaFault = session.status === 'faulted' && session.quota_blocked != null;
   return (
     session.status === 'running' ||
-    session.status === 'faulted' ||
+    (session.status === 'faulted' && !quotaFault) ||
     session.attention != null ||
     Boolean(session.compacting) ||
     (compactingSessionIds?.has(session.id) ?? false)

@@ -270,7 +270,16 @@ async fn waiting_messages_are_answered_after_a_restart() {
     let origin = fx.bot("held-restart-origin", false).session_id;
     for (text, origin) in [("before restart", None), ("from an agent", Some(origin))] {
         let id = MessageId::new();
-        let held = HeldMessage { id, group: id, content: text.into(), model: None, origin, via: None };
+        let held = HeldMessage {
+            id,
+            group: id,
+            content: text.into(),
+            model: None,
+            origin,
+            via: None,
+            hold_reason: "compaction".into(),
+            resume_at: None,
+        };
         fx.state.db.hold_message(sid, &held).unwrap();
     }
 

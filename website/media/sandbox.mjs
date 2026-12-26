@@ -7,6 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { BINARY, BASE, DEMO_HOME, MODEL, MODEL_PORT, PORT, WORK, sleep } from './config.mjs';
 import { writeProjects } from './projects.mjs';
+import { PERSONAL_FILES } from './script-personal.mjs';
 
 const HOST_HOME = path.join(WORK, 'demo-home');
 
@@ -48,6 +49,10 @@ context_window_tokens = 200000
     '[user]\n\tname = Demo\n\temail = demo@example.com\n[init]\n\tdefaultBranch = main\n',
   );
   writeProjects(HOST_HOME);
+  for (const [file, body] of Object.entries(PERSONAL_FILES)) {
+    fs.mkdirSync(path.dirname(path.join(HOST_HOME, file)), { recursive: true });
+    fs.writeFileSync(path.join(HOST_HOME, file), body);
+  }
 }
 
 export async function startDaemon() {

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import './CharacterFigure.css';
 import type { ApiClient } from '../../api/http';
 import type { MahcodeSocket } from '../../api/ws';
+import { watchReply, type ReplySource } from '../../session/watchReply';
 import { BotAvatar } from '../bots/BotAvatar';
 import type { BotAvatarMood } from '../bots/botAnimatedAvatars';
 import type { Character3d } from './catalog';
@@ -27,7 +28,7 @@ export interface CharacterFigureProps {
   placement: Placement;
   size: CharacterSize;
   mood: BotAvatarMood;
-  talking: boolean;
+  replies?: ReplySource;
   still: boolean;
   /** Null puts the character back in its place. */
   onMove: (spot: Spot | null) => void;
@@ -37,7 +38,7 @@ export interface CharacterFigureProps {
 }
 
 export function CharacterFigure(props: CharacterFigureProps) {
-  const { api, socket, serverId, botId, character, area, placement, size, mood, talking, still, onMove } = props;
+  const { api, socket, serverId, botId, character, area, placement, size, mood, replies, still, onMove } = props;
   const { width, height } = placement;
   const hostRef = useRef<HTMLDivElement>(null);
   const { status, clip, viewerRef } = useCharacterViewer({
@@ -60,8 +61,12 @@ export function CharacterFigure(props: CharacterFigureProps) {
 
   useEffect(() => {
     viewerRef.current?.setMood(mood);
-    viewerRef.current?.setTalking(talking);
-  }, [mood, talking, status, viewerRef]);
+  }, [mood, status, viewerRef]);
+  // Straight to the viewer: a reply streams many times a second.
+  useEffect(() => {
+    if (!replies || status !== 'live') return;
+    return watchReply(replies, (talking) => viewerRef.current?.setTalking(talking));
+  }, [replies, status, viewerRef]);
   useEffect(() => {
     if (!socket || !botId || status !== 'live') return;
     return socket.onMessage((message) => {

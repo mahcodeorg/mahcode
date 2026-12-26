@@ -386,7 +386,6 @@ export function SessionPane({
   });
 
 
-  const lastItem = state.items[state.items.length - 1];
   const character3d = useCharacter3d({
     api,
     socket,
@@ -396,7 +395,7 @@ export function SessionPane({
     compacting: isCompacting,
     asking: state.permissions.length > 0 || state.question !== null,
     waitingOn: runningManaged.length,
-    streamed: lastItem?.kind === 'assistant' && lastItem.streaming ? lastItem.content.length : 0,
+    replies: session.store,
     inset: overview.inset,
     transcriptRef: columnRef,
   });
