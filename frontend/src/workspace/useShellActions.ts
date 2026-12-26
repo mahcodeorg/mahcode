@@ -33,6 +33,8 @@ interface Deps {
   setActiveWorkspace: (id: string | null) => void;
   /** Open an unsent new-session draft in a workspace (nothing is created until the first message). */
   openDraftInWorkspace: (workspaceId: string) => void;
+  /** Whether the user is actively viewing the active session (tab visible and mobile drawer closed). */
+  viewing?: boolean;
 }
 
 const CLOSED: NewWorkspaceDialogState = { open: false, pending: false, error: null };
@@ -43,7 +45,7 @@ function describe(error: unknown): string {
 }
 
 export function useShellActions(deps: Deps) {
-  const { api, socket, sessions, active, upsertSession, patchSession, upsertWorkspace, select, setActiveWorkspace, openDraftInWorkspace } = deps;
+  const { api, socket, sessions, active, upsertSession, patchSession, upsertWorkspace, select, setActiveWorkspace, openDraftInWorkspace, viewing = true } = deps;
   const [dialog, setDialog] = useState<NewWorkspaceDialogState>(CLOSED);
 
   const openSession = useCallback(
@@ -99,22 +101,57 @@ export function useShellActions(deps: Deps) {
 
   // Opening (or finishing a turn in) an unread session marks it read. The patch
   // is applied before the request: patching on the response could hide a reply
-  // that finished in the meantime. A failed request is not retried here (that
-  // would loop); the next list refresh restores the server's state.
+  // that finished in the meantime. If the request fails, revert the optimistic
+  // clear and retry once when the socket next opens (avoiding a retry loop).
   const activeId = active?.id ?? null;
   const unread = active?.unread === true;
   const markedUnread = active?.marked_unread;
   const readTracker = useRef(NO_SESSION);
+  const pendingReadRef = useRef<string | null>(null);
+  const activeIdRef = useRef(activeId);
+  const viewingRef = useRef(viewing);
+  activeIdRef.current = activeId;
+  viewingRef.current = viewing;
+
   useEffect(() => {
+    if (pendingReadRef.current && pendingReadRef.current !== activeId) {
+      pendingReadRef.current = null;
+    }
+    if (!viewing) {
+      readTracker.current = NO_SESSION;
+      return;
+    }
     const { tracker, markRead } = trackRead(
       readTracker.current,
       activeId ? { id: activeId, unread, marked_unread: markedUnread } : null,
     );
     readTracker.current = tracker;
     if (!activeId || !markRead) return;
+    if (pendingReadRef.current === activeId) return;
     patchSession(activeId, { unread: false, marked_unread: false });
-    markSessionRead(api.workspaceClient(), activeId).catch(() => undefined);
-  }, [api, activeId, unread, markedUnread, patchSession]);
+    markSessionRead(api.workspaceClient(), activeId).catch(() => {
+      if (activeIdRef.current === activeId) {
+        pendingReadRef.current = activeId;
+        patchSession(activeId, { unread: true });
+      }
+    });
+  }, [api, activeId, unread, markedUnread, viewing, patchSession]);
+
+  useEffect(() => {
+    return socket.onState((state) => {
+      if (state !== 'open') return;
+      const pendingId = pendingReadRef.current;
+      if (!pendingId || pendingId !== activeIdRef.current || !viewingRef.current) return;
+      pendingReadRef.current = null;
+      patchSession(pendingId, { unread: false, marked_unread: false });
+      markSessionRead(api.workspaceClient(), pendingId).catch(() => {
+        if (activeIdRef.current === pendingId) {
+          pendingReadRef.current = pendingId;
+          patchSession(pendingId, { unread: true });
+        }
+      });
+    });
+  }, [api, socket, patchSession]);
 
   /** Review-panel text goes to the focused session (steering it while a turn runs). */
   const sendToAgent = useCallback(

@@ -1,0 +1,142 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BotView } from '../api/bots';
+import type { ApiClient } from '../api/http';
+import type { ServerMessage } from '../api/types';
+import type { ConnectionState, MahcodeSocket } from '../api/ws';
+import { useBots, type UseBotsResult } from './useBots';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const listBotsMock = vi.fn<() => Promise<BotView[]>>();
+vi.mock('../api/bots', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/bots')>();
+  return { ...actual, listBots: (...args: []) => listBotsMock(...args) };
+});
+
+function makeBot(id: string, unread: boolean): BotView {
+  return {
+    id,
+    project_id: 'p1',
+    session_id: `sess-${id}`,
+    name: `Bot ${id}`,
+    icon: 'bot',
+    color: 'purple',
+    instructions: '',
+    compactor_model: null,
+    compactor_prompt: null,
+    auto_compact_tokens: 200_000,
+    auto_compact_on_idle: false,
+    keep_recent_turns: 5,
+    created_at: 1,
+    updated_at: 1,
+    status: 'idle',
+    unread,
+    attention: null,
+    context_tokens: 0,
+    selected_model: null,
+    managed_session_count: 0,
+    schedule_count: 0,
+    latest_checkpoint: null,
+  };
+}
+
+function fakeSocket() {
+  const msgListeners = new Set<(msg: ServerMessage) => void>();
+  const stateListeners = new Set<(state: ConnectionState) => void>();
+  const socket = {
+    connectionState: 'open' as ConnectionState,
+    onMessage: (cb: (msg: ServerMessage) => void) => {
+      msgListeners.add(cb);
+      return () => msgListeners.delete(cb);
+    },
+    onState: (cb: (state: ConnectionState) => void) => {
+      stateListeners.add(cb);
+      return () => stateListeners.delete(cb);
+    },
+  } as unknown as MahcodeSocket;
+  return {
+    socket,
+    emit(msg: ServerMessage) {
+      for (const cb of msgListeners) cb(msg);
+    },
+  };
+}
+
+describe('useBots read-state sync', () => {
+  let root: Root;
+
+  beforeEach(() => {
+    listBotsMock.mockReset();
+    root = createRoot(document.createElement('div'));
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+  });
+
+  it('immediately updates bot unread on session_read_changed before refetch resolves', async () => {
+    const api = { workspaceClient: () => ({}) } as unknown as ApiClient;
+    const sock = fakeSocket();
+    listBotsMock.mockResolvedValueOnce([makeBot('1', true)]);
+    let latest!: UseBotsResult;
+    function Harness() {
+      latest = useBots(api, sock.socket);
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    expect(latest.bots[0]?.unread).toBe(true);
+
+    // Keep the subsequent refetch pending so we verify the optimistic update happens first.
+    let resolveRefetch!: (value: BotView[]) => void;
+    listBotsMock.mockReturnValueOnce(
+      new Promise<BotView[]>((resolve) => {
+        resolveRefetch = resolve;
+      }),
+    );
+
+    await act(async () => {
+      sock.emit({
+        kind: 'event',
+        type: 'session_read_changed',
+        session_id: 'sess-1',
+        last_read_at: '2026-12-26T12:00:00Z',
+        unread: false,
+      });
+    });
+
+    expect(latest.bots[0]?.unread).toBe(false);
+    expect(listBotsMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveRefetch([makeBot('1', false)]);
+    });
+    expect(latest.bots[0]?.unread).toBe(false);
+  });
+
+  it('refreshes bots when the document becomes visible again', async () => {
+    const api = { workspaceClient: () => ({}) } as unknown as ApiClient;
+    const sock = fakeSocket();
+    listBotsMock.mockResolvedValue([makeBot('1', true)]);
+    function Harness() {
+      useBots(api, sock.socket);
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    expect(listBotsMock).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(listBotsMock).toHaveBeenCalledTimes(2);
+  });
+});

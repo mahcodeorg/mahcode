@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { SessionRecord } from '../../api/types';
+import { markSessionRead } from '../../api/workspacesHttp';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { useAuthState } from '../../session/useAuthState';
 import { useWorkspaceData } from '../../session/useWorkspaceData';
@@ -111,6 +112,15 @@ export function WorkspaceInner({
   );
   const { drawerOpen, setDrawerOpen, closeDrawer, paletteOpen, setPaletteOpen, creating, setCreating } = useShellOverlays();
   useOverlayEntry(!desktop && drawerOpen, closeDrawer);
+  const [pageVisible, setPageVisible] = useState(
+    () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
+  );
+  useEffect(() => {
+    const onVisibility = () => setPageVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+  const viewing = pageVisible && (desktop || !drawerOpen);
   const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
   const auth = useAuthState(server.id);
   const [editingServer, setEditingServer] = useState(false);
@@ -220,6 +230,7 @@ export function WorkspaceInner({
     select,
     setActiveWorkspace,
     openDraftInWorkspace: draft.openInWorkspace,
+    viewing,
   });
 
   const combine = useCombineJobs(api, socket, {
@@ -353,9 +364,16 @@ export function WorkspaceInner({
   const handleSelectBot = useCallback(
     (bot: BotView) => {
       const botSession = data.sessions.find((s) => s.id === bot.session_id);
+      if (bot.unread) {
+        if (botSession && !botSession.unread) {
+          data.patchSession(bot.session_id, { unread: true });
+        } else if (!botSession) {
+          void markSessionRead(api.workspaceClient(), bot.session_id).catch(() => undefined);
+        }
+      }
       actions.openSession(bot.session_id, botSession?.workspace_id ?? null);
     },
-    [data.sessions, actions],
+    [api, data, actions],
   );
 
   const handleForkBot = useCallback((bot: BotView) => {
