@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   BOT_ANIMATED_AVATARS,
   BOT_AVATAR_FIRST_ID,
+  BOT_BACKDROP_AVATARS,
+  BOT_FLAT_ICON_AVATARS,
   RETIRED_AVATAR_SPREAD,
   botActivityBorderClass,
   botActivityState,
@@ -10,7 +12,11 @@ import {
   botStatusDot,
   botStatusLabel,
   countRunningManagedSessions,
+  findBackdropAvatar,
+  findFlatIconAvatar,
+  isStaticBotAvatar,
   resolveBotAvatar,
+  resolveBotAvatarDisplay,
 } from './botVisuals';
 
 describe('botVisuals avatar resolution', () => {
@@ -66,6 +72,68 @@ describe('botVisuals avatar resolution', () => {
       'cassette-bot',
     ]);
     expect(BOT_ANIMATED_AVATARS).toHaveLength(46);
+    for (const avatar of BOT_ANIMATED_AVATARS) {
+      expect(['robot', 'animal']).toContain(avatar.category);
+    }
+    const robotCount = BOT_ANIMATED_AVATARS.filter((a) => a.category === 'robot').length;
+    const animalCount = BOT_ANIMATED_AVATARS.filter((a) => a.category === 'animal').length;
+    expect(robotCount).toBe(13);
+    expect(animalCount).toBe(33);
+  });
+
+  it('exposes curated static flat icons and backdrops with display metadata helpers', () => {
+    expect(BOT_FLAT_ICON_AVATARS.length).toBeGreaterThanOrEqual(24);
+    expect(BOT_BACKDROP_AVATARS.length).toBeGreaterThanOrEqual(14);
+
+    const terminal = findFlatIconAvatar('icon:terminal');
+    expect(terminal?.label).toBe('Terminal');
+    expect(findFlatIconAvatar('icon:does-not-exist')).toBeNull();
+    expect(findFlatIconAvatar('avatar:200')).toBeNull();
+
+    const aurora = findBackdropAvatar('backdrop:aurora');
+    expect(aurora?.label).toBe('Aurora');
+    expect(findBackdropAvatar('backdrop:does-not-exist')).toBeNull();
+
+    expect(isStaticBotAvatar('icon:terminal')).toBe(true);
+    expect(isStaticBotAvatar('backdrop:aurora')).toBe(true);
+    expect(isStaticBotAvatar('avatar:200')).toBe(false);
+    expect(isStaticBotAvatar('3d:miku')).toBe(false);
+
+    expect(resolveBotAvatarDisplay('icon:terminal')).toEqual({
+      id: 'icon:terminal',
+      label: 'Terminal',
+      category: 'icon',
+      categoryLabel: 'Flat Icon',
+      isStatic: true,
+    });
+    expect(resolveBotAvatarDisplay('backdrop:aurora')).toEqual({
+      id: 'backdrop:aurora',
+      label: 'Aurora',
+      category: 'backdrop',
+      categoryLabel: 'Backdrop',
+      isStatic: true,
+    });
+    expect(resolveBotAvatarDisplay('3d:miku')).toEqual({
+      id: '3d:miku',
+      label: 'Miku',
+      category: '3d',
+      categoryLabel: '3D Character',
+      isStatic: false,
+    });
+    expect(resolveBotAvatarDisplay('avatar:200')).toEqual({
+      id: 'avatar:200',
+      label: 'Lavender Antenna',
+      category: 'robot',
+      categoryLabel: 'Robot',
+      isStatic: false,
+    });
+    expect(resolveBotAvatarDisplay('avatar:202')).toEqual({
+      id: 'avatar:202',
+      label: 'Coral Cat',
+      category: 'animal',
+      categoryLabel: 'Animal',
+      isStatic: false,
+    });
   });
 
   it('resolves current ids, retired static ids via fixed mod 11, bare numbers, legacy names, and fallbacks', () => {

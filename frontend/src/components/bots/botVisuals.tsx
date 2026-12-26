@@ -9,21 +9,43 @@ import {
   RETIRED_AVATAR_SPREAD,
   botAvatarMood,
   resolveBotAvatar,
+  resolveBotAvatarDisplay,
+  type BotAnimatedAvatarCategory,
   type BotAvatarDefinition,
+  type BotAvatarDisplayMeta,
   type BotAvatarMood,
   type ResolvedBotAvatar,
 } from './botAnimatedAvatars';
+import {
+  BOT_BACKDROP_AVATARS,
+  BOT_FLAT_ICON_AVATARS,
+  findBackdropAvatar,
+  findFlatIconAvatar,
+  isStaticBotAvatar,
+  type BotBackdropAvatar,
+  type BotFlatIconAvatar,
+} from './botStaticAvatars';
 
 export {
   BOT_ANIMATED_AVATARS,
   BOT_ANIMATED_AVATAR_COUNT,
   BOT_AVATAR_FIRST_ID,
   BOT_AVATAR_MOOD_FRAME,
+  BOT_BACKDROP_AVATARS,
+  BOT_FLAT_ICON_AVATARS,
   RETIRED_AVATAR_SPREAD,
   botAvatarMood,
+  findBackdropAvatar,
+  findFlatIconAvatar,
+  isStaticBotAvatar,
   resolveBotAvatar,
+  resolveBotAvatarDisplay,
+  type BotAnimatedAvatarCategory,
   type BotAvatarDefinition,
+  type BotAvatarDisplayMeta,
   type BotAvatarMood,
+  type BotBackdropAvatar,
+  type BotFlatIconAvatar,
   type ResolvedBotAvatar,
 };
 

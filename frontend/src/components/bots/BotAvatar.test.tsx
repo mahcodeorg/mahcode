@@ -2,8 +2,16 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { BotAvatar } from './BotAvatar';
-import { BotAvatarPicker } from './BotAvatarPicker';
-import { BOT_ANIMATED_AVATARS } from './botVisuals';
+import {
+  BotAvatarPicker,
+  botAvatarFilterOptions,
+  filterBotAvatarItems,
+} from './BotAvatarPicker';
+import {
+  BOT_ANIMATED_AVATARS,
+  BOT_BACKDROP_AVATARS,
+  BOT_FLAT_ICON_AVATARS,
+} from './botVisuals';
 
 describe('BotAvatar animated robot markup', () => {
   it('resolves retired static ids to animated robot avatars', () => {
@@ -70,6 +78,39 @@ describe('BotAvatar animated robot markup', () => {
     }
   });
 
+  it('renders static flat icons and backdrops with zero animation and compacting support', () => {
+    const iconHtml = renderToStaticMarkup(
+      <BotAvatar icon="icon:terminal" sizeClass="h-10 w-10" roundedClass="rounded-lg" alt="Terminal icon" />,
+    );
+    expect(iconHtml).toContain('data-bot-avatar-kind="icon"');
+    expect(iconHtml).toContain('data-bot-animate="false"');
+    expect(iconHtml).toContain('h-10 w-10');
+    expect(iconHtml).toContain('rounded-lg');
+    expect(iconHtml).toContain('aria-label="Terminal icon"');
+    expect(iconHtml).not.toContain('bot-avatar-sprite');
+
+    const iconCompacting = renderToStaticMarkup(
+      <BotAvatar icon="icon:sparkles" sizeClass="h-12 w-12" compacting />,
+    );
+    expect(iconCompacting).toContain('data-bot-compacting="true"');
+    expect(iconCompacting).toContain('data-bot-avatar-kind="icon"');
+    expect(iconCompacting).toContain('h-full w-full');
+
+    const backdropHtml = renderToStaticMarkup(
+      <BotAvatar icon="backdrop:aurora" sizeClass="h-12 w-12" alt="Aurora backdrop" />,
+    );
+    expect(backdropHtml).toContain('data-bot-avatar-kind="backdrop"');
+    expect(backdropHtml).toContain('data-bot-animate="false"');
+    expect(backdropHtml).toContain('aria-label="Aurora backdrop"');
+    expect(backdropHtml).not.toContain('bot-avatar-sprite');
+
+    const backdropCompacting = renderToStaticMarkup(
+      <BotAvatar icon="backdrop:ocean" sizeClass="h-12 w-12" compacting />,
+    );
+    expect(backdropCompacting).toContain('data-bot-compacting="true"');
+    expect(backdropCompacting).toContain('data-bot-avatar-kind="backdrop"');
+  });
+
   it('matches mood selector specificity in prefers-reduced-motion rule', () => {
     const css = readFileSync(new URL('./BotAvatar.css', import.meta.url), 'utf8');
     expect(css).toMatch(
@@ -78,20 +119,33 @@ describe('BotAvatar animated robot markup', () => {
   });
 });
 
-describe('BotAvatarPicker robot list', () => {
-  it('shows exactly the animated robots with no pack tabs, robot names without (animated), and selects retired id resolutions', () => {
+describe('BotAvatarPicker categorized browser', () => {
+  it('shows category filter pills with item counts, renders calm previews, and selects retired id resolutions', () => {
     const html = renderToStaticMarkup(
       <BotAvatarPicker value="avatar:3" onChange={() => undefined} />,
     );
 
-    expect(html).not.toContain('role="tablist"');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('aria-label="Avatar categories"');
+    expect(html).toContain('All');
+    expect(html).toContain('Robots');
+    expect(html).toContain('Animals');
+    expect(html).toContain('Flat Icons');
+    expect(html).toContain('Backdrops');
+    expect(html).not.toContain('3D');
     expect(html).not.toContain('(animated)');
     expect(html).toContain('Sky Sphere');
     expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(72px,1fr))]');
     expect(html).toContain('bot-avatar-host');
+    // Calm browsing: animated tiles inside the picker disable animation.
+    expect(html).not.toContain('data-bot-animate="true"');
 
+    const totalCount =
+      BOT_ANIMATED_AVATARS.length +
+      BOT_FLAT_ICON_AVATARS.length +
+      BOT_BACKDROP_AVATARS.length;
     const radioMatches = html.match(/role="radio"/g) ?? [];
-    expect(radioMatches.length).toBe(BOT_ANIMATED_AVATARS.length);
+    expect(radioMatches.length).toBe(totalCount);
 
     for (const robot of BOT_ANIMATED_AVATARS) {
       expect(html).toContain(`aria-label="${robot.label}"`);
@@ -99,5 +153,35 @@ describe('BotAvatarPicker robot list', () => {
     }
 
     expect(html).toMatch(/aria-checked="true"[^>]*aria-label="Sky Sphere"/);
+  });
+
+  it('filters items accurately across all categories and hides 3D unless requested', () => {
+    const baseOptions = botAvatarFilterOptions(false);
+    expect(baseOptions.map((o) => o.id)).toEqual(['all', 'robot', 'animal', 'icon', 'backdrop']);
+
+    const threeDOptions = botAvatarFilterOptions(true);
+    expect(threeDOptions.map((o) => o.id)).toEqual(['all', 'robot', 'animal', 'icon', 'backdrop', '3d']);
+
+    expect(filterBotAvatarItems('robot', false).every((i) => i.category === 'robot')).toBe(true);
+    expect(filterBotAvatarItems('animal', false).every((i) => i.category === 'animal')).toBe(true);
+    expect(filterBotAvatarItems('icon', false)).toHaveLength(BOT_FLAT_ICON_AVATARS.length);
+    expect(filterBotAvatarItems('backdrop', false)).toHaveLength(BOT_BACKDROP_AVATARS.length);
+    expect(filterBotAvatarItems('3d', false)).toHaveLength(0);
+    expect(filterBotAvatarItems('3d', true).length).toBeGreaterThan(0);
+  });
+
+  it('supports defaultCategory filtering in SSR output', () => {
+    const iconsOnly = renderToStaticMarkup(
+      <BotAvatarPicker value="icon:terminal" defaultCategory="icon" onChange={() => undefined} />,
+    );
+    expect(iconsOnly.match(/role="radio"/g)?.length).toBe(BOT_FLAT_ICON_AVATARS.length);
+    expect(iconsOnly).toMatch(/aria-checked="true"[^>]*aria-label="Terminal"/);
+    expect(iconsOnly).not.toContain('aria-label="Lavender Antenna"');
+
+    const backdropsOnly = renderToStaticMarkup(
+      <BotAvatarPicker value="backdrop:aurora" defaultCategory="backdrop" onChange={() => undefined} />,
+    );
+    expect(backdropsOnly.match(/role="radio"/g)?.length).toBe(BOT_BACKDROP_AVATARS.length);
+    expect(backdropsOnly).toMatch(/aria-checked="true"[^>]*aria-label="Aurora"/);
   });
 });

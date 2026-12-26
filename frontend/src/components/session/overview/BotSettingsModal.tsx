@@ -9,7 +9,7 @@ import type { MahcodeSocket } from '../../../api/ws';
 import { AutoCompactSlider, snapAutoCompactTokens } from '../../bots/AutoCompactSlider';
 import { BotAvatar } from '../../bots/BotAvatar';
 import { BotAvatarPicker } from '../../bots/BotAvatarPicker';
-import { resolveBotAvatar } from '../../bots/botVisuals';
+import { resolveBotAvatarDisplay } from '../../bots/botVisuals';
 import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../../settings/SettingsParts';
 import { SettingsShell, type SettingsNavGroup } from '../../settings/SettingsShell';
 import { samePermissions } from '../../bots/permissionState';
@@ -323,7 +323,7 @@ export function BotSettingsForm({
         telegramEmoji.trim() !== (bot.telegram_emoji ?? '')));
 
   const canSave = !busy && trimmedName.length > 0 && (isDirty || mailbox.dirty);
-  const resolvedAvatar = resolveBotAvatar(icon);
+  const resolvedAvatar = resolveBotAvatarDisplay(icon);
 
   const handleConfirmDelete = async () => {
     if (!onDelete || busy) return;
@@ -386,6 +386,7 @@ export function BotSettingsForm({
       closeDisabled={busy}
       onSubmit={(event) => void handleSubmit(event)}
       showEyebrow
+      contentClassName={activeTab === 'avatar' ? 'flex h-full min-h-0 max-w-none flex-col' : undefined}
       header={
         <div className="flex min-w-0 items-center gap-2.5">
           <BotAvatar
@@ -434,7 +435,7 @@ export function BotSettingsForm({
         )
       }
     >
-      <div className="space-y-6">
+      <div className={activeTab === 'avatar' ? 'flex min-h-0 flex-1 flex-col gap-3' : 'space-y-6'}>
         {error ? <Notice tone="danger">{error}</Notice> : null}
 
         {activeTab === 'general' ? (
@@ -687,41 +688,35 @@ export function BotSettingsForm({
 
         {activeTab === 'avatar' ? (
           <>
-            <SectionHeader
-              title="Avatar"
-              description="Choose how this bot appears across the workspace."
-            />
-
-            <SettingsGroup title="Preview">
-              <div className="flex items-center gap-4 px-4 py-4 sm:px-5">
-                <BotAvatar
-                  icon={icon}
-                  sizeClass="h-24 w-24"
-                  roundedClass="rounded-2xl"
-                  alt={trimmedName || bot.name}
-                  className="shadow-sm ring-1 ring-fg/[0.08]"
-                />
-                <div className="min-w-0">
-                  <div className="truncate text-[15px] font-semibold text-fg">
-                    {trimmedName || bot.name}
-                  </div>
-                  <div className="mt-0.5 text-[12px] text-muted">
+            <div className="flex shrink-0 items-center gap-3.5 rounded-2xl bg-fg/[0.03] px-4 py-3 ring-1 ring-fg/[0.06]">
+              <BotAvatar
+                icon={icon}
+                sizeClass="h-14 w-14"
+                roundedClass="rounded-xl"
+                alt={trimmedName || bot.name}
+                className="shadow-sm ring-1 ring-fg/[0.08]"
+              />
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-[14.5px] font-semibold leading-tight text-fg">
+                  {trimmedName || bot.name}
+                </h2>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="truncate text-[12px] text-muted">
                     {resolvedAvatar.label}
-                  </div>
+                  </span>
+                  <span className="rounded-full bg-fg/[0.065] px-2 py-0.5 text-[10.5px] font-medium text-muted ring-1 ring-fg/[0.07]">
+                    {resolvedAvatar.categoryLabel}
+                  </span>
                 </div>
               </div>
-            </SettingsGroup>
+            </div>
 
-            <SettingsGroup title="Choose an avatar">
-              <div className="p-4 sm:p-5">
-                <BotAvatarPicker
-                  threeD={personal}
-                  value={icon}
-                  onChange={setIcon}
-                  gridClassName="max-h-72 grid-cols-[repeat(auto-fill,minmax(72px,1fr))]"
-                />
-              </div>
-            </SettingsGroup>
+            <BotAvatarPicker
+              threeD={personal}
+              value={icon}
+              onChange={setIcon}
+              fillHeight
+            />
           </>
         ) : null}
 

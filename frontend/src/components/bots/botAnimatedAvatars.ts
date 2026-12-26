@@ -46,11 +46,15 @@ import toucanSrc from '../../assets/bot-animated/toucan.webp';
 import whiteWolfSrc from '../../assets/bot-animated/white-wolf.webp';
 import type { BotView } from '../../api/bots';
 import { characterOfIcon } from '../avatar3d/catalog';
+import { findBackdropAvatar, findFlatIconAvatar } from './botStaticAvatars';
+
+export type BotAnimatedAvatarCategory = 'robot' | 'animal';
 
 export interface BotAvatarDefinition {
   slug: string;
   label: string;
   src: string;
+  category: BotAnimatedAvatarCategory;
 }
 
 export interface ResolvedBotAvatar extends BotAvatarDefinition {
@@ -58,6 +62,14 @@ export interface ResolvedBotAvatar extends BotAvatarDefinition {
   index: number;
   /** Canonical persisted icon id (`avatar:<200 + index>`). */
   id: string;
+}
+
+export interface BotAvatarDisplayMeta {
+  id: string;
+  label: string;
+  category: 'robot' | 'animal' | 'icon' | 'backdrop' | '3d';
+  categoryLabel: string;
+  isStatic: boolean;
 }
 
 /**
@@ -82,52 +94,52 @@ export const RETIRED_AVATAR_SPREAD = 11;
  * Do not reorder or remove existing entries.
  */
 export const BOT_ANIMATED_AVATARS: readonly BotAvatarDefinition[] = [
-  { slug: 'lavender-antenna', label: 'Lavender Antenna', src: lavenderAntennaSrc },
-  { slug: 'mint-cube', label: 'Mint Cube', src: mintCubeSrc },
-  { slug: 'coral-cat', label: 'Coral Cat', src: coralCatSrc },
-  { slug: 'sky-sphere', label: 'Sky Sphere', src: skySphereSrc },
-  { slug: 'amber-industrial', label: 'Amber Industrial', src: amberIndustrialSrc },
-  { slug: 'emerald-frog', label: 'Emerald Frog', src: emeraldFrogSrc },
-  { slug: 'rose-bunny', label: 'Rose Bunny', src: roseBunnySrc },
-  { slug: 'midnight-owl', label: 'Midnight Owl', src: midnightOwlSrc },
-  { slug: 'tangerine-tv', label: 'Tangerine TV', src: tangerineTvSrc },
-  { slug: 'pearl-minimal', label: 'Pearl Minimal', src: pearlMinimalSrc },
-  { slug: 'teal-astronaut', label: 'Teal Astronaut', src: tealAstronautSrc },
-  { slug: 'arctic-fox', label: 'Arctic Fox', src: arcticFoxSrc },
-  { slug: 'red-panda', label: 'Red Panda', src: redPandaSrc },
-  { slug: 'shiba', label: 'Shiba', src: shibaSrc },
-  { slug: 'otter', label: 'Otter', src: otterSrc },
-  { slug: 'penguin', label: 'Penguin', src: penguinSrc },
-  { slug: 'tabby-kitten', label: 'Tabby Kitten', src: tabbyKittenSrc },
-  { slug: 'koala', label: 'Koala', src: koalaSrc },
-  { slug: 'axolotl', label: 'Axolotl', src: axolotlSrc },
-  { slug: 'baby-dragon', label: 'Baby Dragon', src: babyDragonSrc },
-  { slug: 'snow-owl', label: 'Snow Owl', src: snowOwlSrc },
-  { slug: 'panda-pod', label: 'Panda Pod', src: pandaPodSrc },
-  { slug: 'koi-diver', label: 'Koi Diver', src: koiDiverSrc },
-  { slug: 'bumble', label: 'Bumble', src: bumbleSrc },
-  { slug: 'cosmic-violet', label: 'Cosmic Violet', src: cosmicVioletSrc },
-  { slug: 'retro-gameboy', label: 'Pocket Console', src: retroGameboySrc },
-  { slug: 'ladybird', label: 'Ladybird', src: ladybirdSrc },
-  { slug: 'capybara', label: 'Capybara', src: capybaraSrc },
-  { slug: 'hedgehog', label: 'Hedgehog', src: hedgehogSrc },
-  { slug: 'seal-pup', label: 'Seal Pup', src: sealPupSrc },
-  { slug: 'raccoon', label: 'Raccoon', src: raccoonSrc },
-  { slug: 'quokka', label: 'Quokka', src: quokkaSrc },
-  { slug: 'highland-calf', label: 'Highland Calf', src: highlandCalfSrc },
-  { slug: 'hamster', label: 'Hamster', src: hamsterSrc },
-  { slug: 'sloth', label: 'Sloth', src: slothSrc },
-  { slug: 'deer-fawn', label: 'Fawn', src: deerFawnSrc },
-  { slug: 'white-wolf', label: 'White Wolf', src: whiteWolfSrc },
-  { slug: 'alpaca', label: 'Alpaca', src: alpacaSrc },
-  { slug: 'chameleon', label: 'Chameleon', src: chameleonSrc },
-  { slug: 'copper-lantern', label: 'Copper Lantern', src: copperLanternSrc },
-  { slug: 'toucan', label: 'Toucan', src: toucanSrc },
-  { slug: 'sea-turtle', label: 'Sea Turtle', src: seaTurtleSrc },
-  { slug: 'moss-bot', label: 'Moss Bot', src: mossBotSrc },
-  { slug: 'fruit-bat', label: 'Fruit Bat', src: fruitBatSrc },
-  { slug: 'sakura-bot', label: 'Sakura Bot', src: sakuraBotSrc },
-  { slug: 'cassette-bot', label: 'Cassette Bot', src: cassetteBotSrc },
+  { slug: 'lavender-antenna', label: 'Lavender Antenna', src: lavenderAntennaSrc, category: 'robot' },
+  { slug: 'mint-cube', label: 'Mint Cube', src: mintCubeSrc, category: 'robot' },
+  { slug: 'coral-cat', label: 'Coral Cat', src: coralCatSrc, category: 'animal' },
+  { slug: 'sky-sphere', label: 'Sky Sphere', src: skySphereSrc, category: 'robot' },
+  { slug: 'amber-industrial', label: 'Amber Industrial', src: amberIndustrialSrc, category: 'robot' },
+  { slug: 'emerald-frog', label: 'Emerald Frog', src: emeraldFrogSrc, category: 'animal' },
+  { slug: 'rose-bunny', label: 'Rose Bunny', src: roseBunnySrc, category: 'animal' },
+  { slug: 'midnight-owl', label: 'Midnight Owl', src: midnightOwlSrc, category: 'animal' },
+  { slug: 'tangerine-tv', label: 'Tangerine TV', src: tangerineTvSrc, category: 'robot' },
+  { slug: 'pearl-minimal', label: 'Pearl Minimal', src: pearlMinimalSrc, category: 'robot' },
+  { slug: 'teal-astronaut', label: 'Teal Astronaut', src: tealAstronautSrc, category: 'robot' },
+  { slug: 'arctic-fox', label: 'Arctic Fox', src: arcticFoxSrc, category: 'animal' },
+  { slug: 'red-panda', label: 'Red Panda', src: redPandaSrc, category: 'animal' },
+  { slug: 'shiba', label: 'Shiba', src: shibaSrc, category: 'animal' },
+  { slug: 'otter', label: 'Otter', src: otterSrc, category: 'animal' },
+  { slug: 'penguin', label: 'Penguin', src: penguinSrc, category: 'animal' },
+  { slug: 'tabby-kitten', label: 'Tabby Kitten', src: tabbyKittenSrc, category: 'animal' },
+  { slug: 'koala', label: 'Koala', src: koalaSrc, category: 'animal' },
+  { slug: 'axolotl', label: 'Axolotl', src: axolotlSrc, category: 'animal' },
+  { slug: 'baby-dragon', label: 'Baby Dragon', src: babyDragonSrc, category: 'animal' },
+  { slug: 'snow-owl', label: 'Snow Owl', src: snowOwlSrc, category: 'animal' },
+  { slug: 'panda-pod', label: 'Panda Pod', src: pandaPodSrc, category: 'animal' },
+  { slug: 'koi-diver', label: 'Koi Diver', src: koiDiverSrc, category: 'animal' },
+  { slug: 'bumble', label: 'Bumble', src: bumbleSrc, category: 'animal' },
+  { slug: 'cosmic-violet', label: 'Cosmic Violet', src: cosmicVioletSrc, category: 'robot' },
+  { slug: 'retro-gameboy', label: 'Pocket Console', src: retroGameboySrc, category: 'robot' },
+  { slug: 'ladybird', label: 'Ladybird', src: ladybirdSrc, category: 'animal' },
+  { slug: 'capybara', label: 'Capybara', src: capybaraSrc, category: 'animal' },
+  { slug: 'hedgehog', label: 'Hedgehog', src: hedgehogSrc, category: 'animal' },
+  { slug: 'seal-pup', label: 'Seal Pup', src: sealPupSrc, category: 'animal' },
+  { slug: 'raccoon', label: 'Raccoon', src: raccoonSrc, category: 'animal' },
+  { slug: 'quokka', label: 'Quokka', src: quokkaSrc, category: 'animal' },
+  { slug: 'highland-calf', label: 'Highland Calf', src: highlandCalfSrc, category: 'animal' },
+  { slug: 'hamster', label: 'Hamster', src: hamsterSrc, category: 'animal' },
+  { slug: 'sloth', label: 'Sloth', src: slothSrc, category: 'animal' },
+  { slug: 'deer-fawn', label: 'Fawn', src: deerFawnSrc, category: 'animal' },
+  { slug: 'white-wolf', label: 'White Wolf', src: whiteWolfSrc, category: 'animal' },
+  { slug: 'alpaca', label: 'Alpaca', src: alpacaSrc, category: 'animal' },
+  { slug: 'chameleon', label: 'Chameleon', src: chameleonSrc, category: 'animal' },
+  { slug: 'copper-lantern', label: 'Copper Lantern', src: copperLanternSrc, category: 'robot' },
+  { slug: 'toucan', label: 'Toucan', src: toucanSrc, category: 'animal' },
+  { slug: 'sea-turtle', label: 'Sea Turtle', src: seaTurtleSrc, category: 'animal' },
+  { slug: 'moss-bot', label: 'Moss Bot', src: mossBotSrc, category: 'robot' },
+  { slug: 'fruit-bat', label: 'Fruit Bat', src: fruitBatSrc, category: 'animal' },
+  { slug: 'sakura-bot', label: 'Sakura Bot', src: sakuraBotSrc, category: 'robot' },
+  { slug: 'cassette-bot', label: 'Cassette Bot', src: cassetteBotSrc, category: 'robot' },
 ];
 
 export const BOT_ANIMATED_AVATAR_COUNT = BOT_ANIMATED_AVATARS.length;
@@ -156,7 +168,14 @@ export function resolveBotAvatar(icon: string): ResolvedBotAvatar {
   // A 3D character is shown small as its own picture strip.
   const character = characterOfIcon(trimmed);
   if (character) {
-    return { slug: character.id, label: character.name, src: character.portrait, index: 0, id: character.icon };
+    return {
+      slug: character.id,
+      label: character.name,
+      src: character.portrait,
+      category: 'robot',
+      index: 0,
+      id: character.icon,
+    };
   }
   const raw = trimmed.startsWith('avatar:') ? trimmed.slice('avatar:'.length) : trimmed;
   let index = 0;
@@ -178,6 +197,51 @@ export function resolveBotAvatar(icon: string): ResolvedBotAvatar {
     ...avatar,
     index: resolvedIndex,
     id: `avatar:${BOT_AVATAR_FIRST_ID + resolvedIndex}`,
+  };
+}
+
+/**
+ * Resolve display metadata (id, label, category, categoryLabel) for any
+ * supported bot avatar value: `icon:*`, `backdrop:*`, `3d:*`, or `avatar:*`.
+ */
+export function resolveBotAvatarDisplay(icon: string): BotAvatarDisplayMeta {
+  const flatIcon = findFlatIconAvatar(icon);
+  if (flatIcon) {
+    return {
+      id: flatIcon.id,
+      label: flatIcon.label,
+      category: 'icon',
+      categoryLabel: 'Flat Icon',
+      isStatic: true,
+    };
+  }
+  const backdrop = findBackdropAvatar(icon);
+  if (backdrop) {
+    return {
+      id: backdrop.id,
+      label: backdrop.label,
+      category: 'backdrop',
+      categoryLabel: 'Backdrop',
+      isStatic: true,
+    };
+  }
+  const character = characterOfIcon(icon.trim());
+  if (character) {
+    return {
+      id: character.icon,
+      label: character.name,
+      category: '3d',
+      categoryLabel: '3D Character',
+      isStatic: false,
+    };
+  }
+  const resolved = resolveBotAvatar(icon);
+  return {
+    id: resolved.id,
+    label: resolved.label,
+    category: resolved.category,
+    categoryLabel: resolved.category === 'animal' ? 'Animal' : 'Robot',
+    isStatic: false,
   };
 }
 
