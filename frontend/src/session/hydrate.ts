@@ -19,6 +19,7 @@ import {
 } from './state';
 import { settleSteered } from './steering';
 import { progressFromSnapshot } from './summaryProgress';
+import { isHeldWaiting } from './waiting';
 
 const CHECKPOINT_OPEN = '<conversation-checkpoint>';
 const CHECKPOINT_CLOSE = '</conversation-checkpoint>';
@@ -300,7 +301,7 @@ export function hydrateSession(
     seq,
     pendingIndex,
     subagents: { ...previous.subagents, ...subagents },
-    waiting: running ? previous.waiting : previous.waiting.filter((m) => m.after_compaction),
+    waiting: running ? previous.waiting : previous.waiting.filter(isHeldWaiting),
     running,
     compacting,
     compactingSince,

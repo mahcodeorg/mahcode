@@ -59,7 +59,7 @@ export function BotRow({
   const presence = botPresence(bot, runningManagedCount, compactingSessionIds);
   const { compacting, activity, notice } = presence;
   const statusText = botStatusLabel(bot, runningManagedCount, compacting);
-  const status = botRowStatus(bot, runningManagedCount, compacting);
+  const status = botRowStatus(bot, runningManagedCount, compacting, nowMs);
   const role = botRole(bot);
   const counts = botCountsText(
     hideSessionCount ? { ...bot, managed_session_count: 0 } : bot,
