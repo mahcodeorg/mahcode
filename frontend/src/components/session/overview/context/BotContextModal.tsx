@@ -205,7 +205,7 @@ export function BotContextModal({
                 <UtilitySettingsLink label="Choose one" onOpen={onClose} />
               </p>
             ) : null}
-            {data.building ? (
+            {data.building && !data.utility_missing ? (
               <p className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-fg">
                 Reading this bot’s history for the first time. The bot gets the page when that is done, from its next
                 compaction.

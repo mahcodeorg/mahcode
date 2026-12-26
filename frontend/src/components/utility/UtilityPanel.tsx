@@ -86,7 +86,7 @@ export function UtilityPanel({
               }`}
             >
               {shortModelName(id, [...models])}
-              {recordsText(id) ? ' · free, records text' : ''}
+              {recordsText(id) ? ' · records text' : ''}
             </button>
           ))}
         </div>
@@ -100,6 +100,7 @@ export function UtilityPanel({
               onChange={onChange}
               placement="down"
               nativeOnly
+              emptyLabel="Choose a model"
               disabled={disabled}
             />
           </div>

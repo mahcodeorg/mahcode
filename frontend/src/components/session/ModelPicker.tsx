@@ -51,6 +51,7 @@ export function ModelPicker({
   nativeOnly = false,
   disabled = false,
   favorites: favoritesProp,
+  emptyLabel,
 }: {
   models: ModelInfo[];
   value: string | null;
@@ -65,6 +66,8 @@ export function ModelPicker({
   disabled?: boolean;
   /** Favorites source; defaults to the workspace context. Stars are hidden when neither exists. */
   favorites?: FavoriteModels | null;
+  /** Shown with no value, where that does not mean the default model. */
+  emptyLabel?: string;
 }) {
   const contextFavorites = useContext(FavoriteModelsContext);
   const favorites = favoritesProp === undefined ? contextFavorites : favoritesProp;
@@ -244,14 +247,14 @@ export function ModelPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         className="flex min-h-[36px] max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-fg/[0.07] hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
-        title={value ?? 'Default model'}
+        title={value ?? emptyLabel ?? 'Default model'}
       >
         {externalEngine(value) ? (
           <EngineIcon engine={externalEngine(value)} className="h-3.5 w-3.5 shrink-0" />
         ) : (
           <Cpu className="h-3.5 w-3.5 shrink-0" />
         )}
-        <span className="truncate">{shortModelName(value, models)}</span>
+        <span className="truncate">{!value && emptyLabel ? emptyLabel : shortModelName(value, models)}</span>
         {effortText && <span className="shrink-0 text-faint">· {effortText}</span>}
         <ChevronDown className="h-3.5 w-3.5 shrink-0" />
       </button>

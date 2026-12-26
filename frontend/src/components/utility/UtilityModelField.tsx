@@ -76,6 +76,7 @@ export function UtilityModelField({
               value={specific || null}
               onChange={(next) => onSpecific(next)}
               nativeOnly
+              emptyLabel="Choose a model"
               placement="down"
               disabled={disabled}
             />
