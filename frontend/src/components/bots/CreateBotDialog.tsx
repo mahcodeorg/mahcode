@@ -107,9 +107,19 @@ export function CreateBotDialog({
     (isPersonal ? utility?.new_personal_bots : utility?.new_project_bots) ??
     'general';
 
+  /** Undefined until touched, so a fork keeps its source's own model. */
+  const [pickedOwn, setPickedOwn] = useState<string | null | undefined>(undefined);
+  const ownModel = pickedOwn === undefined ? (forkFrom?.compactor_model ?? null) : pickedOwn;
+  const pickSection = (next: UtilitySection) => {
+    setPickedUtility(next);
+    // The source's own model belongs to its section; any other starts at the default.
+    setPickedOwn(forkFrom && next === (forkFrom.utility ?? 'general') ? undefined : null);
+  };
+
   useEffect(() => {
     if (!open) return;
     setPickedUtility(null);
+    setPickedOwn(undefined);
     if (forkFrom) {
       const forkPersonal = isPersonalBot(forkFrom);
       setFolder(null);
@@ -166,6 +176,9 @@ export function CreateBotDialog({
     if (trimmedInstructions) req.instructions = trimmedInstructions;
     if (model.trim()) req.model = model.trim();
     if (pickedUtility) req.utility = pickedUtility;
+    // A fork copies the source's own model unless told otherwise; empty clears it.
+    if (pickedOwn) req.compactor_model = pickedOwn;
+    else if (pickedOwn === null && forkFrom?.compactor_model) req.compactor_model = '';
     if (contextSupported) req.context_enabled = keepContext;
     if (quotaResumeSupported) req.quota_resume_enabled = quotaResumeEnabled;
     if (isPersonal) {
@@ -428,7 +441,9 @@ export function CreateBotDialog({
               <span className={LABEL_CLASS}>Utility model</span>
               <UtilityModelField
                 section={utilitySection}
-                onSection={setPickedUtility}
+                onSection={pickSection}
+                own={ownModel}
+                onOwn={setPickedOwn}
                 saved={utility}
                 models={models}
                 disabled={pending}

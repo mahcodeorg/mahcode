@@ -3,7 +3,9 @@
 import type { ModelInfo } from '../../api/types';
 import { shortModelName } from '../session/ModelPicker';
 import { recordsText } from '../utility/utilityNotes';
-import { UtilityPanel, type Check } from '../utility/UtilityPanel';
+import { PANELS_CLASS, UtilityPanel, type Check } from '../utility/UtilityPanel';
+import { UTILITY_INTRO } from '../utility/utilityText';
+import { WhyItMatters } from '../utility/WhyItMatters';
 import { apiModels } from './setupModel';
 
 export function UtilityStep({
@@ -37,28 +39,15 @@ export function UtilityStep({
   const recording = general !== null && recordsText(general);
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5 text-sm leading-relaxed text-muted">
-        <p>
-          This is a big part of how mahcode works. A utility model works in the background: it shortens long chats so
-          they can keep going, writes your bot’s notes so it remembers things, and prepares handoffs to a fresh chat.
-          A better one means long chats hold up better.
-        </p>
-        <p>
-          There are two, so you decide who sees what, and each bot uses one of them. This only chooses who gets that
-          background work. A chat itself still goes to the model it runs on.
-        </p>
-        <p>
-          Either can stay empty. Without one, long chats of the bots using it aren’t shortened and they keep no notes
-          until you choose.
-          {defaultModel && ` Until you choose a General one, your default model ${shortModelName(defaultModel, models)} does that work.`}
-        </p>
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
+      <p className="text-sm leading-snug text-muted">{UTILITY_INTRO}</p>
+      <WhyItMatters />
+      <div className={PANELS_CLASS.md}>
         <UtilityPanel
           section="general"
           value={general}
           models={models}
           free={free}
+          standIn={defaultModel ? shortModelName(defaultModel, models) : null}
           check={general ? check(general) : undefined}
           onChange={onGeneral}
         />

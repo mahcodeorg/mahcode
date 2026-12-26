@@ -6,6 +6,16 @@
 
 ---
 
+### Utility models: own settings page, two cards per bot, clearer first launch (2026-12-26)
+
+- Settings > Utility models is a new page (`#/settings/utility`): what they do, why it matters, General and Private side by side, defaults for new bots, parallel calls. Models & providers no longer has them; every "choose a utility model" link opens the new page.
+- A bot's settings and the create dialog show General and Private cards. The selected one has the model picker (default: the section's model; own model = `compactor_model`). Picking the other card starts at its default; coming back to the saved card restores the saved own model. Only changed values are sent.
+- A fork keeps its source's own model unless changed; clearing it sends `compactor_model: ""`.
+- First launch: one intro line, "Why it matters", then two panels that compare row by row. Shared wording is in `utility/utilityText.ts`.
+- Private never suggests a free model id (`:free`, `-free`, `/free`, `big-pickle`), from any provider or gateway. It stays selectable, with a "may record text" warning. `recordsText` and the backend rule are unchanged.
+- Settings and Bot settings are `max(min(780px, 86vh), 70vh)` tall from `sm` up: taller only where 70% of the screen is more than before.
+- Frontend only. Checked in headless Chrome against a throwaway daemon (desktop dark and light, 360 px); no LLM calls. Not checked on a phone or WebKit, or with a screen reader.
+
 ### Mail between bots looks like mail (web, 2026-12-26)
 
 - A message from another bot (personal or project) is a letter card: mail icon, the sender's avatar as a stamp, name, time, and about three lines that fade out; click or Enter opens it, a short one is shown whole. Tasks from the session that manages this one, worker reports and automatic updates keep their rows.

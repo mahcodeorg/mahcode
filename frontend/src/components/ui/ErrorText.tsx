@@ -12,7 +12,7 @@ export function UtilitySettingsLink({ label = 'Open Settings', onOpen }: { label
       type="button"
       onClick={() => {
         onOpen?.();
-        openSettingsSection('models');
+        openSettingsSection('utility');
       }}
       className="text-accent underline underline-offset-2"
     >

@@ -210,10 +210,15 @@ export function BotSettingsForm({
   const [belongsTo, setBelongsTo] = useState(bot.belongs_to ?? '');
   const [instructions, setInstructions] = useState(bot.instructions);
   const [icon, setIcon] = useState(bot.icon);
-  /** Null: no specific model. */
+  /** Null: the section's model. */
   const [compactorModel, setCompactorModel] = useState<string | null>(bot.compactor_model);
   const [utility, setUtility] = useState(bot.utility ?? 'general');
   const utilityModels = useUtilityModels(api);
+  /** A bot's own model belongs to its saved section; the other starts at the default. */
+  const pickSection = (next: typeof utility) => {
+    setUtility(next);
+    setCompactorModel(next === (bot.utility ?? 'general') ? bot.compactor_model : null);
+  };
   const [autoCompactTokens, setAutoCompactTokens] = useState<number>(
     initialThreshold(bot.auto_compact_tokens),
   );
@@ -354,7 +359,9 @@ export function BotSettingsForm({
       ...(personal ? { belongs_to: belongsTo.trim() } : {}),
       icon,
       instructions,
-      compactor_model: normalizedCompactorModel,
+      ...(normalizedCompactorModel !== (bot.compactor_model ?? null)
+        ? { compactor_model: normalizedCompactorModel }
+        : {}),
       ...(utility !== (bot.utility ?? 'general') ? { utility } : {}),
       auto_compact_tokens: normalizedThreshold,
       auto_compact_on_idle: autoCompactOnIdle,
@@ -728,23 +735,25 @@ export function BotSettingsForm({
             />
 
             <SettingsGroup title="Model & retention">
-              <SettingRow
-                title="Utility model"
-                hint="Who does this bot's background work: shortening its chat, its notes and handoffs. The chat itself still goes to the chat's model."
-              >
-                <div className="w-full sm:w-[280px]">
-                  <UtilityModelField
-                    section={utility}
-                    onSection={setUtility}
-                    saved={utilityModels}
-                    models={models}
-                    specific={compactorModel}
-                    onSpecific={setCompactorModel}
-                    disabled={saving}
-                    onLeave={onClose}
-                  />
+              <div className="space-y-2.5 px-4 py-3.5 sm:px-5">
+                <div>
+                  <div className="text-[13.5px] font-medium text-fg">Utility model</div>
+                  <div className="mt-0.5 text-[12.5px] leading-snug text-muted">
+                    Does this bot&apos;s background work: shortening its chat, notes and handoffs. The chat itself still
+                    goes to the chat&apos;s model.
+                  </div>
                 </div>
-              </SettingRow>
+                <UtilityModelField
+                  section={utility}
+                  onSection={pickSection}
+                  own={compactorModel}
+                  onOwn={setCompactorModel}
+                  saved={utilityModels}
+                  models={models}
+                  disabled={saving}
+                  onLeave={onClose}
+                />
+              </div>
 
               <SettingRow
                 title="Keep recent turns"
