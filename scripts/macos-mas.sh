@@ -15,14 +15,17 @@ set -euo pipefail
 #   - App Store Connect API key at $ASC_KEY_PATH
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/local-env.sh
+. "$PROJECT_ROOT/scripts/local-env.sh"
+load_local_env "$PROJECT_ROOT"
+
 BUNDLE_ID="dev.mahcode.app"
-TEAM_ID="N853W9Q344"
-APP_CERT="${MAS_APP_CERT:-3rd Party Mac Developer Application: Evgeny Nesterov ($TEAM_ID)}"
-PKG_CERT="${MAS_PKG_CERT:-3rd Party Mac Developer Installer: Evgeny Nesterov ($TEAM_ID)}"
-MAS_PROFILE="${MAS_PROFILE:-$HOME/apple-signing/mahcode-mas.provisionprofile}"
-ASC_KEY_PATH="${ASC_KEY_PATH:-$HOME/apple-signing/AuthKey_PNX776L4UV.p8}"
-ASC_KEY_ID="${ASC_KEY_ID:-PNX776L4UV}"
-ASC_ISSUER_ID="${ASC_ISSUER_ID:-b0b6e5ca-3cd8-43b6-992e-5c53e65b03ae}"
+APP_CERT="${MAS_APP_CERT:-}"
+PKG_CERT="${MAS_PKG_CERT:-}"
+MAS_PROFILE="${MAS_PROFILE:-}"
+ASC_KEY_PATH="${ASC_KEY_PATH:-}"
+ASC_KEY_ID="${ASC_KEY_ID:-}"
+ASC_ISSUER_ID="${ASC_ISSUER_ID:-}"
 ENTITLEMENTS="$PROJECT_ROOT/macos/entitlements.mas.plist"
 DIST="$PROJECT_ROOT/target/macos-mas"
 
@@ -42,6 +45,17 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 [[ -n "$VERSION" && -n "$BUILD" ]] || { echo "error: VERSION/BUILD_NUMBER missing and --version/--build not provided" >&2; exit 2; }
+
+missing=()
+for var in MAS_APP_CERT MAS_PKG_CERT MAS_PROFILE ASC_KEY_PATH ASC_KEY_ID ASC_ISSUER_ID; do
+    [[ -n "${!var:-}" ]] || missing+=("$var")
+done
+if [[ ${#missing[@]} -gt 0 ]]; then
+    echo "error: missing required MAS signing variable(s): ${missing[*]}" >&2
+    echo "set them in your environment or local.env (see macos/README.md)" >&2
+    exit 1
+fi
+[[ -f "$ASC_KEY_PATH" ]] || { echo "error: missing App Store Connect API key: $ASC_KEY_PATH" >&2; exit 1; }
 
 for cert in "$APP_CERT" "$PKG_CERT"; do
     security find-identity -v | grep -qF "$cert" || { echo "error: missing signing identity: $cert" >&2; exit 1; }

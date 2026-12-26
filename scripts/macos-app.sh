@@ -116,8 +116,10 @@ fi
 
 VERSION="$(tr -d '[:space:]' < "$PROJECT_ROOT/VERSION" 2>/dev/null || true)"
 [[ -n "$VERSION" ]] || VERSION="0.0.0"
+BUILD_NUMBER="$(tr -d '[:space:]' < "$PROJECT_ROOT/BUILD_NUMBER" 2>/dev/null || true)"
+[[ -n "$BUILD_NUMBER" ]] || BUILD_NUMBER="1"
 
-echo "==> Assembling $APP (version $VERSION)"
+echo "==> Assembling $APP (version $VERSION, build $BUILD_NUMBER)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -127,7 +129,7 @@ strip -x "$APP/Contents/MacOS/mahcode" 2>/dev/null || true
 
 cp "$MACOS_DIR/Info.plist" "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 cp -R "$FRONTEND_DIR/dist" "$APP/Contents/Resources/web"
@@ -155,9 +157,19 @@ if [[ "$SIGN_ID" != "-" ]]; then
 fi
 
 echo "==> Code signing (hardened runtime)"
-codesign --force --deep --options runtime "${KEYCHAIN_FLAG[@]}" ${TIMESTAMP_FLAG[@]+"${TIMESTAMP_FLAG[@]}"} -s "$SIGN_ID" "$APP"
+SIGN_ARGS=(--force --options runtime "${KEYCHAIN_FLAG[@]}" ${TIMESTAMP_FLAG[@]+"${TIMESTAMP_FLAG[@]}"} -s "$SIGN_ID")
+# Sign nested binaries, frameworks, and bundles inside-out before the outer app bundle.
+while IFS= read -r -d '' nested; do
+    codesign "${SIGN_ARGS[@]}" "$nested"
+done < <(
+    find -d "$APP/Contents" \
+        \( -name '*.dylib' -o -name '*.so' -o -name '*.framework' -o -name '*.xpc' -o -name '*.appex' -o -name '*.app' \
+           -o \( -type f -perm -111 ! -path "$APP/Contents/MacOS/mahcode" \) \) -print0
+)
+codesign "${SIGN_ARGS[@]}" "$APP/Contents/MacOS/mahcode"
+codesign "${SIGN_ARGS[@]}" "$APP"
 echo "==> Signed with: $([[ "$SIGN_ID" == "-" ]] && echo ad-hoc || echo "$SIGN_ID")"
-codesign --verify --strict "$APP"
+codesign --verify --strict --deep "$APP"
 
 SIZE="$(du -sh "$APP" | cut -f1)"
 BIN_SIZE="$(du -h "$APP/Contents/MacOS/mahcode" | cut -f1)"

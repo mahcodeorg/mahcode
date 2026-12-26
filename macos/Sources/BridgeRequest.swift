@@ -71,6 +71,23 @@ enum BridgeRequest: Equatable {
         return url
     }
 
+    private static let safeExternalSchemes: Set<String> = [
+        "mailto", "tel", "sms", "facetime", "facetime-audio",
+    ]
+
+    /// External URLs safe to hand off to NSWorkspace from navigation/window
+    /// delegates: http(s) with a host, or safe communication schemes.
+    static func openableExternalURL(_ raw: String) -> URL? {
+        if let http = externalURL(raw) { return http }
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              safeExternalSchemes.contains(scheme),
+              !trimmed.dropFirst(scheme.count + 1).isEmpty
+        else { return nil }
+        return url
+    }
+
     /// True for deep links the page handles (`mahcode://pair...`).
     static func isPairingURL(_ url: URL) -> Bool {
         let raw = url.absoluteString

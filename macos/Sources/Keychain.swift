@@ -107,17 +107,40 @@ final class Keychain {
 
     /// Re-create a login-keychain item so the current app becomes its creator
     /// (default access: trusted app = this app, partition = this signature).
+    /// Adds the new item before deleting the old one so a failed SecItemAdd
+    /// never loses the secret.
     private func migrateIfNeeded(_ key: String, _ data: Data) {
         guard migrated()[migrationKey(key)] != identity else { return }
+        let initialAdd = add(key, data, false)
+        if initialAdd == errSecSuccess {
+            migrations += 1
+            markMigrated(key)
+            return
+        }
+        guard initialAdd == errSecDuplicateItem else {
+            NSLog("mahcode: keychain migration of %@ failed (%d); existing item kept", key, initialAdd)
+            return
+        }
+        // Existing item occupies (service, key); stage a new item under a backup
+        // account first so the secret stays in the keychain if re-adding fails.
+        let backupKey = "\(key).__migrating__"
+        let backupStatus = add(backupKey, data, false)
+        guard backupStatus == errSecSuccess || backupStatus == errSecDuplicateItem else {
+            NSLog("mahcode: keychain migration backup of %@ failed (%d); existing item kept", key, backupStatus)
+            return
+        }
         let deleted = SecItemDelete(baseQuery(key, false) as CFDictionary)
-        guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return }
-        var status = add(key, data, false)
-        if status != errSecSuccess { status = add(key, data, false) }
-        if status == errSecSuccess {
+        guard deleted == errSecSuccess || deleted == errSecItemNotFound else {
+            SecItemDelete(baseQuery(backupKey, false) as CFDictionary)
+            return
+        }
+        let readd = add(key, data, false)
+        if readd == errSecSuccess {
+            SecItemDelete(baseQuery(backupKey, false) as CFDictionary)
             migrations += 1
             markMigrated(key)
         } else {
-            NSLog("mahcode: keychain migration of %@ failed (%d); value kept in memory", key, status)
+            NSLog("mahcode: keychain migration of %@ failed (%d); backup kept in %@", key, readd, backupKey)
         }
     }
 

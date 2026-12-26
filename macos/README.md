@@ -24,6 +24,20 @@ Xcode project. The bundle is about 1.2 MB: a 156 KB executable plus the bundled 
 The app is ad-hoc signed with the hardened runtime. It is not notarized: a copy
 downloaded from elsewhere needs a right-click, then Open, the first time.
 
+### Mac App Store / TestFlight (`scripts/macos-mas.sh`)
+
+`./scripts/macos-mas.sh` reads signing configuration from the environment or
+the git-ignored `local.env` / `.env` file (`scripts/local-env.sh`):
+
+| Variable | Description |
+| --- | --- |
+| `MAS_APP_CERT` | `"3rd Party Mac Developer Application: ... (TEAM_ID)"` |
+| `MAS_PKG_CERT` | `"3rd Party Mac Developer Installer: ... (TEAM_ID)"` |
+| `MAS_PROFILE` | Path to the Mac App Store `.provisionprofile` |
+| `ASC_KEY_PATH` | Path to the App Store Connect API `.p8` key file |
+| `ASC_KEY_ID` | App Store Connect API key ID |
+| `ASC_ISSUER_ID` | App Store Connect issuer UUID |
+
 ## Connecting to a daemon
 
 The page is served from the custom origin `mahcode-app://app`, which every daemon

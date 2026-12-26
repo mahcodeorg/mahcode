@@ -72,6 +72,14 @@ check(BridgeRequest.isPairingURL(URL(string: "MAHCODE://pair/")!), "pair link ca
 check(!BridgeRequest.isPairingURL(URL(string: "mahcode://pairing")!), "pairing prefix lookalike rejected")
 check(!BridgeRequest.isPairingURL(URL(string: "mahcode://open?x")!), "other mahcode link rejected")
 
+check(BridgeRequest.openableExternalURL("https://example.com/x")?.absoluteString == "https://example.com/x", "openable https")
+check(BridgeRequest.openableExternalURL("mailto:user@example.com")?.scheme == "mailto", "openable mailto")
+check(BridgeRequest.openableExternalURL("tel:+1234567890")?.scheme == "tel", "openable tel")
+check(BridgeRequest.openableExternalURL("mailto:") == nil, "empty mailto rejected")
+check(BridgeRequest.openableExternalURL("file:///etc/passwd") == nil, "openable file rejected")
+check(BridgeRequest.openableExternalURL("javascript:alert(1)") == nil, "openable javascript rejected")
+check(BridgeRequest.openableExternalURL("mahcode://pair?x") == nil, "openable custom scheme rejected")
+
 // MARK: DeepLinkQueue
 
 let queue = DeepLinkQueue()
@@ -91,6 +99,11 @@ check(queue.drain() == ["mahcode://pair?c=3"], "drain after reload")
 queue.pageWillLoad()
 for index in 0..<20 { queue.receive(URL(string: "mahcode://pair?n=\(index)")!) }
 check(queue.drain().count == DeepLinkQueue.capacity, "buffer is bounded")
+
+for index in 0..<20 { queue.requeue("mahcode://pair?r=\(index)") }
+let requeued = queue.drain()
+check(requeued.count == DeepLinkQueue.capacity, "requeue is bounded by capacity")
+check(requeued.first == "mahcode://pair?r=\(20 - DeepLinkQueue.capacity)" && requeued.last == "mahcode://pair?r=19", "requeue keeps newest links")
 
 // MARK: Keychain (real login keychain, isolated test service)
 
