@@ -16,7 +16,7 @@ const THUMB = 'h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-borde
 function Thumbnail({ attachment: a, onRemove, onRetry }: { attachment: Attachment; onRemove: (id: string) => void; onRetry?: () => void }) {
   const { phase, progress } = useUpload(a.upload);
   return (
-    <li className="group/thumb relative touch:mr-2">
+    <li className="group/thumb relative shrink-0 touch:mr-2">
       <img
         src={a.dataUrl}
         alt={a.name || 'Attached image'}
@@ -76,7 +76,7 @@ export function AttachmentStrip({
     : 0;
   if (attachments.length === 0 && slots === 0) return null;
   return (
-    <ul className="scroll-thin flex max-h-44 flex-wrap gap-2 overflow-y-auto px-3 pt-3" aria-label="Attachments">
+    <ul className="scroll-thin flex gap-2 overflow-x-auto px-3 pt-3 sm:max-h-44 sm:flex-wrap sm:overflow-y-auto" aria-label="Attachments">
       {attachments.map((a) =>
         a.dataUrl ? (
           <Thumbnail key={a.id} attachment={a} onRemove={onRemove} onRetry={onRetry} />

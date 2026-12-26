@@ -6,6 +6,15 @@
 
 ---
 
+### Attach any file in the composer (2026-12-26)
+
+- Any file type by drag and drop, the attach button or paste: 30 MB per file, 20 per message. PNG/JPEG/GIF/WebP stay downscaled pictures; everything else is a chip with progress, cancel and retry, and can be downloaded from the sent message.
+- One upload path, local and relay: `POST/PUT/DELETE /api/sessions/{id}/uploads` in 1.5 MiB pieces (relay cap unchanged). The old image request still works.
+- The message carries paths only, never file contents. A personal bot also gets a copy in `Attached files/` of its folder (Telegram keeps `Telegram files/`; both use `received/`).
+- `read` returns the text of PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP and RTF (its description is unchanged, so Project Bot snapshots are too). Parsing runs in a child process of the daemon with size, unpacked size, nesting, output, time and memory limits. A session reads its own attachments without a permission prompt.
+- Claude Code's own `Read` opens a PDF but not a DOCX, so unlocked chats also get the extracted text beside each document. Antigravity opens both.
+- Checked on a throwaway daemon: `wirellm/main`, Claude Code and Antigravity, normal and locked personal bot; 25 MB up and down; 6 MB through the relay forwarder (test); Chrome at desktop and 360 px, light and dark. Gates: see the commit. Not tried: a real relay, phones, the macOS/Android/iOS apps (drop and download), the Linux app's window.
+
 ### Phone: back from a session to its bot (2026-12-26)
 
 - A session with an owner now has a 44px back arrow where the phone header had the menu button (menu: swipe right, or from the bot). The small "Back to" status link is gone; desktop is unchanged.

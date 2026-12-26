@@ -360,7 +360,7 @@ export function Composer({
         )}
       >
         {images.dragging && !disabled && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-chat-composer-surface/90 text-sm font-medium text-accent">
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-chat-composer-surface text-sm font-medium text-accent">
             Drop files to attach
           </div>
         )}

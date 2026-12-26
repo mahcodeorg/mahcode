@@ -280,3 +280,61 @@ async fn a_session_reads_its_own_attachments_without_asking() {
     assert!(ask(request(chat.session, PermissionCapability::Write)).await.is_err());
     assert!(ask(request(SessionId::new(), PermissionCapability::Read)).await.is_err());
 }
+
+/// Through the relay's own forwarder, which refuses a request over 4 MiB.
+#[tokio::test]
+async fn a_file_larger_than_the_relay_cap_goes_through_it_both_ways() {
+    use crate::relay_client::proxy_http::{ProxyCtx, forward};
+    use crate::relay_proto::inner::Inner;
+
+    let chat = chat(false).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let service = chat.router.clone().into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, service).await });
+    let ctx = ProxyCtx::new(&address, "token", "device");
+    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+    let call = async |method: &str, path: String, body: Option<String>| {
+        let headers = [("content-type".to_string(), "application/json".to_string())];
+        let mut slot = None;
+        let answer = forward(&ctx, &slots, &mut slot, 1, method, &path, &headers, body, None).await;
+        let Inner::HttpResponse { status, body, body_b64, .. } = answer else {
+            panic!("not a response");
+        };
+        let bytes = match body_b64 {
+            Some(data) => base64::engine::general_purpose::STANDARD.decode(data).unwrap(),
+            None => body.unwrap_or_default().into_bytes(),
+        };
+        (status, bytes)
+    };
+    let json_of = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).unwrap();
+
+    let file: Vec<u8> = (0..6 * 1024 * 1024u32).map(|n| (n % 253) as u8).collect();
+    // In one request it would be refused.
+    let whole = json!({ "offset": 0, "data": encode(&file) }).to_string();
+    assert_eq!(call("PUT", chat.url(&format!("/{}", Uuid::new_v4())), Some(whole)).await.0, 413);
+
+    let start = json!({ "name": "big.bin", "size": file.len() }).to_string();
+    let (status, started) = call("POST", chat.url(""), Some(start)).await;
+    assert_eq!(status, 201);
+    let id = json_of(&started)["upload_id"].as_str().unwrap().to_string();
+    let mut answer = Value::Null;
+    for (n, chunk) in file.chunks(CHUNK_BYTES).enumerate() {
+        let body = json!({ "offset": n * CHUNK_BYTES, "data": encode(chunk) }).to_string();
+        let (status, bytes) = call("PUT", chat.url(&format!("/{id}")), Some(body)).await;
+        assert_eq!(status, 200);
+        answer = json_of(&bytes);
+    }
+    let name = answer["attachment"]["name"].as_str().unwrap();
+    let mut down = Vec::new();
+    for part in 0.. {
+        let path = format!("/api/sessions/{}/attachments/{name}?part={part}", chat.session);
+        let (status, bytes) = call("GET", path, None).await;
+        assert_eq!(status, 200);
+        down.extend_from_slice(&bytes);
+        if (bytes.len() as u64) < crate::routes_attachments::PART_BYTES {
+            break;
+        }
+    }
+    assert_eq!(down, file);
+}

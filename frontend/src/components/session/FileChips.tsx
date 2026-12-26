@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { Download, File, FileArchive, FileAudio, FileCode, FileSpreadsheet, FileText, FileVideo, Image, Presentation, RotateCcw, X } from 'lucide-react';
-import { useContext, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { formatSize, type Attachment, type SentFileRef } from '../../lib/attachments';
 import { saveBlob } from '../../lib/saveBlob';
 import type { UploadState, UploadTracker } from '../../lib/uploadTracker';
@@ -74,8 +74,13 @@ export function FileChip({
   const { phase, progress } = useUpload(attachment.upload);
   const Icon = fileIcon(attachment.name);
   const failed = phase === 'failed';
+  const ref = useRef<HTMLLIElement>(null);
+  // The strip scrolls: keep the file that is going up, or failed, in sight.
+  useEffect(() => {
+    if (phase === 'uploading' || phase === 'failed') ref.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [phase]);
   return (
-    <li className={clsx(CHIP, 'relative w-56 pr-0.5', failed ? 'border-danger/60' : 'border-border')}>
+    <li ref={ref} className={clsx(CHIP, 'relative w-52 shrink-0 pr-0.5 sm:w-56', failed ? 'border-danger/60' : 'border-border')}>
       <Icon className={clsx('h-4 w-4 shrink-0', failed ? 'text-danger' : 'text-muted')} aria-hidden />
       <span className="min-w-0 flex-1">
         <FileName name={attachment.name} />
