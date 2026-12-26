@@ -12,8 +12,10 @@ export function fakeHistory() {
       if (!stack[index + delta]) return;
       const before = window.location.hash;
       index += delta;
+      // Decided by the two entries, whatever a `popstate` listener writes next.
+      const changed = window.location.hash !== before;
       window.dispatchEvent(new PopStateEvent('popstate', { state: stack[index]!.state }));
-      if (window.location.hash !== before) window.setTimeout(() => window.dispatchEvent(new Event('hashchange')), 0);
+      if (changed) window.setTimeout(() => window.dispatchEvent(new Event('hashchange')), 0);
     }, 0);
   };
   const fake = {
