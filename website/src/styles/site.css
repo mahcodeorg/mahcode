@@ -215,6 +215,17 @@ section > .columns {
   margin-bottom: 0.75rem;
 }
 
+.columns--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem;
+}
+
+section > .credit {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
 .phone {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
