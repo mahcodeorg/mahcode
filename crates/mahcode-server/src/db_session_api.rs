@@ -556,6 +556,56 @@ impl Database {
         Ok(())
     }
 
+    /// Update a session's status without advancing `status_changed_at`, so
+    /// background operations such as compaction or summarization do not mark
+    /// the session unread.
+    pub fn update_session_status_preserving_read(
+        &self,
+        id: &SessionId,
+        status: SessionStatus,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "UPDATE sessions SET status = ?1, updated_at = ?2,
+                last_outcome = CASE WHEN ?1 = 'running' THEN NULL ELSE last_outcome END,
+                last_error = CASE WHEN ?1 = 'running' THEN NULL ELSE last_error END
+             WHERE id = ?3",
+            params![
+                status_to_string(status),
+                Utc::now().timestamp_micros(),
+                id.0
+            ],
+        )?;
+        if changed == 0 {
+            return Err(ServerError::NotFoundSession(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Finish a background run (such as compaction or summarization) without
+    /// advancing `status_changed_at`, preserving the session's read state.
+    pub fn finish_session_run_preserving_read(
+        &self,
+        id: &SessionId,
+        status: SessionStatus,
+        outcome: &str,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "UPDATE sessions SET status = ?1, last_outcome = ?2, last_error = NULL, updated_at = ?3 WHERE id = ?4",
+            params![
+                status_to_string(status),
+                outcome,
+                Utc::now().timestamp_micros(),
+                id.0
+            ],
+        )?;
+        if changed == 0 {
+            return Err(ServerError::NotFoundSession(id.to_string()));
+        }
+        Ok(())
+    }
+
     /// Failure message recorded for the session's most recent failed run, if any.
     pub fn get_session_last_error(&self, id: &SessionId) -> Result<Option<String>, ServerError> {
         let conn = self.lock();

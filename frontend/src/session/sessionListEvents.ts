@@ -45,14 +45,20 @@ export const LIST_EVENTS = new Set<string>([
   'user_message_added',
   'turn_completed',
   'step_progress',
+  'compaction_started',
   'compaction_completed',
 ]);
 
 /** A list fetched mid-compaction still carries its flags; drop them when it ends. */
 function compactionOver(sessions: SessionRecord[], id: string): Partial<SessionRecord> {
   const session = sessions.find((s) => s.id === id);
-  if (!session?.compacting && session?.activity !== 'compacting') return {};
-  return { compacting: false, ...(session.activity === 'compacting' ? { activity: null } : {}) };
+  if (!session?.compacting && session?.activity !== 'compacting' && session?.activity !== 'summarizing') {
+    return {};
+  }
+  return {
+    compacting: false,
+    ...(session.activity === 'compacting' || session.activity === 'summarizing' ? { activity: null } : {}),
+  };
 }
 
 export function applySessionListEvent(sessions: SessionRecord[], event: SystemEvent, nowIso: string): SessionListUpdate {
@@ -69,8 +75,19 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
     case 'session_status_changed': {
       // Mirrors the server: every terminal status write advances
       // status_changed_at, so the session is unread again even if it already
-      // was in that status.
+      // was in that status — except when finishing compaction or summarization.
       const finished = UNREAD_ELIGIBLE_STATUSES.includes(event.status);
+      const existing = sessions.find((s) => s.id === event.session_id);
+      const isCompacting = Boolean(
+        existing?.compacting || existing?.activity === 'compacting' || existing?.activity === 'summarizing',
+      );
+      if (isCompacting && finished) {
+        return patch(event.session_id, {
+          ...compactionOver(sessions, event.session_id),
+          status: event.status,
+          updated_at: nowIso,
+        });
+      }
       return patch(event.session_id, {
         // A failed compaction ends with a status, not `compaction_completed`.
         ...(event.status === 'running' ? {} : compactionOver(sessions, event.session_id)),
@@ -131,6 +148,9 @@ export function applySessionListEvent(sessions: SessionRecord[], event: SystemEv
         last_message_at: nowIso,
       });
     }
+    case 'compaction_started':
+      if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
+      return patch(event.session_id, { compacting: true });
     case 'compaction_completed': {
       if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
       return patch(event.session_id, {

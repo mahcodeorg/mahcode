@@ -105,7 +105,7 @@ async fn dispatch_compact_locked(
             () = cancel_watch => {
                 let _ = state
                     .db
-                    .finish_session_run(&session_id, SessionStatus::Idle, "cancelled");
+                    .finish_session_run_preserving_read(&session_id, SessionStatus::Idle, "cancelled");
                 let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
                     session_id,
                     duration_ms: turn_start.elapsed().as_millis() as u64,
@@ -114,6 +114,7 @@ async fn dispatch_compact_locked(
                     session_id,
                     status: SessionStatus::Idle,
                 });
+                crate::bot_compactor::publish_session_read_changed(&state, session_id);
                 return;
             }
         }
@@ -137,11 +138,12 @@ async fn dispatch_compact_locked(
             });
             let _ = state
                 .db
-                .finish_session_run(&session_id, SessionStatus::Idle, "completed");
+                .finish_session_run_preserving_read(&session_id, SessionStatus::Idle, "completed");
             let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
                 session_id,
                 status: SessionStatus::Idle,
             });
+            crate::bot_compactor::publish_session_read_changed(&state, session_id);
         }
         Ok(_outcome) => {
             if watchdog_validation.is_some() {
@@ -150,7 +152,7 @@ async fn dispatch_compact_locked(
                 }) {
                     let _ = state
                         .db
-                        .finish_session_run(&session_id, SessionStatus::Idle, "cancelled");
+                        .finish_session_run_preserving_read(&session_id, SessionStatus::Idle, "cancelled");
                     let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
                         session_id,
                         duration_ms: turn_start.elapsed().as_millis() as u64,
@@ -159,6 +161,7 @@ async fn dispatch_compact_locked(
                         session_id,
                         status: SessionStatus::Idle,
                     });
+                    crate::bot_compactor::publish_session_read_changed(&state, session_id);
                     return;
                 }
                 let continuation = mahcode_core::Message::system(

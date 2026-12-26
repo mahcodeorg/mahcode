@@ -95,7 +95,7 @@ impl CompactionRunGuard {
         }
         let _ = state
             .db
-            .update_session_status(&session_id, SessionStatus::Running);
+            .update_session_status_preserving_read(&session_id, SessionStatus::Running);
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
             session_id,
             status: SessionStatus::Running,
@@ -111,7 +111,7 @@ impl CompactionRunGuard {
         }
     }
 
-    fn finish(
+    pub(crate) fn finish(
         mut self,
         original_message_count: usize,
         compacted_message_count: usize,
@@ -148,10 +148,11 @@ impl CompactionRunGuard {
                 session_id: self.session_id,
                 status: self.previous_status,
             });
+        publish_session_read_changed(&self.state, self.session_id);
     }
 
     /// The user stopped it: the compaction ends, and nothing went wrong.
-    fn stopped(mut self) {
+    pub(crate) fn stopped(mut self) {
         self.finished = true;
         if let Ok(mut set) = ACTIVE_COMPACTIONS.write() {
             set.remove(&self.session_id);
@@ -164,9 +165,10 @@ impl CompactionRunGuard {
                 session_id: self.session_id,
                 status: self.previous_status,
             });
+        publish_session_read_changed(&self.state, self.session_id);
     }
 
-    fn fail(mut self, message: String) {
+    pub(crate) fn fail(mut self, message: String) {
         self.finished = true;
         finish_compaction_error(
             &self.state,
@@ -194,11 +196,23 @@ fn restore_session_status(state: &AppState, session_id: SessionId, previous_stat
     if previous_status == SessionStatus::Idle {
         let _ = state
             .db
-            .finish_session_run(&session_id, SessionStatus::Idle, "completed");
+            .finish_session_run_preserving_read(&session_id, SessionStatus::Idle, "completed");
     } else {
         let _ = state
             .db
-            .update_session_status(&session_id, previous_status);
+            .update_session_status_preserving_read(&session_id, previous_status);
+    }
+}
+
+/// Publish the session's persisted read state so live clients reconcile
+/// immediately after a compaction or summarization status restore.
+pub(crate) fn publish_session_read_changed(state: &AppState, session_id: SessionId) {
+    if let Ok(Some(session)) = state.db.get_session(&session_id) {
+        let _ = state.event_bus.publish(SystemEvent::SessionReadChanged {
+            session_id,
+            last_read_at: session.last_read_at,
+            unread: session.unread,
+        });
     }
 }
 
@@ -220,6 +234,7 @@ fn finish_compaction_error(
         session_id,
         status: previous_status,
     });
+    publish_session_read_changed(state, session_id);
 }
 
 /// Result of calling [`compact_bot_session`].
