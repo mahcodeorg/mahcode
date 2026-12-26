@@ -346,12 +346,14 @@ fn validate_one(
         return Err("preference without a user quote");
     }
 
+    // Ages count from when something was said, not when it is read.
+    let said = source.created_at / 1000;
     let sourced = |mut item: ContextItem| {
         item.edited_by = "bot".into();
         item.source_message_id = Some(source.id.clone());
         item.source_quote = Some(quote.clone());
         item.updated_at = now;
-        item.confirmed_at = Some(now);
+        item.confirmed_at = Some(said);
         item
     };
     let (action, after) = match (op, existing.clone()) {
@@ -383,7 +385,7 @@ fn validate_one(
             ("update", sourced(item))
         }
         ("confirm", Some(mut item)) => {
-            item.confirmed_at = Some(now);
+            item.confirmed_at = item.confirmed_at.max(Some(said));
             ("confirm", item)
         }
         ("mark_done" | "done", Some(mut item)) => {
@@ -439,7 +441,7 @@ pub(crate) fn validate(
                 continue;
             }
             let mut after = dup.clone();
-            after.confirmed_at = Some(now);
+            after.confirmed_at = after.confirmed_at.max(new.confirmed_at);
             edit.mutation = Mutation {
                 action: "confirm",
                 before: Some(dup),

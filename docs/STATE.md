@@ -12,6 +12,12 @@
 - A `.vrma` clip playing still overrides the face, so the mouth does not move during an `avatar_animate` clip.
 - Gates: `vitest run`, `tsc -b`, production build, `check-naming.sh`. Frontend only.
 
+### Bot Context: clean-up retires old items (2026-12-26)
+
+- Age is now evidence (`stale`) for the clean-up model, never an automatic expiry. An item must be unstated for 48 h; pinned, user-edited or restored items, secret reminders, rule-worded preferences, decisions and key facts, and put-off or waiting items are refused in code. One-third cap (evidenced removals first) and the judge stay. The history reads "… — not mentioned for N days".
+- Ages count from the source message, not the reading (`bot_context_age.rs`). No rows rewritten.
+- On copies of five real pages with `wirellm/main`: idle pages lose old price snapshots and sometimes a dead question; the busiest page still keeps almost everything. The model is cautious. Ages in the extraction prompt changed nothing and were left out.
+
 ### Bot Context: paged history and old items (2026-12-26)
 
 - `GET /api/bots/{id}/context/changes` takes `before=<change id>` and returns `next_cursor` (null at the end); `limit` and `changes` are unchanged. A cursor that is not this bot's answers 400 `bad_cursor`. New index `(bot_id, created_at)`.
