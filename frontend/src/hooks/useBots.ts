@@ -28,6 +28,7 @@ export interface UseBotsResult {
   loading: boolean;
   error: string | null;
   refreshBots: () => Promise<void>;
+  clearCompactedHint: (sessionId: string) => void;
   createBot: (projectId: string, body: CreateBotRequest) => Promise<BotView>;
   updateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
   createPersonalBot: (body: CreatePersonalBotRequest) => Promise<BotView>;
@@ -140,8 +141,30 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
             prev.map((b) =>
               b.session_id === sid
                 ? msg.type === 'compaction_completed'
-                  ? { ...b, compacting: false, context_tokens: msg.tokens_after }
+                  ? {
+                      ...b,
+                      compacting: false,
+                      compacted_since_read: true,
+                      context_tokens: msg.tokens_after,
+                    }
                   : { ...b, compacting: false }
+                : b,
+            ),
+          );
+          void refreshBots();
+        }
+        return;
+      }
+      if (msg.type === 'session_read_changed') {
+        if (botSessionIdsRef.current.has(msg.session_id)) {
+          setBots((prev) =>
+            prev.map((b) =>
+              b.session_id === msg.session_id
+                ? {
+                    ...b,
+                    unread: msg.unread,
+                    ...(msg.unread ? null : { compacted_since_read: false }),
+                  }
                 : b,
             ),
           );
@@ -153,7 +176,6 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
         msg.type === 'session_status_changed' ||
         msg.type === 'session_deleted' ||
         msg.type === 'session_attention_changed' ||
-        msg.type === 'session_read_changed' ||
         msg.type === 'session_history_changed' ||
         msg.type === 'session_renamed'
       ) {
@@ -173,9 +195,14 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     const offState = socket.onState((state) => {
       if (state === 'open') void refreshBots();
     });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshBots();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       offMsg();
       offState();
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [socket, refreshBots]);
 
@@ -199,6 +226,14 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     (sessionId: string | null | undefined) => (sessionId ? bySession.get(sessionId) : undefined),
     [bySession],
   );
+
+  const clearCompactedHint = useCallback((sessionId: string) => {
+    setBots((prev) =>
+      prev.some((b) => b.session_id === sessionId && b.compacted_since_read)
+        ? prev.map((b) => (b.session_id === sessionId ? { ...b, compacted_since_read: false } : b))
+        : prev,
+    );
+  }, []);
 
   const createBot = useCallback(
     async (projectId: string, body: CreateBotRequest) => {
@@ -282,6 +317,7 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     loading,
     error,
     refreshBots,
+    clearCompactedHint,
     createBot,
     createPersonalBot,
     forkBot,

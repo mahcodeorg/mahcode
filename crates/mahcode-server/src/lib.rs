@@ -101,6 +101,9 @@ mod bot_compactor_tests;
 #[path = "bot_compactor_progress_tests.rs"]
 mod bot_compactor_progress_tests;
 #[cfg(test)]
+#[path = "bot_compactor_read_tests.rs"]
+mod bot_compactor_read_tests;
+#[cfg(test)]
 #[path = "db_bots_tests.rs"]
 mod db_bots_tests;
 pub mod routes_bots;

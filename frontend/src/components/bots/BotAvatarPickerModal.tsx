@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { BotAvatar } from './BotAvatar';
 import { BotAvatarPicker } from './BotAvatarPicker';
-import { resolveBotAvatar } from './botVisuals';
+import { resolveBotAvatarDisplay } from './botVisuals';
 
 export interface BotAvatarPickerModalProps {
   open: boolean;
@@ -38,7 +38,7 @@ export function BotAvatarPickerModal({
 
   if (!open || typeof document === 'undefined') return null;
 
-  const selected = resolveBotAvatar(value);
+  const selected = resolveBotAvatarDisplay(value);
 
   return createPortal(
     <div
@@ -60,7 +60,12 @@ export function BotAvatarPickerModal({
             />
             <div className="min-w-0">
               <h2 className="truncate text-[15px] font-semibold text-fg">Choose bot avatar</h2>
-              <p className="truncate text-[12px] text-muted">{selected.label}</p>
+              <div className="mt-0.5 flex items-center gap-2">
+                <p className="truncate text-[12px] text-muted">{selected.label}</p>
+                <span className="rounded-full bg-fg/[0.065] px-2 py-0.5 text-[10px] font-medium text-muted ring-1 ring-fg/[0.07]">
+                  {selected.categoryLabel}
+                </span>
+              </div>
             </div>
           </div>
           <button
@@ -80,7 +85,7 @@ export function BotAvatarPickerModal({
             onSelect(icon);
             onClose();
           }}
-          gridClassName="grid-cols-[repeat(auto-fill,minmax(72px,1fr))] max-h-[55vh]"
+          gridClassName="max-h-[55vh]"
         />
       </div>
     </div>,

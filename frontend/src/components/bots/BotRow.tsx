@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import { ChevronRight, Minimize2, MoreHorizontal } from 'lucide-react';
 import type { BotView } from '../../api/bots';
 import type { SessionRecord } from '../../api/types';
 import { findModelInfo } from '../../lib/models';
@@ -72,6 +72,24 @@ export function BotRow({
   );
   const lastAt = session ? (session.last_message_at ?? session.updated_at) : null;
   const ago = formatAgo(lastAt, nowMs);
+  const showNoticeBadge = notice === 'unread' || notice === 'attention';
+  const showCompactedBadge =
+    !showNoticeBadge &&
+    Boolean(bot.compacted_since_read) &&
+    !compacting &&
+    bot.status !== 'running' &&
+    !bot.quota_blocked &&
+    bot.status !== 'faulted' &&
+    runningManagedCount === 0;
+  const hasTrailingBadge = showNoticeBadge || showCompactedBadge;
+  const noticeBadgeTitle =
+    notice === 'attention'
+      ? bot.attention === 'permission'
+        ? 'Needs permission'
+        : bot.access_waiting
+          ? 'Wants a folder'
+          : 'Needs answer'
+      : 'New reply';
 
   const row = (
     <button
@@ -128,7 +146,7 @@ export function BotRow({
             </span>
           ) : null}
           {/* Room for the menu button, which cannot sit inside this button. */}
-          {onMenu ? (
+          {onMenu && !hasTrailingBadge ? (
             // With a mouse the button only shows on hover, so the name keeps the room until then.
             <span className="w-4 shrink-0 can-hover:hidden can-hover:group-focus-within/bot:block can-hover:group-hover/bot:block" aria-hidden />
           ) : null}
@@ -168,9 +186,48 @@ export function BotRow({
             </span>
           ) : null}
           {/* Room for the expand control, which cannot sit inside this button. */}
-          {sessionsToggle ? <span className="w-8 shrink-0" aria-hidden /> : null}
+          {sessionsToggle && !hasTrailingBadge ? <span className="w-8 shrink-0" aria-hidden /> : null}
         </span>
       </span>
+      {showNoticeBadge ? (
+        <>
+          <span
+            aria-hidden
+            data-testid="bot-row-notice-badge"
+            data-notice-kind={notice === 'attention' ? 'question' : 'update'}
+            title={noticeBadgeTitle}
+            className={clsx(
+              'flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-full border text-base font-extrabold leading-none',
+              notice === 'attention'
+                ? 'border-warn/45 bg-warn/15 text-working-ink bot-attention-ring'
+                : 'border-success/45 bg-success/15 text-success',
+            )}
+          >
+            {notice === 'attention' ? '?' : '!'}
+          </span>
+          {sessionsToggle ? (
+            <span className="w-8 shrink-0" aria-hidden />
+          ) : onMenu ? (
+            <span className="w-5 shrink-0" aria-hidden />
+          ) : null}
+        </>
+      ) : showCompactedBadge ? (
+        <>
+          <span
+            aria-hidden
+            data-testid="bot-row-compacted-badge"
+            title="Context compacted while you were away"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-accent/30 bg-accent/10 text-accent/85"
+          >
+            <Minimize2 size={12} aria-hidden />
+          </span>
+          {sessionsToggle ? (
+            <span className="w-8 shrink-0" aria-hidden />
+          ) : onMenu ? (
+            <span className="w-5 shrink-0" aria-hidden />
+          ) : null}
+        </>
+      ) : null}
     </button>
   );
 

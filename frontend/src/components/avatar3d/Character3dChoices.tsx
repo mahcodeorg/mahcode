@@ -2,10 +2,20 @@
 import { clsx } from 'clsx';
 import { CHARACTERS_3D } from './catalog';
 
-export function Character3dChoices({ value, onChange }: { value: string; onChange: (icon: string) => void }) {
+export function Character3dChoices({
+  value,
+  onChange,
+  showFooterLabel = true,
+  className,
+}: {
+  value: string;
+  onChange: (icon: string) => void;
+  showFooterLabel?: boolean;
+  className?: string;
+}) {
   if (CHARACTERS_3D.length === 0) return null;
   return (
-    <div className="space-y-1.5 pb-1.5">
+    <div className={clsx('space-y-1.5', showFooterLabel && 'pb-1.5', className)}>
       <span className="block text-[11px] font-medium text-muted">3D characters</span>
       <div
         role="radiogroup"
@@ -50,7 +60,7 @@ export function Character3dChoices({ value, onChange }: { value: string; onChang
           );
         })}
       </div>
-      <span className="block text-[11px] font-medium text-muted">2D avatars</span>
+      {showFooterLabel ? <span className="block text-[11px] font-medium text-muted">2D avatars</span> : null}
     </div>
   );
 }

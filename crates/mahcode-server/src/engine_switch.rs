@@ -455,8 +455,11 @@ pub(crate) async fn prepare(
     if stopped || incoming.messages.is_empty() {
         forget_choice(state, session_id);
         let status = mahcode_core::SessionStatus::Idle;
-        let _ = state.db.finish_session_run(&session_id, status, "cancelled");
+        let _ = state
+            .db
+            .finish_session_run_preserving_read(&session_id, status, "cancelled");
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status });
+        crate::bot_compactor::publish_session_read_changed(state, session_id);
         return None;
     }
     match result {

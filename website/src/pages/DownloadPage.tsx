@@ -25,7 +25,7 @@ export function DownloadPage() {
       <div className="rows">
         <Row
           name="Linux and macOS"
-          line="mahcode and its desktop app. Linux x86_64 and arm64, Macs with Apple Silicon."
+          line="mahcode itself, used in your browser. Linux x86_64 and arm64, Macs with Apple Silicon."
         >
           <CopyText text={INSTALL_COMMAND} command />
           <a href={DOWNLOAD_LINKS.releasesUrl}>All releases</a>
@@ -33,8 +33,8 @@ export function DownloadPage() {
         <Row name="Docker" line="For a server, or to run a relay.">
           <CopyText text={DOCKER_COMMAND} command />
         </Row>
-        <Row name="Mac app" line="Comes with the command above. Also on TestFlight, by invitation for now.">
-          <Link to="/install#phone">How to connect it</Link>
+        <Row name="Mac app" line="For Apple Silicon, macOS 13 or later. Install mahcode with the command above first.">
+          <a href={DOWNLOAD_LINKS.latestReleaseUrl}>Get the .dmg</a>
         </Row>
         <Row name="iPhone" line="On TestFlight, by invitation for now.">
           <Link to="/install#phone">How to connect it</Link>
