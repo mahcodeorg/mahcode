@@ -1,6 +1,67 @@
 # Installation & Deployment Guide
 
-This guide covers building, installing, and deploying `mahcode` (both the background daemon server and the terminal TUI).
+This guide covers installing `mahcode` from a release or from source, updating it and removing it.
+
+---
+
+## Install a release (macOS arm64, Linux x86_64/arm64)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh
+```
+
+No Rust toolchain or `sudo` needed. The script:
+
+1. downloads the daemon and the desktop app and checks them against the release's `SHA256SUMS`;
+2. installs `~/.local/bin/mahcode`, and the app (`~/.local/bin/mahcode-gui` with a desktop entry on
+   Linux; `/Applications/mahcode.app`, or `~/Applications` when that is not writable, on macOS);
+3. sets up the background service (launchd / `systemd --user`) with `mahcode server`, waits until it
+   answers, and opens the app (or the browser) on `http://127.0.0.1:4040`.
+
+| Variable | Effect |
+|---|---|
+| `MAHCODE_NO_SERVICE=1` | only install the binary |
+| `MAHCODE_NO_APP=1` | no desktop app; open the browser |
+| `MAHCODE_NO_OPEN=1` | open nothing |
+| `PORT=5050` | port of a new installation |
+| `MAHCODE_VERSION=1.7.0` | a specific release |
+| `MAHCODE_INSTALL_DIR=/dir` | where the binary goes |
+
+What you may see instead:
+
+- **No service** (container, WSL without systemd, root, no systemd user session): the binary is
+  installed and the script prints the command that starts it (`mahcode serve`).
+- **No desktop session** (SSH, headless): no app on Linux, nothing is opened, the address is printed.
+  `loginctl enable-linger $USER` keeps the service running after you log out.
+- **WebKitGTK 4.1 missing** (Linux): the browser is used and the package command for your
+  distribution is printed. The app is not available before release 1.7.
+- **Port in use**: nothing is started; the script says how to choose another port.
+- **macOS app and a custom port:** the app finds a server on port 4040 by itself. For another port,
+  add the printed address in the app as a server.
+
+**Existing installations are not taken over.** If the service runs another binary (for example a
+`./deploy.sh` install), or another `mahcode` is installed and this script's copy is not, nothing is
+changed. An existing `daemon.env` and service definition are never rewritten. A desktop app the
+script did not install (the DMG, TestFlight, a source build) is left as it is and only the daemon is
+installed. Running the script again on its own installation replaces the files and leaves the service
+running the old version until you restart it.
+
+## Update
+
+```bash
+mahcode update            # asks first: restarting the service interrupts running chats
+mahcode update --yes      # no question
+mahcode update --check    # only report
+```
+
+`update` replaces the daemon and the app the installer added together, and restarts the service only
+when it runs that binary. It refuses for source builds (`git pull && ./deploy.sh`) and container
+images (`docker pull ghcr.io/mahcodeorg/mahcode:latest`). An app installed from the DMG or TestFlight
+is updated the way you installed it. Releases before 1.7 have no `update`: run the installer again.
+
+The daemon asks GitHub once a day whether a newer release exists, sending only that request, and
+**Settings → About** shows it with the command to run. Turn it off there, or with
+`MAHCODE_UPDATE_CHECK=0` in the daemon's environment.
 
 ---
 
@@ -181,3 +242,46 @@ Optional modules are compiled in with cargo features listed in `MAHCODE_FEATURES
 | Module | Feature | Install | Guide |
 |---|---|---|---|
 | Browser control (drive your real Chrome/Chromium) | `browser` | `mahcode browser install` + load the unpacked extension | [browser.md](browser.md#install) |
+
+---
+
+## Uninstall
+
+First the service and the binary:
+
+```bash
+mahcode server uninstall          # stops the service and removes its definition
+rm ~/.local/bin/mahcode           # source installs: ~/.cargo/bin/mahcode and your shortcut
+```
+
+The desktop app on Linux:
+
+```bash
+rm -f ~/.local/bin/mahcode-gui \
+      ~/.local/share/applications/Mahcode.desktop \
+      ~/.local/share/icons/hicolor/256x256/apps/mahcode.png \
+      ~/.local/share/mahcode/app-install
+```
+
+The desktop app and the service's app bundle on macOS (quit the app first):
+
+```bash
+rm -rf /Applications/mahcode.app ~/Applications/mahcode.app \
+       "$HOME/Library/Application Support/mahcode"
+rm -f ~/.local/share/mahcode/app-install
+```
+
+**Optional, and permanent:** your chats, projects, bots, settings and keys.
+
+```bash
+rm -rf ~/.local/share/mahcode ~/.config/mahcode
+# Linux app and web-tool caches
+rm -rf ~/.local/share/mahcode-gui ~/.cache/mahcode-gui ~/.cache/donsetch
+# macOS app storage
+rm -rf ~/Library/WebKit/dev.mahcode.app ~/Library/Caches/dev.mahcode.app
+rm -f ~/Library/Preferences/dev.mahcode.app.plist
+```
+
+On macOS, tokens the app saved are in Keychain Access under `dev.mahcode.app`. If you set
+`MAHCODE_DATA_DIR`, the data is there instead of `~/.local/share/mahcode`. `~/.cache/donsetch`
+is also used by DonSeTch if you installed it yourself.

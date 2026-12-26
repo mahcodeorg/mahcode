@@ -2054,3 +2054,13 @@ non-empty content. Not yet fixed.
 - A profile folder is left alone when cargo holds its lock or a process runs from it, and all of `target/` when it is a symlink or cargo builds elsewhere.
 - `reload-all.sh` sets `MAHCODE_SKIP_DEBUG_BUILD=1`; plain `daemon.sh build` / `deploy` still build both.
 - Checked with stub `cargo`/`docker` and with real cargo 1.100 on Linux; `bash -n` and `check-naming.sh` clean. Not run: shellcheck (not installed), macOS, a real reload or Docker prune.
+
+### One command installs daemon and desktop app; `mahcode update` (2026-12-26)
+
+- `scripts/install.sh`: installs the daemon and the desktop app, sets up the service with `mahcode server`, waits for health, opens the app (else the browser). Installs it did not make (other service binary, source build, symlink) are not changed; `daemon.env` and service definitions are never rewritten. A release without app assets (v1.6.0) falls back to the browser. An app it did not install (DMG, TestFlight, source) is left alone.
+- `mahcode update [--check|--yes]`: release builds only (`MAHCODE_RELEASE_BUILD=1` in `release.yml`); source and container builds are refused with the right command. Restarts the service only when it runs this binary, without rewriting its definition.
+- Daemon asks GitHub at most once a day (`GET /api/updates`, Settings > About, off there or with `MAHCODE_UPDATE_CHECK=0`).
+- `release.yml` also publishes `mahcode-gui-<ver>-<linux target>.tar.gz` and an ad-hoc signed `mahcode-app-<ver>-aarch64-apple-darwin.zip`, all in `SHA256SUMS`. A notarized app could later ship under the same asset name. The hand-attached `.dmg` is never picked.
+- Depends on the first-launch work accepting `mahcode-app://app` by default, else the macOS app cannot connect.
+- Two existing test-only lints fixed so `clippy --all-targets` passes.
+- Gates: `cargo check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `vitest run`, `tsc -b`, production build, `check-naming.sh`, `shellcheck scripts/install.sh`. Installer run in Linux containers (systemd and not) with a stand-in release, and against the published v1.6.0. macOS branch run only with stand-in tools. Not run: a real Mac, arm64, the release workflow.

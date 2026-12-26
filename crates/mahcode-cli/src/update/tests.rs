@@ -165,6 +165,38 @@ async fn a_bad_checksum_changes_nothing() {
     assert_eq!(std::fs::read_dir(home.join(".local/bin")).unwrap().count(), 2);
 }
 
+#[tokio::test]
+async fn the_hand_attached_dmg_is_never_picked() {
+    let work = tempfile::tempdir().unwrap();
+    let home = work.path().join("home");
+    let exe = install(&home);
+    let mut files = published(&work.path().join("assets"), false);
+    // Attached to the release by hand: not listed in SHA256SUMS.
+    files
+        .0
+        .insert(asset_url("v2.0.0", "mahcode-2.0.0-arm64.dmg"), b"dmg".to_vec());
+    run(&home, &files).await.unwrap();
+    assert!(read(&exe).contains("new-daemon"));
+    assert!(read(&home.join(".local/bin/mahcode-gui")).contains("old-app"));
+}
+
+#[test]
+fn an_app_from_the_dmg_is_reported_not_replaced() {
+    let work = tempfile::tempdir().unwrap();
+    let bundle = work.path().join("Applications/mahcode.app");
+    let places = [bundle.clone()];
+    assert_eq!(app::unmanaged(&places, None), None);
+    std::fs::create_dir_all(&bundle).unwrap();
+    assert_eq!(app::unmanaged(&places, None), Some(bundle.clone()));
+    let ours = InstalledApp {
+        executable: bundle.join("Contents/MacOS/mahcode"),
+        version: "1.0.0".into(),
+    };
+    assert_eq!(app::unmanaged(&places, Some(&ours)), None);
+    let notice = app::unmanaged_notice(&bundle, true);
+    assert!(notice.contains("DMG") && notice.contains("TestFlight"), "{notice}");
+}
+
 #[test]
 fn checksum_listing_matches_the_exact_name() {
     let sums = "aa  mahcode-1.tar.gz\nbb *./mahcode-gui-1.tar.gz\n";

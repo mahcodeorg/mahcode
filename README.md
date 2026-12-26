@@ -59,7 +59,7 @@ The [`docs/agents/`](docs/agents/README.md) runbooks cover [installing mahcode](
 curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh
 ```
 
-Installs the latest release binary into `~/.local/bin/mahcode` (macOS `arm64`, Linux `x86_64`/`arm64`). Override with `MAHCODE_VERSION` or `MAHCODE_INSTALL_DIR`, or grab tarballs from [GitHub Releases](https://github.com/mahcodeorg/mahcode/releases).
+Installs the latest release (macOS `arm64`, Linux `x86_64`/`arm64`) with its desktop app, starts it in the background and opens it on your computer. No `sudo`. Later: `mahcode update`. An existing source install is left untouched. Options and [uninstalling](docs/guides/installation.md#uninstall) are in the [install guide](docs/guides/installation.md); tarballs are on [GitHub Releases](https://github.com/mahcodeorg/mahcode/releases).
 
 ### 3. Docker
 
@@ -235,6 +235,7 @@ mahcode tui [--session <id>] [--no-navigation]
 mahcode web [--no-open]
 mahcode serve --port 4040
 mahcode server start|status|restart|stop|logs|install|uninstall
+mahcode update [--check|--yes]
 mahcode config [key]
 mahcode auth login|status|models
 mahcode mcp trust|untrust|serve

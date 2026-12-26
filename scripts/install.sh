@@ -232,6 +232,16 @@ other_app() {
     fi
 }
 
+# How an app that someone else installed gets updated.
+other_app_update() {
+    if [ "$OS" = "Darwin" ]; then
+        say "Update it the way you installed it: TestFlight, or the newest DMG from"
+        say "https://github.com/$REPO/releases/latest (added some time after each release)."
+    else
+        say "Update it the way you installed it (from source: ./scripts/linux-app.sh --install)."
+    fi
+}
+
 # Decide whether this run installs the app, before anything is downloaded.
 plan_app() {
     APP_MARK="$HOME/.local/share/mahcode/app-install"
@@ -245,7 +255,8 @@ plan_app() {
     other="$(other_app)"
     if [ -n "$other" ]; then
         APP_OPEN="$other"
-        APP_NOTE="The desktop app at $other was not installed by this script, so it was left as it is."
+        APP_NOTE="The desktop app at $other was not installed by this script, so it was left as it is.
+$(other_app_update)"
         return 0
     fi
     if [ "$OS" = "Linux" ] && ! has_desktop; then
@@ -528,6 +539,13 @@ running_summary() {
 existing_service() {
     if [ "$OS" = "Darwin" ]; then
         restart="$CMD server restart"
+        # The service runs a copy in an app bundle. Rebuild it from the new
+        # binary now (nothing restarts), so both stay recognisably the same.
+        case "$(service_binary)" in
+            *"/mahcode Agent.app/"*)
+                "$BIN" server refresh-bundle </dev/null >/dev/null 2>&1 || true
+                ;;
+        esac
     else
         restart="systemctl --user restart mahcode.service"
     fi

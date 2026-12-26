@@ -180,19 +180,27 @@ pub async fn handle_update(yes: bool, check: bool) -> Result<(), CliError> {
     } else {
         None
     };
+    let bundled = binary_behind && service::uses_bundle(&paths, &runner, &exe)?;
     if running.is_some() && !yes && !confirm_restart()? {
         println!("Nothing was changed.");
         return Ok(());
     }
     let staged = stage(&fetcher, &plan, &release, installed_app.as_ref()).await?;
     apply(&staged, &plan, &release)?;
+    if bundled {
+        service::refresh_bundle(&runner, &exe)?;
+    }
     if staged.app.is_some() {
         println!("Reopen the app to use the new version.");
     } else if app_behind {
         println!("The desktop app was not updated (release {} has none that works here).", release.version());
     }
+    let places = app::usual_places(plan.home, exe.parent().unwrap_or(plan.home));
+    if let Some(other) = app::unmanaged(&places, installed_app.as_ref()) {
+        println!("{}", app::unmanaged_notice(&other, cfg!(target_os = "macos")));
+    }
     match running {
-        Some(service) => service::restart(&paths, &runner, &exe, &service).await?,
+        Some(service) => service::restart(&paths, &runner, &service).await?,
         None if binary_behind => println!(
             "No running service uses this binary. A server you started yourself keeps the old version until restarted."
         ),

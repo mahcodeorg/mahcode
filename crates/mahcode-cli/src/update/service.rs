@@ -17,8 +17,6 @@ use crate::service::{
 /// The running service that uses this binary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningService {
-    /// macOS: it runs a copy of the binary inside the agent app bundle.
-    pub bundled: bool,
     pub pid: Option<u32>,
     pub host: String,
     pub port: u16,
@@ -33,6 +31,28 @@ pub fn runs_binary(paths: &ServicePaths, binary: &Path, exe: &Path) -> Result<bo
         return Ok(info.is_ok_and(|info| info.contains(&sha)));
     }
     Ok(std::fs::canonicalize(binary).is_ok_and(|binary| binary == exe))
+}
+
+/// macOS: whether the service runs a copy of `exe` inside the agent app bundle.
+pub fn uses_bundle(
+    paths: &ServicePaths,
+    runner: &dyn Runner,
+    exe: &Path,
+) -> Result<bool, CliError> {
+    let manager = platform_manager(paths, runner)?;
+    let binary = std::fs::read_to_string(manager.definition_path())
+        .ok()
+        .and_then(|definition| manager.parse_binary(&definition));
+    match binary {
+        Some(binary) if binary.starts_with(&paths.agent_bundle) => runs_binary(paths, &binary, exe),
+        _ => Ok(false),
+    }
+}
+
+/// Rebuild that bundle from the new binary. Nothing restarts, and the
+/// checksum it records keeps matching the installed file.
+pub fn refresh_bundle(runner: &dyn Runner, exe: &Path) -> Result<(), CliError> {
+    run_checked(runner, &exe.display().to_string(), &["server", "refresh-bundle"]).map(|_| ())
 }
 
 /// The service, if it is running and runs `exe`.
@@ -66,22 +86,14 @@ pub(crate) fn running_with(
         return Ok(None);
     }
     Ok(Some(RunningService {
-        bundled: binary.starts_with(&paths.agent_bundle),
         pid: status.pid,
         host: definition_arg(&definition, "--host").unwrap_or_else(|| "127.0.0.1".into()),
         port: definition_port(&definition).unwrap_or(4040),
     }))
 }
 
-fn restart_command(
-    runner: &dyn Runner,
-    exe: &Path,
-    service: &RunningService,
-) -> Result<(), CliError> {
+fn restart_command(runner: &dyn Runner) -> Result<(), CliError> {
     if cfg!(target_os = "macos") {
-        if service.bundled {
-            run_checked(runner, &exe.display().to_string(), &["server", "refresh-bundle"])?;
-        }
         let job = format!("gui/{}/{}", current_uid(), launchd::LABEL);
         run_checked(runner, "launchctl", &["kickstart", "-k", &job])?;
     } else {
@@ -94,11 +106,10 @@ fn restart_command(
 pub async fn restart(
     paths: &ServicePaths,
     runner: &dyn Runner,
-    exe: &Path,
     service: &RunningService,
 ) -> Result<(), CliError> {
     println!("Restarting the mahcode service");
-    restart_command(runner, exe, service)?;
+    restart_command(runner)?;
     let manager = platform_manager(paths, runner)?;
     let host = probe_host(&service.host);
     let started = Instant::now();

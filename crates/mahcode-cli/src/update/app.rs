@@ -62,6 +62,44 @@ pub fn installed(home: &Path) -> Result<Option<InstalledApp>, CliError> {
     }))
 }
 
+/// An app someone else installed (the DMG, TestFlight, a source build), which
+/// `update` never replaces.
+pub fn unmanaged(places: &[PathBuf], ours: Option<&InstalledApp>) -> Option<PathBuf> {
+    places
+        .iter()
+        .find(|place| {
+            place.exists() && !ours.is_some_and(|app| app.executable.starts_with(place))
+        })
+        .cloned()
+}
+
+/// Where a desktop app is looked for.
+pub fn usual_places(home: &Path, bin_dir: &Path) -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        vec![
+            PathBuf::from("/Applications/mahcode.app"),
+            home.join("Applications/mahcode.app"),
+        ]
+    } else {
+        vec![bin_dir.join("mahcode-gui")]
+    }
+}
+
+/// What to tell the owner of such an app.
+pub fn unmanaged_notice(app: &Path, mac: bool) -> String {
+    let how = if mac {
+        "TestFlight, or the newest DMG from https://github.com/mahcodeorg/mahcode/releases/latest \
+         (added some time after each release)"
+    } else {
+        "from source: ./scripts/linux-app.sh --install"
+    };
+    format!(
+        "The desktop app at {} was not installed by mahcode, so it is left as it is. \
+         Update it the way you installed it: {how}.",
+        app.display()
+    )
+}
+
 /// Download the app of `release`. `None` when the release has none for this
 /// platform, or the new one cannot run here.
 pub async fn stage(
