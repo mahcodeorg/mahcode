@@ -5,10 +5,14 @@ set -euo pipefail
 # hosting frontend/dist. Apple Silicon, macOS 13+. Needs only the Command Line
 # Tools (swiftc, codesign, sips, iconutil) and npm.
 #
-# Usage: ./scripts/macos-app.sh [--skip-web] [--install] [--dmg|--no-dmg] [--test]
+# Usage: ./scripts/macos-app.sh [--skip-web] [--install] [--dmg|--no-dmg] [--notarize] [--test]
 #   --skip-web  reuse the existing frontend/dist instead of running `npm run build`
 #   --dmg       produce target/macos/mahcode-<version>-arm64.dmg (default: on)
 #   --no-dmg    skip creating the .dmg disk image
+#   --notarize  submit the signed .dmg to Apple's notary service, staple, and
+#               verify with spctl (requires --dmg, a "Developer ID Application:"
+#               MAHCODE_CODESIGN_IDENTITY, and MAHCODE_NOTARY_PROFILE or
+#               MAHCODE_NOTARY_KEY / MAHCODE_NOTARY_KEY_ID / MAHCODE_NOTARY_ISSUER)
 #   --install   copy the app to /Applications/mahcode.app (or ~/Applications when
 #               /Applications is not writable; override with MAHCODE_APP_DIR) and
 #               register it with LaunchServices (Spotlight/Raycast, mahcode:// links)
@@ -45,6 +49,7 @@ SKIP_WEB=0
 INSTALL=0
 RUN_TESTS=0
 MAKE_DMG=1
+NOTARIZE=0
 for arg in "$@"; do
     case "$arg" in
         --skip-web) SKIP_WEB=1 ;;
@@ -52,7 +57,8 @@ for arg in "$@"; do
         --test) RUN_TESTS=1 ;;
         --dmg) MAKE_DMG=1 ;;
         --no-dmg) MAKE_DMG=0 ;;
-        -h|--help) sed -n '4,16p' "$0"; exit 0 ;;
+        --notarize) NOTARIZE=1 ;;
+        -h|--help) sed -n '4,20p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -76,6 +82,30 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
     codesign --force -s - "$OUT_DIR/mahcode-macos-tests" 2>/dev/null
     "$OUT_DIR/mahcode-macos-tests"
     exit $?
+fi
+
+NOTARY_ARGS=()
+if [[ "$NOTARIZE" -eq 1 ]]; then
+    if [[ "$MAKE_DMG" -eq 0 ]]; then
+        echo "error: --notarize cannot be combined with --no-dmg" >&2
+        exit 2
+    fi
+    if [[ "$SIGN_ID" != "Developer ID Application: "* ]]; then
+        echo "error: --notarize requires MAHCODE_CODESIGN_IDENTITY set to a \"Developer ID Application: ...\" identity (got: $SIGN_ID)" >&2
+        exit 1
+    fi
+    if [[ -n "${MAHCODE_NOTARY_PROFILE:-}" ]]; then
+        NOTARY_ARGS=(-p "$MAHCODE_NOTARY_PROFILE")
+    elif [[ -n "${MAHCODE_NOTARY_KEY:-}" && -n "${MAHCODE_NOTARY_KEY_ID:-}" && -n "${MAHCODE_NOTARY_ISSUER:-}" ]]; then
+        if [[ ! -f "$MAHCODE_NOTARY_KEY" ]]; then
+            echo "error: MAHCODE_NOTARY_KEY file not found: $MAHCODE_NOTARY_KEY" >&2
+            exit 1
+        fi
+        NOTARY_ARGS=(-k "$MAHCODE_NOTARY_KEY" -d "$MAHCODE_NOTARY_KEY_ID" -i "$MAHCODE_NOTARY_ISSUER")
+    else
+        echo "error: --notarize requires MAHCODE_NOTARY_PROFILE or all of MAHCODE_NOTARY_KEY, MAHCODE_NOTARY_KEY_ID, MAHCODE_NOTARY_ISSUER" >&2
+        exit 1
+    fi
 fi
 
 if [[ "$SKIP_WEB" -eq 0 ]]; then
@@ -119,8 +149,13 @@ else
     echo "    warning: could not rasterize macos/AppIcon.svg; building without an icon"
 fi
 
+TIMESTAMP_FLAG=()
+if [[ "$SIGN_ID" != "-" ]]; then
+    TIMESTAMP_FLAG=(--timestamp)
+fi
+
 echo "==> Code signing (hardened runtime)"
-codesign --force --deep --options runtime "${KEYCHAIN_FLAG[@]}" -s "$SIGN_ID" "$APP"
+codesign --force --deep --options runtime "${KEYCHAIN_FLAG[@]}" ${TIMESTAMP_FLAG[@]+"${TIMESTAMP_FLAG[@]}"} -s "$SIGN_ID" "$APP"
 echo "==> Signed with: $([[ "$SIGN_ID" == "-" ]] && echo ad-hoc || echo "$SIGN_ID")"
 codesign --verify --strict "$APP"
 
@@ -136,8 +171,29 @@ if [[ "$MAKE_DMG" -eq 1 ]]; then
     ln -s /Applications "$STAGE/Applications"
     rm -f "$DMG"
     hdiutil create -quiet -volname "mahcode" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
-    codesign --force "${KEYCHAIN_FLAG[@]}" -s "$SIGN_ID" "$DMG"
+    codesign --force "${KEYCHAIN_FLAG[@]}" ${TIMESTAMP_FLAG[@]+"${TIMESTAMP_FLAG[@]}"} -s "$SIGN_ID" "$DMG"
     echo "==> Built $DMG ($(du -h "$DMG" | cut -f1))"
+
+    if [[ "$NOTARIZE" -eq 1 ]]; then
+        echo "==> Notarizing $DMG"
+        NOTARY_RC=0
+        NOTARY_OUT="$(xcrun notarytool submit "$DMG" "${NOTARY_ARGS[@]}" --wait --output-format json)" || NOTARY_RC=$?
+        NOTARY_ID="$(printf '%s' "$NOTARY_OUT" | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
+        NOTARY_STATUS="$(printf '%s' "$NOTARY_OUT" | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
+        echo "    submission id: ${NOTARY_ID:-unknown} (status: ${NOTARY_STATUS:-unknown})"
+        if [[ "$NOTARY_RC" -ne 0 || "$NOTARY_STATUS" != "Accepted" ]]; then
+            if [[ -n "$NOTARY_ID" ]]; then
+                xcrun notarytool log "$NOTARY_ID" "${NOTARY_ARGS[@]}" >&2 || true
+            else
+                echo "$NOTARY_OUT" >&2
+            fi
+            exit 1
+        fi
+        xcrun stapler staple "$DMG"
+        xcrun stapler validate "$DMG"
+        spctl -a -t open --context context:primary-signature -v "$DMG"
+        echo "==> Notarized $DMG"
+    fi
 fi
 
 if [[ "$INSTALL" -eq 1 ]]; then
