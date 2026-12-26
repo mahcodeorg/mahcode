@@ -13,6 +13,7 @@ use crate::AppState;
 use crate::db_bots::BotPatch;
 use crate::db_workspaces::WorkspaceKind;
 use crate::error::ServerError;
+use crate::personal::permissions::BotKind;
 use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
 use crate::routes_bots::{
     build_bot_view, normalize_optional_text, validate_auto_compact_tokens, validate_description,
@@ -90,7 +91,7 @@ pub fn tools_catalog() -> Vec<Value> {
         ),
         tool(
             "list_bots",
-            "Directory of bots: id, name, description, kind, project, session_id (what send_message takes) and status. Use bot_get for a bot's instructions, counts and latest checkpoint. Filter optionally by project_id.",
+            "Directory of bots: id, name, description, kind, project, session_id (what send_message takes) and status. A project bot without a description has instructions_excerpt, the start of its instructions. Use bot_get for a bot's instructions, counts and latest checkpoint. Filter optionally by project_id.",
             json!({
                 "project_id": { "type": "string", "description": "Optional project id filter." },
             }),
@@ -428,6 +429,27 @@ fn shorten(text: &str) -> String {
     format!("{kept}…")
 }
 
+/// Characters of its instructions that stand in for a missing description.
+const DIRECTORY_EXCERPT_CHARS: usize = 200;
+
+/// The start of `instructions` on one line, cut at a word end where one is near
+/// enough; `None` when there is nothing to show.
+fn excerpt(instructions: &str) -> Option<String> {
+    let text = instructions.split_whitespace().collect::<Vec<_>>().join(" ");
+    let Some((end, next)) = text.char_indices().nth(DIRECTORY_EXCERPT_CHARS) else {
+        return (!text.is_empty()).then_some(text);
+    };
+    let mut kept = &text[..end];
+    // A very long word is cut in the middle rather than losing half the excerpt.
+    if next != ' '
+        && let Some((head, _)) = kept.rsplit_once(' ')
+        && head.chars().count() >= DIRECTORY_EXCERPT_CHARS / 2
+    {
+        kept = head;
+    }
+    Some(format!("{}…", kept.trim_end()))
+}
+
 /// A compact directory for finding a colleague; `bot_get` has the rest.
 fn handle_list_bots(
     state: &AppState,
@@ -456,7 +478,7 @@ fn handle_list_bots(
                 .ok()
                 .flatten()
                 .map_or(SessionStatus::Idle, |s| s.status);
-            json!({
+            let mut row = json!({
                 "id": bot.id,
                 "name": bot.name,
                 "description": shorten(&bot.description),
@@ -465,7 +487,16 @@ fn handle_list_bots(
                 "project_name": projects.get(&bot.project_id),
                 "session_id": bot.session_id,
                 "status": status,
-            })
+            });
+            // Never for a personal bot: its instructions are its owner's.
+            if bot.kind == BotKind::Project
+                && bot.description.trim().is_empty()
+                && let Some(text) = excerpt(&bot.instructions)
+            {
+                row["description"] = json!("");
+                row["instructions_excerpt"] = json!(text);
+            }
+            row
         })
         .collect();
     let count = bots.len();
