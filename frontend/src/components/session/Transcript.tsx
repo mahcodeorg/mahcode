@@ -32,8 +32,12 @@ import { ToolCard } from './ToolCard';
 import { TurnHeader } from './TurnHeader';
 import { WorkerFeedbackCard } from './WorkerFeedbackCard';
 import { OriginMessageRow } from './timeline/TimelineRow';
-import { BotMessageRow, isBotMessage, PRIVATE_PLACEHOLDER } from './timeline/BotMessageRow';
-import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
+import { BotDirectoryContext } from '../bots/botDirectory';
+import { BotMailCard } from './timeline/BotMailCard';
+import { FoldedSentMail, OpenSenderContext, ReplyToContext, SentMailCard } from './timeline/SentMailCard';
+import { toolSegmentsWithMail } from './timeline/mailSegments';
+import { botMail, ManagerSessionContext } from './timeline/botMail';
+import { QuietToolGroup } from './tools/QuietToolGroup';
 import { SessionEmptyState } from './SessionEmptyState';
 import { shouldAutoFill, shouldTrim } from './transcriptPaging';
 import {
@@ -101,6 +105,7 @@ export function Transcript({
   compactingSince = null,
   onRemoveWaiting,
   onEditWaiting,
+  managerSessionId = null,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -133,6 +138,8 @@ export function Transcript({
   model?: string | null;
   /** Optional callback to open the bot's compactor settings modal from the empty state. */
   onOpenCompactorSettings?: () => void;
+  /** The session that manages this one; its messages are tasks, not mail from another bot. */
+  managerSessionId?: string | null;
   /** Messages the running turn has not picked up yet. */
   waiting?: WaitingMessage[];
   /** Interrupt the running work to deliver a waiting message. */
@@ -444,6 +451,8 @@ export function Transcript({
   const streamingVisible = last?.kind === 'assistant' && last.streaming;
 
   return (
+    <ManagerSessionContext.Provider value={managerSessionId}>
+    <OpenSenderContext.Provider value={onOpenSession}>
     <SessionStoreContext.Provider value={sessionStore}>
     <TranscriptSessionContext.Provider value={sessionId}>
     <div className="relative min-h-0 flex-1">
@@ -504,7 +513,8 @@ export function Transcript({
                   turn.status === 'interrupted' ||
                   turn.items.length > 0;
                 return (
-                  <div key={turn.id} data-turn-id={turn.id} data-turn-status={turn.status} className="space-y-5">
+                  <ReplyToContext.Provider key={turn.id} value={turn.userItem?.originSessionId ?? null}>
+                  <div data-turn-id={turn.id} data-turn-status={turn.status} className="space-y-5">
                     {turn.userItem && (
                       <Row
                         item={turn.userItem}
@@ -528,6 +538,7 @@ export function Transcript({
                         ))}
                       </div>
                     )}
+                    {!expanded && <FoldedSentMail items={turn.items} />}
                     {expanded &&
                       turn.items.map((item) => (
                         <Row key={item.key} item={item} liveSlice={turn.finalAssistantItem && item.key === turn.finalAssistantItem.key ? 'meta-only' : 'full'} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />
@@ -539,6 +550,7 @@ export function Transcript({
                       <Row key={item.key} item={item} onEditMessage={onEditMessage} onOpenSession={onOpenSession} />
                     ))}
                   </div>
+                  </ReplyToContext.Provider>
                 );
               })}
             </div>
@@ -570,6 +582,8 @@ export function Transcript({
     </div>
     </TranscriptSessionContext.Provider>
     </SessionStoreContext.Provider>
+    </OpenSenderContext.Provider>
+    </ManagerSessionContext.Provider>
   );
 }
 
@@ -594,6 +608,8 @@ const Row = memo(function Row({
   onOpenSession?: (sessionId: string) => void;
 }) {
   const access = useContext(AccessNoticesContext);
+  const bots = useContext(BotDirectoryContext);
+  const managerSessionId = useContext(ManagerSessionContext);
   if (item.kind === 'user') {
     const answered = access?.byMessage.get(item.key);
     if (answered) {
@@ -603,8 +619,14 @@ const Row = memo(function Row({
       const originId = item.originSessionId;
       const time = formatMessageTime(item.createdAt) ?? undefined;
       const open = onOpenSession ? () => onOpenSession(originId) : undefined;
-      if (isBotMessage(item.text) || item.text === PRIVATE_PLACEHOLDER) {
-        return <BotMessageRow originSessionId={originId} originTitle={item.originTitle} text={item.text} time={time} onOpen={open} />;
+      const mail = botMail(item.text, originId, item.originTitle, bots, managerSessionId);
+      if (mail) {
+        return (
+          <div className={clsx('flex flex-col', (item.delivery || item.held) && 'opacity-70')}>
+            <BotMailCard mail={mail} time={time} onOpen={open} />
+            <WaitingNote item={item} />
+          </div>
+        );
       }
       const originTitle = item.originTitle?.trim() || 'another session';
       return (
@@ -727,7 +749,9 @@ const AssistantRow = memo(function AssistantRow({ item, liveSlice = 'full' }: { 
     !resolvedItem.streaming &&
     !quotaLimit &&
     (Boolean(resolvedItem.content) || (resolvedItem.durationMs !== null && resolvedItem.durationMs > 0));
-  const toolSegments = useMemo(() => groupToolCards(resolvedItem.tools), [resolvedItem.tools]);
+  const bots = useContext(BotDirectoryContext);
+  const sessionId = useContext(TranscriptSessionContext);
+  const toolSegments = useMemo(() => toolSegmentsWithMail(resolvedItem.tools, bots, sessionId), [resolvedItem.tools, bots, sessionId]);
   if (quotaLimit && !resolvedItem.thinking && toolSegments.length === 0) {
     return (
       <div className="group/msg min-w-0">
@@ -746,7 +770,9 @@ const AssistantRow = memo(function AssistantRow({ item, liveSlice = 'full' }: { 
       {toolSegments.length > 0 && (
         <div className={clsx('flex flex-col', resolvedItem.content && 'mt-2')}>
           {toolSegments.map((seg) =>
-            seg.kind === 'quiet-group' ? (
+            seg.kind === 'mail' ? (
+              <SentMailCard key={seg.card.callId} mail={seg.mail} startedAt={seg.card.startedAt ?? seg.card.calledAt} />
+            ) : seg.kind === 'quiet-group' ? (
               <QuietToolGroup key={seg.cards[0]!.callId} cards={seg.cards} />
             ) : (
               <ToolCard key={seg.card.callId} card={seg.card} />

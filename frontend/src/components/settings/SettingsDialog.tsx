@@ -13,6 +13,7 @@ import { GeneralSection } from './sections/GeneralSection';
 import { KeyboardSection } from './sections/KeyboardSection';
 import { McpSection } from './sections/McpSection';
 import { ModelsSection } from './sections/ModelsSection';
+import { UtilityModelsSection } from './sections/UtilityModelsSection';
 import { PermissionsSection } from './sections/PermissionsSection';
 import { ServerSection } from './sections/ServerSection';
 import { SpeechRecognitionSection } from './sections/SpeechRecognitionSection';
@@ -68,7 +69,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
       case 'keyboard':
         return <KeyboardSection />;
       case 'models':
-        return <ModelsSection api={api} models={models} />;
+        return <ModelsSection models={models} />;
+      case 'utility':
+        return <UtilityModelsSection api={api} models={models} />;
       case 'permissions':
         return <PermissionsSection />;
       case 'automations':

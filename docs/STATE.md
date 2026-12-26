@@ -6,6 +6,23 @@
 
 ---
 
+### Utility models: own settings page, two cards per bot, clearer first launch (2026-12-26)
+
+- Settings > Utility models is a new page (`#/settings/utility`): what they do, why it matters, General and Private side by side, defaults for new bots, parallel calls. Models & providers no longer has them; every "choose a utility model" link opens the new page.
+- A bot's settings and the create dialog show General and Private cards. The selected one has the model picker (default: the section's model; own model = `compactor_model`). Picking the other card starts at its default; coming back to the saved card restores the saved own model. Only changed values are sent.
+- A fork keeps its source's own model unless changed; clearing it sends `compactor_model: ""`.
+- First launch: one intro line, "Why it matters", then two panels that compare row by row. Shared wording is in `utility/utilityText.ts`.
+- Private never suggests a free model id (`:free`, `-free`, `/free`, `big-pickle`), from any provider or gateway. It stays selectable, with a "may record text" warning. `recordsText` and the backend rule are unchanged.
+- Settings and Bot settings are `max(min(780px, 86vh), 70vh)` tall from `sm` up: taller only where 70% of the screen is more than before.
+- Frontend only. Checked in headless Chrome against a throwaway daemon (desktop dark and light, 360 px); no LLM calls. Not checked on a phone or WebKit, or with a screen reader.
+
+### Mail between bots looks like mail (web, 2026-12-26)
+
+- A message from another bot (personal or project) is a tinted mail card: mail icon, the sender's avatar, name, time, and about three lines that fade out; click or Enter opens it, a short one is shown whole. No envelope drawing or airmail stripes. Tasks from the session that manages this one, worker reports and automatic updates keep their rows.
+- In a bot's chat, `send_message` / `message_bot` calls to other bots are "To …" cards (blue), as wide as any message, with quiet Sending / Sent / "Not confirmed", a prominent "Not delivered" with a plain reason for known refusals (else the original error), and "Reply" when it answers the mail that started the turn. They stay visible outside a folded "Worked" group. A `send_message` to a session that does not exist is an ordinary tool row.
+- Frontend only (`timeline/botMail.ts`, `sentMail.ts`, `BotMailCard.tsx`). History now keeps the time of a send call (`ToolCard.calledAt`). Private senders show the same placeholder as before.
+- A deleted or unknown sender of a project bot cannot be told from a session and keeps the grey row.
+
 ### Utility models: General and Private; no unasked free model (2026-12-26)
 
 - The built-in default is now `kilo/nvidia/nemotron-3.5-super-vl:free` (answered, tool calls included). A saved id of the dead one gets a readable error, never a silent switch.
@@ -2101,3 +2118,10 @@ non-empty content. Not yet fixed.
 - Depends on the first-launch work accepting `mahcode-app://app` by default, else the macOS app cannot connect.
 - Two existing test-only lints fixed so `clippy --all-targets` passes.
 - Gates: `cargo check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `vitest run`, `tsc -b`, production build, `check-naming.sh`, `shellcheck scripts/install.sh`. Installer run in Linux containers (systemd and not) with a stand-in release, and against the published v1.6.0. macOS branch run only with stand-in tools. Not run: a real Mac, arm64, the release workflow.
+
+### Agents clean up after themselves and can ask other bots (2026-12-26)
+
+- `system_prompts::WORK_NOTES` (CLI identity note, native chat and Project Bot): temporary files, clean up when done, ask other bots with `list_bots` / `send_message`. Its temp-files rule drops the "delete that folder" clause, which the clean-up line covers. Personal bots keep `TEMP_FILES_NOTE` and their prompt is unchanged.
+- MCP `list_bots` is now a compact directory (id, name, description ≤160, kind, project id and name, session_id, status); `bot_get` has the rest. `GET /api/bots` is unchanged.
+- A received `send_message` shows the model only its text, not the sender, so the line asks for the sender's session id.
+- Gates on the tree merged with `origin/main` (c82a6c62): `cargo check`, `cargo test --workspace` 3499 passed, clippy `-D warnings`, file length, `check-naming.sh`. `a_request_survives_a_restart` (Telegram) failed once under full load, then passed alone 6/6 and in the next full run.

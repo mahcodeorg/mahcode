@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -22,6 +23,7 @@ export type SettingsSectionId =
   | 'appearance'
   | 'keyboard'
   | 'models'
+  | 'utility'
   | 'speech'
   | 'permissions'
   | 'automations'
@@ -81,9 +83,16 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
       {
         id: 'models',
         label: 'Models & providers',
-        keywords: 'llm provider api key context reasoning utility compact handoff summary',
+        keywords: 'llm provider api key context reasoning',
         icon: Sparkles,
         iconClass: 'bg-indigo-500/15 text-indigo-600 ring-indigo-500/25 dark:text-indigo-300',
+      },
+      {
+        id: 'utility',
+        label: 'Utility models',
+        keywords: 'general private background compact compaction shorten handoff summary notes defaults new bots parallel calls',
+        icon: Wrench,
+        iconClass: 'bg-lime-500/15 text-lime-700 ring-lime-500/25 dark:text-lime-300',
       },
       {
         id: 'speech',

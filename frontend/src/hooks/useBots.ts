@@ -28,6 +28,7 @@ export interface UseBotsResult {
   loading: boolean;
   error: string | null;
   refreshBots: () => Promise<void>;
+  clearCompactedHint: (sessionId: string) => void;
   createBot: (projectId: string, body: CreateBotRequest) => Promise<BotView>;
   updateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
   createPersonalBot: (body: CreatePersonalBotRequest) => Promise<BotView>;
@@ -49,6 +50,7 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
   const botSessionIdsRef = useRef<Set<string>>(new Set());
   const botsRef = useRef<BotView[]>([]);
   const fetchSeqRef = useRef(0);
+  const recentCompactionAtRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     botsRef.current = bots;
@@ -136,14 +138,52 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
           return next;
         });
         if (botSessionIdsRef.current.has(sid)) {
+          const compacted =
+            msg.type === 'compaction_completed' && msg.compacted_message_count > 0;
+          if (compacted) {
+            recentCompactionAtRef.current.set(sid, Date.now());
+          }
           setBots((prev) =>
             prev.map((b) =>
               b.session_id === sid
                 ? msg.type === 'compaction_completed'
-                  ? { ...b, compacting: false, context_tokens: msg.tokens_after }
+                  ? {
+                      ...b,
+                      compacting: false,
+                      ...(compacted ? { compacted_since_read: true } : null),
+                      context_tokens: msg.tokens_after,
+                    }
                   : { ...b, compacting: false }
                 : b,
             ),
+          );
+          void refreshBots();
+        }
+        return;
+      }
+      if (msg.type === 'session_read_changed') {
+        if (botSessionIdsRef.current.has(msg.session_id)) {
+          const readMs = msg.last_read_at !== null ? Date.parse(msg.last_read_at) : NaN;
+          const recentCompactionAt = recentCompactionAtRef.current.get(msg.session_id) ?? null;
+          setBots((prev) =>
+            prev.map((b) => {
+              if (b.session_id !== msg.session_id) return b;
+              const checkpointAt = b.latest_checkpoint?.created_at ?? null;
+              const canClearCompacted =
+                !msg.unread &&
+                msg.last_read_at !== null &&
+                Number.isFinite(readMs) &&
+                (checkpointAt === null || readMs >= checkpointAt) &&
+                (recentCompactionAt === null || readMs >= recentCompactionAt - 5000);
+              if (canClearCompacted) {
+                recentCompactionAtRef.current.delete(msg.session_id);
+              }
+              return {
+                ...b,
+                unread: msg.unread,
+                ...(canClearCompacted ? { compacted_since_read: false } : null),
+              };
+            }),
           );
           void refreshBots();
         }
@@ -153,7 +193,6 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
         msg.type === 'session_status_changed' ||
         msg.type === 'session_deleted' ||
         msg.type === 'session_attention_changed' ||
-        msg.type === 'session_read_changed' ||
         msg.type === 'session_history_changed' ||
         msg.type === 'session_renamed'
       ) {
@@ -173,9 +212,14 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     const offState = socket.onState((state) => {
       if (state === 'open') void refreshBots();
     });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshBots();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       offMsg();
       offState();
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [socket, refreshBots]);
 
@@ -199,6 +243,15 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     (sessionId: string | null | undefined) => (sessionId ? bySession.get(sessionId) : undefined),
     [bySession],
   );
+
+  const clearCompactedHint = useCallback((sessionId: string) => {
+    recentCompactionAtRef.current.delete(sessionId);
+    setBots((prev) =>
+      prev.some((b) => b.session_id === sessionId && b.compacted_since_read)
+        ? prev.map((b) => (b.session_id === sessionId ? { ...b, compacted_since_read: false } : b))
+        : prev,
+    );
+  }, []);
 
   const createBot = useCallback(
     async (projectId: string, body: CreateBotRequest) => {
@@ -282,6 +335,7 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     loading,
     error,
     refreshBots,
+    clearCompactedHint,
     createBot,
     createPersonalBot,
     forkBot,

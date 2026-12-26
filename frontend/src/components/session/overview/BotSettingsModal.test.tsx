@@ -52,7 +52,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
 
     // Shared tonal SettingsShell framing & colored icon tiles (default taller size)
     expect(html).toContain('role="dialog"');
-    expect(html).toContain('sm:h-[min(780px,86vh)]');
+    expect(html).toContain('sm:h-[max(min(780px,86vh),70vh)]');
     expect(html).toContain('sm:max-w-[1040px]');
     expect(html).toContain('md:w-56');
     expect(html).toContain('rounded-r-full bg-accent');
@@ -89,7 +89,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html.indexOf('id="bot-settings-instructions"')).toBeGreaterThan(descriptionAt);
   });
 
-  it('opens directly on the Avatar tab with live preview and BotAvatarPicker', () => {
+  it('opens directly on the Avatar tab with compact preview bar and full-pane categorized BotAvatarPicker', () => {
     const html = renderToStaticMarkup(
       <BotSettingsForm
         bot={baseBot}
@@ -101,15 +101,44 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     );
 
     expect(html).toContain('Sky Sphere');
+    expect(html).toContain('Robot');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('aria-label="Avatar categories"');
     expect(html).toContain('role="radiogroup"');
     expect(html).toContain('aria-label="Bot avatar"');
-    expect(html).toContain('h-24 w-24');
+    expect(html).toContain('h-14 w-14');
     expect(html).toMatch(/aria-checked="true"[^>]*aria-label="Sky Sphere"/);
-    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('max-h-72');
     expect(html).not.toContain('id="bot-settings-instructions"');
     expect(html).not.toContain('id="bot-keep-turns"');
     expect(html).not.toMatch(/charter/i);
     expect(html).not.toMatch(/compactor prompt/i);
+  });
+
+  it('displays the correct label and category for flat icons and backdrops on the Avatar tab', () => {
+    const iconHtml = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={{ ...baseBot, icon: 'icon:terminal' }}
+        models={testModels}
+        initialTab="avatar"
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(iconHtml).toContain('Terminal');
+    expect(iconHtml).toContain('Flat Icon');
+
+    const backdropHtml = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={{ ...baseBot, icon: 'backdrop:aurora' }}
+        models={testModels}
+        initialTab="avatar"
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(backdropHtml).toContain('Aurora');
+    expect(backdropHtml).toContain('Backdrop');
   });
 
   it('opens directly on the Compaction tab with model picker, keep turns, and threshold slider without behavior checkboxes or prompt field', () => {
@@ -134,8 +163,9 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
 
     expect(html).toContain('WireLLM Smart');
     expect(html).toContain('aria-haspopup="listbox"');
-    expect(html).toContain('A specific model');
-    expect(html).toContain('Handoffs and combining use');
+    expect(html).not.toContain('A specific model');
+    expect(html).toContain('Handoffs and combining use the General model');
+    expect(html).toContain('Use default');
     expect(html).toContain('id="bot-keep-turns"');
     expect(html).toContain('value="8"');
     expect(html).toContain('type="range"');
@@ -154,7 +184,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).not.toMatch(/charter/i);
   });
 
-  it('offers General and Private without a model picker when the bot has no specific model', () => {
+  it('offers General and Private cards, with the default model in the selected one', () => {
     const html = renderToStaticMarkup(
       <BotSettingsForm
         bot={baseBot}
@@ -167,8 +197,10 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
 
     expect(html).toContain('General');
     expect(html).toContain('Private');
-    expect(html).not.toContain('aria-haspopup="listbox"');
-    expect(html).not.toContain('<select');
+    expect(html.match(/type="radio"/g)).toHaveLength(2);
+    expect(html.match(/aria-haspopup="listbox"/g)).toHaveLength(1);
+    expect(html).toContain('Default: …');
+    expect(html).not.toContain('Use default');
   });
 
   it('renders Danger zone with Delete bot on General tab when onDelete is provided and shows explicit confirmation', () => {
