@@ -14,14 +14,26 @@ const IDLE_FADE_SECONDS = 0.85;
 const TRIGGER_FADE_SECONDS = 0.45;
 /** Ambient idle sequence cycled smoothly while mood is `'idle'`. */
 const IDLE_SEQUENCE = ['look_around', 'thinking'] as const;
+/** Default calm procedural rest window between ambient idle cycles (seconds). */
+const DEFAULT_IDLE_REST_MIN_SECONDS = 10;
+const DEFAULT_IDLE_REST_MAX_SECONDS = 30;
 
 type VrmAnimationModule = typeof import('@pixiv/three-vrm-animation');
 type PlaybackMode = 'none' | 'idle' | 'explicit';
 
+export interface AnimationPlayerOptions {
+  /** Random source in [0, 1) used for ambient rest intervals. */
+  random?: () => number;
+  /** Minimum rest duration between ambient idle cycles (seconds). */
+  idleRestMinSeconds?: number;
+  /** Maximum rest duration between ambient idle cycles (seconds). */
+  idleRestMaxSeconds?: number;
+}
+
 export interface AnimationPlayer {
   attach: (vrm: VRM) => void;
   play: (clip: string, loop?: boolean) => Promise<void>;
-  /** Enables or disables the ambient `look_around` ↔ `thinking` idle loop. */
+  /** Enables or disables the paced ambient `look_around` → `thinking` → rest idle loop. */
   setIdleLoop: (enabled: boolean) => void;
   /** Smoothly fades out the currently playing clip over the given duration. */
   fadeOut: (duration?: number) => void;
@@ -35,7 +47,16 @@ export interface AnimationPlayer {
 export function createAnimationPlayer(
   fetchClip?: (clip: string) => Promise<ArrayBuffer>,
   onExplicitComplete?: () => void,
+  options?: AnimationPlayerOptions,
 ): AnimationPlayer {
+  const random = options?.random ?? Math.random;
+  const restMin = Math.max(0, options?.idleRestMinSeconds ?? DEFAULT_IDLE_REST_MIN_SECONDS);
+  const restMax = Math.max(restMin, options?.idleRestMaxSeconds ?? DEFAULT_IDLE_REST_MAX_SECONDS);
+  const sampleRestSeconds = () => {
+    const r = Math.min(Math.max(random(), 0), 1);
+    return restMin + (restMax - restMin) * r;
+  };
+
   let modPromise: Promise<VrmAnimationModule> | null = null;
   let loader: GLTFLoader | null = null;
   const cache = new Map<string, Promise<VRMAnimation>>();
@@ -56,11 +77,11 @@ export function createAnimationPlayer(
   let activeClip: string | null = null;
   let currentDuration = 0;
   let mode: PlaybackMode = 'none';
-  let explicitLoop = false;
   let idleEnabled = false;
   let idleIndex = 0;
   let idleSwitching = false;
   let idleFailed = false;
+  let idleRestRemaining = 0;
   let fadingOut = false;
   let fadeOutRemaining = 0;
   let requestId = 0;
@@ -79,12 +100,28 @@ export function createAnimationPlayer(
   const beginFadeOut = (duration: number) => {
     requestId += 1;
     idleSwitching = false;
+    idleRestRemaining = 0;
     mode = 'none';
     if (!currentAction) return;
     if (fadingOut) return;
     currentAction.fadeOut(duration);
     fadingOut = true;
     fadeOutRemaining = duration;
+  };
+
+  const beginIdleRest = (fadeOutFirst: boolean) => {
+    idleIndex = 0;
+    idleSwitching = false;
+    if (fadeOutFirst && currentAction) {
+      requestId += 1;
+      mode = 'none';
+      if (!fadingOut) {
+        currentAction.fadeOut(IDLE_FADE_SECONDS);
+        fadingOut = true;
+        fadeOutRemaining = IDLE_FADE_SECONDS;
+      }
+    }
+    idleRestRemaining = sampleRestSeconds();
   };
 
   const loadClip = (clip: string, mod: VrmAnimationModule): Promise<VRMAnimation> => {
@@ -162,7 +199,6 @@ export function createAnimationPlayer(
     activeClip = clip;
     currentDuration = animClip.duration;
     mode = opts.nextMode;
-    explicitLoop = opts.nextMode === 'explicit' && opts.loop;
     idleSwitching = false;
     fadingOut = false;
     fadeOutRemaining = 0;
@@ -181,28 +217,38 @@ export function createAnimationPlayer(
     });
   };
 
+  const advanceIdle = () => {
+    if (idleIndex < IDLE_SEQUENCE.length - 1) {
+      triggerNextIdleClip(true);
+    } else {
+      beginIdleRest(true);
+    }
+  };
+
   const onFinished = (event: { action: THREE.AnimationAction }) => {
     if (event.action !== currentAction || fadingOut) return;
     if (mode === 'idle' && idleEnabled) {
-      if (!idleSwitching) triggerNextIdleClip(true);
-      return;
-    }
-    if (mode === 'explicit' && !explicitLoop && idleEnabled && !idleFailed) {
-      if (!idleSwitching) triggerNextIdleClip(false);
+      if (!idleSwitching) advanceIdle();
       return;
     }
     const wasExplicit = mode === 'explicit';
     clearAction();
     mode = 'none';
-    if (wasExplicit) onExplicitComplete?.();
+    if (wasExplicit) {
+      onExplicitComplete?.();
+      if (idleEnabled && !idleFailed) {
+        beginIdleRest(false);
+      }
+    }
   };
 
   const detach = () => {
     requestId += 1;
     clearAction();
     mode = 'none';
-    explicitLoop = false;
     idleSwitching = false;
+    idleRestRemaining = 0;
+    idleIndex = 0;
     if (mixer) {
       mixer.removeEventListener('finished', onFinished);
       mixer.stopAllAction();
@@ -225,11 +271,12 @@ export function createAnimationPlayer(
     play(clip, loop = false) {
       if (!currentVrm || !mixer || !fetchClip) return Promise.resolve();
       idleSwitching = false;
+      idleRestRemaining = 0;
       return startClip(clip, {
         loop,
         fade: TRIGGER_FADE_SECONDS,
         nextMode: 'explicit',
-        clampWhenFinished: !loop && idleEnabled,
+        clampWhenFinished: false,
       });
     },
 
@@ -239,10 +286,15 @@ export function createAnimationPlayer(
       if (enabled) {
         idleFailed = false;
         if (mode === 'none' && !idleSwitching) {
+          idleRestRemaining = 0;
+          idleIndex = 0;
           triggerNextIdleClip(false);
         }
-      } else if (mode === 'idle') {
-        beginFadeOut(IDLE_FADE_SECONDS);
+      } else {
+        idleRestRemaining = 0;
+        if (mode === 'idle') {
+          beginFadeOut(IDLE_FADE_SECONDS);
+        }
       }
     },
 
@@ -262,7 +314,15 @@ export function createAnimationPlayer(
       if (!mixer) return false;
       if (!currentAction) {
         if (idleEnabled && !idleFailed && mode === 'none' && !idleSwitching) {
-          triggerNextIdleClip(false);
+          if (idleRestRemaining > 0) {
+            idleRestRemaining = Math.max(0, idleRestRemaining - dt);
+            if (idleRestRemaining === 0) {
+              idleIndex = 0;
+              triggerNextIdleClip(false);
+            }
+          } else {
+            triggerNextIdleClip(false);
+          }
         }
         return false;
       }
@@ -279,15 +339,11 @@ export function createAnimationPlayer(
       }
 
       // Cross-fade smoothly before the clip reaches its final frame so there is no snap.
-      if (idleEnabled && !idleSwitching && currentDuration > 0) {
+      if (mode === 'idle' && idleEnabled && !idleSwitching && currentDuration > 0) {
         const fadeLead = Math.min(IDLE_FADE_SECONDS, Math.max(0.15, currentDuration * 0.4));
         const remaining = currentDuration - currentAction.time;
         if (remaining <= fadeLead) {
-          if (mode === 'idle') {
-            triggerNextIdleClip(true);
-          } else if (mode === 'explicit' && !explicitLoop && !idleFailed) {
-            triggerNextIdleClip(false);
-          }
+          advanceIdle();
         }
       }
 

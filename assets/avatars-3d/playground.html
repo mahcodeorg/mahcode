@@ -189,6 +189,8 @@
     const IDLE_FADE_SECONDS = 0.85;
     const TRIGGER_FADE_SECONDS = 0.45;
     const IDLE_LOOP_CLIPS = ['LookAround', 'Thinking'];
+    const IDLE_REST_MIN_SECONDS = 10;
+    const IDLE_REST_MAX_SECONDS = 30;
     const WAVE_SECONDS = 2.6;
     const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
     const $ = (id) => document.getElementById(id);
@@ -290,6 +292,7 @@
     let currentVrm = null, skeletonHelper = null, showBones = false;
     let mixer = null, currentAction = null, activeVrma = null, vrmaReqId = 0;
     let idleLoopActive = false, idleLoopIndex = 0, idleLoopSwitching = false, currentClipDuration = 0;
+    let idleLoopResting = false, idleLoopRestRemaining = 0, idleLoopFadingOut = false, idleLoopFadeRemaining = 0;
     const vrmaCache = new Map();
     let modelHeight = 1.6, modelMinY = 0;
     let mood = 'idle', poseReset = false, talking = false, moodSince = 0;
@@ -439,8 +442,13 @@
 
     function stopVrma(resetPose = false) {
       vrmaReqId += 1;
+      const wasIdleLoop = idleLoopActive || idleLoopResting || idleLoopFadingOut;
       idleLoopActive = false;
       idleLoopSwitching = false;
+      idleLoopResting = false;
+      idleLoopRestRemaining = 0;
+      idleLoopFadingOut = false;
+      idleLoopFadeRemaining = 0;
       currentClipDuration = 0;
       if (currentAction) {
         currentAction.stop();
@@ -453,6 +461,7 @@
       activeVrma = null;
       document.querySelectorAll('#vrma-bar button[data-vrma]').forEach((b) => b.classList.remove('active'));
       $('btn-vrma-idle-loop').classList.remove('active');
+      if (wasIdleLoop) showStatus('');
       if (resetPose && currentVrm) {
         currentVrm.humanoid?.resetNormalizedPose();
         currentVrm.scene.position.y = 0;
@@ -474,6 +483,10 @@
       if (!fromIdleLoop) {
         idleLoopActive = false;
         idleLoopSwitching = false;
+        idleLoopResting = false;
+        idleLoopRestRemaining = 0;
+        idleLoopFadingOut = false;
+        idleLoopFadeRemaining = 0;
         $('btn-vrma-idle-loop').classList.remove('active');
       }
       const reqId = ++vrmaReqId;
@@ -526,6 +539,11 @@
       idleLoopActive = true;
       idleLoopIndex = 0;
       idleLoopSwitching = true;
+      idleLoopResting = false;
+      idleLoopRestRemaining = 0;
+      idleLoopFadingOut = false;
+      idleLoopFadeRemaining = 0;
+      showStatus('');
       $('btn-vrma-idle-loop').classList.add('active');
       document.querySelectorAll('#vrma-bar button[data-vrma]').forEach((b) => b.classList.remove('active'));
       playVrma(IDLE_LOOP_CLIPS[0], { fromIdleLoop: true, fade: IDLE_FADE_SECONDS });
@@ -536,12 +554,38 @@
       if (poseReset) { applyRestPose(currentVrm); currentVrm.update(dt); return; }
       if (activeVrma && mixer) {
         mixer.update(dt);
+        if (idleLoopFadingOut) {
+          idleLoopFadeRemaining -= dt;
+          if (idleLoopFadeRemaining <= 0) {
+            if (currentAction) { currentAction.stop(); currentAction = null; }
+            activeVrma = null;
+            currentClipDuration = 0;
+            idleLoopFadingOut = false;
+            idleLoopFadeRemaining = 0;
+            idleLoopResting = true;
+            showStatus('Idle loop: resting...');
+          }
+          const em = currentVrm.expressionManager;
+          if (em) {
+            if (!exprOverrides.has('blink')) em.setValue('blink', blinkAt(now()));
+            for (const [name, val] of exprOverrides) em.setValue(name, val);
+          }
+          currentVrm.update(dt);
+          return;
+        }
         if (idleLoopActive && !idleLoopSwitching && currentAction && currentClipDuration > 0) {
           const fadeLead = Math.min(IDLE_FADE_SECONDS, Math.max(0.15, currentClipDuration * 0.4));
           if (currentClipDuration - currentAction.time <= fadeLead) {
-            idleLoopIndex = (idleLoopIndex + 1) % IDLE_LOOP_CLIPS.length;
-            idleLoopSwitching = true;
-            playVrma(IDLE_LOOP_CLIPS[idleLoopIndex], { fromIdleLoop: true, fade: IDLE_FADE_SECONDS });
+            if (idleLoopIndex < IDLE_LOOP_CLIPS.length - 1) {
+              idleLoopIndex += 1;
+              idleLoopSwitching = true;
+              playVrma(IDLE_LOOP_CLIPS[idleLoopIndex], { fromIdleLoop: true, fade: IDLE_FADE_SECONDS });
+            } else {
+              currentAction.fadeOut(IDLE_FADE_SECONDS);
+              idleLoopFadingOut = true;
+              idleLoopFadeRemaining = IDLE_FADE_SECONDS;
+              idleLoopRestRemaining = IDLE_REST_MIN_SECONDS + Math.random() * (IDLE_REST_MAX_SECONDS - IDLE_REST_MIN_SECONDS);
+            }
           }
         }
         const em = currentVrm.expressionManager;
@@ -551,6 +595,17 @@
         }
         currentVrm.update(dt);
         return;
+      }
+      if (idleLoopActive && idleLoopResting) {
+        idleLoopRestRemaining -= dt;
+        if (idleLoopRestRemaining <= 0) {
+          idleLoopResting = false;
+          idleLoopRestRemaining = 0;
+          idleLoopIndex = 0;
+          idleLoopSwitching = true;
+          showStatus('');
+          playVrma(IDLE_LOOP_CLIPS[0], { fromIdleLoop: true, fade: IDLE_FADE_SECONDS });
+        }
       }
       const t = now();
       const pose = poseAt(t, mood, t - moodSince, talking, look.x, look.y);
