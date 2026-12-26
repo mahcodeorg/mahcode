@@ -93,6 +93,7 @@ impl CompactionRunGuard {
         if let Ok(mut map) = ACTIVE_COMPACTIONS.write() {
             map.insert(session_id, urgency);
         }
+        crate::compaction_live::start(session_id);
         let _ = state
             .db
             .update_session_status_preserving_read(&session_id, SessionStatus::Running);
@@ -123,6 +124,12 @@ impl CompactionRunGuard {
         if let Ok(mut set) = ACTIVE_COMPACTIONS.write() {
             set.remove(&self.session_id);
         }
+        crate::compaction_live::finish(
+            self.session_id,
+            tokens_after,
+            compacted_message_count,
+            &summary,
+        );
         restore_session_status(&self.state, self.session_id, self.previous_status);
         let _ = self
             .state
@@ -157,6 +164,7 @@ impl CompactionRunGuard {
         if let Ok(mut set) = ACTIVE_COMPACTIONS.write() {
             set.remove(&self.session_id);
         }
+        crate::compaction_live::stopped(self.session_id);
         restore_session_status(&self.state, self.session_id, self.previous_status);
         let _ = self
             .state
@@ -225,6 +233,7 @@ fn finish_compaction_error(
     if let Ok(mut set) = ACTIVE_COMPACTIONS.write() {
         set.remove(&session_id);
     }
+    crate::compaction_live::fail(session_id, message.clone());
     restore_session_status(state, session_id, previous_status);
     let _ = state.event_bus.publish(SystemEvent::ErrorOccurred {
         session_id: Some(session_id),
@@ -427,6 +436,16 @@ async fn compact_session_inner(
         .map(|v| v as i64);
 
     let run_guard = CompactionRunGuard::start(state, session_id, previous_status, urgency.clone());
+    crate::compaction_live::set_input_meta(
+        session_id,
+        crate::compaction_live::InputMeta {
+            total_messages: original_message_count,
+            kept_tail_count: split.tail.len(),
+            kept_turns: split.kept_turns,
+            tokens_before,
+            context_tokens_before,
+        },
+    );
 
     // Compaction never starts or waits for a Bot Context update: the page as it
     // is now goes into the checkpoint. The idle sweep keeps it fresh.

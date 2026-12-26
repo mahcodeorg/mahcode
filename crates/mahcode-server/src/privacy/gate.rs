@@ -88,6 +88,7 @@ pub(crate) const ROUTES: &[(&str, Guard)] = &[
     ("/api/sessions/{id}", G::SessionView),
     ("/api/sessions/{id}/messages", G::Messages),
     ("/api/sessions/{id}/transcript", G::Session),
+    ("/api/sessions/{id}/compaction/live", G::Session),
     ("/api/sessions/{id}/attachments", G::Session),
     ("/api/sessions/{id}/attachments/{name}", G::Session),
     ("/api/sessions/{id}/uploads", G::Session),

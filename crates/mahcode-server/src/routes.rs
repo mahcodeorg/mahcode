@@ -293,6 +293,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
             get(crate::routes_session_api::wait_for_session),
         )
         .route("/api/sessions/{id}/transcript", get(get_transcript))
+        .route("/api/sessions/{id}/compaction/live", get(get_compaction_live))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
         .route("/api/sessions/{id}/fork", post(crate::session_fork::fork_session))
         .route("/api/sessions/{id}/handoff", post(handoff_session_handler))
@@ -692,6 +693,25 @@ async fn get_transcript(
     }
     let steps = state.transcript_mgr.read_steps(&session_id, None)?;
     Ok(Json(steps))
+}
+
+#[derive(Serialize)]
+pub struct CompactionLiveResponse {
+    pub live: Option<crate::compaction_live::CompactionLiveSnapshot>,
+}
+
+/// `GET /api/sessions/:id/compaction/live` — live or recently finished compaction state.
+async fn get_compaction_live(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<CompactionLiveResponse>, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    if state.db.get_session(&session_id)?.is_none() {
+        return Err(ServerError::NotFoundSession(id));
+    }
+    Ok(Json(CompactionLiveResponse {
+        live: crate::compaction_live::snapshot(&session_id),
+    }))
 }
 
 // ---------------------------------------------------------------------------

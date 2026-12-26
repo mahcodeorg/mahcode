@@ -79,6 +79,7 @@ export interface BotOverviewProps {
   /** Set by the host; the row shows only while the bot keeps a context. */
   botContext?: BotContextHandle;
   onOpenContext?: () => void;
+  onOpenCompaction?: () => void;
   onCollapse?: () => void;
   initialSchedules?: readonly Automation[];
   /** Increment to refresh the schedule count badge. */
@@ -113,6 +114,7 @@ export function BotOverview({
   onOpenSchedule,
   botContext,
   onOpenContext,
+  onOpenCompaction,
   onCollapse,
   initialSchedules,
   schedulesRefreshKey,
@@ -270,7 +272,10 @@ export function BotOverview({
           {bot.context_enabled && !bot.private && botContext ? (
             <BotContextUpdateCard context={botContext} onOpen={onOpenContext} />
           ) : null}
-          <CompactionCard compaction={isCompacting && !bot.summarizing ? (compaction ?? { since: null, progress: null }) : null} />
+          <CompactionCard
+            compaction={isCompacting && !bot.summarizing ? (compaction ?? { since: null, progress: null }) : null}
+            onOpen={onOpenCompaction}
+          />
 
           {/* Context Meter + Compact now */}
           <div className="space-y-1.5 border-t border-border/50 pt-2">

@@ -45,6 +45,7 @@ import type {
   UploadStartResponse,
   BackgroundProcess,
   CancelResponse,
+  CompactionLiveResponse,
   CreateProjectRequest,
   CreateSessionRequest,
   CreateWorktreeResponse,
@@ -204,6 +205,10 @@ export class ApiClient {
       'GET',
       `/api/sessions/${encodeURIComponent(id)}/migration-preview?model=${encodeURIComponent(model)}`,
     );
+  }
+
+  getCompactionLive(sessionId: string): Promise<CompactionLiveResponse> {
+    return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/compaction/live`);
   }
 
   deleteSession(id: string): Promise<void> {

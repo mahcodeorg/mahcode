@@ -153,6 +153,59 @@ export interface SummaryProgressSnapshot {
   retry?: ModelRetry | null;
 }
 
+export type CompactionLiveStatus = 'running' | 'completed' | 'failed' | 'stopped';
+export type CompactionLiveStage = 'waiting' | 'reading' | 'thinking' | 'writing';
+
+export interface CompactionInputItem {
+  role: string;
+  chars: number;
+  preview: string;
+  created_at: number;
+}
+
+export interface CompactionLiveInput {
+  total_messages: number;
+  older_message_count: number;
+  kept_tail_count: number;
+  kept_turns: number;
+  tokens_before: number;
+  context_tokens_before?: number | null;
+  has_previous_checkpoint: boolean;
+  previous_checkpoint_chars: number;
+  previous_checkpoint_preview?: string | null;
+  input_chars: number;
+  older_messages: CompactionInputItem[];
+  omitted_messages: number;
+}
+
+export interface CompactionLiveSnapshot {
+  active: boolean;
+  status: CompactionLiveStatus;
+  model?: string | null;
+  started_at_ms: number;
+  elapsed_ms: number;
+  stage: CompactionLiveStage;
+  queued: boolean;
+  retry?: ModelRetry | null;
+  attempt: number;
+  quality_retry_reason?: string | null;
+  input?: CompactionLiveInput | null;
+  thinking_text: string;
+  thinking_chars: number;
+  thinking_truncated: boolean;
+  output_text: string;
+  output_chars: number;
+  output_truncated: boolean;
+  words: number;
+  tokens_after?: number | null;
+  compacted_message_count?: number | null;
+  error?: string | null;
+}
+
+export interface CompactionLiveResponse {
+  live: CompactionLiveSnapshot | null;
+}
+
 /** A session handoff that is currently running on the daemon. */
 export interface ActiveHandoff {
   /** Model writing the handoff summary. */

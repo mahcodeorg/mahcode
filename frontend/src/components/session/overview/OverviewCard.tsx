@@ -252,6 +252,7 @@ export function OverviewCard({
   onOpenChild,
   onOpenAttachedSession,
   onOpenFile,
+  onOpenCompaction,
   onCollapse,
   defaultChangesOpen = false,
 }: {
@@ -262,6 +263,7 @@ export function OverviewCard({
   onOpenAttachedSession?: (sessionId: string) => void;
   /** Shows a file's diff; the host renders `FileDiffModal` outside this card. */
   onOpenFile?: (file: FileChangeEntry) => void;
+  onOpenCompaction?: () => void;
   onCollapse?: () => void;
   defaultChangesOpen?: boolean;
 }) {
@@ -311,7 +313,7 @@ export function OverviewCard({
       </header>
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-1 pb-1">
-        <CompactionCard compaction={data.compaction ?? null} />
+        <CompactionCard compaction={data.compaction ?? null} onOpen={onOpenCompaction} />
         {data.info && <SessionInfoRows info={data.info} />}
         <OverviewRow
           icon={<FileDiff className="h-4 w-4" />}

@@ -60,13 +60,27 @@ async fn request_summary(
         .run(|event| {
             publish_retry(state, session_id, &event, preview);
             match event {
-                UtilityEvent::Content(delta) if preview => {
-                    publish_summary_progress(&state.event_bus, session_id, delta, false);
+                UtilityEvent::Content(delta) => {
+                    crate::compaction_live::push_output(session_id, delta);
+                    if preview {
+                        publish_summary_progress(&state.event_bus, session_id, delta, false);
+                    }
                 }
-                UtilityEvent::Thinking(delta) if preview => {
-                    publish_summary_progress(&state.event_bus, session_id, delta, true);
+                UtilityEvent::Thinking(delta) => {
+                    crate::compaction_live::push_thinking(session_id, delta);
+                    if preview {
+                        publish_summary_progress(&state.event_bus, session_id, delta, true);
+                    }
                 }
-                _ => {}
+                UtilityEvent::Queued => {
+                    crate::compaction_live::set_queued(session_id, true);
+                }
+                UtilityEvent::Dequeued => {
+                    crate::compaction_live::set_queued(session_id, false);
+                }
+                UtilityEvent::Retrying(notice) => {
+                    crate::compaction_live::set_retry(session_id, notice);
+                }
             }
         })
         .await
@@ -108,6 +122,13 @@ pub(crate) async fn summarize_older(
     );
     let user_prompt = content_parts.join("\n\n");
     let system_prompt = with_checkpoint_rules(prompt);
+    crate::compaction_live::set_input(
+        session_id,
+        selected_model_id.to_string(),
+        previous.map(|cp| cp.summary.as_str()),
+        &older_bounded,
+        system_prompt.chars().count() + user_prompt.chars().count(),
+    );
     let stop = CancelScope::register(session_id);
 
     let baseline = baseline(previous, older);
@@ -120,7 +141,10 @@ pub(crate) async fn summarize_older(
         // A retry must not append a second document to the live preview.
         let preview = feedback.is_none();
         let user_prompt = match feedback {
-            Some(feedback) => format!("{user_prompt}\n\n{feedback}"),
+            Some(feedback) => {
+                crate::compaction_live::start_quality_retry(session_id, &feedback);
+                format!("{user_prompt}\n\n{feedback}")
+            }
             None => user_prompt.clone(),
         };
         request_summary(

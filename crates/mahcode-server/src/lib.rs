@@ -87,6 +87,7 @@ pub mod db_bots;
 pub mod bot_mcp_setup;
 pub mod bot_compactor_split;
 pub mod bot_compactor;
+pub(crate) mod compaction_live;
 pub mod bot_fork;
 #[cfg(test)]
 #[path = "bot_fork_tests.rs"]

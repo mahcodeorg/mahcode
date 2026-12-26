@@ -3,10 +3,12 @@ import type { Automation } from '../../../api/automationTypes';
 import type { BotView } from '../../../api/bots';
 import type { ApiClient } from '../../../api/http';
 import type { SessionRecord } from '../../../api/types';
+import type { MahcodeSocket } from '../../../api/ws';
 import type { FileChangeEntry } from '../../../session/overviewModel';
 import type { BotContextHandle } from '../../../session/useBotContext';
 import type { BotOverviewActions } from './BotOverview';
 import { BotScheduleModal } from './BotScheduleModal';
+import { CompactionLiveModal } from './CompactionLiveModal';
 import { BotContextModal } from './context/BotContextModal';
 import { ManagedSessionsModal } from './ManagedSessionsModal';
 import { FileDiffModal } from './OverviewCard';
@@ -15,6 +17,7 @@ import { FileDiffModal } from './OverviewCard';
 export type OverviewDialog =
   | { kind: 'sessions' }
   | { kind: 'context' }
+  | { kind: 'compaction' }
   | { kind: 'schedule'; editing: Automation | null; onSaved: (saved: Automation, isEdit: boolean) => void }
   | { kind: 'file'; file: FileChangeEntry };
 
@@ -34,6 +37,8 @@ export function OverviewDialogs({
   dialog,
   onClose,
   api,
+  socket,
+  sessionId,
   bot,
   botActions,
   managedSessions,
@@ -43,6 +48,8 @@ export function OverviewDialogs({
   dialog: OverviewDialog | null;
   onClose: () => void;
   api: ApiClient;
+  socket?: MahcodeSocket;
+  sessionId: string;
   bot: BotView | null;
   botActions?: BotOverviewActions;
   managedSessions: readonly SessionRecord[];
@@ -50,6 +57,9 @@ export function OverviewDialogs({
   onJumpToChange: (callId: string) => void;
 }) {
   if (!dialog) return null;
+  if (dialog.kind === 'compaction') {
+    return <CompactionLiveModal api={api} socket={socket} sessionId={sessionId} onClose={onClose} />;
+  }
   if (dialog.kind === 'file') {
     return <FileDiffModal file={dialog.file} onClose={onClose} onJumpToChange={onJumpToChange} />;
   }

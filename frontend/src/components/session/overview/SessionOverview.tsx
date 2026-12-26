@@ -223,6 +223,7 @@ export function useSessionOverview({
         onOpenSchedule={(editing, onSaved) => openDialog({ kind: 'schedule', editing, onSaved })}
         botContext={botContext}
         onOpenContext={() => openDialog({ kind: 'context' })}
+        onOpenCompaction={() => openDialog({ kind: 'compaction' })}
         schedulesRefreshKey={schedulesRefreshKey}
         isCompacting={compacting}
         compacting={compacting}
@@ -237,6 +238,7 @@ export function useSessionOverview({
         onOpenChild={openChild}
         onOpenAttachedSession={openAttached}
         onOpenFile={(file) => openDialog({ kind: 'file', file })}
+        onOpenCompaction={() => openDialog({ kind: 'compaction' })}
         onCollapse={onCollapse}
       />
     );
@@ -304,6 +306,8 @@ export function useSessionOverview({
       dialog={dialog}
       onClose={closeDialog}
       api={api}
+      socket={socket}
+      sessionId={sessionId}
       bot={bot ?? null}
       botActions={botActions}
       managedSessions={managedSessions}
