@@ -5,6 +5,9 @@ import type {
   SystemEvent,
 } from '../../../api/types';
 
+export const MAX_THINKING_BYTES = 64 * 1024;
+export const MAX_OUTPUT_BYTES = 128 * 1024;
+
 export const STAGE_BADGE: Record<CompactionLiveStage, string> = {
   waiting: 'Queued',
   reading: 'Reading',
@@ -19,6 +22,8 @@ export const STATUS_BADGE: Record<CompactionLiveStatus, string> = {
   stopped: 'Stopped',
 };
 
+const utf8Encoder = new TextEncoder();
+
 export function countWords(text: string): number {
   const trimmed = text.trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;
@@ -27,6 +32,29 @@ export function countWords(text: string): number {
 export function approxKChars(chars: number): string {
   if (chars < 1000) return `${chars.toLocaleString()} chars`;
   return `~${Math.round(chars / 1000).toLocaleString()}k chars`;
+}
+
+export function appendCappedUtf8(
+  current: string,
+  delta: string,
+  alreadyTruncated: boolean,
+  maxBytes: number,
+): { text: string; truncated: boolean } {
+  if (alreadyTruncated) return { text: current, truncated: true };
+  const currentBytes = utf8Encoder.encode(current).length;
+  const remaining = Math.max(0, maxBytes - currentBytes);
+  if (utf8Encoder.encode(delta).length <= remaining) {
+    return { text: current + delta, truncated: false };
+  }
+  let used = 0;
+  let prefix = '';
+  for (const ch of delta) {
+    const chBytes = utf8Encoder.encode(ch).length;
+    if (used + chBytes > remaining) break;
+    prefix += ch;
+    used += chBytes;
+  }
+  return { text: current + prefix, truncated: true };
 }
 
 export function isCompactionEvent(ev: SystemEvent, sessionId: string): boolean {
@@ -41,6 +69,54 @@ export function isCompactionEvent(ev: SystemEvent, sessionId: string): boolean {
   );
 }
 
+/**
+ * Merge a freshly fetched snapshot into the currently displayed state without
+ * regressing terminal states or newer WS deltas from the same attempt.
+ */
+export function mergeLiveSnapshot(
+  prev: CompactionLiveSnapshot | null,
+  incoming: CompactionLiveSnapshot | null,
+): CompactionLiveSnapshot | null {
+  if (!incoming) return prev;
+  if (!prev) return incoming;
+  if (incoming.started_at_ms > prev.started_at_ms) return incoming;
+  if (incoming.started_at_ms < prev.started_at_ms) return prev;
+  if (!prev.active && incoming.active) return prev;
+  if (!incoming.active) return incoming;
+  if (incoming.attempt > prev.attempt) return incoming;
+  if (incoming.attempt < prev.attempt) return prev;
+
+  const keepPrevThinking = prev.thinking_chars > incoming.thinking_chars;
+  const keepPrevOutput = prev.output_chars > incoming.output_chars;
+  const thinkingText = keepPrevThinking ? prev.thinking_text : incoming.thinking_text;
+  const thinkingChars = keepPrevThinking ? prev.thinking_chars : incoming.thinking_chars;
+  const thinkingTruncated = keepPrevThinking ? prev.thinking_truncated : incoming.thinking_truncated;
+  const outputText = keepPrevOutput ? prev.output_text : incoming.output_text;
+  const outputChars = keepPrevOutput ? prev.output_chars : incoming.output_chars;
+  const outputTruncated = keepPrevOutput ? prev.output_truncated : incoming.output_truncated;
+  const words = keepPrevOutput ? prev.words : incoming.words;
+
+  const stage: CompactionLiveStage = incoming.queued
+    ? 'waiting'
+    : outputChars > 0
+      ? 'writing'
+      : thinkingChars > 0
+        ? 'thinking'
+        : 'reading';
+
+  return {
+    ...incoming,
+    thinking_text: thinkingText,
+    thinking_chars: thinkingChars,
+    thinking_truncated: thinkingTruncated,
+    output_text: outputText,
+    output_chars: outputChars,
+    output_truncated: outputTruncated,
+    words,
+    stage,
+  };
+}
+
 export function applyCompactionEvent(
   current: CompactionLiveSnapshot | null,
   ev: SystemEvent,
@@ -49,18 +125,39 @@ export function applyCompactionEvent(
   if (!current || !isCompactionEvent(ev, sessionId)) return current;
   if (ev.type === 'session_summary_progress') {
     if (!current.active) return current;
-    const nextThinking = ev.thinking ? current.thinking_text + ev.delta : current.thinking_text;
-    const nextOutput = ev.thinking ? current.output_text : current.output_text + ev.delta;
+    if (ev.thinking) {
+      const next = appendCappedUtf8(
+        current.thinking_text,
+        ev.delta,
+        current.thinking_truncated,
+        MAX_THINKING_BYTES,
+      );
+      return {
+        ...current,
+        queued: false,
+        retry: null,
+        thinking_text: next.text,
+        thinking_chars: current.thinking_chars + [...ev.delta].length,
+        thinking_truncated: next.truncated,
+        words: ev.words ?? current.words,
+        stage: current.stage === 'writing' ? 'writing' : 'thinking',
+      };
+    }
+    const next = appendCappedUtf8(
+      current.output_text,
+      ev.delta,
+      current.output_truncated,
+      MAX_OUTPUT_BYTES,
+    );
     return {
       ...current,
       queued: false,
       retry: null,
-      thinking_text: nextThinking,
-      thinking_chars: ev.thinking ? current.thinking_chars + ev.delta.length : current.thinking_chars,
-      output_text: nextOutput,
-      output_chars: ev.thinking ? current.output_chars : current.output_chars + ev.delta.length,
-      words: ev.words ?? countWords(nextOutput),
-      stage: ev.thinking ? (current.stage === 'writing' ? 'writing' : 'thinking') : 'writing',
+      output_text: next.text,
+      output_chars: current.output_chars + [...ev.delta].length,
+      output_truncated: next.truncated,
+      words: ev.words ?? (next.truncated ? current.words + countWords(ev.delta) : countWords(next.text)),
+      stage: 'writing',
     };
   }
   if (ev.type === 'utility_queued' && current.active) {
@@ -95,6 +192,7 @@ export function applyCompactionEvent(
   }
   if (ev.type === 'compaction_completed') {
     const finalSummary = ev.summary ?? current.output_text;
+    const capped = appendCappedUtf8('', finalSummary, false, MAX_OUTPUT_BYTES);
     return {
       ...current,
       active: false,
@@ -103,8 +201,9 @@ export function applyCompactionEvent(
       retry: null,
       tokens_after: ev.tokens_after,
       compacted_message_count: ev.compacted_message_count,
-      output_text: finalSummary,
-      output_chars: finalSummary.length,
+      output_text: capped.text,
+      output_chars: [...finalSummary].length,
+      output_truncated: capped.truncated,
       words: countWords(finalSummary),
     };
   }

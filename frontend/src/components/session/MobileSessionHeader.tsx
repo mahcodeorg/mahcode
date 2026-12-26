@@ -150,7 +150,6 @@ export function MobileSessionHeader({
               {phase === 'compacting' && onOpenCompaction ? (
                 <button
                   type="button"
-                  role="status"
                   onClick={onOpenCompaction}
                   aria-label="Inspect live compaction"
                   title="Inspect live compaction"
@@ -160,13 +159,15 @@ export function MobileSessionHeader({
                     TEXT[phase],
                   )}
                 >
-                  Compacting
-                  {since !== null && (
-                    <>
-                      {' '}
-                      <Elapsed since={since} />
-                    </>
-                  )}
+                  <span role="status">
+                    Compacting
+                    {since !== null && (
+                      <>
+                        {' '}
+                        <Elapsed since={since} />
+                      </>
+                    )}
+                  </span>
                 </button>
               ) : (
                 <span

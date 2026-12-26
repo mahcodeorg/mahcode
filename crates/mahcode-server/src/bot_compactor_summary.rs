@@ -143,6 +143,14 @@ pub(crate) async fn summarize_older(
         let user_prompt = match feedback {
             Some(feedback) => {
                 crate::compaction_live::start_quality_retry(session_id, &feedback);
+                let _ = state.event_bus.publish(mahcode_core::SystemEvent::UtilityRetry {
+                    session_id,
+                    attempt: 1,
+                    max_retries: 1,
+                    retry_in_seconds: 0,
+                    error: feedback.clone(),
+                    discard_preview: true,
+                });
                 format!("{user_prompt}\n\n{feedback}")
             }
             None => user_prompt.clone(),

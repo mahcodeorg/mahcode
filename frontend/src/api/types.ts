@@ -179,6 +179,7 @@ export interface CompactionLiveInput {
 }
 
 export interface CompactionLiveSnapshot {
+  seq?: number;
   active: boolean;
   status: CompactionLiveStatus;
   model?: string | null;

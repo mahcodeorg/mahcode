@@ -180,3 +180,46 @@ fn prune_drops_expired_and_caps_entries() {
     assert!(!map.contains_key(&expired));
     assert_eq!(map.len(), MAX_ENTRIES);
 }
+
+#[test]
+fn mutators_ignore_writes_after_finalization() {
+    for finalizer in [
+        |id| finish(id, 100, 2, "Final"),
+        |id| stopped(id),
+        |id| fail(id, "err".into()),
+    ] {
+        let session_id = SessionId::new();
+        start(session_id);
+        push_output(session_id, "initial");
+        let before = snapshot(&session_id).unwrap();
+        finalizer(session_id);
+        let done = snapshot(&session_id).unwrap();
+        assert!(!done.active);
+        assert!(done.seq > before.seq);
+
+        push_thinking(session_id, "late thought");
+        push_output(session_id, "late output");
+        set_queued(session_id, true);
+        set_retry(
+            session_id,
+            &RetryNotice {
+                attempt: 2,
+                max_retries: 3,
+                retry_in_seconds: 1,
+                error: "late retry".into(),
+                discard: true,
+            },
+        );
+        start_quality_retry(session_id, "late quality retry");
+
+        let after = snapshot(&session_id).unwrap();
+        assert_eq!(after.seq, done.seq);
+        assert_eq!(after.status, done.status);
+        assert_eq!(after.attempt, 1);
+        assert!(after.thinking_text.is_empty());
+        assert_eq!(after.output_text, done.output_text);
+        assert!(after.retry.is_none());
+        assert!(!after.queued);
+        assert!(after.quality_retry_reason.is_none());
+    }
+}

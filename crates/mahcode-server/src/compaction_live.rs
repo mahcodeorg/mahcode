@@ -36,6 +36,7 @@ impl LiveEntry {
     fn new(now_ms: i64) -> Self {
         Self {
             snapshot: CompactionLiveSnapshot {
+                seq: 1,
                 active: true,
                 status: CompactionLiveStatus::Running,
                 model: None,
@@ -62,6 +63,10 @@ impl LiveEntry {
             finished_at_ms: None,
             in_word: false,
         }
+    }
+
+    fn bump_seq(&mut self) {
+        self.snapshot.seq = self.snapshot.seq.saturating_add(1);
     }
 
     fn reset_buffers(&mut self) {
@@ -193,6 +198,7 @@ pub(crate) fn set_input(
             older_messages,
             omitted_messages,
         });
+        entry.bump_seq();
     }
 }
 
@@ -203,6 +209,9 @@ pub(crate) fn push_thinking(session_id: SessionId, delta: &str) {
     if let Ok(mut map) = LIVE_COMPACTIONS.write()
         && let Some(entry) = map.get_mut(&session_id)
     {
+        if !entry.snapshot.active {
+            return;
+        }
         entry.snapshot.queued = false;
         entry.snapshot.retry = None;
         append_capped(
@@ -215,6 +224,7 @@ pub(crate) fn push_thinking(session_id: SessionId, delta: &str) {
         if entry.snapshot.stage != CompactionLiveStage::Writing {
             entry.snapshot.stage = CompactionLiveStage::Thinking;
         }
+        entry.bump_seq();
     }
 }
 
@@ -225,6 +235,9 @@ pub(crate) fn push_output(session_id: SessionId, delta: &str) {
     if let Ok(mut map) = LIVE_COMPACTIONS.write()
         && let Some(entry) = map.get_mut(&session_id)
     {
+        if !entry.snapshot.active {
+            return;
+        }
         entry.snapshot.queued = false;
         entry.snapshot.retry = None;
         append_capped(
@@ -236,6 +249,7 @@ pub(crate) fn push_output(session_id: SessionId, delta: &str) {
         );
         entry.count_words(delta);
         entry.snapshot.stage = CompactionLiveStage::Writing;
+        entry.bump_seq();
     }
 }
 
@@ -243,8 +257,12 @@ pub(crate) fn set_queued(session_id: SessionId, queued: bool) {
     if let Ok(mut map) = LIVE_COMPACTIONS.write()
         && let Some(entry) = map.get_mut(&session_id)
     {
+        if !entry.snapshot.active {
+            return;
+        }
         entry.snapshot.queued = queued;
         entry.snapshot.stage = entry.inferred_stage();
+        entry.bump_seq();
     }
 }
 
@@ -252,6 +270,9 @@ pub(crate) fn set_retry(session_id: SessionId, notice: &RetryNotice) {
     if let Ok(mut map) = LIVE_COMPACTIONS.write()
         && let Some(entry) = map.get_mut(&session_id)
     {
+        if !entry.snapshot.active {
+            return;
+        }
         if notice.discard {
             entry.reset_buffers();
             entry.snapshot.stage = CompactionLiveStage::Reading;
@@ -263,6 +284,7 @@ pub(crate) fn set_retry(session_id: SessionId, notice: &RetryNotice) {
             retry_in_seconds: notice.retry_in_seconds,
             error: notice.error.clone(),
         });
+        entry.bump_seq();
     }
 }
 
@@ -270,12 +292,16 @@ pub(crate) fn start_quality_retry(session_id: SessionId, reason: &str) {
     if let Ok(mut map) = LIVE_COMPACTIONS.write()
         && let Some(entry) = map.get_mut(&session_id)
     {
+        if !entry.snapshot.active {
+            return;
+        }
         entry.snapshot.attempt += 1;
         entry.snapshot.quality_retry_reason = Some(truncate_chars(reason.trim(), 500));
         entry.snapshot.queued = false;
         entry.snapshot.retry = None;
         entry.reset_buffers();
         entry.snapshot.stage = CompactionLiveStage::Reading;
+        entry.bump_seq();
     }
 }
 
@@ -300,6 +326,7 @@ pub(crate) fn finish(
             entry.snapshot.output_truncated = truncated;
             entry.snapshot.words = count_words(final_summary);
             entry.finished_at_ms = Some(now_ms);
+            entry.bump_seq();
         }
         prune(&mut map, now_ms);
     }
@@ -323,6 +350,7 @@ fn finalize_status(session_id: SessionId, status: CompactionLiveStatus, error: O
             entry.snapshot.retry = None;
             entry.snapshot.error = error;
             entry.finished_at_ms = Some(now_ms);
+            entry.bump_seq();
         }
         prune(&mut map, now_ms);
     }

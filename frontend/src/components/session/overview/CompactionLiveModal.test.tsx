@@ -8,9 +8,10 @@ import type { CompactionLiveSnapshot } from '../../../api/types';
 import { EMPTY_PROGRESS } from '../../../session/summaryProgress';
 import { CompactionCard } from './CompactionCard';
 import { CompactionLiveModal } from './CompactionLiveModal';
-import { applyCompactionEvent } from './compactionLiveState';
+import { applyCompactionEvent, mergeLiveSnapshot } from './compactionLiveState';
 
 const baseLive = (): CompactionLiveSnapshot => ({
+  seq: 1,
   active: true,
   status: 'running',
   model: 'anthropic/claude',
@@ -70,6 +71,78 @@ describe('CompactionCard clickable', () => {
   });
 });
 
+describe('mergeLiveSnapshot', () => {
+  it('never overwrites a terminal state with an older active snapshot', () => {
+    const terminal: CompactionLiveSnapshot = {
+      ...baseLive(),
+      seq: 5,
+      active: false,
+      status: 'completed',
+      output_text: 'Final summary',
+      output_chars: 13,
+      tokens_after: 3_000,
+    };
+    const staleActive: CompactionLiveSnapshot = {
+      ...baseLive(),
+      seq: 3,
+      active: true,
+      status: 'running',
+      output_text: 'partial',
+      output_chars: 7,
+    };
+    expect(mergeLiveSnapshot(terminal, staleActive)).toEqual(terminal);
+  });
+
+  it('preserves newer WS deltas on the same attempt while adopting server metadata', () => {
+    const prev: CompactionLiveSnapshot = {
+      ...baseLive(),
+      model: null,
+      input: null,
+      stage: 'writing',
+      thinking_text: 'deep thought',
+      thinking_chars: 12,
+      output_text: 'Hello world from WS',
+      output_chars: 19,
+      words: 4,
+    };
+    const incoming: CompactionLiveSnapshot = {
+      ...baseLive(),
+      seq: 2,
+      model: 'openai/gpt-5',
+      output_text: 'Hello',
+      output_chars: 5,
+      words: 1,
+    };
+    const merged = mergeLiveSnapshot(prev, incoming);
+    expect(merged?.model).toBe('openai/gpt-5');
+    expect(merged?.input?.older_message_count).toBe(2);
+    expect(merged?.output_text).toBe('Hello world from WS');
+    expect(merged?.output_chars).toBe(19);
+    expect(merged?.thinking_text).toBe('deep thought');
+    expect(merged?.stage).toBe('writing');
+  });
+
+  it('resets to server state on a higher quality-retry attempt', () => {
+    const pass1: CompactionLiveSnapshot = {
+      ...baseLive(),
+      attempt: 1,
+      output_text: 'too short',
+      output_chars: 9,
+      stage: 'writing',
+    };
+    const pass2: CompactionLiveSnapshot = {
+      ...baseLive(),
+      seq: 8,
+      attempt: 2,
+      quality_retry_reason: 'Missing prior checkpoint facts.',
+      output_text: '',
+      output_chars: 0,
+      stage: 'reading',
+    };
+    expect(mergeLiveSnapshot(pass1, pass2)).toEqual(pass2);
+  });
+});
+
 describe('applyCompactionEvent', () => {
   it('streams thinking and output, then completes with final summary', () => {
     let state: CompactionLiveSnapshot | null = baseLive();
@@ -107,6 +180,35 @@ describe('applyCompactionEvent', () => {
     expect(state?.status).toBe('completed');
     expect(state?.output_text).toBe('Final summary');
     expect(state?.tokens_after).toBe(3_000);
+  });
+
+  it('stops appending text when output_truncated or thinking_truncated is true', () => {
+    let state: CompactionLiveSnapshot | null = {
+      ...baseLive(),
+      thinking_text: 'capped-t',
+      thinking_chars: 8,
+      thinking_truncated: true,
+      output_text: 'capped-o',
+      output_chars: 8,
+      output_truncated: true,
+    };
+    state = applyCompactionEvent(
+      state,
+      { type: 'session_summary_progress', session_id: 's1', delta: 'more', thinking: true },
+      's1',
+    );
+    expect(state?.thinking_text).toBe('capped-t');
+    expect(state?.thinking_chars).toBe(12);
+    expect(state?.thinking_truncated).toBe(true);
+
+    state = applyCompactionEvent(
+      state,
+      { type: 'session_summary_progress', session_id: 's1', delta: ' text', thinking: false },
+      's1',
+    );
+    expect(state?.output_text).toBe('capped-o');
+    expect(state?.output_chars).toBe(13);
+    expect(state?.output_truncated).toBe(true);
   });
 
   it('discards preview buffers on retry and ignores other sessions', () => {
@@ -184,5 +286,66 @@ describe('CompactionLiveModal', () => {
 
     expect(document.body.textContent).toContain('old question');
     expect(document.body.textContent).toContain('Previous checkpoint');
+  });
+
+  it('renders error, empty, failed, stopped, completed, and quality-retry states', async () => {
+    const errorApi = {
+      getCompactionLive: () => Promise.reject(new Error('network down')),
+    } as unknown as ApiClient;
+    await act(async () => {
+      root.render(<CompactionLiveModal api={errorApi} sessionId="s-err" onClose={() => undefined} />);
+    });
+    expect(document.body.textContent).toContain('network down');
+
+    const emptyApi = {
+      getCompactionLive: () => Promise.resolve({ live: null }),
+    } as unknown as ApiClient;
+    await act(async () => {
+      root.render(<CompactionLiveModal api={emptyApi} sessionId="s-empty" onClose={() => undefined} />);
+    });
+    expect(document.body.textContent).toContain('No active or recent compaction found');
+
+    const failedApi = {
+      getCompactionLive: () =>
+        Promise.resolve({ live: { ...baseLive(), active: false, status: 'failed', error: 'model crashed' } }),
+    } as unknown as ApiClient;
+    await act(async () => {
+      root.render(<CompactionLiveModal api={failedApi} sessionId="s-fail" onClose={() => undefined} />);
+    });
+    expect(document.body.textContent).toContain('Failed');
+    expect(document.body.textContent).toContain('model crashed');
+
+    const stoppedApi = {
+      getCompactionLive: () =>
+        Promise.resolve({ live: { ...baseLive(), active: false, status: 'stopped' } }),
+    } as unknown as ApiClient;
+    await act(async () => {
+      root.render(<CompactionLiveModal api={stoppedApi} sessionId="s-stop" onClose={() => undefined} />);
+    });
+    expect(document.body.textContent).toContain('Stopped');
+
+    const completedApi = {
+      getCompactionLive: () =>
+        Promise.resolve({
+          live: {
+            ...baseLive(),
+            active: false,
+            status: 'completed',
+            attempt: 2,
+            quality_retry_reason: 'Missing key facts',
+            output_text: 'Complete summary',
+            output_chars: 16,
+            words: 2,
+            tokens_after: 4_000,
+          },
+        }),
+    } as unknown as ApiClient;
+    await act(async () => {
+      root.render(<CompactionLiveModal api={completedApi} sessionId="s-done" onClose={() => undefined} />);
+    });
+    expect(document.body.textContent).toContain('Completed');
+    expect(document.body.textContent).toContain('Attempt 2');
+    expect(document.body.textContent).toContain('Missing key facts');
+    expect(document.body.textContent).toContain('Complete summary');
   });
 });

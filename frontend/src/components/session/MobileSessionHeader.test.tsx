@@ -87,8 +87,9 @@ describe('SessionHeader on a phone', () => {
       onOpenOverview: () => undefined,
       onOpenCompaction: () => undefined,
     });
-    expect(html).toContain('<button type="button" role="status" aria-label="Inspect live compaction"');
+    expect(html).toContain('<button type="button" aria-label="Inspect live compaction"');
+    expect(html).not.toMatch(/<button[^>]*role="status"/);
+    expect(html).toContain('<span role="status">Compacting');
     expect(html).toContain('relative z-10');
-    expect(html).toContain('Compacting');
   });
 });

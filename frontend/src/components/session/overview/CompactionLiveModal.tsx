@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { Check, ChevronDown, ChevronRight, Copy, TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../../api/http';
 import type { CompactionLiveSnapshot, SystemEvent } from '../../../api/types';
 import type { MahcodeSocket } from '../../../api/ws';
@@ -16,11 +16,13 @@ import {
   applyCompactionEvent,
   approxKChars,
   isCompactionEvent,
+  mergeLiveSnapshot,
 } from './compactionLiveState';
 
 type Tab = 'live' | 'reading';
+type CopyState = 'idle' | 'copied' | 'failed';
 
-function useAutoScroll(text: string, active: boolean) {
+function useAutoScroll(text: string, active: boolean, visible: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
 
@@ -31,10 +33,10 @@ function useAutoScroll(text: string, active: boolean) {
   };
 
   useEffect(() => {
-    if (!active || !pinnedRef.current) return;
+    if (!visible || !pinnedRef.current) return;
     const el = ref.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [text, active]);
+  }, [text, active, visible]);
 
   return { ref, onScroll };
 }
@@ -56,17 +58,47 @@ export function CompactionLiveModal({
   const [tab, setTab] = useState<Tab>('live');
   const [thinkingOpen, setThinkingOpen] = useState(false);
   const [prevOpen, setPrevOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<CopyState>('idle');
 
   const fetchedRef = useRef(false);
   const bufferedRef = useRef<SystemEvent[]>([]);
   const mountedRef = useRef(true);
   const thinkingTouchedRef = useRef(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const anchorRef = useRef<{ startedAtMs: number; seq: number; receivedAt: number; elapsedMs: number } | null>(null);
+
+  const recordAnchor = useCallback((snap: CompactionLiveSnapshot | null) => {
+    if (!snap) return;
+    const seq = snap.seq ?? 0;
+    const cur = anchorRef.current;
+    if (!cur || snap.started_at_ms > cur.startedAtMs || (snap.started_at_ms === cur.startedAtMs && seq >= cur.seq)) {
+      anchorRef.current = {
+        startedAtMs: snap.started_at_ms,
+        seq,
+        receivedAt: Date.now(),
+        elapsedMs: snap.elapsed_ms,
+      };
+    }
+  }, []);
+
+  const refreshLive = useCallback(() => {
+    api
+      .getCompactionLive(sessionId)
+      .then((res) => {
+        if (!mountedRef.current) return;
+        recordAnchor(res.live);
+        setLive((prev) => mergeLiveSnapshot(prev, res.live));
+      })
+      .catch(() => {
+        /* transient refetch failure keeps current live state */
+      });
+  }, [api, sessionId, recordAnchor]);
 
   useEffect(() => {
     mountedRef.current = true;
     fetchedRef.current = false;
     bufferedRef.current = [];
+    anchorRef.current = null;
     setLoading(true);
     setError(null);
 
@@ -75,28 +107,22 @@ export function CompactionLiveModal({
       .then((res) => {
         if (!mountedRef.current) return;
         let next = res.live;
+        recordAnchor(next);
         const buffered = bufferedRef.current;
         bufferedRef.current = [];
         const hasDelta = buffered.some((ev) => ev.type === 'session_summary_progress');
-        if (next && buffered.length > 0) {
+        if (next?.active && buffered.length > 0) {
+          const serverEmpty = next.output_chars === 0 && next.thinking_chars === 0;
           for (const ev of buffered) {
-            if (!next) break;
-            if (ev.type === 'session_summary_progress' && (next.output_chars > 0 || next.thinking_chars > 0)) {
-              continue;
-            }
+            if (ev.type === 'session_summary_progress' && !serverEmpty) continue;
             next = applyCompactionEvent(next, ev, sessionId);
           }
         }
         fetchedRef.current = true;
         setLive(next);
         setLoading(false);
-        if (hasDelta && next && next.active && (next.output_chars > 0 || next.thinking_chars > 0)) {
-          void api
-            .getCompactionLive(sessionId)
-            .then((refreshed) => {
-              if (mountedRef.current && refreshed.live) setLive(refreshed.live);
-            })
-            .catch(() => {});
+        if (hasDelta && next?.active && (next.output_chars > 0 || next.thinking_chars > 0)) {
+          refreshLive();
         }
       })
       .catch((err: Error) => {
@@ -119,12 +145,24 @@ export function CompactionLiveModal({
         return;
       }
       setLive((prev) => applyCompactionEvent(prev, message, sessionId));
+      if (message.type === 'utility_retry' && message.discard_preview) {
+        refreshLive();
+      }
     });
     return () => {
       mountedRef.current = false;
       off();
     };
-  }, [api, socket, sessionId]);
+  }, [api, socket, sessionId, recordAnchor, refreshLive]);
+
+  // Quality-guard retries suppress SessionSummaryProgress to preserve the
+  // existing card contract; poll lightly while attempt > 1 is active so pass 2
+  // thinking and writing still stream live into this modal.
+  useEffect(() => {
+    if (!live?.active || live.attempt <= 1) return;
+    const timer = setInterval(refreshLive, 750);
+    return () => clearInterval(timer);
+  }, [live?.active, live?.attempt, refreshLive]);
 
   useEffect(() => {
     if (!thinkingTouchedRef.current && live?.stage === 'thinking') {
@@ -132,25 +170,44 @@ export function CompactionLiveModal({
     }
   }, [live?.stage]);
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const now = useNow(Boolean(live?.active));
+  const anchor = anchorRef.current;
   const elapsedMs = live
-    ? live.active
-      ? Math.max(live.elapsed_ms, now - live.started_at_ms)
+    ? live.active && anchor && anchor.startedAtMs === live.started_at_ms
+      ? anchor.elapsedMs + Math.max(0, now - anchor.receivedAt)
       : live.elapsed_ms
     : 0;
 
-  const thinkingScroll = useAutoScroll(live?.thinking_text ?? '', Boolean(live?.active && thinkingOpen));
-  const outputScroll = useAutoScroll(live?.output_text ?? '', Boolean(live?.active));
+  const thinkingScroll = useAutoScroll(
+    live?.thinking_text ?? '',
+    Boolean(live?.active),
+    tab === 'live' && thinkingOpen,
+  );
+  const outputScroll = useAutoScroll(
+    live?.output_text ?? '',
+    Boolean(live?.active),
+    tab === 'live',
+  );
 
   const handleCopy = async () => {
     if (!live?.output_text) return;
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     try {
       await navigator.clipboard.writeText(live.output_text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setCopyState('copied');
     } catch {
-      /* clipboard may be unavailable */
+      setCopyState('failed');
     }
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopyState('idle');
+    }, 1800);
   };
 
   const readingCount = live?.input?.older_message_count;
@@ -255,8 +312,12 @@ export function CompactionLiveModal({
                           {live.output_truncated ? ' (capped)' : ''}
                         </span>
                         <Button variant="ghost" onClick={() => void handleCopy()} className="h-6 px-2 text-[11px]">
-                          {copied ? <Check className="h-3 w-3" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
-                          {copied ? 'Copied' : 'Copy'}
+                          {copyState === 'copied' ? (
+                            <Check className="h-3 w-3" aria-hidden />
+                          ) : (
+                            <Copy className="h-3 w-3" aria-hidden />
+                          )}
+                          {copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy failed' : 'Copy'}
                         </Button>
                       </div>
                     </div>

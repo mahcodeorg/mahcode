@@ -58,6 +58,8 @@ pub struct CompactionLiveInput {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompactionLiveSnapshot {
+    #[serde(default)]
+    pub seq: u64,
     pub active: bool,
     pub status: CompactionLiveStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
