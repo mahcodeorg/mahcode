@@ -223,28 +223,105 @@ fn is_git(path: &Path) -> bool {
     path.join(".git").exists()
 }
 
-/// The visible folders inside `path`.
-pub(crate) fn list_folders(path: &Path) -> Result<Listing, ServerError> {
-    let entries = std::fs::read_dir(path).map_err(|error| folder_error(path, &error))?;
-    let mut folders: Vec<Folder> = entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            (!name.starts_with('.')).then(|| Folder {
-                git: is_git(&entry.path()),
-                path: entry.path().to_string_lossy().into_owned(),
-                name,
+/// Strip Windows extended-length (`\\?\`) verbatim prefixes so paths stay
+/// readable in the UI and match normal paths stored in the database.
+pub(crate) fn strip_verbatim_str(s: &str) -> String {
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+pub(crate) fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path;
+    };
+    let stripped = strip_verbatim_str(text);
+    if stripped.len() != text.len() {
+        PathBuf::from(stripped)
+    } else {
+        path
+    }
+}
+
+#[cfg(windows)]
+fn list_drive_roots() -> Listing {
+    let folders = (b'A'..=b'Z')
+        .filter_map(|letter| {
+            let root = format!("{}:\\", letter as char);
+            let path = PathBuf::from(&root);
+            path.exists().then(|| Folder {
+                name: root.clone(),
+                path: root,
+                git: false,
             })
         })
         .collect();
-    folders.sort_by_key(|folder| folder.name.to_lowercase());
-    let truncated = folders.len() > MAX_FOLDERS;
-    folders.truncate(MAX_FOLDERS);
+    Listing {
+        path: String::new(),
+        parent: None,
+        git: false,
+        folders,
+        truncated: false,
+    }
+}
+
+/// The visible folders inside `path`.
+pub(crate) fn list_folders(path: &Path) -> Result<Listing, ServerError> {
+    #[cfg(windows)]
+    if path.as_os_str().is_empty() {
+        return Ok(list_drive_roots());
+    }
+    let path = strip_verbatim_prefix(path.to_path_buf());
+    let entries = std::fs::read_dir(&path).map_err(|error| folder_error(&path, &error))?;
+    let mut dirs: Vec<(String, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            if name.starts_with('.') {
+                return None;
+            }
+            let file_type = entry.file_type().ok()?;
+            let is_dir = if file_type.is_symlink() {
+                entry.path().is_dir()
+            } else {
+                file_type.is_dir()
+            };
+            is_dir.then(|| (name, entry.path()))
+        })
+        .collect();
+    dirs.sort_by_key(|(name, _)| name.to_lowercase());
+    let truncated = dirs.len() > MAX_FOLDERS;
+    dirs.truncate(MAX_FOLDERS);
+    let folders = dirs
+        .into_iter()
+        .map(|(name, entry_path)| {
+            let entry_path = strip_verbatim_prefix(entry_path);
+            Folder {
+                git: is_git(&entry_path),
+                path: entry_path.to_string_lossy().into_owned(),
+                name,
+            }
+        })
+        .collect();
+    let parent = match path.parent() {
+        Some(p) => Some(
+            strip_verbatim_prefix(p.to_path_buf())
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        #[cfg(windows)]
+        None => Some(String::new()),
+        #[cfg(not(windows))]
+        None => None,
+    };
     Ok(Listing {
         path: path.to_string_lossy().into_owned(),
-        parent: path.parent().map(|p| p.to_string_lossy().into_owned()),
-        git: is_git(path),
+        parent,
+        git: is_git(&path),
         folders,
         truncated,
     })
@@ -264,12 +341,12 @@ fn folder_error(path: &Path, error: &std::io::Error) -> ServerError {
 pub(crate) fn existing_folder(typed: &str, home: &Path) -> Result<PathBuf, ServerError> {
     let typed = typed.trim();
     let path = match typed.strip_prefix('~') {
-        Some(rest) => home.join(rest.trim_start_matches('/')),
+        Some(rest) => home.join(rest.trim_start_matches(['/', '\\'])),
         None => PathBuf::from(typed),
     };
     if !path.is_absolute() {
         return Err(ServerError::BadRequest(
-            "Enter the full path of the folder, starting with / or ~.".into(),
+            "Enter the full path of the folder, starting with /, ~, or a drive letter.".into(),
         ));
     }
     let real = path
@@ -281,7 +358,7 @@ pub(crate) fn existing_folder(typed: &str, home: &Path) -> Result<PathBuf, Serve
             path.display()
         )));
     }
-    Ok(real)
+    Ok(strip_verbatim_prefix(real))
 }
 
 /// A folder name from a project name.

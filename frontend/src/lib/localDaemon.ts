@@ -47,7 +47,8 @@ async function probeOne(baseUrl: string, isLoopbackDefault: boolean): Promise<Pr
   const other: Probe = isLoopbackDefault ? { kind: 'refused', baseUrl } : { kind: 'absent' };
   try {
     const response = await fetchWithin(url, {});
-    if (response.status === 401 || response.status === 429) return { kind: 'token', baseUrl };
+    if (response.status === 401) return { kind: 'token', baseUrl };
+    if (response.status === 429) return { kind: 'absent' };
     if (!response.ok) return other;
     const body = (await response.json().catch(() => null)) as { status?: unknown; version?: unknown } | null;
     return body && typeof body.status === 'string' && typeof body.version === 'string'

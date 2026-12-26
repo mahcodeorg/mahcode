@@ -298,10 +298,10 @@ export function WorkspaceInner({
   const setup = useOnboarding(api, leaveSettings);
   const openBotChat = useCallback(
     async (created: BotView) => {
+      setup.close();
       // The session has to be listed before it can be opened.
       const session = await api.getSession(created.session_id).catch(() => null);
       if (session) data.upsertSession(session);
-      setup.close();
       actions.openSession(created.session_id, session?.workspace_id ?? null);
       focusComposer();
       void data.refresh();

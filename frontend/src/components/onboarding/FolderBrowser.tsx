@@ -1,7 +1,7 @@
 // A list of the folders on the computer running mahcode, to pick one from.
 
 import { ArrowUp, Folder, FolderGit2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listFolders, type FolderListing } from '../../api/onboarding';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { Button, Spinner } from '../ui/primitives';
@@ -21,6 +21,7 @@ export function FolderBrowser({
   const [path, setPath] = useState(start);
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fellBackRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -29,9 +30,13 @@ export function FolderBrowser({
       .then((next) => alive && setListing(next))
       .catch((e: Error) => {
         if (!alive) return;
-        // A half-typed path opens at the home folder instead.
-        if (path && !listing) setPath('');
-        else setError(e.message.replace(/^\d+ (bad request: )?/, ''));
+        // A half-typed path opens at the home folder once instead of failing.
+        if (path && !fellBackRef.current) {
+          fellBackRef.current = true;
+          setPath('');
+        } else {
+          setError(e.message.replace(/^\d+ (bad request: )?/, ''));
+        }
       });
     return () => {
       alive = false;

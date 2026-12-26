@@ -118,12 +118,19 @@ struct FoldersQuery {
 }
 
 async fn folders(Query(query): Query<FoldersQuery>) -> Result<Json<Listing>, ServerError> {
-    let home = onboarding::home_dir()?;
-    let path = match query.path.as_deref().filter(|p| !p.trim().is_empty()) {
-        Some(typed) => onboarding::existing_folder(typed, &home)?,
-        None => home,
-    };
-    Ok(Json(onboarding::list_folders(&path)?))
+    let listing = tokio::task::spawn_blocking(move || {
+        let home = onboarding::home_dir()?;
+        let path = match query.path.as_deref() {
+            #[cfg(windows)]
+            Some("") => std::path::PathBuf::new(),
+            Some(typed) if !typed.trim().is_empty() => onboarding::existing_folder(typed, &home)?,
+            _ => home,
+        };
+        onboarding::list_folders(&path)
+    })
+    .await
+    .map_err(|error| ServerError::Io(std::io::Error::other(error)))??;
+    Ok(Json(listing))
 }
 
 #[derive(Debug, Deserialize)]
@@ -144,18 +151,34 @@ async fn create_project(
     State(state): State<AppState>,
     Json(payload): Json<ProjectRequest>,
 ) -> Result<Json<ProjectResponse>, ServerError> {
-    let home = onboarding::home_dir()?;
-    let typed = payload.path.as_deref().filter(|p| !p.trim().is_empty());
-    let path = match typed {
-        Some(typed) => onboarding::existing_folder(typed, &home)?,
-        None => {
-            let path = onboarding::new_folder(&home.join("mahcode-projects"), &payload.name)?;
-            onboarding::git_init(&path).await;
-            path
+    let typed = payload
+        .path
+        .as_deref()
+        .filter(|p| !p.trim().is_empty())
+        .map(str::to_string);
+    let name_for_folder = payload.name.clone();
+    let (path, created_new) = tokio::task::spawn_blocking(move || -> Result<_, ServerError> {
+        let home = onboarding::home_dir()?;
+        match typed {
+            Some(typed) => Ok((onboarding::existing_folder(&typed, &home)?, false)),
+            None => {
+                let path = onboarding::new_folder(&home.join("mahcode-projects"), &name_for_folder)?;
+                Ok((onboarding::strip_verbatim_prefix(path), true))
+            }
         }
-    };
-    let is_git = onboarding::has_git(&path);
-    let text = path.to_string_lossy().into_owned();
+    })
+    .await
+    .map_err(|error| ServerError::Io(std::io::Error::other(error)))??;
+    if created_new {
+        onboarding::git_init(&path).await;
+    }
+    let path_for_git = path.clone();
+    let is_git = tokio::task::spawn_blocking(move || onboarding::has_git(&path_for_git))
+        .await
+        .map_err(|error| ServerError::Io(std::io::Error::other(error)))?;
+    let text = onboarding::strip_verbatim_prefix(path.clone())
+        .to_string_lossy()
+        .into_owned();
     let existing = state
         .db
         .list_projects()?
