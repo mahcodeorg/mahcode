@@ -27,10 +27,12 @@ export type DeleteWorkspaceFailure =
 export interface SidebarActions {
   session: {
     rename: (session: SessionRecord, title: string) => void;
+    fork: (session: SessionRecord) => void;
     togglePin: (session: SessionRecord) => void;
     toggleRead: (session: SessionRecord) => void;
     toggleArchive: (session: SessionRecord) => void;
     remove: (session: SessionRecord) => void;
+    copyName: (session: SessionRecord) => void;
     copyId: (session: SessionRecord) => void;
     copyResume: (session: SessionRecord) => void;
     move: (sessionId: string, workspaceId: string) => void;

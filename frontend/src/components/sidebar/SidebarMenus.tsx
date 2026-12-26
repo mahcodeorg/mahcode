@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FolderInput,
   GitBranch,
+  GitFork,
   Merge,
   Pencil,
   Pin,
@@ -65,6 +66,9 @@ export function SessionContextMenu({
       <MenuItem icon={<Pencil className={ICON} />} onSelect={run(() => p.open({ kind: 'rename-session', session }))}>
         Rename
       </MenuItem>
+      <MenuItem icon={<GitFork className={ICON} />} onSelect={run(() => a.fork(session))}>
+        Fork session
+      </MenuItem>
       <MenuItem icon={pinned ? <PinOff className={ICON} /> : <Pin className={ICON} />} onSelect={run(() => a.togglePin(session))}>
         {pinned ? 'Unpin' : 'Pin'}
       </MenuItem>
@@ -77,6 +81,9 @@ export function SessionContextMenu({
         </MenuItem>
       ) : null}
       <MenuSeparator />
+      <MenuItem icon={<Copy className={ICON} />} onSelect={run(() => a.copyName(session))}>
+        Copy session name
+      </MenuItem>
       <MenuItem icon={<Copy className={ICON} />} onSelect={run(() => a.copyId(session))}>
         Copy session ID
       </MenuItem>

@@ -10,7 +10,7 @@ import { deleteWorkspace, markSessionRead, markSessionUnread, updateWorkspace } 
 import { toast } from '../components/ui/Toast';
 import { isDirtyWorkspaceError, type SidebarActions } from '../components/sidebar/sidebarActions';
 import { copyText } from '../lib/clipboard';
-import { resumeCommand } from '../lib/sessionLabels';
+import { resumeCommand, sessionTitle } from '../lib/sessionLabels';
 import { projectSessionStats, removeProject } from '../session/projectActions';
 import { useSessionActions } from '../session/useSessionActions';
 import type { WorkspaceData } from '../session/useWorkspaceData';
@@ -44,7 +44,7 @@ export function useSidebarActions(deps: Deps): SidebarActions {
       if (id === activeId) select(null);
     },
   });
-  const { patchSession, patchProjects, removeSession, refresh: refreshData, sessions } = data;
+  const { patchSession, patchProjects, removeSession, upsertSession, refresh: refreshData, sessions } = data;
   const { workspaces, upsert, refresh: refreshTree } = tree;
   const { projects } = data;
   const projectsById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -54,6 +54,17 @@ export function useSidebarActions(deps: Deps): SidebarActions {
     return {
       session: {
         ...sessionActions,
+        fork: (s: SessionRecord) => {
+          void api
+            .forkSession(s.id)
+            .then((forked) => {
+              upsertSession(forked);
+              select(forked.id);
+              refreshData();
+              toast('Session forked', 'info');
+            })
+            .catch((error: unknown) => toast(`Could not fork session: ${describe(error)}`, 'error'));
+        },
         toggleRead: (s: SessionRecord) => {
           const makeUnread = !s.unread;
           patchSession(s.id, { unread: makeUnread, marked_unread: makeUnread });
@@ -62,6 +73,7 @@ export function useSidebarActions(deps: Deps): SidebarActions {
             toast(`Could not update read state: ${describe(error)}`, 'error');
           });
         },
+        copyName: (s) => void copyText(sessionTitle(s.title)).then(copied('Session name')),
         copyId: (s) => void copyText(s.id).then(copied('Session ID')),
         copyResume: (s) => {
           const origin = typeof window === 'undefined' ? null : window.location.origin;
@@ -160,5 +172,5 @@ export function useSidebarActions(deps: Deps): SidebarActions {
         },
       },
     };
-  }, [api, baseUrl, sessionActions, patchSession, removeSession, patchProjects, projectsById, refreshData, refreshTree, upsert, workspaces, sessions, activeId, select, openWorkspace, newSessionIn, moveSession]);
+  }, [api, baseUrl, sessionActions, patchSession, removeSession, upsertSession, patchProjects, projectsById, refreshData, refreshTree, upsert, workspaces, sessions, activeId, select, openWorkspace, newSessionIn, moveSession]);
 }

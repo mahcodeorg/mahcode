@@ -210,6 +210,10 @@ export class ApiClient {
     return this.request('DELETE', `/api/sessions/${encodeURIComponent(id)}`);
   }
 
+  forkSession(id: string): Promise<SessionRecord> {
+    return this.request('POST', `/api/sessions/${encodeURIComponent(id)}/fork`);
+  }
+
   getSessionGit(id: string): Promise<SessionGitStatus> {
     return this.request('GET', `/api/sessions/${encodeURIComponent(id)}/git`);
   }

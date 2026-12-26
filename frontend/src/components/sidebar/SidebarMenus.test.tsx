@@ -1,3 +1,6 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
@@ -5,6 +8,7 @@ import { DEFAULT_UI_PREFS } from '../../api/uiState';
 import type { WorkspaceRecord } from '../../api/workspaces';
 import { pinnedFirst } from './sessionOrder';
 import type { SidebarActions } from './sidebarActions';
+import { SessionContextMenu } from './SidebarMenus';
 import { WorkspaceCard } from './WorkspaceCard';
 import { WorkspaceSidebar } from './WorkspaceSidebar';
 
@@ -93,5 +97,63 @@ describe('sidebar entry points', () => {
     expect(withActions).toContain('Bravo');
     expect(withActions).not.toContain('Alpha');
     expect(renderToStaticMarkup(<WorkspaceSidebar {...props} />)).not.toContain('mahcode actions');
+  });
+
+  it('renders Copy session name and Fork session and calls actions directly without opening a dialog', async () => {
+    const target = session('s1', 'Design review');
+    const fork = vi.fn();
+    const copyName = vi.fn();
+    const open = vi.fn();
+    const onClose = vi.fn();
+    const menuActions = {
+      session: {
+        rename: vi.fn(),
+        fork,
+        togglePin: vi.fn(),
+        toggleRead: vi.fn(),
+        toggleArchive: vi.fn(),
+        remove: vi.fn(),
+        copyName,
+        copyId: vi.fn(),
+        copyResume: vi.fn(),
+        move: vi.fn(),
+      },
+      workspace: {},
+      project: { stats: () => ({ sessions: 0, running: 0 }) },
+    } as unknown as SidebarActions;
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <SessionContextMenu
+          session={target}
+          canMove={false}
+          selectedCount={1}
+          actions={menuActions}
+          at={{ x: 10, y: 10 }}
+          onClose={onClose}
+          open={open}
+        />,
+      );
+    });
+
+    const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    const forkBtn = items.find((el) => el.textContent?.includes('Fork session'));
+    const copyNameBtn = items.find((el) => el.textContent?.includes('Copy session name'));
+    expect(forkBtn).toBeDefined();
+    expect(copyNameBtn).toBeDefined();
+
+    await act(async () => forkBtn?.click());
+    expect(fork).toHaveBeenCalledWith(target);
+    expect(open).not.toHaveBeenCalled();
+
+    await act(async () => copyNameBtn?.click());
+    expect(copyName).toHaveBeenCalledWith(target);
+    expect(open).not.toHaveBeenCalled();
+
+    await act(async () => root.unmount());
+    host.remove();
   });
 });
