@@ -13,6 +13,9 @@
 - Two utility models, General (the old `handoff_model` preference) and Private, chosen per bot, with no fallback between them (`utility_choice.rs`, `db_utility.rs`, `GET/PUT /api/utility-models`). A bot's workers, forks, handoffs and combined chats stay Private; reflection skips Private chats. Existing bots are General and behave as before. A bot's own compaction model still wins for its shortening, notes and engine switches.
 - `mahcode serve --model X` now counts as a chosen default.
 - Tried in empty folders with `wirellm/main`: "Decide later" then a bot, and Skip then a normal chat.
+- Memories carry the chat that saved them (`utility_memory_origins`); those of Private chats, also deleted ones, stay out of every prompt for the General model. Older ones are traced through reflection evidence, bot records and memory tool calls; the rest stay as they were.
+- A handoff uses the model picked for it; the web and terminal dialogs preselect the Private model in a Private chat.
+- No Private suggestion for a provider whose note says it may keep or train on text; its note shows as a warning.
 
 ### First launch: set up mahcode and create a first bot (2026-12-26)
 
@@ -20,6 +23,13 @@
 - New routes: `/api/onboarding/setup` (engine status), `/check-model`, `/folders`, `/project`. Nothing changes which model an existing install uses; "Decide later" saves nothing.
 - With no saved server the app finds mahcode by itself (the page's origin, then `127.0.0.1:4040`), keeps looking while the page is visible, and says what is wrong when something answers but cannot be used. The daemon allows the macOS app origin `mahcode-app://app` by default.
 - Fixed the same day (below): the default `nemotron-3-ultra` free model answered 404 and background jobs fell back to it.
+
+### iPhone keyboard no longer hides the composer (2026-12-26)
+
+- iOS shrinks only `visualViewport` for the keyboard, so the `100dvh` app shell ran behind it (also measured in the Simulator, mailbox #109). The shell is `position: fixed` while the keyboard is up, so a document iOS leaves scrolled (also seen there) does not drag it. `lib/keyboardViewport.ts` now sets `--vv-top` / `--vv-height` and `data-keyboard` on the root; `index.css` fits the app shell, the sidebar drawer and dialogs into them and drops the bottom safe area. It shares `lib/visualViewport.ts` with the terminal overlay and Settings, and ignores pinch zoom and fine pointers.
+- Also fixed, with or without a keyboard: a growing composer could unpin a chat that was at the bottom.
+- Checked with unit tests and a simulated keyboard in headless Chrome (390x844, 360x740, light and dark). Not checked on an iPhone, the Simulator or WebKit. Web only, no native change.
+- Left: toasts stay at the bottom behind the keyboard; in landscape a file chip scrolls out of view above a long draft.
 
 ### 3D characters talk again while a reply streams (2026-12-26)
 

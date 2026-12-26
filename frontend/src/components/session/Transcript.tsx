@@ -255,6 +255,13 @@ export function Transcript({
       Math.abs(Math.round(el.scrollTop) - programmaticScrollTopRef.current) <= 1;
     programmaticScrollTopRef.current = null;
     const wasNearBottom = stickRef.current;
+    // The box was resized (composer, keyboard) and this event is its scroll
+    // clamp, not the reader leaving the bottom: stay pinned.
+    if (wasNearBottom && el.clientHeight !== viewportHeightRef.current) {
+      setScrollTopProgrammatically(el, el.scrollHeight);
+      syncWindow();
+      return;
+    }
     scrollTopRef.current = el.scrollTop;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;

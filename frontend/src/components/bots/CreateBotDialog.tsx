@@ -196,12 +196,12 @@ export function CreateBotDialog({
       role="dialog"
       aria-modal="true"
       aria-label={dialogLabel}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="kb-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !pending) onCancel();
       }}
     >
-      <div className="scroll-thin max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-[rgb(var(--panel))] shadow-2xl">
+      <div className="kb-max scroll-thin max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-[rgb(var(--panel))] shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
             <h2 className="text-[14px] font-semibold text-fg">{dialogTitle}</h2>

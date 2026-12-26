@@ -85,11 +85,11 @@ export function NewWorkspaceDialog({
           onCancel();
         }
       }}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[12vh]"
+      className="kb-dialog fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[12vh]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-xl border border-border/60 bg-panel shadow-floating"
+        className="kb-max w-full max-w-md overflow-y-auto rounded-xl border border-border/60 bg-panel shadow-floating"
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h2 className="text-[14px] font-semibold text-fg">

@@ -103,12 +103,12 @@ export function ManagedSessionsModal({
       role="dialog"
       aria-modal="true"
       aria-label={botName ? `${botName} managed sessions` : 'Managed sessions'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="kb-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[82vh] w-[min(92vw,560px)] flex-col rounded-xl border border-border bg-[rgb(var(--panel))] shadow-floating">
+      <div className="kb-max flex max-h-[82vh] w-[min(92vw,560px)] flex-col rounded-xl border border-border bg-[rgb(var(--panel))] shadow-floating">
         <div className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <MessageSquare className="h-4 w-4 shrink-0 text-muted" aria-hidden />
