@@ -6,6 +6,11 @@
 
 ---
 
+### Flaky Telegram log-leak test fixed (2026-12-27)
+
+- `unreachable_telegram_never_leaks_the_url` installed a global TRACE subscriber in the shared test process. A log statement another test reached while it was being installed was cached as disabled (`tracing-core` 0.1.36), so `polling failed` was missing. Test-only: the token was never in the output.
+- The capture now runs alone in a child process of the test binary and also records `log` lines (reqwest), as the daemon does. A planted `trace!` of the request URL fails it. The HTTP stack logs only scheme and host.
+
 ### Bot folders: protected paths reached through symlinks (2026-12-27, mailbox #130/#138)
 
 - `access/folders.rs` and `lock/paths.rs` compare a folder with each protected path both as written and resolved (`paths::spellings` / `places`), so on macOS `/private/etc` is refused like `/etc`; `/var` and `/tmp` stay exact matches (Mac temp folders live under `/private/var/folders`). `git::holds` follows symlinked parents of a folder that does not exist yet. Tests in `lock/paths_tests.rs`.
