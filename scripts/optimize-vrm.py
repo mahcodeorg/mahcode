@@ -190,6 +190,9 @@ def strip_unused_morphs_vrm1(gltf: dict, vrm1: dict) -> None:
             m["weights"] = [m["weights"][i] for i in used_sorted if i < len(m["weights"])]
             if not m["weights"]:
                 m.pop("weights")
+        if "extras" in m and "targetNames" in m["extras"]:
+            tn = m["extras"]["targetNames"]
+            m["extras"]["targetNames"] = [tn[i] for i in used_sorted if i < len(tn)]
 
     for exp in all_exprs:
         for b in exp.get("morphTargetBinds", []):
@@ -352,6 +355,15 @@ def optimize_vrm(
                 return old_i
             return mesh_map.get(orig_mesh_names[old_i], old_i)
 
+        def map_mesh_node(old_i):
+            ni = map_node(old_i)
+            nodes2 = g2.get("nodes", [])
+            if ni is not None and 0 <= ni < len(nodes2) and "mesh" not in nodes2[ni]:
+                for ch in nodes2[ni].get("children", []):
+                    if 0 <= ch < len(nodes2) and "mesh" in nodes2[ch]:
+                        return ch
+            return ni
+
         exts_used = set(g2.get("extensionsUsed", []))
         exts_used.add("EXT_texture_webp")
 
@@ -390,10 +402,10 @@ def optimize_vrm(
             for exp in list(exprs.get("preset", {}).values()) + list(exprs.get("custom", {}).values()):
                 for b in exp.get("morphTargetBinds", []):
                     if "node" in b:
-                        b["node"] = map_node(b["node"])
+                        b["node"] = map_mesh_node(b["node"])
             for ma in vrm1.get("firstPerson", {}).get("meshAnnotations", []):
                 if "node" in ma:
-                    ma["node"] = map_node(ma["node"])
+                    ma["node"] = map_mesh_node(ma["node"])
             if "thumbnailImage" in vrm1.get("meta", {}) and vrm1["meta"]["thumbnailImage"] >= len(new_images):
                 vrm1["meta"].pop("thumbnailImage", None)
             g2.setdefault("extensions", {})["VRMC_vrm"] = vrm1

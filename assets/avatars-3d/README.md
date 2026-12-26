@@ -36,10 +36,14 @@ Machine-readable manifest: [`catalog.json`](./catalog.json)
 | ID | File | Raw Size | Gzipped | Est. VRAM | Triangles | VRM Spec | License |
 |---|---|---:|---:|---:|---:|---|---|
 | `miku` | [`models/miku.vrm`](./models/miku.vrm) | ~399 KB | ~240 KB | ~5.9 MB | 41,347 | 0.x | VRoid Hub (`redistribution=allow`, `modification=allow`, `credit=necessary`) |
+| `iro` | [`models/iro.vrm`](./models/iro.vrm) | ~377 KB | ~216 KB | ~4.7 MB | 41,173 | 1.0 | VRM 1.0 (`allowRedistribution=true`, `modification=allowModificationRedistribution`, `credit=unnecessary`, `commercialUsage=corporation`) |
+| `haru` | [`models/haru.vrm`](./models/haru.vrm) | ~1.23 MB | ~955 KB | ~19.0 MB | 63,995 | 0.x | VRoid Hub (`redistribution=allow`, `modification=allow`, `credit=unnecessary`, `corporate_commercial_use=allow`) |
 
 ### Credits
 
 - **Miku** by [Zero](https://hub.vroid.com/en/users/67421447), from [VRoid Hub](https://hub.vroid.com/en/characters/7206655312829254208/models/2776400212384515224). Modified: compressed and textures reduced.
+- **Iro** by leeiro, under the [VRM 1.0 License](https://vrm.dev/licenses/1.0/). Modified: compressed and textures reduced.
+- **Haru** by [NOFAL](https://hub.vroid.com/en/users/122911298), from [VRoid Hub](https://hub.vroid.com/en/users/122911298). Modified: compressed and textures reduced.
 
 Every model needs its author and source page here and in `catalog.json`. The app must show the title and author with the avatar.
 
