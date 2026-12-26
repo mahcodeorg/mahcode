@@ -14,6 +14,14 @@
 - A bot's "Compaction" settings page is now "Utility model" (same tile as Settings): the General/Private choice, then "Shortening long chats". The tab id is still `compaction`.
 - Frontend only. Checked in headless Chrome against a throwaway daemon with a local fake model, dark and light, 1440x900, 412x915, 360 px; no LLM calls. Not checked on a real phone, WebKit or with a screen reader.
 
+### macOS app: sandbox file access, downloads, prompt, safer Keychain migration (2026-12-27, mailbox #131)
+
+- MAS/TestFlight entitlements add `files.user-selected.read-write` (file attach/save in the sandbox).
+- `WebWindowController`: `window.prompt`, downloads via `WKDownloadDelegate` + `NSSavePanel`, crash reload capped (3 per 60 s, backoff, then alert), `mailto:`/`tel:`/`sms:`/`facetime:` opened via NSWorkspace (`BridgeRequest.openableExternalURL`).
+- Keychain migration adds before it deletes (backup item on duplicate); `DeepLinkQueue.requeue` bounded; `SchemeHandler` reads files off the main thread.
+- `macos-app.sh`: `CFBundleVersion` = `BUILD_NUMBER`, inside-out signing instead of `--deep`. `macos-mas.sh`: signing values come from env / `local.env` (README lists them).
+- Verified on varg's Mac: Swift tests 64/64, `codesign --verify --strict --deep`, notarization Accepted (`c81908c7-…`), MAS pkg built with the new entitlement. Real attach in a sandboxed build: pending a GUI session.
+
 ### Utility models: own settings page, two cards per bot, clearer first launch (2026-12-26)
 
 - Settings > Utility models is a new page (`#/settings/utility`): what they do, why it matters, General and Private side by side, defaults for new bots, parallel calls. Models & providers no longer has them; every "choose a utility model" link opens the new page.

@@ -2,9 +2,13 @@ import AppKit
 import WebKit
 
 /// The single app window hosting the frontend in a WKWebView.
-final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUIDelegate {
+final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    private static let maxCrashReloads = 3
+    private static let crashWindow: TimeInterval = 60
+
     private let webView: WKWebView
     private let links: DeepLinkQueue
+    private var crashTimestamps: [Date] = []
 
     init(webRoot: URL, keychain: Keychain, links: DeepLinkQueue) {
         self.links = links
@@ -61,6 +65,11 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
     // MARK: Menu actions
 
     @objc func reloadPage(_ sender: Any?) {
+        crashTimestamps.removeAll()
+        performReload()
+    }
+
+    private func performReload() {
         links.pageWillLoad()
         if webView.url == nil { webView.load(URLRequest(url: WebAssets.startURL)) } else { webView.reload() }
     }
@@ -81,6 +90,13 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
     ) {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
         let scheme = url.scheme?.lowercased() ?? ""
+        if action.shouldPerformDownload {
+            if (scheme == WebAssets.scheme && url.host?.lowercased() == WebAssets.host)
+                || scheme == "blob" || scheme == "data" || scheme == "http" || scheme == "https" {
+                return decisionHandler(.download)
+            }
+            return decisionHandler(.cancel)
+        }
         if scheme == WebAssets.scheme, url.host?.lowercased() == WebAssets.host {
             return decisionHandler(.allow)
         }
@@ -88,14 +104,65 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
         if !isMainFrame, scheme == "about" || scheme == "blob" || scheme == "data" {
             return decisionHandler(.allow)
         }
-        if isMainFrame, let external = BridgeRequest.externalURL(url.absoluteString) {
+        if isMainFrame, let external = BridgeRequest.openableExternalURL(url.absoluteString) {
             NSWorkspace.shared.open(external)
         }
         decisionHandler(.cancel)
     }
 
+    func webView(
+        _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        decisionHandler(navigationResponse.canShowMIMEType ? .allow : .download)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        reloadPage(nil)
+        let now = Date()
+        crashTimestamps = crashTimestamps.filter { now.timeIntervalSince($0) < Self.crashWindow }
+        if crashTimestamps.count >= Self.maxCrashReloads {
+            let alert = NSAlert()
+            alert.alertStyle = .critical
+            alert.messageText = "Web content process terminated repeatedly"
+            alert.informativeText = "Automatic reload has been paused after \(Self.maxCrashReloads) crashes in \(Int(Self.crashWindow)) seconds. Use View → Reload Page (⌘R) to try again."
+            alert.runModal()
+            return
+        }
+        crashTimestamps.append(now)
+        let delay = 0.5 * pow(2.0, Double(crashTimestamps.count - 1))
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.performReload()
+        }
+    }
+
+    // MARK: WKDownloadDelegate
+
+    func download(
+        _ download: WKDownload, decideDestinationUsing response: URLResponse,
+        suggestedFilename: String, completionHandler: @escaping (URL?) -> Void
+    ) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedFilename
+        panel.canCreateDirectories = true
+        guard let window = webView.window else {
+            completionHandler(panel.runModal() == .OK ? panel.url : nil)
+            return
+        }
+        panel.beginSheetModal(for: window) { response in
+            completionHandler(response == .OK ? panel.url : nil)
+        }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        NSLog("mahcode: download failed: %@", error.localizedDescription)
     }
 
     // MARK: WKUIDelegate
@@ -105,7 +172,7 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
         for action: WKNavigationAction, windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if let url = action.request.url, let external = BridgeRequest.externalURL(url.absoluteString) {
+        if let url = action.request.url, let external = BridgeRequest.openableExternalURL(url.absoluteString) {
             NSWorkspace.shared.open(external)
         }
         return nil
@@ -130,6 +197,22 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
         completionHandler(alert.runModal() == .alertFirstButtonReturn)
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (String?) -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = prompt
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        input.stringValue = defaultText ?? ""
+        alert.accessoryView = input
+        alert.window.initialFirstResponder = input
+        completionHandler(alert.runModal() == .alertFirstButtonReturn ? input.stringValue : nil)
     }
 
     /// `<input type="file">`: without this delegate WKWebView ignores file inputs.

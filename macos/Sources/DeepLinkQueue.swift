@@ -20,8 +20,7 @@ final class DeepLinkQueue {
         if ready, let deliver {
             deliver(link)
         } else {
-            pending.append(link)
-            if pending.count > Self.capacity { pending.removeFirst(pending.count - Self.capacity) }
+            enqueue(link)
         }
         return true
     }
@@ -41,6 +40,11 @@ final class DeepLinkQueue {
     /// A push failed (page gone mid-delivery): keep the link for the next drain.
     func requeue(_ link: String) {
         ready = false
+        enqueue(link)
+    }
+
+    private func enqueue(_ link: String) {
         pending.append(link)
+        if pending.count > Self.capacity { pending.removeFirst(pending.count - Self.capacity) }
     }
 }
