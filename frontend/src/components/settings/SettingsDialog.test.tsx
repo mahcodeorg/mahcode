@@ -17,7 +17,7 @@ describe('SettingsDialog', () => {
   it('renders the grouped nav with General active by default', () => {
     const html = render();
     for (const heading of ['App', 'Agents', 'Daemon', 'About']) expect(html).toContain(heading);
-    for (const label of ['General', 'Appearance', 'Keyboard', 'Models &amp; providers', 'Permissions', 'Automations', 'MCP servers', 'Server', 'Devices &amp; relay', 'Quota']) {
+    for (const label of ['General', 'Appearance', 'Keyboard', 'Models &amp; providers', 'Utility models', 'Permissions', 'Automations', 'MCP servers', 'Server', 'Devices &amp; relay', 'Quota']) {
       expect(html).toContain(label);
     }
     expect(html).not.toContain('>Memory</button>');
@@ -46,12 +46,17 @@ describe('SettingsDialog', () => {
     expect(formatKeys('Mod+K', false)).toBe('Ctrl+K');
   });
 
-  it('renders the Utility Models card inside Models & providers', () => {
-    const html = render({ initialSection: 'models' });
-    expect(html).toContain('Utility models');
-    expect(html).toContain('General work');
-    expect(html).toContain('Private work');
-    expect(html).toContain('New personal bots use');
+  it('keeps utility models off Models & providers and gives them their own page', () => {
+    const models = render({ initialSection: 'models' });
+    expect(models).not.toContain('New personal bots use');
+    expect(models).not.toContain('Why it matters');
+    const html = render({ initialSection: 'utility' });
+    for (const text of ['Why it matters', 'Defaults for new bots', 'New project bots use', 'New personal bots use']) {
+      expect(html).toContain(text);
+    }
+    expect(html.indexOf('>General</h3>')).toBeGreaterThan(0);
+    expect(html.indexOf('>Private</h3>')).toBeGreaterThan(html.indexOf('>General</h3>'));
+    expect(html).toContain('It never goes to the General model.');
   });
 
   it('uses centered tonal surfaces without harsh borders or dashed callouts', () => {

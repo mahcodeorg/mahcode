@@ -1,4 +1,3 @@
-import { AlertCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ApiClient } from '../../../api/http';
 import {
@@ -10,8 +9,10 @@ import {
   type UtilitySection,
 } from '../../../api/utilityModels';
 import type { ModelInfo } from '../../../api/types';
-import { UtilityPanel } from '../../utility/UtilityPanel';
-import { SettingRow, SettingsGroup } from '../SettingsParts';
+import { PANELS_CLASS, UtilityPanel } from '../../utility/UtilityPanel';
+import { WhyItMatters } from '../../utility/WhyItMatters';
+import { UTILITY_INTRO } from '../../utility/utilityText';
+import { Notice, SectionHeader, SettingRow, SettingsGroup } from '../SettingsParts';
 
 /** 1 to 10, plus a larger value set through the API. */
 function limitChoices(current: number): number[] {
@@ -19,17 +20,20 @@ function limitChoices(current: number): number[] {
   return choices.includes(current) ? choices : [...choices, current];
 }
 
-export interface UtilityModelsCardProps {
+export interface UtilityModelsSectionProps {
   api?: ApiClient;
   models?: ModelInfo[];
 }
 
-/** Settings for the General and Private utility models. */
-export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) {
+/** Which part of the page the last save or failure belongs to. */
+type Area = UtilitySection | 'defaults' | 'limit' | 'load';
+
+/** Settings > Utility models: the General and Private models and the defaults. */
+export function UtilityModelsSection({ api, models = [] }: UtilityModelsSectionProps) {
   const [saved, setSaved] = useState<UtilityModels | null>(null);
   const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<Area | null>(null);
+  const [error, setError] = useState<{ area: Area; text: string } | null>(null);
   const [limit, setLimit] = useState<number | null>(null);
 
   useEffect(() => {
@@ -53,9 +57,9 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
     setStatus(null);
     try {
       setLimit((await api.setUtilityConcurrency(next)).limit);
-      setStatus('Saved parallel call limit.');
+      setStatus('limit');
     } catch (err) {
-      setError((err as Error).message || 'Could not save the parallel call limit.');
+      setError({ area: 'limit', text: (err as Error).message || 'Could not save the parallel call limit.' });
     } finally {
       setSaving(false);
     }
@@ -70,23 +74,23 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
         if (active) setSaved(next);
       })
       .catch((err: Error) => {
-        if (active) setError(err.message || 'Could not load the utility models.');
+        if (active) setError({ area: 'load', text: err.message || 'Could not load the utility models.' });
       });
     return () => {
       active = false;
     };
   }, [api]);
 
-  const persist = async (patch: UtilityModelsPatch) => {
+  const persist = async (area: Area, patch: UtilityModelsPatch) => {
     if (!api) return;
     setSaving(true);
     setError(null);
     setStatus(null);
     try {
       setSaved(await putUtilityModels(api.workspaceClient(), patch));
-      setStatus('Saved.');
+      setStatus(area);
     } catch (err) {
-      setError((err as Error).message.replace(/^\d+ (bad request: )?/, '') || 'Could not save.');
+      setError({ area, text: (err as Error).message.replace(/^\d+ (bad request: )?/, '') || 'Could not save.' });
     } finally {
       setSaving(false);
     }
@@ -97,10 +101,10 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
     <SettingRow title={title}>
       <select
         aria-label={title}
-        className="min-h-[34px] rounded-lg border border-border bg-surface px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
+        className="min-h-[44px] rounded-lg border border-border bg-surface px-2.5 text-xs text-fg focus:border-accent focus:outline-none sm:min-h-[34px]"
         value={saved?.[kind] ?? 'general'}
         disabled={disabled}
-        onChange={(e) => void persist({ [kind]: e.target.value as UtilitySection })}
+        onChange={(e) => void persist('defaults', { [kind]: e.target.value as UtilitySection })}
       >
         {(['general', 'private'] as const).map((section) => (
           <option key={section} value={section}>
@@ -111,71 +115,68 @@ export function UtilityModelsCard({ api, models = [] }: UtilityModelsCardProps) 
     </SettingRow>
   );
 
+  const note = (area: Area) => (
+    <>
+      <p role="status" className="px-1 text-xs text-success empty:hidden">
+        {status === area ? 'Saved.' : ''}
+      </p>
+      {error?.area === area ? <Notice tone="danger">{error.text}</Notice> : null}
+    </>
+  );
+
   return (
-    <SettingsGroup
-      title="Utility models"
-      aside={
-        status ? (
-          <span className="text-[11px] text-success" role="status">
-            {status}
-          </span>
-        ) : null
-      }
-    >
-      <div className="space-y-2 px-3.5 py-3">
-        <p className="text-xs leading-relaxed text-muted">
-          A utility model shortens long chats, writes a bot’s notes and prepares handoffs in the background, so it
-          matters for how well long chats work. Each bot uses the General or the Private one. This only chooses who
-          gets that background work: the chat itself still goes to the model the chat runs on.
-        </p>
-        {(['general', 'private'] as const).map((section) => (
-          <UtilityPanel
-            key={section}
-            section={section}
-            value={saved?.[section] ?? null}
-            models={models}
-            free={saved?.free_models ?? []}
-            disabled={disabled}
-            onChange={(model) => void persist({ [section]: model })}
-          />
-        ))}
-        {saved?.general_off ? (
-          <p className="text-xs text-warn">
-            No General utility model is chosen: long chats of General bots aren’t shortened and they keep no notes.
-          </p>
-        ) : null}
-      </div>
-      {defaultRow('new_project_bots', 'New project bots use')}
-      {defaultRow('new_personal_bots', 'New personal bots use')}
-      {limit !== null ? (
-        <SettingRow
-          title="Parallel utility calls"
-          hint="How many compactions, summaries, titles and other utility model calls run at once. The rest wait their turn. Chat turns are never limited."
-        >
-          <select
-            aria-label="Parallel utility calls"
-            className="min-h-[34px] rounded-lg border border-border bg-surface px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
-            value={limit}
-            disabled={disabled}
-            onChange={(e) => void persistLimit(Number(e.target.value))}
-          >
-            {limitChoices(limit).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </SettingRow>
-      ) : null}
-      {error ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 px-3.5 py-2.5 text-xs text-danger"
-        >
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 break-words">{error}</span>
+    <div className="space-y-6">
+      <SectionHeader title="Utility models" description={UTILITY_INTRO} />
+      {note('load')}
+      <WhyItMatters compact />
+      <div className="space-y-2">
+        <div className={PANELS_CLASS.lg}>
+          {(['general', 'private'] as const).map((section) => (
+            <UtilityPanel
+              key={section}
+              section={section}
+              side="lg"
+              value={saved?.[section] ?? null}
+              models={models}
+              free={saved?.free_models ?? []}
+              disabled={disabled}
+              standIn={saved?.general_off ? null : undefined}
+              waiting={Boolean(saved && !saved[section] && (section === 'private' || saved.general_off))}
+              onChange={(model) => void persist(section, { [section]: model })}
+            />
+          ))}
         </div>
+        {note('general')}
+        {note('private')}
+      </div>
+      <SettingsGroup title="Defaults for new bots">
+        {defaultRow('new_project_bots', 'New project bots use')}
+        {defaultRow('new_personal_bots', 'New personal bots use')}
+      </SettingsGroup>
+      {note('defaults')}
+      {limit !== null ? (
+        <SettingsGroup title="Parallel calls">
+          <SettingRow
+            title="Parallel utility calls"
+            hint="How many compactions, summaries, titles and other utility model calls run at once. The rest wait their turn. Chat turns are never limited."
+          >
+            <select
+              aria-label="Parallel utility calls"
+              className="min-h-[44px] rounded-lg border border-border bg-surface px-2.5 text-xs text-fg focus:border-accent focus:outline-none sm:min-h-[34px]"
+              value={limit}
+              disabled={disabled}
+              onChange={(e) => void persistLimit(Number(e.target.value))}
+            >
+              {limitChoices(limit).map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+        </SettingsGroup>
       ) : null}
-    </SettingsGroup>
+      {note('limit')}
+    </div>
   );
 }

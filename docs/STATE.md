@@ -6,6 +6,14 @@
 
 ---
 
+### Utility models: own settings page, two cards per bot, clearer first launch (2026-12-26)
+
+- Settings > Utility models is a new page (`#/settings/utility`): what they do, why it matters, General and Private side by side, defaults for new bots, parallel calls. Models & providers no longer has them; every "choose a utility model" link opens the new page.
+- A bot's settings and the create dialog show General and Private cards. The selected one has the model picker (default: the section's model; own model = `compactor_model`). Picking the other card starts at its default; coming back to the saved card restores the saved own model. Only changed values are sent.
+- A fork keeps its source's own model unless changed; clearing it sends `compactor_model: ""`.
+- First launch: one intro line, "Why it matters", then two panels that compare row by row. Shared wording is in `utility/utilityText.ts`.
+- Frontend only. Checked in headless Chrome against a throwaway daemon (desktop dark and light, 360 px); no LLM calls. Not checked on a phone or WebKit, or with a screen reader.
+
 ### Utility models: General and Private; no unasked free model (2026-12-26)
 
 - The built-in default is now `kilo/nvidia/nemotron-3.5-super-vl:free` (answered, tool calls included). A saved id of the dead one gets a readable error, never a silent switch.

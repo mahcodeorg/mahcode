@@ -134,8 +134,9 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
 
     expect(html).toContain('WireLLM Smart');
     expect(html).toContain('aria-haspopup="listbox"');
-    expect(html).toContain('A specific model');
-    expect(html).toContain('Handoffs and combining use');
+    expect(html).not.toContain('A specific model');
+    expect(html).toContain('Handoffs and combining use the General model');
+    expect(html).toContain('Use default');
     expect(html).toContain('id="bot-keep-turns"');
     expect(html).toContain('value="8"');
     expect(html).toContain('type="range"');
@@ -154,7 +155,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html).not.toMatch(/charter/i);
   });
 
-  it('offers General and Private without a model picker when the bot has no specific model', () => {
+  it('offers General and Private cards, with the default model in the selected one', () => {
     const html = renderToStaticMarkup(
       <BotSettingsForm
         bot={baseBot}
@@ -167,8 +168,10 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
 
     expect(html).toContain('General');
     expect(html).toContain('Private');
-    expect(html).not.toContain('aria-haspopup="listbox"');
-    expect(html).not.toContain('<select');
+    expect(html.match(/type="radio"/g)).toHaveLength(2);
+    expect(html.match(/aria-haspopup="listbox"/g)).toHaveLength(1);
+    expect(html).toContain('Default: …');
+    expect(html).not.toContain('Use default');
   });
 
   it('renders Danger zone with Delete bot on General tab when onDelete is provided and shows explicit confirmation', () => {

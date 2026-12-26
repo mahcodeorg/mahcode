@@ -1,11 +1,14 @@
-// A bot's "Utility model" choice: General, Private, or in its settings a
-// specific model for its notes and shortening.
+// A bot's utility model: a General and a Private card, and in the selected one
+// the model that does the bot's notes and shortening.
 
 import { useId } from 'react';
 import { SECTION_LABEL, type UtilityModels, type UtilitySection } from '../../api/utilityModels';
 import type { ModelInfo } from '../../api/types';
-import { ModelPicker, shortModelName } from '../session/ModelPicker';
 import { openSettingsSection } from '../../lib/openSettings';
+import { ModelPicker, shortModelName } from '../session/ModelPicker';
+import { recordsText } from './utilityNotes';
+import { sectionModels } from './UtilityPanel';
+import { CARD_TEXT } from './utilityText';
 
 export function sectionModelName(
   section: UtilitySection,
@@ -21,95 +24,129 @@ export function sectionModelName(
 export function UtilityModelField({
   section,
   onSection,
+  own,
+  onOwn,
   saved,
   models,
-  specific,
-  onSpecific,
   disabled = false,
   onLeave,
 }: {
   section: UtilitySection;
+  /** Called when the other card is picked; the caller resets `own`. */
   onSection: (section: UtilitySection) => void;
+  /** The bot's own model; `null` uses the section's. */
+  own: string | null;
+  onOwn: (model: string | null) => void;
   saved: UtilityModels | null;
   models: readonly ModelInfo[];
-  /** `null`: not using a specific model. Leave out where it can't be chosen. */
-  specific?: string | null;
-  onSpecific?: (model: string | null) => void;
   disabled?: boolean;
   /** Closes the dialog before the settings open. */
   onLeave?: () => void;
 }) {
   const name = useId();
-  const own = specific !== null && specific !== undefined;
-  const missing = saved && !own && !saved[section] && (section === 'private' || saved.general_off);
-  const option = (label: string, detail: string, checked: boolean, pick: () => void) => (
-    <label className="flex cursor-pointer items-center gap-2 py-0.5 text-[12px] text-fg">
-      <input
-        type="radio"
-        name={name}
-        checked={checked}
-        disabled={disabled}
-        onChange={pick}
-        className="h-3.5 w-3.5 shrink-0 accent-[rgb(var(--accent))]"
-      />
-      <span className="font-medium">{label}</span>
-      {detail && <span className="min-w-0 truncate text-muted">{detail}</span>}
-    </label>
-  );
-  return (
-    <fieldset className="min-w-0 space-y-1">
-      <legend className="sr-only">Utility model</legend>
-      {(['general', 'private'] as const).map((s) => (
-        <div key={s}>
-          {option(SECTION_LABEL[s], sectionModelName(s, saved, models), !own && section === s, () => {
-            onSection(s);
-            onSpecific?.(null);
-          })}
+  const label = SECTION_LABEL[section];
+  const unset = Boolean(saved && !saved[section] && (section === 'private' || saved.general_off));
+  // A recording model a Private bot already has stays listed so it is shown by
+  // name; no other recording model is offered.
+  const usable = sectionModels(section, models);
+  const offered = own && !usable.some((m) => m.id === own) ? [...usable, ...models.filter((m) => m.id === own)] : usable;
+  const details = (
+    <div className="space-y-1.5 px-3 pb-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div
+          role="group"
+          aria-label={`${label} model for this bot`}
+          className="min-w-0 max-w-full rounded-lg border border-border bg-surface [&>div>button]:min-h-[44px]"
+        >
+          <ModelPicker
+            models={offered}
+            value={own}
+            onChange={onOwn}
+            nativeOnly
+            emptyLabel={`Default: ${sectionModelName(section, saved, models)}`}
+            placement="down"
+            disabled={disabled}
+          />
         </div>
-      ))}
-      {onSpecific && option('A specific model', '', own, () => onSpecific(specific ?? ''))}
-      {own && onSpecific && (
-        <div className="space-y-1 pl-[22px]">
-          <div className="w-fit max-w-full rounded-lg border border-border px-1">
-            <ModelPicker
-              models={[...models]}
-              value={specific || null}
-              onChange={(next) => onSpecific(next)}
-              nativeOnly
-              emptyLabel="Choose a model"
-              placement="down"
-              disabled={disabled}
-            />
-          </div>
-          <label className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-            It writes notes and shortens the chat. Handoffs and combining use
-            <select
-              value={section}
-              disabled={disabled}
-              onChange={(e) => onSection(e.target.value as UtilitySection)}
-              className="rounded-md border border-border bg-surface px-1 py-0.5 text-[11px] text-fg"
-            >
-              <option value="general">General</option>
-              <option value="private">Private</option>
-            </select>
-          </label>
-        </div>
-      )}
-      {missing && (
-        <p className="text-[11px] text-warn">
-          No {SECTION_LABEL[section]} utility model is chosen, so this bot’s notes and shortening wait.{' '}
+        {own && (
           <button
             type="button"
-            className="text-accent underline underline-offset-2"
+            disabled={disabled}
+            onClick={() => onOwn(null)}
+            className="min-h-[44px] rounded-lg px-2 text-xs text-muted hover:bg-fg/10 hover:text-fg disabled:opacity-50"
+          >
+            Use default
+          </button>
+        )}
+      </div>
+      {own && (
+        <p className="text-xs leading-snug text-muted">
+          For notes and shortening only. Handoffs and combining use the {label} model from Settings
+          {unset ? '; none is set, so they wait' : ''}.
+        </p>
+      )}
+      {own && section === 'private' && recordsText(own) && (
+        <p className="text-xs leading-snug text-warn">
+          This model records what it is sent. Choose another for a Private bot.
+        </p>
+      )}
+      {unset && !own && (
+        <p className="text-xs leading-snug text-warn">
+          No {label} utility model is set, so this bot’s notes and shortening wait.{' '}
+          <button
+            type="button"
+            className="min-h-[44px] text-accent underline underline-offset-2"
             onClick={() => {
               onLeave?.();
-              openSettingsSection('models');
+              openSettingsSection('utility');
             }}
           >
-            Choose one
+            Choose one in Settings
           </button>
         </p>
       )}
+    </div>
+  );
+  return (
+    <fieldset className="min-w-0">
+      <legend className="sr-only">Utility model</legend>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-2">
+        {(['general', 'private'] as const).map((s) => {
+          const selected = section === s;
+          return (
+            <div
+              key={s}
+              data-card={s}
+              className={`min-w-0 rounded-xl border has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-[rgb(var(--accent))] ${
+                selected ? 'border-accent bg-accent/[0.06]' : 'border-border'
+              }`}
+            >
+              <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 px-3 py-2.5">
+                <input
+                  type="radio"
+                  name={name}
+                  value={s}
+                  checked={selected}
+                  disabled={disabled}
+                  onChange={() => onSection(s)}
+                  aria-labelledby={`${name}-${s}-name`}
+                  aria-describedby={`${name}-${s}-about`}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[rgb(var(--accent))] outline-none"
+                />
+                <span className="min-w-0">
+                  <span id={`${name}-${s}-name`} className="block text-[13px] font-medium text-fg">
+                    {SECTION_LABEL[s]}
+                  </span>
+                  <span id={`${name}-${s}-about`} className="block text-xs leading-snug text-muted">
+                    {CARD_TEXT[s]}
+                  </span>
+                </span>
+              </label>
+              {selected && details}
+            </div>
+          );
+        })}
+      </div>
     </fieldset>
   );
 }
