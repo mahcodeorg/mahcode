@@ -186,14 +186,18 @@ async fn reflect(
     }
 
     let mut failed_groups: BTreeSet<GroupKey> = BTreeSet::new();
-    for (key, cands) in groups {
+    for (key, mut cands) in groups {
+        // A chat may have turned Private since it was read.
+        cands.retain(|c| {
+            state.db.sessions_section(&[c.session_id]) != crate::db_utility::Section::Private
+        });
         let scope = if key.0 == 0 {
             MemoryScope::Global
         } else {
             MemoryScope::Project
         };
         let pid = key.1.as_deref();
-        match merge_scope_group(state, &model, scope, pid, &cands).await {
+        match merge_scope_group(state, &model, scope, pid, &cands, false).await {
             Ok(stats) => {
                 counters.added += stats.added;
                 counters.updated += stats.updated;

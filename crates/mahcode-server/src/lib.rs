@@ -167,6 +167,7 @@ mod message_origin_tests;
 pub mod routes_ui_state;
 mod utility_choice;
 mod db_utility;
+mod db_utility_memory;
 mod routes_utility_models;
 mod onboarding;
 pub mod routes_modules;

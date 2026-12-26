@@ -412,7 +412,13 @@ pub async fn run_combine_job_with_backoff(
         None => return Ok(None),
     };
     let done_count = data.completed_count();
-    let reference_session_id = session_ids.first().copied().unwrap_or_else(SessionId::new);
+    let private_source = session_ids.iter().find(|id| {
+        state.db.sessions_section(std::slice::from_ref(*id)) == crate::db_utility::Section::Private
+    });
+    let reference_session_id = private_source
+        .or_else(|| session_ids.first())
+        .copied()
+        .unwrap_or_else(SessionId::new);
 
     // Stage 2: synthesizing (Reduce)
     let synthesized_text = if let Some(existing) = data.job.synthesized_text.clone() {

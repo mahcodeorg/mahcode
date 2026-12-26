@@ -288,7 +288,7 @@ async fn merge_scope_group_chunks_at_40_and_reloads_existing_between_batches() {
         })
         .collect();
 
-    let stats = merge_scope_group(&state, "test/m", MemoryScope::Global, None, &cands)
+    let stats = merge_scope_group(&state, "test/m", MemoryScope::Global, None, &cands, false)
         .await
         .unwrap();
     assert_eq!(stats.added, 1);
@@ -336,4 +336,74 @@ async fn run_reflection_never_sends_a_private_chat() {
         .sessions_pending_reflection(Utc::now() - Duration::minutes(30), 10)
         .unwrap();
     assert!(remaining.is_empty());
+}
+
+#[tokio::test]
+async fn memories_of_private_chats_are_not_in_a_general_merge_prompt() {
+    use crate::db_memories::{
+        MemoryKind, MemoryScope, MemorySource, MemoryStatus, NewMemory,
+    };
+    use crate::reflection::extract::MemoryCandidate;
+    use crate::reflection::merge::{SessionCandidate, merge_scope_group};
+
+    let dir = TempDir::new().unwrap();
+    let db = Database::open_in_memory().unwrap();
+    let private = mahcode_core::SessionId::new();
+    db.note_memory_origin("unused", &private).unwrap();
+    let provider = ScriptedReflectionProvider::new(vec![
+        json_turn(r#"{"ops":[]}"#, 1, 1),
+        json_turn(r#"{"ops":[]}"#, 1, 1),
+    ]);
+    let reqs = Arc::clone(&provider.requests);
+    let state = make_state(db, &dir, Arc::new(provider));
+    state
+        .db
+        .insert_project(&ProjectRecord {
+            id: "p1".into(),
+            path: "/tmp/refl-merge".into(),
+            name: "refl-merge".into(),
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    let secret = seed_idle_session(&state.db, "p1", "hello", 90);
+    state.db.keep_private(&secret.id).unwrap();
+    for (content, origin) in [("open-fact", None), ("private-fact", Some(secret.id))] {
+        let memory = state
+            .db
+            .insert_memory(NewMemory {
+                scope: MemoryScope::Global,
+                project_id: None,
+                kind: MemoryKind::Other,
+                content: content.into(),
+                evidence_json: "[]".into(),
+                confidence: 0.8,
+                status: MemoryStatus::Active,
+                source: MemorySource::Agent,
+            })
+            .unwrap();
+        if let Some(origin) = origin {
+            state.db.note_memory_origin(&memory.id, &origin).unwrap();
+        }
+    }
+    let cands = [SessionCandidate {
+        session_id: mahcode_core::SessionId::new(),
+        candidate: MemoryCandidate {
+            scope: MemoryScope::Global,
+            kind: MemoryKind::Other,
+            content: "new".into(),
+            confidence: 0.7,
+            evidence: "ev".into(),
+        },
+    }];
+
+    for allow_private in [false, true] {
+        merge_scope_group(&state, "test/m", MemoryScope::Global, None, &cands, allow_private)
+            .await
+            .unwrap();
+    }
+    let captured = reqs.lock().unwrap();
+    let general = &captured[0].messages[1].content;
+    assert!(general.contains("open-fact"));
+    assert!(!general.contains("private-fact"), "{general}");
+    assert!(captured[1].messages[1].content.contains("private-fact"));
 }

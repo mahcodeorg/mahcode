@@ -175,6 +175,9 @@ impl CombineSummarizer for LlmCombineSummarizer {
         if extracted.candidates.is_empty() {
             return Ok(());
         }
+        // The runner passes a Private source as the reference when there is one.
+        let private = state.db.sessions_section(&[reference_session_id])
+            == crate::db_utility::Section::Private;
         let mut project_cands = Vec::new();
         let mut global_cands = Vec::new();
         for cand in extracted.candidates {
@@ -194,11 +197,13 @@ impl CombineSummarizer for LlmCombineSummarizer {
                 MemoryScope::Project,
                 Some(project_id),
                 &project_cands,
+                private,
             )
             .await?;
         }
         if !global_cands.is_empty() {
-            merge_scope_group(state, model, MemoryScope::Global, None, &global_cands).await?;
+            merge_scope_group(state, model, MemoryScope::Global, None, &global_cands, private)
+                .await?;
         }
         Ok(())
     }

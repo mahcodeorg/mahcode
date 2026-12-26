@@ -63,13 +63,34 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ServerError> {
         "CREATE TABLE IF NOT EXISTS utility_private_sessions (
             session_id BLOB PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE
         );
+        -- Deleted chats that were Private. No foreign key: the row outlives them.
+        CREATE TABLE IF NOT EXISTS utility_private_gone (
+            session_id BLOB PRIMARY KEY
+        );
 
-        CREATE TRIGGER IF NOT EXISTS utility_keep_private_on_session_delete
+        -- Every chat that is Private now, by mark, by its bot or by the chat
+        -- it came from. A view, because a trigger cannot hold a WITH clause.
+        DROP VIEW IF EXISTS utility_private_chain;
+        CREATE VIEW utility_private_chain AS
+        WITH RECURSIVE chain(id) AS (
+            SELECT session_id FROM utility_private_sessions
+            UNION SELECT session_id FROM utility_private_gone
+            UNION SELECT session_id FROM bots
+                  WHERE utility_section = 'private' AND session_id IS NOT NULL
+            UNION SELECT s.id FROM chain c JOIN sessions s ON s.parent_session_id = c.id
+                  WHERE NOT EXISTS (SELECT 1 FROM bots b WHERE b.session_id = s.id)
+            UNION SELECT s.id FROM chain c JOIN sessions s ON s.owner_session_id = c.id
+                  WHERE s.parent_session_id IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.session_id = s.id)
+        )
+        SELECT id FROM chain;
+
+        DROP TRIGGER IF EXISTS utility_keep_private_on_session_delete;
+        CREATE TRIGGER utility_keep_private_on_session_delete
         BEFORE DELETE ON sessions
-        WHEN EXISTS (SELECT 1 FROM utility_private_sessions WHERE session_id = OLD.id)
-          OR EXISTS (SELECT 1 FROM bots
-                     WHERE session_id = OLD.id AND utility_section = 'private')
+        WHEN EXISTS (SELECT 1 FROM utility_private_chain WHERE id = OLD.id)
         BEGIN
+            INSERT OR IGNORE INTO utility_private_gone (session_id) VALUES (OLD.id);
             INSERT OR IGNORE INTO utility_private_sessions (session_id)
             SELECT id FROM sessions
             WHERE parent_session_id = OLD.id OR owner_session_id = OLD.id;
@@ -83,14 +104,16 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ServerError> {
             SELECT id FROM sessions WHERE id = OLD.session_id;
         END;",
     )?;
+    crate::db_utility_memory::migrate(conn)?;
     Ok(())
 }
 
-fn section_of(conn: &Connection, id: &SessionId) -> rusqlite::Result<Section> {
+pub(crate) fn section_of(conn: &Connection, id: &SessionId) -> rusqlite::Result<Section> {
     let mut current = id.0;
     for _ in 0..MAX_DEPTH {
         let marked: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM utility_private_sessions WHERE session_id = ?1)",
+            "SELECT EXISTS (SELECT 1 FROM utility_private_sessions WHERE session_id = ?1)
+                 OR EXISTS (SELECT 1 FROM utility_private_gone WHERE session_id = ?1)",
             params![current],
             |row| row.get(0),
         )?;

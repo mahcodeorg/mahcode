@@ -3,6 +3,7 @@
 use mahcode_core::{Role, SessionId};
 
 use crate::db::{Database, ToolCallRecord};
+use crate::db_utility::Section;
 use crate::error::ServerError;
 
 /// Default character budget for a session digest passed to extraction.
@@ -195,6 +196,13 @@ pub fn build_session_digest(
         .ok_or_else(|| ServerError::NotFoundProject(session.project_id.clone()))?;
     let messages = db.list_messages(&session_id)?;
     let senders = crate::automated_messages::senders(db, session_id);
+    // What a Private chat sent here stays out: the reflection model is General.
+    let origins = db.list_message_origins_for_session(session_id)?;
+    let from_private: std::collections::HashSet<_> = origins
+        .into_iter()
+        .filter(|(_, sender)| db.sessions_section(&[*sender]) == Section::Private)
+        .map(|(message, _)| message)
+        .collect();
 
     let mut header = format!("Project: {} ({})", project.name, project.path);
     if let Some(title) = session.title.as_deref().filter(|t| !t.trim().is_empty()) {
@@ -204,6 +212,9 @@ pub fn build_session_digest(
     let mut entries: Vec<(bool, String)> = Vec::new();
     let mut user_message_count = 0usize;
     for msg in &messages {
+        if from_private.contains(&msg.id) {
+            continue;
+        }
         match msg.role {
             Role::System | Role::Tool => continue,
             Role::User => {

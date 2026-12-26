@@ -169,7 +169,7 @@ pub fn apply_merge_ops(
                     continue;
                 };
                 let ev = serde_json::to_string(&vec![make_evidence(sc)])?;
-                db.insert_memory(NewMemory {
+                let created = db.insert_memory(NewMemory {
                     scope,
                     project_id: project_id.map(str::to_string),
                     kind: sc.candidate.kind,
@@ -179,6 +179,7 @@ pub fn apply_merge_ops(
                     status: MemoryStatus::Active,
                     source: MemorySource::Reflection,
                 })?;
+                db.note_memory_origin(&created.id, &sc.session_id)?;
                 stats.added += 1;
             }
             MergeOp::Confirm { id, candidate } => {
@@ -214,6 +215,7 @@ pub fn apply_merge_ops(
                             },
                         )?;
                         db.confirm_memory(&mem.id, Some(make_evidence(sc)))?;
+                        db.note_memory_origin(&mem.id, &sc.session_id)?;
                         stats.updated += 1;
                     }
                     MemoryStatus::Pinned => {
@@ -250,6 +252,7 @@ pub fn apply_merge_ops(
                     status: MemoryStatus::Active,
                     source: MemorySource::Reflection,
                 })?;
+                db.note_memory_origin(&created.id, &sc.session_id)?;
                 db.update_memory(
                     &mem.id,
                     MemoryPatch {
@@ -313,19 +316,22 @@ fn format_merge_prompt(
 
 /// Load existing memories for `(scope, project_id)`, invoke the merge LLM in
 /// batches of at most [`MERGE_BATCH_SIZE`], and apply ops per batch.
+///
+/// `allow_private` says that `model` may see what Private chats remembered.
 pub async fn merge_scope_group(
     state: &AppState,
     model: &str,
     scope: MemoryScope,
     project_id: Option<&str>,
     candidates: &[SessionCandidate],
+    allow_private: bool,
 ) -> Result<MergeStats, ServerError> {
     if candidates.is_empty() {
         return Ok(MergeStats::default());
     }
     let mut total = MergeStats::default();
     for batch in candidates.chunks(MERGE_BATCH_SIZE) {
-        let existing = state.db.list_memories(&MemoryFilter {
+        let mut existing = state.db.list_memories(&MemoryFilter {
             scope: Some(scope),
             project_id: project_id.map(str::to_string),
             include_global: false,
@@ -338,6 +344,9 @@ pub async fn merge_scope_group(
             limit: 200,
             offset: 0,
         })?;
+        if !allow_private {
+            existing.retain(|memory| !state.db.memory_is_private(&memory.id));
+        }
         let user_prompt = format_merge_prompt(scope, project_id, &existing, batch);
         let resp = call_reflection_llm(
             state,

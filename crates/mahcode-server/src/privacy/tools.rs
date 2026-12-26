@@ -143,8 +143,14 @@ pub(crate) fn retain_memories(
     }
 }
 
-/// Note that a personal bot wrote this memory, so that it is hidden with it.
+/// Note which chat wrote this memory, so that a Private chat's memory stays off
+/// the General model, and that a personal bot did, so that it is hidden with it.
 pub(crate) fn note_memory(state: &AppState, caller: Option<SessionId>, memory_id: &str) {
+    if let Some(session_id) = caller
+        && let Err(error) = state.db.note_memory_origin(memory_id, &session_id)
+    {
+        tracing::warn!(%error, "utility models: could not note a memory's chat");
+    }
     if let Some(bot) = bot_of(state, caller)
         && let Err(error) = state.db.note_bot_memory(memory_id, &bot)
     {
