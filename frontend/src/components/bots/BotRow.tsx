@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import { ChevronRight, Minimize2, MoreHorizontal } from 'lucide-react';
 import type { BotView } from '../../api/bots';
 import type { SessionRecord } from '../../api/types';
 import { findModelInfo } from '../../lib/models';
@@ -73,6 +73,15 @@ export function BotRow({
   const lastAt = session ? (session.last_message_at ?? session.updated_at) : null;
   const ago = formatAgo(lastAt, nowMs);
   const showNoticeBadge = notice === 'unread' || notice === 'attention';
+  const showCompactedBadge =
+    !showNoticeBadge &&
+    Boolean(bot.compacted_since_read) &&
+    !compacting &&
+    bot.status !== 'running' &&
+    !bot.quota_blocked &&
+    bot.status !== 'faulted' &&
+    runningManagedCount === 0;
+  const hasTrailingBadge = showNoticeBadge || showCompactedBadge;
   const noticeBadgeTitle =
     notice === 'attention'
       ? bot.attention === 'permission'
@@ -137,7 +146,7 @@ export function BotRow({
             </span>
           ) : null}
           {/* Room for the menu button, which cannot sit inside this button. */}
-          {onMenu && !showNoticeBadge ? (
+          {onMenu && !hasTrailingBadge ? (
             // With a mouse the button only shows on hover, so the name keeps the room until then.
             <span className="w-4 shrink-0 can-hover:hidden can-hover:group-focus-within/bot:block can-hover:group-hover/bot:block" aria-hidden />
           ) : null}
@@ -177,7 +186,7 @@ export function BotRow({
             </span>
           ) : null}
           {/* Room for the expand control, which cannot sit inside this button. */}
-          {sessionsToggle && !showNoticeBadge ? <span className="w-8 shrink-0" aria-hidden /> : null}
+          {sessionsToggle && !hasTrailingBadge ? <span className="w-8 shrink-0" aria-hidden /> : null}
         </span>
       </span>
       {showNoticeBadge ? (
@@ -195,6 +204,22 @@ export function BotRow({
             )}
           >
             {notice === 'attention' ? '?' : '!'}
+          </span>
+          {sessionsToggle ? (
+            <span className="w-8 shrink-0" aria-hidden />
+          ) : onMenu ? (
+            <span className="w-5 shrink-0" aria-hidden />
+          ) : null}
+        </>
+      ) : showCompactedBadge ? (
+        <>
+          <span
+            aria-hidden
+            data-testid="bot-row-compacted-badge"
+            title="Context compacted while you were away"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-accent/30 bg-accent/10 text-accent/85"
+          >
+            <Minimize2 size={12} aria-hidden />
           </span>
           {sessionsToggle ? (
             <span className="w-8 shrink-0" aria-hidden />

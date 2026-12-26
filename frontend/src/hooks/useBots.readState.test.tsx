@@ -139,4 +139,68 @@ describe('useBots read-state sync', () => {
     });
     expect(listBotsMock).toHaveBeenCalledTimes(2);
   });
+
+  it('sets compacted_since_read on compaction_completed and clears it on session_read_changed(unread: false)', async () => {
+    const api = { workspaceClient: () => ({}) } as unknown as ApiClient;
+    const sock = fakeSocket();
+    listBotsMock.mockResolvedValueOnce([{ ...makeBot('1', false), compacted_since_read: false }]);
+    let latest!: UseBotsResult;
+    function Harness() {
+      latest = useBots(api, sock.socket);
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    expect(latest.bots[0]?.compacted_since_read).toBe(false);
+
+    let resolveCompactRefetch!: (value: BotView[]) => void;
+    listBotsMock.mockReturnValueOnce(
+      new Promise<BotView[]>((resolve) => {
+        resolveCompactRefetch = resolve;
+      }),
+    );
+
+    await act(async () => {
+      sock.emit({
+        kind: 'event',
+        type: 'compaction_completed',
+        session_id: 'sess-1',
+        original_message_count: 40,
+        compacted_message_count: 10,
+        tokens_before: 100_000,
+        tokens_after: 15_000,
+      });
+    });
+    expect(latest.bots[0]?.compacted_since_read).toBe(true);
+    expect(latest.bots[0]?.context_tokens).toBe(15_000);
+
+    await act(async () => {
+      resolveCompactRefetch([{ ...makeBot('1', false), compacted_since_read: true }]);
+    });
+
+    let resolveReadRefetch!: (value: BotView[]) => void;
+    listBotsMock.mockReturnValueOnce(
+      new Promise<BotView[]>((resolve) => {
+        resolveReadRefetch = resolve;
+      }),
+    );
+
+    await act(async () => {
+      sock.emit({
+        kind: 'event',
+        type: 'session_read_changed',
+        session_id: 'sess-1',
+        last_read_at: '2026-12-26T12:05:00Z',
+        unread: false,
+      });
+    });
+    expect(latest.bots[0]?.compacted_since_read).toBe(false);
+
+    await act(async () => {
+      resolveReadRefetch([{ ...makeBot('1', false), compacted_since_read: false }]);
+    });
+    expect(latest.bots[0]?.compacted_since_read).toBe(false);
+  });
 });

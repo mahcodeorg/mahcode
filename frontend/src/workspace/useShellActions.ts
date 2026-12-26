@@ -35,6 +35,10 @@ interface Deps {
   openDraftInWorkspace: (workspaceId: string) => void;
   /** Whether the user is actively viewing the active session (tab visible and mobile drawer closed). */
   viewing?: boolean;
+  /** Whether the currently active session belongs to a bot with an unseen compaction checkpoint. */
+  activeBotCompacted?: boolean;
+  /** Optimistically clears the active bot's compacted-since-read hint. */
+  onClearBotCompacted?: (sessionId: string) => void;
 }
 
 const CLOSED: NewWorkspaceDialogState = { open: false, pending: false, error: null };
@@ -45,7 +49,21 @@ function describe(error: unknown): string {
 }
 
 export function useShellActions(deps: Deps) {
-  const { api, socket, sessions, active, upsertSession, patchSession, upsertWorkspace, select, setActiveWorkspace, openDraftInWorkspace, viewing = true } = deps;
+  const {
+    api,
+    socket,
+    sessions,
+    active,
+    upsertSession,
+    patchSession,
+    upsertWorkspace,
+    select,
+    setActiveWorkspace,
+    openDraftInWorkspace,
+    viewing = true,
+    activeBotCompacted = false,
+    onClearBotCompacted,
+  } = deps;
   const [dialog, setDialog] = useState<NewWorkspaceDialogState>(CLOSED);
 
   const openSession = useCallback(
@@ -113,9 +131,14 @@ export function useShellActions(deps: Deps) {
   activeIdRef.current = activeId;
   viewingRef.current = viewing;
 
+  const onClearBotCompactedRef = useRef(onClearBotCompacted);
+  const pendingReadHadUnreadRef = useRef(false);
+  onClearBotCompactedRef.current = onClearBotCompacted;
+
   useEffect(() => {
     if (pendingReadRef.current && pendingReadRef.current !== activeId) {
       pendingReadRef.current = null;
+      pendingReadHadUnreadRef.current = false;
     }
     if (!viewing) {
       readTracker.current = NO_SESSION;
@@ -126,28 +149,35 @@ export function useShellActions(deps: Deps) {
       activeId ? { id: activeId, unread, marked_unread: markedUnread } : null,
     );
     readTracker.current = tracker;
-    if (!activeId || !markRead) return;
+    const clearCompacted = activeBotCompacted && markedUnread !== true;
+    if (!activeId || (!markRead && !clearCompacted)) return;
     if (pendingReadRef.current === activeId) return;
-    patchSession(activeId, { unread: false, marked_unread: false });
+    if (markRead) patchSession(activeId, { unread: false, marked_unread: false });
+    if (clearCompacted) onClearBotCompactedRef.current?.(activeId);
     markSessionRead(api.workspaceClient(), activeId).catch(() => {
       if (activeIdRef.current === activeId) {
         pendingReadRef.current = activeId;
-        patchSession(activeId, { unread: true });
+        pendingReadHadUnreadRef.current = markRead;
+        if (markRead) patchSession(activeId, { unread: true });
       }
     });
-  }, [api, activeId, unread, markedUnread, viewing, patchSession]);
+  }, [api, activeId, unread, markedUnread, viewing, activeBotCompacted, patchSession]);
 
   useEffect(() => {
     return socket.onState((state) => {
       if (state !== 'open') return;
       const pendingId = pendingReadRef.current;
       if (!pendingId || pendingId !== activeIdRef.current || !viewingRef.current) return;
+      const hadUnread = pendingReadHadUnreadRef.current;
       pendingReadRef.current = null;
-      patchSession(pendingId, { unread: false, marked_unread: false });
+      pendingReadHadUnreadRef.current = false;
+      if (hadUnread) patchSession(pendingId, { unread: false, marked_unread: false });
+      onClearBotCompactedRef.current?.(pendingId);
       markSessionRead(api.workspaceClient(), pendingId).catch(() => {
         if (activeIdRef.current === pendingId) {
           pendingReadRef.current = pendingId;
-          patchSession(pendingId, { unread: true });
+          pendingReadHadUnreadRef.current = hadUnread;
+          if (hadUnread) patchSession(pendingId, { unread: true });
         }
       });
     });

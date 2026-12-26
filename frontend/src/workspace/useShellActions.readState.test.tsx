@@ -138,4 +138,50 @@ describe('useShellActions read-state sync', () => {
     expect(markSessionReadMock).toHaveBeenCalledTimes(2);
     expect(latestUnread).toBe(false);
   });
+
+  it('calls markSessionRead and clears activeBotCompacted when viewing becomes true', async () => {
+    const api = { workspaceClient: () => ({}) } as unknown as ApiClient;
+    const sock = fakeSocket();
+    markSessionReadMock.mockResolvedValue({});
+    const onClearBotCompacted = vi.fn();
+    let setViewing!: (v: boolean) => void;
+
+    function Harness() {
+      const [viewing, _setViewing] = useState(false);
+      const [active, setActive] = useState<SessionRecord>(session({ unread: false }));
+      const [compacted, setCompacted] = useState(true);
+      setViewing = _setViewing;
+      useShellActions({
+        api,
+        socket: sock.socket,
+        sessions: [active],
+        active,
+        upsertSession: setActive,
+        patchSession: (_id, fields) => setActive((prev) => ({ ...prev, ...fields })),
+        upsertWorkspace: () => undefined,
+        select: () => undefined,
+        setActiveWorkspace: () => undefined,
+        openDraftInWorkspace: () => undefined,
+        viewing,
+        activeBotCompacted: compacted,
+        onClearBotCompacted: (sid) => {
+          onClearBotCompacted(sid);
+          setCompacted(false);
+        },
+      });
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    expect(markSessionReadMock).not.toHaveBeenCalled();
+    expect(onClearBotCompacted).not.toHaveBeenCalled();
+
+    await act(async () => {
+      setViewing(true);
+    });
+    expect(markSessionReadMock).toHaveBeenCalledTimes(1);
+    expect(onClearBotCompacted).toHaveBeenCalledWith('s1');
+  });
 });

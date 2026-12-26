@@ -89,7 +89,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     expect(html.indexOf('id="bot-settings-instructions"')).toBeGreaterThan(descriptionAt);
   });
 
-  it('opens directly on the Avatar tab with live preview and BotAvatarPicker', () => {
+  it('opens directly on the Avatar tab with compact preview bar and full-pane categorized BotAvatarPicker', () => {
     const html = renderToStaticMarkup(
       <BotSettingsForm
         bot={baseBot}
@@ -101,15 +101,44 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
     );
 
     expect(html).toContain('Sky Sphere');
+    expect(html).toContain('Robot');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('aria-label="Avatar categories"');
     expect(html).toContain('role="radiogroup"');
     expect(html).toContain('aria-label="Bot avatar"');
-    expect(html).toContain('h-24 w-24');
+    expect(html).toContain('h-14 w-14');
     expect(html).toMatch(/aria-checked="true"[^>]*aria-label="Sky Sphere"/);
-    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('max-h-72');
     expect(html).not.toContain('id="bot-settings-instructions"');
     expect(html).not.toContain('id="bot-keep-turns"');
     expect(html).not.toMatch(/charter/i);
     expect(html).not.toMatch(/compactor prompt/i);
+  });
+
+  it('displays the correct label and category for flat icons and backdrops on the Avatar tab', () => {
+    const iconHtml = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={{ ...baseBot, icon: 'icon:terminal' }}
+        models={testModels}
+        initialTab="avatar"
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(iconHtml).toContain('Terminal');
+    expect(iconHtml).toContain('Flat Icon');
+
+    const backdropHtml = renderToStaticMarkup(
+      <BotSettingsForm
+        bot={{ ...baseBot, icon: 'backdrop:aurora' }}
+        models={testModels}
+        initialTab="avatar"
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(backdropHtml).toContain('Aurora');
+    expect(backdropHtml).toContain('Backdrop');
   });
 
   it('opens directly on the Compaction tab with model picker, keep turns, and threshold slider without behavior checkboxes or prompt field', () => {
