@@ -4,6 +4,8 @@
 export interface PrivacyNote {
   text: string;
   links: { label: string; href: string }[];
+  /** The note says the text is recorded or may train models. */
+  keepsText?: boolean;
 }
 
 export const KILO_TERMS = 'https://kilo.ai/docs/gateway/models-and-providers';
@@ -28,6 +30,7 @@ export function recordsText(model: string): boolean {
 export function privacyNote(model: string): PrivacyNote {
   if (model.startsWith('kilo/nvidia/') && model.endsWith(':free')) {
     return {
+      keepsText: true,
       text: 'Text is sent to Kilo and on to NVIDIA. NVIDIA offers this model as a free trial: it records what is sent, may use it to improve its products, and asks you not to send personal or confidential information. Not for private or work code.',
       links: [
         { label: 'What Kilo says', href: KILO_TERMS },
@@ -37,6 +40,7 @@ export function privacyNote(model: string): PrivacyNote {
   }
   if (model.startsWith('kilo/')) {
     return {
+      keepsText: true,
       text: 'Text is sent to Kilo and to the company running the model. Free services may record it. Not for private or work code.',
       links: [{ label: 'What Kilo says', href: KILO_TERMS }],
     };
@@ -50,6 +54,7 @@ export function privacyNote(model: string): PrivacyNote {
   }
   if (provider === 'deepseek') {
     return {
+      keepsText: true,
       text: 'DeepSeek’s privacy policy says it may use text to train and improve its models, stores data in China, and gives no fixed time for keeping it.',
       links: [{ label: 'DeepSeek’s privacy policy', href: DEEPSEEK_PRIVACY }],
     };
