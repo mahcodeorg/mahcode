@@ -705,6 +705,7 @@ export function SessionPane({
           <AccessNoticesContext.Provider value={accessNotices}>
           <Transcript
             sessionId={sessionId}
+            managerSessionId={record?.owner_session_id ?? record?.parent_session_id ?? state.parentSessionId}
             sessionStore={session.store}
             items={state.items}
             waiting={state.waiting}

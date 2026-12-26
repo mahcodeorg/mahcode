@@ -1,5 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { BotView } from '../../api/bots';
+import type { TranscriptItem } from '../../session/state';
+import { BotDirectoryContext } from '../bots/botDirectory';
 import { AttachmentFetcherContext } from './Attachments';
 import { ThinkingBlock } from './ThinkingBlock';
 import { Transcript } from './Transcript';
@@ -349,5 +352,65 @@ describe('Transcript Telegram marker', () => {
   it('marks only messages sent from Telegram', () => {
     expect(html('telegram')).toContain('via Telegram');
     expect(html()).not.toContain('via Telegram');
+  });
+});
+
+describe('Transcript mail from another bot', () => {
+  const sender = { kind: 'project', session_id: 'bot-1', name: 'Mahcode Manager', icon: 'avatar:200' } as unknown as BotView;
+  const items: TranscriptItem[] = [
+    { kind: 'user', key: 'm1', text: 'Please post this', originSessionId: 'bot-1', originTitle: 'Mahcode Manager' },
+  ];
+  const render = (managerSessionId?: string) =>
+    renderToStaticMarkup(
+      <BotDirectoryContext.Provider value={[sender]}>
+        <Transcript items={items} running={false} retry={null} loaded managerSessionId={managerSessionId} />
+      </BotDirectoryContext.Provider>,
+    );
+
+  it('draws a letter', () => {
+    const html = render();
+    expect(html).toContain('data-testid="bot-mail-card"');
+    expect(html).not.toContain('data-testid="origin-message-row"');
+  });
+
+  it('keeps the task look when the sender manages this session', () => {
+    const html = render('bot-1');
+    expect(html).toContain('Task from');
+    expect(html).not.toContain('data-testid="bot-mail-card"');
+  });
+});
+
+describe('Transcript mail this bot sent', () => {
+  const bot = (id: string, name: string) => ({ id, kind: 'project', session_id: id, name, icon: 'avatar:200' }) as unknown as BotView;
+  const items = (failed: boolean) => [
+    { kind: 'user', key: 'u', text: 'Is it done?', originSessionId: 'them', originTitle: 'Them' },
+    {
+      kind: 'assistant', key: 'a1', content: '', thinking: null, streaming: false, startedAt: 1, durationMs: 1,
+      tools: [{ callId: 'c', name: 'send_message', args: { session_id: 'them', content: 'Yes, all done' }, output: failed ? 'session is busy' : '{}', isError: failed, completed: true }],
+    },
+    { kind: 'assistant', key: 'a2', content: 'I answered them.', thinking: null, tools: [], streaming: false, startedAt: 2, durationMs: 1 },
+  ] as unknown as TranscriptItem[];
+  const render = (failed: boolean) =>
+    renderToStaticMarkup(
+      <BotDirectoryContext.Provider value={[bot('me', 'Me'), bot('them', 'Them')]}>
+        <Transcript sessionId="me" items={items(failed)} running={false} retry={null} loaded />
+      </BotDirectoryContext.Provider>,
+    );
+
+  it('shows the sent letter once, outside the folded work, as a reply', () => {
+    const html = render(false);
+    expect(html.match(/data-testid="sent-mail-card"/g)).toHaveLength(1);
+    expect(html.split('Yes, all done').length).toBe(2);
+    expect(html.indexOf('bot-mail-card')).toBeLessThan(html.indexOf('sent-mail-card'));
+    expect(html).toContain('>Sent<');
+    expect(html).toContain('Reply');
+    expect(html).toContain('I answered them.');
+  });
+
+  it('never calls a failed send sent', () => {
+    const html = render(true);
+    expect(html).toContain('Not delivered');
+    expect(html).toContain('session is busy');
+    expect(html).not.toContain('>Sent<');
   });
 });
