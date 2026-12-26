@@ -59,7 +59,7 @@ export function WorkspaceView(p: WorkspaceViewProps) {
           swipeArea={phoneRef}
           swipeGuard={sidebarSwipeGuard}
           unmountWhenClosed
-          className="fixed inset-0 z-drawer"
+          className="kb-fit fixed inset-0 z-drawer"
           panelClassName="w-[92vw] max-w-[480px] border-r border-border/60 bg-panel shadow-floating"
           panelStyle={{ paddingLeft: 'var(--safe-left)' }}
         >

@@ -194,6 +194,38 @@ body {
   padding-right: var(--safe-right);
 }
 
+/* On-screen keyboard over the page (set by lib/keyboardViewport.ts): fit the
+   app and dialogs into the visible area above it. */
+:root[data-keyboard] {
+  --safe-bottom: 0px;
+}
+:root[data-keyboard] .app-shell {
+  position: relative;
+  top: var(--vv-top);
+  height: var(--vv-height);
+}
+:root[data-keyboard] :is(.kb-fit, .kb-dialog) {
+  top: var(--vv-top);
+  bottom: auto;
+  height: var(--vv-height);
+}
+:root[data-keyboard] .kb-dialog {
+  padding-top: max(var(--safe-top), 0.5rem);
+}
+:root[data-keyboard] .kb-dialog > .kb-max {
+  max-height: 100%;
+}
+/* A long draft leaves room for the transcript. On a short (landscape) screen
+   the composer scrolls under the header instead of running behind the keys. */
+:root[data-keyboard] .composer-dock {
+  max-height: calc(var(--vv-height) - var(--safe-top) - 60px);
+  overflow-y: auto;
+}
+:root[data-keyboard] .composer-box textarea {
+  max-height: max(48px, calc(var(--vv-height) * 0.3));
+  scroll-margin-bottom: 56px; /* revealing the text reveals Send too */
+}
+
 .pt-safe {
   padding-top: var(--safe-top);
 }

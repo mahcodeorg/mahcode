@@ -328,7 +328,7 @@ export function Composer({
   };
 
   return (
-    <div className="pb-safe shrink-0 bg-transparent px-4 pt-2 sm:px-8" data-no-drawer-swipe>
+    <div className="composer-dock pb-safe shrink-0 bg-transparent px-4 pt-2 sm:px-8" data-no-drawer-swipe>
       <QueuedMessages
         items={queuedMessages}
         onSteer={onSteerQueued}

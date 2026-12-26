@@ -287,12 +287,12 @@ export function BotScheduleModal({
       role="dialog"
       aria-modal="true"
       aria-label={editing ? `Edit schedule ${editing.name}` : 'New schedule'}
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+      className="kb-dialog fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-[min(94vw,640px)] flex-col overflow-hidden rounded-xl border border-border bg-[rgb(var(--panel))] shadow-floating">
+      <div className="kb-max flex max-h-[90vh] w-[min(94vw,640px)] flex-col overflow-hidden rounded-xl border border-border bg-[rgb(var(--panel))] shadow-floating">
         <BotScheduleForm
           key={editing?.id ?? 'new'}
           api={api}
