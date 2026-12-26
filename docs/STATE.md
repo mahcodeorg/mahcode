@@ -6,6 +6,12 @@
 
 ---
 
+### Bot Context: paged history and old items (2026-12-26)
+
+- `GET /api/bots/{id}/context/changes` takes `before=<change id>` and returns `next_cursor` (null at the end); `limit` and `changes` are unchanged. A cursor that is not this bot's answers 400 `bad_cursor`. New index `(bot_id, created_at)`.
+- History shows 20 entries, then "Show older". Entries are short (two lines of text, what moved) and expand to before/after and quote. A re-read keeps the loaded pages and the reading position.
+- Done and Outdated show the 20 most recently updated, then "Show more", client-side: `GET .../context` was 85 KB with 31 active + 90 old items, 219 KB with 300 old, 667 KB with 1,000 (the daemon does not compress). Nothing is deleted.
+
 ### Attach any file in the composer (2026-12-26)
 
 - Any file type by drag and drop, the attach button or paste: 30 MB per file, 20 per message. PNG/JPEG/GIF/WebP stay downscaled pictures; everything else is a chip with progress, cancel and retry, and can be downloaded from the sent message.

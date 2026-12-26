@@ -366,7 +366,9 @@ pub(crate) async fn gate(State(state): State<AppState>, mut request: Request, ne
             let response = next.run(request).await;
             rewrite(response, redact::context).await
         }
-        G::ContextChanges if hidden.bot(&id) => Json(json!({ "changes": [] })).into_response(),
+        G::ContextChanges if hidden.bot(&id) => {
+            Json(json!({ "changes": [], "next_cursor": null })).into_response()
+        }
         G::Blocked if hidden.bot(&id) => {
             let response = next.run(request).await;
             rewrite(response, redact::blocked).await

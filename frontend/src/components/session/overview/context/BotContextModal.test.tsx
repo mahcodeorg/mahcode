@@ -221,6 +221,7 @@ describe('Bot Context viewer', () => {
     await mount();
     await tap(button('History'));
     expect(text()).toContain('Updated by the bot · update before compaction');
+    await expand('Updated by the bot');
     expect(text()).toContain('Ship 1.5');
     await tap(button('Undo'));
     expect(text()).toContain(UNDO_CONFLICT);

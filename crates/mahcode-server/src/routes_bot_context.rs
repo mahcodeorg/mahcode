@@ -119,6 +119,8 @@ async fn delete_item(
 #[derive(Debug, Default, Deserialize)]
 struct ChangesQuery {
     limit: Option<usize>,
+    /// `next_cursor` of the previous page.
+    before: Option<String>,
 }
 
 async fn list_changes(
@@ -128,8 +130,15 @@ async fn list_changes(
 ) -> Response {
     with_bot(&state, &id, |bot| {
         let limit = query.limit.unwrap_or(DEFAULT_CHANGES).min(MAX_CHANGES);
-        match state.db.context_changes(&bot.id, limit) {
-            Ok(changes) => Json(json!({ "changes": changes })).into_response(),
+        match state
+            .db
+            .context_changes_page(&bot.id, query.before.as_deref(), limit)
+        {
+            Ok(Some((changes, more))) => {
+                let next = changes.last().filter(|_| more).map(|c| c.id.clone());
+                Json(json!({ "changes": changes, "next_cursor": next })).into_response()
+            }
+            Ok(None) => err_resp(StatusCode::BAD_REQUEST, "bad_cursor", "unknown history cursor"),
             Err(error) => internal(error),
         }
     })
