@@ -117,6 +117,15 @@ pub enum Commands {
         #[command(subcommand)]
         action: RelayAction,
     },
+    /// Download the latest release and replace this binary (and the desktop app).
+    Update {
+        /// Do not ask before restarting the service.
+        #[arg(long)]
+        yes: bool,
+        /// Only report whether a newer release exists.
+        #[arg(long)]
+        check: bool,
+    },
     /// Run the daemon as an OS background service (launchd / systemd --user).
     Server {
         #[command(subcommand)]
@@ -171,6 +180,9 @@ pub enum ServerAction {
     Restart,
     /// Show service state, pid, uptime, binary, health and log location.
     Status,
+    /// Rebuild the macOS agent bundle from this binary (used by `update`).
+    #[command(hide = true)]
+    RefreshBundle,
     /// Show daemon logs.
     Logs {
         /// Keep following the log.

@@ -233,6 +233,7 @@ async fn fork_project_bot_clones_messages_tools_checkpoints_context_and_attachme
     let conn = state.db.lock();
 
     // Session metadata copied, external CLI linkage cleared.
+    #[allow(clippy::type_complexity)]
     let (inf, engine, perm, mig, mig_m, read_at): (
         Option<String>,
         Option<String>,

@@ -8,29 +8,34 @@ installing system packages, never print tokens).
 
 ---
 
-## Option A: Install Prebuilt Binary (Recommended, macOS / Linux)
-
-Download and verify the latest release binary (`aarch64-apple-darwin`,
-`x86_64-unknown-linux-gnu`, or `aarch64-unknown-linux-gnu`) from GitHub Releases
-into `~/.local/bin/mahcode` (no Rust toolchain or `sudo` required):
+## Option A: Install Prebuilt Release (Recommended, macOS / Linux)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh
 ```
 
-Optional overrides:
-- `MAHCODE_VERSION=1.1.0` to pin a specific release tag.
-- `MAHCODE_INSTALL_DIR=/custom/bin` to change the install directory.
+No Rust toolchain or `sudo`. It installs `~/.local/bin/mahcode` and the desktop app, sets up and
+starts the background service, waits until it is healthy and opens the app (or browser).
 
-If `~/.local/bin` is not in `$PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to
-`~/.zshrc` or `~/.bashrc` and verify with:
+- On a headless or remote machine nothing is opened; tell the user the printed address.
+- `MAHCODE_NO_SERVICE=1` installs only the binary, `MAHCODE_NO_APP=1` skips the app,
+  `MAHCODE_NO_OPEN=1` opens nothing. Other options: [installation guide](../guides/installation.md).
+- If it says **"already set up ... Nothing was changed"** (for example a `./deploy.sh` install), stop
+  and report that. Do not work around it without asking the user.
+- If it prints **"Start it by hand"**, there is no usable service manager: run that command under the
+  user's process supervisor.
+- If it says WebKitGTK is missing, ask before running the printed `sudo` command, then re-run.
+
+Verify (use `~/.local/bin/mahcode` if it is not on `PATH`; do not edit shell files without asking):
 
 ```bash
 mahcode --version
-mahcode server start
 mahcode server status
 curl -fsS http://127.0.0.1:4040/api/health
 ```
+
+Update later with `mahcode update` (it restarts the service, which interrupts running chats: ask the
+user first). Releases before 1.7 have no `update`; re-run the installer.
 
 ---
 
