@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>mahcode — 3D Avatar Playground</title>
+  <style>
+    :root, [data-theme="dark"] {
+      --bg: #0e1015; --bg-stage: radial-gradient(circle at 50% 42%, #1b2030 0%, #0e1015 72%);
+      --panel: rgba(18, 21, 29, 0.9); --panel-solid: #141720;
+      --border: rgba(255, 255, 255, 0.09); --border-strong: rgba(255, 255, 255, 0.18);
+      --fg: #eaedf4; --muted: #8b93a8;
+      --accent: #8b7cf6; --accent-soft: rgba(139, 124, 246, 0.22); --accent-fg: #cfc7ff; --teal: #39c5bb;
+      --btn-bg: rgba(255, 255, 255, 0.05); --btn-hover: rgba(255, 255, 255, 0.11);
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    [data-theme="light"] {
+      --bg: #edf0f6; --bg-stage: radial-gradient(circle at 50% 42%, #ffffff 0%, #e1e6f0 78%);
+      --panel: rgba(255, 255, 255, 0.9); --panel-solid: #f7f8fc;
+      --border: rgba(18, 24, 38, 0.11); --border-strong: rgba(18, 24, 38, 0.22);
+      --fg: #181c26; --muted: #5c6579;
+      --accent: #6c5ce7; --accent-soft: rgba(108, 92, 231, 0.14); --accent-fg: #4c3bc7; --teal: #0f9b91;
+      --btn-bg: rgba(18, 24, 38, 0.04); --btn-hover: rgba(18, 24, 38, 0.09);
+      --shadow: 0 10px 28px rgba(18, 24, 38, 0.12);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+    .app { display: grid; grid-template-columns: 248px 1fr 276px; grid-template-rows: 48px 1fr; grid-template-areas: "top top top" "left stage right"; width: 100%; height: 100%; }
+    .topbar { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--border); backdrop-filter: blur(12px); z-index: 20; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; white-space: nowrap; }
+    .brand .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 8px var(--teal); }
+    .brand .sub { color: var(--muted); font-weight: 400; font-size: 12px; }
+    .toolbar-group { display: flex; align-items: center; gap: 5px; }
+    button, select { background: var(--btn-bg); color: var(--fg); border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; font: inherit; cursor: pointer; transition: background 0.12s, border-color 0.12s, color 0.12s; }
+    button:hover, select:hover { background: var(--btn-hover); border-color: var(--border-strong); }
+    button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+    button.sm { padding: 3px 7px; font-size: 11px; }
+    select { width: 100%; background: var(--panel-solid); padding: 6px 8px; }
+    .sidebar { background: var(--panel); backdrop-filter: blur(12px); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; z-index: 10; }
+    .sidebar.left { grid-area: left; border-right: 1px solid var(--border); }
+    .sidebar.right { grid-area: right; border-left: 1px solid var(--border); }
+    .section { display: flex; flex-direction: column; gap: 7px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .credit-card { background: var(--btn-bg); border: 1px solid var(--border); border-radius: 8px; padding: 9px; line-height: 1.5; color: var(--muted); font-size: 11px; }
+    .credit-card b { color: var(--fg); font-size: 12px; display: block; margin-bottom: 2px; }
+    .credit-card a { color: var(--teal); text-decoration: none; }
+    .credit-card a:hover { text-decoration: underline; }
+    .drop-btn { width: 100%; padding: 9px 10px; border-style: dashed; border-color: var(--border-strong); color: var(--muted); text-align: center; font-weight: 500; }
+    .drop-btn:hover { color: var(--fg); border-color: var(--accent); }
+    .mood-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+    .mood-grid button { text-align: left; padding: 6px 9px; }
+    .mood-grid .full { grid-column: span 2; }
+    .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .stat { background: var(--btn-bg); border: 1px solid var(--border); border-radius: 7px; padding: 7px 8px; }
+    .stat span { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat b { display: block; font-size: 13px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .expr-list { display: flex; flex-direction: column; gap: 6px; }
+    .expr-row { display: grid; grid-template-columns: 84px 1fr 32px; align-items: center; gap: 6px; }
+    .expr-name { padding: 3px 6px; text-align: left; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .expr-row input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    .expr-val { font-size: 10px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+    .empty-note { color: var(--muted); font-size: 11px; line-height: 1.5; padding: 4px 0; }
+    .stage { grid-area: stage; position: relative; overflow: hidden; background: var(--bg-stage); }
+    .stage canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+    .stage canvas:active { cursor: grabbing; }
+    .stage-pill { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 11px; color: var(--muted); pointer-events: none; backdrop-filter: blur(8px); white-space: nowrap; box-shadow: var(--shadow); }
+    .stage-pill b { color: var(--fg); font-weight: 600; }
+    .status-banner { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 11px; color: var(--fg); backdrop-filter: blur(8px); box-shadow: var(--shadow); z-index: 15; display: none; }
+    .status-banner.show { display: block; }
+    .status-banner.error { border-color: #e05d6f; color: #ff8e9d; }
+    .drop-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(14, 16, 21, 0.72); backdrop-filter: blur(6px); z-index: 100; pointer-events: none; }
+    .drop-overlay.show { display: flex; }
+    .drop-box { border: 2px dashed var(--accent); border-radius: 16px; background: var(--panel-solid); padding: 28px 42px; font-size: 15px; font-weight: 600; color: var(--fg); box-shadow: var(--shadow); }
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: 48px 52vh auto auto; grid-template-areas: "top" "stage" "left" "right"; overflow-y: auto; }
+      .sidebar.left, .sidebar.right { border-left: none; border-right: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.2/lib/three-vrm.module.min.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand"><span class="dot"></span><span>3D Avatar Playground</span><span class="sub">· mahcode</span></div>
+      <div class="toolbar-group" id="frame-bar">
+        <button data-frame="full" class="active">Full body</button>
+        <button data-frame="upper">Upper body</button>
+        <button data-frame="head">Head</button>
+      </div>
+      <div class="toolbar-group">
+        <button id="btn-bones" title="Toggle SkeletonHelper">Bones</button>
+        <button id="btn-theme" title="Toggle dark/light background">Light bg</button>
+      </div>
+    </header>
+
+    <aside class="sidebar left">
+      <div class="section">
+        <div class="section-head"><span>Catalog Model</span><span id="catalog-count">—</span></div>
+        <select id="model-select" aria-label="Select catalog avatar"></select>
+        <div class="credit-card" id="model-credit">Loading <code>catalog.json</code>…</div>
+      </div>
+      <div class="section">
+        <div class="section-head"><span>Local Preview</span></div>
+        <button id="btn-pick-file" class="drop-btn">Drop .vrm anywhere or click to open</button>
+        <input id="file-input" type="file" accept=".vrm,.glb" hidden />
+      </div>
+      <div class="section">
+        <div class="section-head"><span>Moods (motion.ts)</span></div>
+        <div class="mood-grid" id="mood-bar">
+          <button data-mood="idle" class="active">Idle</button>
+          <button data-mood="thinking">Thinking</button>
+          <button data-mood="happy">Happy</button>
+          <button data-mood="question">Question</button>
+          <button data-mood="sleepy">Sleepy</button>
+          <button id="btn-talk">Talking</button>
+          <button id="btn-reset" class="full">Reset Pose (Rest T-Pose)</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="stage" id="stage">
+      <div class="status-banner" id="status-banner"></div>
+      <div class="stage-pill" id="stage-pill">Drag to orbit · Scroll to zoom</div>
+    </main>
+
+    <aside class="sidebar right">
+      <div class="section">
+        <div class="section-head"><span>Inspector</span><span id="st-fps">— FPS</span></div>
+        <div class="stats-grid">
+          <div class="stat"><span>VRM Version</span><b id="st-vrm">—</b></div>
+          <div class="stat"><span>File Size</span><b id="st-size">—</b></div>
+          <div class="stat"><span>Humanoid Bones</span><b id="st-bones">—</b></div>
+          <div class="stat"><span>Triangles</span><b id="st-tris">—</b></div>
+          <div class="stat"><span>Meshes</span><b id="st-meshes">—</b></div>
+          <div class="stat"><span>Materials</span><b id="st-mats">—</b></div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-head"><span>Expressions</span><button id="btn-clear-expr" class="sm">Clear</button></div>
+        <div class="expr-list" id="expr-list"><div class="empty-note">Load a VRM model to inspect its expressions.</div></div>
+      </div>
+    </aside>
+  </div>
+  <div class="drop-overlay" id="drop-overlay"><div class="drop-box">Drop .vrm file to preview</div></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+    import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+    // Motion ported from frontend/src/components/avatar3d/viewer/motion.ts
+    const POSED_BONES = [
+      'spine', 'chest', 'neck', 'head',
+      'leftUpperArm', 'leftLowerArm', 'leftHand', 'rightUpperArm', 'rightLowerArm', 'rightHand',
+      'leftUpperLeg', 'leftLowerLeg', 'rightUpperLeg', 'rightLowerLeg',
+    ];
+    const FACES = ['happy', 'relaxed', 'sad', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh', 'blink'];
+    const ARM_DOWN = 1.08;
+    const WAVE_SECONDS = 2.6;
+    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    const $ = (id) => document.getElementById(id);
+
+    function blinkAt(time) {
+      const phase = (time + 1.3 * Math.sin(time * 0.37)) % 3.7;
+      return phase < 0.14 ? Math.sin((phase / 0.14) * Math.PI) : 0;
+    }
+
+    function poseAt(t, mood, moodAge, talking, lookX, lookY) {
+      const breathe = Math.sin(t * (mood === 'sleepy' ? 1.2 : 1.9));
+      const sway = Math.sin(t * 0.7);
+      const headY = clamp(lookX * 0.32, -0.3, 0.3);
+      const headX = clamp(-lookY * 0.18, -0.16, 0.16);
+      const bones = {
+        spine: [breathe * 0.015, sway * 0.035, sway * 0.012],
+        chest: [breathe * 0.022, 0, 0],
+        neck: [headX * 0.4, headY * 0.4, 0],
+        head: [headX * 0.6 + breathe * 0.012, headY * 0.6 + sway * 0.03, sway * 0.035],
+        leftUpperArm: [-0.06, -0.06, -ARM_DOWN - breathe * 0.02],
+        leftLowerArm: [0, -0.32, -0.08], leftHand: [0, 0, 0],
+        rightUpperArm: [-0.06, 0.06, ARM_DOWN + breathe * 0.02],
+        rightLowerArm: [0, 0.32, 0.08], rightHand: [0, 0, 0],
+        leftUpperLeg: [0, 0, 0], leftLowerLeg: [0, 0, 0], rightUpperLeg: [0, 0, 0], rightLowerLeg: [0, 0, 0],
+      };
+      const faces = { relaxed: 0.25, blink: blinkAt(t) };
+      let lift = 0;
+
+      if (mood === 'thinking') {
+        const ponder = Math.sin(t * 1.1);
+        bones.spine = [0.02, -0.05, 0.025 * ponder];
+        bones.head = [-0.08 + ponder * 0.03, 0.14, 0.13 + ponder * 0.035];
+        bones.rightUpperArm = [-0.5, 0.42, 0.95];
+        bones.rightLowerArm = [0, 2.1, 0];
+        bones.rightHand = [0, 0, -0.2];
+        bones.leftLowerArm = [0, -0.5, 0.05];
+        faces.relaxed = 0; faces.ou = 0.18;
+      } else if (mood === 'question') {
+        bones.head = [-0.02 + headX * 0.5, headY * 0.5, 0.2];
+        bones.rightUpperArm = [-0.25, 0.3, 0.75];
+        bones.rightLowerArm = [0, 1.7, -0.2];
+        faces.relaxed = 0; faces.surprised = 0.5; faces.oh = 0.2;
+      } else if (mood === 'happy') {
+        faces.relaxed = 0; faces.happy = 0.8; faces.blink = 0;
+        bones.head = [headX - 0.04, headY, -0.08 + Math.sin(t * 2.2) * 0.05];
+        if (moodAge < WAVE_SECONDS) {
+          const wave = Math.sin(t * 8);
+          bones.rightUpperArm = [-0.15, 0.25, -0.15];
+          bones.rightLowerArm = [0, 0.35, -1.5 + wave * 0.32];
+          bones.rightHand = [0, 0, wave * 0.2];
+          lift = Math.abs(Math.sin(t * 5)) * 0.015;
+        }
+      } else if (mood === 'sleepy') {
+        const nod = Math.sin(t * 0.6);
+        bones.head = [0.22 + nod * 0.06, 0.02, 0.12];
+        bones.spine = [0.05 + breathe * 0.02, 0, 0.02 * nod];
+        faces.relaxed = 0.4; faces.blink = 0.95;
+      }
+      if (talking) {
+        const open = clamp(Math.sin(t * 17) * 0.55 + Math.sin(t * 7.3) * 0.45, 0, 1);
+        const shapes = ['aa', 'ih', 'ou', 'ee', 'oh'];
+        faces.ou = 0; faces.oh = 0;
+        faces[shapes[Math.floor(t * 6.5) % shapes.length]] = open * 0.75;
+      }
+      return { bones, faces, lift };
+    }
+
+    // Three.js stage setup (matches viewer.ts lighting & transparency)
+    const stage = $('stage');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    stage.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(22, 1, 0.05, 40);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true; controls.dampingFactor = 0.08;
+    controls.minDistance = 0.35; controls.maxDistance = 10;
+
+    const keyLight = new THREE.DirectionalLight(0xfff6ee, 2.1); keyLight.position.set(0.8, 1.6, 2.2);
+    const rimLight = new THREE.DirectionalLight(0x8fd8ff, 0.85); rimLight.position.set(-1.6, 1.4, -1.6);
+    scene.add(keyLight, rimLight, new THREE.AmbientLight(0xeef2ff, 1.1));
+
+    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false });
+    const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(0.32, 36), shadowMat);
+    shadowDisc.rotation.x = -Math.PI / 2; shadowDisc.position.y = 0.001;
+    scene.add(shadowDisc);
+
+    const gaze = new THREE.Object3D(); gaze.position.set(0, 1.35, 2); scene.add(gaze);
+
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    loader.register((parser) => new VRMLoaderPlugin(parser));
+
+    let currentVrm = null, skeletonHelper = null, showBones = false;
+    let modelHeight = 1.6, modelMinY = 0;
+    let mood = 'idle', poseReset = false, talking = false, moodSince = 0;
+    let camMode = 'full', camLerping = false;
+    const camGoalPos = new THREE.Vector3(), camGoalTarget = new THREE.Vector3();
+    const look = { x: 0, y: 0 };
+    const exprOverrides = new Map(), exprControls = new Map();
+    let catalogModels = [];
+    const started = performance.now();
+    const now = () => (performance.now() - started) / 1000;
+
+    const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmtBytes = (n) => n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
+
+    function showStatus(text, isError = false) {
+      const el = $('status-banner');
+      el.textContent = text;
+      el.className = text ? ('status-banner show' + (isError ? ' error' : '')) : 'status-banner';
+    }
+
+    function resize() {
+      const w = stage.clientWidth || 640, h = stage.clientHeight || 480;
+      camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    controls.addEventListener('start', () => { camLerping = false; });
+    window.addEventListener('pointermove', (e) => {
+      const r = stage.getBoundingClientRect();
+      look.x = clamp((e.clientX - (r.left + r.width / 2)) / 500, -1, 1);
+      look.y = clamp((r.top + r.height * 0.25 - e.clientY) / 400, -1, 1);
+    });
+
+    function frameCamera(mode, instant = false) {
+      camMode = mode;
+      document.querySelectorAll('#frame-bar button').forEach((b) => b.classList.toggle('active', b.dataset.frame === mode));
+      const span = mode === 'head' ? modelHeight * 0.28 : mode === 'upper' ? modelHeight * 0.55 : modelHeight * 1.15;
+      const targetY = modelMinY + modelHeight * (mode === 'head' ? 0.87 : mode === 'upper' ? 0.74 : 0.51);
+      const dist = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+      camGoalPos.set(0, targetY, dist); camGoalTarget.set(0, targetY, 0);
+      if (instant) { camera.position.copy(camGoalPos); controls.target.copy(camGoalTarget); controls.update(); camLerping = false; }
+      else { camLerping = true; }
+    }
+
+    function updateSkeletonHelper() {
+      if (skeletonHelper) {
+        scene.remove(skeletonHelper);
+        skeletonHelper.geometry?.dispose(); skeletonHelper.material?.dispose();
+        skeletonHelper = null;
+      }
+      if (!currentVrm || !showBones) return;
+      skeletonHelper = new THREE.SkeletonHelper(currentVrm.scene);
+      skeletonHelper.renderOrder = 999;
+      if (skeletonHelper.material) {
+        skeletonHelper.material.depthTest = false;
+        skeletonHelper.material.transparent = true;
+        skeletonHelper.material.opacity = 0.9;
+      }
+      scene.add(skeletonHelper);
+    }
+
+    function buildExpressionControls(vrm) {
+      const list = $('expr-list');
+      list.innerHTML = ''; exprOverrides.clear(); exprControls.clear();
+      const em = vrm.expressionManager;
+      const names = em?.expressionMap ? Object.keys(em.expressionMap)
+        : Array.isArray(em?.expressions) ? em.expressions.map((e) => e.expressionName).filter(Boolean) : [];
+      names.sort((a, b) => a.localeCompare(b));
+      if (!names.length) { list.innerHTML = '<div class="empty-note">No expressions found on this model.</div>'; return; }
+      for (const name of names) {
+        const row = document.createElement('div'); row.className = 'expr-row';
+        const btn = document.createElement('button'); btn.className = 'expr-name'; btn.textContent = name; btn.title = `Toggle ${name}`;
+        const slider = document.createElement('input'); slider.type = 'range'; slider.min = '0'; slider.max = '1'; slider.step = '0.01'; slider.value = '0';
+        const val = document.createElement('span'); val.className = 'expr-val'; val.textContent = '0.00';
+        const apply = (v) => {
+          exprOverrides.set(name, v);
+          slider.value = v.toFixed(2); val.textContent = v.toFixed(2);
+          btn.classList.toggle('active', v > 0.001);
+          currentVrm?.expressionManager?.setValue(name, v);
+        };
+        slider.addEventListener('input', () => apply(Number(slider.value)));
+        btn.addEventListener('click', () => apply((exprOverrides.get(name) ?? 0) > 0.5 ? 0 : 1));
+        row.append(btn, slider, val); list.appendChild(row);
+        exprControls.set(name, { btn, slider, val });
+      }
+    }
+
+    function clearExpressionOverrides() {
+      exprOverrides.clear();
+      for (const [name, ui] of exprControls) {
+        ui.btn.classList.remove('active'); ui.slider.value = '0'; ui.val.textContent = '0.00';
+        currentVrm?.expressionManager?.setValue(name, 0);
+      }
+    }
+
+    function updateInspector(vrm, byteLength) {
+      const version = vrm.meta?.metaVersion === '0' ? '0.x' : vrm.meta?.metaVersion ? '1.0' : 'unknown';
+      const boneCount = vrm.humanoid ? Object.keys(vrm.humanoid.humanBones ?? {}).length : 0;
+      let tris = 0, meshes = 0; const mats = new Set();
+      vrm.scene.traverse((o) => {
+        if (!o.isMesh || !o.geometry) return;
+        meshes += 1;
+        const g = o.geometry;
+        tris += g.index ? g.index.count / 3 : (g.attributes.position?.count ?? 0) / 3;
+        for (const m of (Array.isArray(o.material) ? o.material : [o.material])) if (m) mats.add(m.uuid);
+      });
+      $('st-vrm').textContent = version;
+      $('st-size').textContent = fmtBytes(byteLength);
+      $('st-bones').textContent = String(boneCount);
+      $('st-tris').textContent = Math.round(tris).toLocaleString();
+      $('st-meshes').textContent = String(meshes);
+      $('st-mats').textContent = String(mats.size);
+    }
+
+    function setCreditCard(entry, localName) {
+      const el = $('model-credit');
+      if (localName) { el.innerHTML = `<b>${escapeHtml(localName)}</b>Local file preview (not in catalog).`; return; }
+      if (!entry) { el.textContent = 'No model selected.'; return; }
+      const author = entry.author?.url
+        ? `<a href="${escapeHtml(entry.author.url)}" target="_blank" rel="noreferrer">${escapeHtml(entry.author.name)}</a>`
+        : escapeHtml(entry.author?.name ?? 'Unknown');
+      const source = entry.source_url ? ` · <a href="${escapeHtml(entry.source_url)}" target="_blank" rel="noreferrer">Source</a>` : '';
+      const lic = entry.license;
+      const licText = lic ? `<br>License: ${lic.url ? `<a href="${escapeHtml(lic.url)}" target="_blank" rel="noreferrer">${escapeHtml(lic.source || 'Link')}</a>` : escapeHtml(lic.source || '—')}${lic.redistribution ? ` · redist=${escapeHtml(lic.redistribution)}` : ''}` : '';
+      el.innerHTML = `<b>${escapeHtml(entry.name || entry.id)}</b>By ${author}${source}${licText}`;
+    }
+
+    function applyRestPose(vrm) {
+      vrm.humanoid?.resetNormalizedPose();
+      vrm.scene.position.y = 0;
+      const em = vrm.expressionManager;
+      if (em) for (const name of exprControls.keys()) em.setValue(name, exprOverrides.get(name) ?? 0);
+    }
+
+    function stepVrm(dt, blend) {
+      if (!currentVrm) return;
+      if (poseReset) { applyRestPose(currentVrm); currentVrm.update(dt); return; }
+      const t = now();
+      const pose = poseAt(t, mood, t - moodSince, talking, look.x, look.y);
+      const flip = currentVrm.meta?.metaVersion === '0' ? -1 : 1;
+      for (const name of POSED_BONES) {
+        const node = currentVrm.humanoid?.getNormalizedBoneNode(name);
+        const target = pose.bones[name];
+        if (!node || !target) continue;
+        node.rotation.x += (target[0] * flip - node.rotation.x) * blend;
+        node.rotation.y += (target[1] - node.rotation.y) * blend;
+        node.rotation.z += (target[2] * flip - node.rotation.z) * blend;
+      }
+      const em = currentVrm.expressionManager;
+      if (em) {
+        for (const name of FACES) {
+          if (exprOverrides.has(name)) continue;
+          const target = pose.faces[name] ?? 0;
+          const quick = name === 'blink' || name.length === 2;
+          const val = em.getValue(name) ?? 0;
+          em.setValue(name, quick ? target : val + (target - val) * blend);
+        }
+        if (!exprOverrides.has('Surprised')) em.setValue('Surprised', em.getValue('surprised') ?? pose.faces.surprised ?? 0);
+        for (const [name, val] of exprOverrides) em.setValue(name, val);
+      }
+      currentVrm.scene.position.y += (pose.lift - currentVrm.scene.position.y) * Math.min(1, blend * 1.5);
+      gaze.position.set(mood === 'thinking' ? 0.6 : look.x * 0.8, modelMinY + modelHeight * 0.86 + (mood === 'thinking' ? 0.45 : look.y * 0.4), 2);
+      currentVrm.update(dt);
+    }
+
+    async function loadBuffer(buf, label, entry = null, localName = null) {
+      showStatus(`Loading ${label}…`);
+      try {
+        const gltf = await loader.parseAsync(buf.slice(0), '');
+        const vrm = gltf.userData.vrm;
+        if (!vrm) throw new Error('File does not contain a valid VRM model.');
+        if (currentVrm) { scene.remove(currentVrm.scene); VRMUtils.deepDispose(currentVrm.scene); }
+        VRMUtils.rotateVRM0(vrm);
+        vrm.scene.traverse((o) => { o.frustumCulled = false; });
+        scene.add(vrm.scene);
+        if (vrm.lookAt) vrm.lookAt.target = gaze;
+        currentVrm = vrm;
+        const box = new THREE.Box3().setFromObject(vrm.scene);
+        modelMinY = Math.min(0, box.min.y);
+        modelHeight = Math.max(0.5, box.max.y - modelMinY);
+        buildExpressionControls(vrm);
+        updateInspector(vrm, buf.byteLength);
+        setCreditCard(entry, localName);
+        updateSkeletonHelper();
+        frameCamera(camMode, true);
+        stepVrm(0, 1);
+        vrm.springBoneManager?.setInitState();
+        for (let i = 0; i < 20; i += 1) vrm.update(1 / 30);
+        $('stage-pill').innerHTML = `<b>${escapeHtml(localName || entry?.name || label)}</b> · Drag to orbit · Scroll to zoom`;
+        showStatus('');
+      } catch (err) {
+        console.error(err);
+        showStatus(`Failed to load ${label}: ${err.message || err}`, true);
+      }
+    }
+
+    async function loadCatalogEntry(id) {
+      const entry = catalogModels.find((m) => m.id === id);
+      if (!entry) return;
+      showStatus(`Fetching ${entry.name || entry.id}…`);
+      try {
+        const res = await fetch(`./${entry.file}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await loadBuffer(await res.arrayBuffer(), entry.name || entry.id, entry);
+      } catch (err) {
+        console.error(err);
+        showStatus(`Could not fetch ./${entry.file}: ${err.message || err}`, true);
+      }
+    }
+
+    async function loadCatalog() {
+      const select = $('model-select');
+      try {
+        const res = await fetch('./catalog.json');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        catalogModels = Array.isArray(data.models) ? data.models : [];
+        $('catalog-count').textContent = String(catalogModels.length);
+        select.innerHTML = '';
+        for (const m of catalogModels) {
+          const opt = document.createElement('option');
+          opt.value = m.id; opt.textContent = `${m.name || m.id} (${m.vrm_version || 'VRM'})`;
+          select.appendChild(opt);
+        }
+        const wanted = new URLSearchParams(window.location.search).get('model');
+        const initial = catalogModels.find((m) => m.id === wanted) || catalogModels[0];
+        if (initial) { select.value = initial.id; await loadCatalogEntry(initial.id); }
+        else setCreditCard(null);
+      } catch (err) {
+        console.error(err);
+        $('catalog-count').textContent = '0';
+        $('model-credit').innerHTML = 'Could not fetch <code>./catalog.json</code>. Serve with:<br><code>python3 -m http.server 8765 -d assets/avatars-3d</code>';
+      }
+    }
+
+    // UI wiring
+    $('model-select').addEventListener('change', (e) => loadCatalogEntry(e.target.value));
+    document.querySelectorAll('#mood-bar button[data-mood]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        poseReset = false; mood = btn.dataset.mood; moodSince = now();
+        document.querySelectorAll('#mood-bar button[data-mood]').forEach((b) => b.classList.toggle('active', b === btn));
+        $('btn-reset').classList.remove('active');
+      });
+    });
+    $('btn-talk').addEventListener('click', (e) => { talking = !talking; e.currentTarget.classList.toggle('active', talking); });
+    $('btn-reset').addEventListener('click', (e) => {
+      poseReset = !poseReset; e.currentTarget.classList.toggle('active', poseReset);
+      if (poseReset) {
+        document.querySelectorAll('#mood-bar button[data-mood]').forEach((b) => b.classList.remove('active'));
+        if (currentVrm) applyRestPose(currentVrm);
+      } else {
+        document.querySelector(`#mood-bar button[data-mood="${mood}"]`)?.classList.add('active');
+      }
+    });
+    document.querySelectorAll('#frame-bar button').forEach((btn) => btn.addEventListener('click', () => frameCamera(btn.dataset.frame)));
+    $('btn-bones').addEventListener('click', (e) => { showBones = !showBones; e.currentTarget.classList.toggle('active', showBones); updateSkeletonHelper(); });
+    $('btn-theme').addEventListener('click', (e) => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      e.currentTarget.textContent = next === 'light' ? 'Dark bg' : 'Light bg';
+      shadowMat.opacity = next === 'light' ? 0.14 : 0.24;
+    });
+    $('btn-clear-expr').addEventListener('click', clearExpressionOverrides);
+
+    // Local file picker & drag-and-drop
+    const fileInput = $('file-input'), dropOverlay = $('drop-overlay');
+    const openLocalFile = async (file) => { if (file) await loadBuffer(await file.arrayBuffer(), file.name, null, file.name); };
+    $('btn-pick-file').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => { openLocalFile(fileInput.files?.[0]); fileInput.value = ''; });
+    let dragDepth = 0;
+    window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth += 1; dropOverlay.classList.add('show'); });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('dragleave', (e) => { e.preventDefault(); dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) dropOverlay.classList.remove('show'); });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault(); dragDepth = 0; dropOverlay.classList.remove('show');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) openLocalFile(file);
+    });
+
+    // Render loop
+    const clock = new THREE.Clock();
+    let fpsFrames = 0, fpsAcc = 0;
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      fpsFrames += 1; fpsAcc += dt;
+      if (fpsAcc >= 0.5) { $('st-fps').textContent = `${Math.round(fpsFrames / fpsAcc)} FPS`; fpsFrames = 0; fpsAcc = 0; }
+      if (camLerping) {
+        const a = 1 - Math.exp(-dt * 9);
+        camera.position.lerp(camGoalPos, a); controls.target.lerp(camGoalTarget, a);
+        if (camera.position.distanceTo(camGoalPos) < 0.008) camLerping = false;
+      }
+      stepVrm(dt, 1 - Math.exp(-dt * 8));
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    loadCatalog();
+    animate();
+  </script>
+</body>
+</html>

@@ -6,6 +6,17 @@ Optional, ultra-lightweight `.vrm` 3D companion models for Personal Bots in `mah
 
 ---
 
+## Preview playground
+
+Open [`playground.html`](./playground.html) in a browser to preview every avatar in `catalog.json` (plus drag-and-drop local `.vrm` files), inspect bones with `SkeletonHelper`, and test moods and expressions:
+
+```bash
+python3 -m http.server 8765 -d assets/avatars-3d
+# Open http://localhost:8765/playground.html
+```
+
+---
+
 ## Adding a character
 
 1. Check the model's licence allows redistribution in a public repository; note the author and source page.
