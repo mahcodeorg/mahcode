@@ -193,7 +193,7 @@ async fn create_combine(
         .filter(|t| !t.is_empty());
     let model = resolve_combine_model(&state, &ordered_ids);
     if model.is_none() {
-        return Err(ServerError::HelperNeeded);
+        return Err(crate::utility_choice::needed(&state, &ordered_ids));
     }
     let job_id = Uuid::new_v4().to_string();
 

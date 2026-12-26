@@ -165,7 +165,9 @@ pub mod message_origin;
 #[path = "message_origin_tests.rs"]
 mod message_origin_tests;
 pub mod routes_ui_state;
-mod helper_model;
+mod utility_choice;
+mod db_utility;
+mod routes_utility_models;
 mod onboarding;
 pub mod routes_modules;
 mod routes_onboarding;

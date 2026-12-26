@@ -315,6 +315,7 @@ pub async fn fork_session(
         let conn = state.db.lock();
         clone_session_conn(&conn, &src_id, &dst_id)?;
     }
+    state.db.carry_section(&src_id, &dst_id)?;
 
     let src_attachments = state.transcript_mgr.attachments_dir(&src_id);
     if src_attachments.is_dir() {

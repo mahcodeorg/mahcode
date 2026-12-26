@@ -239,16 +239,17 @@ pub(crate) fn resolve_compactor_model(
     caller_override: Option<&str>,
     session_id: Option<SessionId>,
 ) -> Result<String, ServerError> {
-    let candidate = crate::helper_model::pick(
+    let sessions = session_id.as_slice();
+    let candidate = crate::utility_choice::pick(
         state,
-        session_id.as_slice(),
-        crate::helper_model::Named {
+        sessions,
+        crate::utility_choice::Named {
             for_this: bot_override,
             passed: caller_override.filter(|model| !is_cli_model(model.trim())),
-            settings: vec![crate::helper_model::setting(state)],
+            settings: vec![crate::utility_choice::setting(state)],
         },
     )
-    .ok_or(ServerError::HelperNeeded)?;
+    .ok_or_else(|| crate::utility_choice::needed(state, sessions))?;
     let candidate = Some(candidate.as_str());
 
     if candidate.is_some_and(is_cli_model) {
@@ -659,7 +660,7 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             if !has_assistant_turn_since_checkpoint(&state, &session_id) {
                 continue;
             }
-            if crate::helper_model::missing_for(&state, &bot) {
+            if crate::utility_choice::missing_for(&state, &bot) {
                 continue;
             }
             // Stop cancelled it: do not start it again before the next message.
@@ -795,7 +796,7 @@ fn idle_compaction_due(state: &AppState, bot: &BotRecord, now: chrono::DateTime<
         }
     };
     bot_needs_idle_compaction(&messages, latest_cp.as_ref(), now, BOT_IDLE_COMPACT_AFTER_SECS)
-        && !crate::helper_model::missing_for(state, bot)
+        && !crate::utility_choice::missing_for(state, bot)
 }
 
 /// Start a context update in the background when one is due.

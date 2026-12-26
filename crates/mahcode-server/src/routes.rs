@@ -298,6 +298,11 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/sessions/{id}/handoff", post(handoff_session_handler))
         .route("/api/sessions/{id}/handoff/stream", post(handoff_session_stream_handler))
         .route(
+            "/api/utility-models",
+            get(crate::routes_utility_models::get_utility_models)
+                .put(crate::routes_utility_models::put_utility_models),
+        )
+        .route(
             "/api/handoff/model",
             get(crate::dispatch_handoff::get_handoff_model_handler)
                 .put(crate::dispatch_handoff::set_handoff_model_handler),
@@ -904,8 +909,8 @@ async fn list_session_skills(
 impl IntoResponse for ServerError {
     fn into_response(self) -> Response {
         // A code of its own, so clients can offer the way to the setting.
-        if matches!(self, ServerError::HelperNeeded) {
-            let body = serde_json::json!({ "error": "helper_model_needed", "message": self.to_string() });
+        if let ServerError::UtilityModelNeeded(section) = &self {
+            let body = serde_json::json!({ "error": "utility_model_needed", "section": section, "message": self.to_string() });
             return (StatusCode::BAD_REQUEST, Json(body)).into_response();
         }
         let (status, error) = match &self {

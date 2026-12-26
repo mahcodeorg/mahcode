@@ -74,7 +74,7 @@ pub(crate) async fn dispatch_watchdog_compact(
             model.as_deref(),
             Some(session_id),
         ),
-        Err(crate::ServerError::HelperNeeded)
+        Err(crate::ServerError::UtilityModelNeeded(_))
     ) {
         return;
     }

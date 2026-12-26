@@ -57,7 +57,7 @@ async fn shortening_waits_for_a_model_and_loses_nothing() {
     let bot = chatting_bot(&fx, false);
     let before = fx.native(&bot);
     let result = crate::bot_compactor::compact_session(&fx.state, bot.session_id, None).await;
-    assert!(matches!(result, Err(ServerError::HelperNeeded)));
+    assert!(matches!(result, Err(ServerError::UtilityModelNeeded(_))));
     assert_eq!(calls(&fx), 0);
     assert_eq!(fx.native(&bot), before);
 
@@ -99,7 +99,7 @@ async fn bot_notes_wait_unread_then_are_written() {
     let trigger = |fx: &Fixture| crate::bot_context_trigger::sweep_trigger(&fx.state, &bot, later, true);
     assert_eq!(trigger(&fx), None);
     crate::bot_context_trigger::update_before_compaction(fx.state.clone(), bot.id.clone()).await;
-    assert!(crate::helper_model::missing_for(&fx.state, &bot));
+    assert!(crate::utility_choice::missing_for(&fx.state, &bot));
     assert_eq!(calls(&fx), 0);
     assert!(crate::bot_context_update::pending_messages(&fx.state, &bot) > 0);
     assert_eq!(fx.state.db.context_state(&bot.id).unwrap().last_error, None);
@@ -117,7 +117,7 @@ async fn jobs_you_start_ask_for_a_model_first() {
     let ids = [bot.session_id];
     let handoff =
         crate::dispatch_handoff::handoff_session(&fx.state, bot.session_id, None, false, false);
-    assert!(matches!(handoff.await, Err(ServerError::HelperNeeded)));
+    assert!(matches!(handoff.await, Err(ServerError::UtilityModelNeeded(_))));
     assert_eq!(crate::engine_switch::summary_model(&fx.state, bot.session_id), None);
     assert_eq!(crate::combine_runner::resolve_combine_model(&fx.state, &ids), None);
     assert_eq!(crate::engine_bridge_summary::resolve_bridge_model(&fx.state, None), None);
@@ -137,7 +137,7 @@ async fn jobs_you_start_ask_for_a_model_first() {
 #[test]
 fn a_cli_chat_keeps_its_provisional_title() {
     let fx = builtin();
-    let title = || crate::session_titler::title_model(&fx.state, Some("claude-code/sonnet"));
+    let title = || crate::session_titler::title_model(&fx.state, &[], Some("claude-code/sonnet"));
     assert_eq!(title(), None);
     choose(&fx);
     assert_eq!(title().as_deref(), Some("mock/model"));

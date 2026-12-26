@@ -578,6 +578,8 @@ fn build_create_request(
         quota_resume_enabled: req
             .quota_resume_enabled
             .or(Some(src_bot.quota_resume_enabled)),
+        // Copied from the source bot with the rest of its state.
+        utility: None,
     }
 }
 
@@ -760,7 +762,11 @@ pub async fn fork_bot(
     let clone_result = {
         let conn = state.db.lock();
         clone_bot_state_conn(&conn, &src_bot, &dst_bot, selected_model.as_deref())
-    };
+    }
+    .and_then(|()| {
+        let section = state.db.bot_section(&src_bot.id)?;
+        state.db.set_bot_section(&dst_bot.id, section)
+    });
     if let Err(err) = clone_result {
         let _ = state.db.delete_bot(&dst_bot.id);
         let _ = state.db.delete_session(&dst_bot.session_id);

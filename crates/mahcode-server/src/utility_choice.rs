@@ -1,17 +1,23 @@
 //! The one place that decides which model a background job may use.
 //!
-//! The built-in free model sends text to a third party, so jobs use it only
-//! when someone chose it. In order: the model named for exactly this (a bot's
-//! compaction model, one picked for the action), the caller's model, the
-//! job's settings, a default model the user chose, and the free model the chat
-//! itself already runs on. With none of these the job waits.
+//! A chat's work belongs to the General or the Private utility model (see
+//! `db_utility`). General: the model named for exactly this (a bot's own
+//! model, one picked for the action), the caller's model, the job's settings,
+//! a default model the user chose, and the free model the chat itself already
+//! runs on. Private: the model named for exactly this, or the Private utility
+//! model, and nothing else. With none the job waits; neither section ever
+//! stands in for the other.
 
 use mahcode_core::SessionId;
 
 use crate::db_bots::BotRecord;
+use crate::db_utility::Section;
 use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
 use crate::utility_model::is_cli_model;
 use crate::{AppState, ServerError};
+
+/// Preference holding the Private utility model.
+pub(crate) const PRIVATE_MODEL_PREF_KEY: &str = "utility_model_private";
 
 /// The models a job could name, strongest first.
 #[derive(Default)]
@@ -32,7 +38,11 @@ fn text(model: Option<&str>) -> Option<String> {
 }
 
 /// The model for a job that reads the chats in `sessions`; `None`: it waits.
+/// One Private chat among them makes the whole job Private.
 pub(crate) fn pick(state: &AppState, sessions: &[SessionId], named: Named<'_>) -> Option<String> {
+    if state.db.sessions_section(sessions) == Section::Private {
+        return text(named.for_this).or_else(|| private_setting(state));
+    }
     text(named.for_this)
         .or_else(|| text(named.passed))
         .or_else(|| named.settings.iter().find_map(|m| text(m.as_deref())))
@@ -40,10 +50,30 @@ pub(crate) fn pick(state: &AppState, sessions: &[SessionId], named: Named<'_>) -
         .or_else(|| own_free_model(state, sessions))
 }
 
-/// The "Helper model" from Settings.
+/// The General utility model from Settings.
 pub(crate) fn setting(state: &AppState) -> Option<String> {
     let value = state.db.get_preference(HANDOFF_MODEL_PREF_KEY).ok().flatten();
     text(value.as_deref())
+}
+
+/// The Private utility model. One known to record text is never used.
+pub(crate) fn private_setting(state: &AppState) -> Option<String> {
+    let value = state.db.get_preference(PRIVATE_MODEL_PREF_KEY).ok().flatten();
+    text(value.as_deref()).filter(|m| !records_text(m) && !is_cli_model(m))
+}
+
+/// Free tiers whose terms say that submitted text is logged or may be used to
+/// improve models.
+pub(crate) fn records_text(model: &str) -> bool {
+    let base = crate::routes::strip_model_effort_suffix(model);
+    (base.starts_with("kilo/") && base.ends_with(":free"))
+        || base.starts_with("opencode-free/")
+        || (base.starts_with("opencode/") && base.ends_with("-free"))
+}
+
+/// The error for a job that found no model for the chats in `sessions`.
+pub(crate) fn needed(state: &AppState, sessions: &[SessionId]) -> ServerError {
+    ServerError::UtilityModelNeeded(state.db.sessions_section(sessions))
 }
 
 /// The configured default model, when the user wrote or passed it.
@@ -77,10 +107,14 @@ pub(crate) fn missing_for(state: &AppState, bot: &BotRecord) -> bool {
             None,
             Some(bot.session_id),
         ),
-        Err(ServerError::HelperNeeded)
+        Err(ServerError::UtilityModelNeeded(_))
     )
 }
 
 #[cfg(test)]
-#[path = "helper_model_tests.rs"]
+#[path = "utility_choice_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "utility_sections_tests.rs"]
+mod section_tests;

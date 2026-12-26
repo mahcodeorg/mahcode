@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::engine_bridge_summary::{
-    call_for_request, collect_summary_with_timeout, resolve_bridge_model,
+    call_for_request, collect_summary_with_timeout, resolve_draft_model,
 };
 use crate::gh_runner::{
     GhError, GhRunOptions, is_unauthenticated_stderr, run_gh_raw, run_gh_with,
@@ -442,11 +442,11 @@ where
     let mut body = req.body.unwrap_or_default().trim().to_string();
 
     if title.is_empty() || body.is_empty() {
-        let model_id = resolve_bridge_model(state, None).ok_or_else(|| {
+        let model_id = resolve_draft_model(state, workspace_id).map_err(|err| {
             ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "helper_model_needed",
-                Some(crate::ServerError::HelperNeeded.to_string()),
+                "utility_model_needed",
+                Some(err.to_string()),
             )
         })?;
         let normalized = model_id

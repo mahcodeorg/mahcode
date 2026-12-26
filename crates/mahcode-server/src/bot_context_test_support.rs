@@ -39,6 +39,8 @@ pub(crate) enum Kind {
 #[derive(Debug)]
 pub(crate) struct Model {
     pub requests: Mutex<Vec<(Kind, Vec<Message>)>>,
+    /// The model named by each request.
+    pub asked: Mutex<Vec<String>>,
     pub fail_extract: AtomicBool,
     pub fail_verify: AtomicBool,
     pub fail_summary: AtomicBool,
@@ -126,6 +128,7 @@ impl LlmProvider for Model {
             .lock()
             .unwrap()
             .push((kind, req.messages.clone()));
+        self.asked.lock().unwrap().push(req.model.clone());
         let down = |flag: &AtomicBool| {
             flag.load(Ordering::SeqCst)
                 .then(|| ProviderError::Stream("scripted failure".into()))
@@ -237,6 +240,7 @@ pub(crate) fn fixture() -> Fixture {
     .unwrap();
     let model = Arc::new(Model {
         requests: Mutex::default(),
+        asked: Mutex::default(),
         fail_extract: false.into(),
         fail_verify: false.into(),
         fail_summary: false.into(),

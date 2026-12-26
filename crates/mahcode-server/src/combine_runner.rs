@@ -11,6 +11,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tracing::warn;
 
+use crate::db_utility::Section;
 use crate::combine_state::{
     ActiveCombine, CancelToken, clear_cancel_token, emit_combine_updated, register_cancel_token,
     register_combine_locks, release_combine_locks, update_combine_locks,
@@ -44,12 +45,12 @@ pub fn resolve_combine_model(state: &AppState, sessions: &[SessionId]) -> Option
         .ok()
         .flatten();
     let reflection = ReflectionSettings::load(&state.db).model;
-    crate::helper_model::pick(
+    crate::utility_choice::pick(
         state,
         sessions,
-        crate::helper_model::Named {
+        crate::utility_choice::Named {
             settings: vec![
-                api(crate::helper_model::setting(state)),
+                api(crate::utility_choice::setting(state)),
                 api(reflection),
                 api(migration),
             ],
@@ -157,15 +158,19 @@ pub async fn run_combine_job_with_backoff(
     let project_id = data.job.project_id.clone();
     let session_ids = data.session_ids();
     let total = data.total_count();
-    let model = match data.job.model.clone().or_else(|| resolve_combine_model(&state, &session_ids)) {
+    // A stored model may be the General one, chosen before a source turned
+    // Private: then it is picked again.
+    let private = state.db.sessions_section(&session_ids) == Section::Private;
+    let stored = data.job.model.clone().filter(|_| !private);
+    let model = match stored.or_else(|| resolve_combine_model(&state, &session_ids)) {
         Some(m) => {
-            if data.job.model.is_none() {
+            if data.job.model.as_ref() != Some(&m) {
                 let _ = state.db.set_combine_job_model(&job_id, &m);
             }
             m
         }
         None => {
-            let msg = ServerError::HelperNeeded.to_string();
+            let msg = crate::utility_choice::needed(&state, &session_ids).to_string();
             sync_stage(
                 &state,
                 &job_id,
@@ -563,6 +568,9 @@ pub async fn run_combine_job_with_backoff(
         state
             .db
             .insert_message(&Message::assistant(new_session.id, synthesized_text.clone()))?;
+        if private {
+            state.db.keep_private(&new_session.id)?;
+        }
         state
             .db
             .set_combine_job_target_session(&job_id, &new_session.id)?;

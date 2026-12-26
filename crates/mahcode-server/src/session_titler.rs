@@ -47,16 +47,20 @@ pub fn apply_provisional_title_if_placeholder(
 /// The API model that writes the title of a chat on `model_id`. A chat on a
 /// CLI engine whose own titling did not work falls back to the helper model or
 /// a default the user chose, else keeps its provisional title.
-pub(crate) fn title_model(state: &AppState, model_id: Option<&str>) -> Option<String> {
+pub(crate) fn title_model(
+    state: &AppState,
+    sessions: &[SessionId],
+    model_id: Option<&str>,
+) -> Option<String> {
     let chat = model_id.unwrap_or("default");
     if !is_cli_model(chat) {
         return Some(chat.to_string());
     }
-    crate::helper_model::pick(
+    crate::utility_choice::pick(
         state,
-        &[],
-        crate::helper_model::Named {
-            settings: vec![crate::helper_model::setting(state).filter(|m| !is_cli_model(m))],
+        sessions,
+        crate::utility_choice::Named {
+            settings: vec![crate::utility_choice::setting(state).filter(|m| !is_cli_model(m))],
             ..Default::default()
         },
     )
@@ -270,7 +274,7 @@ pub fn spawn_auto_title_task(
         }
 
         if title.trim().is_empty()
-            && let Some(model) = title_model(&state, model_id.as_deref())
+            && let Some(model) = title_model(&state, &[session_id], model_id.as_deref())
         {
             let prompt = format!(
                 "Generate a concise 3 to 5 word title for a conversation starting with: {excerpt}. Output ONLY the title."

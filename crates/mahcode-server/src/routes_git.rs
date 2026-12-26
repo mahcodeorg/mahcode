@@ -226,6 +226,7 @@ pub(crate) async fn create_session_worktree(
         new_sess.id = target_session_id;
         new_sess.status = SessionStatus::Idle;
         state.db.insert_session(&new_sess)?;
+        state.db.carry_section(&session.id, &new_sess.id)?;
         if let Some(model) = session.selected_model.as_deref() {
             let _ = state
                 .db

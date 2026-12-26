@@ -13,6 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::db_utility::Section;
 use crate::AppState;
 use crate::db_bots::{
     BotCheckpointRecord, BotPatch, BotRecord, DEFAULT_AUTO_COMPACT_TOKENS,
@@ -54,6 +55,8 @@ pub struct CreateBotRequest {
     pub keep_recent_turns: Option<i64>,
     pub context_enabled: Option<bool>,
     pub quota_resume_enabled: Option<bool>,
+    /// General or Private utility model; absent takes the default for new bots.
+    pub utility: Option<Section>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -81,6 +84,7 @@ pub struct UpdateBotRequest {
     pub permissions: Option<BotPermissions>,
     /// Who a personal bot belongs to; empty clears it.
     pub belongs_to: Option<String>,
+    pub utility: Option<Section>,
 }
 
 /// Enriched bot representation returned by REST endpoints.
@@ -96,6 +100,8 @@ pub struct BotView {
     pub attention: Option<SessionAttention>,
     pub context_tokens: Option<u64>,
     pub selected_model: Option<String>,
+    /// Which utility model does this bot's background work.
+    pub utility: Section,
     pub managed_session_count: usize,
     pub schedule_count: usize,
     pub latest_checkpoint: Option<BotCheckpointRecord>,
@@ -275,6 +281,7 @@ pub(crate) fn build_bot_view(
     let private_notice_pending = private == Some(true)
         && state.db.told(&bot.id).unwrap_or_default().iter().any(|t| t.private_due);
     BotView {
+        utility: state.db.bot_section(&bot.id).unwrap_or(Section::Private),
         belongs_to: state.db.bot_owner(&bot.id).unwrap_or_default(),
         access_waiting: state.db.waiting_access_count(&bot.id).unwrap_or_default(),
         private,
@@ -431,6 +438,14 @@ pub(crate) fn create_bot_in(
         }
     };
 
+    let kind = if personal.is_some() {
+        BotKind::Personal
+    } else {
+        BotKind::Project
+    };
+    let section = req
+        .utility
+        .unwrap_or_else(|| crate::routes_utility_models::default_section(state, kind));
     let now = Utc::now().timestamp_millis();
     let bot = BotRecord {
         id: Uuid::new_v4().to_string(),
@@ -448,14 +463,19 @@ pub(crate) fn create_bot_in(
         keep_recent_turns,
         context_enabled: req.context_enabled.unwrap_or(true),
         quota_resume_enabled: req.quota_resume_enabled.unwrap_or(true),
-        kind: if personal.is_some() { BotKind::Personal } else { BotKind::Project },
+        kind,
         permissions: personal.map(|(permissions, _)| permissions.normalized()),
         folder_created: personal.is_some_and(|(_, created)| created),
         created_at: now,
         updated_at: now,
     };
 
-    if let Err(err) = state.db.insert_bot(&bot) {
+    if let Err(err) = state
+        .db
+        .insert_bot(&bot)
+        .and_then(|()| state.db.set_bot_section(&bot.id, section))
+    {
+        let _ = state.db.delete_bot(&bot.id);
         let _ = state.db.delete_session(&session.id);
         let _ = state.event_bus.publish(SystemEvent::SessionDeleted {
             session_id: session.id,
@@ -599,6 +619,11 @@ pub async fn update_bot(
     if let Some(icon) = &patch.icon {
         crate::avatar3d::prefetch(icon);
     }
+    if let Some(section) = req.utility
+        && let Err(err) = state.db.set_bot_section(&id, section)
+    {
+        return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string());
+    }
     let updated = match state.db.update_bot(&id, &patch) {
         Ok(Some(bot)) => bot,
         Ok(None) => return err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found"),
@@ -709,7 +734,7 @@ pub async fn compact_bot(State(state): State<AppState>, Path(id): Path<String>) 
             "bot_running",
             "cannot compact a bot while its session is running",
         ),
-        Err(error @ ServerError::HelperNeeded) => error.into_response(),
+        Err(error @ ServerError::UtilityModelNeeded(_)) => error.into_response(),
         Err(ServerError::BadRequest(msg) | ServerError::UtilityModel(msg)) => {
             err_resp(StatusCode::BAD_REQUEST, "compaction_failed", msg)
         }

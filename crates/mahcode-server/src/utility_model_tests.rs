@@ -295,7 +295,7 @@ fn cli_engine_models_never_become_utility_calls() {
         assert!(utility_call(&fx.state, model, Vec::new()).is_err(), "{model}");
         assert!(crate::routes_bots::validate_compactor_model(Some(model)).is_err());
         assert_eq!(
-            crate::session_titler::title_model(&fx.state, Some(model)).as_deref(),
+            crate::session_titler::title_model(&fx.state, &[], Some(model)).as_deref(),
             Some(MODEL),
             "a CLI chat is titled by the default API model"
         );
@@ -304,7 +304,7 @@ fn cli_engine_models_never_become_utility_calls() {
     cli_only.default_model = Some("claude-code/sonnet".into());
     assert_eq!(crate::combine_runner::resolve_combine_model(&cli_only, &[]), None);
     assert_eq!(
-        crate::session_titler::title_model(&cli_only, Some("codex/gpt")),
+        crate::session_titler::title_model(&cli_only, &[], Some("codex/gpt")),
         None
     );
 }

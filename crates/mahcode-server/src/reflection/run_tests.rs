@@ -299,3 +299,41 @@ async fn merge_scope_group_chunks_at_40_and_reloads_existing_between_batches() {
     assert_eq!(captured.len(), 2);
     assert!(captured[1].messages[1].content.contains("batch1-memory"));
 }
+
+#[tokio::test]
+async fn run_reflection_never_sends_a_private_chat() {
+    let _serial = TEST_SERIAL.lock().await;
+    let dir = TempDir::new().unwrap();
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&ProjectRecord {
+        id: "p1".into(),
+        path: "/tmp/refl-private".into(),
+        name: "refl-private".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    ReflectionSettings {
+        enabled: true,
+        model: Some("test/refl-model".into()),
+        min_idle_minutes: 30,
+        ..Default::default()
+    }
+    .save(&db)
+    .unwrap();
+    let secret = seed_idle_session(&db, "p1", &"private bot text ".repeat(20), 90);
+    db.keep_private(&secret.id).unwrap();
+
+    // No scripted turns: any provider call would fail the run.
+    let provider = ScriptedReflectionProvider::new(Vec::new());
+    let state = make_state(db, &dir, Arc::new(provider));
+    let run = run_reflection(&state, ReflectionTrigger::Manual)
+        .await
+        .unwrap();
+    assert_eq!(run.status, ReflectionRunStatus::Succeeded);
+    assert_eq!(run.sessions_seen, 0);
+    let remaining = state
+        .db
+        .sessions_pending_reflection(Utc::now() - Duration::minutes(30), 10)
+        .unwrap();
+    assert!(remaining.is_empty());
+}

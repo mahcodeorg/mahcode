@@ -124,6 +124,16 @@ async fn reflect(
         HashMap::new();
 
     for item in pending {
+        // A Private bot's text never goes to the reflection model. It is marked
+        // as read so it does not hold the queue.
+        if state.db.sessions_section(&[item.session_id]) == crate::db_utility::Section::Private {
+            state.db.mark_session_reflected(
+                item.session_id,
+                item.last_message_at,
+                Some(&run.id),
+            )?;
+            continue;
+        }
         let digest = match build_session_digest(&state.db, item.session_id, DEFAULT_DIGEST_MAX_CHARS)
         {
             Ok(d) => d,

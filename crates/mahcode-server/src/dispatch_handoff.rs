@@ -30,6 +30,7 @@ use mahcode_core::{Message, SessionId, SessionStatus, SystemEvent};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
+use crate::db_utility::Section;
 use crate::dispatch::{load_session_history, resolve_configured_model};
 use crate::session_launch::{NewSession, create_session_in_project};
 use crate::utility_model::{
@@ -137,20 +138,25 @@ fn prepare_handoff(
     let settings = HandoffSettings::load(&workspace_root)
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
 
-    let candidate_model = crate::helper_model::pick(
+    let sessions = [source_session_id];
+    let general = crate::utility_choice::setting(state);
+    // For a Private chat, a request naming the General model is the picker's
+    // default rather than a choice, and `.mc/handoff.md` is a project default.
+    let private = state.db.sessions_section(&sessions) == Section::Private;
+    let candidate_model = crate::utility_choice::pick(
         state,
-        &[source_session_id],
-        crate::helper_model::Named {
-            // The request's model, then the project's `.mc/handoff.md`.
+        &sessions,
+        crate::utility_choice::Named {
             for_this: requested_model
                 .as_deref()
-                .filter(|m| !m.trim().is_empty())
-                .or(settings.model.as_deref()),
-            settings: vec![crate::helper_model::setting(state)],
+                .map(str::trim)
+                .filter(|m| !m.is_empty() && !(private && general.as_deref() == Some(*m))),
+            // The project's `.mc/handoff.md`, then the General utility model.
+            settings: vec![settings.model.clone(), general.clone()],
             ..Default::default()
         },
     )
-    .ok_or(ServerError::HelperNeeded)?;
+    .ok_or_else(|| crate::utility_choice::needed(state, &sessions))?;
     let candidate_model = Some(candidate_model.as_str());
 
     if candidate_model.is_some_and(is_cli_model) {
@@ -252,12 +258,19 @@ fn finalize_handoff(
         let assistant_seed = Message::assistant(new_session.id, summary.clone());
         state.db.insert_message(&user_seed)?;
         state.db.insert_message(&assistant_seed)?;
+        state
+            .db
+            .carry_section(&prepared.source_session_id, &new_session.id)?;
         new_session
     };
 
-    let _ = state
-        .db
-        .set_preference(HANDOFF_MODEL_PREF_KEY, &prepared.selected_model_id);
+    // The General setting remembers the last model used; a Private chat's
+    // choice stays out of it.
+    if state.db.session_section(&prepared.source_session_id)? == Section::General {
+        let _ = state
+            .db
+            .set_preference(HANDOFF_MODEL_PREF_KEY, &prepared.selected_model_id);
+    }
 
     Ok(HandoffResponse {
         session,
@@ -536,7 +549,7 @@ pub struct SetHandoffModelRequest {
 }
 
 fn preference(state: &AppState, model: Option<String>) -> HandoffPreferenceResponse {
-    let off = model.is_none() && crate::helper_model::chosen_default(state).is_none();
+    let off = model.is_none() && crate::utility_choice::chosen_default(state).is_none();
     HandoffPreferenceResponse { model, off }
 }
 

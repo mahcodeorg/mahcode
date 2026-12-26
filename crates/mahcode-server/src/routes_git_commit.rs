@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::engine_bridge_summary::{
-    call_for_request, collect_summary_with_timeout, resolve_bridge_model,
+    call_for_request, collect_summary_with_timeout, resolve_draft_model,
 };
 use crate::git_runner::{GitError, GitRunOptions, git_status, run_git, run_git_raw, run_git_with};
 use crate::routes_git_review::{ApiError, GitStatusResponse, fetch_status, load_workspace};
@@ -159,13 +159,13 @@ where
         ));
     }
 
-    let selected_model_id = resolve_bridge_model(state, None).ok_or_else(|| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "helper_model_needed",
-            Some(crate::ServerError::HelperNeeded.to_string()),
-        )
-    })?;
+    let selected_model_id = resolve_draft_model(state, workspace_id).map_err(|err| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "utility_model_needed",
+                Some(err.to_string()),
+            )
+        })?;
 
     let normalized_model = selected_model_id
         .split_once('/')

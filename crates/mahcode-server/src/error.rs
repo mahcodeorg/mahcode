@@ -70,8 +70,8 @@ pub enum ServerError {
     BadRequest(String),
 
     /// A background job the user started has no model it may use.
-    #[error("Choose a helper model first")]
-    HelperNeeded,
+    #[error("Choose a utility model first. The {} one is not set.", .0.label())]
+    UtilityModelNeeded(crate::db_utility::Section),
 
     /// A utility model call failed for good: its transport retries are used
     /// up or the failure is permanent, so callers must not restart it.

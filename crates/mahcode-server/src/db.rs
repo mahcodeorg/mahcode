@@ -503,6 +503,7 @@ impl Database {
         db_migrations::migrate_provider_charges(&conn)?;
         automations::migrate_automations(&conn)?;
         crate::db_migrations_bots::migrate_bots(&conn)?;
+        crate::db_utility::migrate(&conn)?;
         crate::privacy::store::migrate(&conn)?;
         crate::db_bot_wakes::migrate_bot_wakes(&conn)?;
         crate::db_held_messages::migrate_held_messages(&conn)?;

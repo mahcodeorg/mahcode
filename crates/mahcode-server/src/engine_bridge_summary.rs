@@ -9,6 +9,8 @@ use mahcode_agent::utility_queue::Urgency;
 use mahcode_provider::CompletionRequest;
 
 use mahcode_core::SessionId;
+use crate::ServerError;
+use crate::db_utility::Section;
 use crate::AppState;
 use crate::db::SessionRecord;
 use crate::dispatch::resolve_configured_model;
@@ -28,8 +30,9 @@ fn validate_native_summary_model(state: &AppState, candidate: &str) -> Option<St
 }
 
 /// The model for a bridge summary or a git draft: the session's own
-/// `migration_summary_model`, the migration and helper settings, then what
-/// [`crate::helper_model::pick`] falls back to.
+/// `migration_summary_model`, the migration and General utility settings, then
+/// what [`crate::utility_choice::pick`] falls back to. A Private chat takes
+/// none of these, only the Private utility model.
 pub(crate) fn resolve_bridge_model(
     state: &AppState,
     session: Option<&SessionRecord>,
@@ -37,19 +40,37 @@ pub(crate) fn resolve_bridge_model(
     let usable = |m: Option<String>| m.and_then(|m| validate_native_summary_model(state, &m));
     let own = session.and_then(|s| s.migration_summary_model.clone());
     let sessions: Vec<SessionId> = session.map(|s| s.id).into_iter().collect();
-    let picked = crate::helper_model::pick(
+    let preference = |key| state.db.get_preference(key).ok().flatten();
+    let picked = crate::utility_choice::pick(
         state,
         &sessions,
-        crate::helper_model::Named {
-            for_this: usable(own).as_deref(),
-            settings: [MIGRATION_SUMMARY_MODEL_PREF_KEY, HANDOFF_MODEL_PREF_KEY]
-                .iter()
-                .map(|key| usable(state.db.get_preference(key).ok().flatten()))
-                .collect(),
+        crate::utility_choice::Named {
+            settings: [
+                own,
+                preference(MIGRATION_SUMMARY_MODEL_PREF_KEY),
+                preference(HANDOFF_MODEL_PREF_KEY),
+            ]
+            .into_iter()
+            .map(usable)
+            .collect(),
             ..Default::default()
         },
     )?;
     validate_native_summary_model(state, &picked)
+}
+
+/// The model for a git draft of a workspace: Private when any of its chats is.
+pub(crate) fn resolve_draft_model(
+    state: &AppState,
+    workspace_id: &str,
+) -> Result<String, ServerError> {
+    let section = state.db.workspace_section(workspace_id)?;
+    let picked = match section {
+        Section::General => resolve_bridge_model(state, None),
+        Section::Private => crate::utility_choice::private_setting(state)
+            .and_then(|m| validate_native_summary_model(state, &m)),
+    };
+    picked.ok_or(ServerError::UtilityModelNeeded(section))
 }
 
 /// The utility call for a prepared summary request to `model_id`. A request
