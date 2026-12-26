@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ModelInfo } from '../../api/types';
-import { privacyNote, recordsText } from './utilityNotes';
+import { FREE_PRIVATE_WARNING, isFreeModel, privacyNote, recordsText } from './utilityNotes';
 import { sectionModels, suggestions, UtilityPanel } from './UtilityPanel';
 
 const model = (id: string): ModelInfo => ({
@@ -59,5 +59,43 @@ describe('the note’s colour', () => {
   it('warns under Private only', () => {
     expect(html('private')).toContain('text-warn');
     expect(html('general')).not.toContain('text-warn');
+  });
+});
+
+describe('free models behind a gateway', () => {
+  const FREE_IDS = [
+    'wirellm/beam-free',
+    'wirellm/big-pickle',
+    'wirellm/glm-5.3:free',
+    'opencode-go/iceman-contributor-free',
+    'gateway/free',
+  ];
+  const models = [...FREE_IDS, 'gateway/main'].map(model);
+  const panel = (section: 'general' | 'private', value: string) =>
+    renderToStaticMarkup(createElement(UtilityPanel, { section, value, models, onChange: () => undefined }));
+
+  it('are never suggested for Private, but stay selectable', () => {
+    expect(suggestions('private', models, [])).toEqual(['gateway/main']);
+    expect(sectionModels('private', models).map((m) => m.id)).toEqual([...FREE_IDS, 'gateway/main']);
+    expect(FREE_IDS.every(isFreeModel)).toBe(true);
+    expect(isFreeModel('gateway/freeform-9')).toBe(false);
+    expect(isFreeModel('gateway/main')).toBe(false);
+  });
+
+  it('warn once chosen for Private, without claiming that they record', () => {
+    for (const id of FREE_IDS) {
+      expect(recordsText(id)).toBe(false);
+      expect(panel('private', id)).toContain(FREE_PRIVATE_WARNING);
+      expect(panel('general', id)).not.toContain(FREE_PRIVATE_WARNING);
+    }
+    expect(panel('private', 'gateway/main')).not.toContain(FREE_PRIVATE_WARNING);
+  });
+
+  it('leaves only the picker when nothing is left to suggest', () => {
+    const html = renderToStaticMarkup(
+      createElement(UtilityPanel, { section: 'private', value: null, models: FREE_IDS.map(model), onChange: () => undefined }),
+    );
+    expect(html).not.toContain('Suggested Private models');
+    expect(html).toContain('aria-haspopup="listbox"');
   });
 });

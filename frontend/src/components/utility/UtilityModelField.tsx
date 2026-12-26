@@ -6,7 +6,7 @@ import { SECTION_LABEL, type UtilityModels, type UtilitySection } from '../../ap
 import type { ModelInfo } from '../../api/types';
 import { openSettingsSection } from '../../lib/openSettings';
 import { ModelPicker, shortModelName } from '../session/ModelPicker';
-import { recordsText } from './utilityNotes';
+import { FREE_PRIVATE_WARNING, isFreeModel, recordsText } from './utilityNotes';
 import { sectionModels } from './UtilityPanel';
 import { CARD_TEXT } from './utilityText';
 
@@ -45,6 +45,8 @@ export function UtilityModelField({
 }) {
   const name = useId();
   const label = SECTION_LABEL[section];
+  /** The model this bot would use: its own, or the section's. */
+  const used = own ?? saved?.[section] ?? null;
   const unset = Boolean(saved && !saved[section] && (section === 'private' || saved.general_off));
   // A recording model a Private bot already has stays listed so it is shown by
   // name; no other recording model is offered.
@@ -89,6 +91,9 @@ export function UtilityModelField({
         <p className="text-xs leading-snug text-warn">
           This model records what it is sent. Choose another for a Private bot.
         </p>
+      )}
+      {section === 'private' && used && isFreeModel(used) && !recordsText(used) && (
+        <p className="text-xs leading-snug text-warn">{FREE_PRIVATE_WARNING}</p>
       )}
       {unset && !own && (
         <p className="text-xs leading-snug text-warn">

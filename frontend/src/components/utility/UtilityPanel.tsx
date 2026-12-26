@@ -7,7 +7,7 @@ import type { ModelInfo } from '../../api/types';
 import { ExternalLink } from '../onboarding/ChoiceCard';
 import { isNativeModel, ModelPicker, shortModelName } from '../session/ModelPicker';
 import { Spinner } from '../ui/primitives';
-import { privacyNote, recordsText } from './utilityNotes';
+import { FREE_PRIVATE_WARNING, isFreeModel, privacyNote, recordsText } from './utilityNotes';
 import { emptyText, FACT_LABELS, SECTION_FACTS } from './utilityText';
 
 export type Check = 'checking' | 'ok' | 'failed' | undefined;
@@ -29,7 +29,7 @@ export function sectionModels(section: UtilitySection, models: readonly ModelInf
 }
 
 /** A few models worth offering: free ones for General, the user's own for Private.
- * Nothing whose note says it keeps the text is offered for Private. */
+ * Nothing free, or whose note says it keeps the text, is offered for Private. */
 export function suggestions(
   section: UtilitySection,
   models: readonly ModelInfo[],
@@ -41,7 +41,10 @@ export function suggestions(
     const freeOnes = free.filter((id) => usable.some((m) => m.id === id)).slice(0, 2);
     return [...own.map((m) => m.id), ...freeOnes];
   }
-  return usable.filter((m) => !privacyNote(m.id).keepsText).slice(0, 3).map((m) => m.id);
+  return usable
+    .filter((m) => !isFreeModel(m.id) && !privacyNote(m.id).keepsText)
+    .slice(0, 3)
+    .map((m) => m.id);
 }
 
 export function UtilityPanel({
@@ -157,6 +160,9 @@ export function UtilityPanel({
               </span>
             ))}
           </p>
+        )}
+        {section === 'private' && value && isFreeModel(value) && (
+          <p className="text-xs leading-relaxed text-warn">{FREE_PRIVATE_WARNING}</p>
         )}
         <p role="status" className="flex items-center gap-1.5 text-xs text-muted empty:hidden">
           {value && check === 'checking' && (

@@ -105,6 +105,17 @@ describe('a bot’s utility model', () => {
     await view.done();
   });
 
+  it('warns when a Private bot would use a free model behind a gateway, its own or the default', async () => {
+    for (const [patch, saved] of [
+      [{ utility: 'private', compactor_model: 'wirellm/big-pickle' }, SAVED],
+      [{ utility: 'private' }, { ...SAVED, private: 'wirellm/beam-free' }],
+    ] as const) {
+      const view = await open(patch, saved);
+      expect(card(view.host, 'private').textContent).toContain('may record text');
+      await view.done();
+    }
+  });
+
   it('links to the Utility models page when work waits', async () => {
     const spy = vi.spyOn(openSettings, 'openSettingsSection').mockImplementation(() => undefined);
     const view = await open({ utility: 'private' });
