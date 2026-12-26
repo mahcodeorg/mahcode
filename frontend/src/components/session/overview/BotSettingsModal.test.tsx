@@ -52,7 +52,7 @@ describe('BotSettingsModal (BotSettingsForm)', () => {
 
     // Shared tonal SettingsShell framing & colored icon tiles (default taller size)
     expect(html).toContain('role="dialog"');
-    expect(html).toContain('sm:h-[min(780px,86vh)]');
+    expect(html).toContain('sm:h-[max(min(780px,86vh),70vh)]');
     expect(html).toContain('sm:max-w-[1040px]');
     expect(html).toContain('md:w-56');
     expect(html).toContain('rounded-r-full bg-accent');

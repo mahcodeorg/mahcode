@@ -13,6 +13,7 @@
 - A fork keeps its source's own model unless changed; clearing it sends `compactor_model: ""`.
 - First launch: one intro line, "Why it matters", then two panels that compare row by row. Shared wording is in `utility/utilityText.ts`.
 - Private never suggests a free model id (`:free`, `-free`, `/free`, `big-pickle`), from any provider or gateway. It stays selectable, with a "may record text" warning. `recordsText` and the backend rule are unchanged.
+- Settings and Bot settings are `max(min(780px, 86vh), 70vh)` tall from `sm` up: taller only where 70% of the screen is more than before.
 - Frontend only. Checked in headless Chrome against a throwaway daemon (desktop dark and light, 360 px); no LLM calls. Not checked on a phone or WebKit, or with a screen reader.
 
 ### Utility models: General and Private; no unasked free model (2026-12-26)
