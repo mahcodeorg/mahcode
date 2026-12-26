@@ -13,6 +13,12 @@
 - With no saved server the app finds mahcode by itself (the page's origin, then `127.0.0.1:4040`), keeps looking while the page is visible, and says what is wrong when something answers but cannot be used. The daemon allows the macOS app origin `mahcode-app://app` by default.
 - Known: the default `kilo/nvidia/nemotron-3-ultra-550b-a55b:free` answered 404 on this date, and background jobs still fall back to it when no helper model is chosen.
 
+### Bot Context: clean-up retires old items (2026-12-26)
+
+- Age is now evidence (`stale`) for the clean-up model, never an automatic expiry. An item must be unstated for 48 h; pinned, user-edited or restored items, secret reminders, rule-worded preferences, decisions and key facts, and put-off or waiting items are refused in code. One-third cap (evidenced removals first) and the judge stay. The history reads "… — not mentioned for N days".
+- Ages count from the source message, not the reading (`bot_context_age.rs`). No rows rewritten.
+- On copies of five real pages with `wirellm/main`: idle pages lose old price snapshots and sometimes a dead question; the busiest page still keeps almost everything. The model is cautious. Ages in the extraction prompt changed nothing and were left out.
+
 ### Bot Context: paged history and old items (2026-12-26)
 
 - `GET /api/bots/{id}/context/changes` takes `before=<change id>` and returns `next_cursor` (null at the end); `limit` and `changes` are unchanged. A cursor that is not this bot's answers 400 `bad_cursor`. New index `(bot_id, created_at)`.

@@ -106,6 +106,7 @@ pub mod routes_bots;
 mod routes_bot_context;
 pub mod db_bot_context;
 pub mod bot_context;
+mod bot_context_age;
 pub(crate) mod bot_context_edit;
 mod bot_context_extract;
 pub(crate) mod bot_context_inject;
