@@ -1,12 +1,13 @@
 //! Cross-origin access for standalone clients (Capacitor/Android, Vite dev).
 //!
+//! The native macOS app ([`MAC_APP_ORIGIN`]) is always allowed.
+//!
 //! The daemon normally rejects cross-origin browser requests to `/api/ws` and
 //! unsafe methods (see [`crate::api_auth::require_bearer`]). Operators can
 //! opt specific origins in with `MAHCODE_ALLOWED_ORIGINS`, a comma-separated
 //! list of exact origins such as
 //! `https://localhost,capacitor://localhost,http://localhost:5173`. Custom
-//! schemes match exactly too: the native macOS app's origin is
-//! `mahcode-app://app`.
+//! schemes match exactly too.
 //!
 //! `*` means "any origin" and is honored **only when an API token is
 //! configured**: a wildcard without a token would let every web page the user
@@ -28,6 +29,12 @@ use axum::http::{
     },
 };
 use axum::response::{IntoResponse, Response};
+
+/// Origin of the native macOS app, allowed without configuration so it reaches
+/// the daemon on the same Mac. No web page can have this origin, and a local
+/// program can call the daemon without any. Token rules apply to it as to every
+/// allowlisted origin.
+pub const MAC_APP_ORIGIN: &str = "mahcode-app://app";
 
 /// Environment variable holding the comma-separated origin allowlist.
 pub const ALLOWED_ORIGINS_ENV: &str = "MAHCODE_ALLOWED_ORIGINS";
@@ -60,11 +67,17 @@ impl AllowedOrigins {
         origins
     }
 
-    /// Read [`ALLOWED_ORIGINS_ENV`]; unset means an empty allowlist.
+    /// Read [`ALLOWED_ORIGINS_ENV`], on top of [`MAC_APP_ORIGIN`].
     pub fn from_env() -> Self {
-        std::env::var(ALLOWED_ORIGINS_ENV)
-            .map(|raw| Self::parse(&raw))
-            .unwrap_or_default()
+        Self::parse(&std::env::var(ALLOWED_ORIGINS_ENV).unwrap_or_default()).with_mac_app()
+    }
+
+    /// Also allow the native macOS app.
+    pub fn with_mac_app(mut self) -> Self {
+        if !self.exact.iter().any(|origin| origin == MAC_APP_ORIGIN) {
+            self.exact.push(MAC_APP_ORIGIN.to_string());
+        }
+        self
     }
 
     /// Whether no origin is allowlisted.

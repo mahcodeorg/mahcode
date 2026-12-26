@@ -37,6 +37,9 @@ import { sortManagedSessions } from '../session/overview/ManagedSessionsModal';
 import { useAutomations } from '../automations/useAutomations';
 import { toast, Toaster } from '../ui/Toast';
 import { useSidebarWidth } from './SidebarResizer';
+import { OnboardingFlow } from '../onboarding/OnboardingFlow';
+import { useOnboarding } from '../onboarding/useOnboarding';
+import { focusComposer } from '../onboarding/focusComposer';
 import { useServerTabs } from './useServerTabs';
 import { useShellPalette } from './useShellPalette';
 import { useStatusBarData } from './useStatusBarData';
@@ -270,6 +273,27 @@ export function WorkspaceInner({
     setSettingsInitialSection(undefined);
     setSettingsOpen(true);
   }, [setDrawerOpen]);
+
+  const leaveSettings = useCallback(() => {
+    setSettingsOpen(false);
+    setSettingsInitialSection(undefined);
+    setDrawerOpen(false);
+    // Also drops a `#/settings` address, so a reload doesn't reopen it.
+    if (parseSettingsHash(window.location.hash) !== null) window.history.replaceState(null, '', '#/');
+  }, [setDrawerOpen]);
+  const setup = useOnboarding(api, leaveSettings);
+  const openBotChat = useCallback(
+    async (created: BotView) => {
+      // The session has to be listed before it can be opened.
+      const session = await api.getSession(created.session_id).catch(() => null);
+      if (session) data.upsertSession(session);
+      setup.close();
+      actions.openSession(created.session_id, session?.workspace_id ?? null);
+      focusComposer();
+      void data.refresh();
+    },
+    [api, setup, data, actions],
+  );
 
   const [createBotProjectId, setCreateBotProjectId] = useState<string | null>(null);
   const [creatingPersonalBot, setCreatingPersonalBot] = useState(false);
@@ -659,6 +683,16 @@ export function WorkspaceInner({
       actions={botActions}
       onForkBot={handleForkBot}
     >
+      {setup.open ? (
+        <OnboardingFlow
+          api={api}
+          serverId={server.id}
+          createBot={bots.createBot}
+          createPersonalBot={bots.createPersonalBot}
+          onCreated={(bot) => void openBotChat(bot)}
+          onSkip={setup.close}
+        />
+      ) : (
       <WorkspaceView
         desktop={desktop}
         sidebarOpen={panels.sidebar_open}
@@ -718,6 +752,7 @@ export function WorkspaceInner({
             onOpenMenu={() => (desktop ? toggleSidebar() : setDrawerOpen(true))}
             onEditServer={editServer}
             onNewSession={() => setCreating('session')}
+            onCreateFirstBot={setup.supported && !bots.loading && bots.bots.length === 0 ? setup.start : undefined}
             draft={autoRoute ? null : draft.draft}
             draftLabel={draft.draft ? draftLabel(draft.draft, tree.workspaces, data.projects) : null}
             onNewDraft={(model) => (layoutWorkspaceId ? draft.openInWorkspace(layoutWorkspaceId, model) : setCreating('session'))}
@@ -771,6 +806,7 @@ export function WorkspaceInner({
           ) : null
         }
       />
+      )}
       <WorkspaceDialogs
         api={api}
         socket={socket}

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { normalizeBaseUrl, validateDraft, type ServerConfig, type ServerDraft } from '../../store/servers';
 import { defaultRememberToken } from '../../store/platformVault';
-import { currentPlatform } from '../../lib/platform';
+import { LOOPBACK_URL } from '../../lib/localDaemon';
+import { currentPlatform, isCapacitorNative } from '../../lib/platform';
 import { TOKEN_TRANSPORT_MESSAGE, canSendToken } from '../../store/tokenPolicy';
 import { Button, Field, inputClass } from '../ui/primitives';
 import { Sheet } from '../ui/Sheet';
@@ -119,16 +120,14 @@ export function ServerForm({
   );
 }
 
-/** When served over http(s) (dev server or daemon), default to the current origin. */
-function defaultBaseUrl(): string {
+/** The page's own origin when served over http(s), else this computer. */
+export function defaultBaseUrl(): string {
   try {
     const { protocol, origin } = window.location;
-    if (protocol === 'http:' || protocol === 'https:') {
-      if (origin.includes('localhost') && !import.meta.env.DEV) return 'http://127.0.0.1:4040';
-      return origin;
-    }
+    // The phone apps serve the page from their own shell.
+    if (!isCapacitorNative() && (protocol === 'http:' || protocol === 'https:')) return origin;
   } catch {
     /* ignore */
   }
-  return 'http://127.0.0.1:4040';
+  return LOOPBACK_URL;
 }

@@ -1,0 +1,347 @@
+//! The daemon's side of the first-launch flow: whether to show it, what the
+//! computer is ready to run, and the folder of the first project.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::db::Database;
+use crate::error::ServerError;
+
+/// The preference holding how far the first-launch flow got.
+pub(crate) const STATE_KEY: &str = "onboarding";
+/// Set on a daemon that was already in use, so the flow never appears there.
+const EXISTING: &str = "existing";
+pub(crate) const STARTED: &str = "started";
+/// The states a client may save.
+pub(crate) const CLIENT_STATES: [&str; 3] = [STARTED, "completed", "skipped"];
+
+/// Free models that answer without a key, best first. NVIDIA publishes the
+/// terms of both, which is what the flow links to.
+const FREE_MODELS: [&str; 2] = [
+    "kilo/nvidia/nemotron-3.5-super-vl:free",
+    "kilo/nvidia/nemotron-3.5-lightning:free",
+];
+
+const STATUS_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub(crate) struct Progress {
+    pub state: Option<String>,
+    /// Whether clients open the flow by themselves.
+    pub show: bool,
+    pub has_bots: bool,
+}
+
+struct Usage {
+    projects: bool,
+    bots: bool,
+    sessions: bool,
+}
+
+fn usage(db: &Database) -> Result<Usage, ServerError> {
+    Ok(Usage {
+        projects: !db.list_projects()?.is_empty(),
+        bots: !db.list_bots(None)?.is_empty(),
+        sessions: !db.list_sessions(None)?.is_empty(),
+    })
+}
+
+/// Where the flow stands. A daemon found in use without a saved state is
+/// recorded as existing, so emptying it later does not bring the flow up.
+/// Called at daemon start and on every read.
+pub(crate) fn progress(db: &Database) -> Result<Progress, ServerError> {
+    let mut state = db.get_preference(STATE_KEY)?;
+    let used = usage(db)?;
+    if state.is_none() && (used.projects || used.bots || used.sessions) {
+        db.set_preference(STATE_KEY, EXISTING)?;
+        state = Some(EXISTING.to_string());
+    }
+    let show = match state.as_deref() {
+        None => true,
+        // A project without a bot is the flow stopped half way.
+        Some(STARTED) => !used.bots && !used.sessions,
+        Some(_) => false,
+    };
+    Ok(Progress {
+        state,
+        show,
+        has_bots: used.bots,
+    })
+}
+
+/// Save what a client reports. A finished flow is never reopened by itself.
+pub(crate) fn save(db: &Database, state: &str) -> Result<(), ServerError> {
+    if !CLIENT_STATES.contains(&state) {
+        return Err(ServerError::BadRequest(format!(
+            "unknown onboarding state '{state}'"
+        )));
+    }
+    let saved = db.get_preference(STATE_KEY)?;
+    if state == STARTED && saved.as_deref().is_some_and(|s| s != STARTED) {
+        return Ok(());
+    }
+    db.set_preference(STATE_KEY, state)
+}
+
+/// What is known about a CLI engine on this computer.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EngineStatus {
+    Ready,
+    SignedOut,
+    /// Installed; whether it is signed in cannot be told.
+    Installed,
+    NotFound,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Engine {
+    pub id: &'static str,
+    pub status: EngineStatus,
+}
+
+/// `claude auth status` prints JSON with `loggedIn`.
+pub(crate) fn claude_status(stdout: &str) -> EngineStatus {
+    let logged_in = serde_json::from_str::<serde_json::Value>(stdout.trim())
+        .ok()
+        .and_then(|value| value.get("loggedIn")?.as_bool());
+    match logged_in {
+        Some(true) => EngineStatus::Ready,
+        Some(false) => EngineStatus::SignedOut,
+        None => EngineStatus::Installed,
+    }
+}
+
+/// `codex login status` succeeds when signed in and says "Not logged in" when not.
+pub(crate) fn codex_status(success: bool, output: &str) -> EngineStatus {
+    if success {
+        EngineStatus::Ready
+    } else if output.to_ascii_lowercase().contains("not logged in") {
+        EngineStatus::SignedOut
+    } else {
+        EngineStatus::Installed
+    }
+}
+
+async fn output_of(mut command: tokio::process::Command) -> Option<std::process::Output> {
+    command.stdin(Stdio::null()).kill_on_drop(true);
+    tokio::time::timeout(STATUS_TIMEOUT, command.output())
+        .await
+        .ok()?
+        .ok()
+}
+
+async fn claude() -> EngineStatus {
+    let Some(binary) = crate::dispatch_external::find_claude_binary() else {
+        return EngineStatus::NotFound;
+    };
+    let mut command = tokio::process::Command::new(binary);
+    crate::claude_auth::apply(&mut command).await;
+    command.args(["auth", "status"]);
+    output_of(command)
+        .await
+        .map_or(EngineStatus::Installed, |out| {
+            claude_status(&String::from_utf8_lossy(&out.stdout))
+        })
+}
+
+async fn codex() -> EngineStatus {
+    let Some(binary) = crate::codex_discovery::find_codex_binary() else {
+        return EngineStatus::NotFound;
+    };
+    let mut command = tokio::process::Command::new(binary);
+    command.args(["login", "status"]);
+    output_of(command)
+        .await
+        .map_or(EngineStatus::Installed, |out| {
+            let text = [out.stdout, out.stderr].concat();
+            codex_status(out.status.success(), &String::from_utf8_lossy(&text))
+        })
+}
+
+/// `agy` has no way to ask whether it is signed in.
+fn antigravity() -> EngineStatus {
+    match crate::antigravity_discovery::find_agy_binary() {
+        Some(_) => EngineStatus::Installed,
+        None => EngineStatus::NotFound,
+    }
+}
+
+pub(crate) async fn engines() -> Vec<Engine> {
+    let (claude, codex) = tokio::join!(claude(), codex());
+    vec![
+        Engine {
+            id: "claude-code",
+            status: claude,
+        },
+        Engine {
+            id: "codex",
+            status: codex,
+        },
+        Engine {
+            id: "antigravity",
+            status: antigravity(),
+        },
+    ]
+}
+
+/// The free models the daemon lists, best first.
+pub(crate) fn free_models(listed: impl Fn(&str) -> bool) -> Vec<String> {
+    FREE_MODELS
+        .into_iter()
+        .filter(|id| listed(id))
+        .map(str::to_string)
+        .collect()
+}
+
+pub(crate) fn home_dir() -> Result<PathBuf, ServerError> {
+    std::env::home_dir().ok_or_else(|| ServerError::BadRequest("no home folder".into()))
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Folder {
+    pub name: String,
+    pub path: String,
+    pub git: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Listing {
+    pub path: String,
+    pub parent: Option<String>,
+    pub git: bool,
+    pub folders: Vec<Folder>,
+    pub truncated: bool,
+}
+
+const MAX_FOLDERS: usize = 500;
+
+fn is_git(path: &Path) -> bool {
+    path.join(".git").exists()
+}
+
+/// The visible folders inside `path`.
+pub(crate) fn list_folders(path: &Path) -> Result<Listing, ServerError> {
+    let entries = std::fs::read_dir(path).map_err(|error| folder_error(path, &error))?;
+    let mut folders: Vec<Folder> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            (!name.starts_with('.')).then(|| Folder {
+                git: is_git(&entry.path()),
+                path: entry.path().to_string_lossy().into_owned(),
+                name,
+            })
+        })
+        .collect();
+    folders.sort_by_key(|folder| folder.name.to_lowercase());
+    let truncated = folders.len() > MAX_FOLDERS;
+    folders.truncate(MAX_FOLDERS);
+    Ok(Listing {
+        path: path.to_string_lossy().into_owned(),
+        parent: path.parent().map(|p| p.to_string_lossy().into_owned()),
+        git: is_git(path),
+        folders,
+        truncated,
+    })
+}
+
+fn folder_error(path: &Path, error: &std::io::Error) -> ServerError {
+    let path = path.display();
+    ServerError::BadRequest(match error.kind() {
+        std::io::ErrorKind::NotFound => format!("There is no folder at {path}."),
+        std::io::ErrorKind::PermissionDenied => format!("mahcode may not open {path}."),
+        std::io::ErrorKind::NotADirectory => format!("{path} is a file, not a folder."),
+        _ => format!("Could not open {path}: {error}"),
+    })
+}
+
+/// An existing folder as typed, `~` expanded, as an absolute real path.
+pub(crate) fn existing_folder(typed: &str, home: &Path) -> Result<PathBuf, ServerError> {
+    let typed = typed.trim();
+    let path = match typed.strip_prefix('~') {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => PathBuf::from(typed),
+    };
+    if !path.is_absolute() {
+        return Err(ServerError::BadRequest(
+            "Enter the full path of the folder, starting with / or ~.".into(),
+        ));
+    }
+    let real = path
+        .canonicalize()
+        .map_err(|error| folder_error(&path, &error))?;
+    if !real.is_dir() {
+        return Err(ServerError::BadRequest(format!(
+            "{} is a file, not a folder.",
+            path.display()
+        )));
+    }
+    Ok(real)
+}
+
+/// A folder name from a project name.
+pub(crate) fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars() {
+        if c.is_alphanumeric() {
+            out.extend(c.to_lowercase());
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let out: String = out.trim_end_matches('-').chars().take(40).collect();
+    if out.is_empty() {
+        "project".into()
+    } else {
+        out
+    }
+}
+
+/// Make a new, empty folder under `root`, never reusing one with content.
+pub(crate) fn new_folder(root: &Path, name: &str) -> Result<PathBuf, ServerError> {
+    let base = slug(name);
+    std::fs::create_dir_all(root).map_err(|error| folder_error(root, &error))?;
+    for n in 1..100 {
+        let candidate = root.join(if n == 1 {
+            base.clone()
+        } else {
+            format!("{base}-{n}")
+        });
+        match std::fs::create_dir(&candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let empty =
+                    std::fs::read_dir(&candidate).is_ok_and(|mut entries| entries.next().is_none());
+                if empty {
+                    return Ok(candidate);
+                }
+            }
+            Err(error) => return Err(folder_error(&candidate, &error)),
+        }
+    }
+    Err(ServerError::BadRequest(format!(
+        "Too many folders are already named {base}."
+    )))
+}
+
+/// Start git in a folder mahcode made, so changes can be reviewed. Best effort.
+pub(crate) async fn git_init(path: &Path) -> bool {
+    let mut command = tokio::process::Command::new("git");
+    command.arg("init").current_dir(path);
+    output_of(command)
+        .await
+        .is_some_and(|out| out.status.success())
+}
+
+pub(crate) fn has_git(path: &Path) -> bool {
+    path.ancestors().any(is_git)
+}
+
+#[cfg(test)]
+#[path = "onboarding_tests.rs"]
+mod tests;

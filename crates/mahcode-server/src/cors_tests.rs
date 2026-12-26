@@ -17,7 +17,7 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 
-use crate::cors::AllowedOrigins;
+use crate::cors::{AllowedOrigins, MAC_APP_ORIGIN};
 use crate::routes::{AppState, build_router_with_cors};
 use crate::{Database, TranscriptManager};
 
@@ -303,9 +303,6 @@ async fn websocket_rejects_access_token_query_parameter() {
     }
 }
 
-/// Origin of the native macOS thin client (`macos/`): a custom URL scheme
-/// served by its WKURLSchemeHandler.
-const MAC_APP_ORIGIN: &str = "mahcode-app://app";
 
 #[test]
 fn custom_scheme_origin_of_the_mac_app_can_be_allowlisted() {
@@ -349,5 +346,48 @@ async fn websocket_upgrade_from_allowlisted_mac_app_origin_is_accepted() {
     let (_socket, response) = connect_async(request)
         .await
         .expect("allowlisted custom-scheme origin upgrades");
+    assert_eq!(response.status(), 101);
+}
+
+#[tokio::test]
+async fn mac_app_is_allowed_by_default_and_nothing_else_is() {
+    let origins = AllowedOrigins::default().with_mac_app();
+    for other in [
+        "https://localhost",
+        "capacitor://localhost",
+        "mahcode-app://evil",
+        "mahcode-app://app.example",
+        "http://app",
+        "null",
+        "*",
+        "https://example.test",
+    ] {
+        assert!(!origins.allows(other, true), "{other}");
+    }
+    let open = build_router_with_cors(state(), None, false, origins.clone());
+    let health = send(&open, "GET", "/api/health", MAC_APP_ORIGIN, None).await;
+    assert_eq!(health.status(), StatusCode::OK);
+    assert_eq!(allow_origin(&health), Some(MAC_APP_ORIGIN));
+    let other = send(&open, "GET", "/api/health", "https://localhost", None).await;
+    assert!(allow_origin(&other).is_none());
+    let ws = send(&open, "GET", "/api/ws", "capacitor://localhost", None).await;
+    assert_eq!(ws.status(), StatusCode::FORBIDDEN);
+
+    // A configured token is required from it, as from any allowlisted origin.
+    let guarded = build_router_with_cors(state(), Some(TOKEN.into()), false, origins);
+    let missing = send(&guarded, "GET", "/api/health", MAC_APP_ORIGIN, None).await;
+    assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(allow_origin(&missing), Some(MAC_APP_ORIGIN));
+}
+
+#[tokio::test]
+async fn websocket_from_the_mac_app_upgrades_by_default() {
+    let origins = AllowedOrigins::default().with_mac_app();
+    let url = serve(build_router_with_cors(state(), None, false, origins)).await;
+    let mut request = url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", MAC_APP_ORIGIN.parse().unwrap());
+    let (_socket, response) = connect_async(request).await.expect("upgrades");
     assert_eq!(response.status(), 101);
 }

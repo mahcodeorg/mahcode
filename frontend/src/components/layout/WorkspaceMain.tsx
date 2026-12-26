@@ -60,6 +60,8 @@ export interface WorkspaceMainProps {
   onOpenMenu: () => void;
   onEditServer: () => void;
   onNewSession: () => void;
+  /** Set while there are no bots: the empty pane offers to make one. */
+  onCreateFirstBot?: () => void;
   /** Unsent new-session draft; takes over the main pane. */
   draft?: SessionDraft | null;
   draftLabel?: string | null;
@@ -149,6 +151,7 @@ export function WorkspaceMain(p: WorkspaceMainProps) {
         notice={<AuthNotice state={p.auth.state} now={p.auth.now} relay={p.relayed} onEditServer={p.onEditServer} />}
         onMenu={p.onOpenMenu}
         onNew={p.onNewSession}
+        onCreateBot={p.onCreateFirstBot}
       />
     );
   }

@@ -1,4 +1,6 @@
+import { requestSetup } from '../../../lib/openSetup';
 import { updateAppSettings, useAppSettings } from '../../../store/appSettings';
+import { Button } from '../../ui/primitives';
 import { Segmented } from '../../ui/Segmented';
 import { STATUS_BAR_ITEMS, isItemVisible, toggleItem } from '../../shell/statusBarItems';
 import { Switch } from '../../ui/Switch';
@@ -25,6 +27,12 @@ export function GeneralSection({ ui }: { ui?: UiPrefsAccess }) {
             value={settings.sendOnEnter ? 'enter' : 'mod-enter'}
             onChange={(value) => updateAppSettings({ sendOnEnter: value === 'enter' })}
           />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="First steps">
+        <SettingRow title="Set up mahcode" hint="Choose your AI and the helper model, and make a bot.">
+          <Button onClick={requestSetup}>Open</Button>
         </SettingRow>
       </SettingsGroup>
 

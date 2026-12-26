@@ -1,4 +1,4 @@
-import { CheckCircle2, ChevronRight, Link2, Pencil, Plus, Server, Smartphone, Trash2, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, Link2, Pencil, Plus, Server, Smartphone, Trash2, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { MISSING_PAIRING_MESSAGE, apiClientFor } from '../../api/transportFor';
 import { RELAY_REVOKED_MESSAGE, TOKEN_REJECTED_MESSAGE, getAuthState, throttledMessage } from '../../store/authState';
@@ -22,6 +22,7 @@ export function ServersScreen({
   onDelete,
   onConnect,
   onPair,
+  onBack,
 }: {
   servers: ServerConfig[];
   storageWarning?: string | null;
@@ -31,6 +32,8 @@ export function ServersScreen({
   onConnect: (server: ServerConfig, version: string) => void;
   /** Open the relay pairing screen (scan QR / paste link). */
   onPair: () => void;
+  /** Back to the first-launch screen, when that is where we came from. */
+  onBack?: () => void;
 }) {
   const [editing, setEditing] = useState<ServerConfig | 'new' | null>(null);
   const [tokenPrompt, setTokenPrompt] = useState<string | null>(null);
@@ -88,16 +91,24 @@ export function ServersScreen({
           </div>
           <div>
             <h1 className="text-xl font-semibold tracking-tight">mahcode</h1>
-            <p className="text-sm text-muted">Choose a daemon to connect to.</p>
+            <p className="text-sm text-muted">
+              {servers.length === 0 ? 'Connect to mahcode on another computer.' : 'Choose a daemon to connect to.'}
+            </p>
           </div>
         </div>
+
+        {onBack && (
+          <Button variant="ghost" className="mb-3 -ml-3" onClick={onBack}>
+            <ArrowLeft className="h-4 w-4" /> Back
+          </Button>
+        )}
 
         {storageWarning && <p className="mb-4 text-sm text-danger">{storageWarning}</p>}
 
         {servers.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-surface/50 p-8 text-center">
             <p className="mx-auto mb-5 max-w-sm text-sm text-muted">
-              No servers configured yet. Add the address of a running mahcode daemon, or pair with a computer through the relay.
+              Nothing saved yet. Add the address of a computer running mahcode, or pair with it through the relay.
             </p>
             <div className="flex flex-wrap justify-center gap-2">
               <Button variant="primary" onClick={() => edit('new')}>

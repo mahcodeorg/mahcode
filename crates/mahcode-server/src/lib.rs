@@ -163,7 +163,9 @@ pub mod message_origin;
 #[path = "message_origin_tests.rs"]
 mod message_origin_tests;
 pub mod routes_ui_state;
+mod onboarding;
 pub mod routes_modules;
+mod routes_onboarding;
 pub mod workspace_create;
 mod workspace_launch;
 #[cfg(test)]

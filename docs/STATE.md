@@ -6,6 +6,13 @@
 
 ---
 
+### First launch: set up mahcode and create a first bot (2026-12-26)
+
+- Three steps (your AI, helper model, first bot) on a daemon with no projects, bots or sessions. The daemon keeps the state (`GET/PUT /api/onboarding`), so other devices do not show it again; installs with data are marked `existing` and never see it by surprise. Settings > General > "Set up mahcode" reopens it. After Skip the empty state offers "Create your first bot".
+- New routes: `/api/onboarding/setup` (engine status), `/check-model`, `/folders`, `/project`. Nothing changes which model an existing install uses; "Decide later" saves nothing.
+- With no saved server the app finds mahcode by itself (the page's origin, then `127.0.0.1:4040`), keeps looking while the page is visible, and says what is wrong when something answers but cannot be used. The daemon allows the macOS app origin `mahcode-app://app` by default.
+- Known: the default `kilo/nvidia/nemotron-3-ultra-550b-a55b:free` answered 404 on this date, and background jobs still fall back to it when no helper model is chosen.
+
 ### Bot Context: paged history and old items (2026-12-26)
 
 - `GET /api/bots/{id}/context/changes` takes `before=<change id>` and returns `next_cursor` (null at the end); `limit` and `changes` are unchanged. A cursor that is not this bot's answers 400 `bad_cursor`. New index `(bot_id, created_at)`.

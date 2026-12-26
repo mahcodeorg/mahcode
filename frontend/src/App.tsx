@@ -3,6 +3,7 @@ import { apiClientFor, releaseTransport } from './api/transportFor';
 import { Workspace } from './components/layout/Workspace';
 import { Spinner } from './components/ui/primitives';
 
+const FirstRunScreen = lazy(() => import('./components/servers/FirstRunScreen').then((m) => ({ default: m.FirstRunScreen })));
 const PairScreen = lazy(() => import('./components/servers/PairScreen').then((m) => ({ default: m.PairScreen })));
 const ServersScreen = lazy(() => import('./components/servers/ServersScreen').then((m) => ({ default: m.ServersScreen })));
 import {
@@ -22,6 +23,8 @@ import { platformVault } from './store/platformVault';
 import { clearTokenRejected, getAuthState } from './store/authState';
 import { usePairingDeepLinks } from './lib/deepLinks';
 import type { PairingResult } from './relay/pairing';
+import { useLocalDaemon } from './hooks/useLocalDaemon';
+import { deviceKind, localServerName } from './lib/localDaemon';
 
 interface Connection {
   server: ServerConfig;
@@ -34,6 +37,10 @@ export function App() {
   const [servers, setServers] = useState<ServerConfig[]>([]);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [restoring, setRestoring] = useState(true);
+  /** No server was saved at launch: look for the local one. */
+  const [looking, setLooking] = useState(false);
+  /** First launch, but the person asked for the server list. */
+  const [showServers, setShowServers] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   /** Pairing screen: `''` = blank, a link = pre-filled (deep link). */
   const [pairing, setPairing] = useState<string | null>(null);
@@ -52,8 +59,8 @@ export function App() {
   );
 
   // Load servers (migrating legacy tokens), then re-enter the last used server
-  // if it is still reachable and its token is available. On first launch (no
-  // servers configured yet), probe localhost:4040 and auto-connect if live.
+  // if it is still reachable and its token is available. With no server saved,
+  // the local one is looked for (see `useLocalDaemon` below).
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -63,27 +70,8 @@ export function App() {
       const id = loadSelectedServerId(store);
       const server = id ? loaded.find((s) => s.id === id) : undefined;
       if (!server || needsToken(server)) {
-        if (loaded.length === 0) {
-          const probeServer: ServerConfig = { id: 'local-probe', name: 'Local', baseUrl: 'http://127.0.0.1:4040' };
-          try {
-            const health = await Promise.race([
-              apiClientFor(probeServer).health(),
-              new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000)),
-            ]);
-            if (!cancelled) {
-              const next = addServer([], { name: 'Local', baseUrl: 'http://127.0.0.1:4040' });
-              const local = next[0]!;
-              versions.current.set(local.id, health.version);
-              saveSelectedServerId(store, local.id);
-              setServers(next);
-              void repo.persist(next, local);
-              setConnection({ server: local, version: health.version });
-            }
-          } catch {
-            releaseTransport(probeServer.id);
-          }
-        }
-        if (!cancelled) setRestoring(false);
+        setLooking(loaded.length === 0);
+        setRestoring(false);
         return;
       }
       try {
@@ -99,6 +87,18 @@ export function App() {
       cancelled = true;
     };
   }, []);
+
+  // First launch: no server saved. Stops once one is added by any route.
+  const searching = looking && servers.length === 0 && !connection;
+  const probe = useLocalDaemon(searching, ({ baseUrl, version }) => {
+    const next = addServer([], { name: localServerName(baseUrl), baseUrl });
+    const local = next[0]!;
+    versions.current.set(local.id, version);
+    saveSelectedServerId(store, local.id);
+    setServers(next);
+    void repo.persist(next, local);
+    setConnection({ server: local, version });
+  });
 
   const save = (next: ServerConfig[], id: string) => persist(next, next.find((s) => s.id === id));
 
@@ -197,7 +197,7 @@ export function App() {
       </Suspense>
     ) : null;
 
-  if (restoring) {
+  if (restoring || (searching && !probe)) {
     return (
       <div className="app-shell flex items-center justify-center text-muted">
         <Spinner className="h-5 w-5" />
@@ -231,6 +231,23 @@ export function App() {
     );
   }
 
+  if (searching && probe && probe.kind !== 'ok' && !showServers) {
+    return (
+      <>
+        <Suspense fallback={null}>
+          <FirstRunScreen
+            probe={probe}
+            device={deviceKind()}
+            onOtherComputer={() => setShowServers(true)}
+            onPair={() => setPairing('')}
+            onAddWithToken={addAndSwitch}
+          />
+        </Suspense>
+        {pairScreen}
+      </>
+    );
+  }
+
   return (
     <>
       <Suspense
@@ -255,6 +272,7 @@ export function App() {
           }}
           onConnect={connect}
           onPair={() => setPairing('')}
+          onBack={searching ? () => setShowServers(false) : undefined}
         />
       </Suspense>
       {pairScreen}

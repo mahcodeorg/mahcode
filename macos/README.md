@@ -25,23 +25,18 @@ downloaded from elsewhere needs a right-click, then Open, the first time.
 
 ## Connecting to a daemon
 
-The page is served from the custom origin `mahcode-app://app`. A daemon must
-allow that origin, just as it allows the Android app's `https://localhost`. Put it
-in the git-ignored `local.env` at the repository root (template:
-`local.env.example`), which `mahcode server install` copies into
-`~/.config/mahcode/daemon.env` for the daemon service:
+The page is served from the custom origin `mahcode-app://app`, which every daemon
+allows by default. With no server saved, the app connects to the mahcode on the
+same Mac by itself (`127.0.0.1:4040`); no address and no setting are needed. A
+daemon with `MAHCODE_API_TOKEN` set still asks for the token.
 
-```sh
-MAHCODE_ALLOWED_ORIGINS=https://localhost,mahcode-app://app
-```
+A daemon older than this default has to list the origin: add it to
+`MAHCODE_ALLOWED_ORIGINS` (see
+[`docs/guides/local-config.md`](../docs/guides/local-config.md)), then run
+`mahcode server install && mahcode server restart`. The daemon runs under
+launchd, so macOS attributes its permission prompts to `mahcode` itself.
 
-Then run `mahcode server install && mahcode server restart` (or
-`./scripts/daemon.sh deploy`). The daemon runs under launchd, so macOS attributes
-its permission prompts to `mahcode` itself. See
-[`docs/guides/local-config.md`](../docs/guides/local-config.md).
-
-The Helm chart's default `allowedOrigins` already includes it. Relay
-connections need no origin setting, because the relay does not check `Origin`.
+Relay connections need no origin setting, because the relay does not check `Origin`.
 
 ## How it works
 

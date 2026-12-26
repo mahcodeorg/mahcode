@@ -33,4 +33,5 @@ pub fn router() -> Router<AppState> {
         .merge(crate::routes_terminals::terminal_routes())
         .merge(crate::routes_combine::combine_routes())
         .merge(crate::browser_pin::browser_routes())
+        .merge(crate::routes_onboarding::onboarding_routes())
 }

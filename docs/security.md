@@ -89,7 +89,8 @@ same trust rule decides whether `X-Forwarded-Proto: https` is believed.
 
 - Cross-origin requests to `/api/ws` and unsafe methods are rejected unless
   the origin is listed in `MAHCODE_ALLOWED_ORIGINS` (exact match; `*` only
-  with a token). See [session-api.md](session-api.md).
+  with a token). `mahcode-app://app`, the macOS app, is always listed: no web
+  page can send that origin. See [session-api.md](session-api.md).
 - Every response carries `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, and
   `Content-Security-Policy: frame-ancestors 'none'`.

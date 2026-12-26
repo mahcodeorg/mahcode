@@ -1,0 +1,131 @@
+use chrono::Utc;
+use tempfile::TempDir;
+
+use super::*;
+use crate::ProjectRecord;
+
+fn db() -> Database {
+    Database::open_in_memory().unwrap()
+}
+
+fn add_project(db: &Database) {
+    db.insert_project(&ProjectRecord {
+        id: "p1".into(),
+        path: "/tmp/p1".into(),
+        name: "p1".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+}
+
+#[test]
+fn an_empty_daemon_shows_the_flow_until_it_is_finished() {
+    let db = db();
+    let first = progress(&db).unwrap();
+    assert!(first.show && first.state.is_none() && !first.has_bots);
+    save(&db, STARTED).unwrap();
+    // A project without a bot is half way through.
+    add_project(&db);
+    assert!(progress(&db).unwrap().show);
+    save(&db, "skipped").unwrap();
+    assert!(!progress(&db).unwrap().show);
+    // Opening it again from Settings does not bring it back for other devices.
+    save(&db, STARTED).unwrap();
+    assert_eq!(progress(&db).unwrap().state.as_deref(), Some("skipped"));
+}
+
+#[test]
+fn a_daemon_in_use_never_shows_the_flow_even_once_emptied() {
+    let db = db();
+    add_project(&db);
+    assert!(!progress(&db).unwrap().show);
+    db.delete_project("p1").unwrap();
+    assert!(!progress(&db).unwrap().show);
+    save(&db, STARTED).unwrap();
+    assert!(!progress(&db).unwrap().show);
+}
+
+#[test]
+fn only_known_states_are_saved() {
+    assert!(save(&db(), "existing").is_err());
+    assert!(save(&db(), "nonsense").is_err());
+}
+
+#[test]
+fn engine_answers_are_read_and_unknown_ones_are_not_guessed() {
+    assert_eq!(claude_status(r#"{"loggedIn":true}"#), EngineStatus::Ready);
+    assert_eq!(
+        claude_status(r#"{"loggedIn":false}"#),
+        EngineStatus::SignedOut
+    );
+    assert_eq!(
+        claude_status("error: unknown command"),
+        EngineStatus::Installed
+    );
+    assert_eq!(codex_status(true, ""), EngineStatus::Ready);
+    assert_eq!(
+        codex_status(false, "Not logged in\n"),
+        EngineStatus::SignedOut
+    );
+    assert_eq!(
+        codex_status(false, "unrecognized subcommand"),
+        EngineStatus::Installed
+    );
+}
+
+#[test]
+fn free_models_keep_their_order_and_need_to_be_listed() {
+    assert_eq!(free_models(|_| true).len(), 2);
+    let listed = free_models(|id| id.ends_with("lightning:free"));
+    assert_eq!(listed, ["kilo/nvidia/nemotron-3.5-lightning:free"]);
+}
+
+#[test]
+fn folder_names_come_from_project_names() {
+    assert_eq!(slug("  My Web App! "), "my-web-app");
+    assert_eq!(slug("../.."), "project");
+}
+
+#[test]
+fn a_new_folder_never_takes_one_with_content() {
+    let root = TempDir::new().unwrap();
+    let first = new_folder(root.path(), "App").unwrap();
+    // Still empty, as after a failed attempt: used again.
+    assert_eq!(new_folder(root.path(), "App").unwrap(), first);
+    std::fs::write(first.join("notes"), "mine").unwrap();
+    assert_eq!(
+        new_folder(root.path(), "App").unwrap(),
+        root.path().join("app-2")
+    );
+}
+
+#[test]
+fn typed_folders_must_exist_and_be_absolute() {
+    let home = TempDir::new().unwrap();
+    std::fs::create_dir(home.path().join("code")).unwrap();
+    std::fs::write(home.path().join("file"), "x").unwrap();
+    let real = home.path().canonicalize().unwrap();
+    assert_eq!(
+        existing_folder("~/code", home.path()).unwrap(),
+        real.join("code")
+    );
+    for bad in ["code", "~/missing", "~/file"] {
+        assert!(existing_folder(bad, home.path()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn listing_shows_visible_folders_and_marks_git() {
+    let root = TempDir::new().unwrap();
+    for dir in ["b", "A/.git", ".hidden"] {
+        std::fs::create_dir_all(root.path().join(dir)).unwrap();
+    }
+    std::fs::write(root.path().join("file"), "x").unwrap();
+    let listing = list_folders(root.path()).unwrap();
+    let names: Vec<_> = listing
+        .folders
+        .iter()
+        .map(|f| (f.name.as_str(), f.git))
+        .collect();
+    assert_eq!(names, [("A", true), ("b", false)]);
+}

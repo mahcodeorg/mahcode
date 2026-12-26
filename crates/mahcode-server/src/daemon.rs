@@ -369,6 +369,10 @@ pub async fn start_server(
         terminals,
     };
     crate::utility_model::apply_saved_concurrency(&state);
+    // Marks a daemon already in use, before anything can be deleted.
+    if let Err(error) = crate::onboarding::progress(&state.db) {
+        tracing::warn!(%error, "failed to read first-launch state");
+    }
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
     let listener = TcpListener::bind(addr).await?;
     tracing::info!(%addr, "mahcode server listening");
