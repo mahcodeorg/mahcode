@@ -14,14 +14,14 @@ const OPENCODE_CHAT_BASE_URL: &str = "https://opencode.ai/inference/openai/v1";
 /// Built-in Kilo OpenAI-compatible gateway base URL (keyless for `:free` models).
 pub const KILO_GATEWAY_BASE_URL: &str = "https://api.kilo.ai/api/gateway/v1";
 /// Default model when the user has not configured one.
-pub const KILO_DEFAULT_MODEL_ID: &str = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free";
+pub const KILO_DEFAULT_MODEL_ID: &str = "kilo/nvidia/nemotron-3.5-super-vl:free";
 /// Fast built-in Kilo option.
 pub const KILO_FAST_MODEL_ID: &str = "kilo/nvidia/nemotron-3.5-lightning:free";
 
 const KILO_BUILTIN_MODELS: [(&str, &str, u64, bool); 2] = [
     (
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "Nemotron 3 Ultra (free, Kilo)",
+        "nvidia/nemotron-3.5-super-vl:free",
+        "Nemotron 3.5 Super VL (free, Kilo)",
         1_000_000,
         true,
     ),
@@ -63,7 +63,7 @@ pub fn builtin_kilo_models(
             context_window_tokens: Some(*ctx),
             reasoning: *reasoning,
             reasoning_efforts: Vec::new(),
-            vision: Some(false),
+            vision: Some(slug.contains("-vl")),
         })
         .collect()
 }
@@ -373,7 +373,7 @@ pub fn context_window_for_model(model_id: &str) -> Option<u64> {
         | "pulse-alpha-free" => Some(200_000),
         "flint-40b-free" | "nemotron-3.5-lightning-free" => Some(262_144),
         "beam-free" | "nemotron-3.5-super-vl-free" => Some(1_048_576),
-        "nvidia/nemotron-3-ultra-550b-a55b:free" | "nvidia/nemotron-3.5-lightning:free" => {
+        "nvidia/nemotron-3.5-super-vl:free" | "nvidia/nemotron-3.5-lightning:free" => {
             Some(1_000_000)
         }
         _ => None,

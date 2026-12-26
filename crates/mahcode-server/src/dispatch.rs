@@ -960,7 +960,7 @@ pub(crate) async fn dispatch_turn_locked(
         (turn_result, persist_result) => {
             let mut errors = Vec::new();
             if let Err(error) = turn_result {
-                errors.push(error.to_string());
+                errors.push(outcome::explain(&base_model_id, error.to_string()));
             }
             if let Err(error) = persist_result {
                 errors.push(format!("failed to persist turn results: {error}"));

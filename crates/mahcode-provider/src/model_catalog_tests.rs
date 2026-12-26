@@ -155,3 +155,11 @@ fn registry_reads_image_input_modality() {
     assert_eq!(registry.lookup("blind").unwrap().vision, Some(false));
     assert_eq!(registry.lookup("silent").unwrap().vision, None);
 }
+
+#[test]
+fn the_default_model_is_listed_before_any_discovery() {
+    let builtin = builtin_kilo_models(None, None);
+    let ids: Vec<&str> = builtin.iter().map(|m| m.id.as_str()).collect();
+    assert!(ids.contains(&KILO_DEFAULT_MODEL_ID));
+    assert!(!ids.iter().any(|id| id.contains("nemotron-3-ultra")));
+}
