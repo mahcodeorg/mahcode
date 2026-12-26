@@ -1,17 +1,17 @@
 /**
  * Loads, caches, and plays `.vrma` animation clips on a mounted VRM model.
+ * `@pixiv/three-vrm-animation` is dynamically imported on the first clip play
+ * so it stays in its own lazy chunk until actually needed.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { VRM } from '@pixiv/three-vrm';
-import {
-  createVRMAnimationClip,
-  VRMAnimationLoaderPlugin,
-  type VRMAnimation,
-} from '@pixiv/three-vrm-animation';
+import type { VRMAnimation } from '@pixiv/three-vrm-animation';
 
 /** Cross-fade duration when switching into a `.vrma` clip (seconds). */
 const FADE_SECONDS = 0.25;
+
+type VrmAnimationModule = typeof import('@pixiv/three-vrm-animation');
 
 export interface AnimationPlayer {
   attach: (vrm: VRM) => void;
@@ -26,9 +26,19 @@ export interface AnimationPlayer {
 export function createAnimationPlayer(
   fetchClip?: (clip: string) => Promise<ArrayBuffer>,
 ): AnimationPlayer {
-  const loader = new GLTFLoader();
-  loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
+  let modPromise: Promise<VrmAnimationModule> | null = null;
+  let loader: GLTFLoader | null = null;
   const cache = new Map<string, Promise<VRMAnimation>>();
+
+  const loadModule = (): Promise<VrmAnimationModule> => {
+    if (!modPromise) {
+      modPromise = import('@pixiv/three-vrm-animation');
+      modPromise.catch(() => {
+        modPromise = null;
+      });
+    }
+    return modPromise;
+  };
 
   let currentVrm: VRM | null = null;
   let mixer: THREE.AnimationMixer | null = null;
@@ -62,15 +72,20 @@ export function createAnimationPlayer(
     currentVrm = null;
   };
 
-  const loadClip = (clip: string): Promise<VRMAnimation> => {
+  const loadClip = (clip: string, mod: VrmAnimationModule): Promise<VRMAnimation> => {
     const existing = cache.get(clip);
     if (existing) return existing;
     if (!fetchClip) {
       return Promise.reject(new Error('No VRMA animation loader configured'));
     }
+    if (!loader) {
+      loader = new GLTFLoader();
+      loader.register((parser) => new mod.VRMAnimationLoaderPlugin(parser));
+    }
+    const gltfLoader = loader;
     const pending = fetchClip(clip).then(async (buffer) => {
       // The parser may keep views into the buffer, so it gets its own copy.
-      const gltf = await loader.parseAsync(buffer.slice(0), '');
+      const gltf = await gltfLoader.parseAsync(buffer.slice(0), '');
       const vrmAnim = (gltf.userData.vrmAnimations as VRMAnimation[] | undefined)?.[0];
       if (!vrmAnim) throw new Error(`No VRM animation found in clip "${clip}"`);
       return vrmAnim;
@@ -93,9 +108,12 @@ export function createAnimationPlayer(
       const reqId = ++requestId;
       const targetVrm = currentVrm;
       const targetMixer = mixer;
+      let mod: VrmAnimationModule;
       let vrmAnim: VRMAnimation;
       try {
-        vrmAnim = await loadClip(clip);
+        mod = await loadModule();
+        if (reqId !== requestId || currentVrm !== targetVrm || mixer !== targetMixer) return;
+        vrmAnim = await loadClip(clip, mod);
       } catch (err) {
         if (reqId === requestId) {
           console.warn(`Failed to load VRMA clip "${clip}":`, err);
@@ -104,7 +122,7 @@ export function createAnimationPlayer(
       }
       if (reqId !== requestId || currentVrm !== targetVrm || mixer !== targetMixer) return;
 
-      const animClip = createVRMAnimationClip(vrmAnim, targetVrm);
+      const animClip = mod.createVRMAnimationClip(vrmAnim, targetVrm);
       const nextAction = targetMixer.clipAction(animClip);
       const prevAction = currentAction;
 
