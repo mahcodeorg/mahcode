@@ -353,3 +353,6 @@ async fn scope_does_not_narrow_a_memory_search() {
         assert!(found.contains("Tabs over spaces"), "{scope}: {found}");
     }
 }
+
+#[path = "work_notes_tests.rs"]
+mod work_notes_tests;

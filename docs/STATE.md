@@ -2118,3 +2118,10 @@ non-empty content. Not yet fixed.
 - Depends on the first-launch work accepting `mahcode-app://app` by default, else the macOS app cannot connect.
 - Two existing test-only lints fixed so `clippy --all-targets` passes.
 - Gates: `cargo check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `vitest run`, `tsc -b`, production build, `check-naming.sh`, `shellcheck scripts/install.sh`. Installer run in Linux containers (systemd and not) with a stand-in release, and against the published v1.6.0. macOS branch run only with stand-in tools. Not run: a real Mac, arm64, the release workflow.
+
+### Agents clean up after themselves and can ask other bots (2026-12-26)
+
+- `system_prompts::WORK_NOTES` (CLI identity note, native chat and Project Bot): temporary files, clean up when done, ask other bots with `list_bots` / `send_message`. Its temp-files rule drops the "delete that folder" clause, which the clean-up line covers. Personal bots keep `TEMP_FILES_NOTE` and their prompt is unchanged.
+- MCP `list_bots` is now a compact directory (id, name, description ≤160, kind, project id and name, session_id, status); `bot_get` has the rest. `GET /api/bots` is unchanged.
+- A received `send_message` shows the model only its text, not the sender, so the line asks for the sender's session id.
+- Gates on the tree merged with `origin/main` (c82a6c62): `cargo check`, `cargo test --workspace` 3499 passed, clippy `-D warnings`, file length, `check-naming.sh`. `a_request_survives_a_restart` (Telegram) failed once under full load, then passed alone 6/6 and in the next full run.

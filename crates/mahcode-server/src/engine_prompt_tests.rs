@@ -21,7 +21,7 @@ fn identity_note_matches_brief_wording() {
          mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n\
          When you create mahcode sessions with local-mahcode create_session, pass parent_session_id: {session_id} so they are grouped under this session in the user's overview instead of cluttering the session list.\n\
          {}{}",
-        mahcode_agent::system_prompts::TEMP_FILES_NOTE,
+        mahcode_agent::system_prompts::WORK_NOTES,
         mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE
     );
     assert_eq!(engine_identity_note("Claude Code", session_id, None, false), expected_off);
@@ -33,7 +33,7 @@ fn identity_note_matches_brief_wording() {
          mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n\
          When you create mahcode sessions with local-mahcode create_session, pass parent_session_id: {session_id} so they are grouped under this session in the user's overview instead of cluttering the session list.\n\
          {MEMORY_IDENTITY_NOTE}{}{}",
-        mahcode_agent::system_prompts::TEMP_FILES_NOTE,
+        mahcode_agent::system_prompts::WORK_NOTES,
         mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE
     );
     assert_eq!(engine_identity_note("Claude Code", session_id, None, true), expected_on);

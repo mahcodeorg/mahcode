@@ -556,14 +556,20 @@ async fn tools_keep_other_personal_bots_out_and_project_bots_in() {
         let out = out.replace(&format!("\"query\": \"{MARK}\""), "");
         assert!(!out.contains(MARK), "{name} {arguments}: {out}");
     }
+    let listed = tool_output(state, Some(other.session_id), "list_bots", json!({})).await;
+    assert!(!listed.contains(&secrets.bot.id), "{listed}");
+    assert!(!listed.contains(&secrets.bot.session_id.to_string()), "{listed}");
     // Project Bots and outside clients see everything.
     for caller in [Some(project_bot), None] {
-        for (name, arguments) in [&calls[0], &calls[1], &calls[5], &calls[7]] {
+        for (name, arguments) in [&calls[0], &calls[1], &calls[7]] {
             let out = tool_output(state, caller, name, arguments.clone()).await;
             assert!(out.contains(MARK), "{name} {arguments}: {out}");
         }
         let out = tool_output(state, caller, "search_sessions", json!({})).await;
         assert!(out.contains(&format!("{MARK} child title")), "{out}");
+        // The directory carries no chat text, but still lists the private bot.
+        let out = tool_output(state, caller, "list_bots", json!({})).await;
+        assert!(out.contains(&secrets.bot.id) && !out.contains(MARK), "{out}");
     }
     // The bot itself still reads its own chat and memories.
     let own = crate::privacy::Hidden::except(&state.db, Some(&secrets.bot.id));

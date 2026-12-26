@@ -649,3 +649,6 @@ async fn avatar_animate_validates_icon_and_animation_and_broadcasts_event() {
     assert_eq!(out2["loop"], false);
     assert_eq!(out2["animation"], "look_around");
 }
+
+#[path = "mcp_bot_directory_tests.rs"]
+mod directory;

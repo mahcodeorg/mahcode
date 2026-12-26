@@ -3,6 +3,7 @@
 //! `delete_workspace`, `stop_session`, `delete_session`, `list_bots`,
 //! `bot_get`, `bot_update`, `bot_compact`).
 
+use std::collections::HashMap;
 use std::str::FromStr;
 
 use mahcode_core::{SessionId, SessionStatus};
@@ -89,7 +90,7 @@ pub fn tools_catalog() -> Vec<Value> {
         ),
         tool(
             "list_bots",
-            "List Project Bots with live status, counts, and latest compaction checkpoint. Filter optionally by project_id.",
+            "Directory of bots: id, name, description, kind, project, session_id (what send_message takes) and status. Use bot_get for a bot's instructions, counts and latest checkpoint. Filter optionally by project_id.",
             json!({
                 "project_id": { "type": "string", "description": "Optional project id filter." },
             }),
@@ -416,6 +417,18 @@ fn resolve_target_bot(
         .ok_or_else(|| invalid("bot_not_found", format!("no bot found for session: {session_id}")))
 }
 
+/// Longest description in the directory, in characters (the limit on saving).
+const DIRECTORY_DESCRIPTION_CHARS: usize = 160;
+
+fn shorten(text: &str) -> String {
+    if text.chars().count() <= DIRECTORY_DESCRIPTION_CHARS {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(DIRECTORY_DESCRIPTION_CHARS - 1).collect();
+    format!("{kept}…")
+}
+
+/// A compact directory for finding a colleague; `bot_get` has the rest.
 fn handle_list_bots(
     state: &AppState,
     arguments: &Map<String, Value>,
@@ -424,16 +437,39 @@ fn handle_list_bots(
         .get("project_id")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty());
-    let bots = state.db.list_bots(project_id).map_err(db_err)?;
-    let stats_map = state.db.session_message_stats().unwrap_or_default();
-    let views: Vec<_> = bots
+    let projects: HashMap<String, String> = state
+        .db
+        .list_projects()
+        .map_err(db_err)?
         .into_iter()
-        .map(|bot| build_bot_view(state, bot, &stats_map))
+        .map(|p| (p.id, p.name))
         .collect();
-    let count = views.len();
-    let bots_json =
-        serde_json::to_value(views).map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?;
-    Ok(json!({ "bots": bots_json, "count": count }))
+    let bots: Vec<Value> = state
+        .db
+        .list_bots(project_id)
+        .map_err(db_err)?
+        .into_iter()
+        .map(|bot| {
+            let status = state
+                .db
+                .get_session(&bot.session_id)
+                .ok()
+                .flatten()
+                .map_or(SessionStatus::Idle, |s| s.status);
+            json!({
+                "id": bot.id,
+                "name": bot.name,
+                "description": shorten(&bot.description),
+                "kind": bot.kind,
+                "project_id": bot.project_id,
+                "project_name": projects.get(&bot.project_id),
+                "session_id": bot.session_id,
+                "status": status,
+            })
+        })
+        .collect();
+    let count = bots.len();
+    Ok(json!({ "bots": bots, "count": count }))
 }
 
 fn handle_bot_get(
