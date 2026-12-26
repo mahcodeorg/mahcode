@@ -71,8 +71,15 @@ pub(crate) fn swap_bundle_dir(target: &Path, staging: &Path, old: &Path) -> Resu
         std::fs::rename(target, old)?;
     }
     if let Err(err) = std::fs::rename(staging, target) {
-        if had_existing {
-            let _ = std::fs::rename(old, target);
+        if had_existing
+            && let Err(rb_err) = std::fs::rename(old, target)
+        {
+            return Err(CliError::Daemon(format!(
+                "failed to move {} into {}: {err}; rollback of {} failed: {rb_err}",
+                staging.display(),
+                target.display(),
+                old.display()
+            )));
         }
         return Err(err.into());
     }

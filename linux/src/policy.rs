@@ -66,6 +66,14 @@ pub fn classify_navigation(
     NavigationDecision::OpenExternal
 }
 
+/// Whether `uri` matches the exact configured app origin (scheme + authority).
+pub fn is_same_app_origin(uri: &str, app_url: &str) -> bool {
+    matches!(
+        (url_origin(uri), url_origin(app_url)),
+        (Some(uri_origin), Some(app_origin)) if uri_origin == app_origin
+    )
+}
+
 pub fn is_trusted_origin(uri: &str, app_url: &str) -> bool {
     let Some((scheme, authority)) = url_origin(uri) else {
         return false;
@@ -105,10 +113,6 @@ impl CrashTracker {
             .retain(|ts| now.saturating_duration_since(*ts) < CRASH_WINDOW);
         self.timestamps.push(now);
         self.timestamps.len() < MAX_CRASHES_IN_WINDOW
-    }
-
-    pub fn reset(&mut self) {
-        self.timestamps.clear();
     }
 }
 

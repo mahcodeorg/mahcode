@@ -101,6 +101,17 @@ fn backup_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+fn restore_backup(backup: &Path, target: &Path, cause: impl std::fmt::Display) -> CliError {
+    match std::fs::rename(backup, target) {
+        Ok(()) => CliError::Daemon(cause.to_string()),
+        Err(rb_err) => CliError::Daemon(format!(
+            "{cause}; rollback of {} to {} failed: {rb_err}",
+            backup.display(),
+            target.display()
+        )),
+    }
+}
+
 /// Move the staged files into place. The daemon binary is replaced first (with
 /// a `.old` backup rolled back if app replacement fails), and the `app-install`
 /// record is only written once both replacements succeed.
@@ -116,7 +127,7 @@ pub fn apply(staged: &Staged, plan: &Plan<'_>, release: &Release) -> Result<(), 
         }
         if let Err(err) = std::fs::rename(binary, plan.exe) {
             if let Some(backup) = exe_backup.take() {
-                let _ = std::fs::rename(&backup, plan.exe);
+                return Err(restore_backup(&backup, plan.exe, err));
             }
             return Err(err.into());
         }
@@ -124,9 +135,12 @@ pub fn apply(staged: &Staged, plan: &Plan<'_>, release: &Release) -> Result<(), 
     if let Some(app) = &staged.app {
         if let Err(err) = app::replace(app, plan.home) {
             if let Some(backup) = exe_backup.take() {
-                let _ = std::fs::rename(&backup, plan.exe);
+                return Err(restore_backup(&backup, plan.exe, err));
             }
             return Err(err);
+        }
+        if let Some(backup) = exe_backup.take() {
+            let _ = std::fs::remove_file(&backup);
         }
         app::write_record(app, plan.home, release.version())?;
     }

@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::policy::{
     CRASH_WINDOW, CrashTracker, NavigationDecision, classify_navigation, crash_html,
-    is_trusted_origin, offline_html, should_show_offline_page, url_origin,
+    is_same_app_origin, is_trusted_origin, offline_html, should_show_offline_page, url_origin,
 };
 
 #[test]
@@ -60,7 +60,16 @@ fn trusted_origin_checks_app_origin_and_loopback() {
 }
 
 #[test]
-fn crash_tracker_caps_reloads_and_recovers_after_window_or_reset() {
+fn same_app_origin_requires_exact_scheme_and_authority() {
+    let app = "http://127.0.0.1:4040";
+    assert!(is_same_app_origin("http://127.0.0.1:4040/chat", app));
+    assert!(!is_same_app_origin("http://127.0.0.1:5050/", app));
+    assert!(!is_same_app_origin("http://localhost:4040/", app));
+    assert!(!is_same_app_origin("https://127.0.0.1:4040/", app));
+}
+
+#[test]
+fn crash_tracker_caps_reloads_and_recovers_after_window() {
     let mut tracker = CrashTracker::default();
     let t0 = Instant::now();
     assert!(tracker.record_and_should_reload(t0));
@@ -69,8 +78,6 @@ fn crash_tracker_caps_reloads_and_recovers_after_window_or_reset() {
 
     // After the rolling window elapses, automatic reload is allowed again.
     assert!(tracker.record_and_should_reload(t0 + CRASH_WINDOW + Duration::from_secs(11)));
-    tracker.reset();
-    assert!(tracker.record_and_should_reload(t0 + CRASH_WINDOW + Duration::from_secs(12)));
 
     let html = crash_html("http://127.0.0.1:4040/<x>");
     assert!(html.contains("Reload"));

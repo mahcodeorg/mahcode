@@ -23,7 +23,7 @@ use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use webkit2gtk::{
-    HardwareAccelerationPolicy, LoadEvent, NavigationPolicyDecision, NavigationPolicyDecisionExt,
+    HardwareAccelerationPolicy, NavigationPolicyDecision, NavigationPolicyDecisionExt,
     NetworkError, PermissionRequestExt, PolicyDecisionExt, PolicyDecisionType, SettingsExt,
     URIRequestExt, UserContentManager, WebContext, WebContextExt, WebInspectorExt, WebView,
     WebViewExt, WebsiteDataManager,
@@ -31,7 +31,7 @@ use webkit2gtk::{
 
 use crate::config::{APP_VERSION, help_text, icon_candidate_paths, load_config, webkit_data_dir};
 use crate::policy::{
-    CrashTracker, NavigationDecision, classify_navigation, crash_html, is_trusted_origin,
+    CrashTracker, NavigationDecision, classify_navigation, crash_html, is_same_app_origin,
     offline_html, should_show_offline_page,
 };
 
@@ -222,7 +222,7 @@ fn wire_navigation(webview: &WebView, target_url: &str) {
     let perm_url = target_url.to_string();
     webview.connect_permission_request(move |wv, req| {
         let current = wv.uri().map(|u| u.to_string()).unwrap_or_default();
-        if is_trusted_origin(&current, &perm_url) {
+        if is_same_app_origin(&current, &perm_url) {
             req.allow();
         } else {
             req.deny();
@@ -243,20 +243,12 @@ fn wire_navigation(webview: &WebView, target_url: &str) {
 
     let crashes = Rc::new(RefCell::new(CrashTracker::default()));
     let recover_url = target_url.to_string();
-    let crashes_term = Rc::clone(&crashes);
     webview.connect_web_process_terminated(move |wv, _reason| {
-        if crashes_term.borrow_mut().record_and_should_reload(Instant::now()) {
+        if crashes.borrow_mut().record_and_should_reload(Instant::now()) {
             wv.load_uri(&recover_url);
         } else {
             let html = crash_html(&recover_url);
             wv.load_alternate_html(&html, &recover_url, Some(&recover_url));
-        }
-    });
-
-    // Reset crash backoff once a page finishes loading normally.
-    webview.connect_load_changed(move |_wv, event| {
-        if matches!(event, LoadEvent::Finished) {
-            crashes.borrow_mut().reset();
         }
     });
 }
