@@ -78,4 +78,17 @@ describe('SessionHeader on a phone', () => {
     expect(html).toContain('aria-label="Open menu"');
     expect(html).not.toContain('Back to Manager');
   });
+
+  it('makes the Compacting badge clickable above the bot overview overlay when onOpenCompaction is provided', () => {
+    const html = render({
+      bot,
+      compacting: true,
+      running: true,
+      onOpenOverview: () => undefined,
+      onOpenCompaction: () => undefined,
+    });
+    expect(html).toContain('<button type="button" role="status" aria-label="Inspect live compaction"');
+    expect(html).toContain('relative z-10');
+    expect(html).toContain('Compacting');
+  });
 });

@@ -60,6 +60,8 @@ export interface SessionHeaderProps {
   bot?: BotView | null;
   /** Phones: tapping a bot's avatar or title. */
   onOpenOverview?: () => void;
+  /** Opens the live compaction inspector when the compacting badge is clicked. */
+  onOpenCompaction?: () => void;
 }
 
 export function SessionHeader(props: SessionHeaderProps) {
@@ -89,6 +91,7 @@ function DesktopSessionHeader({
   terminalOpen,
   terminalCount = 0,
   onToggleTerminal,
+  onOpenCompaction,
 }: SessionHeaderProps) {
   return (
     <header className="pt-safe relative z-header shrink-0 border-b border-border bg-bg">
@@ -108,10 +111,23 @@ function DesktopSessionHeader({
           </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
             {compacting ? (
-              <span className="flex items-center gap-1.5 text-accent">
-                <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" />
-                Compacting {(compactingSince ?? turnStartedAt) !== null && <Elapsed since={(compactingSince ?? turnStartedAt)!} />}
-              </span>
+              onOpenCompaction ? (
+                <button
+                  type="button"
+                  onClick={onOpenCompaction}
+                  aria-label="Inspect live compaction"
+                  title="Inspect live compaction"
+                  className="flex items-center gap-1.5 rounded text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))]"
+                >
+                  <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" />
+                  Compacting {(compactingSince ?? turnStartedAt) !== null && <Elapsed since={(compactingSince ?? turnStartedAt)!} />}
+                </button>
+              ) : (
+                <span className="flex items-center gap-1.5 text-accent">
+                  <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" />
+                  Compacting {(compactingSince ?? turnStartedAt) !== null && <Elapsed since={(compactingSince ?? turnStartedAt)!} />}
+                </span>
+              )
             ) : running || activeSubagents > 0 ? (
               <span className="flex items-center gap-1.5 text-accent">
                 <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" />

@@ -91,5 +91,25 @@ describe('SessionHeader', () => {
     expect(html).toContain('Compacting');
     expect(html).not.toContain('Running');
     expect(html).not.toContain('aria-label="Stop"');
+    expect(html).not.toContain('aria-label="Inspect live compaction"');
+  });
+
+  it('renders a clickable Compacting button when onOpenCompaction is provided', () => {
+    const html = renderToStaticMarkup(
+      <SessionHeader
+        title="Bot session"
+        running
+        compacting
+        compactingSince={Date.now() - 5_000}
+        turnStartedAt={Date.now() - 60_000}
+        activeSubagents={0}
+        onStop={() => undefined}
+        onOpenMenu={() => undefined}
+        onOpenCompaction={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-label="Inspect live compaction"');
+    expect(html).toContain('Compacting');
+    expect(html).toContain('<button');
   });
 });

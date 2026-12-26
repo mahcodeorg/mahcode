@@ -104,6 +104,7 @@ export function MobileSessionHeader({
   telemetry,
   overview,
   onOpenOverview,
+  onOpenCompaction,
   onOpenMenu,
   automation,
   ownerSession,
@@ -146,27 +147,50 @@ export function MobileSessionHeader({
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[15px] font-semibold leading-5">{title}</h1>
             <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs leading-4">
-              <span
-                role="status"
-                className={clsx('tabular-nums', automation ? 'shrink-0' : 'truncate', TEXT[phase])}
-              >
-                {phase === 'compacting' && 'Compacting'}
-                {phase === 'waiting' && 'Waiting for you'}
-                {phase === 'working' && 'Working'}
-                {phase === 'idle' && 'Idle'}
-                {(phase === 'working' || phase === 'compacting') && since !== null && (
-                  <>
-                    {' '}
-                    <Elapsed since={since} />
-                  </>
-                )}
-                {phase === 'working' && activeSubagents > 0 && (
-                  <span title={subagents}>
-                    {' · '}
-                    {activeSubagents} agent{activeSubagents > 1 ? 's' : ''}
-                  </span>
-                )}
-              </span>
+              {phase === 'compacting' && onOpenCompaction ? (
+                <button
+                  type="button"
+                  role="status"
+                  onClick={onOpenCompaction}
+                  aria-label="Inspect live compaction"
+                  title="Inspect live compaction"
+                  className={clsx(
+                    'relative z-10 tabular-nums hover:underline focus-visible:outline-none',
+                    automation ? 'shrink-0' : 'truncate',
+                    TEXT[phase],
+                  )}
+                >
+                  Compacting
+                  {since !== null && (
+                    <>
+                      {' '}
+                      <Elapsed since={since} />
+                    </>
+                  )}
+                </button>
+              ) : (
+                <span
+                  role="status"
+                  className={clsx('tabular-nums', automation ? 'shrink-0' : 'truncate', TEXT[phase])}
+                >
+                  {phase === 'compacting' && 'Compacting'}
+                  {phase === 'waiting' && 'Waiting for you'}
+                  {phase === 'working' && 'Working'}
+                  {phase === 'idle' && 'Idle'}
+                  {(phase === 'working' || phase === 'compacting') && since !== null && (
+                    <>
+                      {' '}
+                      <Elapsed since={since} />
+                    </>
+                  )}
+                  {phase === 'working' && activeSubagents > 0 && (
+                    <span title={subagents}>
+                      {' · '}
+                      {activeSubagents} agent{activeSubagents > 1 ? 's' : ''}
+                    </span>
+                  )}
+                </span>
+              )}
               {automation && (
                 <StatusLink
                   icon={<CalendarClock className="h-3 w-3 shrink-0" aria-hidden />}

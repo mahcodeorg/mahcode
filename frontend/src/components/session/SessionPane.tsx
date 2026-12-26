@@ -624,6 +624,7 @@ export function SessionPane({
         asking={state.permissions.length > 0 || state.question !== null || Boolean(bot?.attention)}
         bot={bot}
         onOpenOverview={overview.openPopover}
+        onOpenCompaction={overview.openCompaction}
         overview={overview.headerButton}
         telemetry={
           <TelemetryChip

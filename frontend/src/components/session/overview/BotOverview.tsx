@@ -286,8 +286,16 @@ export function BotOverview({
               </span>
               <button
                 type="button"
-                disabled={isCompacting || bot.status === 'running'}
-                onClick={() => void handleCompact()}
+                disabled={!(isCompacting && !bot.summarizing && onOpenCompaction) && (isCompacting || bot.status === 'running')}
+                onClick={() => {
+                  if (isCompacting && !bot.summarizing && onOpenCompaction) {
+                    onOpenCompaction();
+                    return;
+                  }
+                  void handleCompact();
+                }}
+                aria-label={isCompacting && !bot.summarizing && onOpenCompaction ? 'Inspect live compaction' : undefined}
+                title={isCompacting && !bot.summarizing && onOpenCompaction ? 'Inspect live compaction' : undefined}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-fg transition-colors hover:bg-fg/[0.05] disabled:opacity-40"
               >
                 {isCompacting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Minimize2 className="h-3 w-3" />}

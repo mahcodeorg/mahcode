@@ -640,4 +640,35 @@ describe('BotOverview', () => {
     );
     expect(overviewHtml).toContain('Auto 200k · 1h idle · Keep 5 turns');
   });
+
+  it('keeps the Compacting button clickable to inspect live compaction when onOpenCompaction is provided', () => {
+    const html = renderToStaticMarkup(
+      <BotOverview
+        api={{} as ApiClient}
+        bot={{ ...bot, compacting: true }}
+        mcp={mcp}
+        mode="floating"
+        managedSessions={managedSessions}
+        initialSchedules={schedules}
+        onOpenCompaction={() => undefined}
+        actions={{
+          onUpdateBot: async () => bot,
+          onCompactBot: async () => ({
+            checkpoint_id: null,
+            summary: null,
+            compactor_model: null,
+            kept_tail_messages: 4,
+            compacted_messages: 0,
+            noop: true,
+          }),
+          onDeleteBot: async () => undefined,
+          onStopSession: () => undefined,
+          onOpenSession: () => undefined,
+        }}
+      />,
+    );
+    expect(html).toContain('aria-label="Inspect live compaction"');
+    expect(html).not.toContain('disabled=""');
+    expect(html).toContain('Compacting');
+  });
 });

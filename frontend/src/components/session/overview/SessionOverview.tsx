@@ -318,6 +318,7 @@ export function useSessionOverview({
 
   /** Opens the same popover from elsewhere in the header; null while the card floats. */
   const openPopover = mode === 'popover' ? () => setPopoverOpen(true) : undefined;
+  const openCompaction = useCallback(() => openDialog({ kind: 'compaction' }), [openDialog]);
 
-  return { floating, headerButton, openPopover, dialogs, inset };
+  return { floating, headerButton, openPopover, openCompaction, dialogs, inset };
 }
