@@ -34,7 +34,7 @@ function CheckLine({ state }: { state: Check }) {
       {state === 'ok' && <span className="text-success">It answered just now.</span>}
       {state === 'failed' && (
         <span className="text-warn">
-          It didn’t answer just now. Check that computer’s internet connection or choose another.
+          It didn’t answer just now. Check your computer’s internet connection or choose another.
         </span>
       )}
     </p>

@@ -264,8 +264,14 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
                   <ArrowLeft className="h-4 w-4" aria-hidden /> Back
                 </Button>
               )}
+              {/* On a phone it takes its own row, so Back and Create stay together. */}
               {step === 2 && (
-                <Button variant="ghost" className="text-xs" onClick={() => change({ personal: !draft.personal })} disabled={busy}>
+                <Button
+                  variant="ghost"
+                  className="order-first w-full text-xs sm:order-none sm:w-auto"
+                  onClick={() => change({ personal: !draft.personal })}
+                  disabled={busy}
+                >
                   {draft.personal ? 'Make a project bot instead' : 'Make a personal bot instead'}
                 </Button>
               )}

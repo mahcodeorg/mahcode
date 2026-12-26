@@ -33,35 +33,35 @@ function nextAction(choice: Choice, looking: boolean): ReactNode {
       if (status === 'signed_out') {
         return (
           <>
-            On that computer, run <Command>claude auth login</Command>, then check again.
+            Run <Command>claude auth login</Command> in a terminal on your computer, then check again.
           </>
         );
       }
-      if (status === 'installed') return <>If chats fail, run <Command>claude auth login</Command> on that computer.</>;
+      if (status === 'installed') return <>If chats fail, run <Command>claude auth login</Command> in a terminal on your computer.</>;
       return <><ExternalLink href="https://code.claude.com/docs/en/setup">Install Claude Code</ExternalLink>, sign in, then check again.</>;
     case 'codex':
       if (status === 'ready') return 'Uses your Codex sign-in.';
       if (status === 'signed_out') {
         return (
           <>
-            On that computer, run <Command>codex login</Command>, then check again.
+            Run <Command>codex login</Command> in a terminal on your computer, then check again.
           </>
         );
       }
-      if (status === 'installed') return <>If chats fail, run <Command>codex login</Command> on that computer.</>;
+      if (status === 'installed') return <>If chats fail, run <Command>codex login</Command> in a terminal on your computer.</>;
       return <><ExternalLink href="https://learn.chatgpt.com/docs/codex/cli">Install Codex</ExternalLink>, sign in, then check again.</>;
     case 'antigravity':
       if (status === 'not_found') {
         return <><ExternalLink href="https://antigravity.google/download/">Install Antigravity</ExternalLink>, sign in, then check again.</>;
       }
-      return <>mahcode can’t check this sign-in. If chats fail, run <Command>agy</Command> there and sign in.</>;
+      return <>mahcode can’t check this sign-in. If chats fail, run <Command>agy</Command> in a terminal on your computer and sign in.</>;
     case 'api':
       if (status === 'ready') {
         return `${choice.models.length === 1 ? '1 model' : `${choice.models.length} models`} set up. Keys aren’t tested here.`;
       }
       return (
         <>
-          <ExternalLink href="https://github.com/mahcodeorg/mahcode#providers--configuration">Add an API key</ExternalLink> on that
+          <ExternalLink href="https://github.com/mahcodeorg/mahcode#providers--configuration">Add an API key</ExternalLink> on your
           computer, restart mahcode, then check again.
         </>
       );
