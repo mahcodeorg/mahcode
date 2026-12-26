@@ -132,13 +132,20 @@ export function deleteContextItem(client: WorkspaceHttpClient, botId: string, it
   return client.request<void>('DELETE', `${base(botId)}/items/${encodeURIComponent(itemId)}`);
 }
 
-export async function listContextChanges(
+export interface BotContextChangePage {
+  /** Newest first. */
+  changes: BotContextChange[];
+  /** `before` for the next page; null at the end. Absent on older daemons, which cannot page. */
+  next_cursor?: string | null;
+}
+
+export function listContextChanges(
   client: WorkspaceHttpClient,
   botId: string,
-  limit = 50,
-): Promise<BotContextChange[]> {
-  const res = await client.request<{ changes: BotContextChange[] }>('GET', `${base(botId)}/changes?limit=${limit}`);
-  return res.changes;
+  { limit, before }: { limit: number; before?: string },
+): Promise<BotContextChangePage> {
+  const cursor = before === undefined ? '' : `&before=${encodeURIComponent(before)}`;
+  return client.request<BotContextChangePage>('GET', `${base(botId)}/changes?limit=${limit}${cursor}`);
 }
 
 export function undoContextChange(client: WorkspaceHttpClient, botId: string, changeId: string): Promise<void> {

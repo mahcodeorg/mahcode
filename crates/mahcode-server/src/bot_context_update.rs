@@ -82,23 +82,15 @@ struct Slot {
 }
 
 impl Slot {
-    fn claim(
-        state: &AppState,
-        bot_id: &str,
-        lock: OwnedMutexGuard<()>,
-        urgency: &Urgency,
-    ) -> Self {
+    fn claim(state: &AppState, bot_id: &str, lock: OwnedMutexGuard<()>, urgency: &Urgency) -> Self {
         let key = key(state, bot_id);
-        UPDATING
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(
-                key.clone(),
-                Run {
-                    urgency: urgency.clone(),
-                    progress: None,
-                },
-            );
+        UPDATING.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            key.clone(),
+            Run {
+                urgency: urgency.clone(),
+                progress: None,
+            },
+        );
         Self { key, _lock: lock }
     }
 
@@ -323,12 +315,7 @@ struct RunGuard {
 }
 
 impl RunGuard {
-    fn start(
-        state: &AppState,
-        bot: &BotRecord,
-        trigger: &'static str,
-        slot: Slot,
-    ) -> Self {
+    fn start(state: &AppState, bot: &BotRecord, trigger: &'static str, slot: Slot) -> Self {
         let _ = state
             .db
             .context_attempt_started(&bot.id, Utc::now().timestamp_millis());
@@ -459,8 +446,7 @@ async fn update(
     let (start, mut end) = unprocessed(&rows, &at);
     // Check after loading history so an incoming turn that already inserted its
     // user message (even before marking the session Running) is excluded.
-    if !crate::bot_compactor::is_compacting(&bot.session_id)
-        && is_turn_busy(state, &bot.session_id)
+    if !crate::bot_compactor::is_compacting(&bot.session_id) && is_turn_busy(state, &bot.session_id)
     {
         end = running_turn_start(&rows);
     }
@@ -505,7 +491,15 @@ async fn update(
     };
     let chunks = extract::chunks(&sources, size);
     if chunks.is_empty() {
-        commit(state, bot, trigger, Some((&last.0, last.3)), Vec::new(), true, guard)?;
+        commit(
+            state,
+            bot,
+            trigger,
+            Some((&last.0, last.3)),
+            Vec::new(),
+            true,
+            guard,
+        )?;
         return Ok(());
     }
     let model =
@@ -580,7 +574,8 @@ async fn update(
         )?;
     }
     // The page is saved; a failed clean-up only waits for the next update.
-    if let Err(error) = clean_up(state, bot, trigger, &model, (&recent, &said), total, guard).await {
+    if let Err(error) = clean_up(state, bot, trigger, &model, (&recent, &said), total, guard).await
+    {
         tracing::warn!(bot_id = %bot.id, %error, "bot context clean-up failed");
     }
     Ok(())
@@ -600,7 +595,10 @@ async fn clean_up(
     let restored = state.db.context_restored_items(&bot.id)?;
     let now = Utc::now().timestamp_millis();
     let (input, aliases) = review::input(&items, &restored, recent, said, now);
-    let enabled = state.db.get_bot(&bot.id)?.is_some_and(|b| b.context_enabled);
+    let enabled = state
+        .db
+        .get_bot(&bot.id)?
+        .is_some_and(|b| b.context_enabled);
     if aliases.is_empty() || !enabled {
         return Ok(());
     }
@@ -712,7 +710,16 @@ async fn ask<T>(
                 "{input}\n\nYour previous reply was not valid JSON. Reply with the JSON object only."
             )
         };
-        let reply = complete(state, session_id, model, system, input, idle, &mut on_notice).await?;
+        let reply = complete(
+            state,
+            session_id,
+            model,
+            system,
+            input,
+            idle,
+            &mut on_notice,
+        )
+        .await?;
         if let Some(parsed) = parse(&reply) {
             return Ok(parsed);
         }

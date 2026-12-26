@@ -121,6 +121,8 @@ mod bot_context_flow_tests;
 #[cfg(test)]
 mod bot_context_api_tests;
 #[cfg(test)]
+mod bot_context_paging_tests;
+#[cfg(test)]
 mod bot_context_build_tests;
 #[cfg(test)]
 mod bot_context_trigger_tests;

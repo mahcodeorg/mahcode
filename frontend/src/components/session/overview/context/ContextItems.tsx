@@ -3,6 +3,7 @@ import { clsx } from 'clsx';
 import { ChevronRight, Pin } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { CONTEXT_SECTIONS, type BotContextItem, type PatchContextItem } from '../../../../api/botContext';
+import { Button } from '../../../ui/primitives';
 import { SECTION_LABELS, timeAgo } from './contextText';
 
 export interface ItemActions {
@@ -94,26 +95,39 @@ function ItemRow({ item, actions }: { item: BotContextItem; actions: ItemActions
   );
 }
 
+const OLD_PAGE = 20;
+
+/** Done and Outdated: closed by default, newest-updated first, a page at a time. */
 function Collapsed({ label, items, actions }: { label: string; items: BotContextItem[]; actions: ItemActions }) {
   const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(OLD_PAGE);
   if (items.length === 0) return null;
+  // The payload lists oldest-created first, which also settles equal update times.
+  const newest = [...items].reverse().sort((a, b) => b.updated_at - a.updated_at);
   return (
     <section aria-label={label}>
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-[36px] w-full items-center gap-1.5 text-left text-xs font-medium text-muted hover:text-fg"
+        className="flex min-h-[44px] w-full items-center gap-1.5 text-left text-xs font-medium text-muted hover:text-fg"
       >
         <ChevronRight className={clsx('h-3.5 w-3.5 transition-transform', open && 'rotate-90')} aria-hidden />
         {label} ({items.length})
       </button>
       {open ? (
-        <ul className="space-y-1.5">
-          {items.map((item) => (
-            <ItemRow key={item.id} item={item} actions={actions} />
-          ))}
-        </ul>
+        <>
+          <ul className="space-y-1.5">
+            {newest.slice(0, shown).map((item) => (
+              <ItemRow key={item.id} item={item} actions={actions} />
+            ))}
+          </ul>
+          {items.length > shown ? (
+            <Button className="mt-2 min-h-[44px] w-full" onClick={() => setShown((n) => n + OLD_PAGE)}>
+              Show more ({items.length - shown} left)
+            </Button>
+          ) : null}
+        </>
       ) : null}
     </section>
   );

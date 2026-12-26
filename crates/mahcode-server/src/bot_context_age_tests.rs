@@ -100,7 +100,10 @@ async fn an_old_item_goes_by_age_and_the_history_says_why() {
         Some("Clean-up: No longer matters — not mentioned for 3 days")
     );
     let judged = fx.calls(Kind::Verify)[0].last().unwrap().content.clone();
-    assert!(judged.contains("evidence: age; last said 3d ago"), "{judged}");
+    assert!(
+        judged.contains("evidence: age; last said 3d ago"),
+        "{judged}"
+    );
     crate::bot_context_edit::undo(&fx.state, &bot, &change.id).unwrap();
     assert_eq!(active(&fx, &bot).iter().filter(|a| !**a).count(), 1);
 }
@@ -140,12 +143,24 @@ async fn age_alone_never_retires_what_is_protected_ruled_or_still_open() {
             ("key_facts", "Pinned", old),
             ("key_facts", "Edited by hand", old),
             ("active_work", "Change the admin password", old),
-            ("preferences", "User does not want web app tests added to CI", old),
+            (
+                "preferences",
+                "User does not want web app tests added to CI",
+                old,
+            ),
             ("preferences", "Whenever a worker finishes, merge it", old),
             ("decisions", "Only the owner can delete a bot", old),
             ("open_questions", "Remind me about the domain name", old),
-            ("open_questions", "Which plan, decide after the launch?", old),
-            ("active_work", "Migration waiting for the vendor's reply", old),
+            (
+                "open_questions",
+                "Which plan, decide after the launch?",
+                old,
+            ),
+            (
+                "active_work",
+                "Migration waiting for the vendor's reply",
+                old,
+            ),
             ("focus", "Keep the old API until March", old),
         ],
     );
@@ -160,8 +175,15 @@ async fn age_alone_never_retires_what_is_protected_ruled_or_still_open() {
     }
     let proposed: Vec<Value> = (1..=10).map(|n| stale(&format!("i{n}"))).collect();
     update(&fx, &bot, json!(proposed)).await;
-    assert!(active(&fx, &bot).iter().all(|a| *a), "{:?}", active(&fx, &bot));
-    assert!(fx.calls(Kind::Verify).is_empty(), "nothing reached the judge");
+    assert!(
+        active(&fx, &bot).iter().all(|a| *a),
+        "{:?}",
+        active(&fx, &bot)
+    );
+    assert!(
+        fx.calls(Kind::Verify).is_empty(),
+        "nothing reached the judge"
+    );
 }
 
 #[tokio::test]
@@ -183,9 +205,8 @@ async fn evidenced_removals_take_the_cap_before_age() {
         .map(|t| ("focus", t, 90))
         .into();
     seed(&fx, &bot, &items);
-    let momentary = |item: &str| {
-        json!({"item": item, "op": "done", "reason": "over", "momentary": true})
-    };
+    let momentary =
+        |item: &str| json!({"item": item, "op": "done", "reason": "over", "momentary": true});
     let proposed = json!([stale("i1"), stale("i2"), momentary("i3"), momentary("i4")]);
     update(&fx, &bot, proposed).await;
     assert_eq!(active(&fx, &bot), [true, true, false, false, true, true]);
@@ -205,7 +226,10 @@ async fn age_counts_from_the_message_not_from_the_reading() {
     update(&fx, &bot, json!([stale("i1")])).await;
     assert_eq!(active(&fx, &bot), [false]);
     let asked = fx.calls(Kind::Review)[0].last().unwrap().content.clone();
-    assert!(asked.contains("(added 5d ago, last said 5d ago)"), "{asked}");
+    assert!(
+        asked.contains("(added 5d ago, last said 5d ago)"),
+        "{asked}"
+    );
 }
 
 #[tokio::test]
@@ -231,11 +255,17 @@ fn a_rewrite_is_not_a_restatement_but_a_confirmation_is() {
     let mut fact = item("x", "key_facts", "x", 0);
     fact.source_message_id = Some("m".into());
     (fact.created_at, fact.updated_at, fact.confirmed_at) = (5_000, 9_000, Some(5_000));
-    assert_eq!((added_at(&fact, &said), stated_at(&fact, &said)), (1_000, 1_000));
+    assert_eq!(
+        (added_at(&fact, &said), stated_at(&fact, &said)),
+        (1_000, 1_000)
+    );
     fact.confirmed_at = Some(7_000);
     assert_eq!(stated_at(&fact, &said), 7_000);
     fact.source_message_id = None;
-    assert_eq!((added_at(&fact, &said), stated_at(&fact, &said)), (5_000, 7_000));
+    assert_eq!(
+        (added_at(&fact, &said), stated_at(&fact, &said)),
+        (5_000, 7_000)
+    );
 }
 
 #[test]

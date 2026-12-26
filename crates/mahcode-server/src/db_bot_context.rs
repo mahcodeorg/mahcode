@@ -402,6 +402,50 @@ impl Database {
             .map_err(Into::into)
     }
 
+    /// One page of the change log, newest first: the entries after the change
+    /// `before` (from the top without it) and whether older ones remain.
+    /// `None` when `before` is not a change of this bot.
+    pub fn context_changes_page(
+        &self,
+        bot_id: &str,
+        before: Option<&str>,
+        limit: usize,
+    ) -> Result<Option<(Vec<ContextChange>, bool)>, ServerError> {
+        let conn = self.lock();
+        // `(created_at, rowid)` is the list's order, so entries written in the
+        // same millisecond or after the previous page neither repeat nor hide.
+        let position: Option<(i64, i64)> = match before {
+            None => None,
+            Some(id) => {
+                let found = conn
+                    .query_row(
+                        "SELECT created_at, rowid FROM bot_context_changes \
+                         WHERE bot_id = ?1 AND id = ?2",
+                        params![bot_id, id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                match found {
+                    Some(position) => Some(position),
+                    None => return Ok(None),
+                }
+            }
+        };
+        let (created_at, rowid) = position.unwrap_or((i64::MAX, i64::MAX));
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {CHANGE_COLUMNS} FROM bot_context_changes \
+             WHERE bot_id = ?1 AND (created_at, rowid) < (?2, ?3) \
+             ORDER BY created_at DESC, rowid DESC LIMIT ?4"
+        ))?;
+        let wanted = limit.saturating_add(1) as i64;
+        let mut changes = stmt
+            .query_map(params![bot_id, created_at, rowid, wanted], change_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = changes.len() > limit;
+        changes.truncate(limit);
+        Ok(Some((changes, more)))
+    }
+
     pub fn context_change(
         &self,
         bot_id: &str,

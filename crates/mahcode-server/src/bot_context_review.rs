@@ -133,7 +133,13 @@ fn rule_worded(item: &ContextItem) -> bool {
 fn parked(text: &str) -> bool {
     let text = text.to_lowercase();
     [
-        "remind me", "waiting", "wait for", "until", "decide after", "decide later", "for later",
+        "remind me",
+        "waiting",
+        "wait for",
+        "until",
+        "decide after",
+        "decide later",
+        "for later",
         "parked",
     ]
     .iter()
@@ -237,8 +243,16 @@ fn keeps_values(old: &str, new: &str) -> bool {
 fn security_reminder(text: &str) -> bool {
     let text = text.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
-    has(&["password", "passwd", "credential", "secret", "api key", "token"])
-        && has(&["change", "rotate", "revoke", "reset", "replace", "leak", "expose"])
+    has(&[
+        "password",
+        "passwd",
+        "credential",
+        "secret",
+        "api key",
+        "token",
+    ]) && has(&[
+        "change", "rotate", "revoke", "reset", "replace", "leak", "expose",
+    ])
 }
 
 fn last_stated(item: &ContextItem) -> i64 {
@@ -249,8 +263,15 @@ fn last_stated(item: &ContextItem) -> i64 {
 fn standing_wish(text: &str) -> bool {
     let text = format!(" {} ", text.to_lowercase());
     [
-        " always ", " never ", " whenever ", " every ", " do not ", " don't ", " must ",
-        " from now on ", " each time ",
+        " always ",
+        " never ",
+        " whenever ",
+        " every ",
+        " do not ",
+        " don't ",
+        " must ",
+        " from now on ",
+        " each time ",
     ]
     .iter()
     .any(|w| text.contains(w))
@@ -270,14 +291,26 @@ struct Page<'a> {
 
 impl<'a> Page<'a> {
     fn item(&self, raw: &Value, key: &str) -> Option<&'a ContextItem> {
-        let number: usize = raw.get(key)?.as_str()?.trim().strip_prefix('i')?.parse().ok()?;
+        let number: usize = raw
+            .get(key)?
+            .as_str()?
+            .trim()
+            .strip_prefix('i')?
+            .parse()
+            .ok()?;
         let id = self.aliases.get(number.checked_sub(1)?)?;
         self.items.get(id.as_str()).copied()
     }
 
     /// The quoted message, when the quote really is in it.
     fn quoted(&self, raw: &Value) -> Option<(&'a Source, String)> {
-        let number: usize = raw.get("message")?.as_str()?.trim().strip_prefix('m')?.parse().ok()?;
+        let number: usize = raw
+            .get("message")?
+            .as_str()?
+            .trim()
+            .strip_prefix('m')?
+            .parse()
+            .ok()?;
         let source = self.recent.get(number.checked_sub(1)?)?;
         let flat = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
         let quote = flat(raw.get("quote")?.as_str()?);
@@ -399,14 +432,13 @@ impl<'a> Page<'a> {
             };
             Some(format!("Clean-up: {reason}{tail}"))
         };
-        let change = |action: &'static str, before: &ContextItem, after: ContextItem, note: &str| {
-            Mutation {
+        let change =
+            |action: &'static str, before: &ContextItem, after: ContextItem, note: &str| Mutation {
                 action,
                 before: Some(before.clone()),
                 after: Some(after),
                 quote: logged(note),
-            }
-        };
+            };
         let with_status = |status: &str| ContextItem {
             status: status.into(),
             updated_at: self.now,
