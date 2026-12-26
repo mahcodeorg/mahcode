@@ -14,6 +14,7 @@ use tokio::sync::OwnedMutexGuard;
 use tokio::task::JoinHandle;
 
 use crate::AppState;
+use crate::bot_context_age as dates;
 use crate::bot_context_extract as extract;
 use crate::bot_context_review as review;
 use crate::db_bot_context::{ContextState, WriteMeta};
@@ -484,6 +485,7 @@ async fn update(
         upto += 1;
     }
     let recent = review::recent_sources(&history[..upto], &origins);
+    let said = dates::said_times(&history);
     let wanted: HashSet<&str> = rows[start..end].iter().map(|r| r.0.as_str()).collect();
     let mut include = false;
     let selected: Vec<Message> = history
@@ -578,7 +580,7 @@ async fn update(
         )?;
     }
     // The page is saved; a failed clean-up only waits for the next update.
-    if let Err(error) = clean_up(state, bot, trigger, &model, &recent, total, guard).await {
+    if let Err(error) = clean_up(state, bot, trigger, &model, (&recent, &said), total, guard).await {
         tracing::warn!(bot_id = %bot.id, %error, "bot context clean-up failed");
     }
     Ok(())
@@ -590,14 +592,14 @@ async fn clean_up(
     bot: &BotRecord,
     trigger: &str,
     model: &str,
-    recent: &[extract::Source],
+    (recent, said): (&[extract::Source], &dates::SaidTimes),
     chunks: usize,
     guard: &mut RunGuard,
 ) -> Result<(), ServerError> {
     let items = state.db.context_items(&bot.id)?;
     let restored = state.db.context_restored_items(&bot.id)?;
     let now = Utc::now().timestamp_millis();
-    let (input, aliases) = review::input(&items, &restored, recent, now);
+    let (input, aliases) = review::input(&items, &restored, recent, said, now);
     let enabled = state.db.get_bot(&bot.id)?.is_some_and(|b| b.context_enabled);
     if aliases.is_empty() || !enabled {
         return Ok(());
@@ -613,7 +615,7 @@ async fn clean_up(
         |notice| guard.publish_progress("cleaning", chunks, chunks, notice),
     )
     .await?;
-    let mut changes = review::validate(&raw, &items, &aliases, &restored, recent, now);
+    let mut changes = review::validate(&raw, &items, &aliases, &restored, recent, said, now);
     if changes.is_empty() {
         return Ok(());
     }

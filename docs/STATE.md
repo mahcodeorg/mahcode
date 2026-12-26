@@ -6,6 +6,12 @@
 
 ---
 
+### Bot Context: clean-up retires old items (2026-12-26)
+
+- Age is now evidence (`stale`) for the clean-up model, never an automatic expiry. An item must be unstated for 48 h; pinned, user-edited or restored items, secret reminders, rule-worded preferences, decisions and key facts, and put-off or waiting items are refused in code. One-third cap (evidenced removals first) and the judge stay. The history reads "… — not mentioned for N days".
+- Ages count from the source message, not the reading (`bot_context_age.rs`). No rows rewritten.
+- On copies of five real pages with `wirellm/main`: idle pages lose old price snapshots and sometimes a dead question; the busiest page still keeps almost everything. The model is cautious. Ages in the extraction prompt changed nothing and were left out.
+
 ### Attach any file in the composer (2026-12-26)
 
 - Any file type by drag and drop, the attach button or paste: 30 MB per file, 20 per message. PNG/JPEG/GIF/WebP stay downscaled pictures; everything else is a chip with progress, cancel and retry, and can be downloaded from the sent message.
