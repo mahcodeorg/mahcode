@@ -219,6 +219,7 @@ export function WorkspaceInner({
     [discardDraft, routeSelect],
   );
 
+  const activeBot = activeId ? bots.botBySessionId(activeId) : undefined;
   const actions = useShellActions({
     api,
     socket,
@@ -231,6 +232,8 @@ export function WorkspaceInner({
     setActiveWorkspace,
     openDraftInWorkspace: draft.openInWorkspace,
     viewing,
+    activeBotCompacted: activeBot?.compacted_since_read === true,
+    onClearBotCompacted: bots.clearCompactedHint,
   });
 
   const combine = useCombineJobs(api, socket, {

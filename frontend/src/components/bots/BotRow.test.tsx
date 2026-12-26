@@ -63,4 +63,24 @@ describe('BotRow notice badge', () => {
       expect(html).not.toContain('data-testid="bot-row-notice-badge"');
     }
   });
+
+  it('renders subtle compacted badge and label when compacted_since_read is true on idle bot', () => {
+    const html = renderToStaticMarkup(<BotRow bot={makeBot({ compacted_since_read: true })} />);
+    expect(html).toContain('data-testid="bot-row-compacted-badge"');
+    expect(html).toContain('data-testid="bot-row-status"');
+    expect(html).toContain('>Compacted</span>');
+    expect(html).not.toContain('data-testid="bot-row-notice-badge"');
+  });
+
+  it('hides compacted badge when unread, attention, running, or compacting', () => {
+    for (const patch of [
+      { compacted_since_read: true, unread: true },
+      { compacted_since_read: true, attention: 'question' as const },
+      { compacted_since_read: true, status: 'running' as const },
+      { compacted_since_read: true, compacting: true },
+    ]) {
+      const html = renderToStaticMarkup(<BotRow bot={makeBot(patch)} />);
+      expect(html).not.toContain('data-testid="bot-row-compacted-badge"');
+    }
+  });
 });

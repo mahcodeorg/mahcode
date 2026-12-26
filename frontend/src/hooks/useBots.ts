@@ -28,6 +28,7 @@ export interface UseBotsResult {
   loading: boolean;
   error: string | null;
   refreshBots: () => Promise<void>;
+  clearCompactedHint: (sessionId: string) => void;
   createBot: (projectId: string, body: CreateBotRequest) => Promise<BotView>;
   updateBot: (botId: string, patch: PatchBotRequest) => Promise<BotView>;
   createPersonalBot: (body: CreatePersonalBotRequest) => Promise<BotView>;
@@ -140,7 +141,12 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
             prev.map((b) =>
               b.session_id === sid
                 ? msg.type === 'compaction_completed'
-                  ? { ...b, compacting: false, context_tokens: msg.tokens_after }
+                  ? {
+                      ...b,
+                      compacting: false,
+                      compacted_since_read: true,
+                      context_tokens: msg.tokens_after,
+                    }
                   : { ...b, compacting: false }
                 : b,
             ),
@@ -152,7 +158,15 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
       if (msg.type === 'session_read_changed') {
         if (botSessionIdsRef.current.has(msg.session_id)) {
           setBots((prev) =>
-            prev.map((b) => (b.session_id === msg.session_id ? { ...b, unread: msg.unread } : b)),
+            prev.map((b) =>
+              b.session_id === msg.session_id
+                ? {
+                    ...b,
+                    unread: msg.unread,
+                    ...(msg.unread ? null : { compacted_since_read: false }),
+                  }
+                : b,
+            ),
           );
           void refreshBots();
         }
@@ -212,6 +226,14 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     (sessionId: string | null | undefined) => (sessionId ? bySession.get(sessionId) : undefined),
     [bySession],
   );
+
+  const clearCompactedHint = useCallback((sessionId: string) => {
+    setBots((prev) =>
+      prev.some((b) => b.session_id === sessionId && b.compacted_since_read)
+        ? prev.map((b) => (b.session_id === sessionId ? { ...b, compacted_since_read: false } : b))
+        : prev,
+    );
+  }, []);
 
   const createBot = useCallback(
     async (projectId: string, body: CreateBotRequest) => {
@@ -295,6 +317,7 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
     loading,
     error,
     refreshBots,
+    clearCompactedHint,
     createBot,
     createPersonalBot,
     forkBot,

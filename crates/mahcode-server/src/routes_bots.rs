@@ -97,6 +97,9 @@ pub struct BotView {
     /// The chat is being summarized for a model switch.
     pub summarizing: bool,
     pub unread: bool,
+    /// True when the latest compaction checkpoint is newer than `last_read_at` (or never read).
+    #[serde(default)]
+    pub compacted_since_read: bool,
     pub attention: Option<SessionAttention>,
     pub context_tokens: Option<u64>,
     pub selected_model: Option<String>,
@@ -265,6 +268,13 @@ pub(crate) fn build_bot_view(
         .latest_bot_checkpoint(&bot.session_id)
         .ok()
         .flatten();
+    let last_read_ms = session
+        .as_ref()
+        .and_then(|s| s.last_read_at)
+        .map(|t| t.timestamp_millis());
+    let compacted_since_read = latest_checkpoint
+        .as_ref()
+        .is_some_and(|cp| last_read_ms.is_none_or(|read_ms| cp.created_at > read_ms));
     let context_tokens = latest_checkpoint
         .as_ref()
         .map_or(raw_context_tokens, |cp| {
@@ -312,6 +322,7 @@ pub(crate) fn build_bot_view(
         compacting,
         summarizing,
         unread,
+        compacted_since_read,
         attention,
         context_tokens,
         selected_model,

@@ -115,6 +115,8 @@ export interface BotView extends BotRecord {
   /** The chat is being summarized for a model switch. */
   summarizing?: boolean;
   unread: boolean;
+  /** True when the latest compaction checkpoint is newer than `last_read_at` (or never read). */
+  compacted_since_read?: boolean;
   attention: SessionAttention | null;
   context_tokens: number | null;
   selected_model: string | null;

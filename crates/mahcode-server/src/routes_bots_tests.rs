@@ -443,3 +443,68 @@ async fn saved_compaction_values_survive_unrelated_updates() {
         assert_eq!(fetched["keep_recent_turns"], turns, "{name}");
     }
 }
+
+#[tokio::test]
+async fn compacted_since_read_tracks_checkpoint_and_read_at() {
+    let (state, router, _dir) = fixture(&["proj-a"]);
+    let (st, created) = send_json(
+        &router,
+        Method::POST,
+        "/api/projects/proj-a/bots",
+        Some(json!({ "name": "Compactor Bot" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(created["compacted_since_read"], false);
+    let bot_id = created["id"].as_str().unwrap().to_string();
+    let session_id: SessionId = created["session_id"].as_str().unwrap().parse().unwrap();
+    let bot_uri = format!("/api/bots/{bot_id}");
+
+    // Checkpoint with no last_read_at => compacted_since_read is true.
+    state
+        .db
+        .set_session_read_at(session_id, None)
+        .expect("clear last_read_at");
+    let cp_time = chrono::Utc::now() - chrono::Duration::seconds(5);
+    state
+        .db
+        .insert_bot_checkpoint(&crate::db_bots::BotCheckpointRecord {
+            id: "cp-1".to_string(),
+            bot_id: Some(bot_id.clone()),
+            session_id,
+            summary: "Compacted summary".to_string(),
+            tail_start_message_id: None,
+            divider_message_id: None,
+            compactor_model: "test-model".to_string(),
+            context_tokens_before: Some(120_000),
+            pending_external_seed: false,
+            created_at: cp_time.timestamp_millis(),
+        })
+        .expect("insert checkpoint");
+
+    let (st, fetched) = send_json(&router, Method::GET, &bot_uri, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(fetched["compacted_since_read"], true);
+
+    // last_read_at earlier than checkpoint => still true.
+    state
+        .db
+        .set_session_read_at(session_id, Some(cp_time - chrono::Duration::seconds(10)))
+        .expect("set earlier last_read_at");
+    let (st, fetched) = send_json(&router, Method::GET, &bot_uri, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(fetched["compacted_since_read"], true);
+
+    // POST /api/sessions/{id}/read advances last_read_at >= checkpoint.created_at => false.
+    let (st, _) = send_json(
+        &router,
+        Method::POST,
+        &format!("/api/sessions/{session_id}/read"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, fetched) = send_json(&router, Method::GET, &bot_uri, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(fetched["compacted_since_read"], false);
+}

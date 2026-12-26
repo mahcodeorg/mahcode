@@ -14,21 +14,31 @@ describe('botRowStatus', () => {
     expect(botRowStatus(idle)).toBeNull();
   });
 
-  it('follows compacting > attention > failed > working > waiting > unread', () => {
-    const all: Partial<StatusInput> = { status: 'running', unread: true, attention: 'permission' };
+  it('follows compacting > attention > failed > working > waiting > unread > compacted_since_read', () => {
+    const all: Partial<StatusInput> = {
+      status: 'running',
+      unread: true,
+      compacted_since_read: true,
+      attention: 'permission',
+    };
     expect(label(all, 1, true)).toBe('Compacting…');
     expect(label({ ...all, compacting: true }, 1)).toBe('Compacting…');
     expect(label(all, 1)).toBe('Needs permission');
-    expect(label({ attention: 'question', status: 'faulted' })).toBe('Needs answer');
-    expect(label({ status: 'faulted', unread: true }, 1)).toBe('Failed');
-    expect(label({ status: 'running', unread: true }, 1)).toBe('Working');
-    expect(label({ unread: true }, 2)).toBe('Waiting');
-    expect(label({ unread: true })).toBe('New reply');
+    expect(label({ attention: 'question', status: 'faulted', compacted_since_read: true })).toBe('Needs answer');
+    expect(label({ status: 'faulted', unread: true, compacted_since_read: true }, 1)).toBe('Failed');
+    expect(label({ status: 'running', unread: true, compacted_since_read: true }, 1)).toBe('Working');
+    expect(label({ unread: true, compacted_since_read: true }, 2)).toBe('Waiting');
+    expect(label({ unread: true, compacted_since_read: true })).toBe('New reply');
+    expect(label({ compacted_since_read: true })).toBe('Compacted');
   });
 
-  it('colours failures as danger and new replies as success', () => {
+  it('colours failures as danger, new replies as success, and compacted hints as subtle accent', () => {
     expect(botRowStatus({ ...idle, status: 'faulted' })?.className).toBe('text-danger');
     expect(botRowStatus({ ...idle, unread: true })?.className).toBe('text-success');
+    expect(botRowStatus({ ...idle, compacted_since_read: true })).toEqual({
+      label: 'Compacted',
+      className: 'text-accent/80',
+    });
   });
 });
 
