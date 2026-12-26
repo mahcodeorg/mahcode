@@ -68,7 +68,9 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
 
   const gaze = new THREE.Object3D();
   scene.add(gaze);
-  const animation = createAnimationPlayer(options.loadAnimation);
+  const animation = createAnimationPlayer(options.loadAnimation, () => {
+    moodSince = now();
+  });
 
   let vrm: VRM | null = null;
   let modelHeight = 1.6;
@@ -222,11 +224,7 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Charact
       if (next === mood) return;
       mood = next;
       moodSince = now();
-      const shouldIdle = next === 'idle' && !options.still;
-      animation.setIdleLoop(shouldIdle);
-      if (!shouldIdle && animation.isPlaying()) {
-        animation.fadeOut();
-      }
+      animation.setIdleLoop(next === 'idle' && !options.still);
       if (!disposed && active && vrm) run();
     },
     setTalking(next) {

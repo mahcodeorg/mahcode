@@ -34,6 +34,7 @@ export interface AnimationPlayer {
 
 export function createAnimationPlayer(
   fetchClip?: (clip: string) => Promise<ArrayBuffer>,
+  onExplicitComplete?: () => void,
 ): AnimationPlayer {
   let modPromise: Promise<VrmAnimationModule> | null = null;
   let loader: GLTFLoader | null = null;
@@ -190,8 +191,10 @@ export function createAnimationPlayer(
       if (!idleSwitching) triggerNextIdleClip(false);
       return;
     }
+    const wasExplicit = mode === 'explicit';
     clearAction();
     mode = 'none';
+    if (wasExplicit) onExplicitComplete?.();
   };
 
   const detach = () => {

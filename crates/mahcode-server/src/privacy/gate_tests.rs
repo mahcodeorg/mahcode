@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::gate::ROUTES;
+use super::gate::{Guard, ROUTES};
 
 fn sources(dir: &Path, out: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -52,4 +52,15 @@ fn every_route_is_classified_for_private_chats() {
     );
     let gone: Vec<_> = listed.difference(&registered).collect();
     assert!(gone.is_empty(), "no longer registered: {gone:?}");
+}
+
+#[test]
+fn avatar_model_and_vrma_routes_are_open() {
+    for route in ["/api/avatars-3d/{id}/model", "/api/avatars-3d/vrma/{clip}"] {
+        let guard = ROUTES
+            .iter()
+            .find(|(path, _)| *path == route)
+            .map(|(_, guard)| *guard);
+        assert_eq!(guard, Some(Guard::Open), "{route} must be Guard::Open");
+    }
 }

@@ -141,6 +141,7 @@ pub(crate) const ROUTES: &[(&str, Guard)] = &[
     ("/api/personal-bots", G::Open),
     ("/api/bot-permissions", G::Open),
     ("/api/avatars-3d/{id}/model", G::Open),
+    ("/api/avatars-3d/vrma/{clip}", G::Open),
     ("/api/workspaces/{id}", G::Workspaces),
     ("/api/workspaces/{id}/sessions", G::Sessions),
     ("/api/workspaces/{id}/layout", G::Open),
