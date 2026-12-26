@@ -220,12 +220,6 @@ section > .columns {
   gap: 2.5rem;
 }
 
-section > .credit {
-  margin-top: 0.75rem;
-  font-size: 0.875rem;
-  color: var(--muted);
-}
-
 .phone {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 300px);

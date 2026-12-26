@@ -24,12 +24,16 @@ const ALSO_INCLUDED = [
   ['MCP', 'Any MCP client can start sessions, send messages and read logs.'],
   ['Terminal', 'A full terminal app, if you prefer to stay there.'],
   ['Your browser', 'Build it from source and bots can also work in your own Chrome.'],
-  ['Open source', 'MIT or Apache 2.0, written in Rust.'],
   ['Any file', 'Drop in a PDF, a Word document or a spreadsheet and the bot can read it.'],
   [
     'Two computers',
     'Project bots on different machines can write to each other through a file in your Git repo.',
   ],
+  [
+    'Helper model',
+    "A second model shortens long chats and keeps the bot's notes. If you haven't set up a model of your own for this, it is a free online one. Pick your own for private work.",
+  ],
+  ['Open source', 'MIT or Apache 2.0, written in Rust.'],
 ] as const;
 
 export function HomePage() {
@@ -147,18 +151,13 @@ export function HomePage() {
           and send them an invite link. They chat with it on Telegram and don't have to install
           mahcode.
         </p>
-        <p>
-          Give it a 3D character if you like. It stands next to the chat on your computer, thinks
-          when the bot is thinking and gets sleepy when the chat is being tidied up.
-        </p>
         <AppClip
           src={personalVideo}
           poster={personalPoster}
           ratio="16 / 10"
           narrow={{ ratio: '4 / 5', position: '100% 50%' }}
-          alt="A personal bot with a 3D character that reacts while it answers."
+          alt="A personal bot plans a week of dinners, then another one asks for a folder and is allowed to use it."
         />
-        <p className="credit">3D characters: Haru by NOFAL, Iro by leeiro</p>
         <div className="columns columns--three">
           <div>
             <h3>It stays in its folder</h3>

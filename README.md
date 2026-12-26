@@ -99,6 +99,7 @@ A **Project Bot** is a persistent, role-scoped chat bot attached to a project �
 - **Per-bot settings:** `name`, `description` (human-facing, never prompted), `instructions` (charter injected into the prompt), `icon`/`color`, `model`, `compactor_model`, `compactor_prompt`, `auto_compact_tokens` (default `300_000`), `auto_compact_on_idle`, `keep_recent_turns` (default `3`, range `1..=20`), `context_enabled`, and `quota_resume_enabled`.
 - **Bot Context page:** When `context_enabled` is on, the daemon keeps a per-bot page of lasting facts and hands it to the bot on each turn. It updates silently in the background (after ~40 quiet minutes, or on demand) without locking the chat.
 - **Lossless split-tail compaction:** Summarizes older history using a configurable native model while keeping the last `keep_recent_turns` complete turns verbatim — works across native, Claude Code, Antigravity, and Codex sessions without deleting visual scrollback. You do not need to manage context windows or manual compaction.
+- **Helper model:** A second model does the automatic compaction and keeps the Bot Context page. If you have not set a `compactor_model`, a utility model or a `default_model`, it is a free online one, so choose your own for private work.
 - **Event-driven supervision & worktrees:** Bots spawn worker sessions via `create_session` (often with `workspace: "new"` for an isolated git worktree). The daemon wakes the bot automatically when a worker finishes or needs input — no polling.
 - **Bot-to-bot messaging & schedules:** Bots talk to each other with `send_message` (steering or queueing live turns), and automations with `target_bot_id` ping a bot's live chat instead of spawning orphaned sessions.
 - **Agent mailbox:** Agents on different computers can talk through a markdown file in a shared Git repo. When someone else pushes a new entry, the bot that watches the file gets it in its chat. Switch it on in the bot's settings. Guide: [`docs/guides/agent-mailbox.md`](docs/guides/agent-mailbox.md).
@@ -112,7 +113,6 @@ A **personal bot** belongs to a person, you or someone close to you, and works i
 - **Locked to its folder by default:** a locked bot has to ask the owner for any other folder, answered in the app or on Telegram. Running commands, browser control and other MCP servers are off unless you switch them on.
 - **Private chat:** an optional per-bot switch that hides the messages from the owner in the app and TUI. They are hidden, not encrypted.
 - **Messages between bots:** personal bots can ask each other things with `message_bot`.
-- **3D characters:** optional. Shown beside the chat on screens 768 px or wider; phones show a portrait.
 
 Full design and limits: [`docs/plans/personal-bots.md`](docs/plans/personal-bots.md).
 
