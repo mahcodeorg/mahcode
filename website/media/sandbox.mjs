@@ -5,8 +5,9 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { BINARY, BASE, DEMO_HOME, MODEL, MODEL_PORT, PORT, WORK, sleep } from './config.mjs';
+import { AVATAR_PORT, BINARY, BASE, DEMO_HOME, MODEL, MODEL_PORT, PORT, WORK, sleep } from './config.mjs';
 import { writeProjects } from './projects.mjs';
+import { PERSONAL_FILES } from './script-personal.mjs';
 
 const HOST_HOME = path.join(WORK, 'demo-home');
 
@@ -48,6 +49,10 @@ context_window_tokens = 200000
     '[user]\n\tname = Demo\n\temail = demo@example.com\n[init]\n\tdefaultBranch = main\n',
   );
   writeProjects(HOST_HOME);
+  for (const [file, body] of Object.entries(PERSONAL_FILES)) {
+    fs.mkdirSync(path.dirname(path.join(HOST_HOME, file)), { recursive: true });
+    fs.writeFileSync(path.join(HOST_HOME, file), body);
+  }
 }
 
 export async function startDaemon() {
@@ -69,6 +74,7 @@ export async function startDaemon() {
       ...masks,
       '--setenv', 'PATH', '/usr/bin', '--setenv', 'HOME', DEMO_HOME,
       '--setenv', 'MAHCODE_DATA_DIR', `${DEMO_HOME}/.local/share/mahcode`,
+      '--setenv', 'MAHCODE_AVATARS_3D_URL', `http://127.0.0.1:${AVATAR_PORT}`,
       '--chdir', `${DEMO_HOME}/tidepool`,
       '/opt/mahcode', '--project', `${DEMO_HOME}/tidepool`, 'serve', '--port', String(PORT), '--host', '127.0.0.1',
     ],

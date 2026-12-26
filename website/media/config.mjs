@@ -9,6 +9,7 @@ export const BINARY = process.env.MAHCODE_BIN || `${process.env.HOME}/.cargo/bin
 export const CHROME = process.env.CHROME_BIN || '/usr/bin/google-chrome-stable';
 export const PORT = Number(process.env.DEMO_PORT || 4199);
 export const MODEL_PORT = Number(process.env.DEMO_MODEL_PORT || 4198);
+export const AVATAR_PORT = Number(process.env.DEMO_AVATAR_PORT || 4197);
 export const BASE = `http://127.0.0.1:${PORT}`;
 export const MODEL = 'demo/demo-model';
 /** Where the demo lives inside the sandbox: the only paths the UI can show. */

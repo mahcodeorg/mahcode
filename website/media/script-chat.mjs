@@ -1,6 +1,7 @@
 // What the demo model says in chats and workers. Each scene is picked by the
 // last user message; its steps are taken one per model request.
 import { MODEL } from './config.mjs';
+import { personalChat } from './script-personal.mjs';
 import { reviewerChat, reviewerWorkers } from './script-reviewer.mjs';
 
 const tool = (name, args) => ({ name, args });
@@ -25,6 +26,8 @@ export const LINES = {
   clocks: 'Tide times for Lisbon are an hour off since the clocks changed.',
   rule: "Good. Show times in the station's timezone, never the phone's.",
   next: 'What is left before the next release?',
+  moved: 'Move the next release to 14 January, the widget needs another week.',
+  during: 'What are the two workers doing now?',
 };
 
 // Runs the real `formatTime`; it fails without the edit above it.
@@ -75,6 +78,13 @@ const chat = [
   [LINES.next, [
     { text: 'Before 7 January:\n\n- Merge the timezone fix and the offline cache\n- Finish the lock screen widget\n- Finish dark mode for the chart\n\nThe changelog is up to date so far.' },
   ]],
+  [LINES.moved, [
+    { text: 'OK. The next release is now Thursday 14 January.' },
+  ]],
+  [LINES.during, [
+    // Little is left in context right after a compaction.
+    { text: 'Both are still running: the lock screen widget and dark mode for the chart. I will check each one when it finishes.', promptTokens: 16_000 },
+  ]],
   ['[worker "Fix tide times timezone"', [
     { text: "Fixed. Tide times now use the station's timezone, so Lisbon is right again after the clock change.\n\n- `src/format.ts` passes `event.station.timeZone`\n- New test for both sides of the change, all tests pass\n\nReady to merge when you are." },
   ]],
@@ -112,7 +122,10 @@ const CONTEXT = [14_000, 38_000, 61_000, 83_000, 104_000, 128_000, 146_000, 153_
 export function chatTurn(system, messages) {
   const lead = system.includes('You are "Tidepool lead"');
   const sessionId = /Session id: ([0-9a-f-]{36})/.exec(system)?.[1];
-  const table = system.includes('Project Bot') ? [...chat, ...reviewerChat] : [...workers, ...reviewerWorkers];
+  const table = [
+    ...personalChat,
+    ...(system.includes('Project Bot') ? [...chat, ...reviewerChat] : [...workers, ...reviewerWorkers]),
+  ];
   // The newest user message that starts a scene; later ones (steers, notes) do not.
   for (let at = messages.length - 1; at >= 0; at--) {
     if (messages[at].role !== 'user') continue;
@@ -124,7 +137,7 @@ export function chatTurn(system, messages) {
     return {
       content: step.text ?? '',
       tools: (step.tools ?? []).map((t) => (typeof t === 'function' ? t({ sessionId }) : t)),
-      promptTokens: lead ? CONTEXT[Math.min(turn - 1, CONTEXT.length - 1)] + done * 900 : undefined,
+      promptTokens: step.promptTokens ?? (lead ? CONTEXT[Math.min(turn - 1, CONTEXT.length - 1)] + done * 900 : undefined),
       ...(step.slow ? { speed: 1 } : {}),
       ...(step.hold ? { hold: step.hold } : {}),
     };
