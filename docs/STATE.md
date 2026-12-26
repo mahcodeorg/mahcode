@@ -16,6 +16,13 @@
 - Settings and Bot settings are `max(min(780px, 86vh), 70vh)` tall from `sm` up: taller only where 70% of the screen is more than before.
 - Frontend only. Checked in headless Chrome against a throwaway daemon (desktop dark and light, 360 px); no LLM calls. Not checked on a phone or WebKit, or with a screen reader.
 
+### Mail between bots looks like mail (web, 2026-12-26)
+
+- A message from another bot (personal or project) is a letter card: mail icon, the sender's avatar as a stamp, name, time, and about three lines that fade out; click or Enter opens it, a short one is shown whole. Tasks from the session that manages this one, worker reports and automatic updates keep their rows.
+- In a bot's chat, `send_message` / `message_bot` calls to other bots are "To …" cards (blue, set to the right) with Sending / Sent / Not delivered and the error, "Not confirmed" when a call never reported, and "Reply" when it answers the letter that started the turn. They stay visible outside a folded "Worked" group.
+- Frontend only (`timeline/botMail.ts`, `sentMail.ts`, `BotMailCard.tsx`). History now keeps the time of a send call (`ToolCard.calledAt`). Private senders show the same placeholder as before.
+- A deleted or unknown sender of a project bot cannot be told from a session and keeps the grey row.
+
 ### Utility models: General and Private; no unasked free model (2026-12-26)
 
 - The built-in default is now `kilo/nvidia/nemotron-3.5-super-vl:free` (answered, tool calls included). A saved id of the dead one gets a readable error, never a silent switch.

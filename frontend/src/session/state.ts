@@ -43,6 +43,8 @@ export interface ToolCard {
   child?: ChildLink;
   /** Wall-clock time the call started executing, when seen live (ms). */
   startedAt?: number;
+  /** When history recorded a message-sending call (ms); for its mail card. */
+  calledAt?: number;
 }
 
 export type Delivery = 'sending' | 'steering' | 'queued';
