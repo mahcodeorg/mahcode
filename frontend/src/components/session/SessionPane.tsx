@@ -24,6 +24,8 @@ import { browserStore, saveLastModel, type ServerConfig } from '../../store/serv
 import type { Attachment } from '../../lib/attachments';
 import { loadMentionCatalog } from '../../lib/mentions';
 import { composeWithAttachments } from '../../session/sendAttachments';
+import { UploadCancelled } from '../../lib/uploadTracker';
+import { FileDownloadContext } from './fileDownload';
 import { AttachmentFetcherContext } from './Attachments';
 import { SessionImageFetcherContext } from './ImagePreviews';
 import { BranchPicker } from './BranchPicker';
@@ -404,6 +406,7 @@ export function SessionPane({
   );
   const { notify } = session;
   const fetchAttachment = useCallback((sid: string, name: string) => api.getAttachment(sid, name), [api]);
+  const downloadFile = useCallback((sid: string, name: string) => api.downloadAttachment(sid, name), [api]);
   const fetchSessionImage = useCallback((sid: string, path: string) => api.fetchSessionImage(sid, path), [api]);
   const deliverMessage = useCallback(
     (text: string, attachments: Attachment[], effectiveModel: string | null): boolean | Promise<boolean> => {
@@ -414,7 +417,7 @@ export function SessionPane({
       return composeWithAttachments(api, sessionId, text, attachments).then(
         (content) => session.send(content, effectiveModel),
         (error: Error) => {
-          notify(`Image upload failed: ${error.message}`, 'error');
+          if (!(error instanceof UploadCancelled)) notify(`Upload failed: ${error.message}`, 'error');
           return false;
         },
       );
@@ -607,6 +610,7 @@ export function SessionPane({
 
   return (
     <AttachmentFetcherContext.Provider value={fetchAttachment}>
+    <FileDownloadContext.Provider value={downloadFile}>
     <SessionImageFetcherContext.Provider value={fetchSessionImage}>
     <div className="flex min-h-0 flex-1 flex-col">
       {!desktopTabs && <SessionHeader
@@ -933,6 +937,7 @@ export function SessionPane({
       )}
     </div>
     </SessionImageFetcherContext.Provider>
+    </FileDownloadContext.Provider>
     </AttachmentFetcherContext.Provider>
   );
 }

@@ -13,6 +13,7 @@
 //! Unit 2.7: `todo` and `question` tools.
 
 pub mod edit;
+pub mod document;
 pub mod glob;
 pub mod grep;
 pub mod patch;

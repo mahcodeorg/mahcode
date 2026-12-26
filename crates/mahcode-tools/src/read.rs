@@ -4,12 +4,13 @@
 //! directory, constrained to the caller's workspace directory.
 
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::document::{self, Kind};
 use crate::path::resolve_path_with_permission;
 
 use mahcode_core::{ImageAttachment, ToolResult};
@@ -120,6 +121,12 @@ impl AsyncTool for ReadTool {
                         let (text, image) = read_image_file(&resolved)?;
                         images.extend(image);
                         text
+                    } else if let Some(kind) = Kind::of(&resolved) {
+                        let offset = args.offset.unwrap_or(1).max(1);
+                        let limit = args.limit.unwrap_or(DEFAULT_READ_LINES).clamp(1, MAX_READ_LINES);
+                        read_document(&resolved, kind, offset, limit, ctx).await?
+                    } else if let Some(note) = binary_note(&resolved, metadata.len()) {
+                        note
                     } else {
                         let offset = args.offset.unwrap_or(1).max(1);
                         let limit = args
@@ -180,7 +187,66 @@ fn read_file_lines(
     let file = File::open(path).map_err(|e| {
         ToolError::ExecutionFailed(format!("failed to read file '{}': {e}", path.display()))
     })?;
-    let mut reader = BufReader::new(file);
+    page_lines(&mut BufReader::new(file), path, offset, limit, ctx)
+}
+
+/// A document's extracted text, paged like a text file.
+async fn read_document(
+    path: &Path,
+    kind: Kind,
+    offset: usize,
+    limit: usize,
+    ctx: &ToolContext,
+) -> Result<String, ToolError> {
+    let owned = path.to_path_buf();
+    let text = tokio::task::spawn_blocking(move || document::extract(&owned, kind))
+        .await
+        .map_err(|e| ToolError::ExecutionFailed(format!("failed to read the document: {e}")))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let text = text.map_err(|why| {
+        ToolError::ExecutionFailed(format!("No text could be read from {name} ({}): {why}.", kind.label()))
+    })?;
+    let total = text.lines().count();
+    let page = page_lines(&mut text.as_bytes(), path, offset, limit, ctx)?;
+    Ok(format!("[Text of {name} ({}), {total} lines]\n{page}", kind.label()))
+}
+
+/// A short description of a file that is not text, instead of its bytes.
+fn binary_note(path: &Path, size: u64) -> Option<String> {
+    let mut head = Vec::new();
+    File::open(path).ok()?.take(8 * 1024).read_to_end(&mut head).ok()?;
+    if !head.contains(&0) {
+        return None;
+    }
+    let kind = [
+        (&b"PK\x03\x04"[..], "ZIP archive"),
+        (b"\x1f\x8b", "gzip archive"),
+        (b"\x7fELF", "program"),
+        (b"MZ", "Windows program"),
+        (b"SQLite format 3", "SQLite database"),
+        (b"\xd0\xcf\x11\xe0", "old Office document (.doc/.xls/.ppt)"),
+        (b"ID3", "audio"),
+        (b"OggS", "audio or video"),
+        (b"RIFF", "audio or video"),
+    ]
+    .iter()
+    .find(|(magic, _)| head.starts_with(magic))
+    .map(|(_, kind)| *kind)
+    .or_else(|| (head.get(4..8) == Some(b"ftyp")).then_some("video, audio or HEIC picture"))
+    .unwrap_or("unknown type");
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    Some(format!(
+        "[{name} is a binary file ({kind}, {size} bytes), so it cannot be shown as text. read shows text, images, PDF, Office, OpenDocument and RTF files.]\n"
+    ))
+}
+
+fn page_lines(
+    reader: &mut impl BufRead,
+    path: &Path,
+    offset: usize,
+    limit: usize,
+    ctx: &ToolContext,
+) -> Result<String, ToolError> {
     let mut line_number = 1usize;
 
     while line_number < offset {
@@ -188,7 +254,7 @@ fn read_file_lines(
             return Err(ToolError::Cancelled);
         }
         let (_, _, eof) =
-            read_bounded_line(&mut reader, MAX_READ_LINE_BYTES, ctx).map_err(|e| {
+            read_bounded_line(reader, MAX_READ_LINE_BYTES, ctx).map_err(|e| {
                 if e.kind() == std::io::ErrorKind::Interrupted {
                     ToolError::Cancelled
                 } else {
@@ -211,7 +277,7 @@ fn read_file_lines(
         if ctx.is_cancelled() {
             return Err(ToolError::Cancelled);
         }
-        let (line, line_truncated, eof) = read_bounded_line(&mut reader, MAX_READ_LINE_BYTES, ctx)
+        let (line, line_truncated, eof) = read_bounded_line(reader, MAX_READ_LINE_BYTES, ctx)
             .map_err(|e| {
                 if e.kind() == std::io::ErrorKind::Interrupted {
                     ToolError::Cancelled

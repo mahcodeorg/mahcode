@@ -38,7 +38,7 @@ impl Policy {
 impl Database {
     /// The personal bot that governs `session_id`: its own chat, a session in
     /// its project, or one it (transitively) created.
-    fn governing_bot(&self, session_id: &SessionId) -> Result<Option<String>, ServerError> {
+    pub(crate) fn governing_bot(&self, session_id: &SessionId) -> Result<Option<String>, ServerError> {
         let conn = self.lock();
         conn.query_row(
             "SELECT COALESCE(

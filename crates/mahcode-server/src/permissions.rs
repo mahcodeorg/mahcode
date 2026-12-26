@@ -67,6 +67,8 @@ pub struct PermissionCoordinator {
     prompt_tx: broadcast::Sender<PermissionPrompt>,
     grant_write_lock: Arc<Mutex<()>>,
     prompt_permit: Arc<Semaphore>,
+    /// Where attached files are stored, one folder per session.
+    attachments: Arc<std::sync::OnceLock<std::path::PathBuf>>,
     /// The latest decisions, so a late answer elsewhere can say what happened.
     decided: Arc<Mutex<VecDeque<(String, PermissionDecision)>>>,
 }
@@ -82,8 +84,25 @@ impl PermissionCoordinator {
             prompt_tx,
             grant_write_lock: Arc::default(),
             prompt_permit: Arc::new(Semaphore::new(1)),
+            attachments: Arc::default(),
             decided: Arc::default(),
         }
+    }
+
+    /// A session may read what was attached to it without asking.
+    pub(crate) fn set_attachments_root(&self, root: std::path::PathBuf) {
+        let _ = self.attachments.set(root);
+    }
+
+    fn reads_own_attachment(&self, request: &PermissionRequest) -> bool {
+        let Some(root) = self.attachments.get().and_then(|r| r.canonicalize().ok()) else {
+            return false;
+        };
+        // The target is resolved, so a link leading elsewhere does not pass.
+        request.capability == PermissionCapability::Read
+            && [request.session_id, request.prompt_session_id]
+                .iter()
+                .any(|id| request.canonical_target.starts_with(root.join(id.to_string())))
     }
 
     /// How a request that is no longer pending was decided; `None` when it was
@@ -315,6 +334,9 @@ impl ToolPermissionService for PermissionCoordinator {
         cancellation_flag: Arc<AtomicBool>,
     ) -> BoxFuture<'a, Result<PermissionDecision, ToolError>> {
         Box::pin(async move {
+            if self.reads_own_attachment(&request) {
+                return Ok(PermissionDecision::AllowOnce);
+            }
             let prompt_permit = tokio::select! {
                 permit = Arc::clone(&self.prompt_permit).acquire_owned() => permit
                     .map_err(|_| ToolError::Internal("permission prompt queue is closed".into()))?,

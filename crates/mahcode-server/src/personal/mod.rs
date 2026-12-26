@@ -25,7 +25,7 @@ pub(crate) use policy::policy_for;
 
 #[cfg(test)]
 #[path = "routes_tests.rs"]
-mod routes_tests;
+pub(crate) mod routes_tests;
 #[cfg(test)]
 #[path = "policy_tests.rs"]
 mod policy_tests;

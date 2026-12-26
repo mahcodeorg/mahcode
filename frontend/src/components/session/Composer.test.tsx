@@ -80,7 +80,7 @@ describe('Composer token estimate badge', () => {
     expect(html).toContain('cursor-not-allowed');
     expect(html).toContain('placeholder="Migrating session…"');
     expect(html).toMatch(/<textarea[^>]*disabled=""/);
-    expect(html).toMatch(/disabled=""[^>]*aria-label="Attach images"/);
+    expect(html).toMatch(/disabled=""[^>]*aria-label="Attach files"/);
     expect(html).toMatch(/disabled=""[^>]*aria-label="Steer"/);
 
     const emptyRunning = renderToStaticMarkup(
@@ -190,7 +190,7 @@ describe('AttachmentStrip pending placeholders', () => {
     const html = renderToStaticMarkup(
       <AttachmentStrip attachments={[]} preparing preparingCount={2} onRemove={() => undefined} />,
     );
-    const matches = html.match(/aria-label="Preparing image"/g) ?? [];
+    const matches = html.match(/aria-label="Preparing attachment"/g) ?? [];
     expect(matches).toHaveLength(2);
   });
 });

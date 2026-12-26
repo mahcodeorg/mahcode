@@ -41,6 +41,8 @@ import type {
   AgentEntry,
   AntigravityQuotaSnapshot,
   AttachmentRecord,
+  UploadPieceResponse,
+  UploadStartResponse,
   BackgroundProcess,
   CancelResponse,
   CreateProjectRequest,
@@ -250,6 +252,34 @@ export class ApiClient {
   /** Uploads one image; append the returned `path` to the message text (TUI wire format). */
   uploadAttachment(sessionId: string, body: UploadAttachmentRequest): Promise<AttachmentRecord> {
     return this.request('POST', `/api/sessions/${encodeURIComponent(sessionId)}/attachments`, body, 120_000);
+  }
+
+  startUpload(sessionId: string, body: { name: string; size: number }): Promise<UploadStartResponse> {
+    return this.request('POST', `/api/sessions/${encodeURIComponent(sessionId)}/uploads`, body);
+  }
+
+  uploadPiece(sessionId: string, uploadId: string, body: { offset: number; data: string }): Promise<UploadPieceResponse> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/uploads/${encodeURIComponent(uploadId)}`;
+    return this.request('PUT', path, body, 120_000);
+  }
+
+  cancelUpload(sessionId: string, uploadId: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/uploads/${encodeURIComponent(uploadId)}`;
+    return this.request('DELETE', path);
+  }
+
+  /** Downloads a stored file in pieces, which fit under the relay's response cap. */
+  async downloadAttachment(sessionId: string, name: string): Promise<Blob> {
+    const piece = 2 * 1024 * 1024;
+    const base = `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(name)}`;
+    const parts: ArrayBuffer[] = [];
+    for (let part = 0; ; part += 1) {
+      const response = await this.send('GET', `${base}?part=${part}`, undefined, 60_000, 'application/octet-stream');
+      const bytes = await response.arrayBuffer();
+      parts.push(bytes);
+      if (bytes.byteLength < piece) break;
+    }
+    return new Blob(parts, { type: 'application/octet-stream' });
   }
 
   /** Downloads a stored attachment as a Blob (for thumbnails of sent messages). */

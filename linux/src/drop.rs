@@ -13,7 +13,9 @@ use gtk::glib;
 use gtk::prelude::*;
 use webkit2gtk::{WebView, WebViewExt};
 
-const MAX_DROP_BYTES: u64 = 10 * 1024 * 1024;
+/// The composer's limits; it says why anything else was not attached.
+const MAX_DROP_BYTES: u64 = 30 * 1024 * 1024;
+const MAX_DROP_FILES: usize = 20;
 const PENDING_DROP_TIMEOUT: Duration = Duration::from_millis(500);
 
 static NEXT_WEBVIEW_ID: AtomicU64 = AtomicU64::new(1);
@@ -38,7 +40,7 @@ fn debug_log(msg: &str) {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DroppedImage {
+pub struct DroppedFile {
     pub name: String,
     pub mime: &'static str,
     pub base64: String,
@@ -104,26 +106,24 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
-pub fn parse_dropped_image_paths(uris: &[String], text: Option<&str>) -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    for uri in uris {
-        if let Some(path) = decode_file_uri(uri) {
-            candidates.push(path);
-        }
+/// What a drag holds. Dragged files arrive as URIs; plain dragged text only
+/// counts when it names pictures, so that dragging a path attaches nothing.
+pub fn parse_dropped_paths(uris: &[String], text: Option<&str>) -> Vec<PathBuf> {
+    let from_uris: Vec<PathBuf> = uris
+        .iter()
+        .filter_map(|uri| decode_file_uri(uri))
+        .filter(|path| path.exists())
+        .collect();
+    if !from_uris.is_empty() {
+        return from_uris;
     }
-    if candidates.is_empty()
-        && let Some(raw_text) = text
-    {
-        for line in raw_text.lines() {
-            if let Some(path) = decode_file_uri(line) {
-                candidates.push(path);
-            }
-        }
-    }
-
-    candidates
-        .into_iter()
-        .filter(|path| image_mime_for_path(path).is_some() && path.is_file())
+    text.unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let path = decode_file_uri(line)?;
+            let asked = line.trim().starts_with("file://") || image_mime_for_path(&path).is_some();
+            (asked && path.exists()).then_some(path)
+        })
         .collect()
 }
 
@@ -151,33 +151,52 @@ pub fn encode_base64(data: &[u8]) -> String {
     out
 }
 
-pub fn load_dropped_images(paths: &[PathBuf]) -> Vec<DroppedImage> {
-    let mut images = Vec::new();
+/// A dropped thing that is not passed on, and why the page should know.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejected {
+    pub name: String,
+    pub size: u64,
+    pub folder: bool,
+}
+
+pub fn load_dropped_files(paths: &[PathBuf]) -> (Vec<DroppedFile>, Vec<Rejected>) {
+    let (mut files, mut rejected) = (Vec::new(), Vec::new());
     for path in paths {
-        let Some(mime) = image_mime_for_path(path) else {
-            continue;
-        };
         let Ok(meta) = fs::metadata(path) else {
-            continue;
-        };
-        if !meta.is_file() || meta.len() > MAX_DROP_BYTES {
-            continue;
-        }
-        let Ok(bytes) = fs::read(path) else {
             continue;
         };
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or("image")
+            .unwrap_or("file")
             .to_string();
-        images.push(DroppedImage {
+        if !meta.is_file() || meta.len() > MAX_DROP_BYTES || files.len() >= MAX_DROP_FILES {
+            rejected.push(Rejected { name, size: meta.len(), folder: meta.is_dir() });
+            continue;
+        }
+        let Ok(bytes) = fs::read(path) else {
+            continue;
+        };
+        files.push(DroppedFile {
             name,
-            mime,
+            mime: image_mime_for_path(path).unwrap_or("application/octet-stream"),
             base64: encode_base64(&bytes),
         });
     }
-    images
+    (files, rejected)
+}
+
+pub fn build_drop_rejected_script(rejected: &[Rejected]) -> String {
+    let items: Vec<String> = rejected
+        .iter()
+        .map(|r| {
+            format!("{{name:{},size:{},folder:{}}}", js_string(&r.name), r.size, r.folder)
+        })
+        .collect();
+    format!(
+        "window.dispatchEvent(new CustomEvent('mahcode:drop-rejected',{{detail:{{files:[{}]}}}}));",
+        items.join(",")
+    )
 }
 
 pub fn build_drop_pending_script(drop_id: u64, count: usize) -> String {
@@ -192,7 +211,7 @@ pub fn build_drop_settled_script(drop_id: u64) -> String {
     )
 }
 
-pub fn build_drop_script(images: &[DroppedImage], drop_id: Option<u64>) -> String {
+pub fn build_drop_script(images: &[DroppedFile], drop_id: Option<u64>) -> String {
     let total_b64: usize = images.iter().map(|img| img.base64.len()).sum();
     let mut items = String::with_capacity(total_b64 + images.len() * 96);
     for (idx, img) in images.iter().enumerate() {
@@ -284,13 +303,16 @@ fn inject_dropped_images_async(
 
     thread::spawn(move || {
         let started = Instant::now();
-        let images = load_dropped_images(&paths);
+        let (images, rejected) = load_dropped_files(&paths);
         let image_count = images.len();
-        let script = if images.is_empty() {
+        let mut script = if images.is_empty() {
             build_drop_settled_script(drop_id)
         } else {
             build_drop_script(&images, Some(drop_id))
         };
+        if !rejected.is_empty() {
+            script.push_str(&build_drop_rejected_script(&rejected));
+        }
         let bg_ms = started.elapsed().as_millis();
 
         glib::MainContext::default().invoke(move || {
@@ -299,7 +321,7 @@ fn inject_dropped_images_async(
             };
             let ipc_started = Instant::now();
             debug_log(&format!(
-                "drop #{drop_id}: bg ready ({image_count} image(s)) in {bg_ms}ms, sending {} bytes to WebView",
+                "drop #{drop_id}: bg ready ({image_count} file(s)) in {bg_ms}ms, sending {} bytes to WebView",
                 script.len()
             ));
             wv.run_javascript(&script, gtk::gio::Cancellable::NONE, move |_| {
@@ -333,7 +355,7 @@ pub fn wire_image_drop(webview: &WebView) {
     webview.connect_drag_data_received(move |wv, ctx, _x, _y, sel, _info, time| {
         let uris: Vec<String> = sel.uris().into_iter().map(|s| s.to_string()).collect();
         let text = sel.text().map(|s| s.to_string());
-        let found = parse_dropped_image_paths(&uris, text.as_deref());
+        let found = parse_dropped_paths(&uris, text.as_deref());
 
         if !found.is_empty() {
             *paths_rx.borrow_mut() = found.clone();
@@ -345,7 +367,7 @@ pub fn wire_image_drop(webview: &WebView) {
             ctx.drag_finish(true, false, time);
             paths_rx.borrow_mut().clear();
             debug_log(&format!(
-                "drag-data-received (pending drop): {} image path(s)",
+                "drag-data-received (pending drop): {} path(s)",
                 found.len()
             ));
             inject_dropped_images_async(wv, webview_id, found, &id_rx);
@@ -363,7 +385,7 @@ pub fn wire_image_drop(webview: &WebView) {
             pending_drop_flag.set(false);
             wv.stop_signal_emission_by_name("drag-drop");
             ctx.drag_finish(true, false, time);
-            debug_log(&format!("drag-drop (cached): {} image path(s)", found.len()));
+            debug_log(&format!("drag-drop (cached): {} path(s)", found.len()));
             inject_dropped_images_async(wv, webview_id, found, &id_drop);
             return true;
         }

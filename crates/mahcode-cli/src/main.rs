@@ -9,6 +9,7 @@ use std::process;
 
 use clap::Parser;
 use mahcode_cli::{Cli, Commands, dispatch, load_config, privilege};
+use mahcode_tools::document;
 use tracing_subscriber::{EnvFilter, fmt};
 
 /// Binary entry point.
@@ -17,6 +18,19 @@ use tracing_subscriber::{EnvFilter, fmt};
 /// threads, so the privilege drop applies to a single-threaded process.
 /// Failures are reported on stderr with a non-zero exit code.
 fn main() {
+    // A document is parsed in a copy of ourselves, before anything else starts.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == document::worker::ARG)
+        && let Some(path) = args.next()
+    {
+        process::exit(document::worker::serve(std::path::Path::new(&path)));
+    }
+    // Linux keeps `/proc/self/exe` working after the binary is replaced.
+    if cfg!(target_os = "linux") {
+        document::worker::set_program("/proc/self/exe".into());
+    } else if let Ok(program) = std::env::current_exe() {
+        document::worker::set_program(program);
+    }
     // Chrome starts the native host as `<binary> chrome-extension://<id>/`.
     // Route it before clap and tracing: stdout must carry protocol frames only.
     #[cfg(all(unix, feature = "browser"))]

@@ -6,23 +6,22 @@
 
 use std::path::Path;
 
-/// The subfolder received files go to.
-pub(super) const DIR: &str = "Telegram files";
 /// Longest file name in bytes, leaving room for a number.
 const NAME_BYTES: usize = 200;
 /// Files of one name before giving up.
 const COPIES: u32 = 1000;
 
 /// A file kept in a bot's folder, removable without trusting any path.
-pub(super) struct Kept {
+pub(crate) struct Kept {
+    subfolder: &'static str,
     dir: std::fs::File,
-    pub(super) name: String,
+    pub(crate) name: String,
 }
 
 impl Kept {
     /// The path as the bot, working in its folder, names it.
-    pub(super) fn relative(&self) -> String {
-        format!("{DIR}/{}", self.name)
+    pub(crate) fn relative(&self) -> String {
+        format!("{}/{}", self.subfolder, self.name)
     }
 }
 
@@ -52,7 +51,7 @@ mod sys {
     use std::os::unix::fs::OpenOptionsExt;
     use std::path::Path;
 
-    use super::{COPIES, DIR, Kept, clipped, numbered};
+    use super::{COPIES, Kept, clipped, numbered};
 
     const DIRECTORY: i32 = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
 
@@ -78,12 +77,17 @@ mod sys {
         }
     }
 
-    pub(super) fn keep(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<Kept> {
+    pub(super) fn keep(
+        folder: &Path,
+        into: &'static str,
+        name: &str,
+        bytes: &[u8],
+    ) -> io::Result<Kept> {
         let folder = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(DIRECTORY)
             .open(folder)?;
-        let subfolder = c(DIR)?;
+        let subfolder = c(into)?;
         // SAFETY: as for `open_at`.
         if unsafe { libc::mkdirat(folder.as_raw_fd(), subfolder.as_ptr(), 0o755) } != 0 {
             let error = io::Error::last_os_error();
@@ -92,7 +96,7 @@ mod sys {
             }
         }
         // Fails on a link or a plain file of that name.
-        let dir = open_at(&folder, DIR, libc::O_RDONLY | DIRECTORY)?;
+        let dir = open_at(&folder, into, libc::O_RDONLY | DIRECTORY)?;
         let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
         for n in 1..=COPIES {
             let name = numbered(clipped(name), n);
@@ -105,7 +109,7 @@ mod sys {
                 unlink_at(&dir, &name);
                 return Err(error);
             }
-            return Ok(Kept { dir, name });
+            return Ok(Kept { subfolder: into, dir, name });
         }
         Err(io::ErrorKind::AlreadyExists.into())
     }
@@ -122,32 +126,37 @@ mod sys {
 
     use super::Kept;
 
-    pub(super) fn keep(_: &Path, _: &str, _: &[u8]) -> io::Result<Kept> {
+    pub(super) fn keep(_: &Path, _: &'static str, _: &str, _: &[u8]) -> io::Result<Kept> {
         Err(io::ErrorKind::Unsupported.into())
     }
 
     pub(super) fn remove(_: &Kept) {}
 }
 
-/// Keep `bytes` as a new file in `folder`. The error says why not, without
-/// any path.
-pub(super) fn keep(folder: &Path, name: &str, bytes: &[u8]) -> Result<Kept, String> {
+/// Keep `bytes` as a new file in the subfolder `into` of `folder`. The error
+/// says why not, without any path.
+pub(crate) fn keep(
+    folder: &Path,
+    into: &'static str,
+    name: &str,
+    bytes: &[u8],
+) -> Result<Kept, String> {
     if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '\0']) {
         return Err("the file name is not usable".into());
     }
-    sys::keep(folder, name, bytes).map_err(|error| match error.raw_os_error() {
+    sys::keep(folder, into, name, bytes).map_err(|error| match error.raw_os_error() {
         #[cfg(unix)]
         Some(libc::ENOTDIR | libc::ELOOP) => {
-            format!("\"{DIR}\" there is not an ordinary folder")
+            format!("\"{into}\" there is not an ordinary folder")
         }
         _ => error.kind().to_string(),
     })
 }
 
-pub(super) fn remove(kept: &Kept) {
+pub(crate) fn remove(kept: &Kept) {
     sys::remove(kept);
 }
 
 #[cfg(all(test, unix))]
-#[path = "files_keep_tests.rs"]
+#[path = "keep_tests.rs"]
 mod tests;

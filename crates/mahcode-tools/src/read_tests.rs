@@ -393,3 +393,24 @@ async fn an_image_that_cannot_be_sent_is_described_only() {
 fn the_ocr_script_takes_the_file_name_from_the_environment() {
     assert!(super::OCR_SCRIPT.contains(&format!("environment[\"{}\"]", super::OCR_PATH_VAR)));
 }
+
+#[tokio::test]
+async fn a_document_is_read_as_paged_text_and_a_binary_is_described() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = "line\\par ".repeat(10);
+    write_file(dir.path(), "Contract.rtf", &format!("{{\\rtf1 {body}}}"));
+    fs::write(dir.path().join("a.zip"), b"PK\x03\x04\0\0\0\0").unwrap();
+    write_file(dir.path(), "broken.docx", "not a zip");
+    let ctx = test_ctx(dir.path());
+    let run = |args| ReadTool.execute(&ctx, "call", args);
+
+    let page = run(json!({ "path": "Contract.rtf", "offset": 3, "limit": 2 })).await.unwrap().output;
+    assert!(page.starts_with("[Text of Contract.rtf (RTF document), 10 lines]\n3: line\n4: line\n"), "{page}");
+    assert!(page.contains("Continue reading with offset: 5"), "{page}");
+
+    let zip = run(json!({ "path": "a.zip" })).await.unwrap().output;
+    assert!(zip.contains("binary file (ZIP archive, 8 bytes)"), "{zip}");
+
+    let broken = run(json!({ "path": "broken.docx" })).await.unwrap_err().to_string();
+    assert!(broken.contains("No text could be read from broken.docx (Word document)"), "{broken}");
+}

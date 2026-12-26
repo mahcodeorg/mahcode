@@ -312,6 +312,8 @@ pub mod git_runner;
 #[cfg(test)]
 mod git_runner_tests;
 pub mod routes_attachments;
+mod routes_uploads;
+mod received;
 #[cfg(test)]
 mod routes_attachments_tests;
 pub(crate) mod routes_image_preview;

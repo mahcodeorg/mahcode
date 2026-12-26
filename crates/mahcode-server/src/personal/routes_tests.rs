@@ -13,14 +13,14 @@ use crate::AppState;
 use crate::routes::build_router;
 use crate::routes_bots_tests::build_test_state;
 
-pub(super) fn fixture() -> (AppState, Router, TempDir) {
+pub(crate) fn fixture() -> (AppState, Router, TempDir) {
     let dir = TempDir::new().expect("temp dir");
     let state = build_test_state(dir.path());
     let router = build_router(state.clone());
     (state, router, dir)
 }
 
-pub(super) async fn send(
+pub(crate) async fn send(
     router: &Router,
     method: Method,
     uri: &str,
@@ -42,7 +42,7 @@ pub(super) async fn send(
 }
 
 /// Create a personal bot in an existing folder.
-pub(super) async fn personal_bot(router: &Router, folder: &Path, extra: Value) -> Value {
+pub(crate) async fn personal_bot(router: &Router, folder: &Path, extra: Value) -> Value {
     let mut body = json!({ "name": "Kid", "folder": folder });
     body.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap_or_default());
     let (status, bot) = send(router, Method::POST, "/api/personal-bots", Some(body)).await;

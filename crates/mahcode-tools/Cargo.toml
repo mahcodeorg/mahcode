@@ -18,6 +18,12 @@ ignore = { workspace = true }
 glob = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
+pdf-extract = "0.12"
+quick-xml = "0.41"
+zip = { version = "7", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+tempfile = { workspace = true }

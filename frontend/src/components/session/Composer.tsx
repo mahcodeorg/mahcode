@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { ArrowUp, Camera, Images, Mic, MoreHorizontal, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, Camera, Images, Mic, Paperclip, MoreHorizontal, Plus, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { acceptOnEnter, filterCommands, resolveSelection, suggestionQuery, type CommandSuggestion, type SlashSelection } from '../../lib/commands';
 import type { FileMatch } from '../../api/files';
@@ -123,6 +123,7 @@ export function Composer({
   const [historyNav, setHistoryNav] = useState<HistoryNavState>({ index: null, draft: '' });
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const attachRef = useRef<HTMLButtonElement>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
@@ -135,6 +136,7 @@ export function Composer({
   const { sendOnEnter } = useAppSettings();
   const images = useComposerAttachments(!disabled);
   const [sending, setSending] = useState(false);
+  const lastMode = useRef<'send' | 'queue' | 'steer'>('send');
   const boxRef = useRef<HTMLDivElement>(null);
   const toolbarRowRef = useRef<HTMLDivElement>(null);
   const overflowBtnRef = useRef<HTMLButtonElement>(null);
@@ -222,7 +224,8 @@ export function Composer({
     const content = text.trim();
     const attached = images.attachments;
     if ((!content && attached.length === 0) || disabled || sending || images.preparing) return;
-    if (content) setHistory(pushPromptHistory(historyKey, content));
+    lastMode.current = mode;
+    if (content && content !== history[history.length - 1]) setHistory(pushPromptHistory(historyKey, content));
     setHistoryNav({ index: null, draft: '' });
     if (attached.length === 0 && onCommand?.(content)) {
       setText('');
@@ -230,8 +233,9 @@ export function Composer({
     }
     const done = (ok: boolean) => {
       if (!ok) return;
-      setText('');
-      images.clear();
+      // Typed or attached while the files went up: it stays.
+      setText((current) => (current.trim() === content ? '' : current));
+      images.clear(attached);
     };
     const handler =
       mode === 'steer'
@@ -309,10 +313,11 @@ export function Composer({
 
   const hasContent = text.trim().length > 0 || images.attachments.length > 0;
   const canSend = hasContent && !disabled && !sending && !images.preparing;
-  const estimatedTokens = hasContent ? estimateDraftTokens(text, images.attachments.length) : 0;
+  const pictures = images.attachments.filter((a) => a.dataUrl).length;
+  const estimatedTokens = hasContent ? estimateDraftTokens(text, pictures) : 0;
   const estimateTitle =
-    images.attachments.length > 0
-      ? `Estimated draft size: ~${estimatedTokens.toLocaleString()} tokens (${images.attachments.length} image${images.attachments.length === 1 ? '' : 's'} × ~${TOKENS_PER_IMAGE} tok)`
+    pictures > 0
+      ? `Estimated draft size: ~${estimatedTokens.toLocaleString()} tokens (${pictures} image${pictures === 1 ? '' : 's'} × ~${TOKENS_PER_IMAGE} tok)`
       : `Estimated draft size: ~${estimatedTokens.toLocaleString()} tokens`;
 
   const showStopPrimary = running && !hasContent;
@@ -344,7 +349,7 @@ export function Composer({
         ref={boxRef}
         className={clsx(
           dictation.listening && 'hidden',
-          'composer-box mx-auto mb-3 w-full max-w-[46rem] rounded-xl border bg-chat-composer-surface p-1.5 transition-colors',
+          'composer-box relative mx-auto mb-3 w-full max-w-[46rem] rounded-xl border bg-chat-composer-surface p-1.5 transition-colors',
           disabled
             ? 'cursor-not-allowed border-border/60 opacity-60'
             : images.dragging
@@ -354,11 +359,17 @@ export function Composer({
                 : 'border-chat-composer-border focus-within:border-accent/60',
         )}
       >
+        {images.dragging && !disabled && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-chat-composer-surface text-sm font-medium text-accent">
+            Drop files to attach
+          </div>
+        )}
         <AttachmentStrip
           attachments={images.attachments}
           preparing={images.preparing}
           preparingCount={images.preparingCount}
           onRemove={images.remove}
+          onRetry={sending ? undefined : () => submit(lastMode.current)}
         />
         {images.errors.length > 0 && (
           <div role="alert" className="mx-3 mt-2 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-2.5 py-1.5 text-xs text-danger">
@@ -457,19 +468,32 @@ export function Composer({
             // Phones get a choice so the camera opens straight away; desktops go to the file picker.
             onClick={() => (isTouchPrimary() ? setAttachMenuOpen((v) => !v) : fileRef.current?.click())}
             disabled={disabled}
-            aria-label="Attach images"
+            aria-label="Attach files"
             aria-haspopup={isTouchPrimary() ? 'menu' : undefined}
-            title="Attach images"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+            title="Attach files"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 touch:h-11 touch:w-11"
           >
             <Plus className="h-4 w-4" />
           </button>
           <input
             ref={fileRef}
             type="file"
+            multiple
+            hidden
+            data-testid="file-input"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = '';
+              images.add(files);
+            }}
+          />
+          <input
+            ref={photoRef}
+            type="file"
             accept="image/*"
             multiple
             hidden
+            data-testid="photo-input"
             onChange={(e) => {
               const files = Array.from(e.target.files ?? []);
               e.target.value = '';
@@ -504,10 +528,19 @@ export function Composer({
                 icon={<Images className="h-4 w-4" />}
                 onSelect={() => {
                   setAttachMenuOpen(false);
+                  photoRef.current?.click();
+                }}
+              >
+                Photos
+              </MenuItem>
+              <MenuItem
+                icon={<Paperclip className="h-4 w-4" />}
+                onSelect={() => {
+                  setAttachMenuOpen(false);
                   fileRef.current?.click();
                 }}
               >
-                Photos &amp; files
+                Files
               </MenuItem>
             </Menu>
           )}
