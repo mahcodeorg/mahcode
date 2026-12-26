@@ -5,12 +5,14 @@ import axolotlSrc from '../../assets/bot-animated/axolotl.webp';
 import babyDragonSrc from '../../assets/bot-animated/baby-dragon.webp';
 import bumbleSrc from '../../assets/bot-animated/bumble.webp';
 import capybaraSrc from '../../assets/bot-animated/capybara.webp';
+import cassetteBotSrc from '../../assets/bot-animated/cassette-bot.webp';
 import chameleonSrc from '../../assets/bot-animated/chameleon.webp';
 import copperLanternSrc from '../../assets/bot-animated/copper-lantern.webp';
 import coralCatSrc from '../../assets/bot-animated/coral-cat.webp';
 import cosmicVioletSrc from '../../assets/bot-animated/cosmic-violet.webp';
 import deerFawnSrc from '../../assets/bot-animated/deer-fawn.webp';
 import emeraldFrogSrc from '../../assets/bot-animated/emerald-frog.webp';
+import fruitBatSrc from '../../assets/bot-animated/fruit-bat.webp';
 import hamsterSrc from '../../assets/bot-animated/hamster.webp';
 import hedgehogSrc from '../../assets/bot-animated/hedgehog.webp';
 import highlandCalfSrc from '../../assets/bot-animated/highland-calf.webp';
@@ -20,6 +22,7 @@ import ladybirdSrc from '../../assets/bot-animated/ladybird.webp';
 import lavenderAntennaSrc from '../../assets/bot-animated/lavender-antenna.webp';
 import midnightOwlSrc from '../../assets/bot-animated/midnight-owl.webp';
 import mintCubeSrc from '../../assets/bot-animated/mint-cube.webp';
+import mossBotSrc from '../../assets/bot-animated/moss-bot.webp';
 import otterSrc from '../../assets/bot-animated/otter.webp';
 import pandaPodSrc from '../../assets/bot-animated/panda-pod.webp';
 import pearlMinimalSrc from '../../assets/bot-animated/pearl-minimal.webp';
@@ -29,6 +32,7 @@ import raccoonSrc from '../../assets/bot-animated/raccoon.webp';
 import redPandaSrc from '../../assets/bot-animated/red-panda.webp';
 import retroGameboySrc from '../../assets/bot-animated/retro-gameboy.webp';
 import roseBunnySrc from '../../assets/bot-animated/rose-bunny.webp';
+import sakuraBotSrc from '../../assets/bot-animated/sakura-bot.webp';
 import seaTurtleSrc from '../../assets/bot-animated/sea-turtle.webp';
 import sealPupSrc from '../../assets/bot-animated/seal-pup.webp';
 import shibaSrc from '../../assets/bot-animated/shiba.webp';
@@ -120,6 +124,10 @@ export const BOT_ANIMATED_AVATARS: readonly BotAvatarDefinition[] = [
   { slug: 'copper-lantern', label: 'Copper Lantern', src: copperLanternSrc },
   { slug: 'toucan', label: 'Toucan', src: toucanSrc },
   { slug: 'sea-turtle', label: 'Sea Turtle', src: seaTurtleSrc },
+  { slug: 'moss-bot', label: 'Moss Bot', src: mossBotSrc },
+  { slug: 'fruit-bat', label: 'Fruit Bat', src: fruitBatSrc },
+  { slug: 'sakura-bot', label: 'Sakura Bot', src: sakuraBotSrc },
+  { slug: 'cassette-bot', label: 'Cassette Bot', src: cassetteBotSrc },
 ];
 
 export const BOT_ANIMATED_AVATAR_COUNT = BOT_ANIMATED_AVATARS.length;
