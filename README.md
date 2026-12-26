@@ -19,6 +19,7 @@
 
 - **Project Bots first:** Keep persistent, role-scoped chat bots bound to a project — as many as you like. Each bot is a regular session under the hood with its own charter, avatar, model, and settings — you just keep chatting with it.
 - **Worry-free context:** Each bot can keep a **Bot Context** page of lasting facts (updated silently in the background) paired with **lossless split-tail compaction** that summarizes older history while keeping recent turns verbatim across native and CLI engines.
+- **Personal bots:** Bots that belong to a person instead of a project, each in its own folder. The person you invite chats with theirs on Telegram and does not install anything from mahcode.
 - **Automatic wake-ups & worker sessions:** Bots delegate coding to worker sessions in fresh git worktrees. The daemon wakes the bot automatically when a worker finishes or needs input — event-driven, no polling.
 - **Bot-to-bot messaging:** Because every bot is a session, bots can steer, queue, and message one another directly with `send_message`.
 - **Telegram:** Put one `@BotFather` bot in front of your Project Bots over long-polling (no public address needed) with single-use linking codes. Bots send you messages with the `send_telegram` tool and your replies route back to the bot that sent them. Manage it from **Settings → Integrations → Telegram**.
@@ -32,7 +33,7 @@
 
 ## Meet the bots
 
-mahcode ships with **37 animated bot avatar strips** (`avatar:200`–`avatar:236`) in [`frontend/src/assets/bot-animated/`](frontend/src/assets/bot-animated/). Each WebP strip holds six expressions (`idle`, `blink`, `thinking`, `happy`, `question`, `sleepy`) on `#12141A`. Create more with the [Avatar Artist guide](docs/guides/avatar-artist.md).
+mahcode ships with **46 animated bot avatar strips** (`avatar:200`–`avatar:245`) in [`frontend/src/assets/bot-animated/`](frontend/src/assets/bot-animated/). Each WebP strip holds six expressions (`idle`, `blink`, `thinking`, `happy`, `question`, `sleepy`) on `#12141A`. Create more with the [Avatar Artist guide](docs/guides/avatar-artist.md).
 
 | | | |
 | :---: | :---: | :---: |
@@ -104,11 +105,22 @@ A **Project Bot** is a persistent, role-scoped chat bot attached to a project �
 
 Full design: [`docs/plans/bots.md`](docs/plans/bots.md).
 
+### Personal bots
+
+A **personal bot** belongs to a person, you or someone close to you, and works in its own folder. You invite that person with a single-use link and they chat with the bot through a second `@BotFather` bot (**Settings → Telegram → Personal bots**), one person per bot.
+
+- **Locked to its folder by default:** a locked bot has to ask the owner for any other folder, answered in the app or on Telegram. Running commands, browser control and other MCP servers are off unless you switch them on.
+- **Private chat:** an optional per-bot switch that hides the messages from the owner in the app and TUI. They are hidden, not encrypted.
+- **Messages between bots:** personal bots can ask each other things with `message_bot`.
+- **3D characters:** optional. Shown beside the chat on screens 768 px or wider; phones show a portrait.
+
+Full design and limits: [`docs/plans/personal-bots.md`](docs/plans/personal-bots.md).
+
 ### Telegram
 
 Connect a single `@BotFather` bot from **Settings → Integrations → Telegram** (`frontend/src/components/settings/sections/TelegramSection.tsx`). The daemon long-polls `getUpdates` directly, so no public address or webhook is needed. Account linking uses a single-use, 10-minute code in private chats (single-owner), with live status, enable/disable toggle, unlink, and test message controls.
 
-Bots send you messages and project files on Telegram with the `send_telegram` tool — the daemon prefixes each message with the bot's emoji and bold name and routes your replies back to the bot that sent it. You can send photos and files, answer a bot's questions, allow or deny its permission requests once, and `/stop` its running turn. Voice messages, groups and several users are not supported.
+Bots send you messages and project files on Telegram with the `send_telegram` tool — the daemon prefixes each message with the bot's emoji and bold name and routes your replies back to the bot that sent it. You can send photos and files, answer a bot's questions, allow or deny its permission requests once, and `/stop` its running turn. Voice messages are transcribed on your own computer once you set up **Settings → Speech recognition**. Groups and several users are not supported. [Personal bots](#personal-bots) use their own second Telegram bot.
 
 Design reference: [`docs/plans/telegram.md`](docs/plans/telegram.md).
 
