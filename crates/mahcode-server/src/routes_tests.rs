@@ -841,6 +841,7 @@ fn _record_type_guard() {
         last_read_at: None,
         unread: false,
         attention: None,
+        quota_blocked: None,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),

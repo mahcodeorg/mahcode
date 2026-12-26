@@ -86,6 +86,9 @@ pub struct SessionRecord {
     /// Dynamically derived attention state at API boundaries (not persisted in SQLite).
     #[serde(default)]
     pub attention: Option<crate::session_attention::SessionAttention>,
+    /// Active quota-limit block metadata when this session hit a provider quota window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_blocked: Option<crate::quota_block::QuotaBlockInfo>,
 }
 
 fn parse_optional_rfc3339(raw: Option<String>) -> Option<DateTime<Utc>> {
@@ -168,5 +171,8 @@ pub(crate) fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         unread,
         attention: None,
         hidden: row.get::<_, i64>(27)? != 0,
+        quota_blocked: row
+            .get::<_, Option<String>>(28)?
+            .and_then(|raw| serde_json::from_str(&raw).ok()),
     })
 }

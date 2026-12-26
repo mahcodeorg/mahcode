@@ -19,9 +19,20 @@ pub(crate) fn migrate_held_messages(conn: &Connection) -> Result<(), ServerError
             content TEXT NOT NULL,
             model TEXT,
             origin_session_id TEXT,
-            via TEXT
+            via TEXT,
+            hold_reason TEXT NOT NULL DEFAULT 'compaction',
+            resume_at TEXT
         );",
     )?;
+    if !crate::db::db_migrations::table_column_exists(conn, "held_messages", "hold_reason")? {
+        conn.execute(
+            "ALTER TABLE held_messages ADD COLUMN hold_reason TEXT NOT NULL DEFAULT 'compaction'",
+            [],
+        )?;
+    }
+    if !crate::db::db_migrations::table_column_exists(conn, "held_messages", "resume_at")? {
+        conn.execute("ALTER TABLE held_messages ADD COLUMN resume_at TEXT", [])?;
+    }
     Ok(())
 }
 
@@ -35,9 +46,11 @@ pub(crate) struct HeldMessage {
     pub model: Option<String>,
     pub origin: Option<SessionId>,
     pub via: Option<String>,
+    pub hold_reason: String,
+    pub resume_at: Option<String>,
 }
 
-const COLUMNS: &str = "message_id, group_id, content, model, origin_session_id, via";
+const COLUMNS: &str = "message_id, group_id, content, model, origin_session_id, via, hold_reason, resume_at";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<HeldMessage> {
     Ok(HeldMessage {
@@ -47,6 +60,8 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<HeldMessage> {
         model: row.get(3)?,
         origin: row.get::<_, Option<Uuid>>(4)?.map(SessionId),
         via: row.get(5)?,
+        hold_reason: row.get::<_, Option<String>>(6)?.unwrap_or_else(|| "compaction".to_string()),
+        resume_at: row.get(7)?,
     })
 }
 
@@ -55,8 +70,8 @@ impl Database {
     pub(crate) fn hold_message(&self, session_id: SessionId, message: &HeldMessage) -> Result<(), ServerError> {
         self.lock().execute(
             "INSERT OR IGNORE INTO held_messages
-             (message_id, group_id, session_id, content, model, origin_session_id, via)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (message_id, group_id, session_id, content, model, origin_session_id, via, hold_reason, resume_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 message.id.0,
                 message.group.0,
@@ -65,6 +80,8 @@ impl Database {
                 message.model,
                 message.origin.map(|id| id.0),
                 message.via,
+                message.hold_reason,
+                message.resume_at,
             ],
         )?;
         Ok(())
@@ -102,15 +119,36 @@ impl Database {
         Ok(removed > 0)
     }
 
-    /// Every group still waiting, oldest first (startup).
-    pub(crate) fn all_held_groups(&self) -> Result<Vec<(SessionId, MessageId)>, ServerError> {
+    /// Every group still waiting for a specific `hold_reason`, oldest first.
+    pub(crate) fn all_held_groups_for_reason(&self, reason: &str) -> Result<Vec<(SessionId, MessageId)>, ServerError> {
         let conn = self.lock();
         let mut stmt = conn.prepare(
-            "SELECT session_id, group_id FROM held_messages GROUP BY session_id, group_id ORDER BY MIN(seq)",
+            "SELECT session_id, group_id FROM held_messages WHERE hold_reason = ?1 GROUP BY session_id, group_id ORDER BY MIN(seq)",
         )?;
-        let rows = stmt.query_map([], |row| {
+        let rows = stmt.query_map(params![reason], |row| {
             Ok((SessionId(row.get::<_, Uuid>(0)?), MessageId(row.get::<_, Uuid>(1)?)))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Atomically remove and return all `quota_reset` held messages for `session_id`, oldest first.
+    pub(crate) fn drain_quota_held_messages(&self, session_id: SessionId) -> Result<Vec<HeldMessage>, ServerError> {
+        let conn = self.lock();
+        let tx = conn.unchecked_transaction()?;
+        let messages = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT {COLUMNS} FROM held_messages WHERE session_id = ?1 AND hold_reason = 'quota_reset' ORDER BY seq"
+            ))?;
+            let rows = stmt.query_map(params![session_id.0], from_row)?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        if !messages.is_empty() {
+            tx.execute(
+                "DELETE FROM held_messages WHERE session_id = ?1 AND hold_reason = 'quota_reset'",
+                params![session_id.0],
+            )?;
+        }
+        tx.commit()?;
+        Ok(messages)
     }
 }

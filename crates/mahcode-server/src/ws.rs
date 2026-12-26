@@ -781,7 +781,9 @@ fn process_command(
             }
         }
         ClientCommand::ForceSteer { session_id, steer_id } => {
-            crate::session_steer::force_steer(state, session_id, steer_id);
+            if !crate::session_steer::force_steer(state, session_id, steer_id) {
+                crate::held_messages::force_send_quota(state, session_id, steer_id);
+            }
         }
         ClientCommand::RemoveWaiting { session_id, message_id } => {
             crate::held_messages::remove(state, session_id, message_id);

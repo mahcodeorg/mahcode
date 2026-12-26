@@ -146,6 +146,9 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
             [],
         )?;
     }
+    if !session_column_exists(conn, "quota_blocked_json")? {
+        conn.execute("ALTER TABLE sessions ADD COLUMN quota_blocked_json TEXT", [])?;
+    }
     let missing_session_ids = {
         let mut statement =
             conn.prepare("SELECT id FROM sessions WHERE inference_session_id IS NULL")?;

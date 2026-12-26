@@ -84,6 +84,11 @@ pub(crate) async fn dispatch_turn_queued(
     mut ticket: QueuedTurn,
 ) {
     ticket.hold(&state, &messages, model.as_deref(), ack_tx.as_ref(), batch_id);
+    if let Some(group) = ticket.held
+        && crate::held_messages::group_is_quota_held(&state, session_id, group)
+    {
+        return;
+    }
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
     let current = ticket.is_current();

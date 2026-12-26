@@ -73,6 +73,12 @@ pub struct WaitingMessage {
     /// Held until a compaction ends; it runs as a turn of its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub after_compaction: bool,
+    /// Why this message is held (`"compaction"` or `"quota_reset"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_reason: Option<String>,
+    /// RFC3339 UTC timestamp when a quota-held message is eligible to resume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_at: Option<String>,
 }
 
 /// Lifecycle, streaming, and subagent notifications emitted by the harness.
