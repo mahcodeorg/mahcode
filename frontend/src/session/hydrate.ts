@@ -232,6 +232,10 @@ export function hydrateSession(
         card.isError = call.is_error || status === 'failed';
         subagents[childId] = link;
       }
+      if (/send_message|message_bot|call_mcp_tool/.test(call.tool_name)) {
+        const at = Date.parse(call.created_at);
+        if (!Number.isNaN(at)) card.calledAt = at;
+      }
       return settleSteered(card);
     });
     const thinking = message.thinking?.trim() ? message.thinking : null;

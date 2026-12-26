@@ -95,6 +95,7 @@ export function SubagentOverlay({
       depth={depth}
       loadError={view.loadError}
       state={state}
+      managerSessionId={record?.owner_session_id ?? record?.parent_session_id ?? state.parentSessionId}
       attached={attachedInfo}
       sessionHost={sessionHost}
       onBack={onBack}
@@ -116,6 +117,7 @@ export function SubagentOverlayPanel({
   depth,
   loadError,
   state,
+  managerSessionId,
   attached,
   sessionHost,
   onBack,
@@ -131,6 +133,7 @@ export function SubagentOverlayPanel({
   depth: number;
   loadError: string | null;
   state: Pick<SessionViewState, 'items' | 'retry' | 'loaded'> & Partial<ActivitySource>;
+  managerSessionId?: string | null;
   /** Set for an attached session: owner title and the full-view opener. */
   attached?: { ownerTitle: string | null; onOpen: () => void } | null;
   /** Session list + opener for session rows inside the drawer. */
@@ -200,7 +203,7 @@ export function SubagentOverlayPanel({
         )}
         <AttachedSessionsContext.Provider value={sessionHost ?? null}>
           <OpenChildContext.Provider value={onOpenNested}>
-            <Transcript sessionId={childId} items={state.items} running={status === 'running'} retry={state.retry} loaded={state.loaded} emptyText="No activity yet." activity={{ ...initialSessionState(), ...state }} />
+            <Transcript sessionId={childId} managerSessionId={managerSessionId} items={state.items} running={status === 'running'} retry={state.retry} loaded={state.loaded} emptyText="No activity yet." activity={{ ...initialSessionState(), ...state }} />
           </OpenChildContext.Provider>
         </AttachedSessionsContext.Provider>
         <p className="pb-safe flex shrink-0 items-center justify-center gap-1.5 border-t border-border px-4 py-2.5 text-center text-xs text-muted">
