@@ -30,8 +30,8 @@ const ALSO_INCLUDED = [
     'Project bots on different machines can write to each other through a file in your Git repo.',
   ],
   [
-    'Utility models',
-    "A second model shortens long chats and keeps the bot's notes. Set one for general work and one for private work, and choose which one each bot uses.",
+    'Helper model',
+    "A second model shortens long chats and keeps the bot's notes. If you haven't set up a model of your own for this, it is a free online one. Pick your own for private work.",
   ],
   ['Open source', 'MIT or Apache 2.0, written in Rust.'],
 ] as const;

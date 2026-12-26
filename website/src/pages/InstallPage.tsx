@@ -15,9 +15,8 @@ export function InstallPage() {
       <section id="daemon">
         <h2>On your computer</h2>
         <p>
-          For Linux, and Macs with Apple Silicon. This installs mahcode with its desktop app, starts
-          it in the background and opens it. Later, <code>mahcode update</code> gets you the newest
-          version.
+          For Linux, and Macs with Apple Silicon. This installs mahcode, starts it in the background
+          and opens it in your browser.
         </p>
         <CopyText text={INSTALL_COMMAND} command />
         <p>Or paste this into your coding agent:</p>
@@ -39,8 +38,9 @@ export function InstallPage() {
       <section id="phone">
         <h2>Your phone or another Mac</h2>
         <p>
-          Android: your agent builds the app and installs it over USB. iPhone and Mac: the apps are
-          on TestFlight, by invitation for now. You pair a device with a QR code and a{' '}
+          Android: your agent builds the app and installs it over USB. iPhone: the app is
+          on TestFlight, by invitation for now. Mac: get the app from the{' '}
+          <a href={DOWNLOAD_LINKS.latestReleaseUrl}>latest release</a>. You pair a device with a QR code and a{' '}
           <span className="nowrap">six-digit</span> code.
         </p>
         <p>Paste this into your coding agent:</p>
