@@ -223,38 +223,9 @@ fn is_git(path: &Path) -> bool {
     path.join(".git").exists()
 }
 
-/// Strip Windows extended-length (`\\?\`) verbatim prefixes so paths stay
-/// readable in the UI and match normal paths stored in the database.
-/// Only strips `UNC\<non-empty>` and `<drive>:\` / `<drive>:/` prefixes.
-pub(crate) fn strip_verbatim_str(s: &str) -> String {
-    let Some(rest) = s.strip_prefix(r"\\?\") else {
-        return s.to_string();
-    };
-    if rest.len() > 4 && rest.as_bytes()[..4].eq_ignore_ascii_case(br"UNC\") {
-        return format!(r"\\{}", &rest[4..]);
-    }
-    let bytes = rest.as_bytes();
-    if bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'\\' || bytes[2] == b'/')
-    {
-        return rest.to_string();
-    }
-    s.to_string()
-}
-
-pub(crate) fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
-    let Some(text) = path.to_str() else {
-        return path;
-    };
-    let stripped = strip_verbatim_str(text);
-    if stripped.len() != text.len() {
-        PathBuf::from(stripped)
-    } else {
-        path
-    }
-}
+pub(crate) use mahcode_core::platform::strip_verbatim_prefix;
+#[cfg(test)]
+pub(crate) use mahcode_core::platform::strip_verbatim_str;
 
 #[cfg(windows)]
 fn list_drive_roots() -> Listing {

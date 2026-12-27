@@ -74,8 +74,7 @@ fn token_file() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(FILE_VAR) {
         return Some(PathBuf::from(path));
     }
-    let home = mahcode_core::platform::home_dir()?;
-    Some(home.join(".config/mahcode/secrets/claude-oauth-token"))
+    Some(mahcode_core::platform::config_dir()?.join("secrets/claude-oauth-token"))
 }
 
 #[cfg(unix)]

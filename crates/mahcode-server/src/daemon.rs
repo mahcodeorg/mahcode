@@ -194,13 +194,7 @@ pub(crate) fn weak_token_warning(token: &str) -> Option<String> {
 /// Returns the persistent data directory (`~/.local/share/mahcode`), falling
 /// back to `std::env::temp_dir()` only when `HOME` is unset.
 pub fn default_data_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("MAHCODE_DATA_DIR") {
-        return PathBuf::from(dir);
-    }
-    if let Some(home) = mahcode_core::platform::home_dir() {
-        return home.join(".local").join("share").join("mahcode");
-    }
-    std::env::temp_dir()
+    mahcode_core::platform::data_dir().unwrap_or_else(std::env::temp_dir)
 }
 
 impl Default for DaemonConfig {

@@ -362,12 +362,24 @@ pub fn candidate_lookup_keys(model_id: &str) -> Vec<String> {
 /// Candidate local paths on disk for model registry cache.
 pub fn local_cache_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from) {
-        paths.push(xdg.join("mahcode").join("models.json"));
+    if let Some(cache) = mahcode_core::platform::cache_dir() {
+        paths.push(cache.join("models.json"));
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        let mahcode = xdg.join("mahcode").join("models.json");
+        if !paths.contains(&mahcode) {
+            paths.push(mahcode);
+        }
         paths.push(xdg.join("opencode").join("models.json"));
     }
     if let Some(home) = mahcode_core::platform::home_dir() {
-        paths.push(home.join(".cache").join("mahcode").join("models.json"));
+        let mahcode = home.join(".cache").join("mahcode").join("models.json");
+        if !paths.contains(&mahcode) {
+            paths.push(mahcode);
+        }
         paths.push(home.join(".cache").join("opencode").join("models.json"));
     }
     paths
@@ -375,13 +387,9 @@ pub fn local_cache_paths() -> Vec<PathBuf> {
 
 /// Primary path for writing refreshed cache file.
 pub fn primary_cache_write_path() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from) {
-        xdg.join("mahcode").join("models.json")
-    } else if let Some(home) = mahcode_core::platform::home_dir() {
-        home.join(".cache").join("mahcode").join("models.json")
-    } else {
-        std::env::temp_dir().join("mahcode").join("models.json")
-    }
+    mahcode_core::platform::cache_dir()
+        .unwrap_or_else(|| std::env::temp_dir().join("mahcode"))
+        .join("models.json")
 }
 
 static REGISTRY: OnceLock<RwLock<ModelRegistry>> = OnceLock::new();

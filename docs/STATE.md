@@ -6,6 +6,16 @@
 
 ---
 
+### Windows paths & containment readiness (`mahcode_core::platform`, 2026-12-27)
+
+- Added centralized app directory helpers in `mahcode_core::platform` (backed by pure testable `*_from(...)` functions): `config_dir()`, `config_dir_or_account()`, `xdg_config_root()`, `data_dir()`, and `cache_dir()`, with exhaustive old-vs-new Unix parity and Windows precedence/fallback tests in `platform_tests.rs`.
+- Wired them into `mahcode-server` (`daemon::default_data_dir`, `model_favorites`, `claude_auth`), `mahcode-provider` (`model_registry`, `chatgpt_auth`), `mahcode-cli` (`config`, `mcp_relay`), and `mahcode-tui` (`integration_config`, `handoff_modal`, `modals`), preserving exact Unix behavior and cache fallback order.
+- Left `mahcode-cli/src/service/mod.rs` and `mahcode-cli/src/update/app.rs` untouched (they take explicit `home: &Path` parameters for `ServicePaths::for_home(home)` / `installed(home)` tests).
+- Moved `strip_verbatim_str` and `strip_verbatim_prefix` from `mahcode-server/src/onboarding.rs` into `mahcode_core::platform` (re-exported in `onboarding.rs`, `strip_verbatim_str` gated `#[cfg(test)]`).
+- Added `expand_tilde` / `expand_tilde_with`, `path_is_within` / `path_is_within_str`, and `is_env_file_name` / `is_env_file_name_for` in `mahcode_core::platform` and wired them into `mahcode-tools/src/path.rs`.
+- Confirmed `personal::lock::sandbox::refusal_for("windows", ...)` refuses locked commands on Windows and added a unit test in `personal/lock/tests.rs`.
+- Gates on Linux: `./scripts/check-naming.sh` clean · `cargo check --workspace` passed · `cargo clippy --workspace -- -D warnings` passed · `mahcode-core` 136/136 · `mahcode-tools` 158+1/159 · `mahcode-provider` 172/172 · `mahcode-cli` 233+5/238 · `mahcode-tui` 645/645 · `mahcode-server --lib -- onboarding personal::lock daemon model_favorites claude_auth` 69/69. **Windows compilation is not yet verified.**
+
 ### Windows-readiness fundamentals: cross-platform home dir and executable discovery (2026-12-27)
 
 - Added `mahcode_core::platform` (+ `platform_tests.rs`): strict `home_dir()` (Unix reads only non-empty `HOME`; Windows checks `HOME`, `USERPROFILE`, `HOMEDRIVE`+`HOMEPATH`, `std::env::home_dir()`), `home_dir_or_account()` (adds passwd fallback for the 4 callers that previously used `std::env::home_dir()`: `find_agy_binary`, `find_codex_binary`, `codex_home`, `default_favorites_path`), `find_executable_in_path()` / `find_executable_in_dirs()`, `standard_bin_dirs()`, and `is_windows_batch_script()`.

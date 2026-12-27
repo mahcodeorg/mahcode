@@ -266,7 +266,7 @@ impl MahcodeConfig {
 
 /// Path of the global per-user configuration file (`~/.config/mahcode/config.toml`).
 fn global_config_path() -> Option<PathBuf> {
-    std::env::home_dir().map(|home| home.join(".config/mahcode/config.toml"))
+    mahcode_core::platform::config_dir_or_account().map(|dir| dir.join("config.toml"))
 }
 
 /// Path of the project-local configuration file (`.mahcode/config.toml`).

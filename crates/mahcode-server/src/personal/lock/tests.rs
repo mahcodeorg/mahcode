@@ -414,6 +414,11 @@ fn pages_are_reduced_to_text() {
 #[test]
 fn a_missing_sandbox_refuses_commands() {
     assert!(sandbox::refusal_for("macos", Some(Path::new("/usr/bin/bwrap")), true).is_some());
+    assert!(
+        sandbox::refusal_for("windows", Some(Path::new("/usr/bin/bwrap")), true)
+            .unwrap()
+            .contains("Linux")
+    );
     assert!(sandbox::refusal_for("linux", None, true).unwrap().contains("not installed"));
     assert!(sandbox::refusal_for("linux", Some(Path::new("/usr/bin/bwrap")), false).is_some());
     assert!(sandbox::refusal_for("linux", Some(Path::new("/bin/false")), true).is_some());

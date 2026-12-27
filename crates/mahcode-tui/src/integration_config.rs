@@ -7,7 +7,7 @@ use std::time::Duration;
 
 /// Returns the path to the global user configuration file (`~/.config/mahcode/config.toml`).
 pub fn global_config_file_path() -> Option<PathBuf> {
-    std::env::home_dir().map(|h| h.join(".config/mahcode/config.toml"))
+    mahcode_core::platform::config_dir_or_account().map(|dir| dir.join("config.toml"))
 }
 
 /// Probes whether a local WireLLM gateway is running at `http://127.0.0.1:8765`.
