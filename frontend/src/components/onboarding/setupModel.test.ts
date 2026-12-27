@@ -50,10 +50,10 @@ describe('what a bot can run on', () => {
 
   it('forwards optional login_command from the daemon setup payload', () => {
     const payload = setup('signed_out', 'installed');
-    payload.engines[0]!.login_command = '"C:\\Users\\My User\\.local\\bin\\claude.exe" auth login';
+    payload.engines[0]!.login_command = '& "C:\\Users\\My User\\.local\\bin\\claude.exe" auth login';
     const all = choices(payload, models);
     expect(all.find((c) => c.id === 'claude-code')?.loginCommand).toBe(
-      '"C:\\Users\\My User\\.local\\bin\\claude.exe" auth login',
+      '& "C:\\Users\\My User\\.local\\bin\\claude.exe" auth login',
     );
     expect(all.find((c) => c.id === 'codex')?.loginCommand).toBeUndefined();
   });

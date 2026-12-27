@@ -5,43 +5,60 @@
 //! `cmd.exe`, which rejects multi-line arguments (such as `--append-system-prompt`)
 //! with `"batch file arguments are invalid"`.
 //!
-//! This module detects npm `.cmd` / `.bat` shims, extracts the target JS script
-//! relative to `%dp0%`, locates `node.exe`, and builds a
-//! `tokio::process::Command` that runs `node.exe <script>` directly without
-//! `cmd.exe`.
+//! This module detects npm `.cmd` / `.bat` shims, extracts the target
+//! executable (`.exe`, e.g. `@anthropic-ai/claude-code`'s `bin/claude.exe`) or
+//! JS script (`.js`/`.mjs`/`.cjs`, e.g. `@openai/codex`'s `bin/codex.js`)
+//! relative to `%dp0%`, and builds a `tokio::process::Command` that runs it
+//! directly without `cmd.exe`.
 
 use std::path::{Path, PathBuf};
 
 use tokio::process::Command;
 
+/// Resolved launch target inside an npm `.cmd` / `.bat` shim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ShimTarget {
+    /// Direct native executable (no `node.exe`, no `cmd.exe`).
+    Exe(PathBuf),
+    /// JavaScript entry point executed directly via `node.exe <script>`.
+    Script { node: PathBuf, script: PathBuf },
+}
+
 /// Returns a `Command` ready for spawning `bin`.
 ///
 /// On Unix, returns `Command::new(bin)` unchanged.
-/// On Windows, when `bin` is an npm `.cmd` / `.bat` shim whose target JS
-/// script and `node.exe` can be resolved, returns `Command::new(node_exe)`
-/// with the script path pre-appended as the first argument so `cmd.exe` is
-/// bypassed completely.
+/// On Windows, when `bin` is an npm `.cmd` / `.bat` shim whose target `.exe` or
+/// JS script (and `node.exe`) can be resolved, bypasses `cmd.exe` completely.
 pub(crate) fn command_for(bin: &Path) -> Command {
     #[cfg(windows)]
-    if let Some((node_exe, script)) = resolve_npm_cmd_shim(bin) {
-        let mut cmd = Command::new(node_exe);
-        cmd.arg(script);
-        return cmd;
+    if let Some(target) = resolve_npm_cmd_shim(bin) {
+        return match target {
+            ShimTarget::Exe(exe) => Command::new(exe),
+            ShimTarget::Script { node, script } => {
+                let mut cmd = Command::new(node);
+                cmd.arg(script);
+                cmd
+            }
+        };
     }
     Command::new(bin)
 }
 
 /// Parses standard npm-generated `.cmd` / `.bat` shim contents and returns the
-/// target JS script path relative to the shim directory (`%dp0%`), if found.
+/// target `.exe` or `.js`/`.mjs`/`.cjs` path relative to the shim directory
+/// (`%dp0%` / `%~dp0`), if found.
 ///
-/// Handles both:
+/// Handles:
 /// - `"%_prog%" "%dp0%\node_modules\...\cli.js" %*`
 /// - `node "%~dp0\node_modules\...\bin.mjs" %*`
+/// - `"%dp0%\node_modules\@anthropic-ai\claude-code\bin\claude.exe" %*`
 /// - `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\node_modules\...\index.cjs" %*`
 pub(crate) fn parse_npm_cmd_shim(contents: &str) -> Option<String> {
     for raw_line in contents.lines() {
         let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('@') && line.to_ascii_lowercase().starts_with("@echo") {
+        if line.is_empty()
+            || (line.starts_with('@') && line.to_ascii_lowercase().starts_with("@echo"))
+        {
             continue;
         }
         let lower = line.to_ascii_lowercase();
@@ -54,14 +71,14 @@ pub(crate) fn parse_npm_cmd_shim(contents: &str) -> Option<String> {
         {
             continue;
         }
-        if let Some(script) = extract_dp0_script(line) {
-            return Some(script);
+        if let Some(target) = extract_dp0_target(line) {
+            return Some(target);
         }
     }
     None
 }
 
-fn extract_dp0_script(line: &str) -> Option<String> {
+fn extract_dp0_target(line: &str) -> Option<String> {
     let mut rest = line;
     while let Some(quote_start) = rest.find('"') {
         let after = &rest[quote_start + 1..];
@@ -70,7 +87,7 @@ fn extract_dp0_script(line: &str) -> Option<String> {
         };
         let token = &after[..quote_end];
         if let Some(rel) = strip_dp0_prefix(token)
-            && is_js_script(rel)
+            && is_supported_shim_target(rel)
         {
             return Some(rel.to_string());
         }
@@ -92,26 +109,41 @@ fn strip_dp0_prefix(token: &str) -> Option<&str> {
     None
 }
 
+fn is_exe_target(rel: &str) -> bool {
+    rel.to_ascii_lowercase().ends_with(".exe")
+}
+
 fn is_js_script(rel: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
     lower.ends_with(".js") || lower.ends_with(".mjs") || lower.ends_with(".cjs")
 }
 
-/// Resolves a Windows npm `.cmd` / `.bat` shim to `(node_exe, script_path)`.
+fn is_supported_shim_target(rel: &str) -> bool {
+    is_exe_target(rel) || is_js_script(rel)
+}
+
+/// Resolves a Windows npm `.cmd` / `.bat` shim to either a direct `.exe` or
+/// `(node_exe, script_path)`.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
-pub(crate) fn resolve_npm_cmd_shim(bin: &Path) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn resolve_npm_cmd_shim(bin: &Path) -> Option<ShimTarget> {
     if !mahcode_core::platform::is_windows_batch_script(bin) {
         return None;
     }
     let contents = std::fs::read_to_string(bin).ok()?;
-    let rel_script = parse_npm_cmd_shim(&contents)?;
+    let rel_target = parse_npm_cmd_shim(&contents)?;
     let shim_dir = bin.parent()?;
-    let script_path = join_shim_relative_path(shim_dir, &rel_script);
-    if !script_path.is_file() {
+    let target_path = join_shim_relative_path(shim_dir, &rel_target);
+    if !target_path.is_file() {
         return None;
     }
-    let node_exe = find_node_executable(shim_dir)?;
-    Some((node_exe, script_path))
+    if is_exe_target(&rel_target) {
+        return Some(ShimTarget::Exe(target_path));
+    }
+    let node = find_node_executable(shim_dir)?;
+    Some(ShimTarget::Script {
+        node,
+        script: target_path,
+    })
 }
 
 fn join_shim_relative_path(shim_dir: &Path, rel: &str) -> PathBuf {
@@ -142,26 +174,38 @@ fn find_node_executable(shim_dir: &Path) -> Option<PathBuf> {
     mahcode_core::platform::find_executable_preferring_native("node", dirs)
 }
 
-/// Shared search directories for discovering an external CLI binary,
-/// including standard user/global folders on Windows and Unix.
+/// Shared search directories for discovering an external CLI binary.
+///
+/// On Unix, preserves the exact original search order (`PATH`, `~/.local/bin`,
+/// `standard_bin_dirs()`). On Windows, uses fresh registry-merged `PATH` plus
+/// standard Windows install folders for each engine.
 pub(crate) fn engine_search_dirs(engine_name: &str) -> Vec<PathBuf> {
-    let mut dirs = crate::windows_path::fresh_path_dirs();
-    let home = mahcode_core::platform::home_dir_or_account();
-    if let Some(home) = &home {
-        dirs.push(home.join(".local").join("bin"));
-        dirs.push(home.join(".cargo").join("bin"));
-        match engine_name {
-            "agy" => {
-                dirs.push(home.join(".antigravity").join("bin"));
-            }
-            "claude" => {
-                dirs.push(home.join(".claude").join("local"));
-            }
-            _ => {}
+    #[cfg(not(windows))]
+    {
+        let _ = engine_name;
+        let mut dirs = crate::windows_path::fresh_path_dirs();
+        if let Some(home) = mahcode_core::platform::home_dir_or_account() {
+            dirs.push(home.join(".local/bin"));
         }
+        dirs.extend(mahcode_core::platform::standard_bin_dirs());
+        dirs
     }
     #[cfg(windows)]
     {
+        let mut dirs = crate::windows_path::fresh_path_dirs();
+        if let Some(home) = mahcode_core::platform::home_dir_or_account() {
+            dirs.push(home.join(".local").join("bin"));
+            dirs.push(home.join(".cargo").join("bin"));
+            match engine_name {
+                "agy" => {
+                    dirs.push(home.join(".antigravity").join("bin"));
+                }
+                "claude" => {
+                    dirs.push(home.join(".claude").join("local"));
+                }
+                _ => {}
+            }
+        }
         if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
             dirs.push(PathBuf::from(appdata).join("npm"));
         }
@@ -189,9 +233,9 @@ pub(crate) fn engine_search_dirs(engine_name: &str) -> Vec<PathBuf> {
                 _ => {}
             }
         }
+        dirs.extend(mahcode_core::platform::standard_bin_dirs());
+        dirs
     }
-    dirs.extend(mahcode_core::platform::standard_bin_dirs());
-    dirs
 }
 
 /// Discovers `engine_name` (checking `env_override` first), searching fresh

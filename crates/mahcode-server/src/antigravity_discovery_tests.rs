@@ -137,8 +137,25 @@ fn parse_agy_login_status_handles_signed_in_signed_out_and_unknown_flag() {
         AntigravityAuthStatus::SignedIn
     );
     assert_eq!(
-        parse_agy_login_status(false, Some(1), "Not signed in"),
+        parse_agy_login_status(false, Some(1), "Not signed in."),
         AntigravityAuthStatus::SignedOut
+    );
+    assert_eq!(
+        parse_agy_login_status(
+            false,
+            Some(1),
+            "not signed in (no saved credentials); run 'agy login' to sign in with a personal Google account"
+        ),
+        AntigravityAuthStatus::SignedOut
+    );
+    // Offline / network errors must NOT be treated as signed out!
+    assert_eq!(
+        parse_agy_login_status(
+            false,
+            Some(1),
+            r#"could not verify saved credentials: Post "https://oauth2.googleapis.com/token": dial tcp: lookup oauth2.googleapis.com: no such host"#
+        ),
+        AntigravityAuthStatus::Unknown
     );
     assert_eq!(
         parse_agy_login_status(false, Some(2), "error: unknown flag --status"),

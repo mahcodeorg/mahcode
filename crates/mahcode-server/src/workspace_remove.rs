@@ -104,23 +104,109 @@ pub(crate) fn in_use_message(dir: &Path) -> String {
     )
 }
 
+/// Returns `true` if `dir` contains any file or symlink (recursively).
+/// Empty directories alone return `false`.
+pub(crate) fn dir_contains_any_file(dir: &Path) -> std::io::Result<bool> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() || !file_type.is_dir() {
+            return Ok(true);
+        }
+        if dir_contains_any_file(&entry.path())? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Deterministic prefix for same-parent rename probes so a probe stranded by
+/// a crash or antivirus lock can always be discovered and restored on retry.
+pub(crate) fn probe_prefix_for(dir: &Path) -> Option<String> {
+    let name = dir.file_name()?.to_string_lossy();
+    (!name.is_empty()).then(|| format!(".mahcode-probe-{name}-"))
+}
+
+/// Renames `probe` back to `dir`, retrying briefly in case an antivirus
+/// scanner temporarily holds the folder handle.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    const BACKOFF_MS: [u64; 8] = [0, 50, 100, 200, 400, 800, 1000, 1000];
+    let mut last_err = None;
+    for delay_ms in BACKOFF_MS {
+        if delay_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+        }
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(err) => last_err = Some(err),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| std::io::Error::other("rename failed")))
+}
+
+/// Detects and restores any stranded `.mahcode-probe-<dir_name>-*` folder left
+/// in `dir`'s parent by an earlier interrupted probe, so a retry never drops a
+/// database record while losing track of the user's folder.
+pub(crate) fn restore_stranded_probe(dir: &Path) -> Result<(), WorkspaceLifecycleError> {
+    let (Some(parent), Some(prefix)) = (dir.parent(), probe_prefix_for(dir)) else {
+        return Ok(());
+    };
+    let entries = match std::fs::read_dir(parent) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(WorkspaceLifecycleError::Io(err)),
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(&prefix) {
+            continue;
+        }
+        let stranded = entry.path();
+        if dir.exists() {
+            return Err(WorkspaceLifecycleError::Io(std::io::Error::other(format!(
+                "found stranded workspace probe '{}' alongside '{}'; refusing to delete",
+                stranded.display(),
+                dir.display()
+            ))));
+        }
+        rename_with_retry(&stranded, dir).map_err(|err| {
+            WorkspaceLifecycleError::Io(std::io::Error::new(
+                err.kind(),
+                format!(
+                    "could not restore stranded workspace probe '{}' back to '{}': {err}",
+                    stranded.display(),
+                    dir.display()
+                ),
+            ))
+        })?;
+    }
+    Ok(())
+}
+
 /// On Windows, atomically rename `dir` to a sibling probe name and back BEFORE
 /// deleting any files or unregistering from Git. If any process has its CWD or
 /// an open handle inside `dir` (or any subdirectory), the rename fails
 /// immediately without touching a single file or Git metadata.
 #[cfg(windows)]
 fn probe_not_in_use(dir: &Path) -> Result<(), WorkspaceLifecycleError> {
-    let Some(parent) = dir.parent() else {
+    restore_stranded_probe(dir)?;
+    let (Some(parent), Some(prefix)) = (dir.parent(), probe_prefix_for(dir)) else {
         return Ok(());
     };
-    let probe = parent.join(format!(".mahcode-probe-{}", uuid::Uuid::new_v4().simple()));
+    let probe = parent.join(format!("{prefix}{}", uuid::Uuid::new_v4().simple()));
     if let Err(err) = std::fs::rename(dir, &probe) {
         if is_in_use_io_error(&err) {
             return Err(WorkspaceLifecycleError::InUse(in_use_message(dir)));
         }
         return Err(WorkspaceLifecycleError::Io(err));
     }
-    if let Err(restore_err) = std::fs::rename(&probe, dir) {
+    if let Err(restore_err) = rename_with_retry(&probe, dir) {
         return Err(WorkspaceLifecycleError::Io(std::io::Error::new(
             restore_err.kind(),
             format!(
@@ -146,6 +232,9 @@ pub async fn remove_managed_worktree(
     base_ref: Option<&str>,
     force: bool,
 ) -> Result<(), WorkspaceLifecycleError> {
+    // Recover any stranded probe folder before deciding whether the worktree exists.
+    restore_stranded_probe(worktree_path)?;
+
     if worktree_path.exists() {
         // Pre-flight check on Windows before deleting any files or touching Git.
         probe_not_in_use(worktree_path)?;
@@ -162,9 +251,14 @@ pub async fn remove_managed_worktree(
                 return Err(WorkspaceLifecycleError::Dirty(msg));
             }
             if is_not_a_working_tree_error(&msg) {
-                // Recovery for an already half-deleted managed workspace:
-                // prune stale Git metadata, verify the leftover folder is not
-                // in use, and clean it up safely.
+                // Without `force`, only remove an unregistered folder when it
+                // holds no files (so unsaved work is never lost if Git lost
+                // track of the worktree or the main repo was replaced).
+                if !force && dir_contains_any_file(worktree_path)? {
+                    return Err(WorkspaceLifecycleError::Dirty(
+                        "Git no longer recognizes this workspace folder, so mahcode cannot check it for unsaved work. Confirm force delete to remove it.".to_string(),
+                    ));
+                }
                 let _ = run_git_raw(
                     project_path,
                     &["worktree", "prune"],

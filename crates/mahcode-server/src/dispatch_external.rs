@@ -137,24 +137,45 @@ pub fn find_claude_binary() -> Option<std::path::PathBuf> {
 }
 
 /// Formats a runnable login command for `engine`, using its short CLI name
-/// when `bin`'s directory is on the fresh `PATH` or the full path (quoted when
-/// it contains spaces) otherwise.
+/// when `bin`'s directory is on the fresh `PATH` or the full path (using
+/// PowerShell's call operator `& "..."` when a Windows path contains spaces).
 pub(crate) fn login_command_for_binary(
     short_name: &str,
     login_args: &str,
     bin: &Path,
     on_path: bool,
 ) -> String {
+    login_command_for_binary_os(short_name, login_args, bin, on_path, cfg!(windows))
+}
+
+pub(crate) fn login_command_for_binary_os(
+    short_name: &str,
+    login_args: &str,
+    bin: &Path,
+    on_path: bool,
+    is_windows: bool,
+) -> String {
     if on_path {
-        format!("{short_name} {login_args}")
-    } else {
-        let display = bin.display().to_string();
-        let quoted = if display.contains(char::is_whitespace) {
-            format!("\"{display}\"")
+        return format!("{short_name} {login_args}");
+    }
+    let display = bin.display().to_string();
+    if display.contains(char::is_whitespace) {
+        if is_windows {
+            format!("& \"{display}\" {login_args}")
         } else {
-            display
-        };
-        format!("{quoted} {login_args}")
+            format!("\"{display}\" {login_args}")
+        }
+    } else {
+        format!("{display} {login_args}")
+    }
+}
+
+/// Returns the user-facing shell label for running `login_cmd`.
+pub(crate) fn login_shell_label(login_cmd: &str) -> &'static str {
+    if login_cmd.starts_with("& ") {
+        "in PowerShell"
+    } else {
+        "in a terminal"
     }
 }
 
@@ -180,8 +201,9 @@ pub(crate) fn rewrite_external_error(
         let lower = raw.to_ascii_lowercase();
         if lower.contains("please run /login") || lower.contains("run /login") {
             let cmd = engine_login_command(engine, bin);
+            let shell = login_shell_label(&cmd);
             return format!(
-                "Claude Code is not signed in. Run `{cmd}` in a terminal, then try again."
+                "Claude Code is not signed in. Run `{cmd}` {shell}, then try again."
             );
         }
     }
@@ -352,8 +374,9 @@ pub(crate) async fn run_external_turn(
         && !crate::antigravity_discovery::is_antigravity_signed_in(&bin).await
     {
         let cmd = engine_login_command(engine, &bin);
+        let shell = login_shell_label(&cmd);
         let error = format!(
-            "Antigravity is not signed in. Run `{cmd}` in a terminal, then try again."
+            "Antigravity is not signed in. Run `{cmd}` {shell}, then try again."
         );
         fail_to_start(&state, session_id, "signed_out", error);
         return;

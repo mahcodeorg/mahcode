@@ -22,6 +22,8 @@ const Command = ({ children }: { children: ReactNode }) => (
   <code className="rounded bg-raised px-1 font-mono text-[11px] text-fg">{children}</code>
 );
 
+const terminalLabel = (cmd: string) => (cmd.startsWith('& ') ? 'in PowerShell' : 'in a terminal');
+
 /** The one next thing to do, or what picking this means. */
 function nextAction(choice: Choice, looking: boolean): ReactNode {
   const { id, status } = choice;
@@ -31,44 +33,47 @@ function nextAction(choice: Choice, looking: boolean): ReactNode {
   switch (id) {
     case 'claude-code': {
       const loginCmd = choice.loginCommand ?? 'claude auth login';
+      const where = terminalLabel(loginCmd);
       if (status === 'ready') return 'Uses your Claude sign-in.';
       if (status === 'signed_out') {
         return (
           <>
-            Run <Command>{loginCmd}</Command> in a terminal on your computer, then check again.
+            Run <Command>{loginCmd}</Command> {where} on your computer, then check again.
           </>
         );
       }
-      if (status === 'installed') return <>If chats fail, run <Command>{loginCmd}</Command> in a terminal on your computer.</>;
+      if (status === 'installed') return <>If chats fail, run <Command>{loginCmd}</Command> {where} on your computer.</>;
       return <><ExternalLink href="https://code.claude.com/docs/en/setup">Install Claude Code</ExternalLink>, sign in, then check again.</>;
     }
     case 'codex': {
       const loginCmd = choice.loginCommand ?? 'codex login';
+      const where = terminalLabel(loginCmd);
       if (status === 'ready') return 'Uses your Codex sign-in.';
       if (status === 'signed_out') {
         return (
           <>
-            Run <Command>{loginCmd}</Command> in a terminal on your computer, then check again.
+            Run <Command>{loginCmd}</Command> {where} on your computer, then check again.
           </>
         );
       }
-      if (status === 'installed') return <>If chats fail, run <Command>{loginCmd}</Command> in a terminal on your computer.</>;
+      if (status === 'installed') return <>If chats fail, run <Command>{loginCmd}</Command> {where} on your computer.</>;
       return <><ExternalLink href="https://learn.chatgpt.com/docs/codex/cli">Install Codex</ExternalLink>, sign in, then check again.</>;
     }
     case 'antigravity': {
       const loginCmd = choice.loginCommand ?? 'agy login';
+      const where = terminalLabel(loginCmd);
       if (status === 'ready') return 'Uses your Antigravity sign-in.';
       if (status === 'signed_out') {
         return (
           <>
-            Run <Command>{loginCmd}</Command> in a terminal on your computer, then check again.
+            Run <Command>{loginCmd}</Command> {where} on your computer, then check again.
           </>
         );
       }
       if (status === 'not_found') {
         return <><ExternalLink href="https://antigravity.google/download/">Install Antigravity</ExternalLink>, sign in, then check again.</>;
       }
-      return <>If chats fail, run <Command>{loginCmd}</Command> in a terminal on your computer.</>;
+      return <>If chats fail, run <Command>{loginCmd}</Command> {where} on your computer.</>;
     }
     case 'api':
       if (status === 'ready') {

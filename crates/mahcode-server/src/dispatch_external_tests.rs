@@ -298,27 +298,44 @@ fn codex_command_line() {
 #[test]
 fn login_command_quotes_paths_with_spaces_when_off_path() {
     assert_eq!(
-        login_command_for_binary("claude", "auth login", std::path::Path::new("/usr/bin/claude"), true),
+        login_command_for_binary_os("claude", "auth login", std::path::Path::new("/usr/bin/claude"), true, false),
         "claude auth login"
     );
     assert_eq!(
-        login_command_for_binary(
+        login_command_for_binary_os(
             "claude",
             "auth login",
             std::path::Path::new(r"C:\Users\My User\.local\bin\claude.exe"),
-            false
+            false,
+            true
         ),
-        r#""C:\Users\My User\.local\bin\claude.exe" auth login"#
+        r#"& "C:\Users\My User\.local\bin\claude.exe" auth login"#
     );
     assert_eq!(
-        login_command_for_binary(
+        login_command_for_binary_os(
+            "claude",
+            "auth login",
+            std::path::Path::new("/Users/My User/.local/bin/claude"),
+            false,
+            false
+        ),
+        r#""/Users/My User/.local/bin/claude" auth login"#
+    );
+    assert_eq!(
+        login_command_for_binary_os(
             "agy",
             "login",
             std::path::Path::new(r"C:\Users\alice\.local\bin\agy.exe"),
-            false
+            false,
+            true
         ),
         r#"C:\Users\alice\.local\bin\agy.exe login"#
     );
+    assert_eq!(
+        login_shell_label(r#"& "C:\Users\My User\.local\bin\claude.exe" auth login"#),
+        "in PowerShell"
+    );
+    assert_eq!(login_shell_label("claude auth login"), "in a terminal");
 }
 
 #[test]

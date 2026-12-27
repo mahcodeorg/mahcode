@@ -31,6 +31,11 @@
 - **6. Server console window renaming to `"claude"`:**
   - Confirmed no `SetConsoleTitle` calls exist anywhere in the repo, and all external AI tool spawns (`dispatch_external.rs`, `claude_code_models_probe.rs`, `session_titler.rs`, `onboarding.rs`, `antigravity_*`) go through `child_tree::prepare` / `child_tree::output` which sets `CREATE_SUSPENDED | CREATE_NO_WINDOW` in `crates/mahcode-tools/src/process_tree/windows.rs`. No code change needed.
 - **Verification:** `./scripts/check-naming.sh` clean · `frontend`: `typecheck`, `npm test` (329 files), and `npm run build` passed · `nice -n 10 cargo clippy --workspace --all-targets -- -D warnings` passed · `nice -n 10 ./scripts/ci-test.sh` ran all crates cleanly except 2 pre-existing mock `agy` scripts (`antigravity_quota_cli_tests.rs`, `dispatch_external_e2e_tests.rs`) which were updated to handle `login --status` and re-verified (`22/22 passed` in targeted `mahcode-server` run). All `.rs` files under 1,000 lines.
+- **Review follow-up fixes (after merging `origin/main` `e66a5726`):**
+  - `workspace_remove.rs`: on `"is not a working tree"`, `!force` now recursively checks `dir_contains_any_file` and refuses with `Dirty` when any file/symlink exists (only empty leftover folders are removed without `force`); added deterministic `.mahcode-probe-<dir_name>-*` probe naming, `rename_with_retry` (~3.5s backoff), and `restore_stranded_probe` before delete.
+  - `cli_command.rs` & `cli_command_tests.rs`: added `ShimTarget::Exe` support for `.exe` npm shims (e.g. `@anthropic-ai/claude-code` `bin/claude.exe`) alongside `ShimTarget::Script` for JS shims, restored exact original Linux/macOS search order (`#[cfg(not(windows))]`), and added a `#[cfg(windows)]` test generating real `npm` `.cmd` shims for both `.exe` and `.js` local fake packages and verifying multi-line argv delivery.
+  - `antigravity_discovery.rs`: flipped `parse_agy_login_status` to an explicit allowlist for `SignedOut` so offline errors (`"could not verify saved credentials: ... dial tcp ..."`) stay `Unknown` and never falsely block chats.
+  - `dispatch_external.rs` & `frontend/src/components/onboarding/AiStep.tsx`: formatted quoted Windows login commands for PowerShell (`& "..."`) and labeled them `"in PowerShell"`.
 
 ### Review Panel restyle & missing-Git handling (2026-12-27)
 

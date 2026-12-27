@@ -166,18 +166,72 @@ async fn remove_refuses_dirty_worktree_without_force() {
 }
 
 #[tokio::test]
-async fn remove_recovers_half_deleted_worktree_dir_not_registered_in_git() {
+async fn remove_recovers_empty_unregistered_worktree_without_force() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (repo, _origin) = init_repo_with_origin(tmp.path());
-    let leftover = tmp.path().join("wt").join("half-deleted");
-    std::fs::create_dir_all(&leftover).expect("mkdir leftover");
-    std::fs::write(leftover.join("stale.txt"), "leftover\n").expect("write leftover");
+    let leftover = tmp.path().join("wt").join("empty-leftover");
+    std::fs::create_dir_all(leftover.join("nested-empty")).expect("mkdir leftover");
 
-    // Not registered as a git worktree: retry should prune and clean up cleanly.
-    remove_managed_worktree(&repo, &leftover, None, Some("origin/main"), true)
+    // Empty leftover folder (no files): safe to remove even with force = false.
+    remove_managed_worktree(&repo, &leftover, None, Some("origin/main"), false)
         .await
-        .expect("half-deleted retry should succeed");
-    assert!(!leftover.exists(), "leftover directory should be removed");
+        .expect("empty half-deleted retry should succeed without force");
+    assert!(!leftover.exists(), "empty leftover directory should be removed");
+}
+
+#[tokio::test]
+async fn remove_refuses_unregistered_worktree_with_files_until_forced() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (repo, _origin) = init_repo_with_origin(tmp.path());
+    let wt = tmp.path().join("wt").join("orphaned");
+    let branch = "mahcode/orphaned";
+
+    create_managed_worktree(&repo, &wt, branch, "origin/main", false)
+        .await
+        .expect("create worktree");
+    let unsaved = wt.join("notes.txt");
+    std::fs::write(&unsaved, "important unsaved work\n").expect("write unsaved file");
+
+    // Replace the main repo with a fresh clone/init so Git says "is not a working tree"
+    // while the worktree folder and its untracked file are still intact.
+    std::fs::remove_dir_all(&repo).expect("remove original repo");
+    std::fs::create_dir_all(&repo).expect("recreate repo dir");
+    run_git_cmd(&repo, &["init", "-b", "main"]);
+
+    let err = remove_managed_worktree(&repo, &wt, Some(branch), Some("origin/main"), false)
+        .await
+        .expect_err("unregistered folder with files must refuse delete without force");
+    assert!(
+        matches!(err, crate::workspace_create::WorkspaceLifecycleError::Dirty(_)),
+        "expected Dirty error, got: {err:?}"
+    );
+    assert!(unsaved.exists(), "unsaved file must remain intact without force");
+
+    // Confirming force delete removes it cleanly.
+    remove_managed_worktree(&repo, &wt, Some(branch), Some("origin/main"), true)
+        .await
+        .expect("force delete should remove orphaned worktree");
+    assert!(!wt.exists(), "orphaned worktree should be deleted with force");
+}
+
+#[test]
+fn restores_stranded_probe_folder_before_delete() {
+    use super::{probe_prefix_for, restore_stranded_probe};
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let wt = tmp.path().join("my-worktree");
+    let prefix = probe_prefix_for(&wt).expect("prefix");
+    let stranded = tmp.path().join(format!("{prefix}deadbeef"));
+    std::fs::create_dir_all(&stranded).expect("mkdir stranded");
+    std::fs::write(stranded.join("keep.txt"), "safe").expect("write keep.txt");
+
+    assert!(!wt.exists());
+    restore_stranded_probe(&wt).expect("restore stranded probe");
+    assert!(!stranded.exists(), "stranded probe should be moved back");
+    assert_eq!(
+        std::fs::read_to_string(wt.join("keep.txt")).expect("read restored file"),
+        "safe"
+    );
 }
 
 #[test]

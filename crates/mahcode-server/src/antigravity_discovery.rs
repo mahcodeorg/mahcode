@@ -33,29 +33,24 @@ pub fn clear_antigravity_auth_cache() {
 }
 
 /// Parses the exit status and output of `agy login --status`.
+///
+/// Uses an explicit allowlist for `SignedOut` so offline/network failures
+/// (e.g. `"could not verify saved credentials: ... dial tcp ..."`) and unknown
+/// flags stay `Unknown` and never falsely block chats or prompt re-login.
 pub fn parse_agy_login_status(
     success: bool,
-    exit_code: Option<i32>,
+    _exit_code: Option<i32>,
     combined_output: &str,
 ) -> AntigravityAuthStatus {
     if success {
         return AntigravityAuthStatus::SignedIn;
     }
     let lower = combined_output.to_ascii_lowercase();
-    if lower.contains("unknown command")
-        || lower.contains("unrecognized")
-        || lower.contains("invalid subcommand")
-        || lower.contains("unknown flag")
-        || lower.contains("unknown option")
-        || lower.contains("invalid option")
-        || lower.contains("unexpected argument")
-        || lower.contains("usage: agy")
-    {
-        return AntigravityAuthStatus::Unknown;
-    }
-    if exit_code == Some(1)
+    if lower.contains("not signed in")
         || lower.contains("not logged in")
-        || lower.contains("not signed in")
+        || lower.contains("no saved credentials")
+        || lower.contains("run 'agy login'")
+        || lower.contains("run \"agy login\"")
         || lower.contains("signed out")
         || lower.contains("logged out")
     {
