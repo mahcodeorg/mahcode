@@ -215,6 +215,8 @@ pub(crate) fn engine_search_dirs(engine_name: &str) -> Vec<PathBuf> {
             dirs.push(programs.clone());
             match engine_name {
                 "agy" => {
+                    dirs.push(local.join("agy").join("bin"));
+                    dirs.push(local.join("agy"));
                     dirs.push(local.join("Antigravity").join("bin"));
                     dirs.push(local.join("Antigravity"));
                     dirs.push(programs.join("Antigravity").join("bin"));

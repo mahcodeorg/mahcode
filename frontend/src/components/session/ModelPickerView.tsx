@@ -1,5 +1,6 @@
 import { Search, Star, X } from 'lucide-react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { EngineConnectView } from '../../api/engines';
 import type { ModelInfo } from '../../api/types';
 import { cleanModelName } from '../../lib/models';
 import { FAVORITES_PANEL, baseModelId, type ProviderEntry } from '../../lib/modelProviders';
@@ -35,6 +36,10 @@ export interface ModelPickerViewProps {
   signIn?: SignIn | null;
   /** Resolves to true when that tool is still signed out. */
   onCheckSignIn?: () => Promise<boolean>;
+  /** Starts one-click install + sign-in for the selected signed-out tool. */
+  onConnectSignIn?: () => Promise<EngineConnectView>;
+  /** Polls progress of a running one-click connect job. */
+  onConnectSignInStatus?: () => Promise<EngineConnectView>;
   /** Bottom bar (the selected model's effort slider). */
   footer?: ReactNode;
 }
@@ -99,7 +104,13 @@ export function ModelPickerView(props: ModelPickerViewProps) {
             </span>
           </div>
           {signIn && (
-            <SignInPanel key={signIn.engine} {...signIn} onCheck={props.onCheckSignIn ?? (() => Promise.resolve(true))} />
+            <SignInPanel
+              key={signIn.engine}
+              {...signIn}
+              onCheck={props.onCheckSignIn ?? (() => Promise.resolve(true))}
+              onConnect={props.onConnectSignIn}
+              onConnectStatus={props.onConnectSignInStatus}
+            />
           )}
           <div
             hidden={Boolean(signIn)}

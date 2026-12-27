@@ -331,6 +331,8 @@ export function ModelPicker({
             onToggleOlder={() => runAction({ type: 'toggleOlder' })}
             signIn={signIn}
             onCheckSignIn={checkSignIn}
+            onConnectSignIn={signIn && engineStatus?.connect ? () => engineStatus.connect!(signIn.engine) : undefined}
+            onConnectSignInStatus={signIn && engineStatus?.connectStatus ? () => engineStatus.connectStatus!(signIn.engine) : undefined}
             footer={effortFooter}
           />
         </Popover>

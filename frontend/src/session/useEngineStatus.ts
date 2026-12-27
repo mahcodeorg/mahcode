@@ -1,5 +1,14 @@
-import { createContext, useEffect, useMemo, useState } from 'react';
-import { checkEngineStatus, getEngineStatus, type EngineState, type EngineStatusView } from '../api/engines';
+import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  checkEngineStatus,
+  connectEngine,
+  getEngineConnectStatus,
+  getEngineStatus,
+  type EngineConnectView,
+  type EngineState,
+  type EngineStatusView,
+} from '../api/engines';
+import type { CliEngineId } from '../api/onboarding';
 import type { ApiClient } from '../api/http';
 
 /** Engine sign-in statuses as consumed by the model picker. */
@@ -9,6 +18,10 @@ export interface EngineStatuses {
   refresh: () => void;
   /** "Check again": checks now; rejects when the daemon could not be asked. */
   check: () => Promise<readonly EngineState[]>;
+  /** Starts one-click install + sign-in for a CLI engine. */
+  connect?: (engine: CliEngineId) => Promise<EngineConnectView>;
+  /** Reads current progress of a one-click connect job. */
+  connectStatus?: (engine: CliEngineId) => Promise<EngineConnectView>;
 }
 
 /** Provided per server; without it pickers show every listed model. */
@@ -107,7 +120,13 @@ export function useEngineStatus(api: ApiClient): EngineStatuses {
     return () => controller.dispose();
   }, [controller]);
 
+  const connect = useCallback((engine: CliEngineId) => connectEngine(api.workspaceClient(), engine), [api]);
+  const connectStatus = useCallback((engine: CliEngineId) => getEngineConnectStatus(api.workspaceClient(), engine), [api]);
+
   // Another server's statuses never apply to this one.
   const engines = state.api === api ? state.engines : [];
-  return useMemo(() => ({ engines, refresh: controller.refresh, check: controller.check }), [engines, controller]);
+  return useMemo(
+    () => ({ engines, refresh: controller.refresh, check: controller.check, connect, connectStatus }),
+    [engines, controller, connect, connectStatus],
+  );
 }

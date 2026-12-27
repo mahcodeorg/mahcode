@@ -240,6 +240,7 @@ async fn claude() -> (EngineStatus, Option<String>) {
     };
     let login_cmd = engine_login_cmd(crate::dispatch_external::ExternalEngineKind::ClaudeCode, &binary);
     let mut command = crate::cli_command::command_for(&binary);
+    let _ = crate::claude_auth::reload_oauth_token().await;
     crate::claude_auth::apply(&mut command).await;
     command.args(["auth", "status"]);
     let status = output_of(command)
@@ -283,6 +284,20 @@ async fn antigravity() -> (EngineStatus, Option<String>) {
     let login_cmd = engine_login_cmd(crate::dispatch_external::ExternalEngineKind::Antigravity, &binary);
     let auth = crate::antigravity_discovery::antigravity_auth_status_uncached(&binary).await;
     (antigravity_status(auth), Some(login_cmd))
+}
+
+/// Checks the current status of a single CLI engine (uncached).
+pub(crate) async fn engine_status_for(
+    engine: crate::dispatch_external::ExternalEngineKind,
+) -> EngineStatus {
+    match engine {
+        crate::dispatch_external::ExternalEngineKind::ClaudeCode => claude().await.0,
+        crate::dispatch_external::ExternalEngineKind::Codex => codex().await.0,
+        crate::dispatch_external::ExternalEngineKind::Antigravity => {
+            crate::antigravity_discovery::clear_antigravity_auth_cache();
+            antigravity().await.0
+        }
+    }
 }
 
 pub(crate) async fn engines() -> Vec<Engine> {

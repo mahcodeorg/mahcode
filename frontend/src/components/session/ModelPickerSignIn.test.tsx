@@ -114,6 +114,18 @@ describe('a signed-out tool in the picker', () => {
     await type('claude');
     expect(rows()).toEqual([]);
   });
+
+  it('starts one-click connect and refreshes when connected', async () => {
+    const ready: EngineState[] = [{ id: 'claude-code', status: 'ready' }];
+    const check = vi.fn(async () => ready);
+    const connect = vi.fn(async () => ({ engine: 'claude-code' as const, phase: 'connected' as const }));
+    const { context, render } = await open([signedOut], { check, connect });
+    await act(async () => button('Connect').click());
+    expect(connect).toHaveBeenCalledWith('claude-code');
+    expect(check).toHaveBeenCalled();
+    await render({ ...context, engines: ready });
+    expect(rows()).toEqual(['claude-code/opus']);
+  });
 });
 
 describe('engine status controller', () => {

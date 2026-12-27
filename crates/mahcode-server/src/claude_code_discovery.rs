@@ -94,7 +94,7 @@ pub fn claude_code_models_from(entries: &[ClaudeModelEntry]) -> Vec<DiscoveredMo
             let name = if entry.value == "default" {
                 default_name(entry, entries)
             } else {
-                format!("Claude Code · {}", entry.display_name)
+                format!("Claude Code · {}", entry_label(entry))
             };
             let efforts = if entry.supports_effort { entry.supported_effort_levels.clone() } else { Vec::new() };
             let mut model = cli_model(&entry.value, name, efforts);
@@ -103,6 +103,27 @@ pub fn claude_code_models_from(entries: &[ClaudeModelEntry]) -> Vec<DiscoveredMo
         })
         .chain(pinned)
         .collect()
+}
+
+/// Returns a versioned label like `"Opus 5.6"` when `display_name` omits the
+/// version (e.g. `"Opus"`) and `description` starts with `"Opus 5.6 · …"`.
+fn entry_label(entry: &ClaudeModelEntry) -> &str {
+    let display = entry.display_name.trim();
+    if display.chars().any(|c| c.is_ascii_digit()) {
+        return display;
+    }
+    if let Some(desc) = entry.description.as_deref() {
+        let head = desc.split('·').next().unwrap_or(desc).trim();
+        if !head.is_empty()
+            && head.len() > display.len()
+            && head.starts_with(display)
+            && head[display.len()..].starts_with(' ')
+            && head.chars().any(|c| c.is_ascii_digit())
+        {
+            return head;
+        }
+    }
+    display
 }
 
 /// `Claude Code · Default (Opus 5.5)` using the display name of another entry
@@ -116,7 +137,7 @@ fn default_name(default: &ClaudeModelEntry, entries: &[ClaudeModelEntry]) -> Str
                 .iter()
                 .find(|e| e.value != "default" && e.resolved_model.as_deref() == Some(resolved))
         })
-        .map(|e| format!("Claude Code · Default ({})", e.display_name))
+        .map(|e| format!("Claude Code · Default ({})", entry_label(e)))
         .unwrap_or_else(|| "Claude Code (Default)".to_string())
 }
 
