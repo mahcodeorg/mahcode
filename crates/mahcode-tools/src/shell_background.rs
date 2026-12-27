@@ -34,6 +34,8 @@ use tokio::sync::oneshot;
 
 use mahcode_core::{BackgroundProcess, ProcessHost, ProcessStatus, ToolContext};
 
+pub(crate) use crate::process_tree::group_alive;
+
 /// How often a leftover process group is checked for survivors.
 pub(crate) const LEFTOVER_POLL: Duration = Duration::from_secs(1);
 /// How long a `background: true` call waits for initial output.
@@ -84,10 +86,7 @@ pub(crate) fn open_log(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)?;
+    let file = crate::shell::open_log(&path)?;
     Ok((path, file))
 }
 
@@ -204,22 +203,6 @@ async fn pump_one<R: AsyncRead + Unpin>(host: &dyn ProcessHost, id: &str, reader
     }
 }
 
-/// Whether any member of process group `pgid` is still alive.
-#[cfg(unix)]
-pub(crate) fn group_alive(pgid: i32) -> bool {
-    if pgid <= 1 {
-        return false;
-    }
-    // SAFETY: signal 0 performs only the existence/permission check.
-    let result = unsafe { libc::killpg(pgid, 0) };
-    result == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-#[cfg(not(unix))]
-pub(crate) fn group_alive(_pgid: i32) -> bool {
-    false
-}
-
 /// Register the still-alive members of a finished command's process group as
 /// one leftover process. Returns the note to append to the tool result, or
 /// `None` when nothing is left (or registration failed).
@@ -307,6 +290,6 @@ pub(crate) fn background_text(
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "shell_background_tests.rs"]
 mod shell_background_tests;

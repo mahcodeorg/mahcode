@@ -8,7 +8,9 @@
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process;
+#[cfg(unix)]
+use std::process::Command;
 use std::sync::Arc;
 
 use axum::serve;
@@ -80,6 +82,10 @@ impl Drop for PidFile {
     }
 }
 
+#[cfg(windows)]
+#[path = "daemon/windows.rs"]
+mod windows;
+
 /// Best-effort liveness check for another process.
 #[cfg(unix)]
 fn process_is_alive(pid: u32) -> bool {
@@ -93,12 +99,8 @@ fn process_is_alive(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(not(unix))]
-fn process_is_alive(_pid: u32) -> bool {
-    // No dependency-free cross-platform check exists; treat the pid as dead
-    // so a stale file is simply overwritten.
-    false
-}
+#[cfg(windows)]
+use windows::process_is_alive;
 
 // ---------------------------------------------------------------------------
 // Daemon configuration
@@ -278,6 +280,13 @@ pub async fn start_server(
         tracing::warn!("{warning}");
     }
 
+    // Windows takes the port before anything else, so a second daemon fails
+    // there without touching the PID file or the database of the first.
+    #[cfg(windows)]
+    let early_listener = Some(TcpListener::bind(addr).await?);
+    #[cfg(not(windows))]
+    let early_listener: Option<TcpListener> = None;
+
     // 1. PID file: held for the entire lifetime of this call.
     let _pid_file = PidFile::acquire(&config.pid_file)?;
 
@@ -371,7 +380,10 @@ pub async fn start_server(
         tracing::warn!(%error, "failed to read first-launch state");
     }
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
-    let listener = TcpListener::bind(addr).await?;
+    let listener = match early_listener {
+        Some(listener) => listener,
+        None => TcpListener::bind(addr).await?,
+    };
     tracing::info!(%addr, "mahcode server listening");
     let relay_dir = config
         .db_path
@@ -498,15 +510,13 @@ pub(crate) fn loopback_authority(bound: SocketAddr) -> String {
     }
 }
 
-/// Wait for a shutdown signal: `SIGINT`/`SIGTERM` on Unix, `CTRL+C`
-/// elsewhere.
+/// Wait for a shutdown signal: `SIGINT`/`SIGTERM` on Unix; Ctrl+C,
+/// Ctrl+Break, a closed console or system shutdown on Windows.
 pub(crate) async fn wait_for_shutdown_signal() {
     #[cfg(unix)]
     wait_unix_signal().await;
     #[cfg(not(unix))]
-    tokio::signal::ctrl_c()
-        .await
-        .expect("failed to install CTRL-C handler");
+    windows::wait_for_shutdown().await;
 }
 
 /// Wait for `SIGINT` or `SIGTERM` on Unix.
