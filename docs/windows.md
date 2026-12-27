@@ -131,3 +131,8 @@ Tested on a real Windows 11 x64 PC (2026-12-27, mahcode 1.8.0 built from `mahcod
 ### Notes for the Linux/macOS side
 - Branch `mahcode/windows-pc-easy-connect` is based on `origin/mahcode/windows-signed-out-picker` (`cb4d182f`).
 - Verified on Windows 11; the Linux/macOS `install_cli` and `portable_pty` Connect paths compile cleanly via unit tests and clippy but still need live verification on Linux/macOS.
+
+### Native Windows WebView2 app (`mahcode/windows-pc-webview2-app`)
+- Replaced Edge `--app` launch with a native frameless **WebView2** window inside `windows/src/win/webview.rs` (`tao` + `wry`, 1.27 MB static-CRT binary, zero MSVC/UCRT DLL imports, automatic fallback to Edge/default browser if WebView2 Runtime is unavailable).
+- Native Windows 11 DWM rounded corners (`DWMWCP_ROUND`), dark mode attribute, subtle border shadow (`DwmExtendFrameIntoClientArea`), single-instance focus, dark `#070709` pre-paint background + hidden-until-loaded reveal + branded splash loader in `frontend/index.html` (zero white flash), and `1540×920` default size.
+- Integrated 34px custom title bar (`frontend/src/components/shell/WindowsTitleBar.tsx`) with drag region, double-click maximize/restore, and Windows 11 minimize/maximize/close controls; renders only when `window.__mahcodeWindow.platform === 'windows'` (no visual or behavioral change in browsers, macOS, or Linux).

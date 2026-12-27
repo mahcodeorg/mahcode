@@ -10,14 +10,18 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [target.'cfg(windows)'.dependencies]
+tao = "0.33"
+wry = "0.51"
 winreg = "0.52"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Security",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Environment",
     "Win32_System_Threading",
+    "Win32_UI_Controls",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

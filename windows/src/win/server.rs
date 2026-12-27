@@ -54,7 +54,11 @@ pub fn open() -> Result<(), String> {
             }
         }
     }
-    system::open_window(URL)
+    if let Err(err) = super::webview::open(URL) {
+        note(&format!("WebView2 window unavailable ({err}); falling back to browser"));
+        return system::open_window(URL);
+    }
+    Ok(())
 }
 
 fn wait_until_healthy(mut supervisor: Option<Child>) -> Result<(), String> {

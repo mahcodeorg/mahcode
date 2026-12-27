@@ -3,6 +3,7 @@
 mod registry;
 mod server;
 mod system;
+mod webview;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
