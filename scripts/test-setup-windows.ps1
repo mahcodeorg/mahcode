@@ -82,6 +82,42 @@ function Test-Healthy {
     try { (Invoke-RestMethod "$url/api/health" -TimeoutSec 2).status -eq 'ok' } catch { $false }
 }
 
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+
+# Click a button in the uninstaller's dialog that says $text.
+function Answer-Uninstaller([string]$text, [string]$button) {
+    $any = [System.Windows.Automation.Condition]::TrueCondition
+    $seen = @{}
+    $clicked = Wait-For {
+        $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $any)
+        foreach ($window in $windows) {
+            try {
+                $process = (Get-Process -Id $window.Current.ProcessId -ErrorAction Stop).ProcessName
+                if ($process -notmatch '^(_iu|_unins|unins)') { continue }
+                $parts = @($window.FindAll('Subtree', $any))
+                $names = @($parts | ForEach-Object { $_.Current.Name })
+                $seen[$window.Current.Name] = "$process : $($names -join ' | ')"
+                if (-not ($names -match $text)) { continue }
+                $found = $parts | Where-Object {
+                    $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+                    ($_.Current.Name -replace '&', '') -eq $button
+                } | Select-Object -First 1
+                if (-not $found) { continue }
+                $found.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return $true
+            } catch { continue }
+        }
+        return $false
+    } 30
+    if (-not $clicked) { $seen.Values | ForEach-Object { Write-Host "window: $_" } }
+    Assert $clicked "the uninstaller asks '$text'; answered $button"
+    Start-Sleep -Seconds 1
+}
+
+function Wait-UninstallerGone {
+    Wait-For { -not (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(_iu|_unins|unins)' }) } 30
+}
+
 function Get-MessageBox {
     Get-Process -Name mahcode-launcher -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'mahcode' }
 }
@@ -166,6 +202,22 @@ try {
     Assert ((Get-Server)[0].Id -eq $first -and (Test-Healthy)) 'the server kept running'
     Assert ((Get-Item (Join-Path $dir 'mahcode.exe')).LastWriteTimeUtc -eq $written) 'the program is unchanged'
 
+    # As a user removes it: nothing happens to mahcode before a Yes.
+    $uninstaller = Join-Path $dir 'unins000.exe'
+    Start-Process $uninstaller
+    Start-Sleep -Seconds 3
+    Assert ((Get-Server).Count -eq 1 -and (Test-Healthy)) 'mahcode runs while the uninstaller asks'
+    Answer-Uninstaller 'Are you sure' 'No'
+    Assert (Wait-UninstallerGone) 'the uninstaller ends'
+    Assert ((Get-Server)[0].Id -eq $first -and (Test-Healthy)) 'No leaves the server running'
+    Start-Process $uninstaller
+    Answer-Uninstaller 'Are you sure' 'Yes'
+    Answer-Uninstaller 'Running chats are interrupted' 'No'
+    Answer-Uninstaller 'nothing was changed' 'OK'
+    Assert (Wait-UninstallerGone) 'the uninstaller ends'
+    Assert ((Get-Server)[0].Id -eq $first -and (Test-Healthy)) 'declining the stop leaves the server running'
+    Assert ((Test-Path (Join-Path $dir 'mahcode.exe')) -and (Test-Path $startLink)) 'and everything installed'
+
     # Stop through its Start menu entry. A killed server leaves its PID file.
     $pidFile = Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'
     Assert (Test-Path $pidFile) 'the server has a PID file'
@@ -207,10 +259,18 @@ try {
         Stop-Process -Id $other.Id -Force
     }
 
-    # Uninstall keeps the data.
+    # Uninstall keeps the data. The server runs, and Yes is answered.
     Assert (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode.db')) 'there is data'
-    Assert ((Invoke-Uninstall $dir) -eq 0) 'silent uninstall'
+    Assert ((Invoke-Launcher $dir '--quiet') -eq 0) 'mahcode runs again'
+    Start-Process (Join-Path $dir 'unins000.exe')
+    Answer-Uninstaller 'Are you sure' 'Yes'
+    Answer-Uninstaller 'Running chats are interrupted' 'Yes'
+    Answer-Uninstaller 'were kept' 'OK'
+    Answer-Uninstaller 'successfully removed' 'OK'
+    Assert (Wait-UninstallerGone) 'the uninstaller ends'
+    Assert ((Get-Server).Count -eq 0 -and -not (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'))) 'the server was stopped cleanly'
     Assert (Wait-For { -not (Test-Path (Join-Path $dir 'mahcode.exe')) } 30) 'the program is removed'
+    Assert (Wait-For { -not (Test-Path $dir) } 30) 'the empty program folder is removed'
     Assert (Wait-For { -not (Test-Path $entry) } 30) 'the Settings > Apps entry is removed'
     Assert (-not (Test-Path $startLink) -and -not (Test-Path $stopLink)) 'the shortcuts are removed'
     Assert ((Get-UserPath).Value -ceq $long) 'only our PATH entry is removed'
@@ -234,8 +294,11 @@ try {
     Assert ((Invoke-Launcher $odd '--stop', '--quiet') -eq 0) 'it stops'
     Assert ((Get-Server).Count -eq 0 -and -not (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'))) 'cleanly'
     $env:USERPROFILE = $realProfile
+    Set-Content (Join-Path $odd 'my notes.txt') 'not ours'
     Assert ((Invoke-Uninstall $odd) -eq 0) 'uninstall'
     Assert (Wait-For { -not (Test-Path (Join-Path $odd 'mahcode.exe')) } 30) 'the program is removed from there'
+    Assert (Wait-For { -not (Test-Path (Join-Path $odd 'unins000.exe')) } 30) 'and the uninstaller'
+    Assert ((Get-ChildItem -Force $odd).Name -eq 'my notes.txt') 'a file that is not ours stays, with its folder'
     Assert (Wait-For { (Get-UserPath).Value -ceq $long } 30) 'and from PATH'
     Assert (-not (Test-Path (Join-Path $desktop 'mahcode.lnk'))) 'and the desktop icon'
     Assert (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode.db')) 'its data is kept'

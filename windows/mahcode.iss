@@ -45,6 +45,11 @@ Name: "{autoprograms}\mahcode"; Filename: "{app}\mahcode-launcher.exe"; Comment:
 Name: "{autoprograms}\Stop mahcode"; Filename: "{app}\mahcode-launcher.exe"; Parameters: "--stop"; Comment: "Stop the mahcode server"
 Name: "{autodesktop}\mahcode"; Filename: "{app}\mahcode-launcher.exe"; Tasks: desktopicon
 
+[UninstallDelete]
+; Setup removes only a folder it created itself; install.ps1 may have made this
+; one. Nothing but an empty folder is removed here.
+Type: dirifempty; Name: "{app}"
+
 [Run]
 Filename: "{app}\mahcode-launcher.exe"; Description: "Start mahcode"; Flags: nowait postinstall skipifsilent
 
@@ -105,22 +110,23 @@ begin
         mbInformation, MB_OK, IDOK);
 end;
 
-function InitializeUninstall: Boolean;
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Why: String;
 begin
-  Why := StopMahcode(ExpandConstant('{app}\mahcode-launcher.exe'), UninstallSilent);
-  Result := Why = '';
-  if not Result then
+  { The first step after "Are you sure?" was answered with Yes, with nothing
+    removed yet; InitializeUninstall runs before that question. }
+  if CurUninstallStep = usAppMutexCheck then
   begin
-    Log(Why);
-    if not UninstallSilent then
-      MsgBox(Why, mbError, MB_OK);
+    Why := StopMahcode(ExpandConstant('{app}\mahcode-launcher.exe'), UninstallSilent);
+    if Why <> '' then
+    begin
+      Log(Why);
+      if not UninstallSilent then
+        MsgBox(Why, mbError, MB_OK);
+      Abort;
+    end;
   end;
-end;
-
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-begin
   if CurUninstallStep = usUninstall then
     Launcher(ExpandConstant('{app}\mahcode-launcher.exe'),
       '--quiet --path-remove "' + ExpandConstant('{app}') + '"');
