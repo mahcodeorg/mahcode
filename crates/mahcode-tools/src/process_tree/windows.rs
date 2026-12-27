@@ -200,6 +200,27 @@ pub fn adopt(child: &mut tokio::process::Child) -> io::Result<()> {
     adopted
 }
 
+/// Put a child of a [`prepare`]d command into an owned [`Job`] and let it run,
+/// without registering it in the PID-keyed `TREES` map. Dropping the returned
+/// [`Job`] closes the `KILL_ON_JOB_CLOSE` handle without any PID-reuse hazard.
+/// A child that cannot be placed in a job or resumed is killed immediately.
+pub fn adopt_job(child: &mut tokio::process::Child) -> io::Result<Job> {
+    let adopted = (|| -> io::Result<Job> {
+        let (Some(pid), Some(handle)) = (child.id(), child.raw_handle()) else {
+            return Err(io::Error::other("the process already ended"));
+        };
+        // SAFETY: the child owns the handle and outlives this borrow.
+        let process = unsafe { BorrowedHandle::borrow_raw(handle) };
+        let job = Job::containing(process)?;
+        resume(pid)?;
+        Ok(job)
+    })();
+    if adopted.is_err() {
+        let _ = child.start_kill();
+    }
+    adopted
+}
+
 fn track(child: &tokio::process::Child) -> io::Result<u32> {
     let (Some(pid), Some(handle)) = (child.id(), child.raw_handle()) else {
         return Err(io::Error::other("the process already ended"));

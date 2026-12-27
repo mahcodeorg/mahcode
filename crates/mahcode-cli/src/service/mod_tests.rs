@@ -53,8 +53,10 @@ pub fn fail(code: i32) -> CmdOutput {
 }
 
 pub fn spec(home: &Path) -> ServiceSpec {
+    let base = home.display().to_string();
+    let base = base.trim_end_matches('/');
     ServiceSpec {
-        binary: home.join(".cargo/bin/mahcode"),
+        binary: PathBuf::from(format!("{base}/.cargo/bin/mahcode")),
         host: "127.0.0.1".to_string(),
         port: 4040,
         home: home.to_path_buf(),
@@ -62,7 +64,7 @@ pub fn spec(home: &Path) -> ServiceSpec {
             "MAHCODE_ALLOWED_ORIGINS".to_string(),
             "mahcode-app://app".to_string(),
         )],
-        log_file: home.join(".local/share/mahcode/logs/daemon.log"),
+        log_file: PathBuf::from(format!("{base}/.local/share/mahcode/logs/daemon.log")),
         bundle_id: None,
     }
 }

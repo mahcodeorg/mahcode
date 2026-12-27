@@ -7,6 +7,6 @@ mod os;
 
 pub(crate) use os::{group_alive, signal_group};
 #[cfg(windows)]
-pub use os::{Job, adopt, is_alive, kill, prepare, runs_this_program, wait_for_exit};
+pub use os::{Job, adopt, adopt_job, is_alive, kill, prepare, runs_this_program, wait_for_exit};
 #[cfg(all(test, windows))]
 pub(crate) use os::running_names;

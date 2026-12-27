@@ -47,6 +47,7 @@ pub(crate) fn refusal(state: &AppState, bot_id: &str, path: &Path) -> Option<Str
         return Some(why.replacen("its folder", "it", 1));
     }
     let system_dirs = {
+        #[cfg_attr(windows, allow(unused_mut))]
         let mut dirs = mahcode_core::platform::system_protected_dirs();
         #[cfg(not(windows))]
         dirs.extend(["/run", "/var/run"].into_iter().map(PathBuf::from));

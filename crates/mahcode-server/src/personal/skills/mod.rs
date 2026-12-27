@@ -36,7 +36,7 @@ pub(crate) fn root(state: &AppState) -> PathBuf {
 static TEST_ROOTS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, PathBuf>>> =
     std::sync::LazyLock::new(Default::default);
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn set_test_root(state: &AppState, root: &Path) {
     let key = std::sync::Arc::as_ptr(&state.db) as usize;
     TEST_ROOTS.lock().unwrap_or_else(|e| e.into_inner()).insert(key, root.to_path_buf());

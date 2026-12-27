@@ -248,14 +248,14 @@ fn launchd_runs_the_bundle_executable_and_refresh_tracks_the_installed_binary() 
         bundle: Some(&agent),
     };
     let out = sync(&mgr, &input, SyncMode::Install { binary: None }).unwrap();
-    let exe = paths.agent_bundle.join("Contents/MacOS/mahcode");
+    let exe = agent.executable();
     assert_eq!(out.spec.binary, exe);
     assert_eq!(out.spec.bundle_id.as_deref(), Some(AGENT_BUNDLE_ID));
     let plist = std::fs::read_to_string(&paths.plist).unwrap();
     assert_eq!(mgr.parse_binary(&plist), Some(exe.clone()));
     assert!(plist.contains(&format!(
         "<string>{}</string>\n\t\t<string>serve</string>",
-        exe.display()
+        xml_escape(&exe.display().to_string())
     )));
     assert!(plist.contains(
         "<key>AssociatedBundleIdentifiers</key>\n\t<array>\n\t\t<string>dev.mahcode.agent</string>"

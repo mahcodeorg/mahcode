@@ -14,21 +14,40 @@ use super::*;
 static HOME_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Run `f` with `HOME` temporarily pointing at `tmp`, restoring it afterward.
+/// On Windows, also clears `APPDATA` so `config_dir_or_account()` resolves to
+/// `HOME/.config/mahcode` instead of the real roaming profile.
 fn with_home(tmp: &Path, f: impl FnOnce()) {
-    let _guard = HOME_MUTEX.lock().expect("HOME mutex not poisoned");
-    let previous = env::var("HOME").ok();
+    struct EnvGuard {
+        home: Option<std::ffi::OsString>,
+        #[cfg(windows)]
+        appdata: Option<std::ffi::OsString>,
+    }
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match self.home.take() {
+                Some(value) => unsafe { env::set_var("HOME", value) },
+                None => unsafe { env::remove_var("HOME") },
+            }
+            #[cfg(windows)]
+            match self.appdata.take() {
+                Some(value) => unsafe { env::set_var("APPDATA", value) },
+                None => unsafe { env::remove_var("APPDATA") },
+            }
+        }
+    }
+
+    let _guard = HOME_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let _env_guard = EnvGuard {
+        home: env::var_os("HOME"),
+        #[cfg(windows)]
+        appdata: env::var_os("APPDATA"),
+    };
     unsafe {
         env::set_var("HOME", tmp);
+        #[cfg(windows)]
+        env::remove_var("APPDATA");
     }
     f();
-    match previous {
-        Some(value) => unsafe {
-            env::set_var("HOME", &value);
-        },
-        None => unsafe {
-            env::remove_var("HOME");
-        },
-    }
 }
 
 fn write_toml(dir: &Path, name: &str, contents: &str) -> PathBuf {

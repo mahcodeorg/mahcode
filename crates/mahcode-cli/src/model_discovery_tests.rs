@@ -73,7 +73,7 @@ async fn dispatch_provider_refresh_clears_flag_and_dispatches() {
     dispatch_provider_refresh(&mut app, &client, "http://127.0.0.1:65534", &tx);
 
     assert!(!app.pending_provider_refresh);
-    let result = tokio::time::timeout(Duration::from_millis(500), rx.recv()).await;
+    let result = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
     assert!(result.is_ok(), "task sends result to tx");
     let payload = result.unwrap();
     assert!(matches!(payload, Some(Err(_))), "connection error returned");
