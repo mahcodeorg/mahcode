@@ -166,11 +166,19 @@ pub(crate) fn places(path: &Path) -> Vec<PathBuf> {
         Err(_) => {
             #[cfg(windows)]
             {
-                let mut out = vec![path.to_path_buf()];
-                if let Some(real) = canonicalize_existing_ancestor(path)
-                    .or_else(|| path.is_absolute().then(|| resolve(path)).flatten())
+                let mut out: Vec<PathBuf> = spellings(path).into();
+                let mut push_unique = |candidate: PathBuf| {
+                    if !out.contains(&candidate) {
+                        out.push(candidate);
+                    }
+                };
+                if let Some(real) = canonicalize_existing_ancestor(path) {
+                    push_unique(real);
+                }
+                if let Some(resolved) = path.is_absolute().then(|| resolve(path)).flatten()
+                    && let Some(real) = canonicalize_existing_ancestor(&resolved)
                 {
-                    out.push(real);
+                    push_unique(real);
                 }
                 out
             }
