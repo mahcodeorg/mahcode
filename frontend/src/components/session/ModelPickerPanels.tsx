@@ -96,8 +96,17 @@ export function ProviderList({
             )}
           >
             <ProviderIcon provider={entry.key} className="h-4 w-4" />
-            <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-            <span className="shrink-0 text-[11px] tabular-nums text-faint">{entry.count}</span>
+            {entry.signedOut ? (
+              <span className="min-w-0 flex-1 py-1">
+                <span className="block truncate">{entry.label}</span>
+                <span className="block truncate text-[11px] font-normal text-faint">Not signed in</span>
+              </span>
+            ) : (
+              <>
+                <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                <span className="shrink-0 text-[11px] tabular-nums text-faint">{entry.count}</span>
+              </>
+            )}
           </button>
         );
       })}
@@ -117,6 +126,8 @@ export function ProviderChips({
   dimmed: boolean;
   onSelect: (key: string) => void;
 }) {
+  // With a signed-out tool the chips are a full touch target, to reach its sign-in help.
+  const tall = entries.some((entry) => entry.signedOut);
   return (
     <div
       role="tablist"
@@ -133,13 +144,14 @@ export function ProviderChips({
             aria-selected={selected}
             {...pressProps(() => onSelect(entry.key))}
             className={clsx(
-              'flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs',
+              'flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs',
+              tall ? 'h-11' : 'h-8',
               selected ? 'border-accent/50 bg-accent/10 text-fg' : 'border-border text-muted',
             )}
           >
             <ProviderIcon provider={entry.key} className="h-3.5 w-3.5" />
             <span className="whitespace-nowrap">{entry.label}</span>
-            <span className="tabular-nums text-faint">{entry.count}</span>
+            <span className="whitespace-nowrap tabular-nums text-faint">{entry.signedOut ? 'Not signed in' : entry.count}</span>
           </button>
         );
       })}

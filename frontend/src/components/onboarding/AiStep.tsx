@@ -1,9 +1,10 @@
 // Step 1: what this computer is ready to run, and what the bot will run on.
 
 import { clsx } from 'clsx';
-import { RefreshCw, Sparkles, KeyRound } from 'lucide-react';
+import { Plug, RefreshCw, Sparkles, KeyRound } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { EngineStatus } from '../../api/onboarding';
+import type { EngineConnectView } from '../../api/engines';
+import type { CliEngineId, EngineStatus } from '../../api/onboarding';
 import { ModelPicker } from '../session/ModelPicker';
 import { EngineIcon } from '../ui/EngineIcon';
 import { Button, Spinner } from '../ui/primitives';
@@ -15,7 +16,7 @@ const STATUS: Record<EngineStatus, { label: string; tone: string }> = {
   ready: { label: 'Ready', tone: 'border-success/40 bg-success/10 text-success' },
   installed: { label: 'Installed', tone: 'border-border bg-raised text-muted' },
   signed_out: { label: 'Not signed in', tone: 'border-warn/40 bg-warn/10 text-warn' },
-  not_found: { label: 'Not found', tone: 'border-border bg-raised text-muted' },
+  not_found: { label: 'Not installed', tone: 'border-border bg-raised text-muted' },
 };
 
 const Command = ({ children }: { children: ReactNode }) => (
@@ -24,54 +25,124 @@ const Command = ({ children }: { children: ReactNode }) => (
 
 const terminalLabel = (cmd: string) => (cmd.startsWith('& ') ? 'in PowerShell' : 'in a terminal');
 
+function isCliEngine(id: ChoiceId): id is CliEngineId {
+  return id === 'claude-code' || id === 'codex' || id === 'antigravity';
+}
+
 /** The one next thing to do, or what picking this means. */
-function nextAction(choice: Choice, looking: boolean): ReactNode {
+function nextAction(
+  choice: Choice,
+  looking: boolean,
+  connectJob?: EngineConnectView,
+  onConnect?: (engine: CliEngineId) => void,
+): ReactNode {
   const { id, status } = choice;
   if ((status === 'ready' || status === 'installed') && !choice.models.length) {
     return looking ? 'Looking for its models…' : 'No models were listed. Check again in a moment.';
   }
+
+  const connecting = connectJob?.phase === 'installing' || connectJob?.phase === 'signing_in';
+  const connectControls =
+    isCliEngine(id) && onConnect && (status === 'not_found' || status === 'signed_out') ? (
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="primary"
+          className="!min-h-[30px] !px-2.5 !py-1 !text-xs"
+          onClick={() => onConnect(id)}
+          disabled={connecting}
+        >
+          {connecting ? <Spinner className="h-3.5 w-3.5 motion-reduce:animate-none" /> : <Plug className="h-3.5 w-3.5" aria-hidden />}
+          {connecting ? 'Connecting…' : 'Connect'}
+        </Button>
+        {connecting && connectJob?.message && (
+          <span role="status" className="text-[11px] text-muted">
+            {connectJob.message}
+          </span>
+        )}
+        {connectJob?.phase === 'failed' && connectJob.message && (
+          <span role="alert" className="text-[11px] text-danger">
+            {connectJob.message}
+          </span>
+        )}
+      </div>
+    ) : null;
+
   switch (id) {
     case 'claude-code': {
       const loginCmd = choice.loginCommand ?? 'claude auth login';
       const where = terminalLabel(loginCmd);
-      if (status === 'ready') return 'Uses your Claude sign-in.';
+      if (status === 'ready') return 'Uses your Claude Code CLI sign-in.';
       if (status === 'signed_out') {
         return (
           <>
-            Run <Command>{loginCmd}</Command> {where} on your computer, then check again.
+            <span>
+              Sets up a 1-year Claude Code token automatically, or run <Command>{loginCmd}</Command> {where}.
+            </span>
+            {connectControls}
           </>
         );
       }
       if (status === 'installed') return <>If chats fail, run <Command>{loginCmd}</Command> {where} on your computer.</>;
-      return <><ExternalLink href="https://code.claude.com/docs/en/setup">Install Claude Code</ExternalLink>, sign in, then check again.</>;
+      return (
+        <>
+          <span>
+            Uses the Claude Code CLI (not the desktop app). Click Connect to install and sign in, or see{' '}
+            <ExternalLink href="https://code.claude.com/docs/en/setup">setup docs</ExternalLink>.
+          </span>
+          {connectControls}
+        </>
+      );
     }
     case 'codex': {
       const loginCmd = choice.loginCommand ?? 'codex login';
       const where = terminalLabel(loginCmd);
-      if (status === 'ready') return 'Uses your Codex sign-in.';
+      if (status === 'ready') return 'Uses your Codex CLI sign-in.';
       if (status === 'signed_out') {
         return (
           <>
-            Run <Command>{loginCmd}</Command> {where} on your computer, then check again.
+            <span>
+              Click Connect to sign in, or run <Command>{loginCmd}</Command> {where}.
+            </span>
+            {connectControls}
           </>
         );
       }
       if (status === 'installed') return <>If chats fail, run <Command>{loginCmd}</Command> {where} on your computer.</>;
-      return <><ExternalLink href="https://learn.chatgpt.com/docs/codex/cli">Install Codex</ExternalLink>, sign in, then check again.</>;
+      return (
+        <>
+          <span>
+            Uses the Codex CLI. Click Connect to install and sign in, or see{' '}
+            <ExternalLink href="https://learn.chatgpt.com/docs/codex/cli">setup docs</ExternalLink>.
+          </span>
+          {connectControls}
+        </>
+      );
     }
     case 'antigravity': {
       const loginCmd = choice.loginCommand ?? 'agy login';
       const where = terminalLabel(loginCmd);
-      if (status === 'ready') return 'Uses your Antigravity sign-in.';
+      if (status === 'ready') return 'Uses your Antigravity CLI sign-in.';
       if (status === 'signed_out') {
         return (
           <>
-            Run <Command>{loginCmd}</Command> {where} on your computer, then check again.
+            <span>
+              Click Connect to sign in, or run <Command>{loginCmd}</Command> {where}.
+            </span>
+            {connectControls}
           </>
         );
       }
       if (status === 'not_found') {
-        return <><ExternalLink href="https://antigravity.google/download/">Install Antigravity</ExternalLink>, sign in, then check again.</>;
+        return (
+          <>
+            <span>
+              Uses the Antigravity CLI (<Command>agy</Command>, not the desktop app). Click Connect to install and sign in, or see{' '}
+              <ExternalLink href="https://antigravity.google/download/">download page</ExternalLink>.
+            </span>
+            {connectControls}
+          </>
+        );
       }
       return <>If chats fail, run <Command>{loginCmd}</Command> {where} on your computer.</>;
     }
@@ -107,18 +178,23 @@ export function AiStep({
   selected,
   model,
   looking,
+  connecting,
   onSelect,
   onModel,
   onRefresh,
+  onConnect,
 }: {
   choices: Choice[];
   selected: ChoiceId | null;
   model: string | null;
   /** Models or sign-ins are still being looked up. */
   looking: boolean;
+  /** Active one-click connect jobs per CLI engine. */
+  connecting?: Partial<Record<CliEngineId, EngineConnectView>>;
   onSelect: (choice: Choice) => void;
   onModel: (id: string) => void;
   onRefresh: () => void;
+  onConnect?: (engine: CliEngineId) => void;
 }) {
   const current = choices.find((c) => c.id === selected);
   return (
@@ -144,7 +220,7 @@ export function AiStep({
               </span>
             }
           >
-            {nextAction(choice, looking)}
+            {nextAction(choice, looking, isCliEngine(choice.id) ? connecting?.[choice.id] : undefined, onConnect)}
           </ChoiceCard>
         ))}
       </fieldset>

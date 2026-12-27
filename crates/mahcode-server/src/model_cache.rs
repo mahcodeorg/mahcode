@@ -364,26 +364,65 @@ pub fn persist_cached_models(
 /// Discovers chat models from configured gateway providers and local external engines.
 pub async fn run_discovery() -> BTreeMap<String, DiscoveredModel> {
     let mut discovered = discover_configured_gateway_models().await;
-    if let Some(agy_path) = crate::antigravity_discovery::find_agy_binary() {
-        for model in crate::antigravity_discovery::discover_antigravity_models(&agy_path).await {
-            discovered.insert(model.id.clone(), model);
-        }
-    }
-    if let Some(claude_path) = crate::dispatch_external::find_claude_binary() {
-        let models = match crate::claude_code_models_probe::probe_claude_models(&claude_path).await {
-            Some(entries) => crate::claude_code_discovery::claude_code_models_from(&entries),
-            None => crate::claude_code_discovery::claude_code_models(),
-        };
-        for model in models {
-            discovered.insert(model.id.clone(), model);
-        }
-    }
-    if crate::codex_discovery::is_codex_installed() {
-        for model in crate::codex_discovery::codex_models() {
+    for engine in ["antigravity", "claude-code", "codex"] {
+        for model in discover_engine_models(engine).await {
             discovered.insert(model.id.clone(), model);
         }
     }
     discovered
+}
+
+/// The models of one CLI engine (`claude-code`, `codex` or `antigravity`);
+/// none when it is not installed.
+async fn discover_engine_models(engine: &str) -> Vec<DiscoveredModel> {
+    match engine {
+        "antigravity" => match crate::antigravity_discovery::find_agy_binary() {
+            Some(path) => crate::antigravity_discovery::discover_antigravity_models(&path).await,
+            None => Vec::new(),
+        },
+        "claude-code" => match crate::dispatch_external::find_claude_binary() {
+            Some(path) => match crate::claude_code_models_probe::probe_claude_models(&path).await {
+                Some(entries) => crate::claude_code_discovery::claude_code_models_from(&entries),
+                None => crate::claude_code_discovery::claude_code_models(),
+            },
+            None => Vec::new(),
+        },
+        "codex" if crate::codex_discovery::is_codex_installed() => {
+            crate::codex_discovery::codex_models()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `current` with the entries of `engine` replaced by `models`.
+pub(crate) fn with_engine_models(
+    current: &BTreeMap<String, DiscoveredModel>,
+    engine: &str,
+    models: Vec<DiscoveredModel>,
+) -> BTreeMap<String, DiscoveredModel> {
+    let prefix = format!("{engine}/");
+    let mut next = current.clone();
+    next.retain(|id, _| !id.starts_with(&prefix));
+    next.extend(models.into_iter().map(|model| (model.id.clone(), model)));
+    next
+}
+
+/// List one engine's models again, after it was signed in or installed.
+pub(crate) async fn refresh_engine_models(
+    discovered_models: &RwLock<BTreeMap<String, DiscoveredModel>>,
+    engine: &str,
+) {
+    let models = discover_engine_models(engine).await;
+    if models.is_empty() {
+        return;
+    }
+    let fresh = {
+        let current = discovered_models
+            .read()
+            .expect("discovered model catalog lock poisoned");
+        with_engine_models(&current, engine, models)
+    };
+    apply_and_persist_discovered_models(discovered_models, &model_catalog_cache_path(), fresh);
 }
 
 /// Merges freshly discovered models with previously cached entries.

@@ -1,11 +1,13 @@
 import { Search, Star, X } from 'lucide-react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { EngineConnectView } from '../../api/engines';
 import type { ModelInfo } from '../../api/types';
 import { cleanModelName } from '../../lib/models';
 import { FAVORITES_PANEL, baseModelId, type ProviderEntry } from '../../lib/modelProviders';
 import { isSameBaseModel } from '../../lib/modelTiers';
 import type { PickerPane, PickerRow } from '../../lib/modelPickerNav';
 import { ModelRow, OlderVersionsRow, ProviderChips, ProviderIcon, ProviderList, pressProps } from './ModelPickerPanels';
+import { SignInPanel, type SignIn } from './SignInPanel';
 
 export interface ModelPickerViewProps {
   listboxId: string;
@@ -30,6 +32,14 @@ export interface ModelPickerViewProps {
   hasReasoning: (model: ModelInfo) => boolean;
   onChoose: (id: string) => void;
   onToggleOlder: () => void;
+  /** Set when the selected provider is signed out: shown instead of its models. */
+  signIn?: SignIn | null;
+  /** Resolves to true when that tool is still signed out. */
+  onCheckSignIn?: () => Promise<boolean>;
+  /** Starts one-click install + sign-in for the selected signed-out tool. */
+  onConnectSignIn?: () => Promise<EngineConnectView>;
+  /** Polls progress of a running one-click connect job. */
+  onConnectSignInStatus?: () => Promise<EngineConnectView>;
   /** Bottom bar (the selected model's effort slider). */
   footer?: ReactNode;
 }
@@ -40,6 +50,7 @@ export function ModelPickerView(props: ModelPickerViewProps) {
   const searching = query.trim().length > 0;
   const panelEntry = entries.find((entry) => entry.key === panel);
   const modelCount = rows.filter((row) => row.kind === 'model').length;
+  const signIn = searching ? null : props.signIn;
   const olderSelected = rows.find((row) => row.kind === 'model' && row.nested && isSameBaseModel(value, row.model.id));
 
   return (
@@ -89,10 +100,20 @@ export function ModelPickerView(props: ModelPickerViewProps) {
               {searching ? 'Results' : (panelEntry?.label ?? 'Models')}
             </span>
             <span className="ml-auto shrink-0 text-[11px] tabular-nums text-faint">
-              {searching ? `${modelCount} ${modelCount === 1 ? 'match' : 'matches'}` : (panelEntry?.count ?? modelCount)}
+              {searching ? `${modelCount} ${modelCount === 1 ? 'match' : 'matches'}` : signIn ? null : (panelEntry?.count ?? modelCount)}
             </span>
           </div>
+          {signIn && (
+            <SignInPanel
+              key={signIn.engine}
+              {...signIn}
+              onCheck={props.onCheckSignIn ?? (() => Promise.resolve(true))}
+              onConnect={props.onConnectSignIn}
+              onConnectStatus={props.onConnectSignInStatus}
+            />
+          )}
           <div
+            hidden={Boolean(signIn)}
             ref={props.listRef}
             id={listboxId}
             role="listbox"

@@ -69,3 +69,18 @@ fn live_entries_append_older_pinned_versions() {
     // Live efforts win over the pinned fallback for entries the CLI reports.
     assert_eq!(models[1].reasoning_efforts, ["low"]);
 }
+
+#[test]
+fn live_entries_pick_versioned_name_from_description_when_display_name_is_bare() {
+    let mut default_entry = entry("default", "claude-sonnet-5-6", "Default (recommended)", &["low"]);
+    default_entry.description = Some("Sonnet 5.6 · Most efficient for simpler tasks".into());
+    let mut sonnet = entry("sonnet", "claude-sonnet-5-6", "Sonnet", &["low"]);
+    sonnet.description = Some("Sonnet 5.6 · Most efficient for simpler tasks".into());
+    let mut opus = entry("opus", "claude-opus-5-6", "Opus", &["low", "max"]);
+    opus.description = Some("Opus 5.6 · For complex work and everyday tasks".into());
+
+    let models = claude_code_models_from(&[default_entry, sonnet, opus]);
+    assert_eq!(models[0].name, "Claude Code · Default (Sonnet 5.6)");
+    assert_eq!(models[1].name, "Claude Code · Sonnet 5.6");
+    assert_eq!(models[2].name, "Claude Code · Opus 5.6");
+}

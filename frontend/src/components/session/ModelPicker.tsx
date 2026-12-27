@@ -4,8 +4,9 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import type { ModelInfo } from '../../api/types';
 import { cleanModelName, deduplicateModels, effortLabel, getAvailableEfforts, parseModelEffort, resolveModelForEffort } from '../../lib/models';
 import { buildPickerRows, pickerKey, selectedRowIndex, type PickerAction, type PickerNav } from '../../lib/modelPickerNav';
-import { baseModelId, buildProviderEntries, initialPanel, providerKey } from '../../lib/modelProviders';
+import { baseModelId, buildProviderEntries, initialPanel, providerKey, usableModels, type UnusableEngines } from '../../lib/modelProviders';
 import { groupModels } from '../../lib/modelTiers';
+import { EngineStatusContext } from '../../session/useEngineStatus';
 import { FavoriteModelsContext, type FavoriteModels } from '../../session/useFavoriteModels';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { Popover } from '../ui/Popover';
@@ -88,12 +89,32 @@ export function ModelPicker({
   const { visible, deduped } = useMemo(() => pickerModels(models, nativeOnly), [models, nativeOnly]);
   const favoriteIds = favorites?.ids ?? null;
   const favoriteSet = useMemo(() => (favoriteIds ? new Set(favoriteIds.map(baseModelId)) : null), [favoriteIds]);
-  const entries = useMemo(() => buildProviderEntries(deduped, favoriteIds), [deduped, favoriteIds]);
+  const engineStatus = useContext(EngineStatusContext);
+  const engines = engineStatus?.engines;
+  const unusable = useMemo<UnusableEngines>(() => {
+    const ids = (status: string) => new Set<string>(engines?.filter((e) => e.status === status).map((e) => e.id));
+    return { signedOut: ids('signed_out'), notInstalled: ids('not_found') };
+  }, [engines]);
+  /** What can be chosen; names and efforts of the current value still come from every model. */
+  const offered = useMemo(() => usableModels(deduped, unusable), [deduped, unusable]);
+  const entries = useMemo(() => buildProviderEntries(deduped, favoriteIds, unusable), [deduped, favoriteIds, unusable]);
   const searching = query.trim().length > 0;
   const rows = useMemo(
-    () => buildPickerRows({ models: deduped, query, panel, favoriteIds, olderOpen: olderOpenFor === panel }),
-    [deduped, query, panel, favoriteIds, olderOpenFor],
+    () => buildPickerRows({ models: offered, query, panel, favoriteIds, olderOpen: olderOpenFor === panel }),
+    [offered, query, panel, favoriteIds, olderOpenFor],
   );
+  const signedOut = engines?.find((e) => e.status === 'signed_out' && e.id === panel && entries.some((entry) => entry.key === panel));
+  const signIn = useMemo(
+    () => (signedOut ? { engine: signedOut.id, loginCommand: signedOut.login_command } : null),
+    [signedOut],
+  );
+  const checkSignIn = async () => {
+    const next = await engineStatus?.check();
+    const still = next?.some((e) => e.id === panel && e.status === 'signed_out') ?? true;
+    // The button goes away with the panel: keep the keyboard in the picker.
+    if (!still) inputRef.current?.focus({ preventScroll: true });
+    return still;
+  };
 
   const close = useCallback(() => setOpen(false), [setOpen]);
 
@@ -107,14 +128,15 @@ export function ModelPicker({
       return;
     }
     chosenRef.current = false;
-    const start = initialPanel(value, deduped, entries);
+    const start = initialPanel(value, offered, entries);
     const current = value ? deduped.find((m) => baseModelId(m.id) === baseModelId(value)) : undefined;
     const olderFor = current?.secondary ? providerKey(current) : null;
     setPanel(start);
     setOlderOpenFor(olderFor);
-    const startRows = buildPickerRows({ models: deduped, query: '', panel: start, favoriteIds, olderOpen: olderFor === start });
+    const startRows = buildPickerRows({ models: offered, query: '', panel: start, favoriteIds, olderOpen: olderFor === start });
     setNav({ pane: 'models', activeIndex: selectedRowIndex(startRows, value) });
     refreshFavorites?.();
+    engineStatus?.refresh();
     inputRef.current?.focus({ preventScroll: true });
     const frame = requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
@@ -128,6 +150,11 @@ export function ModelPicker({
     if (listRef.current) listRef.current.scrollTop = 0;
     setNav({ pane: 'models', activeIndex: query.trim() ? (rows.length > 0 ? 0 : -1) : selectedRowIndex(rows, value) });
   }, [open, query, rows, value]);
+
+  // The selected tool was uninstalled while the picker is open: move to a listed one.
+  useLayoutEffect(() => {
+    if (open && panel && !entries.some((entry) => entry.key === panel)) setPanel(initialPanel(value, offered, entries));
+  }, [open, panel, entries, offered, value]);
 
   useLayoutEffect(() => {
     if (nav.activeIndex >= rows.length) setNav((prev) => ({ ...prev, activeIndex: rows.length > 0 ? rows.length - 1 : -1 }));
@@ -186,6 +213,15 @@ export function ModelPicker({
 
   const handleKey = (event: KeyboardEvent<HTMLElement>): boolean => {
     if (event.altKey || event.ctrlKey || event.metaKey) return false;
+    // Tab from the search field reaches the sign-in buttons.
+    if (event.key === 'Tab' && !event.shiftKey && signIn && !searching) {
+      const button = event.currentTarget.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('[data-sign-in] button');
+      if (button) {
+        event.preventDefault();
+        button.focus();
+        return true;
+      }
+    }
     const result = pickerKey(nav, event, { searching, rows, providers: entries.map((e) => e.key), panel });
     if (!result.handled) return false;
     event.preventDefault();
@@ -198,6 +234,8 @@ export function ModelPicker({
   // Focus normally stays in the search field; keys pressed elsewhere in the picker still navigate or type.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target === inputRef.current) return;
+    // Buttons of the sign-in help take their own keys.
+    if (event.key !== 'Escape' && (event.target as HTMLElement).closest?.('[data-sign-in]')) return;
     if (handleKey(event)) return;
     if (event.key === 'Backspace') {
       event.preventDefault();
@@ -291,6 +329,10 @@ export function ModelPicker({
             hasReasoning={hasReasoning}
             onChoose={choose}
             onToggleOlder={() => runAction({ type: 'toggleOlder' })}
+            signIn={signIn}
+            onCheckSignIn={checkSignIn}
+            onConnectSignIn={signIn && engineStatus?.connect ? () => engineStatus.connect!(signIn.engine) : undefined}
+            onConnectSignInStatus={signIn && engineStatus?.connectStatus ? () => engineStatus.connectStatus!(signIn.engine) : undefined}
             footer={effortFooter}
           />
         </Popover>

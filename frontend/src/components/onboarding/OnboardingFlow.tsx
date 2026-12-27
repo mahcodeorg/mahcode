@@ -6,10 +6,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BotView, CreateBotRequest, CreatePersonalBotRequest } from '../../api/bots';
 import type { ApiClient } from '../../api/http';
 import {
+  connectEngine,
+  getEngineConnectStatus,
+  type EngineConnectView,
+} from '../../api/engines';
+import {
   checkModel,
   createFirstProject,
   getOnboardingSetup,
   saveOnboarding,
+  type CliEngineId,
   type OnboardingSetup,
 } from '../../api/onboarding';
 import { getUtilityModels, putUtilityModels, type UtilityModels } from '../../api/utilityModels';
@@ -54,16 +60,20 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   const [refreshing, setRefreshing] = useState(false);
   const [looks, setLooks] = useState(0);
   const [checks, setChecks] = useState<Record<string, CheckState>>({});
+  const [connecting, setConnecting] = useState<Partial<Record<CliEngineId, EngineConnectView>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const asked = useRef(new Set<string>());
   const checkGenRef = useRef(0);
+  const connectTimers = useRef<Partial<Record<CliEngineId, ReturnType<typeof setTimeout>>>>({});
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+    const timers = connectTimers.current;
     return () => {
       alive.current = false;
+      for (const t of Object.values(timers)) clearTimeout(t);
     };
   }, []);
 
@@ -107,12 +117,69 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
     if (alive.current) setRefreshing(false);
   };
 
+  const pollConnect = (engine: CliEngineId) => {
+    clearTimeout(connectTimers.current[engine]);
+    connectTimers.current[engine] = setTimeout(async () => {
+      if (!alive.current) return;
+      try {
+        const view = await getEngineConnectStatus(client, engine);
+        if (!alive.current) return;
+        setConnecting((prev) => ({ ...prev, [engine]: view }));
+        if (view.phase === 'installing' || view.phase === 'signing_in') {
+          pollConnect(engine);
+        } else if (view.phase === 'connected') {
+          await refresh();
+          if (alive.current) change({ choice: engine });
+        }
+      } catch {
+        if (alive.current) {
+          setConnecting((prev) => ({
+            ...prev,
+            [engine]: { engine, phase: 'failed', message: 'Lost connection while signing in.' },
+          }));
+        }
+      }
+    }, 1500);
+  };
+
+  const handleConnect = (engine: CliEngineId) => {
+    setConnecting((prev) => ({
+      ...prev,
+      [engine]: { engine, phase: 'signing_in', message: 'Starting…' },
+    }));
+    connectEngine(client, engine).then(
+      (view) => {
+        if (!alive.current) return;
+        setConnecting((prev) => ({ ...prev, [engine]: view }));
+        if (view.phase === 'connected') {
+          void refresh().then(() => alive.current && change({ choice: engine }));
+        } else if (view.phase === 'installing' || view.phase === 'signing_in') {
+          pollConnect(engine);
+        }
+      },
+      (err: unknown) => {
+        if (!alive.current) return;
+        setConnecting((prev) => ({
+          ...prev,
+          [engine]: {
+            engine,
+            phase: 'failed',
+            message: err instanceof Error ? err.message : 'Could not start connection.',
+          },
+        }));
+      },
+    );
+  };
+
   // Settle what is picked once the facts are known, keeping the person's own picks.
   const current = all.find((c) => c.id === draft.choice && c.usable);
   const choiceId = current?.id ?? defaultChoice(all);
   const choice = all.find((c) => c.id === choiceId);
   const model = choice && setup ? (choice.models.some((m) => m.id === draft.model) ? draft.model : defaultModelFor(choice, setup)) : null;
-  const general = draft.general === undefined ? (saved?.general ?? null) : draft.general;
+  const general =
+    draft.general === undefined
+      ? (saved?.general ?? (!saved?.general_off ? (setup?.free_models[0] ?? null) : null))
+      : draft.general;
   const pickedPrivate = draft.private === undefined ? (saved?.private ?? null) : draft.private;
   const privateModel = draft.same && general && !recordsText(general) ? general : pickedPrivate;
 
@@ -244,15 +311,19 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
           )}
           {setup && step === 0 && (
             <>
-              <p className="mb-2 text-sm text-muted">Pick what your bot runs on. This is what your computer has.</p>
+              <p className="mb-2 text-sm text-muted">
+                Pick what your bot runs on. Claude Code, Codex, and Antigravity use their CLI tools (not the desktop apps) — click Connect to install and sign in.
+              </p>
               <AiStep
                 choices={all}
                 selected={choiceId}
                 model={model}
                 looking={refreshing || (waiting && looks < RELOOK_TIMES)}
+                connecting={connecting}
                 onSelect={(next: Choice) => change({ choice: next.id, model: defaultModelFor(next, setup) })}
                 onModel={(id) => change({ model: id })}
                 onRefresh={() => void refresh()}
+                onConnect={handleConnect}
               />
             </>
           )}

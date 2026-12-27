@@ -194,6 +194,11 @@ body {
   padding-right: var(--safe-right);
 }
 
+/* Native Windows WebView2 window renders a 34px integrated title bar above .app-shell. */
+:root[data-win-app='1'] .app-shell {
+  height: calc(100vh - 34px);
+}
+
 /* On-screen keyboard over the page (set by lib/keyboardViewport.ts): fit the
    app and dialogs into the visible area above it. */
 :root[data-keyboard] {

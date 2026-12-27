@@ -71,6 +71,23 @@ export interface ProviderEntry {
   key: string;
   label: string;
   count: number;
+  /** Installed but signed out: listed without models. */
+  signedOut?: boolean;
+}
+
+/** Engines whose models cannot be chosen now. */
+export interface UnusableEngines {
+  signedOut: ReadonlySet<string>;
+  notInstalled: ReadonlySet<string>;
+}
+
+/** The models that can be chosen: none of a signed-out or uninstalled engine. */
+export function usableModels(models: ModelInfo[], unusable: UnusableEngines): ModelInfo[] {
+  if (unusable.signedOut.size === 0 && unusable.notInstalled.size === 0) return models;
+  return models.filter((model) => {
+    const key = providerKey(model);
+    return !unusable.signedOut.has(key) && !unusable.notInstalled.has(key);
+  });
 }
 
 function compareProviders(a: string, b: string): number {
@@ -100,15 +117,26 @@ export function favoriteModels(models: ModelInfo[], favoriteIds: readonly string
  * Left-panel entries: Favorites first (only when favorites are supported, i.e.
  * `favoriteIds` is non-null), then engines, then the remaining providers by label.
  */
-export function buildProviderEntries(models: ModelInfo[], favoriteIds: readonly string[] | null): ProviderEntry[] {
+export function buildProviderEntries(
+  models: ModelInfo[],
+  favoriteIds: readonly string[] | null,
+  unusable?: UnusableEngines,
+): ProviderEntry[] {
   const counts = new Map<string, number>();
   for (const model of models) {
     const key = providerKey(model);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const providers = [...counts.keys()].sort(compareProviders).map((key) => ({ key, label: providerLabel(key), count: counts.get(key) ?? 0 }));
+  const providers = [...counts.keys()]
+    .filter((key) => !unusable?.notInstalled.has(key))
+    .sort(compareProviders)
+    .map((key): ProviderEntry => {
+      const entry = { key, label: providerLabel(key), count: counts.get(key) ?? 0 };
+      return unusable?.signedOut.has(key) ? { ...entry, count: 0, signedOut: true } : entry;
+    });
   if (favoriteIds === null) return providers;
-  return [{ key: FAVORITES_PANEL, label: 'Favorites', count: favoriteModels(models, favoriteIds).length }, ...providers];
+  const usable = unusable ? usableModels(models, unusable) : models;
+  return [{ key: FAVORITES_PANEL, label: 'Favorites', count: favoriteModels(usable, favoriteIds).length }, ...providers];
 }
 
 /** Models of one provider split into current and older ("secondary") versions. */
@@ -159,5 +187,6 @@ export function initialPanel(value: string | null, models: ModelInfo[], entries:
   }
   const favorites = entries.find((entry) => entry.key === FAVORITES_PANEL);
   if (favorites && favorites.count > 0) return FAVORITES_PANEL;
-  return entries.find((entry) => entry.key !== FAVORITES_PANEL)?.key ?? FAVORITES_PANEL;
+  const providers = entries.filter((entry) => entry.key !== FAVORITES_PANEL);
+  return (providers.find((entry) => !entry.signedOut) ?? providers[0])?.key ?? FAVORITES_PANEL;
 }

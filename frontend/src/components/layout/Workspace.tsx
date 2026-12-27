@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { apiClientFor } from '../../api/transportFor';
+import { EngineStatusContext, useEngineStatus } from '../../session/useEngineStatus';
 import { FavoriteModelsContext, useFavoriteModels } from '../../session/useFavoriteModels';
 import { useWorkspaceSocket } from '../../workspace/useWorkspaceSocket';
 import { Spinner } from '../ui/primitives';
@@ -9,6 +10,7 @@ export function Workspace(props: WorkspaceProps) {
   const { server } = props;
   const api = useMemo(() => apiClientFor(server), [server]);
   const favoriteModels = useFavoriteModels(api, server.id);
+  const engineStatus = useEngineStatus(api);
   const socket = useWorkspaceSocket(server);
 
   if (!socket) {
@@ -20,7 +22,9 @@ export function Workspace(props: WorkspaceProps) {
   }
   return (
     <FavoriteModelsContext.Provider value={favoriteModels}>
-      <WorkspaceInner {...props} api={api} socket={socket} />
+      <EngineStatusContext.Provider value={engineStatus}>
+        <WorkspaceInner {...props} api={api} socket={socket} />
+      </EngineStatusContext.Provider>
     </FavoriteModelsContext.Provider>
   );
 }

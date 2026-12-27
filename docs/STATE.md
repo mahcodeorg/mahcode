@@ -6,6 +6,13 @@
 
 ---
 
+### Model picker: signed-out AI tools are shown as such (2026-12-27)
+
+- `engine_status.rs` + `GET /api/models/engines`, `POST /api/models/engines/check` (privacy gate: `Open`): the last known status from `onboarding::engines()`, answered at once and re-checked in the background when older than 30 s (also once at daemon start). A tool that becomes usable has its models listed again without a restart.
+- Picker (all places, via `EngineStatusContext`): a signed-out tool keeps its provider entry labelled "Not signed in", with the login command, Copy and Check again instead of models; its models are left out of search and favourites. An uninstalled tool is dropped. Unknown status changes nothing. `GET /api/models` is unchanged, so existing chats and bots keep their model and its name.
+- Codex "Not logged in" counts as unknown, not signed out, when it can work without that login (`codex_works_without_login`: a Codex key variable, another `model_provider` or `openai_base_url`, or a config that cannot be read).
+- Verified with fake tools on a throwaway daemon in headless Chrome (dark, light, 360 px). Gates: frontend typecheck, tests, build; `cargo clippy --workspace --all-targets -- -D warnings`; `check-naming.sh`. `ci-test.sh` locally: every test passed in one of two runs, which differed only in `TMPDIR` (some need a folder outside git, some outside the home folder).
+
 ### Windows VM real-world bug fixes (2026-12-27)
 
 - **1. npm `.cmd` shims & native `.exe` precedence:**

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Poin
 
 export const SIDEBAR_MIN = 220;
 export const SIDEBAR_MAX = 560;
-export const SIDEBAR_DEFAULT = 420;
+export const SIDEBAR_DEFAULT = 336;
 export const SIDEBAR_WIDTH_KEY = 'mahcode.sidebar.width';
 const KEY_STEP = 16;
 

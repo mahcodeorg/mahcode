@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http';
 import type { ModelInfo, ProjectRecord, SessionRecord, SystemEvent } from '../api/types';
 import type { MahcodeSocket } from '../api/ws';
+import { MODELS_CHANGED_EVENT } from './useEngineStatus';
 import { applySessionListEvent, LIST_EVENTS } from './sessionListEvents';
 
 
@@ -88,7 +89,9 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket, cacheKey
     };
     const interval = setInterval(refreshModels, 30_000);
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener(MODELS_CHANGED_EVENT, refreshModels);
     return () => {
+      window.removeEventListener(MODELS_CHANGED_EVENT, refreshModels);
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
