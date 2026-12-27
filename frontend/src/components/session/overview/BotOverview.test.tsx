@@ -142,7 +142,7 @@ describe('BotOverview', () => {
     expect(html).toContain('whitespace-nowrap');
     expect(html).toContain('General utility model');
     expect(html).toContain('Auto 200k · Keep 5 turns');
-    expect(html).toContain('Edit compaction settings');
+    expect(html).toContain('Edit utility model settings');
     expect(html).not.toContain('1h idle');
     expect(html).toContain('Bot settings');
     expect(html).not.toContain('Compactor settings');

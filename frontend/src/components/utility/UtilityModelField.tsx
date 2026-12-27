@@ -5,7 +5,10 @@ import { useId } from 'react';
 import { SECTION_LABEL, type UtilityModels, type UtilitySection } from '../../api/utilityModels';
 import type { ModelInfo } from '../../api/types';
 import { openSettingsSection } from '../../lib/openSettings';
-import { ModelPicker, shortModelName } from '../session/ModelPicker';
+import { shortModelName } from '../session/ModelPicker';
+import { ModelControl } from './ModelControl';
+import { SectionTile } from './sectionIdentity';
+import { StatusLine } from './StatusLine';
 import { FREE_PRIVATE_WARNING, isFreeModel, recordsText } from './utilityNotes';
 import { sectionModels } from './UtilityPanel';
 import { CARD_TEXT } from './utilityText';
@@ -54,33 +57,15 @@ export function UtilityModelField({
   const offered = own && !usable.some((m) => m.id === own) ? [...usable, ...models.filter((m) => m.id === own)] : usable;
   const details = (
     <div className="space-y-1.5 px-3 pb-3">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <div
-          role="group"
-          aria-label={`${label} model for this bot`}
-          className="min-w-0 max-w-full rounded-lg border border-border bg-surface [&>div>button]:min-h-[44px]"
-        >
-          <ModelPicker
-            models={offered}
-            value={own}
-            onChange={onOwn}
-            nativeOnly
-            emptyLabel={`Default: ${sectionModelName(section, saved, models)}`}
-            placement="down"
-            disabled={disabled}
-          />
-        </div>
-        {own && (
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => onOwn(null)}
-            className="min-h-[44px] rounded-lg px-2 text-xs text-muted hover:bg-fg/10 hover:text-fg disabled:opacity-50"
-          >
-            Use default
-          </button>
-        )}
-      </div>
+      <ModelControl
+        groupLabel={`${label} model for this bot`}
+        models={offered}
+        value={own}
+        emptyLabel={`Default: ${sectionModelName(section, saved, models)}`}
+        clearText="Use default"
+        disabled={disabled}
+        onChange={onOwn}
+      />
       {own && (
         <p className="text-xs leading-snug text-muted">
           For notes and shortening only. Handoffs and combining use the {label} model from Settings
@@ -88,19 +73,17 @@ export function UtilityModelField({
         </p>
       )}
       {own && section === 'private' && recordsText(own) && (
-        <p className="text-xs leading-snug text-warn">
-          This model records what it is sent. Choose another for a Private bot.
-        </p>
+        <StatusLine tone="warn">This model records what it is sent. Choose another for a Private bot.</StatusLine>
       )}
       {section === 'private' && used && isFreeModel(used) && !recordsText(used) && (
-        <p className="text-xs leading-snug text-warn">{FREE_PRIVATE_WARNING}</p>
+        <StatusLine tone="warn">{FREE_PRIVATE_WARNING}</StatusLine>
       )}
       {unset && !own && (
-        <p className="text-xs leading-snug text-warn">
-          No {label} utility model is set, so this bot’s notes and shortening wait.{' '}
+        <StatusLine tone="waiting">
+          No {label} utility model is set, so this bot’s notes and shortening wait.
           <button
             type="button"
-            className="min-h-[44px] text-accent underline underline-offset-2"
+            className="block min-h-[44px] text-left text-accent underline underline-offset-2 can-hover:min-h-0 can-hover:pt-1"
             onClick={() => {
               onLeave?.();
               openSettingsSection('utility');
@@ -108,7 +91,7 @@ export function UtilityModelField({
           >
             Choose one in Settings
           </button>
-        </p>
+        </StatusLine>
       )}
     </div>
   );
@@ -126,7 +109,16 @@ export function UtilityModelField({
                 selected ? 'border-accent bg-accent/[0.06]' : 'border-border'
               }`}
             >
-              <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 px-3 py-2.5">
+              <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 p-3">
+                <SectionTile section={s} className="h-8 w-8" />
+                <span className="min-w-0 flex-1">
+                  <span id={`${name}-${s}-name`} className="block text-[13px] font-medium text-fg">
+                    {SECTION_LABEL[s]}
+                  </span>
+                  <span id={`${name}-${s}-about`} className="block text-xs leading-snug text-muted">
+                    {CARD_TEXT[s]}
+                  </span>
+                </span>
                 <input
                   type="radio"
                   name={name}
@@ -136,16 +128,8 @@ export function UtilityModelField({
                   onChange={() => onSection(s)}
                   aria-labelledby={`${name}-${s}-name`}
                   aria-describedby={`${name}-${s}-about`}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-[rgb(var(--accent))] outline-none"
+                  className="h-4 w-4 shrink-0 accent-[rgb(var(--accent))] outline-none"
                 />
-                <span className="min-w-0">
-                  <span id={`${name}-${s}-name`} className="block text-[13px] font-medium text-fg">
-                    {SECTION_LABEL[s]}
-                  </span>
-                  <span id={`${name}-${s}-about`} className="block text-xs leading-snug text-muted">
-                    {CARD_TEXT[s]}
-                  </span>
-                </span>
               </label>
               {selected && details}
             </div>

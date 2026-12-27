@@ -19,7 +19,7 @@ import { Button, Spinner } from '../ui/primitives';
 import { AiStep } from './AiStep';
 import { BotStep } from './BotStep';
 import { recordsText } from '../utility/utilityNotes';
-import type { Check } from '../utility/UtilityPanel';
+import type { CheckState } from '../utility/UtilityPanel';
 import { UtilityStep } from './UtilityStep';
 import { choices, defaultChoice, defaultModelFor, folderSlug, loadDraft, saveDraft, type Choice, type Draft } from './setupModel';
 
@@ -51,7 +51,7 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   const [loadError, setLoadError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [looks, setLooks] = useState(0);
-  const [checks, setChecks] = useState<Record<string, Check>>({});
+  const [checks, setChecks] = useState<Record<string, CheckState>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -121,7 +121,7 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
     for (const id of [general, privateModel]) {
       if (!id || asked.current.has(id)) continue;
       asked.current.add(id);
-      const set = (state: Check) =>
+      const set = (state: CheckState) =>
         alive.current && checkGenRef.current === gen && setChecks((c) => ({ ...c, [id]: state }));
       set('checking');
       checkModel(client, id).then(

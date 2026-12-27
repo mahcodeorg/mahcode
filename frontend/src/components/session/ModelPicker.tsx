@@ -252,11 +252,11 @@ export function ModelPicker({
         {externalEngine(value) ? (
           <EngineIcon engine={externalEngine(value)} className="h-3.5 w-3.5 shrink-0" />
         ) : (
-          <Cpu className="h-3.5 w-3.5 shrink-0" />
+          <Cpu className="h-3.5 w-3.5 shrink-0" aria-hidden />
         )}
         <span className="truncate">{!value && emptyLabel ? emptyLabel : shortModelName(value, models)}</span>
         {effortText && <span className="shrink-0 text-faint">· {effortText}</span>}
-        <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+        <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
       </button>
       {open && (
         <Popover

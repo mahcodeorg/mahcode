@@ -3,7 +3,8 @@
 import type { ModelInfo } from '../../api/types';
 import { shortModelName } from '../session/ModelPicker';
 import { recordsText } from '../utility/utilityNotes';
-import { PANELS_CLASS, UtilityPanel, type Check } from '../utility/UtilityPanel';
+import { SectionTile } from '../utility/sectionIdentity';
+import { PANELS_CLASS, UtilityPanel, type CheckState } from '../utility/UtilityPanel';
 import { UTILITY_INTRO } from '../utility/utilityText';
 import { WhyItMatters } from '../utility/WhyItMatters';
 import { apiModels } from './setupModel';
@@ -30,7 +31,7 @@ export function UtilityStep({
   defaultModel: string | null;
   free: string[];
   models: ModelInfo[];
-  check: (model: string) => Check;
+  check: (model: string) => CheckState;
   onGeneral: (model: string | null) => void;
   onPrivate: (model: string | null) => void;
   onSame: (same: boolean) => void;
@@ -60,14 +61,14 @@ export function UtilityStep({
           onChange={onPrivate}
         />
       </div>
-      <div className="space-y-1.5 text-sm text-fg">
-        <label className="flex items-start gap-2">
+      <div className="text-sm leading-snug text-fg">
+        <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 can-hover:min-h-[32px]">
           <input
             type="checkbox"
             checked={same && !recording}
             disabled={recording}
             onChange={(e) => onSame(e.target.checked)}
-            className="mt-1 h-4 w-4 shrink-0 accent-[rgb(var(--accent))]"
+            className="h-4 w-4 shrink-0 accent-[rgb(var(--accent))]"
           />
           <span>
             Use the same model for both
@@ -79,13 +80,14 @@ export function UtilityStep({
           </span>
         </label>
         {privateModel && (
-          <label className="flex items-start gap-2">
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 can-hover:min-h-[32px]">
             <input
               type="checkbox"
               checked={personalPrivate}
               onChange={(e) => onPersonalPrivate(e.target.checked)}
-              className="mt-1 h-4 w-4 shrink-0 accent-[rgb(var(--accent))]"
+              className="h-4 w-4 shrink-0 accent-[rgb(var(--accent))]"
             />
+            <SectionTile section="private" className="h-6 w-6" />
             <span>New personal bots use Private</span>
           </label>
         )}

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { MODELS } from '../utility/utilityTestHarness';
-import { FACT_LABELS, SECTION_FACTS, UTILITY_INTRO, WHY_CLOSE } from '../utility/utilityText';
+import { CHOOSE, GOOD_FOR, TAGLINE, UTILITY_INTRO, WHY_CLOSE } from '../utility/utilityText';
 import { UtilityStep } from './UtilityStep';
 
 const noop = () => undefined;
@@ -34,16 +34,18 @@ describe('the utility models step', () => {
     expect(page).toContain('Use the same model for both');
   });
 
-  it('explains both panels in the same order', () => {
+  it('puts the choice first in both panels, then what each is for', () => {
     const [, general, secret] = html().split(/<h3 /);
-    for (const panel of [general!, secret!]) {
-      const at = Object.values(FACT_LABELS).map((label) => panel.indexOf(`>${label}</dt>`));
+    for (const [section, panel] of [['general', general!], ['private', secret!]] as const) {
+      const at = [TAGLINE[section], 'Choose a model', 'Suggested', GOOD_FOR[section][0], CHOOSE[section]].map((text) =>
+        panel.indexOf(text),
+      );
       expect(at.every((i) => i >= 0)).toBe(true);
       expect([...at].sort((a, b) => a - b)).toEqual(at);
+      for (const use of GOOD_FOR[section]) expect(panel).toContain(use);
     }
-    expect(general).toContain(SECTION_FACTS.general.pickFor);
-    expect(secret).toContain(SECTION_FACTS.private.pickFor);
-    expect(secret).toContain('It never goes to the General model.');
+    expect(secret).toContain('Private work waits');
+    expect(secret).toContain('Never uses General.');
   });
 
   it('names the default model that does General work while empty', () => {

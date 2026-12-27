@@ -191,7 +191,7 @@ describe('dialogs opened from the overview popover', () => {
   it('Escape closes a popover inside settings before settings itself', async () => {
     await openOverview();
     await tap(button('Bot settings'));
-    await tap(button('Compaction'));
+    await tap(button('Utility model'));
     const radios = dialog('Bot settings')!.querySelectorAll<HTMLInputElement>('input[type="radio"]');
     await tap(radios[radios.length - 1]!);
     const picker = dialog('Bot settings')!.querySelector<HTMLElement>('[aria-haspopup]')!;

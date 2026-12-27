@@ -1,5 +1,5 @@
 import { BelongsToField } from '../../bots/BelongsToField';
-import { CalendarClock, FileText, Loader2, Mailbox, Palette, Send, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { CalendarClock, FileText, Loader2, Mailbox, Palette, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Automation } from '../../../api/automationTypes';
 import { isPersonalBot, type BotPermissions, type BotView, type PatchBotRequest } from '../../../api/bots';
@@ -22,6 +22,7 @@ import { DeleteFolderChoice } from './DeleteFolderChoice';
 import { BotSchedulesTab } from './BotSchedulesTab';
 import { CONTEXT_SETTING_HELP, CONTEXT_SETTING_TITLE } from './context/contextText';
 import { useAgentMailbox } from './useAgentMailbox';
+import { SETTINGS_NAV } from '../../settings/settingsNav';
 import { useUtilityModels } from '../../../hooks/useUtilityModels';
 import { UtilityModelField } from '../../utility/UtilityModelField';
 
@@ -126,6 +127,9 @@ export interface BotSettingsFormProps {
 const INPUT_CLASS =
   'w-full rounded-xl bg-fg/[0.045] px-3 py-2 text-[13px] text-fg ring-1 ring-fg/[0.07] transition-colors placeholder:text-faint focus:bg-fg/[0.06] focus:ring-accent/45 focus:outline-none disabled:opacity-50';
 
+/** The same tile as Settings > Utility models. */
+const UTILITY_PAGE = SETTINGS_NAV.flatMap((group) => group.sections).find((section) => section.id === 'utility')!;
+
 const BOT_NAV_GROUPS: SettingsNavGroup<BotSettingsTab>[] = [
   {
     items: [
@@ -141,12 +145,8 @@ const BOT_NAV_GROUPS: SettingsNavGroup<BotSettingsTab>[] = [
         icon: Palette,
         iconClass: 'bg-violet-500/15 text-violet-600 ring-violet-500/25 dark:text-violet-300',
       },
-      {
-        id: 'compaction',
-        label: 'Compaction',
-        icon: SlidersHorizontal,
-        iconClass: 'bg-amber-500/15 text-amber-600 ring-amber-500/25 dark:text-amber-300',
-      },
+      // The tab id stays `compaction`, so existing openers keep working.
+      { id: 'compaction', label: 'Utility model', icon: UTILITY_PAGE.icon, iconClass: UTILITY_PAGE.iconClass },
       {
         id: 'schedules',
         label: 'Schedules',
@@ -730,19 +730,12 @@ export function BotSettingsForm({
         {activeTab === 'compaction' ? (
           <>
             <SectionHeader
-              title="Compaction"
-              description="Model, turn retention, and auto-compact triggers."
+              title="Utility model"
+              description="The model that works in the background for this bot, and when long chats are shortened."
             />
 
-            <SettingsGroup title="Model & retention">
-              <div className="space-y-2.5 px-4 py-3.5 sm:px-5">
-                <div>
-                  <div className="text-[13.5px] font-medium text-fg">Utility model</div>
-                  <div className="mt-0.5 text-[12.5px] leading-snug text-muted">
-                    Does this bot&apos;s background work: shortening its chat, notes and handoffs. The chat itself still
-                    goes to the chat&apos;s model.
-                  </div>
-                </div>
+            <SettingsGroup title="General or Private">
+              <div className="space-y-3 px-4 py-3.5 sm:px-5">
                 <UtilityModelField
                   section={utility}
                   onSection={pickSection}
@@ -753,35 +746,37 @@ export function BotSettingsForm({
                   disabled={saving}
                   onLeave={onClose}
                 />
+                <p className="text-xs leading-snug text-muted">
+                  It shortens the chat and writes notes and handoffs. The chat itself still goes to the chat&apos;s
+                  model.
+                </p>
+              </div>
+            </SettingsGroup>
+
+            <SettingsGroup title="Shortening long chats">
+              <div className="px-4 py-4 sm:px-5">
+                <AutoCompactSlider
+                  id="bot-auto-compact"
+                  label="Shorten a chat when it reaches"
+                  value={autoCompactTokens}
+                  onChange={setAutoCompactTokens}
+                  disabled={saving}
+                />
               </div>
 
-              <SettingRow
-                title="Keep recent turns"
-                hint="Number of recent conversation turns kept verbatim (1–20)."
-              >
+              <SettingRow title="Keep recent turns" hint="The latest turns stay word for word (1–20).">
                 <input
                   id="bot-keep-turns"
+                  aria-label="Keep recent turns"
                   type="number"
                   min={1}
                   max={20}
                   disabled={saving}
                   value={keepRecentTurns}
                   onChange={(event) => setKeepRecentTurns(event.target.value)}
-                  className={`${INPUT_CLASS} min-h-[38px] w-24 tabular-nums`}
+                  className={`${INPUT_CLASS} min-h-[44px] w-24 tabular-nums can-hover:min-h-[38px]`}
                 />
               </SettingRow>
-            </SettingsGroup>
-
-            <SettingsGroup title="Triggers">
-              <div className="px-4 py-4 sm:px-5">
-                <AutoCompactSlider
-                  id="bot-auto-compact"
-                  label="Auto-compact threshold"
-                  value={autoCompactTokens}
-                  onChange={setAutoCompactTokens}
-                  disabled={saving}
-                />
-              </div>
             </SettingsGroup>
           </>
         ) : null}
@@ -906,7 +901,7 @@ export function BotSettingsForm({
 
 /**
  * Centered tabbed modal dialog for editing a bot's name, instructions, avatar,
- * and compaction settings. Rendered via a portal to `document.body`.
+ * and utility model settings. Rendered via a portal to `document.body`.
  */
 export function BotSettingsModal({ open, ...props }: BotSettingsModalProps) {
   if (!open) return null;
