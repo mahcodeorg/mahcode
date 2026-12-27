@@ -6,38 +6,61 @@ use std::path::{Path, PathBuf};
 
 const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
 
-/// Resolves the current user's home directory without relying solely on `HOME`.
+/// Resolves the current user's home directory.
 ///
-/// Precedence:
-/// 1. `HOME` (non-empty) — preserves exact Unix behavior and test overrides.
-/// 2. `USERPROFILE` (non-empty) — standard Windows user profile directory.
-/// 3. `HOMEDRIVE` + `HOMEPATH` (both non-empty) — legacy Windows fallback.
-/// 4. `std::env::home_dir()` — platform fallback if none of the env vars are set.
+/// On Unix, reads **only** `HOME` (non-empty) and returns `None` when `HOME` is
+/// unset or empty so security boundaries that scrub `HOME` are never bypassed
+/// by alternate env vars or passwd lookups.
+///
+/// On Windows, checks `HOME`, then `USERPROFILE`, then `HOMEDRIVE` + `HOMEPATH`
+/// (each non-empty), and finally falls back to `std::env::home_dir()`.
 #[must_use]
 pub fn home_dir() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME");
-    let userprofile = std::env::var_os("USERPROFILE");
-    let homedrive = std::env::var_os("HOMEDRIVE");
-    let homepath = std::env::var_os("HOMEPATH");
-    home_dir_from(
-        home.as_deref(),
-        userprofile.as_deref(),
-        homedrive.as_deref(),
-        homepath.as_deref(),
-    )
-    .or_else(std::env::home_dir)
+    #[cfg(unix)]
+    {
+        let home = std::env::var_os("HOME");
+        home_dir_from(home.as_deref(), None, None, None, false)
+    }
+    #[cfg(windows)]
+    {
+        let home = std::env::var_os("HOME");
+        let userprofile = std::env::var_os("USERPROFILE");
+        let homedrive = std::env::var_os("HOMEDRIVE");
+        let homepath = std::env::var_os("HOMEPATH");
+        home_dir_from(
+            home.as_deref(),
+            userprofile.as_deref(),
+            homedrive.as_deref(),
+            homepath.as_deref(),
+            true,
+        )
+        .or_else(std::env::home_dir)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let home = std::env::var_os("HOME");
+        home_dir_from(home.as_deref(), None, None, None, false)
+    }
 }
 
-/// Pure helper implementing environment-variable precedence for [`home_dir`].
+/// Pure helper implementing platform-specific precedence for [`home_dir`].
+///
+/// When `is_windows` is `false`, returns only non-empty `home`. When `true`,
+/// checks `home`, then `userprofile`, then `homedrive` + `homepath` (both
+/// non-empty).
 #[must_use]
 pub fn home_dir_from(
     home: Option<&OsStr>,
     userprofile: Option<&OsStr>,
     homedrive: Option<&OsStr>,
     homepath: Option<&OsStr>,
+    is_windows: bool,
 ) -> Option<PathBuf> {
     if let Some(h) = home.filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(h));
+    }
+    if !is_windows {
+        return None;
     }
     if let Some(profile) = userprofile.filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(profile));

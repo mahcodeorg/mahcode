@@ -6,30 +6,63 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[test]
-fn home_dir_prefers_home_then_userprofile_then_homedrive_homepath() {
+fn home_dir_on_unix_uses_only_non_empty_home() {
     let home = OsStr::new("/home/alice");
     let profile = OsStr::new(r"C:\Users\alice");
     let drive = OsStr::new("D:");
     let path = OsStr::new(r"\Users\alice");
 
     assert_eq!(
-        home_dir_from(Some(home), Some(profile), Some(drive), Some(path)),
+        home_dir_from(Some(home), Some(profile), Some(drive), Some(path), false),
         Some(PathBuf::from("/home/alice"))
     );
     assert_eq!(
-        home_dir_from(Some(OsStr::new("")), Some(profile), Some(drive), Some(path)),
+        home_dir_from(
+            Some(OsStr::new("")),
+            Some(profile),
+            Some(drive),
+            Some(path),
+            false
+        ),
+        None
+    );
+    assert_eq!(
+        home_dir_from(None, Some(profile), Some(drive), Some(path), false),
+        None
+    );
+}
+
+#[test]
+fn home_dir_on_windows_prefers_home_then_userprofile_then_homedrive_homepath() {
+    let home = OsStr::new("/home/alice");
+    let profile = OsStr::new(r"C:\Users\alice");
+    let drive = OsStr::new("D:");
+    let path = OsStr::new(r"\Users\alice");
+
+    assert_eq!(
+        home_dir_from(Some(home), Some(profile), Some(drive), Some(path), true),
+        Some(PathBuf::from("/home/alice"))
+    );
+    assert_eq!(
+        home_dir_from(
+            Some(OsStr::new("")),
+            Some(profile),
+            Some(drive),
+            Some(path),
+            true
+        ),
         Some(PathBuf::from(r"C:\Users\alice"))
     );
     assert_eq!(
-        home_dir_from(None, Some(OsStr::new("")), Some(drive), Some(path)),
+        home_dir_from(None, Some(OsStr::new("")), Some(drive), Some(path), true),
         Some(PathBuf::from(r"D:\Users\alice"))
     );
     assert_eq!(
-        home_dir_from(None, None, Some(drive), Some(OsStr::new(""))),
+        home_dir_from(None, None, Some(drive), Some(OsStr::new("")), true),
         None
     );
-    assert_eq!(home_dir_from(None, None, None, path.into()), None);
-    assert_eq!(home_dir_from(None, None, None, None), None);
+    assert_eq!(home_dir_from(None, None, None, path.into(), true), None);
+    assert_eq!(home_dir_from(None, None, None, None, true), None);
 }
 
 #[test]
