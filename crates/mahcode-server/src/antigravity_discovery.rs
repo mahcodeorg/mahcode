@@ -18,7 +18,7 @@ pub fn find_agy_binary() -> Option<PathBuf> {
         return Some(found);
     }
     let mut fallback_dirs = Vec::new();
-    if let Some(home) = mahcode_core::platform::home_dir() {
+    if let Some(home) = mahcode_core::platform::home_dir_or_account() {
         fallback_dirs.push(home.join(".local/bin"));
     }
     fallback_dirs.extend(mahcode_core::platform::standard_bin_dirs());

@@ -43,6 +43,18 @@ pub fn home_dir() -> Option<PathBuf> {
     }
 }
 
+/// Resolves the home directory via [`home_dir`], falling back to
+/// `std::env::home_dir()` (e.g., the Unix passwd database) when `HOME` is unset
+/// or empty.
+///
+/// Use only for non-security-sensitive discovery/config lookups in services
+/// that may start without `HOME`. Security boundaries (such as `personal/`)
+/// must use [`home_dir`].
+#[must_use]
+pub fn home_dir_or_account() -> Option<PathBuf> {
+    home_dir().or_else(std::env::home_dir)
+}
+
 /// Pure helper implementing platform-specific precedence for [`home_dir`].
 ///
 /// When `is_windows` is `false`, returns only non-empty `home`. When `true`,

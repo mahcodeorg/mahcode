@@ -25,7 +25,7 @@ pub fn find_codex_binary() -> Option<PathBuf> {
         return Some(found);
     }
     let mut fallback_dirs = Vec::new();
-    if let Some(home) = mahcode_core::platform::home_dir() {
+    if let Some(home) = mahcode_core::platform::home_dir_or_account() {
         fallback_dirs.push(home.join(".local/bin"));
     }
     fallback_dirs.extend(mahcode_core::platform::standard_bin_dirs());
@@ -40,7 +40,7 @@ pub fn is_codex_installed() -> bool {
 pub(crate) fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
-        .or_else(|| mahcode_core::platform::home_dir().map(|home| home.join(".codex")))
+        .or_else(|| mahcode_core::platform::home_dir_or_account().map(|home| home.join(".codex")))
 }
 
 fn entry(slug: &str, name: String, context_window_tokens: Option<u64>, reasoning_efforts: Vec<String>) -> DiscoveredModel {

@@ -1,6 +1,7 @@
 use super::{
     executable_candidates, find_executable_in_dirs, find_executable_in_dirs_with,
-    find_executable_in_path_var, home_dir_from, is_windows_batch_script,
+    find_executable_in_path_var, home_dir, home_dir_from, home_dir_or_account,
+    is_windows_batch_script,
 };
 use std::ffi::OsStr;
 use std::fs;
@@ -251,4 +252,26 @@ fn find_executable_in_path_var_skips_empty_segments() {
         &std::env::join_paths([Path::new(""), tmp.path()]).unwrap(),
     );
     assert_eq!(found, Some(exec));
+}
+
+#[cfg(unix)]
+#[test]
+fn home_dir_or_account_falls_back_when_home_is_unset() {
+    const CHILD_MARKER: &str = "MAHCODE_PLATFORM_HOME_CHILD";
+    if std::env::var_os(CHILD_MARKER).is_some() {
+        assert_eq!(home_dir(), None);
+        assert!(home_dir_or_account().is_some());
+        return;
+    }
+
+    let status = std::process::Command::new(std::env::current_exe().expect("current_exe"))
+        .args([
+            "--exact",
+            "platform::platform_tests::home_dir_or_account_falls_back_when_home_is_unset",
+        ])
+        .env_remove("HOME")
+        .env(CHILD_MARKER, "1")
+        .status()
+        .expect("spawn child test");
+    assert!(status.success(), "child test exited with {status}");
 }

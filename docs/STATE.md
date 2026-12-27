@@ -6,6 +6,16 @@
 
 ---
 
+### Windows-readiness fundamentals: cross-platform home dir and executable discovery (2026-12-27)
+
+- Added `mahcode_core::platform` (+ `platform_tests.rs`): strict `home_dir()` (Unix reads only non-empty `HOME`; Windows checks `HOME`, `USERPROFILE`, `HOMEDRIVE`+`HOMEPATH`, `std::env::home_dir()`), `home_dir_or_account()` (adds passwd fallback for the 4 callers that previously used `std::env::home_dir()`: `find_agy_binary`, `find_codex_binary`, `codex_home`, `default_favorites_path`), `find_executable_in_path()` / `find_executable_in_dirs()`, `standard_bin_dirs()`, and `is_windows_batch_script()`.
+- Replaced hardcoded `HOME` lookups across `mahcode-tools`, `mahcode-provider`, `mahcode-cli`, and `mahcode-server` (keeping strict `home_dir()` everywhere outside those 4 callers, including all of `personal/`).
+- Unified `agy`, `codex`, and `claude` CLI binary discovery (added `MAHCODE_AGY_BIN`) and guarded Unix-only probes (`claude_auth::from_login_shell` and `antigravity_quota::discover_language_server` + Unix-only helpers/imports).
+- Intended Unix hardening changes:
+  - `claude` and `codex` without the executable bit are now skipped so the next working binary on `PATH` is found.
+  - Empty `PATH` entries no longer mean the current working directory.
+- Independent Linux check passed full `./scripts/ci-test.sh` (3,534 passed, 0 failed) + throwaway-daemon 1.8.0 parity check. **Windows compilation is not yet verified** (pending `mahcode/windows-ci`).
+
 ### Utility models: easier to read, with icons; bot page renamed (web, 2026-12-27)
 
 - General and Private each have an icon and tint (lightning, sky; lock, violet) everywhere: Settings, first launch, bot settings, create dialog (`utility/sectionIdentity.tsx`).
