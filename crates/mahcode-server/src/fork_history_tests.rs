@@ -474,7 +474,12 @@ async fn send_and_wait(f: &Fixture, session: SessionId, text: &str) {
     )
     .await;
     let messages = f.state.db.list_messages(&session).unwrap();
-    assert_eq!(messages.last().unwrap().content, "- scripted answer");
+    // A compaction may follow the reply and put its divider after it.
+    let reply = messages
+        .iter()
+        .rev()
+        .find(|m| !m.content.starts_with("[mahcode:bot-checkpoint]"));
+    assert_eq!(reply.unwrap().content, "- scripted answer");
     let status = f.state.db.get_session(&session).unwrap().unwrap().status;
     assert_eq!(status, SessionStatus::Idle);
 }
