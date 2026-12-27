@@ -436,3 +436,30 @@ async fn shell_denies_without_permission_service_in_ask_and_accept_edits() {
         }
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn shell_cancellation_escalates_when_sigterm_is_ignored() {
+    let workspace = fresh_workspace("cancel-ignored-term");
+    let ctx = test_ctx(&workspace);
+    // Ignored signals are inherited, so the grandchild ignores SIGTERM too.
+    let command = format!("trap '' TERM; {GRANDCHILD_CMD}");
+    let fut = ShellTool.execute(
+        &ctx,
+        "call-ignored-term",
+        json!({ "command": command, "timeout_ms": 60000 }),
+    );
+    let canceller = async {
+        let pid = wait_for_pid_file(&workspace).await;
+        ctx.cancel();
+        pid
+    };
+    let (result, pid) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(fut, canceller)
+    })
+    .await
+    .expect("cancelled command must return after the grace period");
+
+    assert_eq!(result.unwrap_err(), ToolError::Cancelled);
+    assert_pid_gone(pid).await;
+}
