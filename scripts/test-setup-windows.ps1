@@ -220,16 +220,20 @@ try {
     $name = "J$([char]0x00FC)rgen $([char]0x0418)$([char]0x0432)$([char]0x0430)$([char]0x043D)"
     $home2 = New-Item -ItemType Directory -Force (Join-Path $work $name)
     $odd = Join-Path $home2 'Programs\mahcode'
-    $env:USERPROFILE = $home2.FullName
     $env:MAHCODE_DATA_DIR = Join-Path $home2 'mahcode data'
     Assert ((Invoke-Setup 'odd' "/DIR=`"$odd`"", '/TASKS=desktopicon') -eq 0) "setup into $odd"
     Assert ((Get-UserPath).Value -ceq "$long;$odd") 'that folder is on PATH'
     Assert (Test-Path (Join-Path $desktop 'mahcode.lnk')) 'the desktop icon when asked for'
+    # Only for the server: Windows derives the desktop and Start menu folders
+    # that the setup writes to from this variable.
+    $realProfile = $env:USERPROFILE
+    $env:USERPROFILE = $home2.FullName
     Assert ((Invoke-Launcher $odd '--quiet') -eq 0) 'it starts from there'
     Assert (Test-Healthy) 'and answers'
     Assert ((Get-Server)[0].Path -eq (Join-Path $odd 'mahcode.exe')) 'the server runs from that folder'
     Assert ((Invoke-Launcher $odd '--stop', '--quiet') -eq 0) 'it stops'
     Assert ((Get-Server).Count -eq 0 -and -not (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'))) 'cleanly'
+    $env:USERPROFILE = $realProfile
     Assert ((Invoke-Uninstall $odd) -eq 0) 'uninstall'
     Assert (Wait-For { -not (Test-Path (Join-Path $odd 'mahcode.exe')) } 30) 'the program is removed from there'
     Assert (Wait-For { (Get-UserPath).Value -ceq $long } 30) 'and from PATH'
