@@ -54,22 +54,22 @@ const
     'Running chats are interrupted.';
 
 { Run the launcher and return its exit code, -1 when it could not be run. }
-function Launcher(const Program, Args: String): Integer;
+function Launcher(const ExePath, Args: String): Integer;
 begin
-  if not Exec(Program, Args, '', SW_HIDE, ewWaitUntilTerminated, Result) then
+  if not Exec(ExePath, Args, '', SW_HIDE, ewWaitUntilTerminated, Result) then
     Result := -1;
 end;
 
-function IsRunning(const Program: String): Boolean;
+function IsRunning(const ExePath: String): Boolean;
 begin
-  Result := Launcher(Program, '--running "' + ExpandConstant('{app}') + '"') = 10;
+  Result := Launcher(ExePath, '--running "' + ExpandConstant('{app}') + '"') = 10;
 end;
 
 { Stop the server cleanly. Empty on success, else why nothing may be changed. }
-function StopMahcode(const Program: String; Silent: Boolean): String;
+function StopMahcode(const ExePath: String; Silent: Boolean): String;
 begin
   Result := '';
-  if not IsRunning(Program) then
+  if not IsRunning(ExePath) then
     exit;
   if Silent then
   begin
@@ -81,8 +81,8 @@ begin
     Result := 'mahcode is still running, so nothing was changed.';
     exit;
   end;
-  Launcher(Program, '--stop --quiet --dir "' + ExpandConstant('{app}') + '"');
-  if IsRunning(Program) then
+  Launcher(ExePath, '--stop --quiet --dir "' + ExpandConstant('{app}') + '"');
+  if IsRunning(ExePath) then
     Result := 'mahcode could not be stopped, so nothing was changed. Close every ' +
       'window that runs mahcode (or end mahcode.exe in Task Manager) and try again.';
 end;
