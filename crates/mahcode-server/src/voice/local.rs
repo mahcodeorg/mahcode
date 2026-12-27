@@ -48,7 +48,7 @@ fn known_places(home: &Path) -> Vec<PathBuf> {
 impl LocalVoice {
     /// Keeps its settings and downloaded model in `dir`.
     pub(crate) fn new(dir: PathBuf) -> Self {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = mahcode_core::platform::home_dir();
         Self::with(dir.clone(), Arc::new(ModelStore::new(dir)), home)
     }
 

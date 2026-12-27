@@ -81,8 +81,8 @@ pub struct ParsedToolCall {
 /// Locate the transcript file for a given Antigravity conversation ID.
 /// Prefers `transcript_full.jsonl` for complete, untruncated content.
 pub fn transcript_path(conv_id: &str) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    let mut base = PathBuf::from(home)
+    let home = mahcode_core::platform::home_dir()?;
+    let mut base = home
         .join(".gemini")
         .join("antigravity-cli")
         .join("brain")

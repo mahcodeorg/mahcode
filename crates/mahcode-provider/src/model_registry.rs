@@ -366,7 +366,7 @@ pub fn local_cache_paths() -> Vec<PathBuf> {
         paths.push(xdg.join("mahcode").join("models.json"));
         paths.push(xdg.join("opencode").join("models.json"));
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = mahcode_core::platform::home_dir() {
         paths.push(home.join(".cache").join("mahcode").join("models.json"));
         paths.push(home.join(".cache").join("opencode").join("models.json"));
     }
@@ -377,7 +377,7 @@ pub fn local_cache_paths() -> Vec<PathBuf> {
 pub fn primary_cache_write_path() -> PathBuf {
     if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from) {
         xdg.join("mahcode").join("models.json")
-    } else if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    } else if let Some(home) = mahcode_core::platform::home_dir() {
         home.join(".cache").join("mahcode").join("models.json")
     } else {
         std::env::temp_dir().join("mahcode").join("models.json")

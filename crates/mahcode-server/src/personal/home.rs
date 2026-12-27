@@ -7,9 +7,7 @@ pub(crate) fn default_root() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("MAHCODE_BOTS_DIR").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }
-    std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .map(|home| PathBuf::from(home).join("mahcode-bots"))
+    mahcode_core::platform::home_dir().map(|home| home.join("mahcode-bots"))
 }
 
 /// Where a new personal bot's chat is compacted.

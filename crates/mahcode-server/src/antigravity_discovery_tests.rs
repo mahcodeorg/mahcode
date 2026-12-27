@@ -67,13 +67,21 @@ fn is_executable_file_requires_an_executable_regular_file() {
     std::fs::write(&agy, "#!/bin/sh\n").expect("write");
 
     std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o644)).expect("chmod");
-    assert!(!is_executable_file(&agy));
+    assert_eq!(
+        mahcode_core::platform::find_executable_in_dirs("agy", [dir.path().to_path_buf()]),
+        None
+    );
 
     std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    assert!(is_executable_file(&agy));
+    assert_eq!(
+        mahcode_core::platform::find_executable_in_dirs("agy", [dir.path().to_path_buf()]),
+        Some(agy)
+    );
 
-    assert!(!is_executable_file(dir.path()));
-    assert!(!is_executable_file(&dir.path().join("missing")));
+    assert_eq!(
+        mahcode_core::platform::find_executable_in_dirs("missing", [dir.path().to_path_buf()]),
+        None
+    );
 }
 
 #[test]

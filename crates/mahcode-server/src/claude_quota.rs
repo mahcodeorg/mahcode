@@ -93,7 +93,7 @@ fn credentials_path() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR") {
         return Some(PathBuf::from(dir).join(".credentials.json"));
     }
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude/.credentials.json"))
+    mahcode_core::platform::home_dir().map(|h| h.join(".claude/.credentials.json"))
 }
 
 /// Message returned when the CLI's own login is unusable but a long-lived

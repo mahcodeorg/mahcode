@@ -110,7 +110,7 @@ fn spawn(
     args: &[impl AsRef<OsStr>],
     profile: Option<&str>,
 ) -> std::io::Result<Child> {
-    let home = std::env::var_os("HOME").unwrap_or_else(|| "/".into());
+    let home = mahcode_core::platform::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
     let mut command = Command::new(program);
     command
         .args(args)

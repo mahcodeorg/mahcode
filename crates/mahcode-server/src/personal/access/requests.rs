@@ -45,8 +45,7 @@ pub(crate) fn asked_folder(own: &Path, raw: &str) -> Result<PathBuf, String> {
         return Err("`path` is required".into());
     }
     let expanded = match raw.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => std::env::var_os("HOME")
-            .map(PathBuf::from)
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => mahcode_core::platform::home_dir()
             .unwrap_or_default()
             .join(rest.trim_start_matches('/')),
         _ => own.join(raw),

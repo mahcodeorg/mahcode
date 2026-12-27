@@ -37,7 +37,7 @@ pub(crate) struct BackfillReport {
 fn projects_dir() -> Option<PathBuf> {
     let base = match std::env::var_os("CLAUDE_CONFIG_DIR") {
         Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(std::env::var_os("HOME")?).join(".claude"),
+        None => mahcode_core::platform::home_dir()?.join(".claude"),
     };
     Some(base.join("projects"))
 }

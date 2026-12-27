@@ -53,6 +53,7 @@ pub mod env_scrub;
 pub use env_scrub::ScrubSensitiveEnv;
 
 pub mod release;
+pub mod platform;
 pub mod secrets;
 pub mod stored_output;
 

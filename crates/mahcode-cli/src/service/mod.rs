@@ -133,11 +133,9 @@ impl ServicePaths {
 
     /// Paths for the current user (`$HOME`, falling back to `%USERPROFILE%`).
     pub fn current() -> Result<Self, CliError> {
-        let home = std::env::var_os("HOME")
-            .filter(|h| !h.is_empty())
-            .or_else(|| std::env::var_os("USERPROFILE").filter(|h| !h.is_empty()))
+        let home = mahcode_core::platform::home_dir()
             .ok_or_else(|| CliError::Daemon("HOME is not set".to_string()))?;
-        Ok(Self::new(Path::new(&home)))
+        Ok(Self::new(&home))
     }
 
     /// Daemon data dir: `MAHCODE_DATA_DIR` from the service env, else `~/.local/share/mahcode`.

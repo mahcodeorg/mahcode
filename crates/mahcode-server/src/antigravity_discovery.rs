@@ -6,50 +6,41 @@ use std::time::Duration;
 
 use mahcode_provider::DiscoveredModel;
 
-/// Finds the `agy` binary in `PATH` or standard installation locations.
+/// Finds the `agy` binary via `MAHCODE_AGY_BIN`, `PATH`, or standard installation locations.
 pub fn find_agy_binary() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path) {
-            let candidate = dir.join("agy");
-            if is_executable_file(&candidate) {
-                return Some(candidate);
-            }
+    if let Ok(path) = std::env::var("MAHCODE_AGY_BIN") {
+        let p = PathBuf::from(path);
+        if p.is_file() {
+            return Some(p);
         }
     }
-    if let Some(home) = std::env::home_dir() {
-        let candidate = home.join(".local/bin/agy");
-        if is_executable_file(&candidate) {
-            return Some(candidate);
+    if let Some(found) = mahcode_core::platform::find_executable_in_path("agy") {
+        return Some(found);
+    }
+    let mut fallback_dirs = Vec::new();
+    if let Some(home) = mahcode_core::platform::home_dir() {
+        fallback_dirs.push(home.join(".local/bin"));
+    }
+    #[cfg(unix)]
+    {
+        fallback_dirs.push(PathBuf::from("/usr/local/bin"));
+        fallback_dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    }
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            fallback_dirs.push(PathBuf::from(appdata).join("npm"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            fallback_dirs.push(PathBuf::from(local).join("Programs"));
         }
     }
-    for standard in ["/usr/local/bin/agy", "/opt/homebrew/bin/agy"] {
-        let candidate = PathBuf::from(standard);
-        if is_executable_file(&candidate) {
-            return Some(candidate);
-        }
-    }
-    None
+    mahcode_core::platform::find_executable_in_dirs("agy", fallback_dirs)
 }
 
 /// Returns true if the `agy` CLI binary is installed and executable.
 pub fn is_antigravity_installed() -> bool {
     find_agy_binary().is_some()
-}
-
-fn is_executable_file(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(metadata) = path.metadata() {
-            return metadata.permissions().mode() & 0o111 != 0;
-        }
-        false
-    }
-    #[cfg(not(unix))]
-    true
 }
 
 /// Timeout for `agy models` discovery. Cold starts right after an `agy` update

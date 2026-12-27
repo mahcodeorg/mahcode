@@ -139,27 +139,28 @@ pub fn find_claude_binary() -> Option<std::path::PathBuf> {
             return Some(p);
         }
     }
-    if let Ok(path) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path) {
-            let candidate = dir.join("claude");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
+    if let Some(found) = mahcode_core::platform::find_executable_in_path("claude") {
+        return Some(found);
+    }
+    let mut fallback_dirs = Vec::new();
+    if let Some(home) = mahcode_core::platform::home_dir() {
+        fallback_dirs.push(home.join(".local/bin"));
+    }
+    #[cfg(unix)]
+    {
+        fallback_dirs.push(std::path::PathBuf::from("/usr/local/bin"));
+        fallback_dirs.push(std::path::PathBuf::from("/opt/homebrew/bin"));
+    }
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            fallback_dirs.push(std::path::PathBuf::from(appdata).join("npm"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            fallback_dirs.push(std::path::PathBuf::from(local).join("Programs"));
         }
     }
-    if let Some(home) = std::env::var("HOME").ok().map(std::path::PathBuf::from) {
-        let candidate = home.join(".local/bin/claude");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    for standard in ["/usr/local/bin/claude", "/opt/homebrew/bin/claude"] {
-        let candidate = std::path::PathBuf::from(standard);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    mahcode_core::platform::find_executable_in_dirs("claude", fallback_dirs)
 }
 
 /// Detects if the current turn should be handled by an external engine.

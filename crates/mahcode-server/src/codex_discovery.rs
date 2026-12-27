@@ -21,24 +21,25 @@ pub fn find_codex_binary() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    if let Ok(path) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path) {
-            let candidate = dir.join("codex");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
+    if let Some(found) = mahcode_core::platform::find_executable_in_path("codex") {
+        return Some(found);
+    }
+    let mut fallback_dirs = Vec::new();
+    if let Some(home) = mahcode_core::platform::home_dir() {
+        fallback_dirs.push(home.join(".local/bin"));
+    }
+    #[cfg(unix)]
+    {
+        fallback_dirs.push(PathBuf::from("/usr/local/bin"));
+        fallback_dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    }
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            fallback_dirs.push(PathBuf::from(appdata).join("npm"));
         }
     }
-    if let Some(home) = std::env::home_dir() {
-        let candidate = home.join(".local/bin/codex");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    ["/usr/local/bin/codex", "/opt/homebrew/bin/codex"]
-        .into_iter()
-        .map(PathBuf::from)
-        .find(|candidate| candidate.is_file())
+    mahcode_core::platform::find_executable_in_dirs("codex", fallback_dirs)
 }
 
 /// Returns true if the `codex` CLI is installed.
@@ -49,7 +50,7 @@ pub fn is_codex_installed() -> bool {
 pub(crate) fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::home_dir().map(|home| home.join(".codex")))
+        .or_else(|| mahcode_core::platform::home_dir().map(|home| home.join(".codex")))
 }
 
 fn entry(slug: &str, name: String, context_window_tokens: Option<u64>, reasoning_efforts: Vec<String>) -> DiscoveredModel {

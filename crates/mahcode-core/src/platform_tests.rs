@@ -1,0 +1,148 @@
+use super::{
+    executable_candidates, find_executable_in_dirs, home_dir_from, is_windows_batch_script,
+};
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[test]
+fn home_dir_prefers_home_then_userprofile_then_homedrive_homepath() {
+    let home = OsStr::new("/home/alice");
+    let profile = OsStr::new(r"C:\Users\alice");
+    let drive = OsStr::new("D:");
+    let path = OsStr::new(r"\Users\alice");
+
+    assert_eq!(
+        home_dir_from(Some(home), Some(profile), Some(drive), Some(path)),
+        Some(PathBuf::from("/home/alice"))
+    );
+    assert_eq!(
+        home_dir_from(Some(OsStr::new("")), Some(profile), Some(drive), Some(path)),
+        Some(PathBuf::from(r"C:\Users\alice"))
+    );
+    assert_eq!(
+        home_dir_from(None, Some(OsStr::new("")), Some(drive), Some(path)),
+        Some(PathBuf::from(r"D:\Users\alice"))
+    );
+    assert_eq!(
+        home_dir_from(None, None, Some(drive), Some(OsStr::new(""))),
+        None
+    );
+    assert_eq!(home_dir_from(None, None, None, path.into()), None);
+    assert_eq!(home_dir_from(None, None, None, None), None);
+}
+
+#[test]
+fn executable_candidates_on_unix_returns_name_only() {
+    assert_eq!(executable_candidates("agy", None, false), vec!["agy"]);
+    assert_eq!(
+        executable_candidates("agy", Some(".EXE;.CMD"), false),
+        vec!["agy"]
+    );
+    assert_eq!(
+        executable_candidates("tool.sh", None, false),
+        vec!["tool.sh"]
+    );
+    assert!(executable_candidates("", None, false).is_empty());
+}
+
+#[test]
+fn executable_candidates_on_windows_uses_default_and_custom_pathext() {
+    assert_eq!(
+        executable_candidates("agy", None, true),
+        vec!["agy", "agy.COM", "agy.EXE", "agy.BAT", "agy.CMD"]
+    );
+    assert_eq!(
+        executable_candidates("agy", Some(""), true),
+        vec!["agy", "agy.COM", "agy.EXE", "agy.BAT", "agy.CMD"]
+    );
+    assert_eq!(
+        executable_candidates("agy", Some(" ; "), true),
+        vec!["agy", "agy.COM", "agy.EXE", "agy.BAT", "agy.CMD"]
+    );
+    assert_eq!(
+        executable_candidates("claude", Some(".exe;.cmd;BAT"), true),
+        vec!["claude", "claude.exe", "claude.cmd", "claude.BAT"]
+    );
+    assert_eq!(
+        executable_candidates("codex.exe", Some(".COM;.EXE;.BAT;.CMD"), true),
+        vec!["codex.exe"]
+    );
+    assert_eq!(
+        executable_candidates("codex.cmd", None, true),
+        vec!["codex.cmd"]
+    );
+    assert_eq!(
+        executable_candidates("script.bat", None, true),
+        vec!["script.bat"]
+    );
+    assert!(executable_candidates("", None, true).is_empty());
+}
+
+#[test]
+fn is_windows_batch_script_is_case_insensitive() {
+    assert!(is_windows_batch_script(Path::new("agy.cmd")));
+    assert!(is_windows_batch_script(Path::new("AGY.CMD")));
+    assert!(is_windows_batch_script(Path::new("tool.bat")));
+    assert!(is_windows_batch_script(Path::new(r"C:\bin\Tool.BaT")));
+    assert!(!is_windows_batch_script(Path::new("agy.exe")));
+    assert!(!is_windows_batch_script(Path::new("agy.sh")));
+    assert!(!is_windows_batch_script(Path::new("agy")));
+    assert!(!is_windows_batch_script(Path::new("cmd")));
+}
+
+#[cfg(unix)]
+struct TempDirGuard(PathBuf);
+
+#[cfg(unix)]
+impl TempDirGuard {
+    fn new(prefix: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(unix)]
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn find_executable_in_dirs_checks_order_and_exec_bit() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDirGuard::new("mahcode-platform-test");
+    let first = tmp.path().join("first");
+    let second = tmp.path().join("second");
+    fs::create_dir_all(&first).unwrap();
+    fs::create_dir_all(&second).unwrap();
+
+    // Non-executable file in first dir must be skipped.
+    let non_exec = first.join("mybin");
+    fs::write(&non_exec, "#!/bin/sh\n").unwrap();
+    let mut perms = fs::metadata(&non_exec).unwrap().permissions();
+    perms.set_mode(0o644);
+    fs::set_permissions(&non_exec, perms).unwrap();
+
+    // Executable file in second dir must be found.
+    let exec = second.join("mybin");
+    fs::write(&exec, "#!/bin/sh\n").unwrap();
+    let mut perms = fs::metadata(&exec).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&exec, perms).unwrap();
+
+    let found = find_executable_in_dirs("mybin", [first, second]);
+    assert_eq!(found, Some(exec));
+    assert_eq!(
+        find_executable_in_dirs("missing-bin", [tmp.path().to_path_buf()]),
+        None
+    );
+}

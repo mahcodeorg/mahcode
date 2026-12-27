@@ -359,7 +359,7 @@ pub(crate) fn prepare(
     engine: ExternalEngineKind,
     session_id: SessionId,
 ) -> std::io::Result<Launch> {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    let home = mahcode_core::platform::home_dir().unwrap_or_default();
     let mcp_on = policy.allows(Permission::Mcp);
     let mut host = Host { launch: Some(McpLaunch::current()), ..Host::default() };
     let (mut config, mut token, mut env, mut cwd, mut note) = (None, None, Vec::new(), None, None);

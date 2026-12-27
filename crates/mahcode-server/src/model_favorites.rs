@@ -36,11 +36,7 @@ pub struct FavoritesBody {
 /// Default favorites file: `$HOME/.config/mahcode/favorites.json`.
 #[cfg(not(test))]
 fn default_favorites_path() -> Option<PathBuf> {
-    std::env::var("HOME")
-        .ok()
-        .map(PathBuf::from)
-        .or_else(std::env::home_dir)
-        .map(|home| home.join(".config/mahcode/favorites.json"))
+    mahcode_core::platform::home_dir().map(|home| home.join(".config/mahcode/favorites.json"))
 }
 
 /// In tests the default path is only what a test explicitly injected, so the

@@ -688,8 +688,8 @@ pub static TEST_BRAIN_ROOTS: std::sync::LazyLock<std::sync::Mutex<HashMap<Sessio
     std::sync::LazyLock::new(Default::default);
 
 fn home_brain_root() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join(".gemini/antigravity-cli/brain"))
+    let home = mahcode_core::platform::home_dir()?;
+    Some(home.join(".gemini/antigravity-cli/brain"))
 }
 
 #[cfg(test)]

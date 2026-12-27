@@ -198,9 +198,8 @@ fn parse_daemon_discovery(contents: &str) -> Option<(u32, u16, String)> {
 
 /// Default Antigravity daemon discovery directory (`~/.gemini/antigravity/daemon`).
 fn default_daemon_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|home| {
-        PathBuf::from(home)
-            .join(".gemini")
+    mahcode_core::platform::home_dir().map(|home| {
+        home.join(".gemini")
             .join("antigravity")
             .join("daemon")
     })
@@ -268,37 +267,44 @@ where
 /// modern `language_server` builds (which no longer pass `--csrf_token` on the
 /// command line), falling back to `ps` + `lsof`/`ss` for older builds.
 pub async fn discover_language_server() -> Option<DiscoveredServer> {
-    if let Some(dir) = default_daemon_dir()
-        && let Some(server) = discover_from_daemon_dir(&dir, is_pid_alive).await
+    #[cfg(not(unix))]
     {
-        return Some(server);
+        None
     }
-
-    let output = tokio::process::Command::new("ps")
-        .args(["-ax", "-o", "pid=,command="])
-        .output()
-        .await
-        .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    for line in text.lines() {
-        if !line.contains("language_server") {
-            continue;
+    #[cfg(unix)]
+    {
+        if let Some(dir) = default_daemon_dir()
+            && let Some(server) = discover_from_daemon_dir(&dir, is_pid_alive).await
+        {
+            return Some(server);
         }
-        let (pid, port, csrf) = match parse_language_server_line(line) {
-            Some(t) => t,
-            None => continue,
-        };
-        let real_port = if port == 0 {
-            match resolve_real_port(pid).await {
-                Some(p) => p,
-                None => continue,
+
+        let output = tokio::process::Command::new("ps")
+            .args(["-ax", "-o", "pid=,command="])
+            .output()
+            .await
+            .ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            if !line.contains("language_server") {
+                continue;
             }
-        } else {
-            port
-        };
-        return Some((real_port, csrf));
+            let (pid, port, csrf) = match parse_language_server_line(line) {
+                Some(t) => t,
+                None => continue,
+            };
+            let real_port = if port == 0 {
+                match resolve_real_port(pid).await {
+                    Some(p) => p,
+                    None => continue,
+                }
+            } else {
+                port
+            };
+            return Some((real_port, csrf));
+        }
+        None
     }
-    None
 }
 
 // ---------------------------------------------------------------------------

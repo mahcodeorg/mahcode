@@ -32,7 +32,7 @@ const CALLBACK_PATH: &str = "/auth/callback";
 pub fn default_config_dir() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .or_else(|| mahcode_core::platform::home_dir().map(|home| home.join(".config")))
         .unwrap_or_else(|| std::env::temp_dir().join("mahcode-config"))
         .join("mahcode")
 }

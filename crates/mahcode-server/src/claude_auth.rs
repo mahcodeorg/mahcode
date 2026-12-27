@@ -18,7 +18,6 @@
 //! The token is never logged or persisted.
 
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::sync::OnceCell;
@@ -73,22 +72,28 @@ fn token_file() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(FILE_VAR) {
         return Some(PathBuf::from(path));
     }
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join(".config/mahcode/secrets/claude-oauth-token"))
+    let home = mahcode_core::platform::home_dir()?;
+    Some(home.join(".config/mahcode/secrets/claude-oauth-token"))
 }
 
+#[cfg(unix)]
 async fn from_login_shell() -> Option<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
     let script = format!("printf '{BEGIN}\\n%s\\n%s\\n{END}' \"${CLI_VAR}\" \"${ALIAS_VAR}\"");
     let child = tokio::process::Command::new(shell)
         .args(["-l", "-i", "-c", &script])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
         .output();
     let output = tokio::time::timeout(SHELL_TIMEOUT, child).await.ok()?.ok()?;
     parse_shell_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(not(unix))]
+async fn from_login_shell() -> Option<String> {
+    None
 }
 
 async fn resolve() -> Option<(String, TokenSource)> {

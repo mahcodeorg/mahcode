@@ -20,7 +20,7 @@ pub(crate) fn confine(folder: &Path, input: &str) -> Result<PathBuf, PathBuf> {
 fn asked(folder: &Path, input: &str) -> PathBuf {
     match input.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+            let home = mahcode_core::platform::home_dir().unwrap_or_default();
             home.join(rest.trim_start_matches('/'))
         }
         _ => folder.join(input),
@@ -106,7 +106,7 @@ impl Protected {
         let mut data_dirs = vec![crate::daemon::default_data_dir()];
         data_dirs.extend(extra_data_dir);
         Self {
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: mahcode_core::platform::home_dir(),
             data_dirs,
             bots_root: crate::personal::home::default_root(),
         }

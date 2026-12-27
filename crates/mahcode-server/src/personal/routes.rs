@@ -39,8 +39,8 @@ fn invalid(code: &str, message: impl Into<String>) -> Response {
 /// `~/x` and absolute paths to an existing directory.
 pub(crate) fn existing_folder(raw: &str) -> Result<PathBuf, String> {
     let expanded = match raw.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join(rest))
+        Some(rest) => mahcode_core::platform::home_dir()
+            .map(|home| home.join(rest))
             .ok_or("no home directory")?,
         None => PathBuf::from(raw),
     };

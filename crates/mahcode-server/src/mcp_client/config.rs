@@ -112,10 +112,11 @@ fn set_project_trusted_at(workspace: &Path, trusted: bool, path: &Path) -> Resul
 }
 
 fn trust_registry_path() -> Option<PathBuf> {
+    let home = mahcode_core::platform::home_dir();
     trust_registry_path_from_env(
         std::env::var_os("MAHCODE_DATA_DIR").as_deref(),
         std::env::var_os("XDG_CONFIG_HOME").as_deref(),
-        std::env::var_os("HOME").as_deref(),
+        home.as_deref().map(Path::as_os_str),
     )
 }
 
@@ -369,7 +370,7 @@ pub(super) fn discover_configs_from_sources(workspace: &Path) -> (Vec<McpServerC
 
 #[cfg(not(test))]
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    mahcode_core::platform::home_dir()
 }
 
 fn read_toml_source(

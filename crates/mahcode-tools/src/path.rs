@@ -181,7 +181,6 @@ pub async fn resolve_path_with_permission(
 fn expand_home(input: &str) -> Result<PathBuf, ToolError> {
     if input == "~" {
         return home_directory()
-            .map(PathBuf::from)
             .ok_or_else(|| ToolError::InvalidArguments("home directory is unavailable".into()));
     }
     if let Some(suffix) = input
@@ -190,7 +189,7 @@ fn expand_home(input: &str) -> Result<PathBuf, ToolError> {
     {
         let home = home_directory()
             .ok_or_else(|| ToolError::InvalidArguments("home directory is unavailable".into()))?;
-        return Ok(PathBuf::from(home).join(suffix));
+        return Ok(home.join(suffix));
     }
     if input.starts_with('~') {
         return Err(ToolError::InvalidArguments(
@@ -200,10 +199,8 @@ fn expand_home(input: &str) -> Result<PathBuf, ToolError> {
     Ok(PathBuf::from(input))
 }
 
-fn home_directory() -> Option<String> {
-    std::env::var("HOME")
-        .ok()
-        .or_else(|| std::env::var("USERPROFILE").ok())
+fn home_directory() -> Option<PathBuf> {
+    mahcode_core::platform::home_dir()
 }
 
 /// Canonicalize the longest existing ancestor and append the missing suffix.

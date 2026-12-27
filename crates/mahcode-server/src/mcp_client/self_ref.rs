@@ -60,7 +60,7 @@ impl Daemon {
         Self {
             port,
             data_dir: crate::daemon::default_data_dir(),
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: mahcode_core::platform::home_dir(),
             exe: std::env::current_exe().ok(),
         }
     }
