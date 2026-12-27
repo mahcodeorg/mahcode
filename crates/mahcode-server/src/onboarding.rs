@@ -128,6 +128,86 @@ pub(crate) fn codex_status(success: bool, output: &str) -> EngineStatus {
     }
 }
 
+/// Keys Codex works with although `codex login status` may not count them.
+const CODEX_KEY_VARS: [&str; 3] = ["CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN"];
+
+/// Whether Codex may run without its own sign-in: a key in the environment, or
+/// a config that sends it elsewhere than OpenAI's sign-in. `configs` are the
+/// `config.toml` texts, highest precedence first. A config that cannot be
+/// parsed counts as yes, so a working setup is never called signed out.
+pub(crate) fn codex_works_without_login(
+    configs: &[String],
+    env: impl Fn(&str) -> Option<String>,
+) -> bool {
+    if CODEX_KEY_VARS
+        .iter()
+        .any(|name| env(name).is_some_and(|value| !value.trim().is_empty()))
+    {
+        return true;
+    }
+    let Ok(configs) = configs
+        .iter()
+        .map(|text| toml::from_str::<toml::Table>(text))
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return true;
+    };
+    let top = |key: &str| configs.iter().find_map(|config| config.get(key));
+    let entry = |table: &str, name: &str| {
+        configs
+            .iter()
+            .find_map(|config| config.get(table)?.get(name))
+    };
+    // Older Codex versions pick a `[profiles.<name>]` with `profile = "<name>"`.
+    let profile = top("profile")
+        .and_then(toml::Value::as_str)
+        .and_then(|name| entry("profiles", name));
+    let setting = |key: &str| {
+        profile
+            .and_then(|profile| profile.get(key))
+            .or_else(|| top(key))
+            .and_then(toml::Value::as_str)
+            .filter(|value| !value.is_empty())
+    };
+    if setting("openai_base_url").is_some() {
+        return true;
+    }
+    let Some(provider) = setting("model_provider").filter(|id| *id != "openai") else {
+        return false;
+    };
+    // A provider of the user's own needs the OpenAI sign-in only when it says
+    // so and brings no credential itself.
+    entry("model_providers", provider).is_none_or(|declared| {
+        let flag = declared.get("requires_openai_auth");
+        flag.and_then(toml::Value::as_bool) != Some(true)
+            || ["env_key", "experimental_bearer_token", "auth"]
+                .iter()
+                .any(|key| declared.get(key).is_some())
+    })
+}
+
+/// The user's and the system's Codex configs, the user's first. An error means
+/// one exists but cannot be read.
+fn codex_configs() -> std::io::Result<Vec<String>> {
+    let user = crate::codex_discovery::codex_home()
+        .filter(|home| !home.as_os_str().is_empty())
+        .or_else(|| mahcode_core::platform::home_dir_or_account().map(|home| home.join(".codex")));
+    #[cfg(not(windows))]
+    let system = Some(PathBuf::from("/etc/codex"));
+    #[cfg(windows)]
+    let system = std::env::var_os("ProgramData")
+        .map(|data| PathBuf::from(data).join("OpenAI").join("Codex"));
+    let mut configs = Vec::new();
+    for folder in [user, system].into_iter().flatten() {
+        match std::fs::read_to_string(folder.join("config.toml")) {
+            Ok(text) => configs.push(text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(configs)
+}
+
 /// Maps [`crate::antigravity_discovery::AntigravityAuthStatus`] to [`EngineStatus`].
 pub(crate) fn antigravity_status(
     auth: crate::antigravity_discovery::AntigravityAuthStatus,
@@ -183,6 +263,15 @@ async fn codex() -> (EngineStatus, Option<String>) {
             let text = [out.stdout, out.stderr].concat();
             codex_status(out.status.success(), &String::from_utf8_lossy(&text))
         });
+    let without_login = status == EngineStatus::SignedOut
+        && codex_configs().map_or(true, |configs| {
+            codex_works_without_login(&configs, |name| std::env::var(name).ok())
+        });
+    let status = if without_login {
+        EngineStatus::Installed
+    } else {
+        status
+    };
     (status, Some(login_cmd))
 }
 

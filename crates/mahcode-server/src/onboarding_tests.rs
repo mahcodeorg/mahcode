@@ -224,3 +224,60 @@ fn listing_truncates_after_sorting_and_filtering_dotfiles() {
     assert_eq!(listing.folders.len(), MAX_FOLDERS);
     assert_eq!(listing.folders[0].name, "dir-0000");
 }
+
+fn works(configs: &[&str], key: Option<(&str, &str)>) -> bool {
+    let configs: Vec<String> = configs.iter().map(|c| (*c).to_string()).collect();
+    codex_works_without_login(&configs, |name| {
+        key.filter(|(set, _)| *set == name)
+            .map(|(_, value)| value.to_string())
+    })
+}
+
+#[test]
+fn codex_needs_its_sign_in_with_no_config_or_the_openai_provider() {
+    assert!(!works(&[], None));
+    assert!(!works(&[""], None));
+    assert!(!works(&["model = \"gpt-5\"\nmodel_provider = \"openai\""], None));
+}
+
+#[test]
+fn a_set_key_lets_codex_work_and_an_empty_one_does_not() {
+    for name in ["CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN"] {
+        assert!(works(&[], Some((name, "value"))), "{name}");
+        assert!(!works(&[], Some((name, "  "))), "{name}");
+    }
+    assert!(!works(&[], Some(("OTHER_KEY", "value"))));
+}
+
+#[test]
+fn another_provider_or_address_lets_codex_work_without_sign_in() {
+    let custom = "model_provider = \"proxy\"\n[model_providers.proxy]\nbase_url = \"http://x\"";
+    assert!(works(&[custom], None));
+    assert!(works(&["model_provider = \"ollama\""], None));
+    assert!(works(&["openai_base_url = \"http://x\""], None));
+    // The system config counts where the user's is silent, not over it.
+    assert!(works(&["model = \"m\"", custom], None));
+    assert!(!works(&["model_provider = \"openai\"", custom], None));
+}
+
+#[test]
+fn a_provider_that_requires_the_openai_sign_in_stays_signed_out() {
+    let base = "model_provider = \"p\"\n[model_providers.p]\nrequires_openai_auth = true";
+    assert!(!works(&[base], None));
+    assert!(works(&[&format!("{base}\nenv_key = \"P_KEY\"")], None));
+}
+
+#[test]
+fn the_selected_profile_decides_the_provider() {
+    let profiles = "[profiles.local]\nmodel_provider = \"ollama\"\n\
+                    [profiles.plain]\nmodel_provider = \"openai\"";
+    assert!(works(&[&format!("profile = \"local\"\n{profiles}")], None));
+    let back = format!("profile = \"plain\"\nmodel_provider = \"ollama\"\n{profiles}");
+    assert!(!works(&[&back], None));
+    assert!(!works(&[profiles], None), "no profile selected");
+}
+
+#[test]
+fn a_broken_config_never_calls_codex_signed_out() {
+    assert!(works(&["model_provider = "], None));
+}
