@@ -90,14 +90,24 @@ pub fn find_executable_in_dirs(
     dirs: impl IntoIterator<Item = PathBuf>,
 ) -> Option<PathBuf> {
     let pathext = std::env::var("PATHEXT").ok();
-    let candidates = executable_candidates(name, pathext.as_deref(), cfg!(windows));
+    find_executable_in_dirs_with(name, dirs, pathext.as_deref(), cfg!(windows), is_executable_file)
+}
+
+pub(crate) fn find_executable_in_dirs_with(
+    name: &str,
+    dirs: impl IntoIterator<Item = PathBuf>,
+    pathext: Option<&str>,
+    is_windows: bool,
+    is_valid: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let candidates = executable_candidates(name, pathext, is_windows);
     if candidates.is_empty() {
         return None;
     }
     for dir in dirs {
         for candidate in &candidates {
             let path = dir.join(candidate);
-            if is_executable_file(&path) {
+            if is_valid(&path) {
                 return Some(path);
             }
         }
@@ -105,18 +115,54 @@ pub fn find_executable_in_dirs(
     None
 }
 
+/// Standard OS-specific directories where user-installed CLIs commonly live.
+///
+/// On Unix, returns `/usr/local/bin` and `/opt/homebrew/bin`.
+/// On Windows, returns `%APPDATA%\npm` and `%LOCALAPPDATA%\Programs` when set
+/// and non-empty.
+#[must_use]
+pub fn standard_bin_dirs() -> Vec<PathBuf> {
+    #[cfg(unix)]
+    {
+        vec![
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/opt/homebrew/bin"),
+        ]
+    }
+    #[cfg(windows)]
+    {
+        let mut dirs = Vec::new();
+        if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+            dirs.push(PathBuf::from(appdata).join("npm"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            dirs.push(PathBuf::from(local).join("Programs"));
+        }
+        dirs
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Vec::new()
+    }
+}
+
 /// Builds candidate filenames for executable lookup on Unix or Windows.
 ///
-/// On Unix, returns `[name]`. On Windows, returns `[name]` if `name` already
-/// has an extension; otherwise returns `[name]` followed by `name` with each
-/// extension from `PATHEXT` (defaulting to `.COM;.EXE;.BAT;.CMD` when unset or
-/// empty) in priority order.
+/// On Unix, returns `[name]`.
+///
+/// On Windows, parses `PATHEXT` (defaulting to `.COM;.EXE;.BAT;.CMD` when unset
+/// or empty). If `name` already ends with one of those extensions (ASCII
+/// case-insensitive — not `Path::extension()`, so dotted names like `tool-1.2`
+/// are still expanded), returns `[name]`. Otherwise returns only
+/// `[format!("{name}{ext}") for ext in pathext]` in priority order, omitting
+/// the bare extensionless name so unrunnable Unix shell scripts (such as npm's
+/// `claude` shim next to `claude.cmd`) are never selected.
 #[must_use]
 pub fn executable_candidates(name: &str, pathext: Option<&str>, is_windows: bool) -> Vec<String> {
     if name.is_empty() {
         return Vec::new();
     }
-    if !is_windows || Path::new(name).extension().is_some() {
+    if !is_windows {
         return vec![name.to_string()];
     }
 
@@ -137,12 +183,15 @@ pub fn executable_candidates(name: &str, pathext: Option<&str>, is_windows: bool
         exts = DEFAULT_PATHEXT.split(';').map(str::to_string).collect();
     }
 
-    let mut candidates = Vec::with_capacity(1 + exts.len());
-    candidates.push(name.to_string());
-    for ext in exts {
-        candidates.push(format!("{name}{ext}"));
+    let lower = name.to_ascii_lowercase();
+    if exts
+        .iter()
+        .any(|ext| lower.ends_with(&ext.to_ascii_lowercase()))
+    {
+        return vec![name.to_string()];
     }
-    candidates
+
+    exts.into_iter().map(|ext| format!("{name}{ext}")).collect()
 }
 
 /// Returns `true` if `path` ends with `.cmd` or `.bat` (ASCII case-insensitive).

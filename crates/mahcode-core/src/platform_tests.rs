@@ -1,5 +1,6 @@
 use super::{
-    executable_candidates, find_executable_in_dirs, home_dir_from, is_windows_batch_script,
+    executable_candidates, find_executable_in_dirs, find_executable_in_dirs_with, home_dir_from,
+    is_windows_batch_script,
 };
 use std::ffi::OsStr;
 use std::fs;
@@ -83,19 +84,30 @@ fn executable_candidates_on_unix_returns_name_only() {
 fn executable_candidates_on_windows_uses_default_and_custom_pathext() {
     assert_eq!(
         executable_candidates("agy", None, true),
-        vec!["agy", "agy.COM", "agy.EXE", "agy.BAT", "agy.CMD"]
+        vec!["agy.COM", "agy.EXE", "agy.BAT", "agy.CMD"]
     );
     assert_eq!(
         executable_candidates("agy", Some(""), true),
-        vec!["agy", "agy.COM", "agy.EXE", "agy.BAT", "agy.CMD"]
+        vec!["agy.COM", "agy.EXE", "agy.BAT", "agy.CMD"]
     );
     assert_eq!(
         executable_candidates("agy", Some(" ; "), true),
-        vec!["agy", "agy.COM", "agy.EXE", "agy.BAT", "agy.CMD"]
+        vec!["agy.COM", "agy.EXE", "agy.BAT", "agy.CMD"]
     );
     assert_eq!(
         executable_candidates("claude", Some(".exe;.cmd;BAT"), true),
-        vec!["claude", "claude.exe", "claude.cmd", "claude.BAT"]
+        vec!["claude.exe", "claude.cmd", "claude.BAT"]
+    );
+    // Dotted names like `tool-1.2` do not end in a PATHEXT extension, so they
+    // must still be expanded rather than treated as already having an extension.
+    assert_eq!(
+        executable_candidates("tool-1.2", None, true),
+        vec![
+            "tool-1.2.COM",
+            "tool-1.2.EXE",
+            "tool-1.2.BAT",
+            "tool-1.2.CMD"
+        ]
     );
     assert_eq!(
         executable_candidates("codex.exe", Some(".COM;.EXE;.BAT;.CMD"), true),
@@ -110,6 +122,42 @@ fn executable_candidates_on_windows_uses_default_and_custom_pathext() {
         vec!["script.bat"]
     );
     assert!(executable_candidates("", None, true).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn windows_lookup_skips_bare_npm_shim_and_prefers_exe_over_cmd() {
+    let tmp = TempDirGuard::new("mahcode-platform-win-test");
+    let dir = tmp.path();
+
+    // Simulate npm installing bare shell script `claude`, `claude.cmd`, and `claude.ps1`.
+    let bare = dir.join("claude");
+    let cmd = dir.join("claude.CMD");
+    let ps1 = dir.join("claude.ps1");
+    fs::write(&bare, "#!/bin/sh\n").unwrap();
+    fs::write(&cmd, "@echo off\n").unwrap();
+    fs::write(&ps1, "Write-Host hi\n").unwrap();
+
+    let found_cmd = find_executable_in_dirs_with(
+        "claude",
+        [dir.to_path_buf()],
+        None,
+        true,
+        |p| p.is_file(),
+    );
+    assert_eq!(found_cmd, Some(cmd));
+
+    // When `claude.EXE` is also present, it must win ahead of `.BAT` / `.CMD`.
+    let exe = dir.join("claude.EXE");
+    fs::write(&exe, "MZ").unwrap();
+    let found_exe = find_executable_in_dirs_with(
+        "claude",
+        [dir.to_path_buf()],
+        None,
+        true,
+        |p| p.is_file(),
+    );
+    assert_eq!(found_exe, Some(exe));
 }
 
 #[test]

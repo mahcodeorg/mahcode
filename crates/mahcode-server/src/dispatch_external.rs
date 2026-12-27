@@ -146,20 +146,7 @@ pub fn find_claude_binary() -> Option<std::path::PathBuf> {
     if let Some(home) = mahcode_core::platform::home_dir() {
         fallback_dirs.push(home.join(".local/bin"));
     }
-    #[cfg(unix)]
-    {
-        fallback_dirs.push(std::path::PathBuf::from("/usr/local/bin"));
-        fallback_dirs.push(std::path::PathBuf::from("/opt/homebrew/bin"));
-    }
-    #[cfg(windows)]
-    {
-        if let Some(appdata) = std::env::var_os("APPDATA") {
-            fallback_dirs.push(std::path::PathBuf::from(appdata).join("npm"));
-        }
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            fallback_dirs.push(std::path::PathBuf::from(local).join("Programs"));
-        }
-    }
+    fallback_dirs.extend(mahcode_core::platform::standard_bin_dirs());
     mahcode_core::platform::find_executable_in_dirs("claude", fallback_dirs)
 }
 
