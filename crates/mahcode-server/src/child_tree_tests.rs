@@ -1,6 +1,6 @@
 //! Unit tests for [`crate::child_tree`].
 
-use super::{adopt, prepare};
+use super::{adopt, output, prepare};
 use tokio::process::Command;
 
 #[cfg(unix)]
@@ -33,6 +33,27 @@ async fn prepare_and_adopt_allow_child_to_run_and_exit() {
     drop(guard);
 }
 
+#[tokio::test]
+async fn output_collects_child_stdout_and_status() {
+    #[cfg(unix)]
+    let mut cmd = {
+        let mut c = Command::new("echo");
+        c.arg("hello-child-tree");
+        c
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "echo", "hello-child-tree"]);
+        c
+    };
+
+    let out = output(&mut cmd).await.expect("run child via output helper");
+    assert!(out.status.success(), "expected zero exit, got {:?}", out.status);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("hello-child-tree"), "unexpected stdout: {stdout:?}");
+}
+
 #[cfg(windows)]
 mod windows_grandchild_tests {
     use std::process::Stdio;
@@ -41,7 +62,7 @@ mod windows_grandchild_tests {
     use tokio::io::{AsyncBufReadExt, BufReader};
     use tokio::process::Command;
 
-    use super::super::{ChildTreeGuard, adopt, prepare};
+    use super::super::{ChildTreeGuard, adopt, output, prepare};
 
     const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -135,6 +156,45 @@ mod windows_grandchild_tests {
         );
         drop(guard);
         wait_until("grandchild killed when guard drops after child exit", || {
+            !running(grandchild_pid)
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn dropping_output_future_terminates_grandchild() {
+        let temp = tempfile::TempDir::new().expect("temp dir");
+        let pid_file = temp.path().join("grandchild.pid");
+        let pid_file_str = pid_file.display().to_string().replace('\'', "''");
+        let script = format!(
+            "$p = Start-Process ping.exe -ArgumentList '-n','90','127.0.0.1' -WindowStyle Hidden -PassThru; \
+             Set-Content -Path '{pid_file_str}' -Value $p.Id -NoNewline; \
+             Start-Sleep -Seconds 90"
+        );
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-Command", &script]);
+
+        let mut fut = Box::pin(output(&mut cmd));
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        let grandchild_pid: u32 = loop {
+            if let Ok(text) = std::fs::read_to_string(&pid_file)
+                && let Ok(pid) = text.trim().parse::<u32>()
+            {
+                break pid;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for grandchild pid file"
+            );
+            tokio::select! {
+                res = &mut fut => panic!("output finished early: {res:?}"),
+                _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+            }
+        };
+
+        assert!(running(grandchild_pid), "grandchild should be running before drop");
+        drop(fut);
+        wait_until("grandchild killed when output future drops", || {
             !running(grandchild_pid)
         })
         .await;

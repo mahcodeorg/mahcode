@@ -511,7 +511,7 @@ pub(crate) async fn run_warmup_with_bin(
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
     cmd.kill_on_drop(true);
-    match tokio::time::timeout(WARMUP_TIMEOUT, cmd.output()).await {
+    match tokio::time::timeout(WARMUP_TIMEOUT, crate::child_tree::output(&mut cmd)).await {
         Ok(Ok(output)) if output.status.success() => Ok(()),
         Ok(Ok(output)) => {
             let stderr = truncate_detail(&String::from_utf8_lossy(&output.stderr));

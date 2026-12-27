@@ -140,7 +140,7 @@ pub(crate) async fn fetch_cli_quota_summary_from(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    let output = tokio::time::timeout(AGY_USAGE_TIMEOUT, cmd.output())
+    let output = tokio::time::timeout(AGY_USAGE_TIMEOUT, crate::child_tree::output(&mut cmd))
         .await
         .map_err(|_| QuotaError::Client("agy usage timed out".to_string()))?
         .map_err(|e| QuotaError::Client(format!("failed to run agy usage: {e}")))?;

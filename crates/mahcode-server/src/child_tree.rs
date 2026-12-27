@@ -51,6 +51,32 @@ pub(crate) fn adopt(child: &mut Child) -> std::io::Result<ChildTreeGuard> {
     }
 }
 
+/// Run `command` to completion and collect its output, keeping its Windows job
+/// object guard alive until it exits or the future is dropped.
+///
+/// On Windows, `stdin` is set to `Stdio::null()` and `stdout`/`stderr` are
+/// piped to match `Command::output()` semantics, `prepare` sets
+/// `CREATE_SUSPENDED | CREATE_NO_WINDOW`, and dropping the future (for example
+/// on timeout) drops the [`ChildTreeGuard`], terminating the entire process
+/// tree. On Unix this is a thin wrapper around `command.output().await`.
+pub(crate) async fn output(command: &mut Command) -> std::io::Result<std::process::Output> {
+    #[cfg(not(windows))]
+    {
+        command.output().await
+    }
+    #[cfg(windows)]
+    {
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        prepare(command);
+        let mut child = command.spawn()?;
+        let _guard = adopt(&mut child)?;
+        child.wait_with_output().await
+    }
+}
+
 impl ChildTreeGuard {
     /// Terminate the entire process tree on Windows. No-op on Unix.
     #[inline]

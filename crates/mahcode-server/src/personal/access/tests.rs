@@ -641,6 +641,9 @@ fn the_notice_says_what_was_decided() {
     );
 }
 
+// On Windows, `dispatch_turn_locked` refuses turns for locked personal bots
+// via `sandbox::turn_refusal_for` before `engine_switch::prepare` runs, so
+// engine-switch summarization never starts for this bot.
 #[cfg(unix)]
 #[tokio::test]
 async fn an_answer_during_a_switch_summary_waits_and_arrives_once() {

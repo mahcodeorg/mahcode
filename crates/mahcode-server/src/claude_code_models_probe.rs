@@ -78,15 +78,19 @@ pub async fn probe_claude_models(binary: &Path) -> Option<Vec<ClaudeModelEntry>>
 async fn run_probe(binary: &Path) -> Option<Vec<ClaudeModelEntry>> {
     let mut cmd = Command::new(binary);
     crate::claude_auth::apply(&mut cmd).await;
-    let mut child = cmd
-        .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
+    cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    crate::child_tree::prepare(&mut cmd);
+    let mut child = cmd
         .spawn()
         .map_err(|e| tracing::warn!(error = %e, "failed to spawn claude for model probe"))
+        .ok()?;
+    let _tree_guard = crate::child_tree::adopt(&mut child)
+        .map_err(|e| tracing::warn!(error = %e, "failed to adopt claude model probe into process tree"))
         .ok()?;
     {
         let mut stdin = child.stdin.take()?;
