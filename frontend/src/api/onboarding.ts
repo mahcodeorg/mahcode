@@ -14,7 +14,7 @@ export type EngineStatus = 'ready' | 'signed_out' | 'installed' | 'not_found';
 export type CliEngineId = 'claude-code' | 'codex' | 'antigravity';
 
 export interface OnboardingSetup {
-  engines: { id: CliEngineId; status: EngineStatus }[];
+  engines: { id: CliEngineId; status: EngineStatus; login_command?: string }[];
   /** What background jobs use while no utility model is chosen. */
   default_model: string | null;
   utility_model: string | null;

@@ -71,6 +71,18 @@ fn engine_answers_are_read_and_unknown_ones_are_not_guessed() {
         codex_status(false, "unrecognized subcommand"),
         EngineStatus::Installed
     );
+    assert_eq!(
+        antigravity_status(crate::antigravity_discovery::AntigravityAuthStatus::SignedIn),
+        EngineStatus::Ready
+    );
+    assert_eq!(
+        antigravity_status(crate::antigravity_discovery::AntigravityAuthStatus::SignedOut),
+        EngineStatus::SignedOut
+    );
+    assert_eq!(
+        antigravity_status(crate::antigravity_discovery::AntigravityAuthStatus::Unknown),
+        EngineStatus::Installed
+    );
 }
 
 #[test]

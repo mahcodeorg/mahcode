@@ -15,21 +15,7 @@ use serde_json::Value;
 
 /// Locates the `codex` CLI binary if installed.
 pub fn find_codex_binary() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("MAHCODE_CODEX_BIN") {
-        let p = PathBuf::from(path);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    if let Some(found) = mahcode_core::platform::find_executable_in_path("codex") {
-        return Some(found);
-    }
-    let mut fallback_dirs = Vec::new();
-    if let Some(home) = mahcode_core::platform::home_dir_or_account() {
-        fallback_dirs.push(home.join(".local/bin"));
-    }
-    fallback_dirs.extend(mahcode_core::platform::standard_bin_dirs());
-    mahcode_core::platform::find_executable_in_dirs("codex", fallback_dirs)
+    crate::cli_command::find_engine_binary("MAHCODE_CODEX_BIN", "codex")
 }
 
 /// Returns true if the `codex` CLI is installed.

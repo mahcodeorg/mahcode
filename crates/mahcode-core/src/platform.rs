@@ -113,6 +113,57 @@ pub fn find_executable_in_dirs(
     find_executable_in_dirs_with(name, dirs, pathext.as_deref(), cfg!(windows), is_executable_file)
 }
 
+/// Searches `dirs` in order for an executable matching `name`.
+///
+/// On Unix, returns the first matching executable (exact order).
+/// On Windows, prefers a native executable (`.exe`, `.com`, etc.) over an npm
+/// `.cmd` / `.bat` shim even if the shim appears earlier in `dirs`, falling
+/// back to the first `.cmd` / `.bat` shim only when no native executable exists.
+#[must_use]
+pub fn find_executable_preferring_native(
+    name: &str,
+    dirs: impl IntoIterator<Item = PathBuf>,
+) -> Option<PathBuf> {
+    let pathext = std::env::var("PATHEXT").ok();
+    find_executable_preferring_native_with(
+        name,
+        dirs,
+        pathext.as_deref(),
+        cfg!(windows),
+        is_executable_file,
+    )
+}
+
+pub(crate) fn find_executable_preferring_native_with(
+    name: &str,
+    dirs: impl IntoIterator<Item = PathBuf>,
+    pathext: Option<&str>,
+    is_windows: bool,
+    is_valid: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let candidates = executable_candidates(name, pathext, is_windows);
+    if candidates.is_empty() {
+        return None;
+    }
+    let mut shim_fallback: Option<PathBuf> = None;
+    for dir in dirs {
+        for candidate in &candidates {
+            let path = dir.join(candidate);
+            if !is_valid(&path) {
+                continue;
+            }
+            if is_windows && is_windows_batch_script(&path) {
+                if shim_fallback.is_none() {
+                    shim_fallback = Some(path);
+                }
+                continue;
+            }
+            return Some(path);
+        }
+    }
+    shim_fallback
+}
+
 pub(crate) fn find_executable_in_dirs_with(
     name: &str,
     dirs: impl IntoIterator<Item = PathBuf>,

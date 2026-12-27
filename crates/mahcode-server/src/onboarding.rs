@@ -101,6 +101,8 @@ pub(crate) enum EngineStatus {
 pub(crate) struct Engine {
     pub id: &'static str,
     pub status: EngineStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login_command: Option<String>,
 }
 
 /// `claude auth status` prints JSON with `loggedIn`.
@@ -126,6 +128,17 @@ pub(crate) fn codex_status(success: bool, output: &str) -> EngineStatus {
     }
 }
 
+/// Maps [`crate::antigravity_discovery::AntigravityAuthStatus`] to [`EngineStatus`].
+pub(crate) fn antigravity_status(
+    auth: crate::antigravity_discovery::AntigravityAuthStatus,
+) -> EngineStatus {
+    match auth {
+        crate::antigravity_discovery::AntigravityAuthStatus::SignedIn => EngineStatus::Ready,
+        crate::antigravity_discovery::AntigravityAuthStatus::SignedOut => EngineStatus::SignedOut,
+        crate::antigravity_discovery::AntigravityAuthStatus::Unknown => EngineStatus::Installed,
+    }
+}
+
 async fn output_of(mut command: tokio::process::Command) -> Option<std::process::Output> {
     command.stdin(Stdio::null()).kill_on_drop(true);
     tokio::time::timeout(STATUS_TIMEOUT, crate::child_tree::output(&mut command))
@@ -134,56 +147,75 @@ async fn output_of(mut command: tokio::process::Command) -> Option<std::process:
         .ok()
 }
 
-async fn claude() -> EngineStatus {
+fn engine_login_cmd(
+    engine: crate::dispatch_external::ExternalEngineKind,
+    bin: &Path,
+) -> String {
+    crate::dispatch_external::engine_login_command(engine, bin)
+}
+
+async fn claude() -> (EngineStatus, Option<String>) {
     let Some(binary) = crate::dispatch_external::find_claude_binary() else {
-        return EngineStatus::NotFound;
+        return (EngineStatus::NotFound, None);
     };
-    let mut command = tokio::process::Command::new(binary);
+    let login_cmd = engine_login_cmd(crate::dispatch_external::ExternalEngineKind::ClaudeCode, &binary);
+    let mut command = crate::cli_command::command_for(&binary);
     crate::claude_auth::apply(&mut command).await;
     command.args(["auth", "status"]);
-    output_of(command)
+    let status = output_of(command)
         .await
         .map_or(EngineStatus::Installed, |out| {
             claude_status(&String::from_utf8_lossy(&out.stdout))
-        })
+        });
+    (status, Some(login_cmd))
 }
 
-async fn codex() -> EngineStatus {
+async fn codex() -> (EngineStatus, Option<String>) {
     let Some(binary) = crate::codex_discovery::find_codex_binary() else {
-        return EngineStatus::NotFound;
+        return (EngineStatus::NotFound, None);
     };
-    let mut command = tokio::process::Command::new(binary);
+    let login_cmd = engine_login_cmd(crate::dispatch_external::ExternalEngineKind::Codex, &binary);
+    let mut command = crate::cli_command::command_for(&binary);
     command.args(["login", "status"]);
-    output_of(command)
+    let status = output_of(command)
         .await
         .map_or(EngineStatus::Installed, |out| {
             let text = [out.stdout, out.stderr].concat();
             codex_status(out.status.success(), &String::from_utf8_lossy(&text))
-        })
+        });
+    (status, Some(login_cmd))
 }
 
-/// `agy` has no way to ask whether it is signed in.
-fn antigravity() -> EngineStatus {
-    match crate::antigravity_discovery::find_agy_binary() {
-        Some(_) => EngineStatus::Installed,
-        None => EngineStatus::NotFound,
-    }
+/// Checks `agy login --status` (fresh, never cached) to tell Ready vs SignedOut.
+async fn antigravity() -> (EngineStatus, Option<String>) {
+    let Some(binary) = crate::antigravity_discovery::find_agy_binary() else {
+        return (EngineStatus::NotFound, None);
+    };
+    let login_cmd = engine_login_cmd(crate::dispatch_external::ExternalEngineKind::Antigravity, &binary);
+    let auth = crate::antigravity_discovery::antigravity_auth_status_uncached(&binary).await;
+    (antigravity_status(auth), Some(login_cmd))
 }
 
 pub(crate) async fn engines() -> Vec<Engine> {
-    let (claude, codex) = tokio::join!(claude(), codex());
+    // Always re-check auth state when the setup screen refreshes ("Check again").
+    crate::antigravity_discovery::clear_antigravity_auth_cache();
+    let ((claude_status, claude_cmd), (codex_status, codex_cmd), (agy_status, agy_cmd)) =
+        tokio::join!(claude(), codex(), antigravity());
     vec![
         Engine {
             id: "claude-code",
-            status: claude,
+            status: claude_status,
+            login_command: claude_cmd,
         },
         Engine {
             id: "codex",
-            status: codex,
+            status: codex_status,
+            login_command: codex_cmd,
         },
         Engine {
             id: "antigravity",
-            status: antigravity(),
+            status: agy_status,
+            login_command: agy_cmd,
         },
     ]
 }

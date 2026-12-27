@@ -79,6 +79,65 @@ pub fn ensure_inside_managed_root(
     }
 }
 
+/// Returns `true` when Git reports the directory is no longer a registered
+/// working tree (e.g. after a previous delete was interrupted mid-way).
+pub(crate) fn is_not_a_working_tree_error(msg: &str) -> bool {
+    msg.to_ascii_lowercase().contains("is not a working tree")
+}
+
+/// Returns `true` when an I/O error indicates the directory is locked/in use on
+/// Windows (`PermissionDenied`, `ERROR_ACCESS_DENIED` = 5, or
+/// `ERROR_SHARING_VIOLATION` = 32).
+#[cfg(any(windows, test))]
+pub(crate) fn is_in_use_io_error(err: &std::io::Error) -> bool {
+    err.kind() == std::io::ErrorKind::PermissionDenied
+        || matches!(err.raw_os_error(), Some(5 | 32))
+}
+
+/// Friendly error message when a workspace folder is held open by another
+/// program or terminal.
+#[cfg(windows)]
+pub(crate) fn in_use_message(dir: &Path) -> String {
+    format!(
+        "This workspace folder is in use by another program or terminal ({}). Close it and try again.",
+        dir.display()
+    )
+}
+
+/// On Windows, atomically rename `dir` to a sibling probe name and back BEFORE
+/// deleting any files or unregistering from Git. If any process has its CWD or
+/// an open handle inside `dir` (or any subdirectory), the rename fails
+/// immediately without touching a single file or Git metadata.
+#[cfg(windows)]
+fn probe_not_in_use(dir: &Path) -> Result<(), WorkspaceLifecycleError> {
+    let Some(parent) = dir.parent() else {
+        return Ok(());
+    };
+    let probe = parent.join(format!(".mahcode-probe-{}", uuid::Uuid::new_v4().simple()));
+    if let Err(err) = std::fs::rename(dir, &probe) {
+        if is_in_use_io_error(&err) {
+            return Err(WorkspaceLifecycleError::InUse(in_use_message(dir)));
+        }
+        return Err(WorkspaceLifecycleError::Io(err));
+    }
+    if let Err(restore_err) = std::fs::rename(&probe, dir) {
+        return Err(WorkspaceLifecycleError::Io(std::io::Error::new(
+            restore_err.kind(),
+            format!(
+                "workspace probe succeeded but restoring '{}' from '{}' failed: {restore_err}",
+                dir.display(),
+                probe.display()
+            ),
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn probe_not_in_use(_dir: &Path) -> Result<(), WorkspaceLifecycleError> {
+    Ok(())
+}
+
 /// Remove a managed git worktree and delete its branch when merged (or `force`).
 pub async fn remove_managed_worktree(
     project_path: &Path,
@@ -88,6 +147,9 @@ pub async fn remove_managed_worktree(
     force: bool,
 ) -> Result<(), WorkspaceLifecycleError> {
     if worktree_path.exists() {
+        // Pre-flight check on Windows before deleting any files or touching Git.
+        probe_not_in_use(worktree_path)?;
+
         let wt_str = worktree_path.to_string_lossy().to_string();
         let res = if force {
             run_git(project_path, &["worktree", "remove", "--force", &wt_str]).await
@@ -99,7 +161,33 @@ pub async fn remove_managed_worktree(
             if !force && msg.to_lowercase().contains("modified or untracked") {
                 return Err(WorkspaceLifecycleError::Dirty(msg));
             }
-            return Err(WorkspaceLifecycleError::Git(err));
+            if is_not_a_working_tree_error(&msg) {
+                // Recovery for an already half-deleted managed workspace:
+                // prune stale Git metadata, verify the leftover folder is not
+                // in use, and clean it up safely.
+                let _ = run_git_raw(
+                    project_path,
+                    &["worktree", "prune"],
+                    &GitRunOptions::default(),
+                )
+                .await;
+                probe_not_in_use(worktree_path)?;
+                if let Err(rm_err) = std::fs::remove_dir_all(worktree_path) {
+                    #[cfg(windows)]
+                    if is_in_use_io_error(&rm_err) {
+                        return Err(WorkspaceLifecycleError::InUse(in_use_message(worktree_path)));
+                    }
+                    if rm_err.kind() != std::io::ErrorKind::NotFound {
+                        return Err(WorkspaceLifecycleError::Io(rm_err));
+                    }
+                }
+            } else {
+                #[cfg(windows)]
+                if msg.to_ascii_lowercase().contains("permission denied") {
+                    return Err(WorkspaceLifecycleError::InUse(in_use_message(worktree_path)));
+                }
+                return Err(WorkspaceLifecycleError::Git(err));
+            }
         }
     } else {
         let _ = run_git_raw(

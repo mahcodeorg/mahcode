@@ -133,21 +133,59 @@ pub(crate) fn validate_external_dispatch(
 
 /// Locates the `claude` CLI binary if installed.
 pub fn find_claude_binary() -> Option<std::path::PathBuf> {
-    if let Ok(path) = std::env::var("MAHCODE_CLAUDE_BIN") {
-        let p = std::path::PathBuf::from(path);
-        if p.exists() {
-            return Some(p);
+    crate::cli_command::find_engine_binary("MAHCODE_CLAUDE_BIN", "claude")
+}
+
+/// Formats a runnable login command for `engine`, using its short CLI name
+/// when `bin`'s directory is on the fresh `PATH` or the full path (quoted when
+/// it contains spaces) otherwise.
+pub(crate) fn login_command_for_binary(
+    short_name: &str,
+    login_args: &str,
+    bin: &Path,
+    on_path: bool,
+) -> String {
+    if on_path {
+        format!("{short_name} {login_args}")
+    } else {
+        let display = bin.display().to_string();
+        let quoted = if display.contains(char::is_whitespace) {
+            format!("\"{display}\"")
+        } else {
+            display
+        };
+        format!("{quoted} {login_args}")
+    }
+}
+
+/// Returns the user-facing login command for an external engine binary.
+pub(crate) fn engine_login_command(engine: ExternalEngineKind, bin: &Path) -> String {
+    let login_args = match engine {
+        ExternalEngineKind::ClaudeCode => "auth login",
+        ExternalEngineKind::Codex => "login",
+        ExternalEngineKind::Antigravity => "login",
+    };
+    let on_path = crate::windows_path::is_dir_on_fresh_path(bin);
+    login_command_for_binary(engine.binary_name(), login_args, bin, on_path)
+}
+
+/// Rewrites misleading external-CLI sign-out messages into actionable
+/// commands that actually work outside mahcode.
+pub(crate) fn rewrite_external_error(
+    engine: ExternalEngineKind,
+    bin: &Path,
+    raw: String,
+) -> String {
+    if engine == ExternalEngineKind::ClaudeCode {
+        let lower = raw.to_ascii_lowercase();
+        if lower.contains("please run /login") || lower.contains("run /login") {
+            let cmd = engine_login_command(engine, bin);
+            return format!(
+                "Claude Code is not signed in. Run `{cmd}` in a terminal, then try again."
+            );
         }
     }
-    if let Some(found) = mahcode_core::platform::find_executable_in_path("claude") {
-        return Some(found);
-    }
-    let mut fallback_dirs = Vec::new();
-    if let Some(home) = mahcode_core::platform::home_dir() {
-        fallback_dirs.push(home.join(".local/bin"));
-    }
-    fallback_dirs.extend(mahcode_core::platform::standard_bin_dirs());
-    mahcode_core::platform::find_executable_in_dirs("claude", fallback_dirs)
+    raw
 }
 
 /// Detects if the current turn should be handled by an external engine.
@@ -308,6 +346,16 @@ pub(crate) async fn run_external_turn(
         && let Some(reason) = crate::personal::lock::sandbox::turn_refusal_for(std::env::consts::OS)
     {
         crate::dispatch::publish_error(&state.event_bus, session_id, reason.to_string());
+        return;
+    }
+    if engine == ExternalEngineKind::Antigravity
+        && !crate::antigravity_discovery::is_antigravity_signed_in(&bin).await
+    {
+        let cmd = engine_login_command(engine, &bin);
+        let error = format!(
+            "Antigravity is not signed in. Run `{cmd}` in a terminal, then try again."
+        );
+        fail_to_start(&state, session_id, "signed_out", error);
         return;
     }
     let (cancel_token, mut steer_rx, waiting) = register_controls(&state, session_id, &workspace_root);
@@ -590,11 +638,12 @@ pub(crate) async fn run_external_turn(
             .or_else(|| stdout_refusal.clone())
             .or_else(|| fatal_stderr.clone())
             .or_else(|| crate::quota_block::detect_quota_refusal(engine, &stderr));
-        let error = turn.last_error.clone().or(refusal)
+        let raw_error = turn.last_error.clone().or(refusal)
             .or(stdout_refusal)
             .or(fatal_stderr).or_else(|| crate::quota_block::detect_quota_refusal(engine, &stderr))
             .or_else(|| (!stderr.is_empty()).then_some(stderr))
             .unwrap_or_else(|| format!("{} exited without a final message", engine.display_name()));
+        let error = rewrite_external_error(engine, &bin, raw_error);
         let provider = crate::quota_block::engine_to_provider(engine);
         let cached_usage = crate::bot_quota_resume::read_cached_provider_usage(&state, provider);
         let raw_failed = !turn.turn_succeeded

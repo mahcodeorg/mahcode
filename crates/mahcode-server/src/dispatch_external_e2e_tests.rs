@@ -72,7 +72,7 @@ fn fake_agy(dir: &TempDir) -> std::path::PathBuf {
         "content": format!("[Message] sender=system content=Subagent {CHILD_CONV} has gone idle. This was the most recent response: BANANA"),
     });
     let script = format!(
-        "#!/bin/sh\nread -r p1\nprintf '%s\\n' \"$p1\" >> '{log}'\nmkdir -p '{logs}'\n{first}printf '%s\\n' '{r1}'\nif ! read -r p2; then echo EOF >> '{log}'; exit 0; fi\nprintf '%s\\n' \"$p2\" >> '{log}'\nprintf '%s\\n' '{notice}' >> '{logs}/transcript_full.jsonl'\nprintf '%s\\n' '{sys}'\nprintf '%s\\n' '{reply}'\nprintf '%s\\n' '{r2}'\nwhile read -r rest; do :; done\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"login\" ] && [ \"$2\" = \"--status\" ]; then exit 0; fi\nread -r p1\nprintf '%s\\n' \"$p1\" >> '{log}'\nmkdir -p '{logs}'\n{first}printf '%s\\n' '{r1}'\nif ! read -r p2; then echo EOF >> '{log}'; exit 0; fi\nprintf '%s\\n' \"$p2\" >> '{log}'\nprintf '%s\\n' '{notice}' >> '{logs}/transcript_full.jsonl'\nprintf '%s\\n' '{sys}'\nprintf '%s\\n' '{reply}'\nprintf '%s\\n' '{r2}'\nwhile read -r rest; do :; done\nexit 0\n",
         log = log.display(),
         logs = logs.display(),
         r1 = r#"{"event":"result","result":{"status":"SUCCESS","response":"Launched."}}"#,
@@ -93,7 +93,7 @@ fn fake_agy_single(dir: &TempDir) -> std::path::PathBuf {
         format!(r#"{{"event":"step_update","step_update":{{"conversation_id":"{PARENT_CONV}","step_index":{idx},{body}}}}}"#)
     };
     let script = format!(
-        "#!/bin/sh\nread -r p1\nprintf '%s\\n' \"$p1\" >> '{log}'\nprintf '%s\\n' '{{\"event\":\"init\",\"conversation_id\":\"{PARENT_CONV}\"}}'\nprintf '%s\\n' '{reply}'\nprintf '%s\\n' '{r1}'\nwhile read -r rest; do :; done\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"login\" ] && [ \"$2\" = \"--status\" ]; then exit 0; fi\nread -r p1\nprintf '%s\\n' \"$p1\" >> '{log}'\nprintf '%s\\n' '{{\"event\":\"init\",\"conversation_id\":\"{PARENT_CONV}\"}}'\nprintf '%s\\n' '{reply}'\nprintf '%s\\n' '{r1}'\nwhile read -r rest; do :; done\nexit 0\n",
         log = log.display(),
         reply = step(6, r#""state":"ACTIVE","step_type":"agent_response","text_delta":"Continued.""#),
         r1 = r#"{"event":"result","result":{"status":"SUCCESS","response":"Continued."}}"#,

@@ -142,3 +142,91 @@ async fn remove_deletes_unmerged_branch_when_forced() {
         "unmerged branch should be deleted when force is true"
     );
 }
+
+#[tokio::test]
+async fn remove_refuses_dirty_worktree_without_force() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (repo, _origin) = init_repo_with_origin(tmp.path());
+    let wt = tmp.path().join("wt").join("dirty");
+    let branch = "mahcode/dirty";
+
+    create_managed_worktree(&repo, &wt, branch, "origin/main", false)
+        .await
+        .expect("create worktree");
+    std::fs::write(wt.join("untracked.txt"), "unsaved\n").expect("write dirty file");
+
+    let err = remove_managed_worktree(&repo, &wt, Some(branch), Some("origin/main"), false)
+        .await
+        .expect_err("dirty worktree must fail without force");
+    assert!(
+        matches!(err, crate::workspace_create::WorkspaceLifecycleError::Dirty(_)),
+        "expected Dirty error, got: {err:?}"
+    );
+    assert!(wt.exists(), "dirty worktree must stay intact");
+}
+
+#[tokio::test]
+async fn remove_recovers_half_deleted_worktree_dir_not_registered_in_git() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (repo, _origin) = init_repo_with_origin(tmp.path());
+    let leftover = tmp.path().join("wt").join("half-deleted");
+    std::fs::create_dir_all(&leftover).expect("mkdir leftover");
+    std::fs::write(leftover.join("stale.txt"), "leftover\n").expect("write leftover");
+
+    // Not registered as a git worktree: retry should prune and clean up cleanly.
+    remove_managed_worktree(&repo, &leftover, None, Some("origin/main"), true)
+        .await
+        .expect("half-deleted retry should succeed");
+    assert!(!leftover.exists(), "leftover directory should be removed");
+}
+
+#[test]
+fn detects_in_use_io_errors_and_not_working_tree_message() {
+    use super::{is_in_use_io_error, is_not_a_working_tree_error};
+    assert!(is_not_a_working_tree_error(
+        "fatal: 'C:/wt/foo' is not a working tree"
+    ));
+    assert!(!is_not_a_working_tree_error("fatal: modified or untracked"));
+
+    assert!(is_in_use_io_error(&std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "denied"
+    )));
+    assert!(is_in_use_io_error(&std::io::Error::from_raw_os_error(32)));
+    assert!(is_in_use_io_error(&std::io::Error::from_raw_os_error(5)));
+    assert!(!is_in_use_io_error(&std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "missing"
+    )));
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_remove_refuses_in_use_worktree_before_deleting_anything() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (repo, _origin) = init_repo_with_origin(tmp.path());
+    let wt = tmp.path().join("wt").join("in-use");
+    let branch = "mahcode/in-use";
+
+    create_managed_worktree(&repo, &wt, branch, "origin/main", false)
+        .await
+        .expect("create worktree");
+    let sentinel = wt.join("keep.txt");
+    std::fs::write(&sentinel, "do not delete\n").expect("write sentinel");
+
+    // Hold a file open inside the worktree without delete sharing.
+    let _handle = std::fs::OpenOptions::new()
+        .read(true)
+        .open(&sentinel)
+        .expect("open sentinel");
+
+    let err = remove_managed_worktree(&repo, &wt, Some(branch), Some("origin/main"), true)
+        .await
+        .expect_err("in-use worktree must be refused");
+    assert!(
+        matches!(err, crate::workspace_create::WorkspaceLifecycleError::InUse(_)),
+        "expected InUse error, got: {err:?}"
+    );
+    assert!(sentinel.exists(), "sentinel file must remain untouched");
+    assert!(wt.join(".git").exists(), "git worktree link must remain intact");
+}

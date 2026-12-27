@@ -133,7 +133,12 @@ pub(crate) async fn fetch_cli_quota_summary() -> Result<QuotaSummary, QuotaError
 pub(crate) async fn fetch_cli_quota_summary_from(
     agy_path: &Path,
 ) -> Result<QuotaSummary, QuotaError> {
-    let mut cmd = tokio::process::Command::new(agy_path);
+    if !crate::antigravity_discovery::is_antigravity_signed_in(agy_path).await {
+        return Err(QuotaError::Client(
+            "Antigravity is not signed in".to_string(),
+        ));
+    }
+    let mut cmd = crate::cli_command::command_for(agy_path);
     cmd.args(["usage", "--json"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

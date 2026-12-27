@@ -99,7 +99,7 @@ pub fn build_command_with_permissions_and_bot(
     // A restricted session's flags, replacing the permission-mode ones.
     restricted: Option<&[String]>,
 ) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(bin);
+    let mut cmd = crate::cli_command::command_for(bin);
     cmd.current_dir(workspace_root);
     // `mahcode mcp serve`, started by the CLI, names the calling bot with this.
     // Removed for others so an outer bot's id is never inherited.

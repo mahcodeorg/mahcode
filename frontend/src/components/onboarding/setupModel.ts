@@ -15,6 +15,8 @@ export interface Choice {
   models: ModelInfo[];
   /** Can be picked: something to run on is known. */
   usable: boolean;
+  /** Runnable terminal login command provided by the daemon (full path if off PATH). */
+  loginCommand?: string;
 }
 
 const TITLES: Record<ChoiceId, string> = {
@@ -34,7 +36,7 @@ export function apiModels(models: readonly ModelInfo[]): ModelInfo[] {
 }
 
 export function choices(setup: OnboardingSetup, models: readonly ModelInfo[]): Choice[] {
-  const engines = setup.engines.map(({ id, status }): Choice => {
+  const engines = setup.engines.map(({ id, status, login_command }): Choice => {
     const own = models.filter((m) => m.id.startsWith(`${id}/`));
     return {
       id,
@@ -42,6 +44,7 @@ export function choices(setup: OnboardingSetup, models: readonly ModelInfo[]): C
       status,
       models: own,
       usable: (status === 'ready' || status === 'installed') && own.length > 0,
+      ...(login_command ? { loginCommand: login_command } : {}),
     };
   });
   const api = apiModels(models);

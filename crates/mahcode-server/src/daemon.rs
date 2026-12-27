@@ -283,7 +283,7 @@ pub async fn start_server(
     // Windows takes the port before anything else, so a second daemon fails
     // there without touching the PID file or the database of the first.
     #[cfg(windows)]
-    let early_listener = Some(TcpListener::bind(addr).await?);
+    let early_listener = Some(TcpListener::bind(addr).await.map_err(|e| map_bind_error(addr, e))?);
     #[cfg(not(windows))]
     let early_listener: Option<TcpListener> = None;
 
@@ -382,7 +382,7 @@ pub async fn start_server(
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
     let listener = match early_listener {
         Some(listener) => listener,
-        None => TcpListener::bind(addr).await?,
+        None => TcpListener::bind(addr).await.map_err(|e| map_bind_error(addr, e))?,
     };
     tracing::info!(%addr, "mahcode server listening");
     let relay_dir = config
@@ -496,6 +496,22 @@ pub async fn start_server(
     telegram.stop().await;
     result?;
     Ok(())
+}
+
+/// Maps a [`TcpListener::bind`] error to a clear user-facing [`ServerError`],
+/// turning `AddrInUse` (e.g. Windows `os error 10048`) into an actionable message.
+pub(crate) fn map_bind_error(addr: SocketAddr, err: io::Error) -> ServerError {
+    if err.kind() == io::ErrorKind::AddrInUse {
+        ServerError::Io(io::Error::new(
+            io::ErrorKind::AddrInUse,
+            format!(
+                "Port {} is already in use ({addr}). mahcode is likely already running, or another program is using that port.",
+                addr.port()
+            ),
+        ))
+    } else {
+        ServerError::Io(err)
+    }
 }
 
 /// `host:port` the relay client uses to reach this listener over loopback

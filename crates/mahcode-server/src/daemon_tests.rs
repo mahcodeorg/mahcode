@@ -214,3 +214,24 @@ async fn daemon_start_rejects_remote_bind_without_api_token_before_storage() {
     assert!(!dir.path().join("daemon.pid").exists());
     assert!(!dir.path().join("daemon.db").exists());
 }
+
+#[tokio::test]
+async fn bind_error_reports_friendly_message_when_port_is_in_use() {
+    let first = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
+    let addr = first.local_addr().expect("local addr");
+    let err = tokio::net::TcpListener::bind(addr)
+        .await
+        .expect_err("second bind must fail with AddrInUse");
+    let mapped = super::daemon::map_bind_error(addr, err);
+    let msg = mapped.to_string();
+    assert!(
+        msg.contains(&format!("Port {} is already in use", addr.port())),
+        "unexpected bind error message: {msg}"
+    );
+    assert!(
+        msg.contains("likely already running"),
+        "unexpected bind error message: {msg}"
+    );
+}

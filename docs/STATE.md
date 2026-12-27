@@ -6,6 +6,32 @@
 
 ---
 
+### Windows VM real-world bug fixes (2026-12-27)
+
+- **1. npm `.cmd` shims & native `.exe` precedence:**
+  - Added `crates/mahcode-server/src/cli_command.rs` (+ `cli_command_tests.rs`): detects Windows npm `.cmd` / `.bat` shims, extracts the `%dp0%` JS script (`.js`/`.mjs`/`.cjs`), resolves `node.exe` (sibling, fresh `PATH`, or standard Node install folders), and builds a direct `Command::new(node_exe).arg(script)` without `cmd.exe` so multi-line args never fail with `"batch file arguments are invalid"`.
+  - Wired `cli_command::command_for` into all Claude Code, Codex, and Antigravity spawn sites: `external_turn.rs` (used by `dispatch_external.rs`), `claude_code_models_probe.rs`, `session_titler.rs`, `onboarding.rs`, `antigravity_discovery.rs`, `antigravity_quota_cli.rs`, and `antigravity_quota_warmup.rs`.
+  - Added `mahcode_core::platform::find_executable_preferring_native` (+ unit tests in `platform_tests.rs`): on Windows, prefers native `.exe` over npm `.cmd` / `.bat` shims across search dirs, falling back to the shim only when no native binary exists; Unix order is unchanged.
+- **2. Safe workspace deletion when in use + half-deleted recovery (`workspace_remove.rs`):**
+  - Added `WorkspaceLifecycleError::InUse` (`409 workspace_in_use` in `routes_workspaces.rs`).
+  - On Windows, added an atomic same-parent rename probe (`probe_not_in_use`) before `git worktree remove` so locked folders abort immediately with a friendly message without deleting files or unregistering from Git.
+  - Added recovery when Git reports `"is not a working tree"`: runs `git worktree prune`, re-probes in-use on Windows, and removes the leftover directory (strictly inside the managed root enforced by `ensure_inside_managed_root` in `routes_workspaces.rs`).
+  - Added tests in `workspace_remove_tests.rs` (dirty refusal, half-deleted recovery, error detection, and `#[cfg(windows)]` in-use refusal).
+- **3. Fresh Windows `PATH` & install-folder discovery (`windows_path.rs`):**
+  - Added `Win32_System_Environment` and `Win32_System_Registry` features to `mahcode-server`'s Windows `windows-sys` dependency.
+  - On Windows, `fresh_path_dirs()` merges process `PATH` with live `HKCU\Environment\Path` and `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment\Path` (via `RegOpenKeyExW` / `RegQueryValueExW` / `ExpandEnvironmentStringsW`, no subprocesses).
+  - Added comprehensive standard install folders in `cli_command::engine_search_dirs` for `claude`, `codex`, and `agy`, wired into `find_claude_binary`, `find_codex_binary`, and `find_agy_binary`.
+- **4. Signed-out UX (Antigravity, Claude Code, Setup screen):**
+  - Added `agy login --status` check (`parse_agy_login_status`, 20s cached `is_antigravity_signed_in`, uncached `antigravity_auth_status_uncached`, and `clear_antigravity_auth_cache` called on refresh) in `antigravity_discovery.rs`. Falls back gracefully to `Unknown` / `Installed` for older `agy` without `--status`.
+  - `onboarding.rs` now reports `Ready` / `SignedOut` / `Installed` for Antigravity and emits optional `login_command` per engine (short command when on fresh `PATH`, quoted full path when not).
+  - Background callers (`antigravity_discovery.rs`, `session_titler.rs`, `antigravity_quota_cli.rs`, `antigravity_quota_warmup.rs`) skip `agy` when signed out; `dispatch_external.rs` fails fast with a friendly login command on signed-out Antigravity turns and rewrites Claude Code's `"Please run /login"` message to the working `auth login` command.
+  - Updated `frontend/src/api/onboarding.ts`, `setupModel.ts`, `AiStep.tsx`, and `setupModel.test.ts` to forward and display `login_command`.
+- **5. Clear port-in-use error (`daemon.rs`):**
+  - Added `map_bind_error` turning `io::ErrorKind::AddrInUse` (e.g. Windows `os error 10048`) into `"Port {port} is already in use ({addr}). mahcode is likely already running, or another program is using that port."` at both bind sites in `daemon.rs`, plus unit test in `daemon_tests.rs`.
+- **6. Server console window renaming to `"claude"`:**
+  - Confirmed no `SetConsoleTitle` calls exist anywhere in the repo, and all external AI tool spawns (`dispatch_external.rs`, `claude_code_models_probe.rs`, `session_titler.rs`, `onboarding.rs`, `antigravity_*`) go through `child_tree::prepare` / `child_tree::output` which sets `CREATE_SUSPENDED | CREATE_NO_WINDOW` in `crates/mahcode-tools/src/process_tree/windows.rs`. No code change needed.
+- **Verification:** `./scripts/check-naming.sh` clean · `frontend`: `typecheck`, `npm test` (329 files), and `npm run build` passed · `nice -n 10 cargo clippy --workspace --all-targets -- -D warnings` passed · `nice -n 10 ./scripts/ci-test.sh` ran all crates cleanly except 2 pre-existing mock `agy` scripts (`antigravity_quota_cli_tests.rs`, `dispatch_external_e2e_tests.rs`) which were updated to handle `login --status` and re-verified (`22/22 passed` in targeted `mahcode-server` run). All `.rs` files under 1,000 lines.
+
 ### Review Panel restyle & missing-Git handling (2026-12-27)
 
 - **Backend structured error codes (`git_not_installed` / `not_a_git_repo`):**

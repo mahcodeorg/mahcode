@@ -129,3 +129,52 @@ async fn discover_antigravity_models_falls_back_on_timeout_and_parses_when_fast(
     assert_eq!(discovered[0].id, "antigravity/default");
     assert_eq!(discovered[1].id, "antigravity/gemini-4-neon-high");
 }
+
+#[test]
+fn parse_agy_login_status_handles_signed_in_signed_out_and_unknown_flag() {
+    assert_eq!(
+        parse_agy_login_status(true, Some(0), "Signed in as user@example.com"),
+        AntigravityAuthStatus::SignedIn
+    );
+    assert_eq!(
+        parse_agy_login_status(false, Some(1), "Not signed in"),
+        AntigravityAuthStatus::SignedOut
+    );
+    assert_eq!(
+        parse_agy_login_status(false, Some(2), "error: unknown flag --status"),
+        AntigravityAuthStatus::Unknown
+    );
+    assert_eq!(
+        parse_agy_login_status(false, Some(1), "unrecognized command 'login'"),
+        AntigravityAuthStatus::Unknown
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn signed_out_agy_skips_model_discovery_without_running_models_subcommand() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let marker = dir.path().join("models-called");
+    let fake_agy = dir.path().join("agy-signed-out");
+    std::fs::write(
+        &fake_agy,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"login\" ] && [ \"$2\" = \"--status\" ]; then\n  echo 'Not signed in'\n  exit 1\nfi\ntouch \"{}\"\nprintf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n",
+            marker.display()
+        ),
+    )
+    .expect("write fake agy");
+    std::fs::set_permissions(&fake_agy, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    clear_antigravity_auth_cache();
+
+    let discovered =
+        discover_antigravity_models_with_timeout(&fake_agy, Duration::from_secs(5)).await;
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(discovered[0].id, "antigravity/default");
+    assert!(
+        !marker.exists(),
+        "agy models must not run when agy login --status reports signed out"
+    );
+}

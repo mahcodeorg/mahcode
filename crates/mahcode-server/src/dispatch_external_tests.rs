@@ -294,3 +294,47 @@ fn codex_command_line() {
     assert_eq!(&resumed[..3], ["exec", "resume", "01a1f33f-1ad6-70c2-a368-0f9ddf0b88e5"]);
     assert_eq!(encode_user_message(ExternalEngineKind::Codex, "hi"), "hi", "plain text, not NDJSON");
 }
+
+#[test]
+fn login_command_quotes_paths_with_spaces_when_off_path() {
+    assert_eq!(
+        login_command_for_binary("claude", "auth login", std::path::Path::new("/usr/bin/claude"), true),
+        "claude auth login"
+    );
+    assert_eq!(
+        login_command_for_binary(
+            "claude",
+            "auth login",
+            std::path::Path::new(r"C:\Users\My User\.local\bin\claude.exe"),
+            false
+        ),
+        r#""C:\Users\My User\.local\bin\claude.exe" auth login"#
+    );
+    assert_eq!(
+        login_command_for_binary(
+            "agy",
+            "login",
+            std::path::Path::new(r"C:\Users\alice\.local\bin\agy.exe"),
+            false
+        ),
+        r#"C:\Users\alice\.local\bin\agy.exe login"#
+    );
+}
+
+#[test]
+fn rewrite_external_error_replaces_claude_slash_login_hint() {
+    let rewritten = rewrite_external_error(
+        ExternalEngineKind::ClaudeCode,
+        std::path::Path::new("/nonexistent/dir/claude"),
+        "Please run /login".to_string(),
+    );
+    assert!(rewritten.contains("auth login"), "got: {rewritten}");
+    assert!(!rewritten.contains("/login"), "got: {rewritten}");
+
+    let unrelated = rewrite_external_error(
+        ExternalEngineKind::ClaudeCode,
+        std::path::Path::new("/nonexistent/dir/claude"),
+        "network timeout".to_string(),
+    );
+    assert_eq!(unrelated, "network timeout");
+}
