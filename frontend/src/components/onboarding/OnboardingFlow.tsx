@@ -8,6 +8,7 @@ import type { ApiClient } from '../../api/http';
 import {
   connectEngine,
   getEngineConnectStatus,
+  submitEngineCode,
   type EngineConnectView,
 } from '../../api/engines';
 import {
@@ -326,6 +327,10 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
                 onModel={(id) => change({ model: id })}
                 onRefresh={() => void refresh()}
                 onConnect={handleConnect}
+                onCode={async (engine, code) => {
+                  const view = await submitEngineCode(client, engine, code);
+                  if (alive.current) setConnecting((prev) => ({ ...prev, [engine]: view }));
+                }}
               />
             </>
           )}

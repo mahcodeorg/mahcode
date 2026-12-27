@@ -166,3 +166,32 @@ describe('engine status controller', () => {
     expect(set).not.toHaveBeenCalled();
   });
 });
+
+describe('a sign-in the daemon cannot finish alone', () => {
+  const job = (sign_in: object) => ({ engine: 'claude-code' as const, phase: 'signing_in' as const, message: 'Use the link.', sign_in });
+  const link = () => document.querySelector<HTMLAnchorElement>('a[target="_blank"]');
+
+  it('shows the link and sends the pasted code', async () => {
+    const connect = vi.fn(async () => job({ url: 'https://claude.ai/oauth/authorize?s', accepts_code: true, this_computer_only: false }) as never);
+    const connectCode = vi.fn(async () => job({ url: 'https://claude.ai/oauth/authorize?s', accepts_code: false, this_computer_only: false }) as never);
+    await open([signedOut], { connect, connectCode });
+    await act(async () => button('Connect').click());
+    expect(link()?.href).toBe('https://claude.ai/oauth/authorize?s');
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Sign-in code"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, ' abc#def ');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => button('Send code').click());
+    expect(connectCode).toHaveBeenCalledWith('claude-code', 'abc#def');
+  });
+
+  it('shows a one-time code, and says when a link only works on that computer', async () => {
+    const connect = vi.fn(async () => job({ url: 'https://auth.openai.com/codex/device', user_code: 'AB12-CDE34', accepts_code: false, this_computer_only: true }) as never);
+    await open([signedOut], { connect });
+    await act(async () => button('Connect').click());
+    expect(document.body.textContent).toContain('AB12-CDE34');
+    expect(document.body.textContent).toContain('only works in a browser on the computer running mahcode');
+    expect(document.querySelector('input[aria-label="Sign-in code"]')).toBeNull();
+  });
+});

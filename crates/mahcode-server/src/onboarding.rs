@@ -240,7 +240,6 @@ async fn claude() -> (EngineStatus, Option<String>) {
     };
     let login_cmd = engine_login_cmd(crate::dispatch_external::ExternalEngineKind::ClaudeCode, &binary);
     let mut command = crate::cli_command::command_for(&binary);
-    let _ = crate::claude_auth::reload_oauth_token().await;
     crate::claude_auth::apply(&mut command).await;
     command.args(["auth", "status"]);
     let status = output_of(command)

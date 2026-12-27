@@ -40,6 +40,8 @@ export interface ModelPickerViewProps {
   onConnectSignIn?: () => Promise<EngineConnectView>;
   /** Polls progress of a running one-click connect job. */
   onConnectSignInStatus?: () => Promise<EngineConnectView>;
+  /** Sends a pasted sign-in code to that job. */
+  onConnectSignInCode?: (code: string) => Promise<EngineConnectView>;
   /** Bottom bar (the selected model's effort slider). */
   footer?: ReactNode;
 }
@@ -110,6 +112,7 @@ export function ModelPickerView(props: ModelPickerViewProps) {
               onCheck={props.onCheckSignIn ?? (() => Promise.resolve(true))}
               onConnect={props.onConnectSignIn}
               onConnectStatus={props.onConnectSignInStatus}
+              onConnectCode={props.onConnectSignInCode}
             />
           )}
           <div
