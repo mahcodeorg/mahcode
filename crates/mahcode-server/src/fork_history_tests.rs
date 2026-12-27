@@ -474,12 +474,7 @@ async fn send_and_wait(f: &Fixture, session: SessionId, text: &str) {
     )
     .await;
     let messages = f.state.db.list_messages(&session).unwrap();
-    // A compaction may follow the reply and put its divider after it.
-    let reply = messages
-        .iter()
-        .rev()
-        .find(|m| !m.content.starts_with("[mahcode:bot-checkpoint]"));
-    assert_eq!(reply.unwrap().content, "- scripted answer");
+    assert_eq!(messages.last().unwrap().content, "- scripted answer");
     let status = f.state.db.get_session(&session).unwrap().unwrap().status;
     assert_eq!(status, SessionStatus::Idle);
 }
@@ -543,6 +538,8 @@ async fn a_forked_project_bot_is_a_working_chat() {
     a_fork_is_a_working_chat(Kind::Project).await;
 }
 
+// A new personal bot is locked to its folder, and Windows refuses its turns.
+#[cfg(not(windows))]
 #[tokio::test]
 async fn a_forked_personal_bot_is_a_working_chat() {
     a_fork_is_a_working_chat(Kind::Personal).await;
