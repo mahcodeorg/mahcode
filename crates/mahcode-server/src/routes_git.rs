@@ -113,9 +113,7 @@ pub(crate) async fn checkout_session_branch(
 
     let current = inspect_git_status(&workspace, session.working_dir.is_some(), has_messages).await?;
     if !current.is_git_repo {
-        return Err(ServerError::BadRequest(
-            "project directory is not a git repository".into(),
-        ));
+        return Err(ServerError::NotAGitRepo);
     }
     if current.is_dirty {
         return Err(ServerError::BadRequest(
@@ -152,10 +150,10 @@ pub(crate) async fn create_session_worktree(
     }
 
     let project_path = PathBuf::from(&project.path);
-    if !is_git_repo(&project_path).await {
-        return Err(ServerError::BadRequest(
-            "project directory is not a git repository".into(),
-        ));
+    match git_repo_state(&project_path).await {
+        GitRepoState::Repo => {}
+        GitRepoState::GitNotInstalled => return Err(ServerError::GitNotInstalled),
+        GitRepoState::NotRepo => return Err(ServerError::NotAGitRepo),
     }
 
     let base_branch = match payload.base_branch.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -317,15 +315,25 @@ fn validate_branch_name(raw: &str) -> Result<String, ServerError> {
         .map_err(|_| ServerError::BadRequest(format!("invalid git branch name: {branch}")))
 }
 
-async fn is_git_repo(dir: &Path) -> bool {
-    Command::new("git")
+enum GitRepoState {
+    Repo,
+    NotRepo,
+    GitNotInstalled,
+}
+
+async fn git_repo_state(dir: &Path) -> GitRepoState {
+    match Command::new("git")
         .arg("-C")
         .arg(dir)
         .args(["rev-parse", "--is-inside-work-tree"])
         .output()
         .await
-        .map(|out| out.status.success())
-        .unwrap_or(false)
+    {
+        Ok(out) if out.status.success() => GitRepoState::Repo,
+        Ok(_) => GitRepoState::NotRepo,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => GitRepoState::GitNotInstalled,
+        Err(_) => GitRepoState::NotRepo,
+    }
 }
 
 async fn current_branch(dir: &Path) -> Option<String> {
@@ -401,16 +409,20 @@ async fn inspect_git_status(
     has_messages: bool,
 ) -> Result<SessionGitStatus, ServerError> {
     let working_dir = dir.to_string_lossy().to_string();
-    if !is_git_repo(dir).await {
-        return Ok(SessionGitStatus {
-            is_git_repo: false,
-            current_branch: None,
-            branches: Vec::new(),
-            is_dirty: false,
-            is_worktree,
-            working_dir,
-            has_messages,
-        });
+    match git_repo_state(dir).await {
+        GitRepoState::Repo => {}
+        GitRepoState::GitNotInstalled => return Err(ServerError::GitNotInstalled),
+        GitRepoState::NotRepo => {
+            return Ok(SessionGitStatus {
+                is_git_repo: false,
+                current_branch: None,
+                branches: Vec::new(),
+                is_dirty: false,
+                is_worktree,
+                working_dir,
+                has_messages,
+            });
+        }
     }
     let current = current_branch(dir).await;
     let branches = list_local_branches(dir).await?;
@@ -427,7 +439,19 @@ async fn inspect_git_status(
 }
 
 async fn run_git(dir: &Path, args: &[&str]) -> Result<String, ServerError> {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).output().await?;
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .await
+        .map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                ServerError::GitNotInstalled
+            } else {
+                ServerError::Io(err)
+            }
+        })?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         let detail = if stderr.is_empty() {

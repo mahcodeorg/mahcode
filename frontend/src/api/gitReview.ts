@@ -160,6 +160,8 @@ export type GitReviewErrorCode =
   | 'workspace_not_found' // HTTP 404
   | 'note_not_found'      // HTTP 404
   | 'nothing_staged'      // HTTP 409
+  | 'git_not_installed'   // HTTP 412 (git executable not found on PATH)
+  | 'not_a_git_repo'      // HTTP 412 (folder is not inside a Git repository)
   | 'gh_missing'          // HTTP 412
   | 'gh_unauthenticated'  // HTTP 412
   | 'invalid_path'        // HTTP 422
@@ -169,6 +171,7 @@ export type GitReviewErrorCode =
 
 export interface GitReviewErrorBody {
   error: GitReviewErrorCode | (string & {});
+  code?: GitReviewErrorCode | (string & {});
   message?: string;
 }
 

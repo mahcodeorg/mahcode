@@ -949,6 +949,14 @@ impl IntoResponse for ServerError {
             let body = serde_json::json!({ "error": "utility_model_needed", "section": section, "message": self.to_string() });
             return (StatusCode::BAD_REQUEST, Json(body)).into_response();
         }
+        if let Some(code) = match self {
+            ServerError::GitNotInstalled => Some("git_not_installed"),
+            ServerError::NotAGitRepo => Some("not_a_git_repo"),
+            _ => None,
+        } {
+            let body = serde_json::json!({ "error": code, "code": code, "message": self.to_string() });
+            return (StatusCode::PRECONDITION_FAILED, Json(body)).into_response();
+        }
         let (status, error) = match &self {
             ServerError::NotFoundSession(_) | ServerError::NotFoundProject(_) => {
                 (StatusCode::NOT_FOUND, self.to_string())

@@ -44,7 +44,15 @@ interface Deps {
 const CLOSED: NewWorkspaceDialogState = { open: false, pending: false, error: null };
 
 function describe(error: unknown): string {
-  if (error instanceof ApiError) return error.detail ?? error.code ?? error.message;
+  if (error instanceof ApiError) {
+    if (error.code === 'git_not_installed') {
+      return 'Git is not installed on this machine. Install Git to create isolated worktrees.';
+    }
+    if (error.code === 'not_git' || error.code === 'not_a_git_repo') {
+      return 'This folder is not a Git repository.';
+    }
+    return error.detail ?? error.code ?? error.message;
+  }
   return (error as Error).message;
 }
 

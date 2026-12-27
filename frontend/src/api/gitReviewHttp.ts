@@ -54,6 +54,10 @@ export function formatGitReviewError(
       return 'Review note not found.';
     case 'nothing_staged':
       return 'Nothing staged to commit.';
+    case 'git_not_installed':
+      return 'Git is not installed on this machine.';
+    case 'not_a_git_repo':
+      return 'This folder is not a Git repository.';
     case 'gh_missing':
       return 'GitHub CLI (gh) is not installed on the host.';
     case 'gh_unauthenticated':
@@ -125,7 +129,12 @@ export function createGitReviewFetchClient(options: FetchClientOptions = {}): Wo
         } catch {
           parsed = undefined;
         }
-        const code = typeof parsed?.error === 'string' ? parsed.error : undefined;
+        const code =
+          typeof parsed?.code === 'string'
+            ? parsed.code
+            : typeof parsed?.error === 'string'
+              ? parsed.error
+              : undefined;
         const detail = typeof parsed?.message === 'string' ? parsed.message : undefined;
         throw new GitReviewError(
           formatGitReviewError(response.status, code, detail),

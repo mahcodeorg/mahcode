@@ -410,3 +410,28 @@ fn validate_repo_relative_path_rejects_dots_and_pathspec_magic() {
     assert!(validate_repo_relative_path("./a.txt").is_ok());
     assert!(validate_repo_relative_path("src/main.rs").is_ok());
 }
+
+#[test]
+fn git_error_classifiers_distinguish_missing_git_and_non_repo() {
+    let not_found = GitError::Spawn(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "No such file or directory",
+    ));
+    assert!(not_found.is_not_found());
+    assert!(!not_found.is_not_a_git_repo());
+
+    let not_repo = GitError::NonZeroExit {
+        status: Some(128),
+        stderr_tail: "fatal: not a git repository (or any of the parent directories): .git"
+            .to_string(),
+    };
+    assert!(!not_repo.is_not_found());
+    assert!(not_repo.is_not_a_git_repo());
+
+    let other_err = GitError::NonZeroExit {
+        status: Some(1),
+        stderr_tail: "fatal: bad revision".to_string(),
+    };
+    assert!(!other_err.is_not_found());
+    assert!(!other_err.is_not_a_git_repo());
+}

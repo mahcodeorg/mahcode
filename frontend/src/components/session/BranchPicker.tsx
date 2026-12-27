@@ -2,8 +2,20 @@ import { clsx } from 'clsx';
 import { Check, ChevronDown, GitBranch, GitFork } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
+import { ApiError } from '../../api/errors';
 import type { SessionGitStatus, SessionRecord } from '../../api/types';
 import { Popover } from '../ui/Popover';
+
+function formatBranchError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.code === 'git_not_installed') return 'Git is not installed on this machine.';
+    if (err.code === 'not_a_git_repo' || err.code === 'not_git') {
+      return 'This folder is not a Git repository.';
+    }
+    return err.detail ?? err.message;
+  }
+  return err instanceof Error ? err.message : fallback;
+}
 
 export function BranchPicker({
   api,
@@ -72,7 +84,7 @@ export function BranchPicker({
       setStatus(next);
       setOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to switch branch');
+      setError(formatBranchError(err, 'Failed to switch branch'));
     } finally {
       setBusy(false);
     }
@@ -93,7 +105,7 @@ export function BranchPicker({
       }
       setOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create worktree');
+      setError(formatBranchError(err, 'Failed to create worktree'));
     } finally {
       setBusy(false);
     }

@@ -10,6 +10,7 @@ import {
 } from '../../api/gitReviewHttp';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { createLatestRequestGuard, type LatestRequestGuard } from './asyncGuard';
+import { GitUnavailableState, type GitUnavailableKind } from './GitUnavailableState';
 
 export interface ChecksTabSnapshot {
   pr?: PrInfo | null;
@@ -25,6 +26,8 @@ export interface ChecksTabProps {
   client?: WorkspaceHttpClient;
   focusedSessionId?: string | null;
   onOpenSession?: (sessionId: string) => void;
+  gitUnavailableKind?: GitUnavailableKind | null;
+  onRetryGit?: () => void;
   initialSnapshot?: ChecksTabSnapshot;
 }
 
@@ -67,12 +70,12 @@ export function formatFixChecksPrompt(pr: PrInfo, failingChecks: readonly PrChec
 
 function CheckStatusIcon({ outcome }: { outcome: CheckOutcome }) {
   if (outcome === 'pass') {
-    return <CheckCircle2 size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" />;
+    return <CheckCircle2 size={14} className="shrink-0 text-success" aria-hidden />;
   }
   if (outcome === 'fail') {
-    return <XCircle size={14} className="shrink-0 text-red-600 dark:text-red-400" />;
+    return <XCircle size={14} className="shrink-0 text-danger" aria-hidden />;
   }
-  return <Clock size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />;
+  return <Clock size={14} className="shrink-0 text-warn" aria-hidden />;
 }
 
 /** Loads PR info and checks with a stale-response / unmount guard. */
@@ -117,6 +120,8 @@ export function ChecksTab({
   client = DEFAULT_CLIENT,
   focusedSessionId,
   onOpenSession,
+  gitUnavailableKind = null,
+  onRetryGit,
   initialSnapshot,
 }: ChecksTabProps) {
   const [pr, setPr] = useState<PrInfo | null>(initialSnapshot?.pr ?? null);
@@ -188,10 +193,22 @@ export function ChecksTab({
     }
   };
 
+  if (gitUnavailableKind) {
+    return (
+      <div data-testid="checks-tab" className="flex min-h-0 flex-1 flex-col">
+        <GitUnavailableState
+          kind={gitUnavailableKind}
+          onRetry={onRetryGit ?? (() => void refresh())}
+          retrying={loading}
+        />
+      </div>
+    );
+  }
+
   if (loading && !pr && checks.length === 0) {
     return (
-      <div className="flex items-center gap-2 px-3 py-6 text-[12px] text-neutral-500 dark:text-neutral-400">
-        <Loader2 size={14} className="animate-spin" />
+      <div className="flex items-center gap-2 px-3 py-6 text-[12px] text-muted">
+        <Loader2 size={14} className="animate-spin text-faint" aria-hidden />
         <span>Loading PR checks…</span>
       </div>
     );
@@ -199,12 +216,12 @@ export function ChecksTab({
 
   if (error) {
     return (
-      <div role="alert" data-testid="checks-error" className="px-3 py-4 text-[12px] text-red-600 dark:text-red-400">
-        <p>{error}</p>
+      <div role="alert" data-testid="checks-error" className="px-4 py-6 text-center text-[12px] text-danger">
+        <p className="mx-auto max-w-[280px]">{error}</p>
         <button
           type="button"
           onClick={() => void refresh()}
-          className="mt-2 rounded border border-neutral-200 px-2.5 py-1 text-[11px] text-neutral-700 hover:bg-neutral-100 dark:border-white/15 dark:text-neutral-200 dark:hover:bg-white/10"
+          className="mt-3 inline-flex min-h-[44px] items-center rounded-lg border border-border/70 bg-surface px-3 text-[12px] font-medium text-fg transition-colors hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 sm:min-h-[28px]"
         >
           Retry
         </button>
@@ -214,7 +231,7 @@ export function ChecksTab({
 
   if (!pr) {
     return (
-      <div data-testid="checks-empty" className="px-3 py-8 text-center text-[12px] text-neutral-500 dark:text-neutral-400">
+      <div data-testid="checks-empty" className="px-4 py-10 text-center text-[12px] text-faint">
         No pull request for this branch.
       </div>
     );
@@ -223,23 +240,23 @@ export function ChecksTab({
   return (
     <div data-testid="checks-tab" className="flex min-h-0 flex-1 flex-col">
       {/* PR summary */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2 dark:border-white/[0.07]">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[12px]">
             <a
               href={pr.url}
               target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-neutral-900 hover:underline dark:text-neutral-100"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-fg hover:underline"
             >
               <span>PR #{pr.number}</span>
-              <ExternalLink size={11} />
+              <ExternalLink size={11} aria-hidden />
             </a>
-            <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium uppercase text-neutral-700 dark:bg-white/10 dark:text-neutral-300">
+            <span className="rounded bg-fg/[0.06] px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted">
               {pr.state}
             </span>
           </div>
-          <p className="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+          <p className="mt-0.5 truncate text-[11px] text-faint">
             {pr.checks_summary}
           </p>
         </div>
@@ -250,47 +267,47 @@ export function ChecksTab({
           onClick={() => void refresh()}
           title="Refresh checks"
           aria-label="Refresh checks"
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:opacity-40 sm:h-6 sm:w-6"
         >
-          <RefreshCw size={12} className={loading ? 'animate-spin' : undefined} />
+          <RefreshCw size={12} className={loading ? 'animate-spin' : undefined} aria-hidden />
         </button>
       </div>
 
       {/* Check list */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         {checks.length === 0 ? (
-          <div className="px-3 py-6 text-center text-[12px] text-neutral-500 dark:text-neutral-400">
+          <div className="px-4 py-8 text-center text-[12px] text-faint">
             No checks reported yet.
           </div>
         ) : (
-          <ul className="divide-y divide-neutral-100 dark:divide-white/[0.04]">
+          <ul className="divide-y divide-fg/[0.04]">
             {checks.map((check) => {
               const outcome = classifyCheckOutcome(check);
               const label = check.conclusion ?? check.state;
               return (
                 <li
                   key={check.name}
-                  className="flex items-center justify-between gap-2 px-3 py-2 text-[12px]"
+                  className="flex min-h-[44px] items-center justify-between gap-2 px-3 py-2 text-[12px] transition-colors hover:bg-fg/[0.04] sm:min-h-0"
                 >
                   <div className="flex min-w-0 items-center gap-2">
                     <CheckStatusIcon outcome={outcome} />
-                    <span className="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                    <span className="truncate font-medium text-fg">
                       {check.name}
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    <span className="text-[11px] text-faint">
                       {label}
                     </span>
                     {check.url ? (
                       <a
                         href={check.url}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         aria-label={`Open ${check.name} details`}
-                        className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 sm:h-6 sm:w-6"
                       >
-                        <ExternalLink size={12} />
+                        <ExternalLink size={12} aria-hidden />
                       </a>
                     ) : null}
                   </div>
@@ -302,12 +319,12 @@ export function ChecksTab({
       </div>
 
       {failingChecks.length > 0 ? (
-        <div className="shrink-0 border-t border-neutral-200 p-2.5 dark:border-white/[0.07]">
+        <div className="shrink-0 border-t border-border/60 bg-panel p-2.5">
           {fixError ? (
             <div
               role="alert"
               data-testid="checks-fix-error"
-              className="mb-2 rounded border border-red-200 bg-red-50 px-2.5 py-1.5 text-[12px] text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
+              className="mb-2 rounded-md border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger"
             >
               {fixError}
             </div>
@@ -316,9 +333,9 @@ export function ChecksTab({
             type="button"
             disabled={fixing}
             onClick={() => void handleFixWithAgent()}
-            className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[32px]"
           >
-            <Sparkles size={13} />
+            <Sparkles size={13} aria-hidden />
             <span>{fixing ? 'Starting agent…' : 'Fix with agent'}</span>
           </button>
         </div>

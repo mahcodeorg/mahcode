@@ -14,6 +14,7 @@ import { ChangesDiffPanel } from './ChangesDiffPanel';
 import { ChangesFileList, type SelectedChange } from './ChangesFileList';
 import { ChangesHeader } from './ChangesHeader';
 import { CommitBox } from './CommitBox';
+import { GitUnavailableState, type GitUnavailableKind } from './GitUnavailableState';
 import type { NoteDraft } from './InlineNoteWidget';
 import {
   partitionStatusFiles,
@@ -23,11 +24,17 @@ import {
 } from './changesModel';
 import { ErrorText } from '../ui/ErrorText';
 
+export function toGitUnavailableKind(code?: string): GitUnavailableKind | null {
+  if (code === 'git_not_installed' || code === 'not_a_git_repo') return code;
+  return null;
+}
+
 export interface ChangesTabSnapshot {
   status?: GitStatus | null;
   pr?: PrInfo | null;
   loading?: boolean;
   loadError?: string | null;
+  loadErrorCode?: string | null;
   selected?: SelectedChange | null;
   diff?: GitDiffResponse | null;
   diffLoading?: boolean;
@@ -43,6 +50,7 @@ export interface ChangesTabProps {
   workspaceId: string;
   client?: WorkspaceHttpClient;
   baseBranch?: string;
+  onGitUnavailableChange?: (kind: GitUnavailableKind | null) => void;
   /** Optional initial snapshot for deterministic rendering/tests. */
   initialSnapshot?: ChangesTabSnapshot;
 }
@@ -57,6 +65,7 @@ export async function loadChangesWithGuard(
   apply: {
     setLoading: (v: boolean) => void;
     setLoadError: (v: string | null) => void;
+    setLoadErrorCode?: (v: string | null) => void;
     setStatus: (v: GitStatus | null) => void;
     setPr: (v: PrInfo | null) => void;
     setNotes: (v: ReviewNote[]) => void;
@@ -65,6 +74,7 @@ export async function loadChangesWithGuard(
   const reqId = guard.next();
   apply.setLoading(true);
   apply.setLoadError(null);
+  apply.setLoadErrorCode?.(null);
   try {
     const [nextStatus, nextPr, nextNotes] = await Promise.all([
       getGitStatus(client, workspaceId),
@@ -77,7 +87,9 @@ export async function loadChangesWithGuard(
     apply.setNotes(nextNotes);
   } catch (err) {
     if (!guard.isCurrent(reqId)) return;
-    apply.setLoadError(toGitReviewError(err).message);
+    const normalized = toGitReviewError(err);
+    apply.setLoadError(normalized.message);
+    apply.setLoadErrorCode?.(normalized.code ?? null);
   } finally {
     if (guard.isCurrent(reqId)) {
       apply.setLoading(false);
@@ -123,14 +135,16 @@ export function ChangesTab({
   workspaceId,
   client = DEFAULT_CLIENT,
   baseBranch,
+  onGitUnavailableChange,
   initialSnapshot,
 }: ChangesTabProps) {
   const [status, setStatus] = useState<GitStatus | null>(initialSnapshot?.status ?? null);
   const [pr, setPr] = useState<PrInfo | null>(initialSnapshot?.pr ?? null);
   const [loading, setLoading] = useState<boolean>(
-    initialSnapshot?.loading ?? (initialSnapshot?.status === undefined && !initialSnapshot?.loadError),
+    initialSnapshot?.loading ?? (initialSnapshot?.status === undefined && !initialSnapshot?.loadError && !initialSnapshot?.loadErrorCode),
   );
   const [loadError, setLoadError] = useState<string | null>(initialSnapshot?.loadError ?? null);
+  const [loadErrorCode, setLoadErrorCode] = useState<string | null>(initialSnapshot?.loadErrorCode ?? null);
   const [actionError, setActionError] = useState<string | null>(initialSnapshot?.actionError ?? null);
   const [busy, setBusy] = useState(false);
 
@@ -167,16 +181,29 @@ export function ChangesTab({
     await loadChangesWithGuard(client, workspaceId, refreshGuardRef.current, {
       setLoading,
       setLoadError,
+      setLoadErrorCode,
       setStatus,
       setPr,
       setNotes,
     });
   }, [client, workspaceId]);
 
+  const gitUnavailableKind = !status ? toGitUnavailableKind(loadErrorCode ?? undefined) : null;
+
   useEffect(() => {
-    if (initialSnapshot?.status !== undefined || initialSnapshot?.loadError) return;
+    onGitUnavailableChange?.(gitUnavailableKind);
+  }, [gitUnavailableKind, onGitUnavailableChange]);
+
+  useEffect(() => {
+    if (
+      initialSnapshot?.status !== undefined ||
+      initialSnapshot?.loadError ||
+      initialSnapshot?.loadErrorCode
+    ) {
+      return;
+    }
     void refresh();
-  }, [refresh, initialSnapshot?.status, initialSnapshot?.loadError]);
+  }, [refresh, initialSnapshot?.status, initialSnapshot?.loadError, initialSnapshot?.loadErrorCode]);
 
   const loadDiff = useCallback(
     async (target: SelectedChange) => {
@@ -345,8 +372,20 @@ export function ChangesTab({
     [notes, selected],
   );
 
+  if (gitUnavailableKind) {
+    return (
+      <div data-testid="changes-tab" className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <GitUnavailableState
+          kind={gitUnavailableKind}
+          onRetry={() => void refresh()}
+          retrying={loading}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div data-testid="changes-tab" className="flex min-h-0 flex-1 flex-col">
+    <div data-testid="changes-tab" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <ChangesHeader
         status={status}
         pr={pr}
@@ -362,37 +401,42 @@ export function ChangesTab({
       {actionError ? (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-3 py-1.5 text-[12px] text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-danger/30 bg-danger/10 px-3 py-1.5 text-[12px] text-danger"
         >
           <span className="truncate">
             <ErrorText text={actionError} />
           </span>
-          <button type="button" aria-label="Dismiss error" onClick={() => setActionError(null)}>
-            <X size={12} />
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setActionError(null)}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md hover:bg-danger/15 sm:h-6 sm:w-6"
+          >
+            <X size={12} aria-hidden />
           </button>
         </div>
       ) : null}
 
       {/* Scrollable body: file list + inline diff */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
         {loading && !status ? (
-          <div className="flex items-center gap-2 px-3 py-6 text-[12px] text-neutral-500 dark:text-neutral-400">
-            <Loader2 size={14} className="animate-spin" />
+          <div className="flex items-center gap-2 px-3 py-6 text-[12px] text-muted">
+            <Loader2 size={14} className="animate-spin text-faint" aria-hidden />
             <span>Loading changes…</span>
           </div>
         ) : loadError && !status ? (
-          <div role="alert" className="px-3 py-4 text-[12px] text-red-600 dark:text-red-400">
-            <p>{loadError}</p>
+          <div role="alert" className="px-4 py-6 text-center text-[12px] text-danger">
+            <p className="mx-auto max-w-[280px]">{loadError}</p>
             <button
               type="button"
               onClick={() => void refresh()}
-              className="mt-2 rounded border border-neutral-200 px-2.5 py-1 text-[11px] text-neutral-700 hover:bg-neutral-100 dark:border-white/15 dark:text-neutral-200 dark:hover:bg-white/10"
+              className="mt-3 inline-flex min-h-[44px] items-center rounded-lg border border-border/70 bg-surface px-3 text-[12px] font-medium text-fg transition-colors hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 sm:min-h-[28px]"
             >
               Retry
             </button>
           </div>
         ) : staged.length === 0 && unstaged.length === 0 ? (
-          <div className="px-3 py-8 text-center text-[12px] text-neutral-500 dark:text-neutral-400">
+          <div className="px-4 py-10 text-center text-[12px] text-faint">
             Working tree clean
           </div>
         ) : (
@@ -437,16 +481,18 @@ export function ChangesTab({
         ) : null}
       </div>
 
-      <CommitBox
-        message={commitMessage}
-        stagedCount={staged.length}
-        committing={committing}
-        drafting={drafting}
-        error={commitError}
-        onChange={setCommitMessage}
-        onSubmit={() => void handleCommit()}
-        onDraft={() => void handleDraftMessage()}
-      />
+      {status ? (
+        <CommitBox
+          message={commitMessage}
+          stagedCount={staged.length}
+          committing={committing}
+          drafting={drafting}
+          error={commitError}
+          onChange={setCommitMessage}
+          onSubmit={() => void handleCommit()}
+          onDraft={() => void handleDraftMessage()}
+        />
+      ) : null}
     </div>
   );
 }

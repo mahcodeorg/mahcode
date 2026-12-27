@@ -73,8 +73,8 @@ pub struct CreateWorkspaceSessionRequest {
 
 fn err_resp(status: StatusCode, code: &str, message: Option<String>) -> Response {
     let body = match message {
-        Some(msg) => json!({ "error": code, "message": msg }),
-        None => json!({ "error": code }),
+        Some(msg) => json!({ "error": code, "code": code, "message": msg }),
+        None => json!({ "error": code, "code": code }),
     };
     (status, Json(body)).into_response()
 }
@@ -85,6 +85,7 @@ pub(crate) fn lifecycle_err_status(err: &WorkspaceLifecycleError) -> (StatusCode
         WorkspaceLifecycleError::InvalidBranch(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_branch"),
         WorkspaceLifecycleError::InvalidPath(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_path"),
         WorkspaceLifecycleError::NotGit => (StatusCode::PRECONDITION_FAILED, "not_git"),
+        WorkspaceLifecycleError::GitNotInstalled => (StatusCode::PRECONDITION_FAILED, "git_not_installed"),
         WorkspaceLifecycleError::NotManaged => (StatusCode::UNPROCESSABLE_ENTITY, "not_managed"),
         WorkspaceLifecycleError::BranchExists(_) => (StatusCode::CONFLICT, "branch_exists"),
         WorkspaceLifecycleError::Dirty(_) => (StatusCode::CONFLICT, "workspace_dirty"),

@@ -6,6 +6,22 @@
 
 ---
 
+### Review Panel restyle & missing-Git handling (2026-12-27)
+
+- **Backend structured error codes (`git_not_installed` / `not_a_git_repo`):**
+  - `crates/mahcode-server/src/git_runner.rs`: added `GitError::is_not_found()` (`ErrorKind::NotFound`) and `GitError::is_not_a_git_repo()`.
+  - `crates/mahcode-server/src/routes_git_review.rs`: `From<GitError> for ApiError` now emits HTTP 412 with both `error` and `code` set to `"git_not_installed"` or `"not_a_git_repo"`, preserving `message` and keeping `git_failed` for other failures.
+  - `crates/mahcode-server/src/error.rs`, `routes.rs`, `routes_git.rs`, `workspace_create.rs`, `routes_workspaces.rs`: distinguished missing `git` from non-repo directories with HTTP 412 `git_not_installed` / `not_a_git_repo` (emitting `code` alongside `error`), and kept `routes.rs` at 999 lines (< 1,000 cap).
+- **Frontend Review Panel restyle (`frontend/src/components/review/`):**
+  - Eliminated all 84 hard-coded color lines (`neutral-*`, `#171717`, `#1e1e1e`, `#262626`, `#222`, `dark:*`, raw `red-/amber-/emerald-/white/black`) in favor of `index.css` theme tokens (`bg-panel`, `bg-surface`, `bg-fg/[0.04..0.08]`, `border-border/60`, `text-fg`, `text-muted`, `text-faint`, `text-success`, `text-danger`, `text-warn`, `bg-accent`).
+  - Added `GitUnavailableState.tsx`: calm empty states for `git_not_installed` (with `https://git-scm.com/downloads` link and "Check again") and `not_a_git_repo` ("Check again"), hiding unavailable controls (Detached HEAD, Push, Create PR, Commit box, file actions). `ChecksTab` mirrors the unavailable state when git is unavailable; `ChangesHeader` only shows `Detached HEAD` when `status` loaded with `branch === null`.
+  - Quiet `CommitBox` when nothing is staged (single muted hint bar + disabled Commit button instead of a tall empty textarea).
+  - Updated `diff.css` to theme-aware translucent green/red tokens for light and dark readability.
+  - Fixed flex horizontal overflow (`min-w-0` / `overflow-hidden`) caught in screenshot review so right-edge controls never clip on wide diffs.
+  - Clean inset/soft `focus-visible` rings, >= 44px touch targets below `sm:` (640px).
+  - Updated `BranchPicker.tsx` and `useShellActions.ts` to show friendly messages for `git_not_installed`, `not_a_git_repo`, and `not_git`.
+- **Verification:** `frontend`: `typecheck` passed, `RightPanel`/`ChecksAndNotes`/`gitReviewHttp` 26/26 passed (full suite 2,209/2,210 before 1 test-prop fix), `npm run build` passed. Rust: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `mahcode-server` git tests (28/28), and `./scripts/check-naming.sh` all clean. Screenshots saved under `/home/nc/work/mahcode/.tmp/review-panel/`. Not pushed to `origin/main`.
+
 ### Windows: release archive and PowerShell installer (2026-12-27)
 
 - `release.yml`: `build-windows` builds `mahcode-<version>-x86_64-pc-windows-msvc.zip` with `scripts/package-windows.ps1`; `publish-windows` adds it and its checksum to the release **after** `publish`. Nothing on Linux or macOS `needs` either job: a Windows failure leaves the release without the zip, with a warning in the run. "Re-run failed jobs" adds it later.

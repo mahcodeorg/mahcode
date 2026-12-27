@@ -118,6 +118,24 @@ pub enum GitError {
     Parse(String),
 }
 
+impl GitError {
+    /// Returns `true` when spawning `git` failed because the executable was not found.
+    pub fn is_not_found(&self) -> bool {
+        matches!(self, Self::Spawn(err) if err.kind() == std::io::ErrorKind::NotFound)
+    }
+
+    /// Returns `true` when git reported that the target folder is not inside a repository.
+    pub fn is_not_a_git_repo(&self) -> bool {
+        match self {
+            Self::NonZeroExit { stderr_tail, .. } => {
+                let lower = stderr_tail.to_ascii_lowercase();
+                lower.contains("not a git repository")
+            }
+            _ => false,
+        }
+    }
+}
+
 /// Validate that `path` is a safe, non-empty, repo-relative path.
 ///
 /// Rejects empty strings, NUL bytes, leading `/` or `\` or `:` (pathspec magic),

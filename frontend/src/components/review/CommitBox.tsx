@@ -27,6 +27,8 @@ export function CommitBox({
 }: CommitBoxProps) {
   const canSubmit = canSubmitCommit(message, stagedCount, committing || drafting);
 
+  const quiet = stagedCount === 0 && message.trim().length === 0 && !error && !drafting && !committing;
+
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
@@ -34,16 +36,34 @@ export function CommitBox({
     }
   };
 
+  if (quiet) {
+    return (
+      <div
+        data-testid="commit-box"
+        className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 bg-panel px-3 py-2"
+      >
+        <span className="truncate text-[12px] text-faint">Stage changes to commit</span>
+        <button
+          type="button"
+          disabled
+          className="inline-flex min-h-[44px] shrink-0 items-center rounded-md border border-border/60 bg-fg/[0.03] px-2.5 text-[11px] font-medium text-faint disabled:cursor-not-allowed sm:min-h-[26px]"
+        >
+          Commit
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="commit-box"
-      className="shrink-0 border-t border-neutral-200 bg-neutral-50/70 p-2.5 dark:border-white/[0.07] dark:bg-[#1e1e1e]"
+      className="shrink-0 border-t border-border/60 bg-panel p-2.5"
     >
       {error ? (
         <div
           role="alert"
           data-testid="commit-error"
-          className="mb-2 rounded-md border border-red-300 bg-red-50 px-2.5 py-1.5 text-[12px] text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
+          className="mb-2 rounded-md border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger"
         >
           <ErrorText text={error} />
         </div>
@@ -57,7 +77,7 @@ export function CommitBox({
         onKeyDown={handleKeyDown}
         placeholder={stagedCount > 0 ? 'Commit message (⌘Enter to commit)' : 'Stage changes to commit'}
         aria-label="Commit message"
-        className="w-full resize-none rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-[13px] text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none disabled:opacity-50 dark:border-white/15 dark:bg-[#262626] dark:text-neutral-100 dark:placeholder:text-neutral-500"
+        className="w-full resize-none rounded-lg border border-input-border bg-surface px-2.5 py-2 text-[13px] text-fg placeholder:text-faint transition-colors focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-50"
       />
 
       <div className="mt-2 flex items-center justify-between gap-2">
@@ -67,9 +87,9 @@ export function CommitBox({
             disabled={stagedCount === 0 || drafting || committing}
             onClick={onDraft}
             title="Draft commit message from staged diff"
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-2.5 text-[12px] font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-[#262626] dark:text-neutral-200 dark:hover:bg-white/10"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border/70 bg-surface px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[28px]"
           >
-            <Sparkles size={13} />
+            <Sparkles size={12} aria-hidden />
             <span>{drafting ? 'Drafting…' : 'Draft message'}</span>
           </button>
         ) : (
@@ -80,7 +100,7 @@ export function CommitBox({
           type="button"
           disabled={!canSubmit}
           onClick={onSubmit}
-          className="inline-flex h-7 items-center rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex min-h-[44px] items-center rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[28px]"
         >
           {committing ? 'Committing…' : 'Commit'}
         </button>
