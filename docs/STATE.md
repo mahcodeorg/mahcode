@@ -6,6 +6,14 @@
 
 ---
 
+### Windows: `mahcode-server` tests compile and mostly pass (2026-12-27)
+
+- **Fixed on Windows:** downloads and upload pieces followed symlinks, and Telegram sent hard-linked files (now refused as on Unix); image paths with a drive letter in messages were never attached; a Markdown image path lost a separator (`\.`); `glob` and `grep` now show paths with `/`; saving into a bot's folder says it is unsupported. Message text naming a network share is no longer probed.
+- **Linux:** `cargo check`, clippy `-D warnings`, `./scripts/check-naming.sh` clean. `./scripts/ci-test.sh` 3,552 passed, 0 failed, 1 ignored. Two earlier runs under load each failed the known race `a_request_survives_a_restart`; the passing run used `RUST_TEST_THREADS=4`.
+- **Windows (run 52120649198, `5ffd8a25`), lf / crlf:** server 1779+8 failed / 1777+10; core 135, provider 170, tools 163, native 168 all pass; agent 1 / 6 failed; cli 18 / 19; tui 4 / 4.
+- **Unix only now:** `files_go_both_ways_and_only_from_where_the_bot_may`, `locked_tools_over_mcp_do_not_reach_another_bot`, `a_personal_bot_shows_only_what_its_folder_limits_allow`, `the_person_who_was_writing_gets_the_follow_up` (all locked bots, whose turns Windows refuses), `a_locked_bot_is_given_the_copy_in_its_folder` (locked bot, saving into its folder). Telegram personal fixtures use unlocked bots on Windows.
+- **Left:** 8 `personal/` tests (check first: protected folders and `git::holds`), cli config/handlers/service/update, built-in skills with CRLF, 4 tui tests, `an_album_is_one_message` (timing, seen once). `gh_runner` runs `gh` in a personal bot's folder without the check `git_runner` has (read, not reproduced).
+
 ### Windows: processes, the `shell` tool, web terminals and shutdown (2026-12-27)
 
 - Each OS has its own module behind small seams: `process_tree/`, `shell/`, `process_signals/`, `terminals/`, `personal/skills/run/` (`unix.rs` / `windows.rs`). `6b5a9ff4` only moves code; later commits leave Unix behaviour as it was (`shell/unix.rs` gained `open_log`, moved from `shell_background.rs`).
