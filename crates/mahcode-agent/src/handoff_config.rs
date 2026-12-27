@@ -78,11 +78,18 @@ fn split_optional_frontmatter(content: &str) -> Result<(&str, &str), HandoffSett
     {
         return Ok(("", body));
     }
-    if let Some(index) = rest.find("\n---\n") {
-        return Ok((&rest[..index], &rest[index + 5..]));
-    }
-    if let Some(index) = rest.find("\r\n---\r\n") {
-        return Ok((&rest[..index], &rest[index + 7..]));
+    let mut offset = 0;
+    while let Some(rel) = rest[offset..].find("\n---") {
+        let index = offset + rel;
+        let after = &rest[index + 4..];
+        if let Some(body) = after
+            .strip_prefix('\n')
+            .or_else(|| after.strip_prefix("\r\n"))
+        {
+            let frontmatter = rest[..index].strip_suffix('\r').unwrap_or(&rest[..index]);
+            return Ok((frontmatter, body));
+        }
+        offset = index + 4;
     }
     if let Some(stripped) = rest.strip_suffix("\n---") {
         return Ok((stripped.strip_suffix('\r').unwrap_or(stripped), ""));

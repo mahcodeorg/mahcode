@@ -74,7 +74,12 @@ async fn load_returns_bundled_or_discovered_skill_body_on_demand() {
         .await
         .unwrap();
     assert!(local.output.contains("Local instructions."));
-    assert!(local.output.contains(".mc/skills/local-workflow"));
+    assert!(
+        local
+            .output
+            .replace('\\', "/")
+            .contains(".mc/skills/local-workflow")
+    );
 }
 
 #[tokio::test]

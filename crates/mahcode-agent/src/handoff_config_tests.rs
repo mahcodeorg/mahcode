@@ -51,4 +51,9 @@ fn crlf_frontmatter_without_trailing_newline_is_parsed() {
         HandoffSettings::parse("---\r\nmodel: provider/handoff-model\r\n---").unwrap();
     assert_eq!(settings.model.as_deref(), Some("provider/handoff-model"));
     assert_eq!(settings.prompt, None);
+
+    let mixed =
+        HandoffSettings::parse("---\r\nmodel: provider/mixed-model\n---\r\nMixed body.\n").unwrap();
+    assert_eq!(mixed.model.as_deref(), Some("provider/mixed-model"));
+    assert_eq!(mixed.prompt.as_deref(), Some("Mixed body."));
 }
