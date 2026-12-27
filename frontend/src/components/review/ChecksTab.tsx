@@ -10,6 +10,7 @@ import {
 } from '../../api/gitReviewHttp';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { createLatestRequestGuard, type LatestRequestGuard } from './asyncGuard';
+import { toGitUnavailableKind } from './ChangesTab';
 import { GitUnavailableState, type GitUnavailableKind } from './GitUnavailableState';
 
 export interface ChecksTabSnapshot {
@@ -17,6 +18,7 @@ export interface ChecksTabSnapshot {
   checks?: PrCheck[];
   loading?: boolean;
   error?: string | null;
+  errorCode?: string | null;
   fixError?: string | null;
   fixing?: boolean;
 }
@@ -27,6 +29,7 @@ export interface ChecksTabProps {
   focusedSessionId?: string | null;
   onOpenSession?: (sessionId: string) => void;
   gitUnavailableKind?: GitUnavailableKind | null;
+  onGitUnavailableChange?: (kind: GitUnavailableKind | null) => void;
   onRetryGit?: () => void;
   initialSnapshot?: ChecksTabSnapshot;
 }
@@ -86,6 +89,7 @@ export async function loadChecksWithGuard(
   apply: {
     setLoading: (v: boolean) => void;
     setError: (v: string | null) => void;
+    setErrorCode?: (v: string | null) => void;
     setPr: (v: PrInfo | null) => void;
     setChecks: (v: PrCheck[]) => void;
   },
@@ -93,6 +97,7 @@ export async function loadChecksWithGuard(
   const reqId = guard.next();
   apply.setLoading(true);
   apply.setError(null);
+  apply.setErrorCode?.(null);
   try {
     const nextPr = await getPrInfo(client, workspaceId);
     if (!guard.isCurrent(reqId)) return;
@@ -106,7 +111,9 @@ export async function loadChecksWithGuard(
     }
   } catch (err) {
     if (!guard.isCurrent(reqId)) return;
-    apply.setError(toGitReviewError(err).message);
+    const normalized = toGitReviewError(err);
+    apply.setError(normalized.message);
+    apply.setErrorCode?.(normalized.code ?? null);
   } finally {
     if (guard.isCurrent(reqId)) {
       apply.setLoading(false);
@@ -121,6 +128,7 @@ export function ChecksTab({
   focusedSessionId,
   onOpenSession,
   gitUnavailableKind = null,
+  onGitUnavailableChange,
   onRetryGit,
   initialSnapshot,
 }: ChecksTabProps) {
@@ -130,9 +138,11 @@ export function ChecksTab({
     initialSnapshot?.loading ??
       (initialSnapshot?.pr === undefined &&
         initialSnapshot?.checks === undefined &&
-        !initialSnapshot?.error),
+        !initialSnapshot?.error &&
+        !initialSnapshot?.errorCode),
   );
   const [error, setError] = useState<string | null>(initialSnapshot?.error ?? null);
+  const [errorCode, setErrorCode] = useState<string | null>(initialSnapshot?.errorCode ?? null);
   const [fixing, setFixing] = useState<boolean>(initialSnapshot?.fixing ?? false);
   const [fixError, setFixError] = useState<string | null>(initialSnapshot?.fixError ?? null);
   const guardRef = useRef<LatestRequestGuard>(createLatestRequestGuard());
@@ -149,21 +159,38 @@ export function ChecksTab({
     await loadChecksWithGuard(client, workspaceId, guardRef.current, {
       setLoading,
       setError,
+      setErrorCode,
       setPr,
       setChecks,
     });
   }, [client, workspaceId]);
 
+  const localUnavailableKind = !pr ? toGitUnavailableKind(errorCode ?? undefined) : null;
+  const effectiveUnavailableKind = gitUnavailableKind ?? localUnavailableKind;
+
+  useEffect(() => {
+    if (localUnavailableKind) {
+      onGitUnavailableChange?.(localUnavailableKind);
+    }
+  }, [localUnavailableKind, onGitUnavailableChange]);
+
   useEffect(() => {
     if (
       initialSnapshot?.pr !== undefined ||
       initialSnapshot?.checks !== undefined ||
-      initialSnapshot?.error
+      initialSnapshot?.error ||
+      initialSnapshot?.errorCode
     ) {
       return;
     }
     void refresh();
-  }, [refresh, initialSnapshot?.pr, initialSnapshot?.checks, initialSnapshot?.error]);
+  }, [
+    refresh,
+    initialSnapshot?.pr,
+    initialSnapshot?.checks,
+    initialSnapshot?.error,
+    initialSnapshot?.errorCode,
+  ]);
 
   const failingChecks = useMemo(
     () => checks.filter((c) => classifyCheckOutcome(c) === 'fail'),
@@ -193,11 +220,11 @@ export function ChecksTab({
     }
   };
 
-  if (gitUnavailableKind) {
+  if (effectiveUnavailableKind) {
     return (
       <div data-testid="checks-tab" className="flex min-h-0 flex-1 flex-col">
         <GitUnavailableState
-          kind={gitUnavailableKind}
+          kind={effectiveUnavailableKind}
           onRetry={onRetryGit ?? (() => void refresh())}
           retrying={loading}
         />

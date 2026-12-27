@@ -64,9 +64,12 @@ export function RightPanel({
   const [activeTab, setActiveTab] = useState<ReviewTabId>(initialTab);
   const [gitUnavailableKind, setGitUnavailableKind] = useState<GitUnavailableKind | null>(
     () =>
-      !initialChangesSnapshot?.status
+      (!initialChangesSnapshot?.status
         ? toGitUnavailableKind(initialChangesSnapshot?.loadErrorCode ?? undefined)
-        : null,
+        : null) ??
+      (!initialChecksSnapshot?.pr
+        ? toGitUnavailableKind(initialChecksSnapshot?.errorCode ?? undefined)
+        : null),
   );
   const baseId = useId();
   const tabRefs = useRef<Partial<Record<ReviewTabId, HTMLButtonElement | null>>>({});
@@ -148,6 +151,7 @@ export function RightPanel({
             focusedSessionId={focusedSessionId}
             onOpenSession={onOpenSession}
             gitUnavailableKind={gitUnavailableKind}
+            onGitUnavailableChange={setGitUnavailableKind}
             onRetryGit={() => setActiveTab('changes')}
             initialSnapshot={initialChecksSnapshot}
           />

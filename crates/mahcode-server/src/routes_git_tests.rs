@@ -239,3 +239,26 @@ async fn create_worktree_attaches_to_empty_session_and_spawns_new_when_non_empty
         .args(["worktree", "remove", "--force", wt1.to_str().unwrap()])
         .output();
 }
+
+#[tokio::test]
+async fn server_error_git_variants_return_412_with_structured_code_and_message() {
+    use axum::response::IntoResponse;
+
+    for (err, expected_code) in [
+        (ServerError::GitNotInstalled, "git_not_installed"),
+        (ServerError::NotAGitRepo, "not_a_git_repo"),
+    ] {
+        let resp = err.into_response();
+        assert_eq!(resp.status(), StatusCode::PRECONDITION_FAILED);
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096)
+            .await
+            .expect("body bytes");
+        let body: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(body["error"], expected_code);
+        assert_eq!(body["code"], expected_code);
+        assert!(
+            body["message"].as_str().is_some_and(|m| !m.is_empty()),
+            "expected non-empty message for {expected_code}"
+        );
+    }
+}
