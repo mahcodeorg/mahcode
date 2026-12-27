@@ -6,6 +6,15 @@
 
 ---
 
+### Windows: processes, the `shell` tool, web terminals and shutdown (2026-12-27)
+
+- Each OS has its own module behind small seams: `process_tree/`, `shell/`, `process_signals/`, `terminals/`, `personal/skills/run/` (`unix.rs` / `windows.rs`). `6b5a9ff4` only moves code; later commits leave Unix behaviour as it was (`shell/unix.rs` gained `open_log`, moved from `shell_background.rs`).
+- **Windows:** one kill-on-close job object per command and per terminal; commands start suspended. There is no polite stop: cancel, timeout and `process_kill` end the job at once. Background commands die with the daemon (on Unix they survive a restart), and after a restart a recorded pid is never trusted. `shell` uses Git Bash, else `pwsh`, else `powershell.exe`, never `bash` from `PATH`. Terminals use PowerShell. Ctrl+C, Ctrl+Break, console close and system shutdown stop the daemon. A second `serve` no longer overwrites the PID file.
+- **Linux:** `./scripts/ci-test.sh` 3,544 passed, 0 failed, 1 ignored after merging `main` (`35fda5f9`); before the change 3,538 on the old code with two added tests. `cargo check`, clippy `-D warnings` and the naming check clean.
+- **Windows (run 52110970846, lf and crlf):** `mahcode-tools` 158 passed, 3 `glob` path-separator failures; `windows_processes` 4/4 and `windows_shutdown` 1/1, run without Git's Unix tools and `HOME`.
+- **Not verified on Windows:** `mahcode-server` unit tests (do not compile there yet), skill programs' job objects, Ctrl+C, console close, system shutdown, a real browser terminal.
+- **Open:** a personal bot with the folder lock on is not refused on Windows. Commands are, but file tools still run with path checks only; the refusal belongs in `dispatch.rs`.
+
 ### Windows security paths, clippy & test compile fixes (2026-12-27)
 
 - `mahcode-server/src/personal/lock/paths.rs`: added `root_of()` preserving Windows `Component::Prefix` + `RootDir` (`C:\`, `\\server\share\`) in `resolve()` instead of dropping drive letters to `/`; switched `confine()` and `Protected::refusal()` containment checks to `mahcode_core::platform::path_is_within` (and added `is_hidden_under_home`) while keeping Unix behavior identical. Added cross-platform unit tests in `personal/lock/paths_tests.rs`.

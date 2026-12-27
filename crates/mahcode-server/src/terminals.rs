@@ -14,13 +14,17 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{ChildKiller, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
 
 use crate::db::Database;
 use crate::error::ServerError;
+
+#[cfg_attr(unix, path = "terminals/unix.rs")]
+#[cfg_attr(windows, path = "terminals/windows.rs")]
+mod os;
 
 /// In-memory output ring buffer capacity per terminal (2 MiB).
 pub const RING_BUFFER_CAP: usize = 2 * 1024 * 1024;
@@ -269,7 +273,7 @@ impl TerminalRegistry {
             return Ok(());
         }
 
-        let spawn_cwd = resolve_spawn_cwd(&rec.cwd);
+        let spawn_cwd = os::resolve_spawn_cwd(&rec.cwd);
         let (master, writer, killer, reader, child) =
             spawn_pty(&spawn_cwd, rec.cols.max(1), rec.rows.max(1))?;
 
@@ -543,21 +547,17 @@ fn spawn_pty(cwd: &str, cols: u16, rows: u16) -> Result<SpawnedPty, ServerError>
         })
         .map_err(|e| ServerError::Io(std::io::Error::other(e)))?;
 
-    let shell = resolve_shell();
-    let mut cmd = CommandBuilder::new(&shell);
-    if is_login_flag_shell(&shell) {
-        cmd.arg("-l");
-    }
-    cmd.cwd(cwd);
+    let mut cmd = os::shell_command();
+    cmd.cwd(os::working_dir(cwd));
     cmd.env("TERM", "xterm-256color");
 
-    let child = pair
+    let mut child = pair
         .slave
         .spawn_command(cmd)
         .map_err(|e| ServerError::Io(std::io::Error::other(e)))?;
     drop(pair.slave);
 
-    let killer = child.clone_killer();
+    let killer = os::killer(child.as_mut())?;
     let reader = pair
         .master
         .try_clone_reader()
@@ -568,37 +568,6 @@ fn spawn_pty(cwd: &str, cols: u16, rows: u16) -> Result<SpawnedPty, ServerError>
         .map_err(|e| ServerError::Io(std::io::Error::other(e)))?;
 
     Ok((pair.master, writer, killer, reader, child))
-}
-
-fn resolve_spawn_cwd(cwd: &str) -> String {
-    if Path::new(cwd).is_dir() {
-        return cwd.to_string();
-    }
-    if Path::new("/tmp").is_dir() {
-        return "/tmp".to_string();
-    }
-    "/".to_string()
-}
-
-fn is_login_flag_shell(shell: &str) -> bool {
-    matches!(
-        Path::new(shell).file_name().and_then(|s| s.to_str()),
-        Some("zsh" | "bash" | "fish" | "sh")
-    )
-}
-
-fn resolve_shell() -> String {
-    if let Ok(shell) = std::env::var("SHELL") {
-        let trimmed = shell.trim();
-        if !trimmed.is_empty() && Path::new(trimmed).exists() {
-            return trimmed.to_string();
-        }
-    }
-    if Path::new("/bin/zsh").exists() {
-        "/bin/zsh".to_string()
-    } else {
-        "/bin/sh".to_string()
-    }
 }
 
 fn push_ring_bytes(ring: &mut VecDeque<u8>, bytes: &[u8]) {
@@ -679,6 +648,7 @@ fn spawn_reader_thread(
     mut child: Box<dyn portable_pty::Child + Send + Sync>,
     db: Option<Arc<Database>>,
 ) {
+    os::close_pty_on_exit(&entry, child.as_ref());
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
         let mut last_db_flush = Instant::now();

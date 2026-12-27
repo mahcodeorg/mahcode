@@ -17,13 +17,20 @@ use mahcode_core::tool::{
     AsyncTool, BoxFuture, PermissionCapability, PermissionDecision, PermissionMode,
     PermissionRequest, ToolContext, ToolError,
 };
-use mahcode_core::{ProcessHost, ScrubSensitiveEnv, ToolResult};
+use mahcode_core::{ProcessHost, ToolResult};
 
 use crate::process_group::ProcessGroupGuard;
 use crate::shell_background::{
     self as bg, INITIAL_WINDOW, RESULT_TAIL_BYTES, promoted_text, track_leftover,
 };
 use crate::shell_capture::{Capture, WaitOutcome, exited_output, tail_text, wait_for_child};
+
+#[cfg_attr(unix, path = "shell/unix.rs")]
+#[cfg_attr(windows, path = "shell/windows.rs")]
+mod os;
+pub(crate) use os::open_log;
+#[cfg(windows)]
+pub use os::powershell;
 
 // ---------------------------------------------------------------------------
 // ShellArgs
@@ -81,7 +88,7 @@ impl AsyncTool for ShellTool {
     }
 
     fn description(&self) -> &str {
-        DESCRIPTION
+        os::description()
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -188,65 +195,22 @@ async fn request_shell_permission(
     }
 }
 
-/// Spawn `sh -c command` as the leader of a fresh process group.
+/// Spawn `command_text` in the workspace, in the shell of this system.
 fn spawn_shell(
     ctx: &ToolContext,
     command_text: &str,
     stdout: std::process::Stdio,
     stderr: std::process::Stdio,
 ) -> Result<tokio::process::Child, ToolError> {
-    let mut command = match &ctx.command_prefix {
-        None => {
-            let mut command = tokio::process::Command::new("sh");
-            command
-                .scrub_sensitive_env()
-                .env(mahcode_core::env_scrub::TOOL_PROCESS_ENV, "1");
-            command
-        }
-        Some(prefix) => sandboxed(prefix)?,
-    };
-    // Lead a fresh process group so cancellation can kill every descendant
-    // (pipelines, `&` jobs, `sleep`), not just `sh`.
-    #[cfg(unix)]
-    command.process_group(0);
-    command
-        .arg("-c")
-        .arg(command_text)
-        .current_dir(&ctx.workspace_dir)
+    os::command(ctx, command_text)?
+        .current_dir(os::working_dir(&ctx.workspace_dir))
         .stdin(std::process::Stdio::null())
         .stdout(stdout)
         .stderr(stderr)
-        // On unix the `ProcessGroupGuard` kills the whole group on drop;
-        // leaving `kill_on_drop` off lets promoted processes survive the
-        // daemon dropping their pump task. Elsewhere it is the only guard.
-        .kill_on_drop(!cfg!(unix))
+        .kill_on_drop(os::KILL_ON_DROP)
         .spawn()
         .map_err(|e| ToolError::ExecutionFailed(format!("failed to spawn shell command: {e}")))
-}
-
-/// `prefix… sh`: the sandbox launcher gets none of the daemon's environment
-/// (it stays readable inside as the sandbox's first process) and no
-/// descriptors beyond the standard three.
-fn sandboxed(prefix: &[String]) -> Result<tokio::process::Command, ToolError> {
-    let (launcher, rest) = prefix
-        .split_first()
-        .ok_or_else(|| ToolError::Internal("empty command sandbox".to_string()))?;
-    let mut command = tokio::process::Command::new(launcher);
-    command.env_clear().args(rest).arg("sh");
-    #[cfg(target_os = "linux")]
-    // SAFETY: a single async-signal-safe syscall between fork and exec.
-    unsafe {
-        command.pre_exec(|| {
-            const CLOSE_RANGE_CLOEXEC: libc::c_uint = 4;
-            let done = libc::syscall(libc::SYS_close_range, 3, u32::MAX, CLOSE_RANGE_CLOEXEC);
-            if done == 0 {
-                Ok(())
-            } else {
-                Err(std::io::Error::last_os_error())
-            }
-        });
-    }
-    Ok(command)
+        .and_then(os::started)
 }
 
 fn take_pipes(

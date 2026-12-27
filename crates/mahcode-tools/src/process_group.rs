@@ -12,6 +12,8 @@
 
 use std::time::Duration;
 
+use crate::process_tree::signal_group;
+
 /// Grace period between `SIGTERM` and `SIGKILL` on explicit termination.
 pub(crate) const TERMINATE_GRACE: Duration = Duration::from_secs(2);
 const GRACE_POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -75,23 +77,7 @@ impl Drop for ProcessGroupGuard {
 }
 
 #[derive(Clone, Copy)]
-enum Signal {
+pub(crate) enum Signal {
     Term,
     Kill,
 }
-
-#[cfg(unix)]
-fn signal_group(pgid: i32, signal: Signal) {
-    let sig = match signal {
-        Signal::Term => libc::SIGTERM,
-        Signal::Kill => libc::SIGKILL,
-    };
-    // SAFETY: `killpg` has no memory-safety preconditions; `pgid > 1` is
-    // enforced at construction. ESRCH (group already gone) is ignored.
-    unsafe {
-        libc::killpg(pgid, sig);
-    }
-}
-
-#[cfg(not(unix))]
-fn signal_group(_pgid: i32, _signal: Signal) {}

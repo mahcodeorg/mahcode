@@ -265,3 +265,60 @@ async fn kill_for_project_and_cascade_cleanup() {
     db.delete_project(&proj_b.id).expect("delete proj_b");
     assert!(db.list_saved_terminals().expect("saved").is_empty());
 }
+
+/// Reads terminal output until `tag=<digits>=` appears and returns the number.
+#[cfg(unix)]
+async fn read_pid(rx: &mut tokio::sync::broadcast::Receiver<Vec<u8>>, seen: &mut String, tag: &str) -> i32 {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while tokio::time::Instant::now() < deadline {
+        // The echoed command line holds `$$`, so only the output has digits.
+        let found = seen.split(&format!("{tag}=")).skip(1).find_map(|rest| {
+            let (pid, _) = rest.split_once('=')?;
+            pid.parse().ok()
+        });
+        if let Some(pid) = found {
+            return pid;
+        }
+        if let Ok(Ok(chunk)) = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
+            seen.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    }
+    panic!("no {tag} pid in terminal output: {seen}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn closing_a_terminal_ends_its_shell_and_foreground_command() {
+    let dir = TempDir::new().expect("tempdir");
+    let registry = TerminalRegistry::new(None);
+    let record = registry
+        .create("proj-close", dir.path().to_str().unwrap(), None, 80, 24, false)
+        .expect("create");
+    let (_snapshot, mut rx, _status) = registry.subscribe(&record.id).expect("subscribe");
+    let mut seen = String::new();
+
+    registry
+        .write(&record.id, b"sh -c 'echo \"SHELL=$PPID=\"'\n")
+        .expect("write");
+    let shell = read_pid(&mut rx, &mut seen, "SHELL").await;
+    registry
+        .write(&record.id, b"sh -c 'echo \"CHILD=$$=\"; exec sleep 30'\n")
+        .expect("write");
+    let child = read_pid(&mut rx, &mut seen, "CHILD").await;
+
+    assert!(registry.kill(&record.id));
+    let gone = |pid: i32| {
+        // SAFETY: signal 0 performs only an existence check.
+        unsafe { libc::kill(pid, 0) != 0 }
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !(gone(shell) && gone(child)) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "still alive: shell {}, child {}",
+            !gone(shell),
+            !gone(child)
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

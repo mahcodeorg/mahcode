@@ -19,13 +19,14 @@ pub mod grep;
 pub mod patch;
 pub mod path;
 mod process_group;
+pub mod process_tree;
 pub mod process_tools;
 pub mod question;
 pub mod read;
 pub mod shell;
 mod shell_background;
 mod shell_capture;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod test_host;
 pub mod todo;
 pub mod write;

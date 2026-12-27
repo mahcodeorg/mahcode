@@ -151,10 +151,7 @@ impl ProcessHost for FakeHost {
             .and_then(|pid| i32::try_from(pid).ok())
             .filter(|p| *p > 1)
         {
-            // SAFETY: plain signal delivery to a test-owned process group.
-            unsafe {
-                libc::killpg(pgid, libc::SIGKILL);
-            }
+            crate::process_tree::signal_group(pgid, crate::process_group::Signal::Kill);
         }
         self.finish(id, ProcessStatus::Killed, None)
             .ok_or_else(|| format!("unknown process {id}"))
