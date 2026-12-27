@@ -3,7 +3,7 @@
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
-use mahcode_core::SessionId;
+use mahcode_core::{Message, SessionId};
 use rusqlite::params;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -11,7 +11,7 @@ use tower::ServiceExt;
 
 use crate::routes::{AppState, build_router};
 use crate::routes_bots_tests::build_test_state;
-use crate::ProjectRecord;
+use crate::{ProjectRecord, ToolCallRecord};
 
 fn fixture() -> (AppState, Router, TempDir) {
     let dir = TempDir::new().expect("temp dir");
@@ -85,10 +85,30 @@ async fn fork_project_bot_clones_messages_tools_checkpoints_context_and_attachme
 
     // Populate session metadata, engine binding, watchdog, messages, tool calls,
     // checkpoints, Bot Context tables, telegram settings, and attachments.
-    let msg1_id = "src-msg-1".to_string();
-    let msg2_id = "src-msg-2".to_string();
-    let msg3_id = "src-msg-3".to_string();
     let attach_url = format!("/api/sessions/{src_sid}/attachments/pic.png");
+    let at = |seconds: i64, mut message: Message| {
+        message.created_at = chrono::DateTime::from_timestamp(seconds, 0).unwrap();
+        state.db.insert_message(&message).unwrap();
+        message.id
+    };
+    let msg1 = at(100, Message::user(src_sid, format!("See {attach_url}")));
+    let msg2 = at(200, Message::assistant(src_sid, "Done"));
+    let msg3 = at(300, Message::user(src_sid, "Next"));
+    state
+        .db
+        .insert_tool_call(&ToolCallRecord {
+            id: "tc-1".into(),
+            session_id: src_sid,
+            message_id: Some(msg2),
+            tool_name: "read".into(),
+            arguments: json!({ "path": "a" }),
+            result: Some("ok".into()),
+            is_error: false,
+            duration_ms: Some(15),
+            created_at: chrono::Utc::now(),
+        })
+        .unwrap();
+    let (msg1_id, msg2_id, msg3_id) = (msg1.to_string(), msg2.to_string(), msg3.to_string());
     {
         let conn = state.db.lock();
         conn.execute(
@@ -109,31 +129,6 @@ async fn fork_project_bot_clones_messages_tools_checkpoints_context_and_attachme
         conn.execute(
             "INSERT INTO session_watchdog (session_id, enabled, updated_at) VALUES (?1, 1, 99)",
             params![src_sid.0],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at) \
-             VALUES (?1, ?2, 'user', ?3, NULL, NULL, 100)",
-            params![msg1_id, src_sid.0, format!("See {attach_url}")],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at) \
-             VALUES (?1, ?2, 'assistant', 'Done', 'hmm', '{\"input\":10}', 200)",
-            params![msg2_id, src_sid.0],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at) \
-             VALUES (?1, ?2, 'user', 'Next', NULL, NULL, 300)",
-            params![msg3_id, src_sid.0],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO tool_calls \
-             (id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at) \
-             VALUES ('tc-1', ?1, ?2, 'read', '{\"path\":\"a\"}', 'ok', 0, 15, 201)",
-            params![src_sid.0, msg2_id],
         )
         .unwrap();
         conn.execute(
@@ -250,7 +245,7 @@ async fn fork_project_bot_clones_messages_tools_checkpoints_context_and_attachme
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
         .unwrap();
-    assert!(inf.is_none());
+    assert!(inf.is_some_and(|id| id != "ext-123"));
     assert!(engine.is_none());
     assert_eq!(perm.as_deref(), Some("plan"));
     assert_eq!(mig.as_deref(), Some("summary"));
@@ -276,35 +271,22 @@ async fn fork_project_bot_clones_messages_tools_checkpoints_context_and_attachme
     assert_eq!((wd_enabled, wd_at), (1, 99));
 
     // Messages copied with new IDs and rewritten attachment URL.
-    let msgs: Vec<(String, String)> = {
-        let mut stmt = conn
-            .prepare("SELECT id, content FROM messages WHERE session_id = ?1 ORDER BY created_at ASC")
-            .unwrap();
-        stmt.query_map(params![dst_sid.0], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    };
+    drop(conn);
+    let msgs = state.db.list_messages(&dst_sid).unwrap();
     assert_eq!(msgs.len(), 3);
-    assert_ne!(msgs[0].0, msg1_id);
+    assert_ne!(msgs[0].id, msg1);
     assert_eq!(
-        msgs[0].1,
+        msgs[0].content,
         format!("See /api/sessions/{dst_sid}/attachments/pic.png")
     );
-    let new_msg1 = &msgs[0].0;
-    let new_msg2 = &msgs[1].0;
-    let new_msg3 = &msgs[2].0;
+    let new_msg1 = &msgs[0].id.to_string();
+    let new_msg2 = &msgs[1].id.to_string();
+    let new_msg3 = &msgs[2].id.to_string();
 
     // Tool call remapped to new_msg2.
-    let (tc_id, tc_msg_id): (String, String) = conn
-        .query_row(
-            "SELECT id, message_id FROM tool_calls WHERE session_id = ?1",
-            params![dst_sid.0],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .unwrap();
-    assert_ne!(tc_id, "tc-1");
-    assert_eq!(&tc_msg_id, new_msg2);
+    assert_eq!(msgs[1].tool_calls.len(), 1);
+    assert_ne!(msgs[1].tool_calls[0].id, "tc-1");
+    let conn = state.db.lock();
 
     // Checkpoints: older has pending_external_seed = 0, latest has 1, IDs remapped.
     let cps: Vec<(String, String, String, i64)> = {
@@ -367,7 +349,14 @@ async fn fork_project_bot_clones_messages_tools_checkpoints_context_and_attachme
     assert!(err.is_none());
     assert_eq!(built, 1);
     assert!(failed_at.is_none());
-    assert_eq!(limit_cycle.as_deref(), Some("cp-2"));
+    let latest: String = conn
+        .query_row(
+            "SELECT id FROM bot_checkpoints WHERE session_id = ?1 AND summary = 'new sum'",
+            params![dst_sid.0],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(limit_cycle, Some(latest));
 
     let note_msg: String = conn
         .query_row(
