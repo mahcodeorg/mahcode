@@ -51,6 +51,58 @@ pub(crate) fn root_of(path: &Path) -> PathBuf {
     }
 }
 
+/// Starting directory for walking a symlink `target` from `current_parent`.
+/// On Windows, rejects drive-relative targets (`C:foo`) with `None` and
+/// preserves the current root for root-relative targets (`\Users\x`).
+pub(crate) fn link_target_base(
+    current_parent: &Path,
+    target: &Path,
+    is_windows: bool,
+) -> Option<PathBuf> {
+    if is_windows {
+        let mut has_prefix = false;
+        let mut has_root = false;
+        for component in target.components() {
+            match component {
+                Component::Prefix(_) => has_prefix = true,
+                Component::RootDir => {
+                    has_root = true;
+                    break;
+                }
+                _ => break,
+            }
+        }
+        if has_prefix && !has_root {
+            return None;
+        }
+        if has_prefix && has_root {
+            return Some(root_of(target));
+        }
+        if has_root {
+            return Some(root_of(current_parent));
+        }
+        if let Some(s) = target.to_str() {
+            let bytes = s.as_bytes();
+            if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+                return if bytes.len() >= 3 && (bytes[2] == b'\\' || bytes[2] == b'/') {
+                    Some(PathBuf::from(&s[..3]))
+                } else {
+                    None
+                };
+            }
+            if s.starts_with('\\') {
+                return Some(root_of(current_parent));
+            }
+        }
+        return Some(current_parent.to_path_buf());
+    }
+    if target.is_absolute() {
+        Some(root_of(target))
+    } else {
+        Some(current_parent.to_path_buf())
+    }
+}
+
 /// `path` (absolute) without symlinks, `.` or `..`; missing parts are kept.
 /// `None` for a path that cannot be judged.
 fn resolve(path: &Path) -> Option<PathBuf> {
@@ -71,9 +123,7 @@ fn resolve(path: &Path) -> Option<PathBuf> {
                 }
                 let target = std::fs::read_link(&done).ok()?;
                 done.pop();
-                if target.is_absolute() {
-                    done = root_of(&target);
-                }
+                done = link_target_base(&done, &target, cfg!(windows))?;
                 for part in parts(&target).into_iter().rev() {
                     queue.push_front(part);
                 }
@@ -145,9 +195,9 @@ impl Protected {
         if folder.parent().is_none() {
             return Some("its folder is the whole disk");
         }
-        if ["/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib"]
+        if mahcode_core::platform::system_protected_dirs()
             .iter()
-            .flat_map(|system| spellings(Path::new(system)))
+            .flat_map(|system| spellings(system))
             .any(|system| mahcode_core::platform::path_is_within(&folder, &system))
         {
             return Some("its folder is a system folder");

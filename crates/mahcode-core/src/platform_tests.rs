@@ -1,11 +1,16 @@
 use super::{
     cache_dir_from, config_dir_from, data_dir_from, executable_candidates, expand_tilde_with,
-    find_executable_in_dirs, find_executable_in_dirs_with, find_executable_in_path_var,
-    has_windows_alternate_data_stream_str, home_dir, home_dir_from, home_dir_or_account,
-    is_env_file_name_for, is_windows_batch_script, path_is_within_str, strip_verbatim_prefix,
-    strip_verbatim_str, xdg_config_root_from,
+    has_windows_alternate_data_stream_str, home_dir_from, is_env_file_name_for,
+    is_windows_batch_script, path_is_within_str, strip_verbatim_prefix, strip_verbatim_str,
+    system_protected_dirs_from, xdg_config_root_from,
+};
+#[cfg(unix)]
+use super::{
+    find_executable_in_dirs, find_executable_in_dirs_with, find_executable_in_path_var, home_dir,
+    home_dir_or_account,
 };
 use std::ffi::OsStr;
+#[cfg(unix)]
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -615,4 +620,30 @@ fn has_windows_alternate_data_stream_str_detects_ntfs_streams() {
     // Unix allows `:` in filenames.
     assert!(!has_windows_alternate_data_stream_str("foo:bar", false));
     assert!(!has_windows_alternate_data_stream_str(".env::$DATA", false));
+}
+
+#[test]
+fn system_protected_dirs_from_matches_unix_and_windows_defaults() {
+    assert_eq!(
+        system_protected_dirs_from(None, None, None, None, false),
+        ["/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        system_protected_dirs_from(
+            Some(OsStr::new("")),
+            None,
+            Some(OsStr::new(r"D:\PF86")),
+            Some(OsStr::new(r"D:\ProgramData")),
+            true,
+        ),
+        vec![
+            PathBuf::from(r"C:\Windows"),
+            PathBuf::from(r"C:\Program Files"),
+            PathBuf::from(r"D:\PF86"),
+            PathBuf::from(r"D:\ProgramData"),
+        ]
+    );
 }

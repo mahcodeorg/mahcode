@@ -614,6 +614,63 @@ pub fn is_env_file_name_for(file_name: &OsStr, is_windows: bool) -> bool {
     }
 }
 
+/// Returns OS-specific system directories that a locked bot folder must never
+/// be placed inside.
+///
+/// On Unix, returns `["/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib"]`.
+/// On Windows, returns non-empty `SystemRoot` (default `C:\Windows`),
+/// `ProgramFiles` (default `C:\Program Files`), `ProgramFiles(x86)` (default
+/// `C:\Program Files (x86)`), and `ProgramData` (default `C:\ProgramData`).
+#[must_use]
+pub fn system_protected_dirs() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        let system_root = std::env::var_os("SystemRoot");
+        let program_files = std::env::var_os("ProgramFiles");
+        let program_files_x86 = std::env::var_os("ProgramFiles(x86)");
+        let program_data = std::env::var_os("ProgramData");
+        system_protected_dirs_from(
+            system_root.as_deref(),
+            program_files.as_deref(),
+            program_files_x86.as_deref(),
+            program_data.as_deref(),
+            true,
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        system_protected_dirs_from(None, None, None, None, false)
+    }
+}
+
+/// Pure helper implementing [`system_protected_dirs`] for Unix or Windows,
+/// enabling cross-platform unit tests on any host OS.
+#[must_use]
+pub fn system_protected_dirs_from(
+    system_root: Option<&OsStr>,
+    program_files: Option<&OsStr>,
+    program_files_x86: Option<&OsStr>,
+    program_data: Option<&OsStr>,
+    is_windows: bool,
+) -> Vec<PathBuf> {
+    if !is_windows {
+        return ["/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+    }
+    let pick = |val: Option<&OsStr>, default: &str| {
+        val.filter(|v| !v.is_empty())
+            .map_or_else(|| PathBuf::from(default), PathBuf::from)
+    };
+    vec![
+        pick(system_root, r"C:\Windows"),
+        pick(program_files, r"C:\Program Files"),
+        pick(program_files_x86, r"C:\Program Files (x86)"),
+        pick(program_data, r"C:\ProgramData"),
+    ]
+}
+
 #[cfg(test)]
 #[path = "platform_tests.rs"]
 mod platform_tests;

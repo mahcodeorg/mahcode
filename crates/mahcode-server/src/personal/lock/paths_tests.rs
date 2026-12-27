@@ -66,6 +66,7 @@ fn root_of_preserves_unix_root_and_windows_prefix_on_windows() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn protected_refusal_keeps_unix_case_sensitivity() {
     use tempfile::TempDir;
@@ -83,8 +84,57 @@ fn protected_refusal_keeps_unix_case_sensitivity() {
         data_dirs: vec![upper],
         ..Default::default()
     };
-    #[cfg(unix)]
     assert!(protected.refusal(&lower).is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn protected_refusal_folds_unicode_case_on_windows() {
+    use tempfile::TempDir;
+
+    use super::paths::Protected;
+
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let upper = root.join("Ä");
+    std::fs::create_dir(&upper).unwrap();
+
+    let protected = Protected {
+        data_dirs: vec![upper],
+        ..Default::default()
+    };
+    assert!(protected.refusal(&root.join("ä")).is_some());
+}
+
+#[test]
+fn link_target_base_handles_windows_root_relative_and_drive_relative() {
+    use std::path::{Path, PathBuf};
+
+    use super::paths::link_target_base;
+
+    // Unix keeps exact existing behavior.
+    assert_eq!(
+        link_target_base(Path::new("/a/b"), Path::new("/etc/passwd"), false),
+        Some(PathBuf::from("/"))
+    );
+    assert_eq!(
+        link_target_base(Path::new("/a/b"), Path::new("rel/file"), false),
+        Some(PathBuf::from("/a/b"))
+    );
+
+    // Windows rejects drive-relative targets (`C:foo`).
+    assert_eq!(
+        link_target_base(Path::new("/a/b"), Path::new("C:foo"), true),
+        None
+    );
+    // Windows preserves current root for root-relative targets (`\Users\x`).
+    assert_eq!(
+        link_target_base(Path::new("/a/b"), Path::new(r"\Users\x"), true),
+        Some(PathBuf::from("/"))
+    );
     #[cfg(windows)]
-    assert!(protected.refusal(&lower).is_some());
+    assert_eq!(
+        link_target_base(Path::new(r"D:\work\bot"), Path::new(r"\Users\x"), true),
+        Some(PathBuf::from(r"D:\"))
+    );
 }

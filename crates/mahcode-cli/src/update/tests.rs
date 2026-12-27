@@ -8,9 +8,8 @@ use sha2::{Digest, Sha256};
 
 use super::release::{Body, listed_sha};
 use super::*;
-use crate::service::{CmdOutput, Runner};
 #[cfg(target_os = "linux")]
-use crate::service::platform_manager;
+use crate::service::{CmdOutput, Runner, platform_manager};
 
 struct Files(HashMap<String, Vec<u8>>);
 
@@ -209,8 +208,10 @@ fn checksum_listing_matches_the_exact_name() {
     assert_eq!(listed_sha(sums, "1.tar.gz"), None);
 }
 
+#[cfg(target_os = "linux")]
 struct Active;
 
+#[cfg(target_os = "linux")]
 impl Runner for Active {
     fn run(&self, _program: &str, args: &[&str]) -> std::io::Result<CmdOutput> {
         let stdout = if args.contains(&"show") {
