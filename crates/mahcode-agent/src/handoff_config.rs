@@ -66,30 +66,14 @@ impl HandoffSettings {
 
 fn split_optional_frontmatter(content: &str) -> Result<(&str, &str), HandoffSettingsError> {
     let normalized = content.strip_prefix('\u{feff}').unwrap_or(content);
-    let Some(rest) = normalized
-        .strip_prefix("---\n")
-        .or_else(|| normalized.strip_prefix("---\r\n"))
-    else {
+    let Some(rest) = crate::frontmatter::strip_opening_fence(normalized) else {
         return Ok(("", normalized));
     };
-    if let Some(body) = rest
-        .strip_prefix("---\n")
-        .or_else(|| rest.strip_prefix("---\r\n"))
-    {
+    if let Some(body) = crate::frontmatter::strip_opening_fence(rest) {
         return Ok(("", body));
     }
-    let mut offset = 0;
-    while let Some(rel) = rest[offset..].find("\n---") {
-        let index = offset + rel;
-        let after = &rest[index + 4..];
-        if let Some(body) = after
-            .strip_prefix('\n')
-            .or_else(|| after.strip_prefix("\r\n"))
-        {
-            let frontmatter = rest[..index].strip_suffix('\r').unwrap_or(&rest[..index]);
-            return Ok((frontmatter, body));
-        }
-        offset = index + 4;
+    if let Some(parts) = crate::frontmatter::split_closing_fence(rest) {
+        return Ok(parts);
     }
     if let Some(stripped) = rest.strip_suffix("\n---") {
         return Ok((stripped.strip_suffix('\r').unwrap_or(stripped), ""));

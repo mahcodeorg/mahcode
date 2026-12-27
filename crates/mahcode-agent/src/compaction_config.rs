@@ -101,34 +101,15 @@ impl CompactionSettings {
 }
 
 fn split_frontmatter(content: &str) -> Result<(&str, &str), CompactionSettingsError> {
-    let content = content
-        .strip_prefix("---\n")
-        .or_else(|| content.strip_prefix("---\r\n"))
-        .ok_or_else(|| {
-            CompactionSettingsError::Invalid("file must begin with YAML frontmatter (`---`)".into())
-        })?;
-    if let Some(body) = content
-        .strip_prefix("---\n")
-        .or_else(|| content.strip_prefix("---\r\n"))
-    {
+    let content = crate::frontmatter::strip_opening_fence(content).ok_or_else(|| {
+        CompactionSettingsError::Invalid("file must begin with YAML frontmatter (`---`)".into())
+    })?;
+    if let Some(body) = crate::frontmatter::strip_opening_fence(content) {
         return Ok(("", body));
     }
-    let mut offset = 0;
-    while let Some(rel) = content[offset..].find("\n---") {
-        let pos = offset + rel;
-        let after = &content[pos + 4..];
-        if let Some(body) = after
-            .strip_prefix('\n')
-            .or_else(|| after.strip_prefix("\r\n"))
-        {
-            let frontmatter = content[..pos].strip_suffix('\r').unwrap_or(&content[..pos]);
-            return Ok((frontmatter, body));
-        }
-        offset = pos + 4;
-    }
-    Err(CompactionSettingsError::Invalid(
-        "YAML frontmatter must end with `---`".into(),
-    ))
+    crate::frontmatter::split_closing_fence(content).ok_or_else(|| {
+        CompactionSettingsError::Invalid("YAML frontmatter must end with `---`".into())
+    })
 }
 
 #[cfg(test)]

@@ -162,26 +162,12 @@ where
 /// Returns an error when the content does not open with a `---` fence
 /// (`\n` or `\r\n`) or the fence is never closed.
 fn split_frontmatter(content: &str) -> Result<(&str, &str), AgentError> {
-    let rest = content
-        .strip_prefix("---\n")
-        .or_else(|| content.strip_prefix("---\r\n"))
-        .ok_or_else(|| {
-            AgentError::Serialization("agent profile is missing YAML frontmatter".to_string())
-        })?;
+    let rest = crate::frontmatter::strip_opening_fence(content).ok_or_else(|| {
+        AgentError::Serialization("agent profile is missing YAML frontmatter".to_string())
+    })?;
 
-    // Search for a closing fence on its own line: `\n---` followed by `\n` or `\r\n`.
-    let mut offset = 0;
-    while let Some(rel) = rest[offset..].find("\n---") {
-        let pos = offset + rel;
-        let after = &rest[pos + 4..];
-        if let Some(body) = after
-            .strip_prefix('\n')
-            .or_else(|| after.strip_prefix("\r\n"))
-        {
-            let frontmatter = rest[..pos].strip_suffix('\r').unwrap_or(&rest[..pos]);
-            return Ok((frontmatter, body));
-        }
-        offset = pos + 4;
+    if let Some(parts) = crate::frontmatter::split_closing_fence(rest) {
+        return Ok(parts);
     }
 
     // Closing fence at the very end of the content: `\n---` (possibly with
