@@ -16,6 +16,7 @@
 - **Linux:** clippy `--all-targets -D warnings` and naming check clean; `ci-test.sh` 3,558 passed, 0 failed, 1 ignored with `RUST_TEST_THREADS=4` (the first run hit the known race `a_request_survives_a_restart`).
 - **Windows (run 52129593094, `windows-installer`):** package built (23 MB zip); all installer checks pass in PowerShell 5.1 and 7. The full `windows` run 52129593161 still fails on tests (server 8, cli 18/19, as before).
 - **Not tested:** `release.yml` itself (no tag), download from GitHub, SmartScreen, a Windows without Visual C++, ARM64.
+- **Follow-up:** without `MAHCODE_VERSION` the installer takes the newest stable release that has the Windows zip listed in `SHA256SUMS`, says so when that is not the newest, and never downgrades by itself. `update --check` on Windows does not announce a release without it (Settings → About still does). Merged `c8fd6d8e`; Linux `ci-test.sh` 3,564 passed, 0 failed, 1 ignored, clippy and naming clean; installer run 52132245464 passes in 5.1 and 7. Windows clippy fails in `personal/access/folders.rs:50`, as on `main` (run 52130006671).
 
 ### Windows server security fixes & cross-platform `gh_runner` refusal (2026-12-27)
 
