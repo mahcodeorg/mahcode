@@ -12,7 +12,8 @@
 - `windows/mahcode.iss` (Inno Setup 6.7.4, checksum pinned in `scripts/build-windows-setup.ps1`): per user, same folder as `install.ps1`, so either upgrades the other; asks before stopping a running mahcode, fails in silent mode; uninstall keeps all data.
 - `release.yml`: the zip is uploaded before the setup file is built, so a setup failure still publishes the zip. Signing goes into `scripts/sign-windows.ps1`.
 - **Tested** (`windows-installer.yml`, run 52142638724): `scripts/test-setup-windows.ps1` end to end; launcher clippy and tests on Windows. Full `windows` run 52142638730 green (lf, crlf). One earlier lf run failed 3 `child_tree` grandchild tests (timeout), not repeated. Linux: `ci-test.sh` 3,564 passed, 0 failed, 1 ignored; clippy, naming, version check clean.
-- **Not tested:** the setup's windows and dialogs, SmartScreen, a PC without Edge, `release.yml` itself.
+- **VM test** (build `7ee06430`, Windows 11): script and setup installed, upgraded, uninstalled and reinstalled, data kept. Fixed after it: the uninstaller stopped mahcode before "Are you sure?", and left an empty program folder when `install.ps1` had created it. Run 52145374080 answers the uninstaller's dialogs (No, and Yes) through UI Automation.
+- **Not tested:** the setup wizard's own pages in CI, a PC without Edge, `release.yml` itself.
 - **Open:** a server spawned by the terminal interface has no console, so it cannot be stopped cleanly. The setup file does not refuse to install over a newer version.
 
 ### Windows `child_tree` Job-owned guard, grandchild tests & CLI/glob fixes (2026-12-27)
