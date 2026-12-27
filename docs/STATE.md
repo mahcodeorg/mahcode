@@ -6,6 +6,22 @@
 
 ---
 
+### Review Panel restyle & missing-Git handling (2026-12-27)
+
+- **Backend structured error codes (`git_not_installed` / `not_a_git_repo`):**
+  - `crates/mahcode-server/src/git_runner.rs`: added `GitError::is_not_found()` (`ErrorKind::NotFound`) and `GitError::is_not_a_git_repo()`.
+  - `crates/mahcode-server/src/routes_git_review.rs`: `From<GitError> for ApiError` now emits HTTP 412 with both `error` and `code` set to `"git_not_installed"` or `"not_a_git_repo"`, preserving `message` and keeping `git_failed` for other failures.
+  - `crates/mahcode-server/src/error.rs`, `routes.rs`, `routes_git.rs`, `workspace_create.rs`, `routes_workspaces.rs`: distinguished missing `git` from non-repo directories with HTTP 412 `git_not_installed` / `not_a_git_repo` (emitting `code` alongside `error`), and kept `routes.rs` at 999 lines (< 1,000 cap).
+- **Frontend Review Panel restyle (`frontend/src/components/review/`):**
+  - Eliminated all 84 hard-coded color lines (`neutral-*`, `#171717`, `#1e1e1e`, `#262626`, `#222`, `dark:*`, raw `red-/amber-/emerald-/white/black`) in favor of `index.css` theme tokens (`bg-panel`, `bg-surface`, `bg-fg/[0.04..0.08]`, `border-border/60`, `text-fg`, `text-muted`, `text-faint`, `text-success`, `text-danger`, `text-warn`, `bg-accent`).
+  - Added `GitUnavailableState.tsx`: calm empty states for `git_not_installed` (with `https://git-scm.com/downloads` link and "Check again") and `not_a_git_repo` ("Check again"), hiding unavailable controls (Detached HEAD, Push, Create PR, Commit box, file actions). `ChecksTab` mirrors the unavailable state even when opened directly; `ChangesHeader` only shows `Detached HEAD` when `status` loaded with `branch === null`.
+  - Quiet `CommitBox` when nothing is staged (single muted hint bar + disabled Commit button instead of a tall empty textarea), with OS-aware `⌘Enter` / `Ctrl+Enter` shortcut hint.
+  - Readable check status labels (`Passed`, `Failed`, `Running`, `Queued`, `Skipped`, `Cancelled`, sentence-case fallback), phone-width branch-row refresh button, and padded tab highlight pill inside 44px touch targets.
+  - Updated `diff.css` to theme-aware translucent green/red tokens for light and dark readability.
+  - Fixed flex horizontal overflow (`min-w-0` / `overflow-hidden`) caught in screenshot review so right-edge controls never clip on wide diffs.
+  - Updated `BranchPicker.tsx` and `useShellActions.ts` to show friendly messages for `git_not_installed`, `not_a_git_repo`, and `not_git`.
+- **Verification:** `frontend`: `typecheck` passed, `npm test` 329/329 files (2,212/2,212 passed), `npm run build` passed. Rust: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/ci-test.sh`, and `./scripts/check-naming.sh` all clean. Screenshots saved under `/home/nc/work/mahcode/.tmp/review-panel/`.
+
 ### Windows `child_tree::output` helper & remaining AI-tool spawn sites (2026-12-27)
 
 - **Test gate comment:** Documented in `crates/mahcode-server/src/personal/access/tests.rs` that `an_answer_during_a_switch_summary_waits_and_arrives_once` is `#[cfg(unix)]` because on Windows `dispatch_turn_locked` refuses turns for locked personal bots via `sandbox::turn_refusal_for` before `engine_switch::prepare` runs.

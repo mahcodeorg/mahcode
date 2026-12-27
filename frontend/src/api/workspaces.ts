@@ -274,6 +274,8 @@ export type WorkspaceErrorCode =
   | 'branch_exists' // HTTP 409 (create without `existing_branch`)
   | 'workspace_dirty' // HTTP 409 (delete without `force`)
   | 'not_git' // HTTP 412 (managed workspace requested on a non-git project)
+  | 'git_not_installed' // HTTP 412 (git executable not installed)
+  | 'not_a_git_repo' // HTTP 412 (folder is not inside a Git repository)
   | 'not_managed' // HTTP 422 (delete of primary/external)
   | 'project_mismatch' // HTTP 422 (move to another project's workspace)
   | 'invalid_name' // HTTP 422

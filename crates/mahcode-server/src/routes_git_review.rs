@@ -83,8 +83,10 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let body = match self.message {
-            Some(msg) if !msg.is_empty() => json!({ "error": self.code, "message": msg }),
-            _ => json!({ "error": self.code }),
+            Some(msg) if !msg.is_empty() => {
+                json!({ "error": self.code, "code": self.code, "message": msg })
+            }
+            _ => json!({ "error": self.code, "code": self.code }),
         };
         (self.status, Json(body)).into_response()
     }
@@ -92,6 +94,20 @@ impl IntoResponse for ApiError {
 
 impl From<GitError> for ApiError {
     fn from(err: GitError) -> Self {
+        if err.is_not_found() {
+            return Self::new(
+                StatusCode::PRECONDITION_FAILED,
+                "git_not_installed",
+                Some("Git is not installed on this machine.".to_string()),
+            );
+        }
+        if err.is_not_a_git_repo() {
+            return Self::new(
+                StatusCode::PRECONDITION_FAILED,
+                "not_a_git_repo",
+                Some("This folder is not a Git repository.".to_string()),
+            );
+        }
         match err {
             GitError::InvalidPath { path, reason } => Self::new(
                 StatusCode::UNPROCESSABLE_ENTITY,

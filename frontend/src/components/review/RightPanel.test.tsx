@@ -9,7 +9,7 @@ import { createLatestRequestGuard } from './asyncGuard';
 import { callComponent } from '../../testutil/callComponent';
 import { ChangesFileList, unstagePathsForEntry } from './ChangesFileList';
 import { ChangesTab, loadChangesWithGuard, loadDiffWithGuard } from './ChangesTab';
-import { CommitBox } from './CommitBox';
+import { CommitBox, commitShortcutHint } from './CommitBox';
 import { RightPanel, nextReviewTabForKey } from './RightPanel';
 import {
   canSubmitCommit,
@@ -180,6 +180,65 @@ describe('RightPanel & ChangesTab', () => {
     );
     expect(errorHtml).toContain('Workspace not found.');
     expect(errorHtml).toContain('Retry');
+    expect(errorHtml).not.toContain('Detached HEAD');
+    expect(errorHtml).not.toContain('data-testid="commit-box"');
+
+    const detachedStatus: GitStatus = { branch: null, ahead: 0, behind: 0, files: [] };
+    const detachedHtml = renderToStaticMarkup(
+      <ChangesTab workspaceId="ws-1" initialSnapshot={{ status: detachedStatus }} />,
+    );
+    expect(detachedHtml).toContain('Detached HEAD');
+  });
+
+  it('renders friendly git_not_installed and not_a_git_repo states hiding unavailable controls', () => {
+    const missingGitHtml = renderToStaticMarkup(
+      <RightPanel
+        workspaceId="ws-1"
+        initialChangesSnapshot={{
+          loadError: 'Git is not installed on this machine.',
+          loadErrorCode: 'git_not_installed',
+        }}
+      />,
+    );
+    expect(missingGitHtml).toContain('data-testid="git-not-installed-state"');
+    expect(missingGitHtml).toContain('Git is not installed');
+    expect(missingGitHtml).toContain('https://git-scm.com/downloads');
+    expect(missingGitHtml).toContain('target="_blank"');
+    expect(missingGitHtml).toContain('rel="noopener noreferrer"');
+    expect(missingGitHtml).toContain('Check again');
+    expect(missingGitHtml).not.toContain('Detached HEAD');
+    expect(missingGitHtml).not.toContain('Push');
+    expect(missingGitHtml).not.toContain('Create PR');
+    expect(missingGitHtml).not.toContain('data-testid="commit-box"');
+
+    const notRepoHtml = renderToStaticMarkup(
+      <RightPanel
+        workspaceId="ws-1"
+        initialChangesSnapshot={{
+          loadError: 'This folder is not a Git repository.',
+          loadErrorCode: 'not_a_git_repo',
+        }}
+      />,
+    );
+    expect(notRepoHtml).toContain('data-testid="not-a-git-repo-state"');
+    expect(notRepoHtml).toContain('Not a Git repository');
+    expect(notRepoHtml).toContain('Check again');
+    expect(notRepoHtml).not.toContain('https://git-scm.com/downloads');
+    expect(notRepoHtml).not.toContain('Detached HEAD');
+    expect(notRepoHtml).not.toContain('Push');
+    expect(notRepoHtml).not.toContain('Create PR');
+    expect(notRepoHtml).not.toContain('data-testid="commit-box"');
+
+    const checksUnavailableHtml = renderToStaticMarkup(
+      <RightPanel
+        workspaceId="ws-1"
+        initialTab="checks"
+        initialChangesSnapshot={{ loadErrorCode: 'git_not_installed' }}
+        initialChecksSnapshot={{ pr: null, checks: [] }}
+      />,
+    );
+    expect(checksUnavailableHtml).toContain('data-testid="git-not-installed-state"');
+    expect(checksUnavailableHtml).toContain('https://git-scm.com/downloads');
   });
 
   it('disables Commit button when empty or nothing staged, and displays server errors', () => {
@@ -192,6 +251,36 @@ describe('RightPanel & ChangesTab', () => {
       />,
     );
     expect(disabledHtml).toContain('disabled=""');
+    expect(disabledHtml).toContain('Stage changes to commit');
+    expect(disabledHtml).not.toContain('<textarea');
+
+    const activeHtml = renderToStaticMarkup(
+      <CommitBox
+        message=""
+        stagedCount={1}
+        isMac
+        onChange={() => undefined}
+        onSubmit={() => undefined}
+        onDraft={() => undefined}
+      />,
+    );
+    expect(activeHtml).toContain('<textarea');
+    expect(activeHtml).toContain('Draft message');
+    expect(activeHtml).toContain('⌘Enter to commit');
+
+    const nonMacHtml = renderToStaticMarkup(
+      <CommitBox
+        message=""
+        stagedCount={1}
+        isMac={false}
+        onChange={() => undefined}
+        onSubmit={() => undefined}
+      />,
+    );
+    expect(nonMacHtml).toContain('Ctrl+Enter to commit');
+    expect(nonMacHtml).not.toContain('⌘Enter');
+    expect(commitShortcutHint(true)).toBe('⌘Enter');
+    expect(commitShortcutHint(false)).toBe('Ctrl+Enter');
 
     const errorHtml = renderToStaticMarkup(
       <CommitBox

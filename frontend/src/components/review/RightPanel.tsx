@@ -2,8 +2,9 @@ import { clsx } from 'clsx';
 import { X } from 'lucide-react';
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
-import { ChangesTab, type ChangesTabSnapshot } from './ChangesTab';
+import { ChangesTab, toGitUnavailableKind, type ChangesTabSnapshot } from './ChangesTab';
 import { ChecksTab, type ChecksTabSnapshot } from './ChecksTab';
+import type { GitUnavailableKind } from './GitUnavailableState';
 import { NotesTab, type NotesTabSnapshot } from './NotesTab';
 
 export type ReviewTabId = 'changes' | 'checks' | 'notes';
@@ -61,6 +62,15 @@ export function RightPanel({
   initialNotesSnapshot,
 }: RightPanelProps) {
   const [activeTab, setActiveTab] = useState<ReviewTabId>(initialTab);
+  const [gitUnavailableKind, setGitUnavailableKind] = useState<GitUnavailableKind | null>(
+    () =>
+      (!initialChangesSnapshot?.status
+        ? toGitUnavailableKind(initialChangesSnapshot?.loadErrorCode ?? undefined)
+        : null) ??
+      (!initialChecksSnapshot?.pr
+        ? toGitUnavailableKind(initialChecksSnapshot?.errorCode ?? undefined)
+        : null),
+  );
   const baseId = useId();
   const tabRefs = useRef<Partial<Record<ReviewTabId, HTMLButtonElement | null>>>({});
 
@@ -76,8 +86,8 @@ export function RightPanel({
   };
 
   return (
-    <div data-testid="right-panel" className="flex min-h-0 flex-1 flex-col bg-white text-neutral-950 dark:bg-[#171717] dark:text-[#f0f0f0]">
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-neutral-200 px-2 dark:border-white/[0.07]">
+    <div data-testid="right-panel" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel text-fg">
+      <div className="flex min-h-[44px] shrink-0 items-center justify-between border-b border-border/60 px-2 sm:min-h-[40px]">
         <div role="tablist" aria-label="Review tabs" className="flex items-center gap-1">
           {TABS.map((tab) => {
             const selected = activeTab === tab.id;
@@ -96,13 +106,18 @@ export function RightPanel({
                 onClick={() => setActiveTab(tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
                 className={clsx(
-                  'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors',
-                  selected
-                    ? 'bg-neutral-200/80 text-neutral-950 dark:bg-white/10 dark:text-neutral-50'
-                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/[0.05] dark:hover:text-neutral-200',
+                  'group inline-flex min-h-[44px] items-center rounded-md text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/35 sm:min-h-[26px]',
+                  selected ? 'text-fg' : 'text-faint hover:text-fg',
                 )}
               >
-                {tab.label}
+                <span
+                  className={clsx(
+                    'rounded-md px-2.5 py-1.5 leading-none transition-colors sm:py-1',
+                    selected ? 'bg-fg/[0.08]' : 'group-hover:bg-fg/[0.05]',
+                  )}
+                >
+                  {tab.label}
+                </span>
               </button>
             );
           })}
@@ -113,9 +128,9 @@ export function RightPanel({
             type="button"
             onClick={onClose}
             aria-label="Close review panel"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 sm:h-7 sm:w-7"
           >
-            <X size={14} />
+            <X size={14} aria-hidden />
           </button>
         ) : null}
       </div>
@@ -124,13 +139,14 @@ export function RightPanel({
         id={panelId}
         role="tabpanel"
         aria-labelledby={tabId(activeTab)}
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
       >
         {activeTab === 'changes' ? (
           <ChangesTab
             workspaceId={workspaceId}
             client={client}
             baseBranch={baseBranch}
+            onGitUnavailableChange={setGitUnavailableKind}
             initialSnapshot={initialChangesSnapshot}
           />
         ) : activeTab === 'checks' ? (
@@ -139,6 +155,9 @@ export function RightPanel({
             client={client}
             focusedSessionId={focusedSessionId}
             onOpenSession={onOpenSession}
+            gitUnavailableKind={gitUnavailableKind}
+            onGitUnavailableChange={setGitUnavailableKind}
+            onRetryGit={() => setActiveTab('changes')}
             initialSnapshot={initialChecksSnapshot}
           />
         ) : (

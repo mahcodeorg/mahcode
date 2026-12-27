@@ -223,6 +223,16 @@ describe('gitReviewHttp', () => {
     const cases: Array<{ status: number; code: string; detail?: string; expected: string }> = [
       { status: 404, code: 'workspace_not_found', expected: 'Workspace not found.' },
       { status: 409, code: 'nothing_staged', expected: 'Nothing staged to commit.' },
+      {
+        status: 412,
+        code: 'git_not_installed',
+        expected: 'Git is not installed on this machine.',
+      },
+      {
+        status: 412,
+        code: 'not_a_git_repo',
+        expected: 'This folder is not a Git repository.',
+      },
       { status: 412, code: 'gh_missing', expected: 'GitHub CLI (gh) is not installed on the host.' },
       {
         status: 412,

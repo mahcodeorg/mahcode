@@ -582,3 +582,37 @@ async fn discard_untracked_directory_without_trailing_slash_succeeds() {
     assert_eq!(st, StatusCode::OK);
     assert!(!dir.exists());
 }
+
+#[tokio::test]
+async fn api_error_from_git_error_emits_structured_code_for_missing_git_and_not_a_repo() {
+    use axum::response::IntoResponse;
+    use crate::git_runner::GitError;
+    use crate::routes_git_review::ApiError;
+
+    let not_found_resp = ApiError::from(GitError::Spawn(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "git not found",
+    )))
+    .into_response();
+    assert_eq!(not_found_resp.status(), StatusCode::PRECONDITION_FAILED);
+    let body_bytes = axum::body::to_bytes(not_found_resp.into_body(), 4096)
+        .await
+        .expect("body bytes");
+    let body: serde_json::Value = serde_json::from_slice(&body_bytes).expect("json");
+    assert_eq!(body["error"], "git_not_installed");
+    assert_eq!(body["code"], "git_not_installed");
+
+    let not_repo_resp = ApiError::from(GitError::NonZeroExit {
+        status: Some(128),
+        stderr_tail: "fatal: not a git repository (or any of the parent directories): .git"
+            .to_string(),
+    })
+    .into_response();
+    assert_eq!(not_repo_resp.status(), StatusCode::PRECONDITION_FAILED);
+    let body_bytes = axum::body::to_bytes(not_repo_resp.into_body(), 4096)
+        .await
+        .expect("body bytes");
+    let body: serde_json::Value = serde_json::from_slice(&body_bytes).expect("json");
+    assert_eq!(body["error"], "not_a_git_repo");
+    assert_eq!(body["code"], "not_a_git_repo");
+}

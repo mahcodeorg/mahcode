@@ -56,8 +56,8 @@ function ChangeSection({
   if (entries.length === 0) return null;
 
   return (
-    <section aria-label={title} className="border-b border-neutral-200 dark:border-white/[0.07]">
-      <div className="flex items-center justify-between px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+    <section aria-label={title} className="border-b border-border/60">
+      <div className="flex items-center justify-between px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider text-faint">
         <span>
           {title} ({entries.length})
         </span>
@@ -65,13 +65,13 @@ function ChangeSection({
           type="button"
           disabled={busy}
           onClick={onBulkAction}
-          className="rounded px-1.5 py-0.5 text-[11px] font-normal normal-case tracking-normal text-neutral-600 transition-colors hover:bg-neutral-200/70 hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-300 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+          className="inline-flex min-h-[44px] items-center rounded-md px-2 text-[11px] font-normal normal-case tracking-normal text-muted transition-colors hover:bg-fg/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:opacity-40 sm:min-h-[22px] sm:px-1.5"
         >
           {bulkLabel}
         </button>
       </div>
 
-      <ul className="divide-y divide-neutral-100 dark:divide-white/[0.04]">
+      <ul className="divide-y divide-fg/[0.04]">
         {entries.map((entry) => {
           const isSelected = selected?.path === entry.path && selected?.scope === scope;
           const isConfirmingDiscard = scope === 'unstaged' && confirmDiscardPath === entry.path;
@@ -80,17 +80,17 @@ function ChangeSection({
             <li
               key={`${scope}:${entry.path}`}
               className={clsx(
-                'group flex items-center gap-1.5 px-2 py-1 text-[12px] transition-colors',
+                'group flex min-h-[44px] items-center gap-1.5 px-2 py-1 text-[12px] transition-colors sm:min-h-[30px]',
                 isSelected
-                  ? 'bg-neutral-200/80 text-neutral-950 dark:bg-white/10 dark:text-neutral-50'
-                  : 'hover:bg-neutral-100 dark:hover:bg-white/[0.05]',
+                  ? 'bg-fg/[0.08] text-fg'
+                  : 'text-fg/90 hover:bg-fg/[0.05]',
               )}
             >
               <button
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => onSelect(entry)}
-                className="flex min-w-0 flex-1 items-center gap-2 py-0.5 text-left"
+                className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-md py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 sm:min-h-0"
               >
                 <span
                   title={statusLabel(entry.code)}
@@ -112,20 +112,20 @@ function ChangeSection({
                       setConfirmDiscardPath(null);
                       onDiscard([entry.path]);
                     }}
-                    className="rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-red-700 disabled:opacity-40"
+                    className="inline-flex min-h-[44px] items-center rounded-md bg-danger px-2 text-[11px] font-medium text-accent-fg transition-colors hover:bg-danger/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 sm:min-h-[24px] sm:px-1.5"
                   >
                     Discard
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmDiscardPath(null)}
-                    className="rounded px-1.5 py-0.5 text-[11px] text-neutral-600 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-white/10"
+                    className="inline-flex min-h-[44px] items-center rounded-md px-2 text-[11px] text-muted transition-colors hover:bg-fg/[0.07] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 sm:min-h-[24px] sm:px-1.5"
                   >
                     Cancel
                   </button>
                 </div>
               ) : (
-                <div className="flex shrink-0 items-center gap-0.5 opacity-80 group-hover:opacity-100">
+                <div className="flex shrink-0 items-center gap-0.5 opacity-85 group-hover:opacity-100">
                   {scope === 'staged' ? (
                     <button
                       type="button"
@@ -133,9 +133,9 @@ function ChangeSection({
                       title={`Unstage ${entry.path}`}
                       aria-label={`Unstage ${entry.path}`}
                       onClick={() => onUnstage(unstagePathsForEntry(entry))}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-600 hover:bg-neutral-200/80 hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:opacity-40 sm:h-6 sm:w-6"
                     >
-                      <Minus size={13} />
+                      <Minus size={13} aria-hidden />
                     </button>
                   ) : (
                     <>
@@ -145,9 +145,9 @@ function ChangeSection({
                         title={`Stage ${entry.path}`}
                         aria-label={`Stage ${entry.path}`}
                         onClick={() => onStage([entry.path])}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-600 hover:bg-neutral-200/80 hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:opacity-40 sm:h-6 sm:w-6"
                       >
-                        <Plus size={13} />
+                        <Plus size={13} aria-hidden />
                       </button>
                       <button
                         type="button"
@@ -155,9 +155,9 @@ function ChangeSection({
                         title={`Discard changes in ${entry.path}`}
                         aria-label={`Discard ${entry.path}`}
                         onClick={() => setConfirmDiscardPath(entry.path)}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-red-500/15 hover:text-red-600 disabled:opacity-40 dark:text-neutral-400 dark:hover:text-red-400"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-md text-faint transition-colors hover:bg-danger/10 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:opacity-40 sm:h-6 sm:w-6"
                       >
-                        <RotateCcw size={12} />
+                        <RotateCcw size={12} aria-hidden />
                       </button>
                     </>
                   )}

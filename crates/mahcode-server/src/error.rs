@@ -82,6 +82,14 @@ pub enum ServerError {
     #[error("unsupported_permission_mode")]
     UnsupportedPermissionMode,
 
+    /// The `git` executable is not installed or not on `PATH`.
+    #[error("Git is not installed on this machine.")]
+    GitNotInstalled,
+
+    /// The target folder is not inside a Git repository.
+    #[error("This folder is not a Git repository.")]
+    NotAGitRepo,
+
     /// The PID file records a live process that is not this one, so a
     /// daemon instance is already running.
     #[error("daemon already running: pid {0} is active")]

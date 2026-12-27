@@ -125,3 +125,15 @@ async fn remove_without_owned_branch_keeps_branch() {
         .expect("git");
     assert!(String::from_utf8_lossy(&out.stdout).contains("feature/mine"));
 }
+
+#[test]
+fn lifecycle_err_status_maps_git_not_installed_to_412() {
+    use axum::http::StatusCode;
+    use crate::routes_workspaces::lifecycle_err_status;
+    use crate::workspace_create::WorkspaceLifecycleError;
+
+    let (status, code, msg) = lifecycle_err_status(&WorkspaceLifecycleError::GitNotInstalled);
+    assert_eq!(status, StatusCode::PRECONDITION_FAILED);
+    assert_eq!(code, "git_not_installed");
+    assert!(!msg.is_empty());
+}

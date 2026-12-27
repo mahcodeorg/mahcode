@@ -49,6 +49,7 @@ pub enum WorkspaceLifecycleError {
     InvalidBranch(String),
     InvalidPath(String),
     NotGit,
+    GitNotInstalled,
     NotManaged,
     BranchExists(String),
     Dirty(String),
@@ -74,7 +75,8 @@ impl WorkspaceLifecycleError {
             Self::InvalidName(m) | Self::InvalidBranch(m) | Self::InvalidPath(m) | Self::Dirty(m) => {
                 m.clone()
             }
-            Self::NotGit => "project is not a git repository".to_string(),
+            Self::NotGit => "This folder is not a Git repository.".to_string(),
+            Self::GitNotInstalled => "Git is not installed on this machine.".to_string(),
             Self::NotManaged => "only managed workspaces can be deleted".to_string(),
             Self::BranchExists(b) => format!("branch already exists: {b}"),
             Self::Git(e) => e.to_string(),
@@ -171,7 +173,12 @@ pub fn managed_worktree_path(data_dir: &Path, project_id: &str, name: &str) -> P
 
 /// Return true if `repo` is inside a git working tree.
 pub async fn is_git_repo(repo: &Path) -> bool {
-    run_git_raw(
+    matches!(check_git_repo(repo).await, Ok(true))
+}
+
+/// Check whether `repo` is inside a git working tree, surfacing missing `git`.
+async fn check_git_repo(repo: &Path) -> Result<bool, GitError> {
+    let out = run_git_raw(
         repo,
         &["rev-parse", "--is-inside-work-tree"],
         &GitRunOptions {
@@ -179,8 +186,8 @@ pub async fn is_git_repo(repo: &Path) -> bool {
             ..GitRunOptions::default()
         },
     )
-    .await
-    .is_ok_and(|out| out.status == Some(0) && out.stdout_lossy().trim() == "true")
+    .await?;
+    Ok(out.status == Some(0) && out.stdout_lossy().trim() == "true")
 }
 
 /// [`is_git_repo`] for synchronous callers (prompt notes built per turn).
@@ -308,8 +315,11 @@ pub async fn create_managed_worktree(
     base_ref: &str,
     existing_branch: bool,
 ) -> Result<(), WorkspaceLifecycleError> {
-    if !is_git_repo(project_path).await {
-        return Err(WorkspaceLifecycleError::NotGit);
+    match check_git_repo(project_path).await {
+        Ok(true) => {}
+        Ok(false) => return Err(WorkspaceLifecycleError::NotGit),
+        Err(err) if err.is_not_found() => return Err(WorkspaceLifecycleError::GitNotInstalled),
+        Err(err) => return Err(WorkspaceLifecycleError::Git(err)),
     }
     validate_branch_name(branch)?;
     validate_branch_name(base_ref)?;

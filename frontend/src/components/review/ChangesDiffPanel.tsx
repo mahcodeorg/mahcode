@@ -65,13 +65,13 @@ export function ChangesDiffPanel({
   };
 
   return (
-    <div data-testid="inline-diff-panel" className="border-t border-neutral-200 dark:border-white/[0.07]">
-      <div className="flex items-center justify-between gap-2 bg-neutral-100/80 px-3 py-1.5 text-[11px] dark:bg-white/[0.04]">
+    <div data-testid="inline-diff-panel" className="min-w-0 border-t border-border/60">
+      <div className="flex items-center justify-between gap-2 bg-fg/[0.04] px-3 py-1.5 text-[11px]">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-mono font-medium text-neutral-800 dark:text-neutral-200">
+          <span className="truncate font-mono font-medium text-fg">
             {selected.path}
           </span>
-          <span className="rounded bg-neutral-200/80 px-1.5 py-0.5 text-[10px] uppercase text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
+          <span className="rounded bg-fg/[0.07] px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted">
             {selected.scope}
           </span>
         </div>
@@ -79,19 +79,19 @@ export function ChangesDiffPanel({
           type="button"
           aria-label="Close diff"
           onClick={onClose}
-          className="rounded p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 sm:h-6 sm:w-6"
         >
-          <X size={12} />
+          <X size={12} aria-hidden />
         </button>
       </div>
 
       {diffLoading ? (
-        <div className="flex items-center gap-2 px-3 py-4 text-[12px] text-neutral-500 dark:text-neutral-400">
-          <Loader2 size={13} className="animate-spin" />
+        <div className="flex items-center gap-2 px-3 py-4 text-[12px] text-muted">
+          <Loader2 size={13} className="animate-spin text-faint" aria-hidden />
           <span>Loading diff…</span>
         </div>
       ) : diffError ? (
-        <div role="alert" className="px-3 py-3 text-[12px] text-red-600 dark:text-red-400">
+        <div role="alert" className="px-3 py-3 text-[12px] text-danger">
           {diffError}
         </div>
       ) : diff ? (
@@ -99,9 +99,9 @@ export function ChangesDiffPanel({
           {diff.truncated ? (
             <div
               data-testid="diff-truncated-notice"
-              className="mb-2 flex items-center gap-1.5 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200"
+              className="mb-2 flex items-center gap-1.5 rounded-md border border-warn/30 bg-warn/10 px-2.5 py-1.5 text-[11px] text-warn"
             >
-              <AlertTriangle size={12} className="shrink-0" />
+              <AlertTriangle size={12} className="shrink-0" aria-hidden />
               <span>Diff truncated at 512 KiB.</span>
             </div>
           ) : null}
@@ -117,7 +117,7 @@ export function ChangesDiffPanel({
               ))}
             </div>
           ) : (
-            <div className="px-2 py-3 text-[12px] text-neutral-500 dark:text-neutral-400">
+            <div className="px-2 py-3 text-[12px] text-faint">
               No line changes
             </div>
           )}

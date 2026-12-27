@@ -9,8 +9,15 @@ import type { PrCheck, PrInfo, ReviewNote } from '../../api/gitReview';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { createLatestRequestGuard } from './asyncGuard';
 import { ChangesTab } from './ChangesTab';
-import { ChecksTab, classifyCheckOutcome, formatFixChecksPrompt, loadChecksWithGuard } from './ChecksTab';
+import {
+  ChecksTab,
+  classifyCheckOutcome,
+  formatCheckStatusLabel,
+  formatFixChecksPrompt,
+  loadChecksWithGuard,
+} from './ChecksTab';
 import { NotesTab, formatNoteLineRange, formatNotesForAgent, loadNotesWithGuard } from './NotesTab';
+import { GitReviewError } from '../../api/gitReviewHttp';
 
 const NOTES = notesFixture as ReviewNote[];
 
@@ -23,6 +30,19 @@ describe('ChecksTab', () => {
     const prompt = formatFixChecksPrompt(prFixture, [checksFixture[1]!]);
     expect(prompt).toContain('PR #123');
     expect(prompt).toContain('frontend vitest (FAILURE)');
+  });
+
+  it('formats check status labels as readable words instead of ALL CAPS', () => {
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'SUCCESS' })).toBe('Passed');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'FAILURE' })).toBe('Failed');
+    expect(formatCheckStatusLabel({ state: 'IN_PROGRESS', conclusion: null })).toBe('Running');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'SKIPPED' })).toBe('Skipped');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'CANCELLED' })).toBe('Cancelled');
+    expect(formatCheckStatusLabel({ state: 'QUEUED', conclusion: null })).toBe('Queued');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'NEUTRAL' })).toBe('Neutral');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'TIMED_OUT' })).toBe('Timed out');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'ACTION_REQUIRED' })).toBe('Action required');
+    expect(formatCheckStatusLabel({ state: 'CUSTOM_CHECK_STATE', conclusion: null })).toBe('Custom check state');
   });
 
   it('renders PR summary, check list, and Fix with agent button (enabled even without focused session)', () => {
@@ -38,6 +58,12 @@ describe('ChecksTab', () => {
     expect(html).toContain('cargo test');
     expect(html).toContain('frontend vitest');
     expect(html).toContain('clippy');
+    expect(html).toContain('Passed');
+    expect(html).toContain('Failed');
+    expect(html).toContain('Running');
+    expect(html).not.toContain('SUCCESS');
+    expect(html).not.toContain('FAILURE');
+    expect(html).not.toContain('IN_PROGRESS');
     expect(html).toContain('Fix with agent');
     expect(html).not.toContain('disabled=""');
 
@@ -70,6 +96,51 @@ describe('ChecksTab', () => {
     );
     expect(errHtml).toContain('data-testid="checks-error"');
     expect(errHtml).toContain('GitHub CLI (gh) is not installed on the host.');
+  });
+
+  it('renders GitUnavailableState when opened directly on ChecksTab with git_not_installed or not_a_git_repo', async () => {
+    const missingGitHtml = renderToStaticMarkup(
+      <ChecksTab
+        workspaceId="ws-1"
+        initialSnapshot={{
+          error: 'Git is not installed on this machine.',
+          errorCode: 'git_not_installed',
+        }}
+      />,
+    );
+    expect(missingGitHtml).toContain('data-testid="git-not-installed-state"');
+    expect(missingGitHtml).toContain('https://git-scm.com/downloads');
+    expect(missingGitHtml).not.toContain('data-testid="checks-error"');
+
+    const notRepoHtml = renderToStaticMarkup(
+      <ChecksTab
+        workspaceId="ws-1"
+        initialSnapshot={{
+          error: 'This folder is not a Git repository.',
+          errorCode: 'not_a_git_repo',
+        }}
+      />,
+    );
+    expect(notRepoHtml).toContain('data-testid="not-a-git-repo-state"');
+    expect(notRepoHtml).not.toContain('data-testid="checks-error"');
+
+    const failingClient: WorkspaceHttpClient = {
+      request: vi.fn(() =>
+        Promise.reject(new GitReviewError('Git is not installed on this machine.', 412, 'git_not_installed')),
+      ) as WorkspaceHttpClient['request'],
+    };
+    const guard = createLatestRequestGuard();
+    let capturedCode: string | null = null;
+    await loadChecksWithGuard(failingClient, 'ws-1', guard, {
+      setLoading: vi.fn(),
+      setError: vi.fn(),
+      setErrorCode: (c) => {
+        capturedCode = c;
+      },
+      setPr: vi.fn(),
+      setChecks: vi.fn(),
+    });
+    expect(capturedCode).toBe('git_not_installed');
   });
 });
 

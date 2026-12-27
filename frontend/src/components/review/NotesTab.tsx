@@ -158,8 +158,8 @@ export function NotesTab({
 
   return (
     <div data-testid="notes-tab" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2 dark:border-white/[0.07]">
-        <span className="text-[12px] font-medium text-neutral-700 dark:text-neutral-300">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
+        <span className="text-[12px] font-medium text-muted">
           {notes.length} {notes.length === 1 ? 'note' : 'notes'}
         </span>
         <button
@@ -168,39 +168,39 @@ export function NotesTab({
           onClick={() => void refresh()}
           title="Refresh notes"
           aria-label="Refresh notes"
-          className="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:opacity-40 sm:h-6 sm:w-6"
         >
-          <RefreshCw size={12} className={loading ? 'animate-spin' : undefined} />
+          <RefreshCw size={12} className={loading ? 'animate-spin' : undefined} aria-hidden />
         </button>
       </div>
 
       {error ? (
-        <div role="alert" data-testid="notes-error" className="shrink-0 border-b border-red-200 bg-red-50 px-3 py-1.5 text-[12px] text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300">
+        <div role="alert" data-testid="notes-error" className="shrink-0 border-b border-danger/30 bg-danger/10 px-3 py-1.5 text-[12px] text-danger">
           {error}
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         {loading && notes.length === 0 ? (
-          <div className="flex items-center gap-2 px-3 py-6 text-[12px] text-neutral-500 dark:text-neutral-400">
-            <Loader2 size={14} className="animate-spin" />
+          <div className="flex items-center gap-2 px-3 py-6 text-[12px] text-muted">
+            <Loader2 size={14} className="animate-spin text-faint" aria-hidden />
             <span>Loading notes…</span>
           </div>
         ) : notes.length === 0 ? (
-          <div data-testid="notes-empty" className="px-3 py-8 text-center text-[12px] text-neutral-500 dark:text-neutral-400">
-            No review notes yet. Hover a line in the Changes diff to add one.
+          <div data-testid="notes-empty" className="px-4 py-10 text-center text-[12px] text-faint">
+            No review notes yet. Hover a line in Changes to add one.
           </div>
         ) : (
-          <ul className="divide-y divide-neutral-100 dark:divide-white/[0.04]">
+          <ul className="divide-y divide-fg/[0.04]">
             {notes.map((note) => (
-              <li key={note.id} className="px-3 py-2.5 text-[12px]">
+              <li key={note.id} className="px-3 py-2.5 text-[12px] transition-colors hover:bg-fg/[0.03]">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate font-mono text-[11px] font-medium text-neutral-800 dark:text-neutral-200">
+                    <span className="truncate font-mono text-[11px] font-medium text-fg">
                       {note.path}:{formatNoteLineRange(note)}
                     </span>
                     {note.sent_at !== null ? (
-                      <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] text-neutral-500 dark:bg-white/10 dark:text-neutral-400">
+                      <span className="rounded bg-fg/[0.06] px-1.5 py-0.5 text-[10px] text-faint">
                         Sent
                       </span>
                     ) : null}
@@ -210,12 +210,12 @@ export function NotesTab({
                     disabled={deletingId === note.id}
                     aria-label={`Delete note ${note.id}`}
                     onClick={() => void handleDelete(note.id)}
-                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-400 hover:bg-red-500/15 hover:text-red-600 disabled:opacity-40 dark:hover:text-red-400"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-danger/10 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:opacity-40 sm:h-6 sm:w-6"
                   >
-                    <Trash2 size={12} />
+                    <Trash2 size={12} aria-hidden />
                   </button>
                 </div>
-                <p className="mt-1 whitespace-pre-wrap text-[12px] text-neutral-700 dark:text-neutral-300">
+                <p className="mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-muted">
                   {note.body}
                 </p>
               </li>
@@ -224,14 +224,14 @@ export function NotesTab({
         )}
       </div>
 
-      <div className="shrink-0 border-t border-neutral-200 p-2.5 dark:border-white/[0.07]">
+      <div className="shrink-0 border-t border-border/60 bg-panel p-2.5">
         <button
           type="button"
           disabled={sendCount === 0 || sending}
           onClick={() => void handleSendToAgent()}
-          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[32px]"
         >
-          <Send size={12} />
+          <Send size={12} aria-hidden />
           <span>
             {sending
               ? 'Sending…'
