@@ -674,11 +674,7 @@ fn write_right_aligned(buf: &mut Buffer, inner: Rect, y: u16, text: &str, style:
 
 /// Path to the favorite models JSON file (`~/.config/mahcode/favorites.json`).
 pub fn favorites_file_path() -> Option<std::path::PathBuf> {
-    std::env::var("HOME")
-        .ok()
-        .map(std::path::PathBuf::from)
-        .or_else(std::env::home_dir)
-        .map(|h| h.join(".config/mahcode/favorites.json"))
+    mahcode_core::platform::config_dir_or_account().map(|dir| dir.join("favorites.json"))
 }
 
 /// Loads favorited model IDs from `~/.config/mahcode/favorites.json`.

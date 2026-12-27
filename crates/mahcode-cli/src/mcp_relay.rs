@@ -105,9 +105,9 @@ pub fn ws_base(relay_url: &str) -> Result<String, CliError> {
 
 /// Directory storing saved relay MCP client profiles (`~/.config/mahcode/relay-clients`).
 pub fn profiles_dir() -> Result<PathBuf, CliError> {
-    let home = mahcode_core::platform::home_dir()
-        .ok_or_else(|| CliError::Config("HOME environment variable is not set".into()))?;
-    Ok(home.join(".config/mahcode/relay-clients"))
+    mahcode_core::platform::config_dir()
+        .map(|dir| dir.join("relay-clients"))
+        .ok_or_else(|| CliError::Config("HOME environment variable is not set".into()))
 }
 
 /// Save a [`RelayProfile`] under `<dir>/<name>.json` with `0700` dir and `0600` file permissions.

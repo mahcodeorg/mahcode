@@ -30,9 +30,7 @@ const CALLBACK_PATH: &str = "/auth/callback";
 
 /// Return the path used for mahcode's private per-user configuration.
 pub fn default_config_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| mahcode_core::platform::home_dir().map(|home| home.join(".config")))
+    mahcode_core::platform::xdg_config_root()
         .unwrap_or_else(|| std::env::temp_dir().join("mahcode-config"))
         .join("mahcode")
 }

@@ -235,6 +235,317 @@ fn is_executable_file(path: &Path) -> bool {
     std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false)
 }
 
+/// Resolves mahcode's per-user configuration directory.
+///
+/// On Unix, returns `home_dir()?.join(".config").join("mahcode")`.
+/// On Windows, returns non-empty `%APPDATA%\mahcode`, falling back to
+/// `home_dir()?.join(".config").join("mahcode")`.
+#[must_use]
+pub fn config_dir() -> Option<PathBuf> {
+    let appdata = cfg!(windows).then(|| std::env::var_os("APPDATA")).flatten();
+    let home = home_dir();
+    config_dir_from(appdata.as_deref(), home.as_deref(), cfg!(windows))
+}
+
+/// Like [`config_dir`], but falls back to [`home_dir_or_account`] for
+/// non-security-sensitive lookups when `HOME` is unset.
+#[must_use]
+pub fn config_dir_or_account() -> Option<PathBuf> {
+    let appdata = cfg!(windows).then(|| std::env::var_os("APPDATA")).flatten();
+    let home = home_dir_or_account();
+    config_dir_from(appdata.as_deref(), home.as_deref(), cfg!(windows))
+}
+
+/// Pure helper implementing [`config_dir`] and [`config_dir_or_account`].
+#[must_use]
+pub fn config_dir_from(
+    appdata: Option<&OsStr>,
+    home: Option<&Path>,
+    is_windows: bool,
+) -> Option<PathBuf> {
+    if is_windows
+        && let Some(dir) = appdata.filter(|v| !v.is_empty())
+    {
+        return Some(PathBuf::from(dir).join("mahcode"));
+    }
+    home.map(|h| h.join(".config").join("mahcode"))
+}
+
+/// Resolves the root configuration directory (parent of `mahcode/`).
+///
+/// On Unix, returns non-empty `XDG_CONFIG_HOME`, else `home_dir()?.join(".config")`.
+/// On Windows, returns non-empty `XDG_CONFIG_HOME`, else non-empty `%APPDATA%`,
+/// else `home_dir()?.join(".config")`.
+#[must_use]
+pub fn xdg_config_root() -> Option<PathBuf> {
+    let xdg = std::env::var_os("XDG_CONFIG_HOME");
+    let appdata = cfg!(windows).then(|| std::env::var_os("APPDATA")).flatten();
+    let home = home_dir();
+    xdg_config_root_from(
+        xdg.as_deref(),
+        appdata.as_deref(),
+        home.as_deref(),
+        cfg!(windows),
+    )
+}
+
+/// Pure helper implementing [`xdg_config_root`].
+#[must_use]
+pub fn xdg_config_root_from(
+    xdg_config_home: Option<&OsStr>,
+    appdata: Option<&OsStr>,
+    home: Option<&Path>,
+    is_windows: bool,
+) -> Option<PathBuf> {
+    if let Some(xdg) = xdg_config_home.filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(xdg));
+    }
+    if is_windows
+        && let Some(dir) = appdata.filter(|v| !v.is_empty())
+    {
+        return Some(PathBuf::from(dir));
+    }
+    home.map(|h| h.join(".config"))
+}
+
+/// Resolves mahcode's persistent data directory.
+///
+/// On all OSes, non-empty `MAHCODE_DATA_DIR` takes precedence.
+/// On Unix, falls back to `home_dir()?.join(".local").join("share").join("mahcode")`.
+/// On Windows, falls back to non-empty `%LOCALAPPDATA%\mahcode`, else
+/// `home_dir()?.join(".local").join("share").join("mahcode")`.
+#[must_use]
+pub fn data_dir() -> Option<PathBuf> {
+    let data = std::env::var_os("MAHCODE_DATA_DIR");
+    let local_appdata = cfg!(windows)
+        .then(|| std::env::var_os("LOCALAPPDATA"))
+        .flatten();
+    let home = home_dir();
+    data_dir_from(
+        data.as_deref(),
+        local_appdata.as_deref(),
+        home.as_deref(),
+        cfg!(windows),
+    )
+}
+
+/// Pure helper implementing [`data_dir`].
+#[must_use]
+pub fn data_dir_from(
+    mahcode_data_dir: Option<&OsStr>,
+    local_appdata: Option<&OsStr>,
+    home: Option<&Path>,
+    is_windows: bool,
+) -> Option<PathBuf> {
+    if let Some(dir) = mahcode_data_dir.filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    if is_windows
+        && let Some(dir) = local_appdata.filter(|v| !v.is_empty())
+    {
+        return Some(PathBuf::from(dir).join("mahcode"));
+    }
+    home.map(|h| h.join(".local").join("share").join("mahcode"))
+}
+
+/// Resolves mahcode's cache directory.
+///
+/// On Unix, returns non-empty `XDG_CACHE_HOME/mahcode`, else
+/// `home_dir()?.join(".cache").join("mahcode")`.
+/// On Windows, returns non-empty `XDG_CACHE_HOME/mahcode`, else non-empty
+/// `%LOCALAPPDATA%\mahcode\cache`, else `home_dir()?.join(".cache").join("mahcode")`.
+#[must_use]
+pub fn cache_dir() -> Option<PathBuf> {
+    let xdg = std::env::var_os("XDG_CACHE_HOME");
+    let local_appdata = cfg!(windows)
+        .then(|| std::env::var_os("LOCALAPPDATA"))
+        .flatten();
+    let home = home_dir();
+    cache_dir_from(
+        xdg.as_deref(),
+        local_appdata.as_deref(),
+        home.as_deref(),
+        cfg!(windows),
+    )
+}
+
+/// Pure helper implementing [`cache_dir`].
+#[must_use]
+pub fn cache_dir_from(
+    xdg_cache_home: Option<&OsStr>,
+    local_appdata: Option<&OsStr>,
+    home: Option<&Path>,
+    is_windows: bool,
+) -> Option<PathBuf> {
+    if let Some(xdg) = xdg_cache_home.filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(xdg).join("mahcode"));
+    }
+    if is_windows
+        && let Some(dir) = local_appdata.filter(|v| !v.is_empty())
+    {
+        return Some(PathBuf::from(dir).join("mahcode").join("cache"));
+    }
+    home.map(|h| h.join(".cache").join("mahcode"))
+}
+
+/// Strips Windows extended-length (`\\?\`) verbatim prefixes so paths stay
+/// readable in the UI and match normal paths stored in the database.
+/// Only strips `UNC\<non-empty>` and `<drive>:\` / `<drive>:/` prefixes.
+#[must_use]
+pub fn strip_verbatim_str(s: &str) -> String {
+    let Some(rest) = s.strip_prefix(r"\\?\") else {
+        return s.to_string();
+    };
+    if rest.len() > 4 && rest.as_bytes()[..4].eq_ignore_ascii_case(br"UNC\") {
+        return format!(r"\\{}", &rest[4..]);
+    }
+    let bytes = rest.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+    {
+        return rest.to_string();
+    }
+    s.to_string()
+}
+
+/// Strips Windows extended-length (`\\?\`) verbatim prefixes from a [`PathBuf`].
+#[must_use]
+pub fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path;
+    };
+    let stripped = strip_verbatim_str(text);
+    if stripped.len() != text.len() {
+        PathBuf::from(stripped)
+    } else {
+        path
+    }
+}
+
+/// Expands a leading `~`, `~/...` (or `~\...` on Windows) against [`home_dir`].
+/// Never expands `~user` forms without a separator.
+#[must_use]
+pub fn expand_tilde(input: &str) -> PathBuf {
+    let home = home_dir();
+    expand_tilde_with(input, home.as_deref(), cfg!(windows))
+}
+
+/// Pure helper implementing [`expand_tilde`].
+#[must_use]
+pub fn expand_tilde_with(input: &str, home: Option<&Path>, allow_backslash: bool) -> PathBuf {
+    let Some(home) = home else {
+        return PathBuf::from(input);
+    };
+    if input == "~" {
+        return home.to_path_buf();
+    }
+    if let Some(suffix) = input.strip_prefix("~/") {
+        return home.join(suffix);
+    }
+    if allow_backslash && let Some(suffix) = input.strip_prefix(r"~\") {
+        return home.join(suffix);
+    }
+    PathBuf::from(input)
+}
+
+/// Returns `true` if `child` is equal to or contained within `parent`.
+///
+/// On Unix, delegates directly to `Path::starts_with`.
+/// On Windows, strips `\\?\` / `\\?\UNC\` verbatim prefixes, normalizes `/`
+/// and `\` separators, ignores trailing slashes, rejects un-normalized `..`
+/// components, and compares components ASCII case-insensitively.
+#[must_use]
+pub fn path_is_within(child: &Path, parent: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        child.starts_with(parent)
+    }
+    #[cfg(windows)]
+    {
+        match (child.to_str(), parent.to_str()) {
+            (Some(c), Some(p)) => path_is_within_str(c, p, true),
+            _ => child.starts_with(parent),
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        child.starts_with(parent)
+    }
+}
+
+/// Pure helper implementing [`path_is_within`] for string paths on Unix or
+/// Windows, enabling cross-platform unit tests on any host OS.
+#[must_use]
+pub fn path_is_within_str(child: &str, parent: &str, is_windows: bool) -> bool {
+    if !is_windows {
+        return Path::new(child).starts_with(Path::new(parent));
+    }
+
+    let Some(child_parts) = normalize_windows_components(child) else {
+        return false;
+    };
+    let Some(parent_parts) = normalize_windows_components(parent) else {
+        return false;
+    };
+    if parent_parts.is_empty() || child_parts.len() < parent_parts.len() {
+        return false;
+    }
+    child_parts
+        .iter()
+        .zip(parent_parts.iter())
+        .all(|(c, p)| c.eq_ignore_ascii_case(p))
+}
+
+fn normalize_windows_components(raw: &str) -> Option<Vec<String>> {
+    if raw.is_empty() {
+        return None;
+    }
+    let stripped = strip_verbatim_str(raw);
+    let unified = stripped.replace('\\', "/");
+    let mut parts = Vec::new();
+    let rest = if let Some(unc) = unified.strip_prefix("//") {
+        parts.push(r"\\".to_string());
+        unc
+    } else if unified.starts_with('/') {
+        parts.push("/".to_string());
+        unified.trim_start_matches('/')
+    } else {
+        unified.as_str()
+    };
+
+    for seg in rest.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            return None;
+        }
+        parts.push(seg.to_string());
+    }
+    Some(parts)
+}
+
+/// Returns `true` if `file_name` names a `.env` file (exact match on Unix,
+/// ASCII case-insensitive on Windows).
+#[must_use]
+pub fn is_env_file_name(file_name: &OsStr) -> bool {
+    is_env_file_name_for(file_name, cfg!(windows))
+}
+
+/// Pure helper implementing [`is_env_file_name`].
+#[must_use]
+pub fn is_env_file_name_for(file_name: &OsStr, is_windows: bool) -> bool {
+    if is_windows {
+        file_name
+            .to_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case(".env"))
+    } else {
+        file_name == ".env"
+    }
+}
+
 #[cfg(test)]
 #[path = "platform_tests.rs"]
 mod platform_tests;

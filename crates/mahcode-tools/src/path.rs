@@ -29,9 +29,13 @@ pub fn resolve_path(
     let canonical_target = canonicalize_allow_missing_suffix(&candidate, 0)?;
 
     let protected_path = is_protected_path(&canonical_target, &canonical_workspace)
-        || (canonical_target.starts_with(&canonical_workspace)
-            && candidate.file_name().is_some_and(|name| name == ".env"));
-    if canonical_target.starts_with(&canonical_workspace) && !protected_path {
+        || (mahcode_core::platform::path_is_within(&canonical_target, &canonical_workspace)
+            && candidate
+                .file_name()
+                .is_some_and(mahcode_core::platform::is_env_file_name));
+    if mahcode_core::platform::path_is_within(&canonical_target, &canonical_workspace)
+        && !protected_path
+    {
         return Ok(canonical_target);
     }
 
@@ -150,10 +154,12 @@ pub async fn resolve_path_with_permission(
                 suggested_directory: PathBuf::from(&suggested_directory),
                 capability,
                 protected_path: is_protected_path(Path::new(&canonical_path), &workspace_root)
-                    || (Path::new(&canonical_path).starts_with(&workspace_root)
-                        && Path::new(input)
-                            .file_name()
-                            .is_some_and(|name| name == ".env")),
+                    || (mahcode_core::platform::path_is_within(
+                        Path::new(&canonical_path),
+                        &workspace_root,
+                    ) && Path::new(input)
+                        .file_name()
+                        .is_some_and(mahcode_core::platform::is_env_file_name)),
                 detail: None,
             };
 
@@ -179,17 +185,15 @@ pub async fn resolve_path_with_permission(
 }
 
 fn expand_home(input: &str) -> Result<PathBuf, ToolError> {
-    if input == "~" {
-        return home_directory()
-            .ok_or_else(|| ToolError::InvalidArguments("home directory is unavailable".into()));
-    }
-    if let Some(suffix) = input
-        .strip_prefix("~/")
-        .or_else(|| input.strip_prefix("~\\"))
-    {
+    let is_home_prefix = input == "~" || input.starts_with("~/") || input.starts_with("~\\");
+    if is_home_prefix {
         let home = home_directory()
             .ok_or_else(|| ToolError::InvalidArguments("home directory is unavailable".into()))?;
-        return Ok(home.join(suffix));
+        return Ok(mahcode_core::platform::expand_tilde_with(
+            input,
+            Some(&home),
+            true,
+        ));
     }
     if input.starts_with('~') {
         return Err(ToolError::InvalidArguments(
@@ -296,7 +300,10 @@ fn canonicalize_allow_missing_suffix(
 
 /// Protected files require an explicit decision even when they are inside the workspace.
 fn is_protected_path(target: &Path, workspace: &Path) -> bool {
-    target.starts_with(workspace) && target.file_name().is_some_and(|name| name == ".env")
+    mahcode_core::platform::path_is_within(target, workspace)
+        && target
+            .file_name()
+            .is_some_and(mahcode_core::platform::is_env_file_name)
 }
 
 /// True for directories too broad to offer as a directory grant: the
