@@ -221,7 +221,8 @@ fn restores_stranded_probe_folder_before_delete() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let wt = tmp.path().join("my-worktree");
     let prefix = probe_prefix_for(&wt).expect("prefix");
-    let stranded = tmp.path().join(format!("{prefix}deadbeef"));
+    let hex32 = "0123456789abcdef0123456789abcdef";
+    let stranded = tmp.path().join(format!("{prefix}{hex32}"));
     std::fs::create_dir_all(&stranded).expect("mkdir stranded");
     std::fs::write(stranded.join("keep.txt"), "safe").expect("write keep.txt");
 
@@ -231,6 +232,27 @@ fn restores_stranded_probe_folder_before_delete() {
     assert_eq!(
         std::fs::read_to_string(wt.join("keep.txt")).expect("read restored file"),
         "safe"
+    );
+}
+
+#[test]
+fn restore_stranded_probe_ignores_sibling_with_shared_prefix() {
+    use super::{probe_prefix_for, restore_stranded_probe};
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let foo = tmp.path().join("foo");
+    let foo_bar = tmp.path().join("foo-bar");
+    let sibling_prefix = probe_prefix_for(&foo_bar).expect("sibling prefix");
+    let hex32 = "fedcba9876543210fedcba9876543210";
+    let sibling_probe = tmp.path().join(format!("{sibling_prefix}{hex32}"));
+    std::fs::create_dir_all(&sibling_probe).expect("mkdir sibling probe");
+    std::fs::write(sibling_probe.join("sibling.txt"), "leave me alone").expect("write sibling");
+
+    restore_stranded_probe(&foo).expect("restore for foo must succeed without touching foo-bar");
+    assert!(!foo.exists(), "foo must not adopt foo-bar's stranded probe");
+    assert!(
+        sibling_probe.join("sibling.txt").exists(),
+        "sibling stranded probe must remain untouched"
     );
 }
 

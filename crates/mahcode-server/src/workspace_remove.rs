@@ -134,7 +134,6 @@ pub(crate) fn probe_prefix_for(dir: &Path) -> Option<String> {
 
 /// Renames `probe` back to `dir`, retrying briefly in case an antivirus
 /// scanner temporarily holds the folder handle.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
     const BACKOFF_MS: [u64; 8] = [0, 50, 100, 200, 400, 800, 1000, 1000];
     let mut last_err = None;
@@ -162,9 +161,13 @@ pub(crate) fn restore_stranded_probe(dir: &Path) -> Result<(), WorkspaceLifecycl
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(err) => return Err(WorkspaceLifecycleError::Io(err)),
     };
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = entry.map_err(WorkspaceLifecycleError::Io)?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with(&prefix) {
+        let Some(suffix) = name.strip_prefix(&prefix) else {
+            continue;
+        };
+        if suffix.len() != 32 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
             continue;
         }
         let stranded = entry.path();
