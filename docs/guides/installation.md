@@ -6,6 +6,8 @@ This guide covers installing `mahcode` from a release or from source, updating i
 
 ## Install a release (macOS arm64, Linux x86_64/arm64)
 
+On Windows see [Windows](#windows).
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh
 ```
@@ -45,6 +47,54 @@ changed. An existing `daemon.env` and service definition are never rewritten. A 
 script did not install (the DMG, TestFlight, a source build) is left as it is and only the daemon is
 installed. Running the script again on its own installation replaces the files and leaves the service
 running the old version until you restart it.
+
+## Windows
+
+For 64-bit x86 Windows, in PowerShell (5.1 or 7), without administrator rights:
+
+```powershell
+irm https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.ps1 | iex
+mahcode serve
+```
+
+Then open `http://127.0.0.1:4040`. Keep the window with `mahcode serve` open; Ctrl+C stops it.
+
+The installer downloads `mahcode-<version>-x86_64-pc-windows-msvc.zip`, checks it against the
+release's `SHA256SUMS`, puts `mahcode.exe` into `%LOCALAPPDATA%\Programs\mahcode` and adds that
+folder to your user `PATH`. Set these before running it if you need them:
+
+```powershell
+$env:MAHCODE_VERSION = '1.9.0'          # a specific release
+$env:MAHCODE_INSTALL_DIR = 'D:\mahcode'  # another folder
+```
+
+Releases made before Windows support have no Windows download, and a new release gets it a while
+after the other files. If the installer says so, pick an older release that has one.
+
+**Upgrade:** stop mahcode and run the installer again. While the installed `mahcode.exe` is running
+it changes nothing and says how to stop it. `mahcode update` does not work on Windows yet.
+
+**Unsigned program:** `mahcode.exe` has no code signature. If you download the zip with a browser
+and start the program from Explorer, Windows SmartScreen shows "Windows protected your PC /
+Unknown publisher"; choose **More info → Run anyway**. Check the file first:
+`Get-FileHash <zip>` must match the line in `SHA256SUMS`. Antivirus software may also inspect or
+block it.
+
+**Not there yet on Windows:**
+
+- personal bots with the folder lock ("locked" bots): their turns are refused;
+- saving a received file into a bot's folder;
+- autostart and `mahcode server` (the background service): start `mahcode serve` yourself;
+- the desktop app: use the browser;
+- `mahcode update`;
+- background commands stop when mahcode stops or restarts (on Linux and macOS they keep running).
+
+The agent's shell commands run in Git Bash when Git for Windows is installed, else in PowerShell.
+
+**Uninstall:** stop mahcode, delete `%LOCALAPPDATA%\Programs\mahcode` (or your folder), and remove
+that entry under **Edit environment variables for your account → Path**. Your chats, settings and
+keys stay in `%LOCALAPPDATA%\mahcode` and `%APPDATA%\mahcode`; delete those two only if you want
+them gone for good.
 
 ## Update
 
@@ -247,7 +297,7 @@ Optional modules are compiled in with cargo features listed in `MAHCODE_FEATURES
 
 ## Uninstall
 
-First the service and the binary:
+On Windows see [Windows](#windows). On Linux and macOS, first the service and the binary:
 
 ```bash
 mahcode server uninstall          # stops the service and removes its definition

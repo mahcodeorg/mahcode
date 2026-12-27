@@ -6,6 +6,11 @@ or run it via Docker.
 Follow the rules in [`README.md`](README.md) (confirm OS/arch, ask before
 installing system packages, never print tokens).
 
+On 64-bit Windows, use the PowerShell installer in the
+[installation guide](../guides/installation.md#windows): it installs `mahcode.exe` only (no
+service, no autostart), so tell the user to run `mahcode serve`, and read them the list of what
+does not work there yet.
+
 ---
 
 ## Option A: Install Prebuilt Release (Recommended, macOS / Linux)

@@ -1,0 +1,65 @@
+# Builds the Windows release archive the way release.yml does and tests
+# scripts/install.ps1 with it. Publishes nothing.
+name: windows-installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mahcode/windows-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-release
+          cache-on-failure: true
+
+      - name: Build and package (same script as the release)
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -OutDir dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-package
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  install:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        # powershell is Windows PowerShell 5.1, pwsh is PowerShell 7.
+        shell: [powershell, pwsh]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-package
+          path: dist
+
+      - name: Test install.ps1 and the installed program
+        shell: ${{ matrix.shell }}
+        run: ./scripts/test-install-windows.ps1 -Zip (Get-Item dist/*.zip).FullName

@@ -19,6 +19,10 @@ use crate::service::{ServicePaths, SystemRunner};
 use app::InstalledApp;
 use release::{Fetcher, HttpFetcher, Release};
 
+/// Windows cannot be updated in place yet; the installer upgrades it.
+const WINDOWS_UPDATE: &str =
+    "irm https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.ps1 | iex";
+
 /// What one run of `update` works on.
 pub struct Plan<'a> {
     pub current: &'a str,
@@ -181,7 +185,11 @@ pub async fn handle_update(yes: bool, check: bool) -> Result<(), CliError> {
             println!(
                 "mahcode {} is available (you have {current}). Update with: {}",
                 release.version(),
-                kind.update_command()
+                if cfg!(windows) && kind == InstallKind::Release {
+                    WINDOWS_UPDATE
+                } else {
+                    kind.update_command()
+                }
             );
         } else {
             println!("mahcode {current} is up to date.");
@@ -189,6 +197,12 @@ pub async fn handle_update(yes: bool, check: bool) -> Result<(), CliError> {
         return Ok(());
     }
     match kind {
+        InstallKind::Release if cfg!(windows) => {
+            return Err(CliError::Daemon(format!(
+                "`mahcode update` does not work on Windows yet, so nothing was changed. \
+                 Stop mahcode, then run the installer again in PowerShell: {WINDOWS_UPDATE}"
+            )));
+        }
         InstallKind::Release => {}
         InstallKind::Source => {
             return Err(CliError::Daemon(format!(
