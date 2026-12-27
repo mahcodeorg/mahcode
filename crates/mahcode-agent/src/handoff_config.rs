@@ -66,26 +66,17 @@ impl HandoffSettings {
 
 fn split_optional_frontmatter(content: &str) -> Result<(&str, &str), HandoffSettingsError> {
     let normalized = content.strip_prefix('\u{feff}').unwrap_or(content);
-    let Some(rest) = normalized
-        .strip_prefix("---\n")
-        .or_else(|| normalized.strip_prefix("---\r\n"))
-    else {
+    let Some(rest) = crate::frontmatter::strip_opening_fence(normalized) else {
         return Ok(("", normalized));
     };
-    if let Some(body) = rest
-        .strip_prefix("---\n")
-        .or_else(|| rest.strip_prefix("---\r\n"))
-    {
+    if let Some(body) = crate::frontmatter::strip_opening_fence(rest) {
         return Ok(("", body));
     }
-    if let Some(index) = rest.find("\n---\n") {
-        return Ok((&rest[..index], &rest[index + 5..]));
-    }
-    if let Some(index) = rest.find("\r\n---\r\n") {
-        return Ok((&rest[..index], &rest[index + 7..]));
+    if let Some(parts) = crate::frontmatter::split_closing_fence(rest) {
+        return Ok(parts);
     }
     if let Some(stripped) = rest.strip_suffix("\n---") {
-        return Ok((stripped, ""));
+        return Ok((stripped.strip_suffix('\r').unwrap_or(stripped), ""));
     }
     Err(HandoffSettingsError::Invalid(
         "YAML frontmatter must end with `---`".into(),

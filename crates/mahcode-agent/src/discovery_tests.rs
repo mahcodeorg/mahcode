@@ -189,3 +189,32 @@ fn browser_skill_mentions_every_browser_tool() {
         assert!(skill.contains(&format!("`{tool}`")), "{tool} missing from browser SKILL.md");
     }
 }
+
+#[test]
+fn crlf_frontmatter_is_parsed_for_skills() {
+    let workspace = tempdir().unwrap();
+    let skill_dir = workspace.path().join(".mc/skills/crlf-skill");
+    fs::create_dir_all(&skill_dir).unwrap();
+    fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\r\nname: crlf-skill\r\ndescription: Skill with CRLF endings\r\n---\r\nBody line 1\r\nBody line 2\r\n",
+    )
+    .unwrap();
+
+    let registry = SkillRegistry::discover(workspace.path());
+    let info = registry
+        .list()
+        .into_iter()
+        .find(|skill| skill.name == "crlf-skill")
+        .expect("CRLF skill should be discovered");
+    assert_eq!(info.description, "Skill with CRLF endings");
+    let loaded = registry.load("crlf-skill").unwrap().unwrap();
+    assert_eq!(loaded.instructions, "Body line 1\r\nBody line 2\r\n");
+
+    let (fm, body) = super::split_frontmatter(
+        "---\r\nname: mixed\r\ndescription: Mixed endings\r\n---\r\nbody\n",
+    )
+    .unwrap();
+    assert_eq!(fm, "name: mixed\r\ndescription: Mixed endings");
+    assert_eq!(body, "body\n");
+}

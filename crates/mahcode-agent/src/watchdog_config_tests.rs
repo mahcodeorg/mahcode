@@ -120,3 +120,25 @@ fn disabling_missing_watchdog_does_not_create_config() {
     assert_eq!(WatchdogSettings::load(dir.path()).unwrap(), None);
     assert!(!dir.path().join(".mc").exists());
 }
+
+#[test]
+fn parses_and_toggles_crlf_frontmatter() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join(".mc/watchdog.md");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(
+        &config,
+        "---\r\nenabled: true\r\ncontext_messages: 7\r\n---\r\nWatch carefully.\r\n",
+    )
+    .unwrap();
+
+    let loaded = WatchdogSettings::load(dir.path()).unwrap().unwrap();
+    assert!(loaded.enabled);
+    assert_eq!(loaded.context_messages, 7);
+    assert_eq!(loaded.prompt, "Watch carefully.");
+
+    WatchdogSettings::set_enabled(dir.path(), false).unwrap();
+    let disabled = WatchdogSettings::load(dir.path()).unwrap().unwrap();
+    assert!(!disabled.enabled);
+    assert_eq!(disabled.prompt, "Watch carefully.");
+}

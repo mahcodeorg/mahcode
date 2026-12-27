@@ -72,6 +72,24 @@ fn finds_real_image_glued_to_surrounding_text_without_spaces() {
 }
 
 #[test]
+fn collects_windows_drive_path_candidates_with_spaces_and_glued_text() {
+    let mut spaced = Vec::new();
+    push_windows_drive_candidates(
+        r"Check this out: C:\Users\runner\My Pictures\shot.png",
+        &mut spaced,
+    );
+    assert!(spaced.contains(&r"C:\Users\runner\My Pictures\shot.png"));
+
+    let mut glued = Vec::new();
+    push_windows_drive_candidates(r"someText[D:\temp\glued.png", &mut glued);
+    assert!(glued.contains(&r"D:\temp\glued.png"));
+
+    let mut forward = Vec::new();
+    push_windows_drive_candidates("prefix e:/assets/pic.webp", &mut forward);
+    assert!(forward.contains(&"e:/assets/pic.webp"));
+}
+
+#[test]
 fn renders_exact_half_block_rgb_colors_for_two_row_png() {
     let mut img = RgbImage::new(4, 2);
     for x in 0..4 {

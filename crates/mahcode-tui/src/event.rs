@@ -83,6 +83,16 @@ impl EventHandler {
     pub fn new(tick_rate: Duration) -> Result<Self, TuiError> {
         let (tx, rx) = mpsc::unbounded_channel();
 
+        // `EventStream::new()` panics without a TTY on Unix, whereas on Windows
+        // it may succeed even when stdin is redirected. Guard Windows explicitly
+        // before calling `time::interval` (which requires an active runtime).
+        #[cfg(windows)]
+        if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+            return Err(TuiError::Crossterm(
+                "crossterm event stream requires a controlling TTY".to_string(),
+            ));
+        }
+
         // `EventStream::new()` panics when there is no controlling TTY (e.g.
         // headless CI). Convert that into a regular error instead of panicking
         // at the library boundary.

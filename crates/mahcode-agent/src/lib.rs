@@ -19,6 +19,7 @@ pub mod context;
 pub mod context_size;
 pub mod discovery;
 pub mod error;
+mod frontmatter;
 pub mod handoff_config;
 pub mod on_demand;
 pub mod quota_window;
