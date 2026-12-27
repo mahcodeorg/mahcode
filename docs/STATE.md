@@ -6,6 +6,38 @@
 
 ---
 
+### Linux app: sluggish because our own setting stopped it using the GPU (2026-12-27)
+
+**Cause.** `mahcode-gui` set `WEBKIT_DISABLE_DMABUF_RENDERER=1` (`8b87f131`). In WebKitGTK 2.54 that also means no GPU painting: the web process paints on one CPU core (about 100 %, GPU engine time near zero) and copies frames through shared memory, so the frame rate falls as the window grows. Now DMA-BUF stays on (WebKit's default). It is turned off only when the NVIDIA kernel module is loaded, and not even then in a Wayland session without offload variables whose connected screens are all on `amdgpu`/`i915`/`radeon`/`xe`. A value set by the user wins (`linux/src/renderer.rs`; way out documented in `--help` and `linux/README.md`). The user tried the installed app with `=0` on the real desktop and found it feels like Chrome.
+
+**Numbers** (medians of 3, load about 10; fps = buffers the client submitted, 60 Hz; `p95` = frame time in ms; typing = key sent to next frame, p50/p95 ms). "DMA-BUF on" is what the new build does on this machine.
+
+| Window | Variant | Scroll fps (p95) | Wheel fps | Streaming fps (p95) | 3D avatar fps | Typing |
+|---|---|---|---|---|---|---|
+| 1200x800 | before | 60 (18) | 63 | 58 (25) | 60 | 24/33 |
+| 1200x800 | DMA-BUF on | 60 (18) | 61 | 61 (18) | 62 | 35/48 |
+| 1200x800 | Chrome | 64 (16) | 64 | 63 (16) | 64 | 21/37 |
+| 1900x1400 | before | 42 (30) | 62 | 49 (28) | 43 | 21/27 |
+| 1900x1400 | DMA-BUF on | 61 (18) | 61 | 61 (18) | 61 | 24/35 |
+| 1900x1400 | Chrome | 63 (17) | 64 | 64 (16) | 65 | 30/40 |
+| 3800x1400 | before | 24 (56) | 40 | 24 (69) | 31 | 42/66 |
+| 3800x1400 | DMA-BUF on | 61 (18) | 61 | 54 (28) | 61 | 53/73 |
+| 3800x1400 | Chrome | 64 (19) | 65 | 64 (18) | 64 | 32/42 |
+
+The rebuilt app, checked once (1900x1400, scroll, load 32): 59 fps, GPU in use. The full three-size run was not repeated with the new binary.
+
+**One suspect at a time** (3800x1400, 2 runs each, load 6-27, so only large differences count): blur, shadows, smooth scrolling and the hardware acceleration policy made no difference; compositing off stayed slow (27 fps scroll). GPU painting with shared-memory transport (`WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`) gave 34 fps, so both CPU painting and the copy cost. Without CSS animations the old path scrolled at 43 fps against 15 at the same load: the endless avatar animations matter where DMA-BUF stays off (NVIDIA).
+
+**Open.**
+- The 2026-12-21 benchmark got 37 fps with DMA-BUF on. **The reason is not known.** It did not reproduce in the sealed setup, and the user does not see it on the real desktop now. Its window size and method detail were not recorded.
+- Streaming at 3800x1400 (54 against 64 fps): likely the page's own work while a reply grows; the web process was above one core (118 %, Chrome's renderer 86 %). Not profiled.
+- Typing with DMA-BUF on measured slower than Chrome at 1200x800 and 3800x1400 (table) but not at 1900x1400; 25 keys per run, frame-quantised, load varying. Not resolved.
+- Not tested: NVIDIA, Intel, hybrid laptops (rule covered by unit tests only), X11/XWayland.
+
+**Method.** Throwaway daemon with a fake local model and a 180-message transcript; a headless Sway on the real GPU with Hyprland 0.57.2 nested inside it, private D-Bus and runtime directory. It differs from the real desktop: no KMS scanout, none of the desktop's blur, opacity or animations, virtual keyboard and pointer, light theme.
+
+Gates: `./scripts/linux-app.sh --test` (23 passed, clippy clean), `./scripts/check-naming.sh` clean.
+
 ### Utility models: easier to read, with icons; bot page renamed (web, 2026-12-27)
 
 - General and Private each have an icon and tint (lightning, sky; lock, violet) everywhere: Settings, first launch, bot settings, create dialog (`utility/sectionIdentity.tsx`).
