@@ -6,6 +6,15 @@
 
 ---
 
+### Native Windows: CI workflow and first findings (2026-12-27, branch `mahcode/windows-ci`)
+
+- `.github/workflows/windows.yml`: `windows-latest` MSVC, LF and CRLF checkouts, check (with and without `browser`), clippy, tests per crate, summary table, logs as artifacts. Runs by hand or on `mahcode/windows-*` pushes only. No product code changed.
+- Seen ([run 52098497951](https://github.com/mahcodeorg/mahcode/actions/runs/52098497951)): every library and the binary pass `cargo check`. The `server` (33 errors) and `cli` (2) test targets do not compile (Unix permissions, symlinks, `libc`); clippy `-D warnings` fails on 8 lints in `server`.
+- Seen with a throwaway probe that got past those errors ([run 52101688880](https://github.com/mahcodeorg/mahcode/actions/runs/52101688880), LF): tests passed/failed: core 121/0, browser 0/0, agent 285/1, provider 167/3, tools 137/4, tui 641/4, cli 211/19, server 1745/67. CRLF adds 5 `agent` and 4 `server` failures.
+- Product problems seen: the `shell` tool cannot start without Git's Unix tools on `PATH` (`program not found`); terminals ask for `/bin/sh`; personal-bot path checks drop the drive letter; without `HOME` the database goes to `%TEMP%`; bundled skills vanish from a CRLF checkout; npm-style script CLIs were not tried, shell-script fakes fail with os error 193.
+- `browser` is `#![cfg(unix)]`: it builds as an empty crate on Windows.
+- Tests run under Git Bash in the workflow, so `sh` and `HOME` exist there; a stock Windows has neither.
+
 ### Utility models: easier to read, with icons; bot page renamed (web, 2026-12-27)
 
 - General and Private each have an icon and tint (lightning, sky; lock, violet) everywhere: Settings, first launch, bot settings, create dialog (`utility/sectionIdentity.tsx`).
