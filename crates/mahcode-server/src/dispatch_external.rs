@@ -674,10 +674,10 @@ fn clean_up_active_controls(state: &AppState, session_id: SessionId) {
 #[path = "dispatch_external_tests.rs"]
 mod dispatch_external_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "dispatch_external_e2e_tests.rs"]
 mod dispatch_external_e2e_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "dispatch_external_claude_e2e_tests.rs"]
 mod dispatch_external_claude_e2e_tests;

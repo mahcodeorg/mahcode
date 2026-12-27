@@ -17,6 +17,11 @@ pub fn resolve_path(
     input: &str,
     capability: PermissionCapability,
 ) -> Result<PathBuf, ToolError> {
+    if mahcode_core::platform::has_windows_alternate_data_stream(Path::new(input)) {
+        return Err(ToolError::InvalidArguments(format!(
+            "alternate data stream paths are not allowed: '{input}'"
+        )));
+    }
     let canonical_workspace = workspace.canonicalize().map_err(|error| {
         ToolError::ExecutionFailed(format!("workspace directory is not accessible: {error}"))
     })?;

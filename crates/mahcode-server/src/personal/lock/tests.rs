@@ -168,6 +168,7 @@ async fn commands_have_no_network() {
     assert!(out.trim_start().starts_with("lo:"), "only loopback: {out}");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn commands_get_no_environment_descriptors_or_other_processes() {
     if !sandbox_works() {
@@ -230,6 +231,7 @@ async fn commands_leave_nothing_behind_and_background_ones_are_sandboxed() {
     assert!(out.contains("hidden") && !out.contains("VISIBLE\n"), "{out}");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn file_tools_stay_in_the_folder() {
     let bot = locked_bot(json!({ "files": true })).await;

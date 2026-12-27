@@ -24,6 +24,7 @@ const SOURCE: &str = "custom:mahcode";
 const AGENT: &str = "mahcode";
 /// Upper bound for each socket write/read so a stalled herdr cannot freeze
 /// the TUI loop.
+#[cfg(unix)]
 const IO_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// The pane state last mirrored into herdr.

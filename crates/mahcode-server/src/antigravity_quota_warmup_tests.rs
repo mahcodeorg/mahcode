@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use chrono::{TimeZone, Utc};
@@ -526,6 +527,7 @@ fn warmup_args_include_prompt_and_optional_model() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn run_warmup_with_bin_passes_prompt_and_model() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -551,6 +553,7 @@ async fn run_warmup_with_bin_passes_prompt_and_model() {
     assert!(lines.contains(&WARMUP_PROMPT), "{recorded}");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn run_warmup_with_bin_reports_stderr_on_failure() {
     let dir = tempfile::tempdir().expect("tempdir");

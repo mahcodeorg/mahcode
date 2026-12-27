@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -7,7 +8,9 @@ use sha2::{Digest, Sha256};
 
 use super::release::{Body, listed_sha};
 use super::*;
-use crate::service::{CmdOutput, Runner, platform_manager};
+use crate::service::{CmdOutput, Runner};
+#[cfg(target_os = "linux")]
+use crate::service::platform_manager;
 
 struct Files(HashMap<String, Vec<u8>>);
 
@@ -29,6 +32,7 @@ fn sha(bytes: &[u8]) -> String {
 fn script(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, format!("#!/bin/sh\necho {text}\n")).unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 

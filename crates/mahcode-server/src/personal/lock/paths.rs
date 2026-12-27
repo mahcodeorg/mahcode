@@ -13,7 +13,11 @@ pub(crate) fn confine(folder: &Path, input: &str) -> Result<PathBuf, PathBuf> {
     let folder = folder.canonicalize().map_err(|_| PathBuf::from(input))?;
     let asked = asked(&folder, input);
     let resolved = resolve(&asked).ok_or_else(|| asked.clone())?;
-    if resolved.starts_with(&folder) { Ok(resolved) } else { Err(resolved) }
+    if mahcode_core::platform::path_is_within(&resolved, &folder) {
+        Ok(resolved)
+    } else {
+        Err(resolved)
+    }
 }
 
 /// `input` as written, from `folder`.
@@ -27,11 +31,31 @@ fn asked(folder: &Path, input: &str) -> PathBuf {
     }
 }
 
+/// The root prefix of `path` (`/` on Unix; `C:\` or `\\server\share\` on Windows).
+pub(crate) fn root_of(path: &Path) -> PathBuf {
+    let mut root = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(prefix) => root.push(prefix.as_os_str()),
+            Component::RootDir => {
+                root.push(component.as_os_str());
+                break;
+            }
+            _ => break,
+        }
+    }
+    if root.as_os_str().is_empty() {
+        PathBuf::from("/")
+    } else {
+        root
+    }
+}
+
 /// `path` (absolute) without symlinks, `.` or `..`; missing parts are kept.
 /// `None` for a path that cannot be judged.
 fn resolve(path: &Path) -> Option<PathBuf> {
     let mut queue: VecDeque<OsString> = parts(path);
-    let mut done = PathBuf::from("/");
+    let mut done = root_of(path);
     let mut links = 0;
     while let Some(part) = queue.pop_front() {
         if part == ".." {
@@ -48,7 +72,7 @@ fn resolve(path: &Path) -> Option<PathBuf> {
                 let target = std::fs::read_link(&done).ok()?;
                 done.pop();
                 if target.is_absolute() {
-                    done = PathBuf::from("/");
+                    done = root_of(&target);
                 }
                 for part in parts(&target).into_iter().rev() {
                     queue.push_front(part);
@@ -124,30 +148,55 @@ impl Protected {
         if ["/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib"]
             .iter()
             .flat_map(|system| spellings(Path::new(system)))
-            .any(|system| folder.starts_with(system))
+            .any(|system| mahcode_core::platform::path_is_within(&folder, &system))
         {
             return Some("its folder is a system folder");
         }
         for home in self.home.iter().flat_map(|home| places(home)) {
-            if home.starts_with(&folder) {
+            if mahcode_core::platform::path_is_within(&home, &folder) {
                 return Some("its folder contains your whole home directory");
             }
             // `~/.ssh`, `~/.config/…`: a hidden folder right under home.
-            let hidden = folder.strip_prefix(&home).ok().is_some_and(|rest| {
-                rest.iter().next().is_some_and(|c| c.to_string_lossy().starts_with('.'))
-            });
-            if hidden {
+            if is_hidden_under_home(&folder, &home) {
                 return Some("its folder is one of your hidden settings folders");
             }
         }
         if self.data_dirs.iter().flat_map(|d| places(d)).any(|data| {
-            data.starts_with(&folder) || folder.starts_with(&data)
+            mahcode_core::platform::path_is_within(&data, &folder)
+                || mahcode_core::platform::path_is_within(&folder, &data)
         }) {
             return Some("its folder overlaps mahcode's own data");
         }
-        if self.bots_root.iter().flat_map(|r| places(r)).any(|root| root.starts_with(&folder)) {
+        if self
+            .bots_root
+            .iter()
+            .flat_map(|r| places(r))
+            .any(|root| mahcode_core::platform::path_is_within(&root, &folder))
+        {
             return Some("its folder contains the other bots' folders");
         }
         None
+    }
+}
+
+fn is_hidden_under_home(folder: &Path, home: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        if !mahcode_core::platform::path_is_within(folder, home) {
+            return false;
+        }
+        let home_len = home.components().count();
+        folder
+            .components()
+            .nth(home_len)
+            .is_some_and(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+    }
+    #[cfg(not(windows))]
+    {
+        folder.strip_prefix(home).ok().is_some_and(|rest| {
+            rest.iter()
+                .next()
+                .is_some_and(|c| c.to_string_lossy().starts_with('.'))
+        })
     }
 }

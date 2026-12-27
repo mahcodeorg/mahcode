@@ -465,7 +465,7 @@ pub fn expand_tilde_with(input: &str, home: Option<&Path>, allow_backslash: bool
 /// On Unix, delegates directly to `Path::starts_with`.
 /// On Windows, strips `\\?\` / `\\?\UNC\` verbatim prefixes, normalizes `/`
 /// and `\` separators, ignores trailing slashes, rejects un-normalized `..`
-/// components, and compares components ASCII case-insensitively.
+/// components, and compares components case-insensitively (Unicode case-folding).
 #[must_use]
 pub fn path_is_within(child: &Path, parent: &Path) -> bool {
     #[cfg(unix)]
@@ -505,7 +505,7 @@ pub fn path_is_within_str(child: &str, parent: &str, is_windows: bool) -> bool {
     child_parts
         .iter()
         .zip(parent_parts.iter())
-        .all(|(c, p)| c.eq_ignore_ascii_case(p))
+        .all(|(c, p)| c.to_lowercase() == p.to_lowercase())
 }
 
 fn normalize_windows_components(raw: &str) -> Option<Vec<String>> {
@@ -552,8 +552,50 @@ fn normalize_windows_components(raw: &str) -> Option<Vec<String>> {
     Some(parts)
 }
 
+/// Returns `true` if `path` contains an NTFS alternate data stream specifier
+/// (a `:` in any component after a valid Windows drive prefix).
+///
+/// Always returns `false` on non-Windows platforms where `:` is a legal
+/// filename character.
+#[must_use]
+pub fn has_windows_alternate_data_stream(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        path.to_str()
+            .is_some_and(|s| has_windows_alternate_data_stream_str(s, true))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Pure helper implementing [`has_windows_alternate_data_stream`] for string
+/// paths on Unix or Windows, enabling cross-platform unit tests on any host OS.
+#[must_use]
+pub fn has_windows_alternate_data_stream_str(path: &str, is_windows: bool) -> bool {
+    if !is_windows {
+        return false;
+    }
+    let stripped = strip_verbatim_str(path);
+    let unified = stripped.replace('\\', "/");
+    let rest = if let Some(unc) = unified.strip_prefix("//") {
+        unc
+    } else {
+        let bytes = unified.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            &unified[2..]
+        } else {
+            unified.as_str()
+        }
+    };
+    rest.contains(':')
+}
+
 /// Returns `true` if `file_name` names a `.env` file (exact match on Unix,
-/// ASCII case-insensitive with trailing `.`/` ` trimmed on Windows).
+/// ASCII case-insensitive with any NTFS `:stream` suffix and trailing `.`/` `
+/// trimmed on Windows).
 #[must_use]
 pub fn is_env_file_name(file_name: &OsStr) -> bool {
     is_env_file_name_for(file_name, cfg!(windows))
@@ -563,9 +605,10 @@ pub fn is_env_file_name(file_name: &OsStr) -> bool {
 #[must_use]
 pub fn is_env_file_name_for(file_name: &OsStr, is_windows: bool) -> bool {
     if is_windows {
-        file_name
-            .to_str()
-            .is_some_and(|name| name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".env"))
+        file_name.to_str().is_some_and(|name| {
+            let base = name.split(':').next().unwrap_or(name);
+            base.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".env")
+        })
     } else {
         file_name == ".env"
     }
