@@ -59,6 +59,21 @@
         }
     }
 
+    # An installation made by the setup file shows its version under
+    # Settings > Apps; keep that right.
+    function Update-SetupEntry([string]$dir, [string]$version) {
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8C1F4E52-7B0A-4E2B-9B5D-2F6A1D9C4E71}_is1', $true)
+        if (-not $key) { return }
+        try {
+            if (([string]$key.GetValue('InstallLocation')).TrimEnd('\') -eq $dir) {
+                $key.SetValue('DisplayVersion', $version)
+            }
+        } finally {
+            $key.Close()
+        }
+    }
+
     # An expected refusal: the message alone, without PowerShell's error report.
     # As a saved file the exit code says that it failed.
     function Deny([string]$message) {
@@ -72,8 +87,8 @@
             Where-Object { -not $_.Path -or $_.Path -eq $exe })
         if ($running.Count -eq 0) { return }
         $ids = ($running | ForEach-Object { $_.Id }) -join ', '
-        throw ("mahcode is running (process $ids), so nothing was changed. Stop it: press Ctrl+C in the " +
-            "window that runs 'mahcode serve', or run 'Stop-Process -Id $ids' (this interrupts running " +
+        throw ("mahcode is running (process $ids), so nothing was changed. Stop it: use 'Stop mahcode' in " +
+            "the Start menu if you have it, press Ctrl+C in the window that runs 'mahcode serve', or run 'Stop-Process -Id $ids' (this interrupts running " +
             "chats). Then run the installer again.")
     }
 
@@ -226,6 +241,7 @@
             if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
         }
         Write-Host "==> Installed $reported to $exe"
+        Update-SetupEntry $dir $version
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -241,6 +257,10 @@
     }
 
     Write-Host ''
+    if (Test-Path -LiteralPath (Join-Path $dir 'mahcode-launcher.exe')) {
+        Write-Host "Start mahcode from the Start menu ('mahcode'); stop it with 'Stop mahcode'."
+        return
+    }
     Write-Host 'Start mahcode (keep that window open; Ctrl+C stops it):'
     Write-Host '  mahcode serve'
     Write-Host 'Then open http://127.0.0.1:4040 in your browser.'

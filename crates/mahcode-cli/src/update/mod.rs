@@ -212,7 +212,8 @@ pub async fn handle_update(yes: bool, check: bool) -> Result<(), CliError> {
         InstallKind::Release if cfg!(windows) => {
             return Err(CliError::Daemon(format!(
                 "`mahcode update` does not work on Windows yet, so nothing was changed. \
-                 Stop mahcode, then run the installer again in PowerShell: {WINDOWS_UPDATE}"
+                 Stop mahcode, then run the new setup file from \
+                 https://github.com/mahcodeorg/mahcode/releases, or in PowerShell: {WINDOWS_UPDATE}"
             )));
         }
         InstallKind::Release => {}

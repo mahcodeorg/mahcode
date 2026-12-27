@@ -1,0 +1,230 @@
+# Test the Windows setup file, the Start menu entries and their upgrades to and
+# from install.ps1. Changes the user profile, so it only runs on a throwaway CI
+# runner (.github/workflows/windows-installer.yml).
+param(
+    [Parameter(Mandatory = $true)][string]$Setup,
+    [Parameter(Mandatory = $true)][string]$Zip
+)
+
+$ErrorActionPreference = 'Stop'
+if (-not $env:CI) { throw 'This test changes the user profile; it only runs in CI.' }
+
+$root = Split-Path -Parent $PSScriptRoot
+$setupFile = (Get-Item $Setup).FullName
+$zipFile = Get-Item $Zip
+$version = (Get-Content -Raw (Join-Path $root 'VERSION')).Trim()
+$work = Join-Path $root '.tmp\setup-test'
+if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+New-Item -ItemType Directory -Force $work | Out-Null
+
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\mahcode'
+$programs = [Environment]::GetFolderPath('Programs')
+$desktop = [Environment]::GetFolderPath('Desktop')
+$startLink = Join-Path $programs 'mahcode.lnk'
+$stopLink = Join-Path $programs 'Stop mahcode.lnk'
+$entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8C1F4E52-7B0A-4E2B-9B5D-2F6A1D9C4E71}_is1'
+$url = 'http://127.0.0.1:4040'
+$env:MAHCODE_DATA_DIR = Join-Path $work 'data'
+
+function Assert([bool]$ok, [string]$what) {
+    if (-not $ok) {
+        Get-ChildItem (Join-Path $env:MAHCODE_DATA_DIR 'logs') -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Output "--- $($_.Name)"; Get-Content $_.FullName -Tail 30 }
+        throw "FAILED: $what"
+    }
+    Write-Output "ok: $what"
+}
+
+function Wait-For([scriptblock]$condition, [int]$seconds = 60) {
+    foreach ($try in 1..($seconds * 5)) {
+        if (& $condition) { return $true }
+        Start-Sleep -Milliseconds 200
+    }
+    return $false
+}
+
+function Get-UserPath {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+    try {
+        $value = $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        return @{ Value = [string]$value; Kind = [string]$key.GetValueKind('Path') }
+    } finally { $key.Close() }
+}
+
+function Set-UserPath([string]$value, [string]$kind) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    try { $key.SetValue('Path', $value, [Microsoft.Win32.RegistryValueKind]$kind) } finally { $key.Close() }
+}
+
+function Invoke-Setup([string]$log, [string[]]$more = @()) {
+    $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$work\$log.log`"") + $more
+    $process = Start-Process $setupFile -Wait -PassThru -ArgumentList $arguments
+    Write-Host "setup exit code $($process.ExitCode)"
+    return $process.ExitCode
+}
+
+function Invoke-Uninstall([string]$folder) {
+    $process = Start-Process (Join-Path $folder 'unins000.exe') -Wait -PassThru `
+        -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+    Write-Host "uninstall exit code $($process.ExitCode)"
+    return $process.ExitCode
+}
+
+function Invoke-Launcher([string]$folder, [string[]]$arguments) {
+    $process = Start-Process (Join-Path $folder 'mahcode-launcher.exe') -PassThru -ArgumentList $arguments
+    if (-not $process.WaitForExit(120000)) { throw "the launcher did not end: $arguments" }
+    return $process.ExitCode
+}
+
+function Get-Server { @(Get-Process -Name mahcode -ErrorAction SilentlyContinue) }
+
+function Test-Healthy {
+    try { (Invoke-RestMethod "$url/api/health" -TimeoutSec 2).status -eq 'ok' } catch { $false }
+}
+
+function Get-MessageBox {
+    Get-Process -Name mahcode-launcher -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'mahcode' }
+}
+
+# A local release for install.ps1.
+$files = New-Item -ItemType Directory -Force (Join-Path $work "site\download\v$version")
+Copy-Item $zipFile $files
+$sha = (Get-FileHash -Algorithm SHA256 $zipFile).Hash.ToLowerInvariant()
+"$sha  $($zipFile.Name)" | Set-Content -Encoding ascii (Join-Path $files 'SHA256SUMS')
+$list = @(@{ tag_name = "v$version"; draft = $false; prerelease = $false
+        assets = @(@{ name = 'SHA256SUMS' }, @{ name = $zipFile.Name }) })
+ConvertTo-Json -InputObject $list -Depth 4 | Set-Content -Encoding ascii (Join-Path $work 'site\releases')
+$server = Start-Process python -PassThru -WindowStyle Hidden -ArgumentList `
+    '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', "`"$work\site`""
+
+function Install-Script([string]$folder) {
+    $env:MAHCODE_RELEASES_URL = 'http://127.0.0.1:8765'
+    $env:MAHCODE_INSTALL_DIR = $folder
+    $env:MAHCODE_VERSION = ''
+    $said = try {
+        Get-Content -Raw (Join-Path $PSScriptRoot 'install.ps1') | Invoke-Expression *>&1 | Out-String -Width 4096
+    } catch { "installer stopped: $($_.Exception.Message)" }
+    $env:MAHCODE_RELEASES_URL = ''
+    $env:MAHCODE_INSTALL_DIR = ''
+    Write-Host $said
+    return $said
+}
+
+try {
+    Assert (Wait-For { try { Invoke-WebRequest 'http://127.0.0.1:8765/releases' -UseBasicParsing | Out-Null; $true } catch { $false } }) 'local release is served'
+
+    $long = '%USERPROFILE%\first;' + ((1..150 | ForEach-Object { "C:\padding\folder number $_" }) -join ';')
+    Set-UserPath $long 'ExpandString'
+
+    # From install.ps1 to the setup file.
+    Assert ((Install-Script $dir) -match '==> Installed mahcode') 'installed with install.ps1'
+    Assert ((Invoke-Setup 'over-script') -eq 0) 'silent setup over an install.ps1 installation'
+    Assert (Test-Path (Join-Path $dir 'mahcode-launcher.exe')) 'the launcher is in the same folder'
+    Assert ((Get-UserPath).Value -ceq "$long;$dir") 'PATH has the folder once and is otherwise unchanged'
+    Assert ((Get-UserPath).Kind -eq 'ExpandString') 'PATH keeps its registry type'
+    Assert ((Get-ItemProperty $entry).DisplayVersion -eq $version) 'listed under Settings > Apps'
+    Assert ((Get-ItemProperty $entry).DisplayName -eq 'mahcode') 'with the name mahcode'
+    $shell = New-Object -ComObject WScript.Shell
+    Assert ($shell.CreateShortcut($startLink).TargetPath -eq (Join-Path $dir 'mahcode-launcher.exe')) 'Start menu entry mahcode'
+    Assert ($shell.CreateShortcut($stopLink).Arguments -eq '--stop') 'Start menu entry Stop mahcode'
+    Assert (-not (Test-Path (Join-Path $desktop 'mahcode.lnk'))) 'no desktop icon by default'
+    Assert ((Get-Server).Count -eq 0) 'a silent install starts nothing'
+
+    # Two quick clicks on the Start menu entry.
+    Start-Process $startLink
+    Start-Process $startLink
+    Assert (Wait-For { Test-Healthy }) 'the Start menu entry starts mahcode'
+    Start-Sleep -Seconds 5
+    $running = Get-Server
+    Assert ($running.Count -eq 1) 'two quick clicks start one server'
+    Assert ($running[0].Path -eq (Join-Path $dir 'mahcode.exe')) 'it is the installed one'
+    Assert ($running[0].MainWindowHandle -eq 0) 'the server has no window'
+    $app = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match "--app=$url" })
+    Assert ($app.Count -gt 0) 'mahcode opens in an Edge app window'
+    $page = (Invoke-WebRequest "$url/" -UseBasicParsing).Content
+    Assert ($page -match 'assets/[^"]+\.js') 'the web page is served'
+    $log = Join-Path $env:MAHCODE_DATA_DIR 'logs\server.log'
+    Assert (Wait-For { (Get-Content -Raw $log) -match 'mahcode server listening' } 10) 'the server output is in the log'
+
+    $first = $running[0].Id
+    Start-Process $startLink
+    Start-Sleep -Seconds 5
+    Assert ((Get-Server).Count -eq 1 -and (Get-Server)[0].Id -eq $first) 'a later click only opens the window'
+
+    # Running: nothing is changed without being asked.
+    $written = (Get-Item (Join-Path $dir 'mahcode.exe')).LastWriteTimeUtc
+    Assert ((Invoke-Setup 'while-running') -ne 0) 'silent setup fails while mahcode runs'
+    Assert ((Install-Script $dir) -match 'mahcode is running') 'install.ps1 refuses too'
+    Assert ((Invoke-Uninstall $dir) -ne 0) 'silent uninstall fails while mahcode runs'
+    Assert ((Test-Path (Join-Path $dir 'mahcode.exe')) -and (Test-Path $startLink)) 'nothing was removed'
+    Assert ((Get-Server)[0].Id -eq $first -and (Test-Healthy)) 'the server kept running'
+    Assert ((Get-Item (Join-Path $dir 'mahcode.exe')).LastWriteTimeUtc -eq $written) 'the program is unchanged'
+
+    # Stop through its Start menu entry. A killed server leaves its PID file.
+    $pidFile = Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'
+    Assert (Test-Path $pidFile) 'the server has a PID file'
+    Start-Process $stopLink
+    Assert (Wait-For { (Get-Server).Count -eq 0 }) 'Stop mahcode ends the server'
+    Assert (-not (Test-Path $pidFile)) 'it shut down cleanly (removed its PID file)'
+    Assert (Wait-For { Get-MessageBox } 15) 'and says so in a message box'
+    Get-MessageBox | Stop-Process
+    Assert (Wait-For { -not (Get-Process -Name mahcode-launcher -ErrorAction SilentlyContinue) } 10) 'no launcher is left'
+    Assert ((Invoke-Launcher $dir '--stop', '--quiet') -eq 0) 'stopping when nothing runs is fine'
+
+    # From the setup file back to install.ps1.
+    Set-ItemProperty $entry DisplayVersion '0.0.1'
+    Assert ((Install-Script $dir) -match '==> Installed mahcode') 'install.ps1 over a setup installation'
+    Assert ((Get-ItemProperty $entry).DisplayVersion -eq $version) 'it updates the version under Settings > Apps'
+    Assert ((Test-Path (Join-Path $dir 'mahcode-launcher.exe')) -and (Test-Path $startLink)) 'the Start menu entry stays'
+    Assert ((Get-UserPath).Value -ceq "$long;$dir") 'PATH is unchanged'
+    Assert ((Invoke-Setup 'again') -eq 0) 'the setup file upgrades it again'
+
+    # Something else on the port.
+    $other = Start-Process python -PassThru -WindowStyle Hidden -ArgumentList `
+        '-m', 'http.server', '4040', '--bind', '127.0.0.1', '--directory', "`"$work\site`""
+    try {
+        Assert (Wait-For { try { Invoke-WebRequest "$url/releases" -UseBasicParsing | Out-Null; $true } catch { $false } }) 'port 4040 is taken'
+        Assert ((Invoke-Launcher $dir '--quiet') -ne 0) 'start fails when the port is taken'
+        Assert ((Get-Content -Raw (Join-Path $env:MAHCODE_DATA_DIR 'logs\launcher.log')) -match 'already used by another program') 'the reason is logged'
+        Start-Process $startLink
+        Assert (Wait-For { Get-MessageBox } 20) 'and shown in a message box'
+        Get-MessageBox | Stop-Process
+        Assert ((Get-Server).Count -eq 0) 'no server was started'
+    } finally {
+        Stop-Process -Id $other.Id -Force
+    }
+
+    # Uninstall keeps the data.
+    Assert (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode.db')) 'there is data'
+    Assert ((Invoke-Uninstall $dir) -eq 0) 'silent uninstall'
+    Assert (Wait-For { -not (Test-Path (Join-Path $dir 'mahcode.exe')) } 30) 'the program is removed'
+    Assert (Wait-For { -not (Test-Path $entry) } 30) 'the Settings > Apps entry is removed'
+    Assert (-not (Test-Path $startLink) -and -not (Test-Path $stopLink)) 'the shortcuts are removed'
+    Assert ((Get-UserPath).Value -ceq $long) 'only our PATH entry is removed'
+    Assert (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode.db')) 'the data is kept'
+
+    # A user folder with spaces and non-English letters.
+    $name = "J$([char]0x00FC)rgen $([char]0x0418)$([char]0x0432)$([char]0x0430)$([char]0x043D)"
+    $home2 = New-Item -ItemType Directory -Force (Join-Path $work $name)
+    $odd = Join-Path $home2 'Programs\mahcode'
+    $env:USERPROFILE = $home2.FullName
+    $env:MAHCODE_DATA_DIR = Join-Path $home2 'mahcode data'
+    Assert ((Invoke-Setup 'odd' "/DIR=`"$odd`"", '/TASKS=desktopicon') -eq 0) "setup into $odd"
+    Assert ((Get-UserPath).Value -ceq "$long;$odd") 'that folder is on PATH'
+    Assert (Test-Path (Join-Path $desktop 'mahcode.lnk')) 'the desktop icon when asked for'
+    Assert ((Invoke-Launcher $odd '--quiet') -eq 0) 'it starts from there'
+    Assert (Test-Healthy) 'and answers'
+    Assert ((Get-Server)[0].Path -eq (Join-Path $odd 'mahcode.exe')) 'the server runs from that folder'
+    Assert ((Invoke-Launcher $odd '--stop', '--quiet') -eq 0) 'it stops'
+    Assert ((Get-Server).Count -eq 0 -and -not (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'))) 'cleanly'
+    Assert ((Invoke-Uninstall $odd) -eq 0) 'uninstall'
+    Assert (Wait-For { -not (Test-Path (Join-Path $odd 'mahcode.exe')) } 30) 'the program is removed from there'
+    Assert (Wait-For { (Get-UserPath).Value -ceq $long } 30) 'and from PATH'
+    Assert (-not (Test-Path (Join-Path $desktop 'mahcode.lnk'))) 'and the desktop icon'
+    Assert (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode.db')) 'its data is kept'
+} finally {
+    Get-Process -Name mahcode, mahcode-launcher, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+}
+Write-Output 'All setup checks passed.'
+exit 0  # the failures provoked above must not become the step's exit code
