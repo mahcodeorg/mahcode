@@ -204,7 +204,7 @@ async fn failures_retries_and_a_restart_repeat_nothing() {
     let calls = chat.fake.count("sendPhoto");
     assert_eq!(calls, 3);
 
-    chat.handle.stop();
+    chat.handle.stop().await;
     let restarted = handle_at(chat.dir.path(), &chat.fake.url, timing());
     restarted.attach(chat.state.clone());
     restarted.start_if_enabled();

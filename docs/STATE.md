@@ -6,6 +6,14 @@
 
 ---
 
+### Telegram: a stop no longer repeats a request (2026-12-27)
+
+- **Cause:** `send_prompt` ran inside the watcher task, which a stop aborted. Between Telegram taking a message and mahcode saving its `message_id`, that lost the id, so folder requests, questions and permission requests were sent again after a restart.
+- **Fix:** the send and the save run on their own task, and `TelegramHandle::stop` (now async) waits up to 5 s for it (`Timing::stop_wait`). Past that, or after a crash, the request is sent again rather than lost.
+- **Race run:** `a_request_survives_a_restart`, 900 runs, 14 at a time: 252 failures before, 0 after.
+- **Gates:** `./scripts/ci-test.sh` 3,560 passed, 0 failed, 1 ignored (after merging `7d87412d`); clippy `--all-targets -D warnings` and `check-naming.sh` clean.
+- **Open:** `privacy::switch::deliver_due` can still repeat the "now private" notice after a stop; answers (`settle`) and daemon replies (`poll`) can still be lost by one.
+
 ### Windows: `mahcode-server` tests compile and mostly pass (2026-12-27)
 
 - **Fixed on Windows:** downloads and upload pieces followed symlinks, and Telegram sent hard-linked files (now refused as on Unix); image paths with a drive letter in messages were never attached; a Markdown image path lost a separator (`\.`); `glob` and `grep` now show paths with `/`; saving into a bot's folder says it is unsupported. Message text naming a network share is no longer probed.

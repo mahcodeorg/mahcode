@@ -213,7 +213,7 @@ async fn a_restart_while_transcribing_delivers_once() {
     ear.called(1).await;
     chat.fake.drained().await;
     // The daemon dies mid-way: its delivery never finishes.
-    chat.handle.stop();
+    chat.handle.stop().await;
     chat.handle.lock().voice = None;
     let again = Ear::new();
     chat.handle = handle_at(chat.dir.path(), &chat.fake.url, timing());
@@ -233,7 +233,7 @@ async fn a_recording_that_keeps_dying_is_given_up_with_a_word() {
     ear.called(1).await;
     chat.fake.drained().await;
     for _ in 0..2 {
-        chat.handle.stop();
+        chat.handle.stop().await;
         let next = Ear::new();
         next.shut().await;
         chat.handle = handle_at(chat.dir.path(), &chat.fake.url, timing());

@@ -171,7 +171,7 @@ async fn an_accepted_file_survives_a_crash_and_is_delivered_once() {
     let fox = chat.bot("Fox");
     chat.bot_says(&fox, "hi").await;
     chat.fake.file_bytes("p", PNG);
-    chat.handle.stop();
+    chat.handle.stop().await;
     let generation = chat.handle.lock().generation;
     let update: crate::telegram::api::Update = serde_json::from_value(json!({
         "update_id": 1000,

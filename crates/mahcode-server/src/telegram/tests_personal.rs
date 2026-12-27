@@ -251,7 +251,7 @@ async fn invitations_and_pairings_survive_a_restart() {
     let iris = both.bot("Iris");
     both.pair(ANNA, &nova).await;
     let code = both.invite(&iris);
-    both.chat.handle.stop();
+    both.chat.handle.stop().await;
 
     let again = handle_at(both.chat.dir.path(), &both.chat.fake.url, timing());
     again.attach(both.chat.state.clone());

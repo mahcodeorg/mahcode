@@ -98,12 +98,12 @@ async fn unreachable_telegram_never_leaks_the_url() {
 
     // A polling loop on a stored token logs its failures too.
     let f = connected().await;
-    f.handle.stop();
+    f.handle.stop().await;
     let offline = handle_at(f.dir.path(), url, timing());
     offline.start_if_enabled();
     wait_state(&offline, "error").await;
     assert!(!status(&offline).to_string().contains(SECRET_PART));
-    offline.stop();
+    offline.stop().await;
 
     // An error text from the far end that repeats the token is scrubbed.
     let f = connected().await;
