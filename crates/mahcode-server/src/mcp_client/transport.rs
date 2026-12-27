@@ -144,6 +144,7 @@ impl McpConnection {
 
 struct StdioClient {
     child: Child,
+    tree_guard: crate::child_tree::ChildTreeGuard,
     input: tokio::process::ChildStdin,
     output: BufReader<tokio::process::ChildStdout>,
     changed: ListChanged,
@@ -173,8 +174,11 @@ impl StdioClient {
         if let Some(cwd) = cwd {
             process.current_dir(cwd);
         }
+        crate::child_tree::prepare(&mut process);
         let mut child = process
             .spawn()
+            .map_err(|_| "failed to start stdio MCP server".to_string())?;
+        let tree_guard = crate::child_tree::adopt(&mut child)
             .map_err(|_| "failed to start stdio MCP server".to_string())?;
         let input = child
             .stdin
@@ -186,6 +190,7 @@ impl StdioClient {
             .ok_or("stdio MCP server stdout unavailable")?;
         Ok(Self {
             child,
+            tree_guard,
             input,
             output: BufReader::new(output),
             changed,
@@ -250,6 +255,7 @@ impl StdioClient {
 
 impl Drop for StdioClient {
     fn drop(&mut self) {
+        self.tree_guard.kill();
         let _ = self.child.start_kill();
     }
 }

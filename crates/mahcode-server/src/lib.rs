@@ -71,6 +71,7 @@ pub(crate) mod browser_direct;
 pub(crate) mod browser_direct_errors;
 pub(crate) mod browser_pin;
 pub mod child_control_tools;
+pub(crate) mod child_tree;
 pub mod cors;
 #[cfg(test)]
 #[path = "cors_tests.rs"]

@@ -240,7 +240,9 @@ pub async fn run_git_env<S: AsRef<OsStr>>(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
+    crate::child_tree::prepare(&mut cmd);
     let mut child = cmd.spawn().map_err(GitError::Spawn)?;
+    let tree_guard = crate::child_tree::adopt(&mut child).map_err(GitError::Spawn)?;
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
 
@@ -255,6 +257,7 @@ pub async fn run_git_env<S: AsRef<OsStr>>(
             (exit.code(), false)
         }
         _ = tokio::time::sleep(options.timeout) => {
+            tree_guard.kill();
             let _ = child.kill().await;
             let _ = child.wait().await;
             (None, true)

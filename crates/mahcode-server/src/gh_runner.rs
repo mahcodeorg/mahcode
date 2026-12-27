@@ -181,6 +181,7 @@ pub async fn run_gh_raw<S: AsRef<OsStr>>(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
+    crate::child_tree::prepare(&mut cmd);
     let mut child = cmd.spawn().map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
             GhError::Missing
@@ -188,6 +189,7 @@ pub async fn run_gh_raw<S: AsRef<OsStr>>(
             GhError::Spawn(err)
         }
     })?;
+    let tree_guard = crate::child_tree::adopt(&mut child).map_err(GhError::Spawn)?;
 
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
@@ -203,6 +205,7 @@ pub async fn run_gh_raw<S: AsRef<OsStr>>(
             (exit.code(), false)
         }
         _ = tokio::time::sleep(options.timeout) => {
+            tree_guard.kill();
             let _ = child.kill().await;
             let _ = child.wait().await;
             (None, true)
