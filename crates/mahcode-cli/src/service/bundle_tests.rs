@@ -255,7 +255,7 @@ fn launchd_runs_the_bundle_executable_and_refresh_tracks_the_installed_binary() 
     assert_eq!(mgr.parse_binary(&plist), Some(exe.clone()));
     assert!(plist.contains(&format!(
         "<string>{}</string>\n\t\t<string>serve</string>",
-        exe.display()
+        xml_escape(&exe.display().to_string())
     )));
     assert!(plist.contains(
         "<key>AssociatedBundleIdentifiers</key>\n\t<array>\n\t\t<string>dev.mahcode.agent</string>"

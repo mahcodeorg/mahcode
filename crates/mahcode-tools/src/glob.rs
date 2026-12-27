@@ -120,14 +120,15 @@ impl AsyncTool for GlobTool {
 
             let mut walk_roots = vec![(search_root.clone(), true)];
             if let Some(mc_root) = workspace_mc_root(&workspace_root) {
-                let mc_search_root =
-                    if search_root == workspace_root || mc_root.starts_with(&search_root) {
-                        Some(mc_root)
-                    } else if search_root.starts_with(&mc_root) {
-                        Some(search_root.clone())
-                    } else {
-                        None
-                    };
+                let mc_search_root = if search_root == workspace_root
+                    || mahcode_core::platform::path_is_within(&mc_root, &search_root)
+                {
+                    Some(mc_root)
+                } else if mahcode_core::platform::path_is_within(&search_root, &mc_root) {
+                    Some(search_root.clone())
+                } else {
+                    None
+                };
                 if let Some(mc_search_root) = mc_search_root {
                     walk_roots.push((mc_search_root, false));
                 }

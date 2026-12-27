@@ -185,26 +185,20 @@ impl ServiceSpec {
         if let Some(path) = env_file::get(&self.env, "PATH") {
             return path.to_string();
         }
-        let dirs = [
-            PathBuf::from("/opt/homebrew/bin"),
-            PathBuf::from("/opt/homebrew/sbin"),
-            self.home.join(".cargo/bin"),
-            self.home.join(".local/bin"),
-            self.home.join(".bin"),
-            PathBuf::from("/usr/local/bin"),
-            PathBuf::from("/usr/bin"),
-            PathBuf::from("/bin"),
-            PathBuf::from("/usr/sbin"),
-            PathBuf::from("/sbin"),
-        ];
-        std::env::join_paths(&dirs)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| {
-                dirs.iter()
-                    .map(|p| p.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(":")
-            })
+        let home = self.home.display();
+        [
+            "/opt/homebrew/bin".to_string(),
+            "/opt/homebrew/sbin".to_string(),
+            format!("{home}/.cargo/bin"),
+            format!("{home}/.local/bin"),
+            format!("{home}/.bin"),
+            "/usr/local/bin".to_string(),
+            "/usr/bin".to_string(),
+            "/bin".to_string(),
+            "/usr/sbin".to_string(),
+            "/sbin".to_string(),
+        ]
+        .join(":")
     }
 }
 
