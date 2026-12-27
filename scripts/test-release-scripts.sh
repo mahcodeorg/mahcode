@@ -160,7 +160,10 @@ fake_dist() {
     rm -rf "$tmp/dist"
     mkdir -p "$tmp/dist"
     while IFS= read -r name; do
-        [[ "$name" == *.dmg ]] || echo "content of $name" >"$tmp/dist/$name"
+        case "$name" in
+        *.dmg | *.deb | *.rpm | *.zst) ;; # optional
+        *) echo "content of $name" >"$tmp/dist/$name" ;;
+        esac
     done < <("$root/scripts/release-assets.sh" list "$version")
 }
 
@@ -193,6 +196,11 @@ echo image >"$tmp/dist/mahcode-1.1.0-arm64.dmg"
 run "$root/scripts/release-assets.sh" sums 1.1.0 "$tmp/dist" || die "with DMG"
 grep -q 'mahcode-1.1.0-arm64.dmg' "$tmp/dist/SHA256SUMS" || die "DMG not listed"
 ok "a DMG is listed in SHA256SUMS"
+echo package >"$tmp/dist/mahcode_1.1.0_amd64.deb"
+run "$root/scripts/release-assets.sh" sums 1.1.0 "$tmp/dist" || die "with a package"
+grep -q 'mahcode_1.1.0_amd64.deb' "$tmp/dist/SHA256SUMS" || die "package not listed"
+says "without mahcode_1.1.0_arm64.deb" || die "no warning for a missing package"
+ok "a package that passed is listed; a missing one only warns"
 echo junk >"$tmp/dist/junk"
 ! run "$root/scripts/release-assets.sh" sums 1.1.0 "$tmp/dist" || die "junk accepted"
 ok "an unknown file fails"

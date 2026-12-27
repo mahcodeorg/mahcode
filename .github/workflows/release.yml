@@ -366,6 +366,121 @@ jobs:
       source-bundle: ${{ needs.plan.outputs.bundle }}
       retention-days: ${{ fromJSON(needs.plan.outputs.retention) }}
 
+  # .deb, .rpm and Arch packages around the Linux binaries built above, plus
+  # older-numbered ones to test upgrades with. Packages are optional: if one
+  # fails here or below, the release goes out without it, with a warning.
+  package-linux:
+    needs: [plan, build-linux]
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ needs.plan.outputs.bundle }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: in
+          pattern: release-*-linux-gnu
+          merge-multiple: true
+
+      - name: Build the packages
+        run: |
+          ./scripts/package-linux.sh build --input in --out candidates/new
+          # The same files under the version 0.0.1.
+          ver="$(tr -d '[:space:]' < VERSION)"
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            for name in mahcode mahcode-gui; do
+              mkdir -p older-in/unpack
+              tar -xzf "in/${name}-${ver}-${target}.tar.gz" -C older-in/unpack
+              mv "older-in/unpack/${name}-${ver}-${target}" "older-in/unpack/${name}-0.0.1-${target}"
+              tar -czf "older-in/${name}-0.0.1-${target}.tar.gz" -C older-in/unpack "${name}-0.0.1-${target}"
+            done
+          done
+          ./scripts/package-linux.sh build --input older-in --out candidates/older --version 0.0.1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-candidates
+          path: candidates
+          if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.retention }}
+          overwrite: true
+
+  # Install, upgrade, run and remove each package in clean containers. Only a
+  # package that passed reaches the release.
+  test-package:
+    needs: [plan, package-linux]
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: deb-amd64
+            runner: ubuntu-24.04
+            file: mahcode_VERSION_amd64.deb
+            images: debian:12 ubuntu:22.04 ubuntu:24.04
+          - name: deb-arm64
+            runner: ubuntu-24.04-arm
+            file: mahcode_VERSION_arm64.deb
+            images: debian:12 ubuntu:24.04
+          - name: rpm-x86_64
+            runner: ubuntu-24.04
+            file: mahcode-VERSION-1.x86_64.rpm
+            images: fedora:latest
+          - name: rpm-aarch64
+            runner: ubuntu-24.04-arm
+            file: mahcode-VERSION-1.aarch64.rpm
+            images: fedora:latest
+          - name: arch-x86_64
+            runner: ubuntu-24.04
+            file: mahcode-VERSION-1-x86_64.pkg.tar.zst
+            images: archlinux:latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ needs.plan.outputs.bundle }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-candidates
+          path: candidates
+
+      - name: Test the package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          FILE: ${{ matrix.file }}
+          IMAGES: ${{ matrix.images }}
+        run: |
+          new="${FILE/VERSION/$VERSION}"
+          old="${FILE/VERSION/0.0.1}"
+          for image in $IMAGES; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD:/src:ro" "$image" bash /src/scripts/test-linux-package.sh \
+              "/src/candidates/new/$new" "/src/candidates/older/$old" "$VERSION"
+            echo "::endgroup::"
+          done
+          mkdir passed
+          cp "candidates/new/$new" passed/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-package-${{ matrix.name }}
+          path: passed/*
+          if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.retention }}
+          overwrite: true
+
   # The notarized disk image. Optional: the release goes out without it, and
   # scripts/release-add-dmg.sh adds one made elsewhere.
   dmg:
@@ -492,8 +607,8 @@ jobs:
   assemble:
     needs:
       [plan, gates, test-macos, test-windows, build-linux, build-macos, windows,
-       dmg, images-check, images-upload]
-    # Spelled out: a skipped or failed `dmg` must not stop the release.
+       dmg, test-package, images-check, images-upload]
+    # Spelled out: a skipped or failed `dmg` or package must not stop the release.
     if: >-
       ${{ !cancelled() && needs.gates.result == 'success'
       && needs.test-macos.result == 'success' && needs.test-windows.result == 'success'
@@ -535,7 +650,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-files
+          name: publish-files
           path: dist/*
           if-no-files-found: error
           retention-days: ${{ needs.plan.outputs.retention }}
@@ -561,7 +676,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: release-files
+          name: publish-files
           path: ${{ runner.temp }}/release-files
 
       - name: Publish

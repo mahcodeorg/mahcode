@@ -4,6 +4,7 @@
 # server with a throwaway data folder answers /api/health with it.
 #
 # Usage: scripts/smoke-server.sh <mahcode binary> <version> [port]
+# SMOKE_DIR keeps the data in that folder instead of a throwaway one.
 set -euo pipefail
 
 [[ $# -ge 2 ]] || { echo "usage: $0 <binary> <version> [port]" >&2; exit 2; }
@@ -12,14 +13,20 @@ version="$2"
 port="${3:-4599}"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-mkdir -p "$root/.tmp"
-work="$(mktemp -d "$root/.tmp/smoke.XXXXXX")"
+if [[ -n "${SMOKE_DIR:-}" ]]; then
+    work="$SMOKE_DIR"
+    mkdir -p "$work"
+else
+    mkdir -p "$root/.tmp"
+    work="$(mktemp -d "$root/.tmp/smoke.XXXXXX")"
+fi
 pid=""
 cleanup() {
     if [[ -n "$pid" ]]; then
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
     fi
+    [[ -z "${SMOKE_DIR:-}" ]] || return 0
     # Windows may hold the files a moment longer than the process.
     rm -rf "$work" 2>/dev/null || { sleep 2; rm -rf "$work" || true; }
 }

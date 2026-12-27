@@ -6,8 +6,7 @@
 #   release-assets.sh sums <version> <dir>      check <dir> and write <dir>/SHA256SUMS
 #
 # A missing required file or a file on neither list fails. A missing optional
-# file only warns. New packages (for example Linux .deb/.rpm) are added here,
-# first as optional.
+# file only warns. New downloads are added here, first as optional.
 #
 # The names are what `mahcode update` (crates/mahcode-core/src/release.rs),
 # install.sh, install.ps1 and the website download. Do not rename them.
@@ -28,6 +27,12 @@ required_assets() {
 optional_assets() {
     # Notarized Mac disk image: only with the Apple secrets, or added by hand.
     echo "mahcode-$1-arm64.dmg"
+    # Linux packages: each one is published only if it passed its own tests.
+    echo "mahcode_$1_amd64.deb"
+    echo "mahcode_$1_arm64.deb"
+    echo "mahcode-$1-1.x86_64.rpm"
+    echo "mahcode-$1-1.aarch64.rpm"
+    echo "mahcode-$1-1-x86_64.pkg.tar.zst"
 }
 
 warn() {
