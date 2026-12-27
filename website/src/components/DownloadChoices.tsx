@@ -1,18 +1,26 @@
 import { AppWindow, ChevronDown, Laptop, SquareTerminal } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { DOWNLOAD_LINKS } from '../content/downloadLinks';
+import { DOWNLOAD_LINKS, INSTALL_COMMAND } from '../content/downloadLinks';
 import { detectVisitor, type System } from '../lib/detectSystem';
+import { CopyText } from './CopyText';
 import { Icon } from './Icon';
 import { LinuxChooser } from './LinuxChooser';
 
 const SYSTEMS: readonly System[] = ['mac', 'windows', 'linux'];
 
-/** The three ways in, with the visitor's own system first and in copper. */
-export function DownloadChoices() {
+/**
+ * The three ways in, with the visitor's own system first and in copper.
+ * `withCommand` adds the plain install command under them.
+ */
+export function DownloadChoices({ withCommand = false }: { withCommand?: boolean }) {
   // Read before the first paint, so nothing moves afterwards.
   const [detected] = useState(detectVisitor);
   const [linuxOpen, setLinuxOpen] = useState(false);
+  const forMac = detected.system === 'mac' || detected.system === null;
+  // The open Linux choice has the command already. A Mac visitor keeps this one,
+  // because the note above points at it.
+  const commandBelow = !linuxOpen || detected.system === 'mac';
   const order = [...SYSTEMS].sort((a, b) => Number(b === detected.system) - Number(a === detected.system));
   const look = (system: System) =>
     system === detected.system ? 'download__button download__button--yours' : 'download__button';
@@ -22,6 +30,7 @@ export function DownloadChoices() {
       <a key="mac" className={look('mac')} href={DOWNLOAD_LINKS.macDmgUrl}>
         <Icon of={Laptop} size={20} />
         Download for Mac
+        {!forMac && <small>Apple Silicon</small>}
       </a>
     ),
     windows: (
@@ -49,13 +58,26 @@ export function DownloadChoices() {
   return (
     <div className="download">
       <div className="download__buttons">{order.map((system) => buttons[system])}</div>
-      <p className="download__note">
-        The Mac download is for Apple Silicon, macOS 13 or later, and holds only the app. The install
-        command gets you mahcode and the app in one go.
-      </p>
+      {forMac && (
+        <p className="download__note">
+          The Mac download is only the app, for Apple Silicon and macOS 13 or later. mahcode itself
+          comes with the command below, and that brings the app too.
+        </p>
+      )}
       <div id="linux-chooser" hidden={!linuxOpen}>
         <LinuxChooser detected={detected.distro} />
       </div>
+      {withCommand && (
+        <div className="download__command">
+          {commandBelow && (
+            <>
+              <p>Or run this in a terminal on Linux or a Mac:</p>
+              <CopyText text={INSTALL_COMMAND} command />
+            </>
+          )}
+          <Link to="/install">Other ways to install</Link>
+        </div>
+      )}
     </div>
   );
 }

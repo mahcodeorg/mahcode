@@ -84,18 +84,6 @@ section > * + * {
   max-width: 14ch;
 }
 
-.hero__install {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.5rem;
-  font-size: 0.9375rem;
-}
-
-.hero__install > p {
-  flex-basis: 100%;
-  color: var(--muted);
-}
 
 /* Copyable commands and prompts */
 .copy {

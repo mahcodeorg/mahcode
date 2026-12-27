@@ -18,7 +18,6 @@ import {
   TimerReset,
   Users,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import compactPoster from '../assets/app/compact-poster.webp';
 import compactVideo from '../assets/app/compact.mp4';
 import factsPoster from '../assets/app/facts-poster.webp';
@@ -91,12 +90,7 @@ export function HomePage() {
           They live on your computer and use the Claude Code, Codex or Antigravity login you already
           have, or API keys.
         </p>
-        <DownloadChoices />
-        <div className="hero__install">
-          <p>Or run this in a terminal on Linux or a Mac:</p>
-          <CopyText text={INSTALL_COMMAND} command />
-          <Link to="/install">Other ways to install</Link>
-        </div>
+        <DownloadChoices withCommand />
         <div className="stage">
           <AppClip
             src={teamVideo}

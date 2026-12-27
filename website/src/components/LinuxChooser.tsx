@@ -17,24 +17,22 @@ export function LinuxChooser({ detected }: { detected: LinuxChoiceId | null }) {
           </label>
         ))}
       </fieldset>
-      {choice && (
-        <ol>
+      <ol>
+        {choice && (
           <li>
+            <p>Optional, for the desktop app: if you don't have WebKitGTK 4.1 yet, add it first.</p>
             {choice.webkit ? (
-              <>
-                <p>For the desktop app, get WebKitGTK 4.1:</p>
-                <CopyText text={choice.webkit} command />
-              </>
+              <CopyText text={choice.webkit} command />
             ) : (
-              <p>For the desktop app, install the WebKitGTK 4.1 package of your distribution.</p>
+              <p>It is in your distribution's packages.</p>
             )}
           </li>
-          <li>
-            <p>Then install mahcode:</p>
-            <CopyText text={INSTALL_COMMAND} command />
-          </li>
-        </ol>
-      )}
+        )}
+        <li>
+          <p>Install mahcode:</p>
+          <CopyText text={INSTALL_COMMAND} command />
+        </li>
+      </ol>
     </div>
   );
 }
