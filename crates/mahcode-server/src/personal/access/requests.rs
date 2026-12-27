@@ -44,11 +44,13 @@ pub(crate) fn asked_folder(own: &Path, raw: &str) -> Result<PathBuf, String> {
     if raw.is_empty() {
         return Err("`path` is required".into());
     }
-    let expanded = match raw.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => mahcode_core::platform::home_dir()
-            .unwrap_or_default()
-            .join(rest.trim_start_matches('/')),
-        _ => own.join(raw),
+    let expanded = if raw == "~"
+        || raw.starts_with("~/")
+        || (cfg!(windows) && raw.starts_with(r"~\"))
+    {
+        mahcode_core::platform::expand_tilde(raw)
+    } else {
+        own.join(raw)
     };
     let real = expanded
         .canonicalize()

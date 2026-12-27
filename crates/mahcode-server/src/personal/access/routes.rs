@@ -100,14 +100,16 @@ struct AddFolder {
 }
 
 fn is_full_folder_path(raw: &str) -> bool {
-    let unix_full = raw.starts_with('/') || raw == "~" || raw.starts_with("~/");
     #[cfg(windows)]
     {
-        unix_full || FsPath::new(raw).is_absolute() || raw.starts_with(r"~\")
+        FsPath::new(raw).is_absolute()
+            || raw == "~"
+            || raw.starts_with("~/")
+            || raw.starts_with(r"~\")
     }
     #[cfg(not(windows))]
     {
-        unix_full
+        raw.starts_with('/') || raw == "~" || raw.starts_with("~/")
     }
 }
 

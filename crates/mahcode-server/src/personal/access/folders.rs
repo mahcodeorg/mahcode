@@ -29,9 +29,10 @@ pub(crate) struct Shared {
 
 /// Places that hold sockets of other programs, or are not a user's folder.
 const NEVER: [&str; 4] = ["/run", "/var", "/var/run", "/tmp"];
-const SYSTEM: [&str; 9] = [
-    "/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib", "/run", "/var/run",
-];
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    mahcode_core::platform::path_is_within(a, b) && mahcode_core::platform::path_is_within(b, a)
+}
 
 /// The real path of the bot's own folder.
 pub(crate) fn own_folder(state: &AppState, bot_id: &str) -> Option<PathBuf> {
@@ -45,14 +46,21 @@ pub(crate) fn refusal(state: &AppState, bot_id: &str, path: &Path) -> Option<Str
     if let Some(why) = BlockLog::new(state, bot_id).protected().refusal(path) {
         return Some(why.replacen("its folder", "it", 1));
     }
-    let real_forms = |list: &'static [&str]| list.iter().flat_map(|p| spellings(Path::new(p)));
-    if real_forms(&NEVER).any(|p| {
-        mahcode_core::platform::path_is_within(path, &p)
-            && mahcode_core::platform::path_is_within(&p, path)
-    }) || real_forms(&SYSTEM).any(|p| {
-        mahcode_core::platform::path_is_within(path, &p)
-            || mahcode_core::platform::path_is_within(&p, path)
-    }) {
+    let system_dirs = {
+        let mut dirs = mahcode_core::platform::system_protected_dirs();
+        #[cfg(not(windows))]
+        dirs.extend(["/run", "/var/run"].into_iter().map(PathBuf::from));
+        dirs
+    };
+    if NEVER
+        .iter()
+        .flat_map(|p| spellings(Path::new(p)))
+        .any(|p| same_path(path, &p))
+        || system_dirs.iter().flat_map(|p| spellings(p)).any(|p| {
+            mahcode_core::platform::path_is_within(path, &p)
+                || mahcode_core::platform::path_is_within(&p, path)
+        })
+    {
         return Some("it is a system folder".into());
     }
     let own = own_folder(state, bot_id);
@@ -131,10 +139,10 @@ pub(crate) fn insert(
         || (!exact
             && existing
                 .iter()
-                .any(|f| f.path == text && f.write && !f.stale));
+                .any(|f| same_path(Path::new(&f.path), path) && f.write && !f.stale));
     for folder in &existing {
         let other = Path::new(&folder.path);
-        if other == path
+        if same_path(other, path)
             || mahcode_core::platform::path_is_within(other, path) && (write || !folder.write)
         {
             conn.execute(
