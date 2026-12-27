@@ -137,10 +137,12 @@ fn spawn_detached(config: &MahcodeConfig, host: &str, port: u16, url: &str) -> R
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        // A console of its own that is never shown: this terminal's Ctrl+C
+        // and closing it do not reach the daemon, and "Stop mahcode" and the
+        // installer can still send it Ctrl+C. `DETACHED_PROCESS` would leave
+        // it without a console, `CREATE_NEW_PROCESS_GROUP` deaf to Ctrl+C.
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+        command.creation_flags(CREATE_NO_WINDOW);
     }
     configure_spawned_daemon(&mut command, config)?;
     let child = command

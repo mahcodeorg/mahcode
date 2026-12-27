@@ -40,7 +40,7 @@
 - **Tested** (`windows-installer.yml`, run 52142638724): `scripts/test-setup-windows.ps1` end to end; launcher clippy and tests on Windows. Full `windows` run 52142638730 green (lf, crlf). One earlier lf run failed 3 `child_tree` grandchild tests (timeout), not repeated. Linux: `ci-test.sh` 3,564 passed, 0 failed, 1 ignored; clippy, naming, version check clean.
 - **VM test** (build `7ee06430`, Windows 11): script and setup installed, upgraded, uninstalled and reinstalled, data kept. Fixed after it: the uninstaller stopped mahcode before "Are you sure?", and left an empty program folder when `install.ps1` had created it. Run 52145374080 answers the uninstaller's dialogs (No, and Yes) through UI Automation.
 - **Not tested:** the setup wizard's own pages in CI, a PC without Edge, `release.yml` itself.
-- **Open:** a server spawned by the terminal interface has no console, so it cannot be stopped cleanly. The setup file does not refuse to install over a newer version.
+- **Follow-up:** the daemon that `mahcode` spawns on Windows now gets a hidden console (`CREATE_NO_WINDOW` alone), so it can be stopped with Ctrl+C. A setup older than the installed mahcode asks first (default No); silent installs refuse without `/ALLOWDOWNGRADE`.
 
 ### Windows `child_tree` Job-owned guard, grandchild tests & CLI/glob fixes (2026-12-27)
 

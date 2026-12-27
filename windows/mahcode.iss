@@ -92,11 +92,70 @@ begin
       'window that runs mahcode (or end mahcode.exe in Task Manager) and try again.';
 end;
 
+{ The documented switch that lets an older setup replace a newer mahcode. }
+function DowngradeAllowed: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/ALLOWDOWNGRADE') = 0 then
+      Result := True;
+end;
+
+{ Version the installed mahcode.exe reports, empty when there is none. Also an
+  installation by install.ps1 has one. }
+function InstalledVersion: String;
+var
+  Code: Integer;
+  Output: TExecOutput;
+  Line: String;
+begin
+  Result := '';
+  if not FileExists(ExpandConstant('{app}\mahcode.exe')) then
+    exit;
+  try
+    if ExecAndCaptureOutput(ExpandConstant('{app}\mahcode.exe'), '--version', '',
+      SW_HIDE, ewWaitUntilTerminated, Code, Output) and (Code = 0) and
+      (GetArrayLength(Output.StdOut) > 0) then
+    begin
+      Line := Trim(Output.StdOut[0]);
+      if Pos('mahcode ', Line) = 1 then
+        Result := Copy(Line, 9, Length(Line));
+    end;
+  except
+    Log(GetExceptionMessage);
+  end;
+end;
+
+{ Empty when the installation may go on, else why nothing may be changed. }
+function CheckDowngrade: String;
+var
+  Installed: String;
+  Old, New: Int64;
+begin
+  Result := '';
+  Installed := InstalledVersion;
+  if not StrToVersion(Installed, Old) or not StrToVersion('{#AppVersion}', New) then
+    exit;
+  if (ComparePackedVersion(Old, New) <= 0) or DowngradeAllowed then
+    exit;
+  if WizardSilent then
+    Result := 'mahcode ' + Installed + ' is installed, which is newer than ' +
+      '{#AppVersion}. Nothing was changed. Add /ALLOWDOWNGRADE to replace it anyway.'
+  else if MsgBox('mahcode ' + Installed + ' is installed, which is newer than ' +
+    '{#AppVersion}.' + #13#10 + #13#10 + 'Replace it with the older version {#AppVersion}?',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    Result := 'mahcode ' + Installed + ' was kept; nothing was changed.';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   { The new launcher: an installation made by install.ps1 has none. }
   ExtractTemporaryFile('mahcode-launcher.exe');
-  Result := StopMahcode(ExpandConstant('{tmp}\mahcode-launcher.exe'), WizardSilent);
+  Result := CheckDowngrade;
+  if Result = '' then
+    Result := StopMahcode(ExpandConstant('{tmp}\mahcode-launcher.exe'), WizardSilent);
   if Result <> '' then
     Log(Result);
 end;
