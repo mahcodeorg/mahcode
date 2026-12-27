@@ -29,15 +29,8 @@ Invoke-Checked cargo build --release --locked --bin mahcode --target $target
 
 $exe = Join-Path $root "target\$target\release\mahcode.exe"
 
-# Fail the build if the program would need a runtime Windows does not ship.
-$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-$dumpbin = & $vswhere -latest -products '*' -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' |
-    Select-Object -First 1
-if (-not $dumpbin) { throw 'dumpbin.exe not found, cannot check the runtime dependencies' }
-$needed = & $dumpbin /nologo /dependents $exe | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '\.dll$' }
-Write-Output "DLLs used: $($needed -join ', ')"
-$extra = $needed | Where-Object { $_ -match '^(vcruntime|msvcp|msvcr|vcomp|concrt|ucrtbase|api-ms-win-crt)' }
-if ($extra) { throw "mahcode.exe needs a runtime that a fresh Windows may not have: $($extra -join ', ')" }
+& (Join-Path $PSScriptRoot 'check-windows-runtime.ps1') $exe
+& (Join-Path $PSScriptRoot 'sign-windows.ps1') $exe
 
 $version = (Get-Content -Raw (Join-Path $root 'VERSION')).Trim()
 $name = "mahcode-$version-$target"

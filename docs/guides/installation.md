@@ -50,16 +50,54 @@ running the old version until you restart it.
 
 ## Windows
 
-For 64-bit x86 Windows, in PowerShell (5.1 or 7), without administrator rights:
+For 64-bit x86 Windows 10 or 11. No administrator rights and no terminal needed.
+
+### Setup file (recommended)
+
+1. From the [latest release](https://github.com/mahcodeorg/mahcode/releases) download
+   `mahcode-<version>-x86_64-pc-windows-msvc-setup.exe`.
+2. Double-click it and click through. You can ask for a desktop icon; **Start mahcode** is offered
+   at the end.
+
+**SmartScreen:** the file is not signed, so Windows shows "Windows protected your PC" with
+"Unknown publisher". Choose **More info → Run anyway**. The browser may also ask you to keep a file
+that "isn't commonly downloaded". To check the file first, compare
+`Get-FileHash <file>` with its line in the release's `SHA256SUMS`.
+
+The Start menu then has:
+
+- **mahcode** — starts the server in the background when it is not running and opens mahcode in an
+  Edge window of its own (in your default browser without Edge). The server keeps running when you
+  close the window.
+- **Stop mahcode** — shuts the server down, as Ctrl+C would. This interrupts running chats.
+
+The server listens on `http://127.0.0.1:4040`. If it cannot start, a message says why. Logs are in
+`%LOCALAPPDATA%\mahcode\logs` (`server.log`, `launcher.log`; each is limited to 5 MB plus one
+older file).
+
+A server started by the terminal interface (`mahcode` in a terminal) has no console and cannot be
+stopped by **Stop mahcode**; end `mahcode.exe` in Task Manager.
+
+**Upgrade:** run the newer setup file. If mahcode is running it asks before stopping it; in a silent
+install (`/VERYSILENT`) it changes nothing and ends with an error code. Upgrading this way also
+works over an installation made by the script below, and the other way round.
+
+**Uninstall:** **Settings → Apps → Installed apps → mahcode**. This removes the program, the
+shortcuts and the `PATH` entry. Your chats, settings and keys stay in `%LOCALAPPDATA%\mahcode` and
+`%APPDATA%\mahcode`, and your project folders are not touched; delete those two folders only if you
+want the data gone for good.
+
+### PowerShell script
 
 ```powershell
 irm https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.ps1 | iex
 mahcode serve
 ```
 
-Then open `http://127.0.0.1:4040`. Keep the window with `mahcode serve` open; Ctrl+C stops it.
+Then open `http://127.0.0.1:4040`. This installs `mahcode.exe` alone, without Start menu entries:
+keep the window with `mahcode serve` open; Ctrl+C stops it.
 
-The installer downloads `mahcode-<version>-x86_64-pc-windows-msvc.zip`, checks it against the
+The script downloads `mahcode-<version>-x86_64-pc-windows-msvc.zip`, checks it against the
 release's `SHA256SUMS`, puts `mahcode.exe` into `%LOCALAPPDATA%\Programs\mahcode` and adds that
 folder to your user `PATH`. Set these before running it if you need them:
 
@@ -68,12 +106,12 @@ $env:MAHCODE_VERSION = '1.9.0'          # a specific release
 $env:MAHCODE_INSTALL_DIR = 'D:\mahcode'  # another folder
 ```
 
-The installer takes the newest stable release that has a Windows download. Releases made before
-Windows support have none, and a new release gets it a while after the other files; the installer
+The script takes the newest stable release that has a Windows download. Releases made before
+Windows support have none, and a new release gets it a while after the other files; the script
 says when it installs an older one for that reason. It does not replace a newer installed mahcode
 with an older one unless you name the version in `MAHCODE_VERSION`.
 
-**Upgrade:** stop mahcode and run the installer again. While the installed `mahcode.exe` is running
+**Upgrade:** stop mahcode and run the script again. While the installed `mahcode.exe` is running
 it changes nothing and says how to stop it. `mahcode update` does not work on Windows yet.
 
 **Unsigned program:** `mahcode.exe` has no code signature. If you download the zip with a browser
@@ -86,16 +124,19 @@ block it.
 
 - personal bots with the folder lock ("locked" bots): their turns are refused;
 - saving a received file into a bot's folder;
-- autostart and `mahcode server` (the background service): start `mahcode serve` yourself;
-- the desktop app: use the browser;
+- autostart and `mahcode server` (the background service): start mahcode yourself after signing in;
+- a tray icon and the desktop app: mahcode runs in a browser window;
 - `mahcode update`;
-- background commands stop when mahcode stops or restarts (on Linux and macOS they keep running).
+- background commands stop when mahcode stops or restarts (on Linux and macOS they keep running);
+- programs that an AI tool (Claude Code, Codex, Antigravity) starts during a turn, such as a dev
+  server or an editor, are closed when that turn ends. Links opened in a browser that is already
+  running stay open. Start long-running programs yourself, for example in mahcode's terminal.
 
 The agent's shell commands run in Git Bash when Git for Windows is installed, else in PowerShell.
 
-**Uninstall:** stop mahcode, delete `%LOCALAPPDATA%\Programs\mahcode` (or your folder), and remove
-that entry under **Edit environment variables for your account → Path**. Your chats, settings and
-keys stay in `%LOCALAPPDATA%\mahcode` and `%APPDATA%\mahcode`; delete those two only if you want
+**Uninstall (script):** stop mahcode, delete `%LOCALAPPDATA%\Programs\mahcode` (or your folder), and
+remove that entry under **Edit environment variables for your account → Path**. Your chats, settings
+and keys stay in `%LOCALAPPDATA%\mahcode` and `%APPDATA%\mahcode`; delete those two only if you want
 them gone for good.
 
 ## Update
