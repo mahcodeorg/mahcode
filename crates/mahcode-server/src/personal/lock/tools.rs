@@ -56,8 +56,10 @@ impl Lock {
         let text = led_to.to_string_lossy().into_owned();
         // `confine` answers an unresolvable path as asked, which may hold `..`.
         let plain = !led_to.components().any(|c| c == std::path::Component::ParentDir);
-        let inside: Vec<&Shared> =
-            shared.iter().filter(|s| plain && led_to.starts_with(&s.path)).collect();
+        let inside: Vec<&Shared> = shared
+            .iter()
+            .filter(|s| plain && mahcode_core::platform::path_is_within(&led_to, &s.path))
+            .collect();
         if inside.is_empty() {
             return Err(self.outside(tool, &text));
         }

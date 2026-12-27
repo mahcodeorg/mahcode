@@ -6,6 +6,23 @@
 
 ---
 
+### Windows server security fixes & cross-platform `gh_runner` refusal (2026-12-27)
+
+- **Security — protected folders & `git::holds` on Windows:**
+  - Switched raw `starts_with` / equality path containment checks to `mahcode_core::platform::path_is_within` in `personal/access/folders.rs` (`refusal`, `covering`, `insert`), `personal/access/requests.rs` (`ask`), `personal/access/routes.rs` (`add`), `personal/lock/git.rs` (`planted`, `holds`), and `personal/lock/tools.rs` (`reach`). Fixes Windows `\\?\` verbatim prefix mismatches for `protected_folders_can_neither_be_asked_for_nor_added`, `git_is_never_run_in_a_bot_folder`, `git_is_not_run_in_a_repository_the_bot_may_have_made`, and `a_file_means_its_folder_and_allowing_opens_every_file_tool`, keeping Linux/macOS behavior identical.
+- **Security (ALL OSes) — `gh_runner::run_gh_raw` refusal:**
+  - Added the same `crate::personal::lock::git::holds(repo)` refusal as `git_runner::run_git_env` in `crates/mahcode-server/src/gh_runner.rs` (intended on Linux, macOS, and Windows because `gh` can invoke `git` in a bot-writable folder). Added unit test `gh_is_never_run_in_a_personal_bot_folder` in `crates/mahcode-server/src/gh_runner_tests.rs`.
+- **Remaining Windows server test fixes (run `52120649198`):**
+  - `personal/access/routes.rs`: `is_full_folder_path` now accepts Windows absolute paths and `~\` under `#[cfg(windows)]` (Unix unchanged), fixing `the_owner_manages_the_list_and_overlaps_are_merged`.
+  - `personal/lock/paths_tests.rs`: gated the Unix `/a/b` root-relative assertions in `link_target_base_handles_windows_root_relative_and_drive_relative` with `#[cfg(unix)]`.
+  - `personal/engines_tests.rs`: normalized `\` to `/` when asserting the `locked-engines/{session}/gemini` suffix in `locked_antigravity_has_its_own_config_and_no_tool_of_its_own`.
+  - `personal/access/tests.rs`: increased the summary wait loop in `an_answer_during_a_switch_summary_waits_and_arrives_once` from 5s (1,000 × 5ms) to 20s (4,000 × 5ms) to tolerate loaded CI runners without changing product code.
+- **Telegram locked-bot refusal on Windows:**
+  - Added `locked_turn_refusal` in `crates/mahcode-server/src/telegram/deliver.rs` (untouched `telegram/requests.rs`) so when a locked personal bot turn is refused on Windows, Telegram surfaces the real Windows refusal reason instead of `"Your message could not be delivered. Open mahcode to see why."`. Added unit test `locked_bot_refusal_surfaces_windows_reason_only_on_windows` in `crates/mahcode-server/src/telegram/tests_personal_chat.rs`.
+- **Privacy route gate test:**
+  - `crates/mahcode-server/src/privacy/gate_tests.rs`: checked `!path.strip_prefix(root)...contains("test")` relative to `src/` instead of the full absolute path so worktrees with `"test"` in their directory name do not hide source files.
+- **Gates (Linux):** `./scripts/check-naming.sh` clean · `nice -n 10 cargo clippy --workspace --all-targets -- -D warnings` passed · `nice -n 10 cargo test -p mahcode-server --lib -- personal gh_runner privacy::gate_tests telegram` 252 passed, 0 failed, 0 ignored. Not pushed to `origin/main` yet.
+
 ### Windows: `mahcode-server` tests compile and mostly pass (2026-12-27)
 
 - **Fixed on Windows:** downloads and upload pieces followed symlinks, and Telegram sent hard-linked files (now refused as on Unix); image paths with a drive letter in messages were never attached; a Markdown image path lost a separator (`\.`); `glob` and `grep` now show paths with `/`; saving into a bot's folder says it is unsupported. Message text naming a network share is no longer probed.

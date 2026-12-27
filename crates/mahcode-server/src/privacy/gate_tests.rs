@@ -5,16 +5,20 @@ use std::path::Path;
 
 use super::gate::{Guard, ROUTES};
 
-fn sources(dir: &Path, out: &mut Vec<String>) {
+fn sources(root: &Path, dir: &Path, out: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
             // The relay server is another program, not the daemon's API.
             if !path.ends_with("relay") {
-                sources(&path, out);
+                sources(root, &path, out);
             }
         } else if path.extension().is_some_and(|e| e == "rs")
-            && !path.to_string_lossy().contains("test")
+            && !path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .contains("test")
             && !path.ends_with("gate.rs")
         {
             out.push(std::fs::read_to_string(path).unwrap());
@@ -25,7 +29,8 @@ fn sources(dir: &Path, out: &mut Vec<String>) {
 /// The paths given to `.route(` anywhere in this crate.
 fn registered() -> BTreeSet<String> {
     let mut files = Vec::new();
-    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    sources(&src, &src, &mut files);
     let mut routes = BTreeSet::new();
     for source in files {
         for after in source.split(".route(").skip(1) {
