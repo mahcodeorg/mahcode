@@ -7,6 +7,7 @@
 
 use std::net::{TcpListener, TcpStream};
 use std::os::windows::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -15,23 +16,31 @@ use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
 
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// `mahcode serve` with everything it writes under `dir`, and no `HOME`.
+fn serve(dir: &Path, port: u16) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mahcode"));
+    command
+        .args(["serve", "--port", &port.to_string()])
+        .current_dir(dir)
+        .env_remove("HOME")
+        .env("USERPROFILE", dir)
+        .env("MAHCODE_DATA_DIR", dir.join("data"))
+        .stdin(Stdio::null());
+    command
+}
+
+fn free_port() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
 #[test]
 fn ctrl_break_shuts_the_server_down_cleanly() {
     let dir = tempfile::tempdir().unwrap();
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port();
     let log = dir.path().join("serve.log");
     let out = std::fs::File::create(&log).unwrap();
-    let mut server = Command::new(env!("CARGO_BIN_EXE_mahcode"))
-        .args(["serve", "--port", &port.to_string()])
-        .current_dir(dir.path())
-        .env_remove("HOME")
-        .env("USERPROFILE", dir.path())
-        .env("MAHCODE_DATA_DIR", dir.path().join("data"))
-        .stdin(Stdio::null())
+    let mut server = serve(dir.path(), port)
         .stdout(out.try_clone().unwrap())
         .stderr(out)
         .creation_flags(CREATE_NEW_PROCESS_GROUP)
@@ -47,6 +56,18 @@ fn ctrl_break_shuts_the_server_down_cleanly() {
     }
     // The signal handlers are installed by the serving future just after bind.
     std::thread::sleep(Duration::from_secs(2));
+
+    // A second daemon, on the same port or another, leaves the first one's
+    // PID file alone.
+    let pid_file = dir.path().join("data").join("mahcode-daemon.pid");
+    for other in [port, free_port()] {
+        let second = serve(dir.path(), other).output().unwrap();
+        assert!(!second.status.success(), "{second:?}");
+        assert_eq!(
+            std::fs::read_to_string(&pid_file).unwrap().trim(),
+            server.id().to_string()
+        );
+    }
 
     // SAFETY: signals only the process group this test just created.
     assert_ne!(
@@ -68,8 +89,5 @@ fn ctrl_break_shuts_the_server_down_cleanly() {
     };
     // Without a handler the exit code is STATUS_CONTROL_C_EXIT.
     assert_eq!(status.code(), Some(0), "{}", logged());
-    assert!(
-        !dir.path().join("data").join("mahcode-daemon.pid").exists(),
-        "the pid file was not removed"
-    );
+    assert!(!pid_file.exists(), "the pid file was not removed");
 }

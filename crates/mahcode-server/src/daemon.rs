@@ -97,12 +97,8 @@ fn process_is_alive(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(not(unix))]
-fn process_is_alive(_pid: u32) -> bool {
-    // No dependency-free cross-platform check exists; treat the pid as dead
-    // so a stale file is simply overwritten.
-    false
-}
+#[cfg(windows)]
+use windows::process_is_alive;
 
 // ---------------------------------------------------------------------------
 // Daemon configuration
@@ -288,6 +284,13 @@ pub async fn start_server(
         tracing::warn!("{warning}");
     }
 
+    // Windows takes the port before anything else, so a second daemon fails
+    // there without touching the PID file or the database of the first.
+    #[cfg(windows)]
+    let early_listener = Some(TcpListener::bind(addr).await?);
+    #[cfg(not(windows))]
+    let early_listener: Option<TcpListener> = None;
+
     // 1. PID file: held for the entire lifetime of this call.
     let _pid_file = PidFile::acquire(&config.pid_file)?;
 
@@ -381,7 +384,10 @@ pub async fn start_server(
         tracing::warn!(%error, "failed to read first-launch state");
     }
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
-    let listener = TcpListener::bind(addr).await?;
+    let listener = match early_listener {
+        Some(listener) => listener,
+        None => TcpListener::bind(addr).await?,
+    };
     tracing::info!(%addr, "mahcode server listening");
     let relay_dir = config
         .db_path

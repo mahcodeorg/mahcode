@@ -1,4 +1,4 @@
-//! Windows console events.
+//! Windows console events and the liveness check behind the PID file.
 
 use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
 
@@ -16,4 +16,10 @@ pub(super) async fn wait_for_shutdown() {
         _ = close.recv() => {}
         _ = shutdown.recv() => {}
     }
+}
+
+/// Whether the daemon recorded in the PID file still runs. A reused pid of
+/// another program does not count.
+pub(super) fn process_is_alive(pid: u32) -> bool {
+    mahcode_tools::process_tree::runs_this_program(pid)
 }
