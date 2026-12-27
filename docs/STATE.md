@@ -6,6 +6,19 @@
 
 ---
 
+### Windows `child_tree` Job-owned guard, grandchild tests & CLI/glob fixes (2026-12-27)
+
+- **Windows vs Linux behavior (external AI tools):** On Windows, anything an external AI tool leaves running in the background now terminates when its turn ends (when `ChildTreeGuard` drops and closes its `KILL_ON_JOB_CLOSE` job handle), whereas on Unix/Linux background descendants can outlive the turn.
+- **`ChildTreeGuard` owns its `Job` directly:** Added `mahcode_tools::process_tree::adopt_job(child) -> io::Result<Job>` (Windows-only, bypasses PID-keyed `TREES` map, kills child on error) and switched `mahcode_server::child_tree::ChildTreeGuard` to store `job: Option<Job>` instead of `pid: Option<u32>` so stale drops can never hit a reused PID. Unix remains a zero-sized no-op. Added `#[cfg(windows)]` grandchild kill tests in `crates/mahcode-server/src/child_tree_tests.rs` covering explicit `kill()`, drop, and grandchild surviving direct child exit until drop.
+- **CLI Windows readiness fixes (run `52120649198`, excluding `update::tests::*`):**
+  - `config_tests.rs`: clear and restore `APPDATA` under `#[cfg(windows)]` inside `with_home` via a drop guard, and recover from mutex poisoning (`unwrap_or_else(|e| e.into_inner())`). Fixes `empty_config_resolves_to_kilo_default_and_explicit_config_wins` and the 4 cascaded `HOME mutex not poisoned` failures.
+  - `project_session.rs`: strip Windows `\\?\` verbatim prefixes in `resolve_or_create_project_for_dir` and `canonical_project` via `mahcode_core::platform::strip_verbatim_prefix` (no-op on Unix), fixing `resolve_or_create_session_creates_interactive_session_when_empty`.
+  - `model_discovery_tests.rs`: increased loopback connection-refused timeout from 500ms to 5s for `dispatch_provider_refresh_clears_flag_and_dispatches` (Windows `WSAECONNREFUSED` takes ~1-2s).
+  - `service/mod.rs`: `ServiceSpec::path_var()` now always renders POSIX `/` paths joined with `:` instead of `std::env::join_paths` (`;` on Windows).
+  - `service/mod_tests.rs`: `spec(home)` joins `.cargo/bin/mahcode` and `.local/share/mahcode/logs/daemon.log` with `/` so launchd/systemd render tests do not introduce `\` on Windows.
+  - `service/bundle_tests.rs`: escape `exe.display()` with `xml_escape` when asserting rendered plist `<string>` text.
+- **`glob` audit:** Verified `shown_path` is already used on output (from `4d6f7c3b`, 163/163 passing on Windows in run `52120649198`). Switched `.mc` containment checks in `crates/mahcode-tools/src/glob.rs` to `mahcode_core::platform::path_is_within` (no-op on Unix).
+
 ### Windows server security fixes & cross-platform `gh_runner` refusal (2026-12-27)
 
 - **Security — protected folders & `git::holds` on Windows:**
