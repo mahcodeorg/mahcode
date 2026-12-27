@@ -19,6 +19,7 @@ pub mod grep;
 pub mod patch;
 pub mod path;
 mod process_group;
+pub mod process_tree;
 pub mod process_tools;
 pub mod question;
 pub mod read;

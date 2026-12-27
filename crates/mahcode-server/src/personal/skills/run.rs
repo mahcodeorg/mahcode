@@ -13,6 +13,12 @@ use tokio::io::{AsyncRead, AsyncReadExt as _};
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, oneshot};
 
+#[cfg_attr(unix, path = "run/unix.rs")]
+#[cfg_attr(windows, path = "run/windows.rs")]
+mod os;
+
+use os::Group;
+
 /// The most a program may print.
 pub(crate) const MAX_STDOUT: usize = 64 * 1024;
 const MAX_STDERR: usize = 4 * 1024;
@@ -43,37 +49,6 @@ pub(crate) struct Ran {
     /// The first few KB.
     pub stderr: Vec<u8>,
     pub stopped: Option<Stopped>,
-}
-
-/// The process group the program leads. Killed when dropped, so a daemon that
-/// shuts down mid-run leaves nothing either.
-struct Group(Option<u32>);
-
-impl Group {
-    #[cfg(unix)]
-    fn signal(&self, signal: libc::c_int) {
-        if let Some(pid) = self.0.and_then(|pid| i32::try_from(pid).ok()).filter(|p| *p > 1) {
-            // SAFETY: no memory-safety preconditions; `pid > 1` is a group we
-            // created. A group that is already gone is ignored.
-            unsafe { libc::killpg(pid, signal) };
-        }
-    }
-
-    fn terminate(&self) {
-        #[cfg(unix)]
-        self.signal(libc::SIGTERM);
-    }
-
-    fn kill(&self) {
-        #[cfg(unix)]
-        self.signal(libc::SIGKILL);
-    }
-}
-
-impl Drop for Group {
-    fn drop(&mut self) {
-        self.kill();
-    }
 }
 
 type Buffer = Arc<Mutex<Vec<u8>>>;
@@ -127,9 +102,8 @@ fn spawn(
     if let Some(profile) = profile {
         command.env("MAHCODE_SKILL_PROFILE", profile);
     }
-    #[cfg(unix)]
-    command.process_group(0);
-    command.spawn()
+    os::prepare(&mut command);
+    command.spawn().and_then(os::started)
 }
 
 /// A program being replaced by an update cannot be started for a moment.
