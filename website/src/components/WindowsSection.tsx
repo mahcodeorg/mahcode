@@ -13,7 +13,10 @@ export function WindowsSection() {
       {setup ? (
         <>
           <h2>Windows</h2>
-          <p>A setup file for Windows 10 and 11, 64-bit. No administrator rights or terminal needed.</p>
+          <p>
+            A setup file for Windows 10 and 11, 64-bit Intel or AMD. No administrator rights or
+            terminal needed.
+          </p>
           <div>
             <a className="download__button download__button--yours" href={setup}>
               <Icon of={Download} size={20} />
@@ -38,9 +41,12 @@ export function WindowsSection() {
             </li>
           </ol>
           <p>
-            Claude Code, Codex or Antigravity have to be installed and logged in on Windows, or use
-            API keys. To upgrade, run the newer setup file. On Windows, mahcode doesn't start by
-            itself when you sign in, and personal bots with the folder lock don't work yet.
+            Connect in mahcode installs Claude Code, Codex or Antigravity and opens the sign-in. Codex
+            needs Node.js for this. You can also use API keys.
+          </p>
+          <p>
+            To upgrade, run the newer setup file. On Windows, mahcode doesn't start by itself when you
+            sign in, and personal bots with the folder lock don't work yet.
           </p>
           <h3>Or through WSL</h3>
           <p>
