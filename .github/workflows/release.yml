@@ -244,11 +244,23 @@ jobs:
         shell: pwsh
         run: ./scripts/package-windows.ps1 -OutDir dist
 
-      # Not named `release-*`: `publish` must not pick this up.
+      # Not named `release-*`: `publish` must not pick these up.
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-x86_64
+          name: windows-x86_64-zip
           path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      # After the zip is uploaded, so that a failure here cannot lose it.
+      - name: Build the setup file
+        shell: pwsh
+        run: ./scripts/build-windows-setup.ps1 -OutDir dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64-setup
+          path: dist/*-setup.exe
           if-no-files-found: error
           retention-days: 1
 
@@ -259,28 +271,35 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Released without Windows
-        if: needs.build-windows.result != 'success'
-        run: |
-          msg="${GITHUB_REF_NAME} was published WITHOUT the Windows download: build-windows ${{ needs.build-windows.result }}. Re-run the failed jobs to add it."
-          echo "::warning title=No Windows download::${msg}"
-          echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
-
+      # Takes whatever build-windows got as far as.
       - uses: actions/download-artifact@v4
-        if: needs.build-windows.result == 'success'
+        continue-on-error: true
         with:
-          name: windows-x86_64
+          pattern: windows-x86_64-*
           path: windows
+          merge-multiple: true
 
-      - name: Add the Windows file and its checksum to the release
-        if: needs.build-windows.result == 'success'
+      - name: Add the Windows files and their checksums to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          asset="mahcode-${GITHUB_REF_NAME#v}-x86_64-pc-windows-msvc.zip"
+          base="mahcode-${GITHUB_REF_NAME#v}-x86_64-pc-windows-msvc"
+          files=()
+          for asset in "${base}.zip" "${base}-setup.exe"; do
+            if [ -f "windows/${asset}" ]; then
+              files+=("${asset}")
+            else
+              msg="${GITHUB_REF_NAME} is published WITHOUT ${asset}: build-windows ${{ needs.build-windows.result }}. Re-run the failed jobs to add it."
+              echo "::warning title=Missing Windows download::${msg}"
+              echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          [ ${#files[@]} -gt 0 ] || exit 0
           gh release download "${GITHUB_REF_NAME}" --pattern SHA256SUMS --dir sums
-          sed -i "/  ${asset}\$/d" sums/SHA256SUMS
-          (cd windows && sha256sum "${asset}") >> sums/SHA256SUMS
-          gh release upload "${GITHUB_REF_NAME}" "windows/${asset}" --clobber
+          for asset in "${files[@]}"; do
+            sed -i "/  ${asset}\$/d" sums/SHA256SUMS
+            (cd windows && sha256sum "${asset}") >> sums/SHA256SUMS
+            gh release upload "${GITHUB_REF_NAME}" "windows/${asset}" --clobber
+          done
           gh release upload "${GITHUB_REF_NAME}" sums/SHA256SUMS --clobber

@@ -32,6 +32,15 @@
   - Confirmed `external_turn.rs` only builds commands (`finish_command`); its sole spawn caller `dispatch_external.rs` already calls `child_tree::prepare` and `child_tree::adopt`. `claude_auth.rs` (`from_login_shell`) remains `#[cfg(unix)]` and untouched.
 - **Tests:** Added `output_collects_child_stdout_and_status` and `#[cfg(windows)] dropping_output_future_terminates_grandchild` in `crates/mahcode-server/src/child_tree_tests.rs`.
 - **Job-lifetime policy (Windows):** Keeping Option A (`KILL_ON_JOB_CLOSE` without breakaway) for the first Windows release. Possible future follow-up: if closing cold-started GUI apps or background processes on normal turn completion annoys users, release the job without killing on normal turn exit (matching Linux) and kill only on stop, error, or daemon shutdown — noting the leak trade-off (orphaned background servers/subprocesses left behind by a turn would survive until manually stopped or logout).
+### Windows: setup file and Start menu entries (2026-12-27)
+
+- `windows/` (own Cargo workspace): `mahcode-launcher.exe`, no console. It starts `mahcode serve` through a supervisor process that keeps `%LOCALAPPDATA%\mahcode\logs\server.log` (5 MB plus one old file), opens an Edge `--app` window (else the default browser), and `--stop` sends Ctrl+C to the server's console (never kills). Port 4040 is fixed.
+- `windows/mahcode.iss` (Inno Setup 6.7.4, checksum pinned in `scripts/build-windows-setup.ps1`): per user, same folder as `install.ps1`, so either upgrades the other; asks before stopping a running mahcode, fails in silent mode; uninstall keeps all data.
+- `release.yml`: the zip is uploaded before the setup file is built, so a setup failure still publishes the zip. Signing goes into `scripts/sign-windows.ps1`.
+- **Tested** (`windows-installer.yml`, run 52142638724): `scripts/test-setup-windows.ps1` end to end; launcher clippy and tests on Windows. Full `windows` run 52142638730 green (lf, crlf). One earlier lf run failed 3 `child_tree` grandchild tests (timeout), not repeated. Linux: `ci-test.sh` 3,564 passed, 0 failed, 1 ignored; clippy, naming, version check clean.
+- **VM test** (build `7ee06430`, Windows 11): script and setup installed, upgraded, uninstalled and reinstalled, data kept. Fixed after it: the uninstaller stopped mahcode before "Are you sure?", and left an empty program folder when `install.ps1` had created it. Run 52145374080 answers the uninstaller's dialogs (No, and Yes) through UI Automation.
+- **Not tested:** the setup wizard's own pages in CI, a PC without Edge, `release.yml` itself.
+- **Open:** a server spawned by the terminal interface has no console, so it cannot be stopped cleanly. The setup file does not refuse to install over a newer version.
 
 ### Windows `child_tree` Job-owned guard, grandchild tests & CLI/glob fixes (2026-12-27)
 
