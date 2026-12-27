@@ -15,6 +15,7 @@ pub(super) mod security;
 pub(super) fn timing() -> Timing {
     Timing {
         album_wait: Duration::from_millis(250),
+        stop_wait: Duration::from_secs(5),
         poll_secs: 0,
         backoff_start: Duration::from_millis(20),
         backoff_max: Duration::from_millis(40),
@@ -222,7 +223,7 @@ async fn a_restart_keeps_the_link_and_never_repeats_an_update() {
     f.fake.message(7, "private", "once");
     f.fake.drained().await;
     let replies = f.fake.sent().len();
-    f.handle.stop();
+    f.handle.stop().await;
     tokio::time::sleep(Duration::from_millis(40)).await;
     let before = f.fake.data.lock().unwrap().offsets.len();
 

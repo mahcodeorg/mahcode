@@ -443,7 +443,7 @@ async fn a_swipe_reply_reaches_the_sender_even_after_a_restart() {
     chat.bot_says(&owl, "newer").await;
     let old = chat.id_of("old news");
 
-    chat.handle.stop();
+    chat.handle.stop().await;
     chat.handle = handle_at(chat.dir.path(), &chat.fake.url, timing());
     chat.handle.attach(chat.state.clone());
     chat.handle.start_if_enabled();
@@ -598,7 +598,7 @@ async fn a_crash_after_saving_neither_loses_nor_repeats_a_message() {
     let mut chat = Chat::start().await;
     let fox = chat.bot("Fox");
     chat.bot_says(&fox, "hi").await;
-    chat.handle.stop();
+    chat.handle.stop().await;
     // Stored and then "crashed" before the offset moved or anything ran.
     let generation = chat.handle.lock().generation;
     let update: super::api::Update = serde_json::from_value(json!({

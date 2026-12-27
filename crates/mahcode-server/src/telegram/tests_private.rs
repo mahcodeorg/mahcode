@@ -680,7 +680,7 @@ async fn a_restart_keeps_the_setting_and_finishes_what_was_started() {
     assert!(both.chat.state.db.told(&nova.id).unwrap()[0].private_due);
 
     // A new daemon on the same data: the notice goes out.
-    both.chat.handle.stop();
+    both.chat.handle.stop().await;
     let handle = handle_at(both.chat.dir.path(), &both.chat.fake.url, timing());
     handle.attach(both.chat.state.clone());
     handle.personal().set_enabled(true).await.unwrap();
@@ -688,14 +688,14 @@ async fn a_restart_keeps_the_setting_and_finishes_what_was_started() {
     assert!(is_private(&both, &nova));
 
     // Stopped between Telegram taking the notice and the reveal.
-    handle.stop();
+    handle.stop().await;
     let db = &both.chat.state.db;
     db.visible_notice_sent(&nova.id, ANNA).unwrap();
     assert!(is_private(&both, &nova));
     let handle = handle_at(both.chat.dir.path(), &both.chat.fake.url, timing());
     handle.attach(both.chat.state.clone());
     eventually("revealed", || !is_private(&both, &nova)).await;
-    handle.stop();
+    handle.stop().await;
 }
 
 #[tokio::test]

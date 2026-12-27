@@ -173,7 +173,7 @@ async fn after_a_restart_an_old_button_approves_nothing() {
     let mut chat = Chat::start().await;
     let (fox, waiting) = asking(&chat, "Fox", "before").await;
     let buttons = chat.fake.buttons();
-    chat.handle.stop();
+    chat.handle.stop().await;
     // The daemon restarts: the waiting tool is gone, a new one asks.
     waiting.decision.abort();
     let _ = waiting.decision.await;

@@ -44,7 +44,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use mahcode_core::{MessageId, SessionId};
-use tokio::task::JoinHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::db::Database;
 use crate::routes::AppState;
@@ -82,6 +82,9 @@ pub(crate) struct Timing {
     pub tick: Duration,
     /// How long an album waits for its next message.
     pub album_wait: Duration,
+    /// Longest a stop waits for a request on its way to Telegram. Well below
+    /// what a service manager allows before it kills the daemon.
+    pub stop_wait: Duration,
 }
 
 impl Default for Timing {
@@ -97,6 +100,7 @@ impl Default for Timing {
             choice_ttl: Duration::from_secs(600),
             tick: Duration::from_secs(1),
             album_wait: Duration::from_millis(1500),
+            stop_wait: Duration::from_secs(5),
         }
     }
 }
@@ -144,6 +148,10 @@ struct Shared {
     /// The daemon the chat talks to, and its answer watcher.
     app: Option<AppState>,
     watcher: Option<JoinHandle<()>>,
+    /// Set by a stop: no request is sent after it.
+    stopping: bool,
+    /// The task sending a request now, or the last one that did.
+    sending_task: Option<AbortHandle>,
 }
 
 impl Shared {
@@ -209,7 +217,9 @@ struct Inner {
     /// Serialises connect, disconnect and the on/off switch of both bots.
     ops: Arc<tokio::sync::Mutex<()>>,
     /// Keeps the parts of outgoing messages together.
-    send_order: tokio::sync::Mutex<()>,
+    send_order: Arc<tokio::sync::Mutex<()>>,
+    /// Held while a request is sent and saved as sent; a stop waits for it.
+    sending: Arc<tokio::sync::Mutex<()>>,
     /// Set on the system bot's handle.
     personal: std::sync::OnceLock<TelegramHandle>,
     /// Set on the personal bot's handle.
@@ -260,6 +270,7 @@ impl TelegramHandle {
         let watcher = tokio::spawn(answers::watch(self.clone(), state.clone()));
         let mut shared = self.lock();
         shared.app = Some(state);
+        shared.stopping = false;
         if let Some(old) = shared.watcher.replace(watcher) {
             old.abort();
         }
@@ -414,14 +425,34 @@ impl TelegramHandle {
         )));
     }
 
-    /// Stop polling and watching (daemon shutdown).
-    pub fn stop(&self) {
-        self.personal().halt();
+    /// Stop polling and watching (daemon shutdown). A request already on its
+    /// way is waited for, so that it is saved as sent and not sent again after
+    /// a restart. One that takes too long is given up and will be sent again:
+    /// better twice than never.
+    pub async fn stop(&self) {
+        let personal = self.personal();
+        personal.halt();
         self.halt();
+        let sent = async {
+            drop(personal.inner.sending.lock().await);
+            drop(self.inner.sending.lock().await);
+        };
+        if tokio::time::timeout(self.timing().stop_wait, sent)
+            .await
+            .is_err()
+        {
+            tracing::warn!("telegram: stopped before a request was confirmed as sent");
+            for handle in [&personal, self] {
+                if let Some(task) = handle.lock().sending_task.take() {
+                    task.abort();
+                }
+            }
+        }
     }
 
     fn halt(&self) {
         let mut shared = self.lock();
+        shared.stopping = true;
         shared.stop_task();
         if let Some(watcher) = shared.watcher.take() {
             watcher.abort();

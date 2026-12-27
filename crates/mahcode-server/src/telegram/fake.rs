@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
 
 pub(crate) const TOKEN: &str = "123456:SECRET-fake_token_AbCdEf0123456789";
 pub(crate) const BOT_USERNAME: &str = "mahcode_test_bot";
@@ -39,6 +40,8 @@ pub(crate) struct Recorded {
     /// One-off answers per method, used before `always`.
     pub script: HashMap<String, VecDeque<(u16, Value)>>,
     pub always: HashMap<String, (u16, Value)>,
+    /// While set, an accepted `sendMessage` is answered only for a permit.
+    pub hold_sends: Option<Arc<Semaphore>>,
 }
 
 #[derive(Clone)]
@@ -119,17 +122,23 @@ async fn method(
             }
         }
         "sendMessage" => {
-            let mut data = data.lock().unwrap();
-            data.log.push(body["text"].as_str().unwrap().to_string());
-            data.sent.push((
-                body["chat_id"].as_i64().unwrap(),
-                body["text"].as_str().unwrap().to_string(),
-            ));
-            data.next_message_id += 1;
-            let id = data.next_message_id;
-            let mut recorded = body.clone();
-            recorded["message_id"] = id.into();
-            data.bodies.push(recorded);
+            let (id, hold) = {
+                let mut data = data.lock().unwrap();
+                data.log.push(body["text"].as_str().unwrap().to_string());
+                data.sent.push((
+                    body["chat_id"].as_i64().unwrap(),
+                    body["text"].as_str().unwrap().to_string(),
+                ));
+                data.next_message_id += 1;
+                let id = data.next_message_id;
+                let mut recorded = body.clone();
+                recorded["message_id"] = id.into();
+                data.bodies.push(recorded);
+                (id, data.hold_sends.clone())
+            };
+            if let Some(hold) = hold {
+                hold.acquire().await.unwrap().forget();
+            }
             json!({ "message_id": id })
         }
         "answerCallbackQuery" => {
@@ -293,6 +302,14 @@ impl FakeTelegram {
                 (field("text"), field("callback_data"))
             })
             .collect()
+    }
+
+    /// Take messages from now on, but keep the sender waiting for the answer
+    /// until the returned gate gets permits.
+    pub fn hold_sends(&self) -> Arc<Semaphore> {
+        let gate = Arc::new(Semaphore::new(0));
+        self.data.lock().unwrap().hold_sends = Some(gate.clone());
+        gate
     }
 
     pub fn sent(&self) -> Vec<(i64, String)> {

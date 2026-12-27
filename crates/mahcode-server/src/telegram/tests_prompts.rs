@@ -82,7 +82,7 @@ impl Chat {
     }
 
     pub async fn restart(&mut self) {
-        self.handle.stop();
+        self.handle.stop().await;
         self.handle = handle_at(self.dir.path(), &self.fake.url, timing());
         self.handle.attach(self.state.clone());
         self.handle.start_if_enabled();
@@ -257,7 +257,7 @@ async fn an_answer_saved_before_a_crash_is_applied_once() {
     let mut chat = Chat::start().await;
     let fox = chat.bot("Fox");
     let buttons = chat.asked(&fox, false).await;
-    chat.handle.stop();
+    chat.handle.stop().await;
     let generation = chat.handle.lock().generation;
     let update: super::super::api::Update = serde_json::from_value(json!({
         "update_id": 1000,

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use mahcode_core::tool::{PermissionCapability, PermissionDecision};
 use mahcode_core::{MessageId, SessionId, SystemEvent};
 
-use super::api::ApiError;
+use super::api::{ApiError, TelegramApi};
 use super::chat_store::{Inbound, Target};
 use super::prompts::{Ask, Claim, Prompt, header, new_id, permission_html, question_html, rows};
 use super::{Problem, Role, Shared, TelegramHandle};
@@ -249,16 +249,41 @@ impl TelegramHandle {
         }
     }
 
+    /// Send a request's message and save that it was sent. Both happen on a
+    /// task of their own: a stop aborts the watcher, which must not lose the
+    /// id of a message Telegram has already taken.
     async fn send_prompt(&self, prompt: &Prompt) {
-        let _order = self.inner.send_order.lock().await;
+        let order = self.inner.send_order.clone().lock_owned().await;
         let Some(api) = self.api() else { return };
+        let task = {
+            let mut shared = self.lock();
+            let underway = self.inner.sending.clone().try_lock_owned();
+            let (false, Ok(underway)) = (shared.stopping, underway) else {
+                return;
+            };
+            let (handle, prompt) = (self.clone(), prompt.clone());
+            let task = tokio::spawn(async move {
+                let _held = (order, underway);
+                handle.deliver_prompt(api, &prompt).await;
+            });
+            shared.sending_task = Some(task.abort_handle());
+            task
+        };
+        if let Err(error) = task.await {
+            tracing::warn!(%error, "telegram: sending a request did not finish");
+        }
+    }
+
+    async fn deliver_prompt(&self, api: TelegramApi, prompt: &Prompt) {
         let sent = api
             .send_keyboard(prompt.chat_id, &prompt.html, &rows(prompt))
             .await;
         match sent {
             Ok(message_id) => {
-                self.update_prompt(&prompt.id, |p| p.message_id = Some(message_id));
                 let mut shared = self.lock();
+                if let Some(p) = shared.chat.prompts.iter_mut().find(|p| p.id == prompt.id) {
+                    p.message_id = Some(message_id);
+                }
                 let now = chrono::Utc::now().timestamp();
                 // A reply to a folder request belongs to the bot delivering
                 // it, never to the one asking.
