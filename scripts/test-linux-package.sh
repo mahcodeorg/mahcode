@@ -28,6 +28,7 @@ case "$new" in
     command_hint="sudo apt install"
     ;;
 *.rpm)
+    dnf install -y -q util-linux # runuser
     install_package() { dnf install -y -q "$1"; }
     remove_package() { dnf remove -y -q mahcode; }
     installed() { rpm -q --qf '%{VERSION}' mahcode; }
