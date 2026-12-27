@@ -94,6 +94,14 @@ impl ChildTreeGuard {
             .as_ref()
             .is_some_and(mahcode_tools::process_tree::Job::is_active)
     }
+
+    /// `(pid, image_name)` of non-conhost processes currently inside the owned job.
+    #[cfg(all(test, windows))]
+    pub(crate) fn running_pids(&self) -> Vec<(u32, String)> {
+        self.job
+            .as_ref()
+            .map_or_else(Vec::new, mahcode_tools::process_tree::Job::running_pids)
+    }
 }
 
 impl Drop for ChildTreeGuard {

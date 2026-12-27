@@ -85,10 +85,8 @@ impl Job {
         !self.running().is_empty()
     }
 
-    /// Image names of the processes still running. The console host Windows
-    /// starts for a command is left out: it lingers a moment after the command
-    /// and is not something the command started.
-    fn running(&self) -> Vec<String> {
+    /// `(pid, image_name)` of the processes still running (excluding `conhost.exe`).
+    pub fn running_pids(&self) -> Vec<(u32, String)> {
         // SAFETY: an all-zero list is a valid output buffer.
         let mut list: ProcessIdList = unsafe { std::mem::zeroed() };
         // SAFETY: the buffer and its size match the information class. A tree
@@ -105,9 +103,19 @@ impl Job {
         let count = (list.listed as usize).min(list.ids.len());
         list.ids[..count]
             .iter()
-            .filter_map(|id| running_image(u32::try_from(*id).ok()?))
-            .filter(|name| !name.eq_ignore_ascii_case("conhost.exe"))
+            .filter_map(|id| {
+                let pid = u32::try_from(*id).ok()?;
+                let name = running_image(pid)?;
+                (!name.eq_ignore_ascii_case("conhost.exe")).then_some((pid, name))
+            })
             .collect()
+    }
+
+    /// Image names of the processes still running. The console host Windows
+    /// starts for a command is left out: it lingers a moment after the command
+    /// and is not something the command started.
+    fn running(&self) -> Vec<String> {
+        self.running_pids().into_iter().map(|(_, name)| name).collect()
     }
 
     /// End every process of the job now.
@@ -300,6 +308,20 @@ pub(crate) fn signal_group(pgid: i32, _signal: Signal) {
     if let Ok(pid) = u32::try_from(pgid) {
         kill(pid);
     }
+}
+
+/// Whether `pid` currently names a running process (zero subprocess overhead).
+pub fn pid_is_running(pid: u32) -> bool {
+    let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+    // SAFETY: opening by id; a null result is handled.
+    let raw = unsafe { OpenProcess(access, 0, pid) };
+    if raw.is_null() {
+        return false;
+    }
+    // SAFETY: `raw` is a handle this call just opened.
+    let process = unsafe { OwnedHandle::from_raw_handle(raw as RawHandle) };
+    // SAFETY: the handle is open and has the synchronize right.
+    unsafe { WaitForSingleObject(process.as_raw_handle(), 0) == WAIT_TIMEOUT }
 }
 
 /// Whether `pid` is a running process of the same program as this one. A pid
