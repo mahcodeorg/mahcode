@@ -213,7 +213,14 @@ async fn a_file_means_its_folder_and_allowing_opens_every_file_tool() {
     )
     .await
     .unwrap();
-    let shown_note = docs.join("note.txt").to_string_lossy().replace('\\', "/");
+    let shown_note = {
+        let note = mahcode_core::platform::strip_verbatim_prefix(docs.join("note.txt"));
+        if cfg!(windows) {
+            note.to_string_lossy().replace('\\', "/")
+        } else {
+            note.to_string_lossy().into_owned()
+        }
+    };
     let found = bot
         .run("glob", json!({ "pattern": "**/*.txt", "path": docs }))
         .await
