@@ -82,3 +82,30 @@ fn base64_encodes_standard_vectors() {
     assert_eq!(encode_base64(b"fo"), "Zm8=");
     assert_eq!(encode_base64(b"foo"), "Zm9v");
 }
+
+#[test]
+fn enforces_total_batch_byte_limit() {
+    let dir = unique_temp_dir("drop_batch_limit");
+    let f1 = dir.join("one.bin");
+    let f2 = dir.join("two.bin");
+    let f3 = dir.join("three.bin");
+    fs::File::create(&f1)
+        .unwrap()
+        .set_len(26 * 1024 * 1024)
+        .unwrap();
+    fs::File::create(&f2)
+        .unwrap()
+        .set_len(20 * 1024 * 1024)
+        .unwrap();
+    fs::File::create(&f3)
+        .unwrap()
+        .set_len(10 * 1024 * 1024)
+        .unwrap();
+
+    let (loaded, rejected) = load_dropped_files(&[f1, f2, f3]);
+    assert_eq!(loaded.len(), 2, "first two files (46 MiB) fit in 50 MiB cap");
+    assert_eq!(rejected.len(), 1, "third file (56 MiB total) must be rejected");
+    assert_eq!(rejected[0].name, "three.bin");
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -42,7 +42,7 @@ export const checkModel = (c: WorkspaceHttpClient, model: string) =>
   c.request<{ ok: boolean; error?: string }>('POST', '/api/onboarding/check-model', { model }, 60_000);
 
 export const listFolders = (c: WorkspaceHttpClient, path?: string) =>
-  c.request<FolderListing>('GET', `/api/onboarding/folders${path ? `?path=${encodeURIComponent(path)}` : ''}`);
+  c.request<FolderListing>('GET', `/api/onboarding/folders${path !== undefined ? `?path=${encodeURIComponent(path)}` : ''}`);
 
 /** Registers the first project; without `path` the daemon makes a new folder. */
 export const createFirstProject = (c: WorkspaceHttpClient, body: { name: string; path?: string }) =>

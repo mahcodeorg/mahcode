@@ -1,7 +1,7 @@
 // A list of the folders on the computer running mahcode, to pick one from.
 
 import { ArrowUp, Folder, FolderGit2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listFolders, type FolderListing } from '../../api/onboarding';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { Button, Spinner } from '../ui/primitives';
@@ -18,20 +18,25 @@ export function FolderBrowser({
   onPick: (path: string) => void;
   onClose: () => void;
 }) {
-  const [path, setPath] = useState(start);
+  const [path, setPath] = useState<string | undefined>(start || undefined);
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fellBackRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
     setError(null);
-    listFolders(client, path || undefined)
+    listFolders(client, path)
       .then((next) => alive && setListing(next))
       .catch((e: Error) => {
         if (!alive) return;
-        // A half-typed path opens at the home folder instead.
-        if (path && !listing) setPath('');
-        else setError(e.message.replace(/^\d+ (bad request: )?/, ''));
+        // A half-typed path opens at the home folder once instead of failing.
+        if (path && !fellBackRef.current) {
+          fellBackRef.current = true;
+          setPath(undefined);
+        } else {
+          setError(e.message.replace(/^\d+ (bad request: )?/, ''));
+        }
       });
     return () => {
       alive = false;
@@ -47,7 +52,7 @@ export function FolderBrowser({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!listing} onClick={() => listing && onPick(listing.path)}>
+          <Button variant="primary" disabled={!listing?.path} onClick={() => listing?.path && onPick(listing.path)}>
             Use this folder
           </Button>
         </div>
@@ -60,7 +65,7 @@ export function FolderBrowser({
             {listing.path}
           </p>
           <ul className="space-y-0.5">
-            {listing.parent && (
+            {listing.parent !== null && (
               <li>
                 <button type="button" onClick={() => setPath(listing.parent!)} className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-muted hover:bg-raised">
                   <ArrowUp className="h-4 w-4" aria-hidden /> Up one folder

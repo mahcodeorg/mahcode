@@ -78,8 +78,20 @@ canonical() {
 # Value of KEY in daemon.env (empty when unset).
 env_value() {
     [ -f "$ENV_FILE" ] || return 0
-    sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}$1=//p" "$ENV_FILE" |
-        tail -n 1 | tr -d "\"' \r"
+    val="$(sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}$1[[:space:]]*=[[:space:]]*//p" "$ENV_FILE" |
+        tail -n 1 | tr -d '\r')"
+    val="$(printf '%s' "$val" | sed 's/[[:space:]]*$//')"
+    case "$val" in
+        \"*\")
+            val="${val#\"}"
+            val="${val%\"}"
+            ;;
+        \'*\')
+            val="${val#\'}"
+            val="${val%\'}"
+            ;;
+    esac
+    printf '%s\n' "$val"
 }
 
 # Argument following a flag (--port, --host) in the service definition.
@@ -289,6 +301,7 @@ fetch_verified() {
     say "==> Downloading $1 (${TAG})"
     curl -fsSL "${BASE_URL}/$1" -o "${WORK}/$1" || die "download of $1 failed"
     expected="$(listed_sha "$1")"
+    [ -n "$expected" ] || die "checksum for $1 not found in SHA256SUMS"
     actual="$(sha256_of "${WORK}/$1")"
     [ "$expected" = "$actual" ] || die "checksum mismatch for $1 (expected ${expected}, got ${actual})"
     say "==> Checksum verified (${actual})"
@@ -372,6 +385,10 @@ download_and_install() {
     say "==> Installed ${VERSION_LINE} to ${BIN}"
 }
 
+desktop_escape_exec() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/`/\\`/g' -e 's/\$/\\$/g' -e 's/%/%%/g'
+}
+
 install_app() {
     [ -n "$APP_SRC" ] || return 0
     if [ "$OS" = "Darwin" ]; then
@@ -386,8 +403,15 @@ install_app() {
         APP_OPEN="$apps/mahcode.app"
         rm -rf "$apps/.mahcode.app.new" "$apps/.mahcode.app.old"
         ditto "$APP_SRC" "$apps/.mahcode.app.new"
-        [ ! -d "$APP_OPEN" ] || mv "$APP_OPEN" "$apps/.mahcode.app.old"
-        mv "$apps/.mahcode.app.new" "$APP_OPEN"
+        if [ -d "$APP_OPEN" ]; then
+            mv "$APP_OPEN" "$apps/.mahcode.app.old"
+            if ! mv "$apps/.mahcode.app.new" "$APP_OPEN"; then
+                mv "$apps/.mahcode.app.old" "$APP_OPEN" 2>/dev/null || true
+                die "failed to move updated app into place at $APP_OPEN"
+            fi
+        else
+            mv "$apps/.mahcode.app.new" "$APP_OPEN"
+        fi
         rm -rf "$apps/.mahcode.app.old"
         app_exe="$APP_OPEN/Contents/MacOS/mahcode"
     else
@@ -404,7 +428,7 @@ install_app() {
             say "Version=1.0"
             say "Name=Mahcode"
             say "Comment=mahcode desktop client (WebKitGTK)"
-            say "Exec=\"$APP_OPEN\""
+            say "Exec=\"$(desktop_escape_exec "$APP_OPEN")\""
             say "Terminal=false"
             say "Type=Application"
             say "Icon=mahcode"
@@ -553,8 +577,8 @@ existing_service() {
     say "Your mahcode service was left as it is."
     case "$(port_state)" in
         mahcode)
-            running="$(curl -s --noproxy '*' --max-time 3 "$URL/api/health" |
-                sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
+            running="$(curl -s --noproxy '*' --max-time 3 "$URL/api/health" 2>/dev/null |
+                sed -n 's/.*"version":[[:space:]]*"\([^"]*\)".*/\1/p' || true)"
             if [ "$running" != "$VER" ]; then
                 say "It is still running version $running. Restart it when no chat is busy:"
                 say "  $restart"

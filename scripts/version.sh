@@ -203,24 +203,26 @@ check_cargo_toml() {
             fi
         fi
     done
-    if [[ -f "$LINUX_CARGO_TOML" ]]; then
-        local lv
-        lv="$(awk '
-            /^\[package\]/ { in_pkg=1; next }
-            /^\[/ { in_pkg=0; next }
-            in_pkg && /^version[[:space:]]*=/ {
-                gsub(/.*=[[:space:]]*"|".*/, "")
-                print
-                exit
-            }
-        ' "$LINUX_CARGO_TOML")"
-        if [[ "$lv" != "$ver" ]]; then
-            echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
-            bad=1
-        fi
-    fi
-
     return "$bad"
+}
+
+check_linux_cargo_toml() {
+    local ver="$1"
+    [[ -f "$LINUX_CARGO_TOML" ]] || return 0
+    local lv
+    lv="$(awk '
+        /^\[package\]/ { in_pkg=1; next }
+        /^\[/ { in_pkg=0; next }
+        in_pkg && /^version[[:space:]]*=/ {
+            gsub(/.*=[[:space:]]*"|".*/, "")
+            print
+            exit
+        }
+    ' "$LINUX_CARGO_TOML")"
+    if [[ "$lv" != "$ver" ]]; then
+        echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
+        return 1
+    fi
 }
 
 check_cargo_lock() {
@@ -276,22 +278,6 @@ check_package_lock() {
         echo "OUT OF SYNC: ${file#"$PROJECT_ROOT/"} packages[\"\"].version is '$root_pkg' (expected '$ver')" >&2
         bad=1
     fi
-    if [[ -f "$LINUX_CARGO_TOML" ]]; then
-        local lv
-        lv="$(awk '
-            /^\[package\]/ { in_pkg=1; next }
-            /^\[/ { in_pkg=0; next }
-            in_pkg && /^version[[:space:]]*=/ {
-                gsub(/.*=[[:space:]]*"|".*/, "")
-                print
-                exit
-            }
-        ' "$LINUX_CARGO_TOML")"
-        if [[ "$lv" != "$ver" ]]; then
-            echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
-            bad=1
-        fi
-    fi
 
     return "$bad"
 }
@@ -310,22 +296,6 @@ check_android_gradle() {
     if [[ "$actual_name" != "$ver" ]]; then
         echo "OUT OF SYNC: frontend/android/app/build.gradle versionName is '$actual_name' (expected '$ver')" >&2
         bad=1
-    fi
-    if [[ -f "$LINUX_CARGO_TOML" ]]; then
-        local lv
-        lv="$(awk '
-            /^\[package\]/ { in_pkg=1; next }
-            /^\[/ { in_pkg=0; next }
-            in_pkg && /^version[[:space:]]*=/ {
-                gsub(/.*=[[:space:]]*"|".*/, "")
-                print
-                exit
-            }
-        ' "$LINUX_CARGO_TOML")"
-        if [[ "$lv" != "$ver" ]]; then
-            echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
-            bad=1
-        fi
     fi
 
     return "$bad"
@@ -353,22 +323,6 @@ check_ios_pbxproj() {
             bad=1
         fi
     done < <(grep 'CURRENT_PROJECT_VERSION =' "$IOS_PBXPROJ")
-    if [[ -f "$LINUX_CARGO_TOML" ]]; then
-        local lv
-        lv="$(awk '
-            /^\[package\]/ { in_pkg=1; next }
-            /^\[/ { in_pkg=0; next }
-            in_pkg && /^version[[:space:]]*=/ {
-                gsub(/.*=[[:space:]]*"|".*/, "")
-                print
-                exit
-            }
-        ' "$LINUX_CARGO_TOML")"
-        if [[ "$lv" != "$ver" ]]; then
-            echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
-            bad=1
-        fi
-    fi
 
     return "$bad"
 }
@@ -379,6 +333,7 @@ cmd_check() {
     build="$(read_build)"
 
     check_cargo_toml "$ver" || failed=1
+    check_linux_cargo_toml "$ver" || failed=1
     check_cargo_lock "$ver" || failed=1
     check_package_json "$FRONTEND_PKG" "$ver" || failed=1
     check_package_lock "$FRONTEND_LOCK" "$ver" || failed=1

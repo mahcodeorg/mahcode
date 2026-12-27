@@ -15,6 +15,7 @@ use webkit2gtk::{WebView, WebViewExt};
 
 /// The composer's limits; it says why anything else was not attached.
 const MAX_DROP_BYTES: u64 = 30 * 1024 * 1024;
+const MAX_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_DROP_FILES: usize = 20;
 const PENDING_DROP_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -161,6 +162,7 @@ pub struct Rejected {
 
 pub fn load_dropped_files(paths: &[PathBuf]) -> (Vec<DroppedFile>, Vec<Rejected>) {
     let (mut files, mut rejected) = (Vec::new(), Vec::new());
+    let mut total_bytes: u64 = 0;
     for path in paths {
         let Ok(meta) = fs::metadata(path) else {
             continue;
@@ -170,13 +172,18 @@ pub fn load_dropped_files(paths: &[PathBuf]) -> (Vec<DroppedFile>, Vec<Rejected>
             .and_then(|n| n.to_str())
             .unwrap_or("file")
             .to_string();
-        if !meta.is_file() || meta.len() > MAX_DROP_BYTES || files.len() >= MAX_DROP_FILES {
+        if !meta.is_file()
+            || meta.len() > MAX_DROP_BYTES
+            || total_bytes.saturating_add(meta.len()) > MAX_TOTAL_BYTES
+            || files.len() >= MAX_DROP_FILES
+        {
             rejected.push(Rejected { name, size: meta.len(), folder: meta.is_dir() });
             continue;
         }
         let Ok(bytes) = fs::read(path) else {
             continue;
         };
+        total_bytes = total_bytes.saturating_add(bytes.len() as u64);
         files.push(DroppedFile {
             name,
             mime: image_mime_for_path(path).unwrap_or("application/octet-stream"),

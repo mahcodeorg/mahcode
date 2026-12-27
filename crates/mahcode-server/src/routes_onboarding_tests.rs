@@ -111,3 +111,43 @@ async fn only_listed_api_models_are_checked() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{model}");
     }
 }
+
+#[tokio::test]
+async fn folders_route_lists_subdirs_and_rejects_relative_paths() {
+    let state = state();
+    let root = TempDir::new().unwrap();
+    std::fs::create_dir_all(root.path().join("repo/.git")).unwrap();
+    std::fs::create_dir(root.path().join(".hidden")).unwrap();
+    let encoded = root.path().to_string_lossy().replace('/', "%2F");
+    let (status, body) = call(
+        &state,
+        "GET",
+        &format!("/api/onboarding/folders?path={encoded}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let names: Vec<&str> = body["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["repo"]);
+    assert_eq!(body["folders"][0]["git"], json!(true));
+
+    let (status, err) = call(
+        &state,
+        "GET",
+        "/api/onboarding/folders?path=relative",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        err["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("drive letter")
+    );
+}

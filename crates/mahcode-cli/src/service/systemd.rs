@@ -63,6 +63,46 @@ pub fn render_unit(spec: &ServiceSpec, env_file: &Path) -> String {
     )
 }
 
+/// Split a systemd `ExecStart=` value into tokens, honoring double quotes and
+/// backslash escapes (`\"` and `\\`).
+pub(crate) fn split_exec_start(line: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut in_token = false;
+    let mut chars = line.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => {
+                in_quotes = !in_quotes;
+                in_token = true;
+            }
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                } else {
+                    current.push('\\');
+                }
+                in_token = true;
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if in_token {
+                    tokens.push(std::mem::take(&mut current));
+                    in_token = false;
+                }
+            }
+            c => {
+                current.push(c);
+                in_token = true;
+            }
+        }
+    }
+    if in_token {
+        tokens.push(current);
+    }
+    tokens
+}
+
 /// Parse `systemctl --user show -p …` output (`Key=Value` lines).
 pub fn parse_show(output: &str) -> ServiceStatus {
     let field = |name: &str| {
@@ -149,14 +189,9 @@ impl ServiceManager for Systemd<'_> {
     fn parse_binary(&self, definition: &str) -> Option<PathBuf> {
         let exec = definition
             .lines()
-            .find_map(|l| l.strip_prefix("ExecStart="))?;
-        let exec = exec.trim();
-        let binary = if let Some(rest) = exec.strip_prefix('"') {
-            rest.split('"').next()?.replace("\\\\", "\\")
-        } else {
-            exec.split_whitespace().next()?.to_string()
-        };
-        Some(PathBuf::from(binary))
+            .find_map(|l| l.trim_start().strip_prefix("ExecStart="))?;
+        let binary = split_exec_start(exec.trim()).into_iter().next()?;
+        (!binary.is_empty()).then(|| PathBuf::from(binary))
     }
 
     fn status(&self) -> Result<ServiceStatus, CliError> {

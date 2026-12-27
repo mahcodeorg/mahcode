@@ -66,6 +66,56 @@ pub fn classify_navigation(
     NavigationDecision::OpenExternal
 }
 
+/// Whether `uri` matches the exact configured app origin (scheme + authority).
+pub fn is_same_app_origin(uri: &str, app_url: &str) -> bool {
+    matches!(
+        (url_origin(uri), url_origin(app_url)),
+        (Some(uri_origin), Some(app_origin)) if uri_origin == app_origin
+    )
+}
+
+pub fn is_trusted_origin(uri: &str, app_url: &str) -> bool {
+    let Some((scheme, authority)) = url_origin(uri) else {
+        return false;
+    };
+    if let Some((app_scheme, app_authority)) = url_origin(app_url)
+        && scheme == app_scheme
+        && authority == app_authority
+    {
+        return true;
+    }
+    is_loopback_http(&scheme, &authority)
+}
+
+/// Whether a load failure should replace the view with the offline retry screen.
+/// Ignores cancelled navigations, `data:` URLs, and non-target URIs.
+pub fn should_show_offline_page(failed_uri: &str, app_url: &str, is_cancelled: bool) -> bool {
+    if is_cancelled || failed_uri.trim().to_ascii_lowercase().starts_with("data:") {
+        return false;
+    }
+    is_trusted_origin(failed_uri, app_url)
+}
+
+pub const MAX_CRASHES_IN_WINDOW: usize = 3;
+pub const CRASH_WINDOW: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Tracks web process crashes within a rolling time window to stop reload loops.
+#[derive(Debug, Default)]
+pub struct CrashTracker {
+    timestamps: Vec<std::time::Instant>,
+}
+
+impl CrashTracker {
+    /// Record a crash at `now`. Returns `true` if automatic reload is still
+    /// allowed, or `false` once the retry cap within `CRASH_WINDOW` is reached.
+    pub fn record_and_should_reload(&mut self, now: std::time::Instant) -> bool {
+        self.timestamps
+            .retain(|ts| now.saturating_duration_since(*ts) < CRASH_WINDOW);
+        self.timestamps.push(now);
+        self.timestamps.len() < MAX_CRASHES_IN_WINDOW
+    }
+}
+
 pub fn escape_html(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
@@ -121,6 +171,46 @@ pub fn offline_html(target_url: &str, reason: &str) -> String {
   <script>
     setTimeout(function() {{ window.location.replace({js_url}); }}, 2000);
   </script>
+</body>
+</html>"#
+    )
+}
+
+pub fn crash_html(target_url: &str) -> String {
+    let safe_url = escape_html(target_url);
+    let js_url = serde_json_string(target_url);
+    format!(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mahcode</title>
+<style>
+  :root {{ color-scheme: dark; }}
+  body {{
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #0d1117; color: #e6edf3; font-family: system-ui, -apple-system, sans-serif;
+  }}
+  .card {{
+    max-width: 440px; padding: 28px; border-radius: 12px;
+    background: #161b22; border: 1px solid #30363d; box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  }}
+  h1 {{ margin: 0 0 8px; font-size: 18px; font-weight: 600; }}
+  p {{ margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: #8b949e; word-break: break-word; }}
+  code {{ color: #c9d1d9; background: #0d1117; padding: 2px 6px; border-radius: 4px; }}
+  button {{
+    background: #238636; color: #fff; border: 0; border-radius: 6px;
+    padding: 8px 14px; font-size: 13px; font-weight: 500; cursor: pointer;
+  }}
+  button:hover {{ background: #2ea043; }}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>mahcode stopped unexpectedly</h1>
+    <p>The page at <code>{safe_url}</code> crashed repeatedly, so automatic reload was paused.</p>
+    <button onclick="window.location.replace({js_url})">Reload</button>
+  </div>
 </body>
 </html>"#
     )

@@ -109,9 +109,60 @@ fn typed_folders_must_exist_and_be_absolute() {
         existing_folder("~/code", home.path()).unwrap(),
         real.join("code")
     );
-    for bad in ["code", "~/missing", "~/file"] {
+    // Leading backslashes after `~` must also be stripped (Windows `~\code`).
+    assert_eq!(
+        existing_folder(r"~\code", home.path()).unwrap(),
+        real.join("code")
+    );
+    // Exact `~` expands to home itself.
+    assert_eq!(existing_folder("~", home.path()).unwrap(), real);
+    // `~alice` (without separator) must NOT expand to `<home>/alice`.
+    std::fs::create_dir(home.path().join("alice")).unwrap();
+    for bad in ["code", "~alice", "~/missing", "~/file"] {
         assert!(existing_folder(bad, home.path()).is_err(), "{bad}");
     }
+    let err = existing_folder("code", home.path()).unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("drive letter"),
+        "expected drive letter hint, got: {msg}"
+    );
+}
+
+#[test]
+fn strip_verbatim_prefix_handles_drive_and_unc_paths() {
+    assert_eq!(
+        strip_verbatim_str(r"\\?\C:\Users\dev\code"),
+        r"C:\Users\dev\code"
+    );
+    assert_eq!(
+        strip_verbatim_str(r"\\?\UNC\server\share\dir"),
+        r"\\server\share\dir"
+    );
+    assert_eq!(
+        strip_verbatim_str(r"\\?\unc\server\share"),
+        r"\\server\share"
+    );
+    assert_eq!(strip_verbatim_str(r"\\?\"), r"\\?\");
+    assert_eq!(
+        strip_verbatim_str(r"\\?\GLOBALROOT\Device\Harddisk0"),
+        r"\\?\GLOBALROOT\Device\Harddisk0"
+    );
+    assert_eq!(
+        strip_verbatim_str(r"\\?\Volume{abc-123}\"),
+        r"\\?\Volume{abc-123}\"
+    );
+    assert_eq!(strip_verbatim_str(r"\\?\C:/forward/slash"), r"C:/forward/slash");
+    assert_eq!(strip_verbatim_str("/home/dev/code"), "/home/dev/code");
+    assert_eq!(strip_verbatim_str(r"C:\plain\path"), r"C:\plain\path");
+    assert_eq!(
+        strip_verbatim_prefix(PathBuf::from(r"\\?\C:\repo")),
+        PathBuf::from(r"C:\repo")
+    );
+    assert_eq!(
+        strip_verbatim_prefix(PathBuf::from("/tmp/repo")),
+        PathBuf::from("/tmp/repo")
+    );
 }
 
 #[test]
@@ -121,11 +172,36 @@ fn listing_shows_visible_folders_and_marks_git() {
         std::fs::create_dir_all(root.path().join(dir)).unwrap();
     }
     std::fs::write(root.path().join("file"), "x").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.path().join("b"), root.path().join("link-to-dir")).unwrap();
+        std::os::unix::fs::symlink(root.path().join("file"), root.path().join("link-to-file"))
+            .unwrap();
+        std::os::unix::fs::symlink(root.path().join("nope"), root.path().join("broken-link"))
+            .unwrap();
+    }
     let listing = list_folders(root.path()).unwrap();
     let names: Vec<_> = listing
         .folders
         .iter()
         .map(|f| (f.name.as_str(), f.git))
         .collect();
+    #[cfg(unix)]
+    assert_eq!(names, [("A", true), ("b", false), ("link-to-dir", false)]);
+    #[cfg(not(unix))]
     assert_eq!(names, [("A", true), ("b", false)]);
+    assert!(!listing.truncated);
+}
+
+#[test]
+fn listing_truncates_after_sorting_and_filtering_dotfiles() {
+    let root = TempDir::new().unwrap();
+    std::fs::create_dir_all(root.path().join(".hidden-git/.git")).unwrap();
+    for i in 0..(MAX_FOLDERS + 5) {
+        std::fs::create_dir(root.path().join(format!("dir-{i:04}"))).unwrap();
+    }
+    let listing = list_folders(root.path()).unwrap();
+    assert!(listing.truncated);
+    assert_eq!(listing.folders.len(), MAX_FOLDERS);
+    assert_eq!(listing.folders[0].name, "dir-0000");
 }

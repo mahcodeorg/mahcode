@@ -16,6 +16,7 @@ use crate::AppState;
 use crate::error::ServerError;
 use crate::personal::lock::blocks::BlockLog;
 use crate::personal::lock::git;
+use crate::personal::lock::paths::spellings;
 
 use super::store::{Folder, folders_in};
 
@@ -44,10 +45,9 @@ pub(crate) fn refusal(state: &AppState, bot_id: &str, path: &Path) -> Option<Str
     if let Some(why) = BlockLog::new(state, bot_id).protected().refusal(path) {
         return Some(why.replacen("its folder", "it", 1));
     }
-    if NEVER.iter().any(|p| path == Path::new(p))
-        || SYSTEM
-            .iter()
-            .any(|p| path.starts_with(p) || Path::new(p).starts_with(path))
+    let real_forms = |list: &'static [&str]| list.iter().flat_map(|p| spellings(Path::new(p)));
+    if real_forms(&NEVER).any(|p| path == p)
+        || real_forms(&SYSTEM).any(|p| path.starts_with(&p) || p.starts_with(path))
     {
         return Some("it is a system folder".into());
     }

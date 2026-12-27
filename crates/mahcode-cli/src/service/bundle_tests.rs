@@ -268,3 +268,25 @@ fn launchd_runs_the_bundle_executable_and_refresh_tracks_the_installed_binary() 
     assert!(!out.definition_changed);
     assert_eq!(std::fs::read_to_string(&exe).unwrap(), "v2");
 }
+
+#[test]
+fn swap_bundle_dir_rolls_back_when_second_rename_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("mahcode.app");
+    let old = dir.path().join("mahcode.app.old");
+    let missing_staging = dir.path().join("mahcode.app.staging");
+
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("marker"), "original").unwrap();
+
+    let err = swap_bundle_dir(&target, &missing_staging, &old).unwrap_err();
+    assert!(
+        target.is_dir(),
+        "original bundle must be restored after failure: {err}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(target.join("marker")).unwrap(),
+        "original"
+    );
+    assert!(!old.exists(), "backup path should have been moved back");
+}

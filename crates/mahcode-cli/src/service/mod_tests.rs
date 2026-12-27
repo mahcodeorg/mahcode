@@ -179,6 +179,25 @@ fn definition_args_parse_from_plist_and_unit() {
 }
 
 #[test]
+fn definition_arg_matches_exact_flags_only() {
+    let unit = "# ExecStart=/old --port 9999\n\
+                [Service]\n\
+                ExecStart=\"/opt/my apps/mahcode\" serve --portal 1234 --port 4242 --host \"127.0.0.1\"\n";
+    assert_eq!(definition_port(unit), Some(4242));
+    assert_eq!(definition_arg(unit, "--host").as_deref(), Some("127.0.0.1"));
+    assert_eq!(definition_arg(unit, "--por"), None);
+
+    let plist = "<array>\n\
+                   <string>--portal</string>\n\
+                   <string>1234</string>\n\
+                   <string>--port</string>\n\
+                   <string>4343</string>\n\
+                 </array>";
+    assert_eq!(definition_port(plist), Some(4343));
+    assert_eq!(definition_arg(plist, "--por"), None);
+}
+
+#[test]
 fn run_checked_reports_failures() {
     let runner = FakeRunner::new(|_, _| fail(5));
     let err = run_checked(&runner, "launchctl", &["bootstrap", "gui/1"]).unwrap_err();

@@ -12,21 +12,28 @@ mod policy_tests;
 #[cfg(test)]
 mod theme_tests;
 
+use std::cell::RefCell;
 use std::fs;
 use std::process;
+use std::rc::Rc;
+use std::time::Instant;
 
 use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use webkit2gtk::{
-    HardwareAccelerationPolicy, LoadEvent, NavigationPolicyDecision, NavigationPolicyDecisionExt,
-    PolicyDecisionExt, PolicyDecisionType, SettingsExt, URIRequestExt, UserContentManager,
-    WebContext, WebContextExt, WebInspectorExt, WebView, WebViewExt, WebsiteDataManager,
+    HardwareAccelerationPolicy, NavigationPolicyDecision, NavigationPolicyDecisionExt,
+    NetworkError, PermissionRequestExt, PolicyDecisionExt, PolicyDecisionType, SettingsExt,
+    URIRequestExt, UserContentManager, WebContext, WebContextExt, WebInspectorExt, WebView,
+    WebViewExt, WebsiteDataManager,
 };
 
 use crate::config::{APP_VERSION, help_text, icon_candidate_paths, load_config, webkit_data_dir};
-use crate::policy::{NavigationDecision, classify_navigation, offline_html};
+use crate::policy::{
+    CrashTracker, NavigationDecision, classify_navigation, crash_html, is_same_app_origin,
+    offline_html, should_show_offline_page,
+};
 
 const APP_ID: &str = "dev.mahcode.app";
 
@@ -62,7 +69,7 @@ fn main() {
         return;
     }
 
-    glib::set_prgname(Some("mahcode-gui"));
+    glib::set_prgname(Some(APP_ID));
     glib::set_application_name("mahcode");
 
     let flags = if cfg.new_window {
@@ -212,9 +219,21 @@ fn wire_navigation(webview: &WebView, target_url: &str) {
         None
     });
 
+    let perm_url = target_url.to_string();
+    webview.connect_permission_request(move |wv, req| {
+        let current = wv.uri().map(|u| u.to_string()).unwrap_or_default();
+        if is_same_app_origin(&current, &perm_url) {
+            req.allow();
+        } else {
+            req.deny();
+        }
+        true
+    });
+
     let retry_url = target_url.to_string();
     webview.connect_load_failed(move |wv, _event, failed_uri, err| {
-        if failed_uri.starts_with("data:") {
+        let is_cancelled = err.matches(NetworkError::Cancelled);
+        if !should_show_offline_page(failed_uri, &retry_url, is_cancelled) {
             return false;
         }
         let html = offline_html(&retry_url, &err.to_string());
@@ -222,14 +241,15 @@ fn wire_navigation(webview: &WebView, target_url: &str) {
         true
     });
 
+    let crashes = Rc::new(RefCell::new(CrashTracker::default()));
     let recover_url = target_url.to_string();
     webview.connect_web_process_terminated(move |wv, _reason| {
-        wv.load_uri(&recover_url);
-    });
-
-    // Keep track of successful loads without unused warnings.
-    webview.connect_load_changed(|_wv, event| {
-        let _ = matches!(event, LoadEvent::Finished);
+        if crashes.borrow_mut().record_and_should_reload(Instant::now()) {
+            wv.load_uri(&recover_url);
+        } else {
+            let html = crash_html(&recover_url);
+            wv.load_alternate_html(&html, &recover_url, Some(&recover_url));
+        }
     });
 }
 
@@ -247,7 +267,9 @@ fn wire_shortcuts(
         let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
         let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
 
-        if key == gdk::keys::constants::F5 || (ctrl && key == gdk::keys::constants::r) {
+        if key == gdk::keys::constants::F5
+            || (ctrl && (key == gdk::keys::constants::r || key == gdk::keys::constants::R))
+        {
             if shift {
                 wv.reload_bypass_cache();
             } else {
@@ -255,15 +277,21 @@ fn wire_shortcuts(
             }
             return glib::Propagation::Stop;
         }
-        if ctrl && (key == gdk::keys::constants::plus || key == gdk::keys::constants::equal) {
+        if ctrl
+            && (key == gdk::keys::constants::plus
+                || key == gdk::keys::constants::equal
+                || key == gdk::keys::constants::KP_Add)
+        {
             wv.set_zoom_level((wv.zoom_level() + 0.1).min(3.0));
             return glib::Propagation::Stop;
         }
-        if ctrl && key == gdk::keys::constants::minus {
+        if ctrl
+            && (key == gdk::keys::constants::minus || key == gdk::keys::constants::KP_Subtract)
+        {
             wv.set_zoom_level((wv.zoom_level() - 0.1).max(0.5));
             return glib::Propagation::Stop;
         }
-        if ctrl && key == gdk::keys::constants::_0 {
+        if ctrl && (key == gdk::keys::constants::_0 || key == gdk::keys::constants::KP_0) {
             wv.set_zoom_level(1.0);
             return glib::Propagation::Stop;
         }
@@ -276,7 +304,7 @@ fn wire_shortcuts(
             }
             return glib::Propagation::Stop;
         }
-        if ctrl && key == gdk::keys::constants::q {
+        if ctrl && (key == gdk::keys::constants::q || key == gdk::keys::constants::Q) {
             app.quit();
             return glib::Propagation::Stop;
         }

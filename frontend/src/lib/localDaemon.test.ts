@@ -41,6 +41,11 @@ describe('probeLocal', () => {
     expect(await probeLocal([LOOPBACK_URL])).toEqual({ kind: 'token', baseUrl: LOOPBACK_URL });
   });
 
+  it('treats HTTP 429 as transient/retryable instead of requesting a token', async () => {
+    serve(() => new Response('', { status: 429 }));
+    expect(await probeLocal([LOOPBACK_URL])).toEqual({ kind: 'absent' });
+  });
+
   it('tells a server that refuses this app from no server at all', async () => {
     serve((_url, init) => {
       if (init?.mode === 'no-cors') return new Response('', { status: 200 });

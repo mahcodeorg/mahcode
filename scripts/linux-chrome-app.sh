@@ -13,9 +13,27 @@ load_local_env "$PROJECT_ROOT"
 
 if [[ -z "${MAHCODE_URL:-}" && -f "${XDG_CONFIG_HOME:-$HOME/.config}/mahcode/daemon.env" ]]; then
     # Read HOST/PORT defaults from daemon.env without overriding explicit env.
-    while IFS='=' read -r k v; do
-        [[ -z "$k" || "$k" == \#* ]] && continue
-        v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        # Trim leading whitespace and optional `export ` prefix.
+        line="${line#"${line%%[![:space:]]*}"}"
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        line="${line#export }"
+        line="${line#"${line%%[![:space:]]*}"}"
+        [[ "$line" == *=* ]] || continue
+        k="${line%%=*}"
+        v="${line#*=}"
+        # Trim trailing whitespace on key and surrounding whitespace on value.
+        k="${k%"${k##*[![:space:]]}"}"
+        v="${v#"${v%%[![:space:]]*}"}"
+        v="${v%"${v##*[![:space:]]}"}"
+        if [[ "$v" == \"*\" ]]; then
+            v="${v#\"}"
+            v="${v%\"}"
+        elif [[ "$v" == \'*\' ]]; then
+            v="${v#\'}"
+            v="${v%\'}"
+        fi
         case "$k" in
             HOST) HOST="${HOST:-$v}" ;;
             PORT) PORT="${PORT:-$v}" ;;
@@ -24,7 +42,12 @@ if [[ -z "${MAHCODE_URL:-}" && -f "${XDG_CONFIG_HOME:-$HOME/.config}/mahcode/dae
 fi
 
 HOST="${HOST:-127.0.0.1}"
-[[ "$HOST" == "0.0.0.0" ]] && HOST="127.0.0.1"
+case "$HOST" in
+    0.0.0.0 | localhost) HOST="127.0.0.1" ;;
+    :: | "[::]") HOST="[::1]" ;;
+    \[*\]) ;;
+    *:*) HOST="[$HOST]" ;;
+esac
 PORT="${PORT:-4040}"
 TARGET_URL="${1:-${MAHCODE_URL:-http://${HOST}:${PORT}}}"
 

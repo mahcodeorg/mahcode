@@ -21,7 +21,7 @@ import { BotStep } from './BotStep';
 import { recordsText } from '../utility/utilityNotes';
 import type { CheckState } from '../utility/UtilityPanel';
 import { UtilityStep } from './UtilityStep';
-import { choices, defaultChoice, defaultModelFor, loadDraft, saveDraft, type Choice, type Draft } from './setupModel';
+import { choices, defaultChoice, defaultModelFor, folderSlug, loadDraft, saveDraft, type Choice, type Draft } from './setupModel';
 
 const TITLES = ['Your AI', 'Utility models', 'Your first bot'];
 /** Model discovery can be slow right after mahcode starts. */
@@ -55,6 +55,8 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const asked = useRef(new Set<string>());
+  const checkGenRef = useRef(0);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -95,6 +97,9 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   const refresh = async () => {
     setRefreshing(true);
     setLooks(0);
+    checkGenRef.current += 1;
+    asked.current.clear();
+    setChecks({});
     await api.refreshModels().catch(() => undefined);
     await load();
     if (alive.current) setRefreshing(false);
@@ -110,17 +115,18 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   const privateModel = draft.same && general && !recordsText(general) ? general : pickedPrivate;
 
   // Ask each shown model for one word, so a dead or unreachable one is seen.
-  const asked = useRef(new Set<string>());
   useEffect(() => {
     if (draft.step !== 1) return;
+    const gen = checkGenRef.current;
     for (const id of [general, privateModel]) {
       if (!id || asked.current.has(id)) continue;
       asked.current.add(id);
-      const set = (state: CheckState) => alive.current && setChecks((c) => ({ ...c, [id]: state }));
+      const set = (state: CheckState) =>
+        alive.current && checkGenRef.current === gen && setChecks((c) => ({ ...c, [id]: state }));
       set('checking');
       checkModel(client, id).then(
         (result) => set(result.ok ? 'ok' : 'failed'),
-        () => set(undefined),
+        () => set('failed'),
       );
     }
   }, [client, draft.step, general, privateModel]);
@@ -168,8 +174,8 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
         bot = await createPersonalBot(request);
       } else {
         const path = draft.folder === 'existing' ? draft.path.trim() : undefined;
-        // A second try after a failure must not make a second folder.
-        const key = path ?? 'new';
+        // A second try after a failure must not make a second folder for the same name.
+        const key = path ?? `new:${folderSlug(request.name)}`;
         let projectId = draft.project?.key === key ? draft.project.id : null;
         if (!projectId) {
           const { project } = await createFirstProject(client, { name: path ? '' : request.name, path });
