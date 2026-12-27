@@ -147,3 +147,4 @@ try {
     Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
 }
 Write-Output 'All installer checks passed.'
+exit 0  # the failures provoked above must not become the step's exit code
