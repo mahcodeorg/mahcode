@@ -180,7 +180,9 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
     draft.general === undefined
       ? (saved?.general ?? (!saved?.general_off ? (setup?.free_models[0] ?? null) : null))
       : draft.general;
-  const pickedPrivate = draft.private === undefined ? (saved?.private ?? null) : draft.private;
+  const wantedPrivate = draft.private === undefined ? (saved?.private ?? null) : draft.private;
+  // A recording model is never carried into Private, even one saved earlier.
+  const pickedPrivate = wantedPrivate && recordsText(wantedPrivate) ? null : wantedPrivate;
   const privateModel = draft.same && general && !recordsText(general) ? general : pickedPrivate;
 
   // Ask each shown model for one word, so a dead or unreachable one is seen.

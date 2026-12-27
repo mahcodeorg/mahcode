@@ -160,7 +160,8 @@ function nextAction(
       if (status !== 'ready') return 'The free models are turned off or not listed.';
       return (
         <>
-          No account needed. The companies behind them may record what you send, so don’t use them for private or work code (
+          No account needed. Which company runs a free model can change, and it may log what you send and use it to improve its
+          services, so don’t use these for private or work code (
           <ExternalLink href={KILO_TERMS}>Kilo</ExternalLink>, <ExternalLink href={NVIDIA_TERMS}>NVIDIA</ExternalLink>).
         </>
       );

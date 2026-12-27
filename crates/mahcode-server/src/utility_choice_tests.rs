@@ -180,3 +180,22 @@ async fn a_chat_on_a_free_model_may_use_it_for_its_own_jobs() {
     let both = [bot.session_id, other.session_id];
     assert_eq!(crate::combine_runner::resolve_combine_model(&fx.state, &both), None);
 }
+
+#[test]
+fn every_free_kilo_name_counts_as_recording() {
+    for id in [
+        "kilo/kilo-auto/free",
+        "kilo/kilo-auto/free#high",
+        "kilo/openrouter/free",
+        "kilo/upstage/solar-mini-4-5-free",
+        "kilo/reflection/beam-contributor",
+        "kilo/nvidia/nemotron-3.5-super-vl:free",
+    ] {
+        assert!(super::records_text(id), "{id}");
+    }
+    assert!(!super::records_text("kilo/kilo-auto/balanced"));
+    assert!(!super::records_text("wirellm/main"));
+    // The model onboarding suggests first is one of them.
+    let suggested = crate::onboarding::free_models(|_| true);
+    assert!(suggested.iter().all(|id| super::records_text(id)));
+}
