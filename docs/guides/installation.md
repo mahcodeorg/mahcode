@@ -127,7 +127,10 @@ block it.
 - autostart and `mahcode server` (the background service): start mahcode yourself after signing in;
 - a tray icon and the desktop app: mahcode runs in a browser window;
 - `mahcode update`;
-- background commands stop when mahcode stops or restarts (on Linux and macOS they keep running).
+- background commands stop when mahcode stops or restarts (on Linux and macOS they keep running);
+- programs that an AI tool (Claude Code, Codex, Antigravity) starts during a turn, such as a dev
+  server or an editor, are closed when that turn ends. Links opened in a browser that is already
+  running stay open. Start long-running programs yourself, for example in mahcode's terminal.
 
 The agent's shell commands run in Git Bash when Git for Windows is installed, else in PowerShell.
 

@@ -146,6 +146,12 @@ try {
     $log = Join-Path $env:MAHCODE_DATA_DIR 'logs\server.log'
     Assert (Wait-For { (Get-Content -Raw $log) -match 'mahcode server listening' } 10) 'the server output is in the log'
 
+    # The window and the server do not depend on each other.
+    Get-Process -Name msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Assert (Wait-For { -not (Get-Process -Name msedge -ErrorAction SilentlyContinue) } 15) 'the Edge window is closed'
+    Start-Sleep -Seconds 2
+    Assert ((Get-Server).Count -eq 1 -and (Test-Healthy)) 'closing the window leaves the server running'
+
     $first = $running[0].Id
     Start-Process $startLink
     Start-Sleep -Seconds 5
@@ -163,9 +169,16 @@ try {
     # Stop through its Start menu entry. A killed server leaves its PID file.
     $pidFile = Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'
     Assert (Test-Path $pidFile) 'the server has a PID file'
+    # A window of the user's own, next to mahcode's.
+    Start-Process msedge -ArgumentList '--new-window', 'about:blank'
+    Start-Sleep -Seconds 5
+    $edge = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" |
+        Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.ProcessId })
+    Assert ($edge.Count -gt 0) 'Edge is open'
     Start-Process $stopLink
     Assert (Wait-For { (Get-Server).Count -eq 0 }) 'Stop mahcode ends the server'
     Assert (-not (Test-Path $pidFile)) 'it shut down cleanly (removed its PID file)'
+    Assert (@($edge | Where-Object { -not (Get-Process -Id $_ -ErrorAction SilentlyContinue) }).Count -eq 0) 'stopping leaves Edge open'
     Assert (Wait-For { Get-MessageBox } 15) 'and says so in a message box'
     Get-MessageBox | Stop-Process
     Assert (Wait-For { -not (Get-Process -Name mahcode-launcher -ErrorAction SilentlyContinue) } 10) 'no launcher is left'
