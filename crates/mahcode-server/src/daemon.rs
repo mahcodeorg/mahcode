@@ -374,6 +374,8 @@ pub async fn start_server(
         processes,
         terminals,
     };
+    // So the first opening of the model picker already knows who is signed out.
+    crate::engine_status::refresh_if_stale(&state);
     crate::utility_model::apply_saved_concurrency(&state);
     // Marks a daemon already in use, before anything can be deleted.
     if let Err(error) = crate::onboarding::progress(&state.db) {

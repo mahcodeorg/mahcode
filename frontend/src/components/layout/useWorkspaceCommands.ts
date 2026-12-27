@@ -1,7 +1,7 @@
 // Workspace-level slash-command actions (`/new`, `/sessions`, `/refresh-models`,
 // `/exit`) plus the refreshed model catalog they produce.
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, SessionRecord } from '../../api/types';
 import type { WorkspaceCommandActions } from '../session/useSlashCommands';
@@ -36,6 +36,8 @@ export function useWorkspaceCommands({
   exit: () => void;
 }): { commands: WorkspaceCommandActions; models: ModelInfo[] } {
   const [refreshed, setRefreshed] = useState<ModelInfo[] | null>(null);
+  // A newer list from the workspace replaces what `/refresh-models` returned.
+  useEffect(() => setRefreshed(null), [baseModels]);
 
   const newSession = useCallback(async () => {
     if (!active?.project_id && !active?.workspace_id) throw new Error('current session has no project');

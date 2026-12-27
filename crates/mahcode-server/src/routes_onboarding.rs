@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
+use crate::engine_status::STATUSES;
 use crate::error::ServerError;
 use crate::onboarding::{self, Engine, Listing, Progress};
 use crate::utility_model::{require_api_model, utility_call};
@@ -57,8 +58,11 @@ struct Setup {
 }
 
 async fn setup(State(state): State<AppState>) -> Result<Json<Setup>, ServerError> {
+    let check = STATUSES.begin();
+    let engines = onboarding::engines().await;
+    STATUSES.record(check.ticket, &engines);
     Ok(Json(Setup {
-        engines: onboarding::engines().await,
+        engines,
         default_model: state.default_model.clone(),
         utility_model: state.db.get_preference(HANDOFF_MODEL_PREF_KEY)?,
         free_models: onboarding::free_models(|id| state.model_is_available(id)),

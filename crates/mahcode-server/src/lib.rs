@@ -178,6 +178,8 @@ mod utility_choice;
 mod db_utility;
 mod db_utility_memory;
 mod routes_utility_models;
+mod engine_status;
+mod routes_engine_status;
 mod onboarding;
 pub mod routes_modules;
 mod routes_onboarding;

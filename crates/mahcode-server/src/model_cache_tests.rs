@@ -393,3 +393,27 @@ async fn discovery_keeps_configured_model_and_still_discovers_siblings() {
     assert_eq!(floor.base_url, format!("http://{addr}/v1"));
     assert_eq!(floor.name, "DeepSeek Floor");
 }
+
+#[test]
+fn replacing_one_engines_models_keeps_the_others() {
+    let model = |id: &str| DiscoveredModel {
+        id: id.to_string(),
+        name: id.to_string(),
+        base_url: "cli://test".to_string(),
+        api_key: None,
+        headers: BTreeMap::new(),
+        context_window_tokens: None,
+        reasoning: false,
+        reasoning_efforts: Vec::new(),
+        vision: None,
+    };
+    let current: BTreeMap<_, _> = ["claude-code/old", "codex/default", "wirellm/main"]
+        .into_iter()
+        .map(|id| (id.to_string(), model(id)))
+        .collect();
+    let next = with_engine_models(&current, "claude-code", vec![model("claude-code/new")]);
+    assert_eq!(
+        next.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["claude-code/new", "codex/default", "wirellm/main"]
+    );
+}
