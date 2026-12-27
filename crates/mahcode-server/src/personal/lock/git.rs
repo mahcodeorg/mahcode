@@ -86,7 +86,35 @@ fn identity(repo: &Path) -> Option<Repo> {
         let meta = std::fs::symlink_metadata(repo.join(".git")).ok()?;
         Some((repo.to_str()?.to_string(), meta.dev(), meta.ino()))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use std::os::windows::io::AsRawHandle as _;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+            FILE_READ_ATTRIBUTES, GetFileInformationByHandle,
+        };
+
+        let file = std::fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(repo.join(".git"))
+            .ok()?;
+        // SAFETY: an all-zero struct is valid as an output buffer for `GetFileInformationByHandle`.
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: `file` owns the handle for the duration of the call and `info` is valid.
+        let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+        if ok == 0 {
+            return None;
+        }
+        let file_index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+        Some((
+            repo.to_str()?.to_string(),
+            u64::from(info.dwVolumeSerialNumber),
+            file_index,
+        ))
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         Some((repo.to_str()?.to_string(), 0, 0))
     }

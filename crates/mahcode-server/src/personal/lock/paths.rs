@@ -163,8 +163,41 @@ pub(crate) fn spellings(path: &Path) -> [PathBuf; 2] {
 pub(crate) fn places(path: &Path) -> Vec<PathBuf> {
     match path.canonicalize() {
         Ok(real) => vec![real],
-        Err(_) => spellings(path).into(),
+        Err(_) => {
+            #[cfg(windows)]
+            {
+                let mut out = vec![path.to_path_buf()];
+                if let Some(real) = canonicalize_existing_ancestor(path)
+                    .or_else(|| path.is_absolute().then(|| resolve(path)).flatten())
+                {
+                    out.push(real);
+                }
+                out
+            }
+            #[cfg(not(windows))]
+            {
+                spellings(path).into()
+            }
+        }
     }
+}
+
+/// Canonicalize the longest existing ancestor of `path` and rejoin its missing
+/// suffix so Windows 8.3 short paths (e.g. `RUNNER~1`) expand consistently even
+/// when the leaf does not exist yet.
+#[cfg(windows)]
+fn canonicalize_existing_ancestor(path: &Path) -> Option<PathBuf> {
+    let mut missing = Vec::new();
+    let mut cur = path;
+    while !cur.exists() {
+        missing.push(cur.file_name()?.to_os_string());
+        cur = cur.parent()?;
+    }
+    let mut real = cur.canonicalize().ok()?;
+    for part in missing.into_iter().rev() {
+        real.push(part);
+    }
+    Some(real)
 }
 
 /// Places a lock folder must not contain, and places it must not be in.

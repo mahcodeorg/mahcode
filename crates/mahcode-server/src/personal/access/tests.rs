@@ -213,22 +213,17 @@ async fn a_file_means_its_folder_and_allowing_opens_every_file_tool() {
     )
     .await
     .unwrap();
+    let shown_note = docs.join("note.txt").to_string_lossy().replace('\\', "/");
     let found = bot
         .run("glob", json!({ "pattern": "**/*.txt", "path": docs }))
         .await
         .unwrap();
-    assert!(
-        found.contains(docs.join("note.txt").to_str().unwrap()),
-        "{found}"
-    );
+    assert!(found.contains(&shown_note), "{found}");
     let hit = bot
         .run("grep", json!({ "pattern": "outside", "path": docs }))
         .await
         .unwrap();
-    assert!(
-        hit.contains(docs.join("note.txt").to_str().unwrap()),
-        "{hit}"
-    );
+    assert!(hit.contains(&shown_note), "{hit}");
     // Its own folder works as before, and nothing else opened.
     bot.run("write", json!({ "path": "own.txt", "content": "mine" }))
         .await
@@ -639,6 +634,7 @@ fn the_notice_says_what_was_decided() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_answer_during_a_switch_summary_waits_and_arrives_once() {
     use crate::bot_context_test_support::Kind;

@@ -386,6 +386,17 @@ async fn locked_bot_refusal_surfaces_windows_reason_only_on_windows() {
     use crate::telegram::deliver;
 
     let (both, nova, _, fox) = crowd().await;
+    // Windows test fixtures unlock personal bots so unrelated Telegram tests
+    // can run; lock `nova` explicitly to exercise the locked-bot refusal.
+    both.chat
+        .state
+        .db
+        .lock()
+        .execute(
+            "UPDATE bots SET permissions = ?2 WHERE id = ?1",
+            rusqlite::params![nova.id, serde_json::to_string(&BotPermissions::new_bot()).unwrap()],
+        )
+        .unwrap();
     let win = deliver::locked_turn_refusal(&both.chat.state, nova.session_id, "windows");
     assert!(win.is_some_and(|r| r.contains("Windows")), "{win:?}");
     assert_eq!(

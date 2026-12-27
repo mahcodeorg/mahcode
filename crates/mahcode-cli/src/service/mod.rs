@@ -185,7 +185,8 @@ impl ServiceSpec {
         if let Some(path) = env_file::get(&self.env, "PATH") {
             return path.to_string();
         }
-        let home = self.home.display();
+        let home = self.home.display().to_string();
+        let home = home.trim_end_matches('/');
         [
             "/opt/homebrew/bin".to_string(),
             "/opt/homebrew/sbin".to_string(),
