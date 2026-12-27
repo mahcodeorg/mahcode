@@ -15,6 +15,7 @@
   - `claude_code_models_probe.rs` (`run_probe`, which pipes stdin) now uses `crate::child_tree::prepare` and keeps `crate::child_tree::adopt` alive for the probe's lifetime.
   - Confirmed `external_turn.rs` only builds commands (`finish_command`); its sole spawn caller `dispatch_external.rs` already calls `child_tree::prepare` and `child_tree::adopt`. `claude_auth.rs` (`from_login_shell`) remains `#[cfg(unix)]` and untouched.
 - **Tests:** Added `output_collects_child_stdout_and_status` and `#[cfg(windows)] dropping_output_future_terminates_grandchild` in `crates/mahcode-server/src/child_tree_tests.rs`.
+- **Job-lifetime policy (Windows):** Keeping Option A (`KILL_ON_JOB_CLOSE` without breakaway) for the first Windows release. Possible future follow-up: if closing cold-started GUI apps or background processes on normal turn completion annoys users, release the job without killing on normal turn exit (matching Linux) and kill only on stop, error, or daemon shutdown — noting the leak trade-off (orphaned background servers/subprocesses left behind by a turn would survive until manually stopped or logout).
 
 ### Windows `child_tree` Job-owned guard, grandchild tests & CLI/glob fixes (2026-12-27)
 
