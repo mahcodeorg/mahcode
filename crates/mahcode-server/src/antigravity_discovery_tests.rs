@@ -148,6 +148,14 @@ fn parse_agy_login_status_handles_signed_in_signed_out_and_unknown_flag() {
         parse_agy_login_status(false, Some(1), "unrecognized command 'login'"),
         AntigravityAuthStatus::Unknown
     );
+    assert_eq!(
+        parse_agy_login_status(false, Some(1), "invalid subcommand 'login'"),
+        AntigravityAuthStatus::Unknown
+    );
+    assert_eq!(
+        parse_agy_login_status(false, Some(1), "Usage: agy [OPTIONS]"),
+        AntigravityAuthStatus::Unknown
+    );
 }
 
 #[cfg(unix)]

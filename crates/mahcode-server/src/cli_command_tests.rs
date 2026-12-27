@@ -88,6 +88,15 @@ fn resolves_npm_cmd_shim_against_sibling_node() {
     .expect("write shim");
 
     let resolved = resolve_npm_cmd_shim(&shim_path).expect("resolved shim");
-    assert_eq!(resolved.0, node_bin);
+    if cfg!(windows) {
+        assert!(
+            resolved.0.to_string_lossy().eq_ignore_ascii_case(&node_bin.to_string_lossy()),
+            "expected node path {}, got {}",
+            node_bin.display(),
+            resolved.0.display()
+        );
+    } else {
+        assert_eq!(resolved.0, node_bin);
+    }
     assert_eq!(resolved.1, script);
 }

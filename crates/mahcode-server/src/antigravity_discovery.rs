@@ -44,10 +44,12 @@ pub fn parse_agy_login_status(
     let lower = combined_output.to_ascii_lowercase();
     if lower.contains("unknown command")
         || lower.contains("unrecognized")
+        || lower.contains("invalid subcommand")
         || lower.contains("unknown flag")
         || lower.contains("unknown option")
         || lower.contains("invalid option")
         || lower.contains("unexpected argument")
+        || lower.contains("usage: agy")
     {
         return AntigravityAuthStatus::Unknown;
     }

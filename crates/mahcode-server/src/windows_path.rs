@@ -74,14 +74,16 @@ pub(crate) fn fresh_path_dirs() -> Vec<PathBuf> {
         if let Ok(proc_path) = std::env::var("PATH") {
             lists.push(proc_path);
         }
-        if let Some(user_path) = read_registry_path(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, "Environment") {
-            lists.push(expand_windows_env(&user_path));
+        if let Some((user_path, is_expand)) =
+            read_registry_path(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, "Environment")
+        {
+            lists.push(if is_expand { expand_windows_env(&user_path) } else { user_path });
         }
-        if let Some(machine_path) = read_registry_path(
+        if let Some((machine_path, is_expand)) = read_registry_path(
             windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE,
             r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
         ) {
-            lists.push(expand_windows_env(&machine_path));
+            lists.push(if is_expand { expand_windows_env(&machine_path) } else { machine_path });
         }
         merge_windows_path_lists(&lists)
     }
@@ -132,7 +134,7 @@ fn to_wide_null(s: &str) -> Vec<u16> {
 fn read_registry_path(
     root: windows_sys::Win32::System::Registry::HKEY,
     subkey: &str,
-) -> Option<String> {
+) -> Option<(String, bool)> {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Registry::{
         KEY_READ, REG_EXPAND_SZ, REG_SZ, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
@@ -186,7 +188,7 @@ fn read_registry_path(
     let words_read = (actual_bytes as usize) / 2;
     let slice = &buf[..words_read.min(buf.len())];
     let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
-    Some(String::from_utf16_lossy(&slice[..end]))
+    Some((String::from_utf16_lossy(&slice[..end]), reg_type == REG_EXPAND_SZ))
 }
 
 #[cfg(windows)]
