@@ -7,9 +7,12 @@
 //! Results are kept in an in-process [`AntigravityQuotaCache`] with a 60s TTL
 //! and stale-while-revalidate behavior.
 
+#[cfg(any(unix, test))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+#[cfg(any(unix, test))]
+use std::time::SystemTime;
 
 use axum::http::StatusCode;
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -36,6 +39,7 @@ const QUOTA_METHOD: &str =
 pub type DiscoveredServer = (u16, String);
 
 /// Extract the value of a `--flag` (or `--flag=value`) from a command line.
+#[cfg(any(unix, test))]
 fn flag_value(line: &str, flag: &str) -> Option<String> {
     let eq_prefix = format!("{}=", flag);
     let mut parts = line.split_whitespace();
@@ -54,6 +58,7 @@ fn flag_value(line: &str, flag: &str) -> Option<String> {
 ///
 /// Returns `(pid, https_port, csrf_token)`. When `--https_server_port` is `0`
 /// the caller must resolve the real listening port via [`resolve_real_port`].
+#[cfg(any(unix, test))]
 fn parse_language_server_line(line: &str) -> Option<(u32, u16, String)> {
     let mut fields = line.split_whitespace();
     let pid: u32 = fields.next()?.parse().ok()?;
@@ -67,6 +72,7 @@ fn parse_language_server_line(line: &str) -> Option<(u32, u16, String)> {
 /// On macOS this parses `lsof -nP -iTCP -sTCP:LISTEN -p <pid> -FpPn`. On
 /// Linux it falls back to `ss -ltnp` and matches the PID. Only loopback
 /// listeners are preferred; any non-zero listener is accepted.
+#[cfg(unix)]
 async fn resolve_real_port(pid: u32) -> Option<u16> {
     if let Some(port) = resolve_real_port_macos(pid).await {
         return Some(port);
@@ -75,6 +81,7 @@ async fn resolve_real_port(pid: u32) -> Option<u16> {
 }
 
 /// macOS: parse `lsof -nP -a -iTCP -sTCP:LISTEN -p <pid> -FpPn`.
+#[cfg(unix)]
 async fn resolve_real_port_macos(pid: u32) -> Option<u16> {
     let output = tokio::process::Command::new("lsof")
         .args([
@@ -94,6 +101,7 @@ async fn resolve_real_port_macos(pid: u32) -> Option<u16> {
 }
 
 /// Parse `lsof -FpPn` output for TCP LISTEN ports belonging to `pid`.
+#[cfg(any(unix, test))]
 pub(crate) fn parse_lsof_listen_ports(text: &str, pid: u32) -> Option<u16> {
     let mut current_pid: Option<u32> = None;
     let mut ports: Vec<(bool, u16)> = Vec::new();
@@ -126,6 +134,7 @@ pub(crate) fn parse_lsof_listen_ports(text: &str, pid: u32) -> Option<u16> {
 }
 
 /// Linux best-effort: parse `ss -ltnp` and match the PID.
+#[cfg(unix)]
 async fn resolve_real_port_linux(pid: u32) -> Option<u16> {
     let output = tokio::process::Command::new("ss")
         .args(["-ltnp"])
@@ -162,11 +171,13 @@ async fn resolve_real_port_linux(pid: u32) -> Option<u16> {
     prefer_loopback(ports)
 }
 
+#[cfg(any(unix, test))]
 fn is_loopback_host(host: &str) -> bool {
     host == "127.0.0.1" || host == "[::1]" || host == "::1"
 }
 
 /// Prefer a loopback listener (`127.0.0.1` or `[::1]`), fall back to the first non-zero port.
+#[cfg(any(unix, test))]
 fn prefer_loopback(candidates: Vec<(bool, u16)>) -> Option<u16> {
     candidates
         .iter()
@@ -177,6 +188,7 @@ fn prefer_loopback(candidates: Vec<(bool, u16)>) -> Option<u16> {
 
 /// Discovery file written by Antigravity `language_server` under
 /// `~/.gemini/antigravity/daemon/*.json`.
+#[cfg(any(unix, test))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DaemonDiscoveryFile {
@@ -188,6 +200,7 @@ struct DaemonDiscoveryFile {
 }
 
 /// Parse a `language_server` daemon discovery JSON file into `(pid, https_port, csrf_token)`.
+#[cfg(any(unix, test))]
 fn parse_daemon_discovery(contents: &str) -> Option<(u32, u16, String)> {
     let parsed: DaemonDiscoveryFile = serde_json::from_str(contents).ok()?;
     if parsed.pid == 0 || parsed.https_port == 0 || parsed.csrf_token.trim().is_empty() {
@@ -197,6 +210,7 @@ fn parse_daemon_discovery(contents: &str) -> Option<(u32, u16, String)> {
 }
 
 /// Default Antigravity daemon discovery directory (`~/.gemini/antigravity/daemon`).
+#[cfg(unix)]
 fn default_daemon_dir() -> Option<PathBuf> {
     mahcode_core::platform::home_dir().map(|home| {
         home.join(".gemini")
@@ -206,6 +220,7 @@ fn default_daemon_dir() -> Option<PathBuf> {
 }
 
 /// Check whether `pid` is currently running.
+#[cfg(unix)]
 async fn is_pid_alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
@@ -222,6 +237,7 @@ async fn is_pid_alive(pid: u32) -> bool {
 
 /// Discover a live `language_server` from `dir/*.json` (newest mtime first),
 /// verifying each candidate's `pid` via `pid_alive`.
+#[cfg(any(unix, test))]
 pub(crate) async fn discover_from_daemon_dir<F, Fut>(
     dir: &Path,
     pid_alive: F,

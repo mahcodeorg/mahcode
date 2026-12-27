@@ -77,10 +77,18 @@ pub fn home_dir_from(
 }
 
 /// Searches the current process `PATH` for an executable matching `name`.
+///
+/// Empty `PATH` segments are skipped so `PATH=""` (or leading/trailing/repeated
+/// separators) never searches the current working directory.
 #[must_use]
 pub fn find_executable_in_path(name: &str) -> Option<PathBuf> {
     let path_var = std::env::var_os("PATH")?;
-    find_executable_in_dirs(name, std::env::split_paths(&path_var))
+    find_executable_in_path_var(name, &path_var)
+}
+
+pub(crate) fn find_executable_in_path_var(name: &str, path_var: &OsStr) -> Option<PathBuf> {
+    let dirs = std::env::split_paths(path_var).filter(|d| !d.as_os_str().is_empty());
+    find_executable_in_dirs(name, dirs)
 }
 
 /// Searches `dirs` in order for an executable matching `name`.

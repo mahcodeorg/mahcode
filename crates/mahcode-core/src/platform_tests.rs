@@ -1,6 +1,6 @@
 use super::{
-    executable_candidates, find_executable_in_dirs, find_executable_in_dirs_with, home_dir_from,
-    is_windows_batch_script,
+    executable_candidates, find_executable_in_dirs, find_executable_in_dirs_with,
+    find_executable_in_path_var, home_dir_from, is_windows_batch_script,
 };
 use std::ffi::OsStr;
 use std::fs;
@@ -226,4 +226,29 @@ fn find_executable_in_dirs_checks_order_and_exec_bit() {
         find_executable_in_dirs("missing-bin", [tmp.path().to_path_buf()]),
         None
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn find_executable_in_path_var_skips_empty_segments() {
+    let tmp = TempDirGuard::new("mahcode-platform-empty-path");
+    let exec = tmp.path().join("only-in-cwd");
+    fs::write(&exec, "#!/bin/sh\n").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&exec).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&exec, perms).unwrap();
+    }
+
+    // Empty PATH must never search the current working directory.
+    assert_eq!(find_executable_in_path_var("only-in-cwd", OsStr::new("")), None);
+    assert_eq!(find_executable_in_path_var("only-in-cwd", OsStr::new("::")), None);
+
+    // Valid directory still resolves normally.
+    let found = find_executable_in_path_var(
+        "only-in-cwd",
+        &std::env::join_paths([Path::new(""), tmp.path()]).unwrap(),
+    );
+    assert_eq!(found, Some(exec));
 }

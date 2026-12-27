@@ -18,6 +18,7 @@
 //! The token is never logged or persisted.
 
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::time::Duration;
 
 use tokio::sync::OnceCell;
@@ -29,6 +30,7 @@ pub const ALIAS_VAR: &str = "CLAUDE_OAUTH_TOKEN";
 /// Path override for the token file.
 pub const FILE_VAR: &str = "CLAUDE_CODE_OAUTH_TOKEN_FILE";
 
+#[cfg(unix)]
 const SHELL_TIMEOUT: Duration = Duration::from_secs(5);
 const BEGIN: &str = "__MAHCODE_TOKEN_BEGIN__";
 const END: &str = "__MAHCODE_TOKEN_END__";
