@@ -161,6 +161,11 @@ pub async fn run_gh_raw<S: AsRef<OsStr>>(
     args: &[S],
     options: &GhRunOptions,
 ) -> Result<GhOutput, GhError> {
+    if crate::personal::lock::git::holds(repo) {
+        return Err(GhError::Spawn(std::io::Error::other(
+            "gh is not run in a personal bot's folder",
+        )));
+    }
     let bin = options
         .gh_bin
         .as_deref()
@@ -176,6 +181,7 @@ pub async fn run_gh_raw<S: AsRef<OsStr>>(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
+    crate::child_tree::prepare(&mut cmd);
     let mut child = cmd.spawn().map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
             GhError::Missing
@@ -183,6 +189,7 @@ pub async fn run_gh_raw<S: AsRef<OsStr>>(
             GhError::Spawn(err)
         }
     })?;
+    let tree_guard = crate::child_tree::adopt(&mut child).map_err(GhError::Spawn)?;
 
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
@@ -198,6 +205,7 @@ pub async fn run_gh_raw<S: AsRef<OsStr>>(
             (exit.code(), false)
         }
         _ = tokio::time::sleep(options.timeout) => {
+            tree_guard.kill();
             let _ = child.kill().await;
             let _ = child.wait().await;
             (None, true)
@@ -271,3 +279,7 @@ fn tail_lossy(bytes: &[u8], max_bytes: usize) -> String {
     }
     String::from_utf8_lossy(&bytes[start..]).trim().to_string()
 }
+
+#[cfg(test)]
+#[path = "gh_runner_tests.rs"]
+mod gh_runner_tests;

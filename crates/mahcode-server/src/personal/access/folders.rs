@@ -29,9 +29,10 @@ pub(crate) struct Shared {
 
 /// Places that hold sockets of other programs, or are not a user's folder.
 const NEVER: [&str; 4] = ["/run", "/var", "/var/run", "/tmp"];
-const SYSTEM: [&str; 9] = [
-    "/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib", "/run", "/var/run",
-];
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    mahcode_core::platform::path_is_within(a, b) && mahcode_core::platform::path_is_within(b, a)
+}
 
 /// The real path of the bot's own folder.
 pub(crate) fn own_folder(state: &AppState, bot_id: &str) -> Option<PathBuf> {
@@ -45,9 +46,20 @@ pub(crate) fn refusal(state: &AppState, bot_id: &str, path: &Path) -> Option<Str
     if let Some(why) = BlockLog::new(state, bot_id).protected().refusal(path) {
         return Some(why.replacen("its folder", "it", 1));
     }
-    let real_forms = |list: &'static [&str]| list.iter().flat_map(|p| spellings(Path::new(p)));
-    if real_forms(&NEVER).any(|p| path == p)
-        || real_forms(&SYSTEM).any(|p| path.starts_with(&p) || p.starts_with(path))
+    let system_dirs = {
+        let mut dirs = mahcode_core::platform::system_protected_dirs();
+        #[cfg(not(windows))]
+        dirs.extend(["/run", "/var/run"].into_iter().map(PathBuf::from));
+        dirs
+    };
+    if NEVER
+        .iter()
+        .flat_map(|p| spellings(Path::new(p)))
+        .any(|p| same_path(path, &p))
+        || system_dirs.iter().flat_map(|p| spellings(p)).any(|p| {
+            mahcode_core::platform::path_is_within(path, &p)
+                || mahcode_core::platform::path_is_within(&p, path)
+        })
     {
         return Some("it is a system folder".into());
     }
@@ -60,7 +72,10 @@ pub(crate) fn refusal(state: &AppState, bot_id: &str, path: &Path) -> Option<Str
         .iter()
         .filter_map(|other| Path::new(other).canonicalize().ok())
         .filter(|other| Some(other) != own.as_ref())
-        .any(|other| other.starts_with(path) || path.starts_with(&other));
+        .any(|other| {
+            mahcode_core::platform::path_is_within(&other, path)
+                || mahcode_core::platform::path_is_within(path, &other)
+        });
     overlaps.then(|| "it is, holds or is inside another bot's folder".into())
 }
 
@@ -105,7 +120,7 @@ pub(crate) fn usable(state: &AppState, bot_id: &str) -> Vec<Shared> {
 pub(crate) fn covering<'a>(shared: &'a [Shared], path: &Path, write: bool) -> Option<&'a Shared> {
     shared
         .iter()
-        .find(|s| path.starts_with(&s.path) && (s.write || !write))
+        .find(|s| mahcode_core::platform::path_is_within(path, &s.path) && (s.write || !write))
 }
 
 /// Share the real folder `path`, merging what it makes redundant. `exact` sets
@@ -124,10 +139,12 @@ pub(crate) fn insert(
         || (!exact
             && existing
                 .iter()
-                .any(|f| f.path == text && f.write && !f.stale));
+                .any(|f| same_path(Path::new(&f.path), path) && f.write && !f.stale));
     for folder in &existing {
         let other = Path::new(&folder.path);
-        if other == path || other.starts_with(path) && (write || !folder.write) {
+        if same_path(other, path)
+            || mahcode_core::platform::path_is_within(other, path) && (write || !folder.write)
+        {
             conn.execute(
                 "UPDATE bot_folders SET removed_at = ?2 WHERE id = ?1",
                 params![folder.id, now],

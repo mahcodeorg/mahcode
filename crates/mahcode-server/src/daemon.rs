@@ -493,7 +493,7 @@ pub async fn start_server(
     bot_auto_compact.abort();
     bot_idle_compact.abort();
     relay.stop();
-    telegram.stop();
+    telegram.stop().await;
     result?;
     Ok(())
 }

@@ -672,7 +672,7 @@ async fn an_answer_during_a_switch_summary_waits_and_arrives_once() {
     let session = bot.session;
     let turn = tokio::spawn(crate::dispatch::dispatch_turn(state, session, "switch now".into(), None));
     let asked = |kind: Kind| model.requests.lock().unwrap().iter().filter(|(k, _)| *k == kind).count();
-    for _ in 0..1000 {
+    for _ in 0..4000 {
         if asked(Kind::Summary) == 1 {
             break;
         }

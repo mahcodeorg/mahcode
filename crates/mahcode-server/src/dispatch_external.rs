@@ -399,12 +399,23 @@ pub(crate) async fn run_external_turn(
         }
     }
 
+    crate::child_tree::prepare(&mut cmd);
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(err) => {
             let bin_name = engine.binary_name();
             tracing::error!(%session_id, error = %err, binary = %bin_name, "failed to spawn external engine");
             let error = format!("failed to start external agent '{bin_name}': {err}. Make sure '{bin_name}' is installed in your PATH.");
+            fail_to_start(&state, session_id, "spawn_failed", error);
+            return;
+        }
+    };
+    let _tree_guard = match crate::child_tree::adopt(&mut child) {
+        Ok(guard) => guard,
+        Err(err) => {
+            let bin_name = engine.binary_name();
+            tracing::error!(%session_id, error = %err, binary = %bin_name, "failed to adopt external engine into process tree");
+            let error = format!("failed to start external agent '{bin_name}': {err}.");
             fail_to_start(&state, session_id, "spawn_failed", error);
             return;
         }
@@ -454,6 +465,7 @@ pub(crate) async fn run_external_turn(
         tokio::select! {
             _ = cancel_token.cancelled() => {
                 tracing::info!(%session_id, "external engine turn cancelled by user");
+                _tree_guard.kill();
                 let _ = child.kill().await;
                 if let Some(task) = &stderr_task { task.abort(); }
                 turn.accum.flush(&state, session_id);
@@ -471,6 +483,7 @@ pub(crate) async fn run_external_turn(
             }
             () = force_requested.forced() => {
                 if steers.force(&mut turn, &mut stdin).await == Forced::EndProcess {
+                    _tree_guard.kill();
                     let _ = child.kill().await;
                     ended_to_deliver = true;
                     break;

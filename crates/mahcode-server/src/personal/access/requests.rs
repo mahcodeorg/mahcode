@@ -44,11 +44,13 @@ pub(crate) fn asked_folder(own: &Path, raw: &str) -> Result<PathBuf, String> {
     if raw.is_empty() {
         return Err("`path` is required".into());
     }
-    let expanded = match raw.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => mahcode_core::platform::home_dir()
-            .unwrap_or_default()
-            .join(rest.trim_start_matches('/')),
-        _ => own.join(raw),
+    let expanded = if raw == "~"
+        || raw.starts_with("~/")
+        || (cfg!(windows) && raw.starts_with(r"~\"))
+    {
+        mahcode_core::platform::expand_tilde(raw)
+    } else {
+        own.join(raw)
     };
     let real = expanded
         .canonicalize()
@@ -93,7 +95,7 @@ pub(crate) fn ask(
     };
     let own = folders::own_folder(state, &bot.id).ok_or("your own folder is missing")?;
     let path = asked_folder(&own, raw)?;
-    if path.starts_with(&own) {
+    if mahcode_core::platform::path_is_within(&path, &own) {
         return Err("that is inside your own folder: you already have it".into());
     }
     if let Some(why) = folders::refusal(state, &bot.id, &path) {

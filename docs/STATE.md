@@ -17,6 +17,31 @@
 - **Windows (run 52129593094, `windows-installer`):** package built (23 MB zip); all installer checks pass in PowerShell 5.1 and 7. The full `windows` run 52129593161 still fails on tests (server 8, cli 18/19, as before).
 - **Not tested:** `release.yml` itself (no tag), download from GitHub, SmartScreen, a Windows without Visual C++, ARM64.
 
+### Windows server security fixes & cross-platform `gh_runner` refusal (2026-12-27)
+
+- **Security — protected folders & `git::holds` on Windows:**
+  - Switched raw `starts_with` / equality path containment checks to `mahcode_core::platform::path_is_within` in `personal/access/folders.rs` (`refusal`, `covering`, `insert`), `personal/access/requests.rs` (`ask`), `personal/access/routes.rs` (`add`), `personal/lock/git.rs` (`planted`, `holds`), and `personal/lock/tools.rs` (`reach`). Fixes Windows `\\?\` verbatim prefix mismatches for `protected_folders_can_neither_be_asked_for_nor_added`, `git_is_never_run_in_a_bot_folder`, `git_is_not_run_in_a_repository_the_bot_may_have_made`, and `a_file_means_its_folder_and_allowing_opens_every_file_tool`, keeping Linux/macOS behavior identical.
+- **Security (ALL OSes) — `gh_runner::run_gh_raw` refusal:**
+  - Added the same `crate::personal::lock::git::holds(repo)` refusal as `git_runner::run_git_env` in `crates/mahcode-server/src/gh_runner.rs` (intended on Linux, macOS, and Windows because `gh` can invoke `git` in a bot-writable folder). Added unit test `gh_is_never_run_in_a_personal_bot_folder` in `crates/mahcode-server/src/gh_runner_tests.rs`.
+- **Remaining Windows server test fixes (run `52120649198`):**
+  - `personal/access/routes.rs`: `is_full_folder_path` now accepts Windows absolute paths and `~\` under `#[cfg(windows)]` (Unix unchanged), fixing `the_owner_manages_the_list_and_overlaps_are_merged`.
+  - `personal/lock/paths_tests.rs`: gated the Unix `/a/b` root-relative assertions in `link_target_base_handles_windows_root_relative_and_drive_relative` with `#[cfg(unix)]`.
+  - `personal/engines_tests.rs`: normalized `\` to `/` when asserting the `locked-engines/{session}/gemini` suffix in `locked_antigravity_has_its_own_config_and_no_tool_of_its_own`.
+  - `personal/access/tests.rs`: increased the summary wait loop in `an_answer_during_a_switch_summary_waits_and_arrives_once` from 5s (1,000 × 5ms) to 20s (4,000 × 5ms) to tolerate loaded CI runners without changing product code.
+- **Telegram locked-bot refusal on Windows:**
+  - Added `locked_turn_refusal` in `crates/mahcode-server/src/telegram/deliver.rs` (untouched `telegram/requests.rs`) so when a locked personal bot turn is refused on Windows, Telegram surfaces the real Windows refusal reason instead of `"Your message could not be delivered. Open mahcode to see why."`. Added unit test `locked_bot_refusal_surfaces_windows_reason_only_on_windows` in `crates/mahcode-server/src/telegram/tests_personal_chat.rs`.
+- **Privacy route gate test:**
+  - `crates/mahcode-server/src/privacy/gate_tests.rs`: checked `!path.strip_prefix(root)...contains("test")` relative to `src/` instead of the full absolute path so worktrees with `"test"` in their directory name do not hide source files.
+- **Gates (Linux):** `./scripts/check-naming.sh` clean · `nice -n 10 cargo clippy --workspace --all-targets -- -D warnings` passed · `nice -n 10 cargo test -p mahcode-server --lib -- personal gh_runner privacy::gate_tests telegram` 252 passed, 0 failed, 0 ignored. Not pushed to `origin/main` yet.
+
+### Telegram: a stop no longer repeats a request (2026-12-27)
+
+- **Cause:** `send_prompt` ran inside the watcher task, which a stop aborted. Between Telegram taking a message and mahcode saving its `message_id`, that lost the id, so folder requests, questions and permission requests were sent again after a restart.
+- **Fix:** the send and the save run on their own task, and `TelegramHandle::stop` (now async) waits up to 5 s for it (`Timing::stop_wait`). Past that, or after a crash, the request is sent again rather than lost.
+- **Race run:** `a_request_survives_a_restart`, 900 runs, 14 at a time: 252 failures before, 0 after.
+- **Gates:** `./scripts/ci-test.sh` 3,560 passed, 0 failed, 1 ignored (after merging `7d87412d`); clippy `--all-targets -D warnings` and `check-naming.sh` clean.
+- **Open:** `privacy::switch::deliver_due` can still repeat the "now private" notice after a stop; answers (`settle`) and daemon replies (`poll`) can still be lost by one.
+
 ### Windows: `mahcode-server` tests compile and mostly pass (2026-12-27)
 
 - **Fixed on Windows:** downloads and upload pieces followed symlinks, and Telegram sent hard-linked files (now refused as on Unix); image paths with a drive letter in messages were never attached; a Markdown image path lost a separator (`\.`); `glob` and `grep` now show paths with `/`; saving into a bot's folder says it is unsupported. Message text naming a network share is no longer probed.
@@ -2260,3 +2285,14 @@ non-empty content. Not yet fixed.
 - A project bot with an empty or blank description gets `instructions_excerpt` there instead: the first 200 characters of its instructions on one line, cut at a word end where possible, with `…` when cut; `description` is then empty. Personal bots (the only ones that can be private) never get it.
 - A received `send_message` shows the model only its text, not the sender, so the line asks for the sender's session id.
 - Gates on the tree merged with `origin/main` (c82a6c62): `cargo check`, `cargo test --workspace` 3499 passed, clippy `-D warnings`, file length, `check-naming.sh`. `a_request_survives_a_restart` (Telegram) failed once under full load, then passed alone 6/6 and in the next full run.
+
+### Windows job objects wired into engines, MCP, web provider, git, and gh (2026-12-27)
+
+- Added `crates/mahcode-server/src/child_tree.rs` (with sibling `child_tree_tests.rs`): wraps `mahcode_tools::process_tree::{prepare, adopt, kill}` in a `ChildTreeGuard` whose `Drop` terminates the Windows job object. On Unix it is a zero-sized no-op so Linux/macOS spawning, signaling, and process-group behavior is unchanged.
+- Wired `prepare` / `adopt` / `kill` (and guard lifetime) into:
+  - External CLI engines: `crates/mahcode-server/src/dispatch_external.rs` (cancel, forced end, early return/drop).
+  - MCP stdio servers: `crates/mahcode-server/src/mcp_client/transport.rs` (`StdioClient` field and `Drop`).
+  - Managed web provider subprocess: `crates/mahcode-server/src/web_provider/client.rs` (`DonsetchClient` field and `Drop`). No subprocess spawns exist in `crates/mahcode-provider/`.
+  - `git` and `gh` runners: `crates/mahcode-server/src/git_runner.rs` and `crates/mahcode-server/src/gh_runner.rs` (timeout and cancelled-future drop).
+- Note on Windows `.cmd`/`.bat` engines: `std::process::Command` wraps `.cmd`/`.bat` in `cmd.exe`, which starts suspended with `CREATE_NO_WINDOW`, joins the job before resuming, and keeps its launched engine inside the same job.
+- Gates (on Linux): `./scripts/check-naming.sh` clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test -p mahcode-server --lib -- dispatch_external external_ mcp_client git_runner gh_runner child_tree` 179 passed, 0 failed. Windows runtime job-object termination was not executed on this Linux host.

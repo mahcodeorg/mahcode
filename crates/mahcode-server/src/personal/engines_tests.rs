@@ -86,7 +86,8 @@ fn locked_antigravity_has_its_own_config_and_no_tool_of_its_own() {
         BotPermissions { commands: true, browser: true, mcp: true, ..BotPermissions::new_bot() };
     let list = args(ExternalEngineKind::Antigravity, &policy(everything), session, &Host::default());
     let dir = list.iter().find_map(|a| a.strip_prefix("--gemini_dir=")).unwrap();
-    assert!(dir.ends_with(&format!("locked-engines/{session}/gemini")), "{dir}");
+    let normalized = dir.replace('\\', "/");
+    assert!(normalized.ends_with(&format!("locked-engines/{session}/gemini")), "{dir}");
     assert!(list.contains(&"--no-server".to_string()));
     assert_eq!(after(&list, "--agent"), "locked");
     assert!(!list.iter().any(|a| a == "--dangerously-skip-permissions"));

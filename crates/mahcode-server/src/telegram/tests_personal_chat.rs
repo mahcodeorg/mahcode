@@ -380,3 +380,25 @@ async fn a_folder_that_cannot_take_a_file_is_said_and_the_file_still_arrives() {
     both.told(ANNA, "I could not save bill.pdf").await;
     assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
 }
+
+#[tokio::test]
+async fn locked_bot_refusal_surfaces_windows_reason_only_on_windows() {
+    use crate::telegram::deliver;
+
+    let (both, nova, _, fox) = crowd().await;
+    let win = deliver::locked_turn_refusal(&both.chat.state, nova.session_id, "windows");
+    assert!(win.is_some_and(|r| r.contains("Windows")), "{win:?}");
+    assert_eq!(
+        deliver::locked_turn_refusal(&both.chat.state, nova.session_id, "linux"),
+        None
+    );
+    assert_eq!(
+        deliver::locked_turn_refusal(&both.chat.state, nova.session_id, "macos"),
+        None
+    );
+    // Non-locked (project) bot is unaffected even on Windows.
+    assert_eq!(
+        deliver::locked_turn_refusal(&both.chat.state, fox.session_id, "windows"),
+        None
+    );
+}

@@ -113,14 +113,17 @@ fn link_target_base_handles_windows_root_relative_and_drive_relative() {
     use super::paths::link_target_base;
 
     // Unix keeps exact existing behavior.
-    assert_eq!(
-        link_target_base(Path::new("/a/b"), Path::new("/etc/passwd"), false),
-        Some(PathBuf::from("/"))
-    );
-    assert_eq!(
-        link_target_base(Path::new("/a/b"), Path::new("rel/file"), false),
-        Some(PathBuf::from("/a/b"))
-    );
+    #[cfg(unix)]
+    {
+        assert_eq!(
+            link_target_base(Path::new("/a/b"), Path::new("/etc/passwd"), false),
+            Some(PathBuf::from("/"))
+        );
+        assert_eq!(
+            link_target_base(Path::new("/a/b"), Path::new("rel/file"), false),
+            Some(PathBuf::from("/a/b"))
+        );
+    }
 
     // Windows rejects drive-relative targets (`C:foo`).
     assert_eq!(

@@ -19,7 +19,11 @@ struct Asked {
 
 impl Asked {
     async fn start() -> Self {
-        let both = Both::start().await;
+        Self::start_with(timing()).await
+    }
+
+    async fn start_with(timing: Timing) -> Self {
+        let both = Both::start_with(timing).await;
         let nova = both.bot("Nova");
         Self {
             both,
@@ -231,6 +235,60 @@ async fn a_request_survives_a_restart() {
         .filter(|(_, t)| t.contains(&docs))
         .count();
     assert_eq!(sent, 1, "not sent again after the restart");
+}
+
+/// How often the folder `path` was asked about.
+fn asked_times(side: &FakeTelegram, path: &str) -> usize {
+    let sent = side.sent();
+    sent.iter().filter(|(_, t)| t.contains(path)).count()
+}
+
+#[tokio::test]
+async fn a_stop_between_sending_and_saving_waits_for_the_save() {
+    let mut asked = Asked::start().await;
+    let docs = asked.folder("docs");
+    let fake = asked.both.chat.fake.clone();
+    let answer = fake.hold_sends();
+    let request = asked.ask(&docs);
+    // Telegram has the message; mahcode has not heard its id yet.
+    let (_, buttons) = card(&fake, &docs).await;
+    let handle = asked.both.chat.handle.clone();
+    let stop = tokio::spawn(async move { handle.stop().await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!stop.is_finished(), "the stop waits for the send");
+    answer.add_permits(100);
+    stop.await.unwrap();
+
+    asked.both.chat.restart().await;
+    fake.press(OWNER, OWNER, &data_of(&buttons, "Allow"));
+    eventually("closed", || {
+        edits(&fake).iter().any(|e| e.contains("<b>Allowed</b>"))
+    })
+    .await;
+    assert_eq!(asked.request(&request.id).status, Status::Allowed);
+    assert_eq!(asked_times(&fake, &docs), 1);
+}
+
+#[tokio::test]
+async fn a_send_without_an_answer_does_not_hang_the_stop_and_is_repeated() {
+    let mut asked = Asked::start_with(Timing {
+        stop_wait: Duration::from_millis(100),
+        ..timing()
+    })
+    .await;
+    let docs = asked.folder("docs");
+    let fake = asked.both.chat.fake.clone();
+    let answer = fake.hold_sends();
+    asked.ask(&docs);
+    card(&fake, &docs).await;
+    tokio::time::timeout(Duration::from_secs(3), asked.both.chat.handle.stop())
+        .await
+        .expect("the stop gives up");
+
+    answer.add_permits(100);
+    asked.both.chat.restart().await;
+    // Whether the first one arrived is unknown, so it is not lost.
+    eventually("sent again", || asked_times(&fake, &docs) == 2).await;
 }
 
 #[tokio::test]
