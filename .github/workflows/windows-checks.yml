@@ -1,0 +1,176 @@
+# Native Windows (MSVC) build and tests. Called by windows.yml (branches) and by
+# release.yml (before publishing).
+name: windows-checks
+
+on:
+  workflow_call:
+    inputs:
+      source-bundle:
+        type: string
+        default: ""
+
+jobs:
+  msvc:
+    name: msvc (${{ matrix.eol }} checkout)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # `crlf` is what Git for Windows does by default (core.autocrlf=true);
+        # `lf` matches Linux CI, so the difference is down to line endings.
+        eol: [lf, crlf]
+    env:
+      CARGO_TERM_COLOR: never
+      RUST_BACKTRACE: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Line ending setting
+        run: git config --global core.autocrlf ${{ matrix.eol == 'crlf' }}
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ inputs.source-bundle }}
+
+      - name: Line endings in the checkout
+        run: |
+          count=$(git ls-files --eol | grep -c 'w/crlf' || true)
+          echo "core.autocrlf=$(git config core.autocrlf): $count files checked out with CRLF" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.eol }}
+          cache-on-failure: true
+
+      - name: cargo check
+        run: |
+          mkdir -p .tmp/windows
+          cargo check --workspace --all-targets --keep-going --message-format=short 2>&1 |
+            tee .tmp/windows/check.log
+
+      - name: cargo check (browser feature)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo check -p mahcode-cli --features browser --all-targets --keep-going \
+            --message-format=short 2>&1 | tee .tmp/windows/check-browser.log
+
+      - name: cargo clippy
+        if: ${{ !cancelled() }}
+        run: |
+          cargo clippy --workspace --keep-going --message-format=short -- -D warnings 2>&1 |
+            tee .tmp/windows/clippy.log
+
+      - name: cargo test, crate by crate
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          mkdir -p .tmp/windows
+          failed=0
+          for dir in crates/*/; do
+            crate=$(basename "$dir")
+            log=.tmp/windows/test-$crate.log
+            echo "::group::$crate"
+            # Output goes to a file, not a pipe: a process left behind by a
+            # test would otherwise keep the pipe open and hang the step.
+            if cargo test -p "$crate" --no-fail-fast --no-run >"$log" 2>&1; then
+              timeout -k 30 15m cargo test -p "$crate" --no-fail-fast >>"$log" 2>&1
+              status=$?
+              case $status in
+                0) result=passed ;;
+                124 | 137) result="timed out" ;;
+                *) result=failed ;;
+              esac
+            else
+              result="did not compile"
+              status=1
+              # Some test target is broken; the library's own tests may still run.
+              if cargo test -p "$crate" --lib --no-run >>"$log" 2>&1; then
+                timeout -k 30 15m cargo test -p "$crate" --lib >>"$log" 2>&1
+                result="did not compile (library tests ran)"
+              fi
+            fi
+            cat "$log"
+            echo "::endgroup::"
+            echo "$crate: $result"
+            echo "$result" >".tmp/windows/result-$crate"
+            [ "$status" -eq 0 ] || failed=1
+          done
+          exit $failed
+
+      # The steps above run in Git Bash, which puts `sh` and the Unix tools on
+      # PATH and sets HOME. A user's machine has neither.
+      - name: Without Git's Unix tools and HOME
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $env:PATH = ($env:PATH -split ';' |
+            Where-Object { $_ -and $_ -notmatch '\\Git\\(usr|bin|mingw64)|msys|mingw|cygwin' }) -join ';'
+          Remove-Item Env:HOME -ErrorAction SilentlyContinue
+          $left = Get-Command sh, ls, sleep, cat -CommandType Application -ErrorAction SilentlyContinue
+          if ($left) { throw "Unix tools are still on PATH: $($left.Source -join ', ')" }
+          New-Item -ItemType Directory -Force .tmp/windows | Out-Null
+          $failed = @()
+          foreach ($test in @(
+              '-p mahcode-tools',
+              '-p mahcode-server --test windows_processes',
+              '-p mahcode-cli --test windows_shutdown')) {
+            Write-Output "::group::cargo test $test"
+            cargo test $test.Split(' ') --no-fail-fast 2>&1 | Tee-Object -Append .tmp/windows/native.log
+            if ($LASTEXITCODE -ne 0) { $failed += $test }
+            Write-Output '::endgroup::'
+          }
+          if ($failed) { throw "failed: $($failed -join '; ')" }
+
+      - name: Summary per crate
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          cd .tmp/windows || exit 0
+          # Errors reported in a crate's own files, or "not reached" when cargo
+          # never got to it because a dependency failed.
+          compile() {
+            [ -f "$1" ] || { echo "not run"; return; }
+            n=$(grep -E "^crates[\\/]$2[\\/].*: error" "$1" | sort -u | wc -l)
+            if [ "$n" -gt 0 ]; then echo "$n errors"
+            elif grep -qE "^ +(Checking|Compiling) $2 v" "$1"; then echo ok
+            else echo "not reached"; fi
+          }
+          {
+            echo
+            echo "| crate | check | clippy | tests | passed | failed | ignored |"
+            echo "|---|---|---|---|---|---|---|"
+            for dir in ../../crates/*/; do
+              crate=$(basename "$dir")
+              counts=$(grep -h '^test result:' "test-$crate.log" 2>/dev/null |
+                awk '{p+=$4; f+=$6; i+=$8} END {printf "%d | %d | %d", p, f, i}')
+              echo "| $crate | $(compile check.log "$crate") | $(compile clippy.log "$crate") |" \
+                "$(cat "result-$crate" 2>/dev/null || echo 'not run') | $counts |"
+            done
+            echo
+            echo "Failed builds (all steps):"
+            echo '```'
+            grep -hE '^error: (could not compile|failed to run custom build command)' ./*.log |
+              sed -E 's/ due to .*//' | sort -u
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-logs-${{ matrix.eol }}
+          path: .tmp/windows/*.log
+          include-hidden-files: true
+          retention-days: 14
+          overwrite: true

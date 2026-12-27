@@ -1,0 +1,27 @@
+# Switches a checkout to the commit being released. The Release button makes the
+# version commit before testing and passes it between jobs as a git bundle,
+# because it is pushed only after everything passed. Without a bundle (test runs
+# and pushed tags) the checkout is already right.
+name: release-source
+description: Check out the commit being released
+inputs:
+  bundle:
+    description: Name of the artifact holding source.bundle, or empty
+    default: ""
+runs:
+  using: composite
+  steps:
+    - if: inputs.bundle != ''
+      uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.bundle }}
+        path: ${{ runner.temp }}/source-bundle
+
+    - if: inputs.bundle != ''
+      shell: bash
+      run: |
+        # In a container job the workspace belongs to another user.
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        git fetch -q "$RUNNER_TEMP/source-bundle/source.bundle" HEAD
+        git checkout -q --detach FETCH_HEAD
+        git log --oneline -1

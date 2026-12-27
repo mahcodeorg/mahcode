@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The Release button starts this for its version commit: a push made by a
+  # workflow starts nothing by itself.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,6 +32,9 @@ jobs:
 
       - name: Naming check
         run: ./scripts/check-naming.sh
+
+      - name: Release script tests
+        run: ./scripts/test-release-scripts.sh
 
       - name: cargo check
         run: cargo check --workspace

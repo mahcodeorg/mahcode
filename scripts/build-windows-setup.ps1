@@ -1,6 +1,7 @@
 # Build mahcode-<version>-x86_64-pc-windows-msvc-setup.exe. Run it after
 # scripts/package-windows.ps1, which builds mahcode.exe. Used by
-# .github/workflows/release.yml and windows-installer.yml.
+# .github/workflows/release.yml and windows-installer.yml
+# (both through windows-package.yml).
 # -Version builds a setup that calls itself another version, for testing upgrades.
 param([string]$OutDir = '.', [string]$Version)
 

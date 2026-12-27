@@ -1,30 +1,128 @@
+# Makes a release: tests on Linux, macOS and Windows, builds all files, and
+# publishes them at once. See docs/guides/releasing.md.
+#
+#   Run workflow, "test" (default)  everything except publishing; files are kept
+#                                   as workflow artifacts for a few days
+#   Run workflow, patch/minor/major from main: bumps the version, and pushes the
+#                                   commit and tag only after all checks passed
+#   push of a v* tag                releases that tag (scripts/release.sh)
 name: release
 
 on:
   push:
     tags: ["v*"]
+    # TEMPORARY: a test run for the branch that adds this file.
+    branches: ["mahcode/release-automation"]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: '"test" publishes nothing; the others bump the version and release'
+        type: choice
+        options: [test, patch, minor, major]
+        default: test
 
 permissions:
   contents: read
 
+# Publishing runs queue behind each other; test runs do not block them.
 concurrency:
-  group: release-${{ github.sha }}
+  group: >-
+    ${{ (github.ref_type == 'tag' || (inputs.release != '' && inputs.release != 'test'))
+    && 'release-publish' || format('release-test-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read # the state of main's CI, and whether `apple-release` exists
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }} # test, tag or button
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+      short-sha: ${{ steps.plan.outputs.short-sha }}
+      bundle: ${{ steps.plan.outputs.bundle }}
+      retention: ${{ steps.plan.outputs.retention }}
+      apple: ${{ steps.apple.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          bundle=""
+          retention=14
+          publish=true
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            mode=tag
+            ./scripts/version.sh check
+            expected="v$(tr -d '[:space:]' < VERSION)"
+            if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+              echo "::error::tag '$GITHUB_REF_NAME' does not match VERSION '$expected'"
+              exit 1
+            fi
+          elif [[ -n "$RELEASE" && "$RELEASE" != "test" ]]; then
+            mode=button
+            bundle=source-bundle
+            ./scripts/release-prepare.sh "$RELEASE" "$RUNNER_TEMP/source.bundle"
+          else
+            mode=test
+            publish=false
+            retention=3
+          fi
+          version="$(tr -d '[:space:]' < VERSION)"
+          {
+            echo "mode=$mode"
+            echo "publish=$publish"
+            echo "version=$version"
+            echo "short-sha=$(git rev-parse --short=7 HEAD)"
+            echo "bundle=$bundle"
+            echo "retention=$retention"
+          } >> "$GITHUB_OUTPUT"
+          echo "**$mode** run for v$version ($(git rev-parse HEAD))" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.bundle != ''
+        with:
+          name: source-bundle
+          path: ${{ runner.temp }}/source.bundle
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+      # Naming an environment in a job creates it, so ask first.
+      - id: apple
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if out="$(gh api "repos/$GITHUB_REPOSITORY/environments/apple-release" 2>&1)"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif grep -q 'HTTP 404' <<< "$out"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            note="No notarized DMG: this repository has no \`apple-release\` environment."
+            echo "::notice title=DMG skipped::$note"
+            echo "$note" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$out" >&2
+            exit 1
+          fi
+
   gates:
+    needs: plan
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Verify version sync and tag match
-        run: |
-          ./scripts/version.sh check
-          expected="v$(tr -d '[:space:]' < VERSION)"
-          if [ "${GITHUB_REF_NAME}" != "${expected}" ]; then
-            echo "error: tag '${GITHUB_REF_NAME}' does not match VERSION '${expected}'" >&2
-            exit 1
-          fi
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ needs.plan.outputs.bundle }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -32,8 +130,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Version sync
+        run: ./scripts/version.sh check
+
       - name: Naming check
         run: ./scripts/check-naming.sh
+
+      - name: Release script tests
+        run: ./scripts/test-release-scripts.sh
 
       - name: cargo check
         run: cargo check --workspace
@@ -44,24 +148,61 @@ jobs:
       - name: cargo test
         run: ./scripts/ci-test.sh
 
+  test-macos:
+    needs: plan
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ needs.plan.outputs.bundle }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: cargo clippy
+        run: cargo clippy --workspace -- -D warnings
+
+      - name: cargo test
+        run: ./scripts/ci-test.sh
+
+  test-windows:
+    needs: plan
+    uses: ./.github/workflows/windows-checks.yml
+    with:
+      source-bundle: ${{ needs.plan.outputs.bundle }}
+
   # Linux binaries are built inside Debian 12 (glibc 2.36) so they also run on
   # older distributions than the runner's own Ubuntu.
   build-linux:
-    needs: gates
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
-            strip_flags: ""
           - target: aarch64-unknown-linux-gnu
             runner: ubuntu-24.04-arm
-            strip_flags: ""
     runs-on: ${{ matrix.runner }}
     container: rust:1-bookworm
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ needs.plan.outputs.bundle }}
 
       # The speech engine (voice messages) is C++ built with CMake; the desktop
       # app needs GTK 3 and WebKitGTK 4.1, and rsvg-convert for its icon.
@@ -92,7 +233,7 @@ jobs:
       - name: Package release archive
         shell: bash
         run: |
-          strip ${{ matrix.strip_flags }} target/release/mahcode
+          strip target/release/mahcode
           ver="$(tr -d '[:space:]' < VERSION)"
           stage="mahcode-${ver}-${{ matrix.target }}"
           mkdir -p "${stage}"
@@ -115,26 +256,42 @@ jobs:
           rsvg-convert -w 256 -h 256 macos/AppIcon.svg -o "${stage}/mahcode.png"
           tar -czf "${stage}.tar.gz" "${stage}"
 
+      - name: Smoke test the packaged files
+        shell: bash
+        run: |
+          ver="$(tr -d '[:space:]' < VERSION)"
+          out=.tmp/smoke-unpack
+          mkdir -p "$out"
+          tar -xzf "mahcode-${ver}-${{ matrix.target }}.tar.gz" -C "$out"
+          tar -xzf "mahcode-gui-${ver}-${{ matrix.target }}.tar.gz" -C "$out"
+          ./scripts/smoke-server.sh "$out/mahcode-${ver}-${{ matrix.target }}/mahcode" "$ver"
+          if ldd "$out/mahcode-gui-${ver}-${{ matrix.target }}/mahcode-gui" | grep 'not found'; then
+            echo "::error::the desktop app misses libraries"
+            exit 1
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
-          path: |
-            mahcode-*.tar.gz
-            mahcode-*.zip
+          path: mahcode-*.tar.gz
           if-no-files-found: error
-          retention-days: 1
+          retention-days: ${{ needs.plan.outputs.retention }}
+          overwrite: true
 
   build-macos:
-    needs: gates
-    strategy:
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            runner: macos-latest
-            strip_flags: "-x"
-    runs-on: ${{ matrix.runner }}
+    needs: plan
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      TARGET: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ needs.plan.outputs.bundle }}
 
       - uses: actions/setup-node@v4
         with:
@@ -156,11 +313,10 @@ jobs:
         run: cargo build --release --locked --bin mahcode
 
       - name: Package release archive
-        shell: bash
         run: |
-          strip ${{ matrix.strip_flags }} target/release/mahcode
+          strip -x target/release/mahcode
           ver="$(tr -d '[:space:]' < VERSION)"
-          stage="mahcode-${ver}-${{ matrix.target }}"
+          stage="mahcode-${ver}-${TARGET}"
           mkdir -p "${stage}"
           cp target/release/mahcode README.md "${stage}/"
           for f in LICENSE LICENSE-MIT LICENSE-APACHE; do
@@ -177,129 +333,264 @@ jobs:
           "$(brew --prefix)/bin/bash" scripts/macos-app.sh --skip-web --no-dmg
           ver="$(tr -d '[:space:]' < VERSION)"
           # ditto keeps the signature, permissions and extended attributes.
-          ditto -c -k --keepParent target/macos/mahcode.app "mahcode-app-${ver}-${{ matrix.target }}.zip"
+          ditto -c -k --keepParent target/macos/mahcode.app "mahcode-app-${ver}-${TARGET}.zip"
+
+      - name: Smoke test the packaged files
+        run: |
+          ver="$(tr -d '[:space:]' < VERSION)"
+          out=.tmp/smoke-unpack
+          mkdir -p "$out"
+          tar -xzf "mahcode-${ver}-${TARGET}.tar.gz" -C "$out"
+          ./scripts/smoke-server.sh "$out/mahcode-${ver}-${TARGET}/mahcode" "$ver"
+          ditto -x -k "mahcode-app-${ver}-${TARGET}.zip" "$out"
+          codesign --verify --strict --deep "$out/mahcode.app"
+          [ "$(plutil -extract CFBundleShortVersionString raw "$out/mahcode.app/Contents/Info.plist")" = "$ver" ]
+          [ "$(lipo -archs "$out/mahcode.app/Contents/MacOS/mahcode")" = "arm64" ]
+          test -f "$out/mahcode.app/Contents/Resources/web/index.html"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.target }}
+          name: release-${{ env.TARGET }}
           path: |
             mahcode-*.tar.gz
             mahcode-*.zip
           if-no-files-found: error
-          retention-days: 1
+          retention-days: ${{ needs.plan.outputs.retention }}
+          overwrite: true
 
-  publish:
-    needs: [build-linux, build-macos]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          pattern: release-*
-          merge-multiple: true
+  # The Windows zip and setup file, with the installer checks.
+  windows:
+    needs: plan
+    uses: ./.github/workflows/windows-package.yml
+    with:
+      source-bundle: ${{ needs.plan.outputs.bundle }}
+      retention-days: ${{ fromJSON(needs.plan.outputs.retention) }}
 
-      # All or nothing: a missing daemon or app asset fails the release.
-      - name: Generate SHA256SUMS
-        working-directory: dist
-        run: |
-          ver="${GITHUB_REF_NAME#v}"
-          assets=()
-          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
-            assets+=("mahcode-${ver}-${target}.tar.gz" "mahcode-gui-${ver}-${target}.tar.gz")
-          done
-          assets+=("mahcode-${ver}-aarch64-apple-darwin.tar.gz" "mahcode-app-${ver}-aarch64-apple-darwin.zip")
-          sha256sum "${assets[@]}" > SHA256SUMS
-
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "${GITHUB_REF_NAME}" dist/* \
-            --repo "${GITHUB_REPOSITORY}" \
-            --title "${GITHUB_REF_NAME}" \
-            --generate-notes
-
-  # Windows is added after the release is published, so it can neither delay
-  # nor fail the Linux and macOS files. `publish` must not `need` this job.
-  build-windows:
-    needs: gates
-    runs-on: windows-latest
+  # The notarized disk image. Optional: the release goes out without it, and
+  # scripts/release-add-dmg.sh adds one made elsewhere.
+  dmg:
+    needs: plan
+    if: needs.plan.outputs.apple == 'true'
+    runs-on: macos-latest
     timeout-minutes: 90
+    continue-on-error: true
+    environment: apple-release
     steps:
+      - id: secrets
+        env:
+          APPLE_DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          missing=()
+          for name in APPLE_DEVELOPER_ID_CERT_P12_BASE64 APPLE_DEVELOPER_ID_CERT_PASSWORD \
+            APPLE_NOTARY_KEY_P8_BASE64 APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER_ID; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -eq 0 ]; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            note="No notarized DMG: \`apple-release\` lacks ${missing[*]}."
+            echo "::notice title=DMG skipped::$note"
+            echo "$note" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.secrets.outputs.complete == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        if: steps.secrets.outputs.complete == 'true'
+        with:
+          bundle: ${{ needs.plan.outputs.bundle }}
 
       - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.complete == 'true'
         with:
           node-version: "22"
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Before any key is on disk: npm runs third-party scripts.
+      - name: Build the Web UI
+        if: steps.secrets.outputs.complete == 'true'
+        run: |
+          brew install bash
+          npm --prefix frontend ci
+          npm --prefix frontend run build
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows-release
+      - name: Sign and notarize
+        if: steps.secrets.outputs.complete == 'true'
+        env:
+          CERT_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          MAHCODE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          MAHCODE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          umask 077
+          keys="$RUNNER_TEMP/signing"
+          mkdir -p "$keys"
+          printf '%s' "$CERT_P12_BASE64" | base64 --decode > "$keys/cert.p12"
+          printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$keys/notary.p8"
+          # macos-app.sh reads the password from the file beside the keychain.
+          openssl rand -hex 24 > "$keys/kc-pass"
+          keychain="$keys/signing.keychain-db"
+          security create-keychain -p "$(cat "$keys/kc-pass")" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$(cat "$keys/kc-pass")" "$keychain"
+          security import "$keys/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "$(cat "$keys/kc-pass")" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" \
+            "$HOME/Library/Keychains/login.keychain-db"
+          identity="$(security find-identity -v -p codesigning "$keychain" |
+            sed -nE 's/.*"(Developer ID Application: [^"]+)".*/\1/p' | head -n 1)"
+          [ -n "$identity" ] || { echo "::error::the certificate is not a Developer ID Application one"; exit 1; }
+          MAHCODE_CODESIGN_IDENTITY="$identity" \
+          MAHCODE_CODESIGN_KEYCHAIN="$keychain" \
+          MAHCODE_NOTARY_KEY="$keys/notary.p8" \
+            "$(brew --prefix)/bin/bash" scripts/macos-app.sh --skip-web --notarize
 
-      - name: Build and package
-        shell: pwsh
-        run: ./scripts/package-windows.ps1 -OutDir dist
+      - name: Remove the keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing/signing.keychain-db" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/signing"
 
-      # Not named `release-*`: `publish` must not pick these up.
       - uses: actions/upload-artifact@v4
+        if: steps.secrets.outputs.complete == 'true'
         with:
-          name: windows-x86_64-zip
-          path: dist/*.zip
+          name: release-dmg
+          path: target/macos/mahcode-*-arm64.dmg
           if-no-files-found: error
-          retention-days: 1
+          retention-days: ${{ needs.plan.outputs.retention }}
+          overwrite: true
 
-      # After the zip is uploaded, so that a failure here cannot lose it.
-      - name: Build the setup file
-        shell: pwsh
-        run: ./scripts/build-windows-setup.ps1 -OutDir dist
+  # The container images: built in a test run, built and uploaded without a tag
+  # when publishing. They get their tags after the release is public.
+  images-check:
+    needs: [plan, gates, test-macos, test-windows]
+    if: needs.plan.outputs.publish == 'false'
+    uses: ./.github/workflows/images-build.yml
+    with:
+      source-bundle: ${{ needs.plan.outputs.bundle }}
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-x86_64-setup
-          path: dist/*-setup.exe
-          if-no-files-found: error
-          retention-days: 1
-
-  publish-windows:
-    needs: [publish, build-windows]
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
-    runs-on: ubuntu-24.04
+  images-upload:
+    needs: [plan, gates, test-macos, test-windows]
+    if: needs.plan.outputs.publish == 'true'
     permissions:
-      contents: write
+      contents: read
+      packages: write
+    uses: ./.github/workflows/images-build.yml
+    with:
+      push: true
+      source-bundle: ${{ needs.plan.outputs.bundle }}
+
+  # All files in one place, checked against the list of expected names.
+  assemble:
+    needs:
+      [plan, gates, test-macos, test-windows, build-linux, build-macos, windows,
+       dmg, images-check, images-upload]
+    # Spelled out: a skipped or failed `dmg` must not stop the release.
+    if: >-
+      ${{ !cancelled() && needs.gates.result == 'success'
+      && needs.test-macos.result == 'success' && needs.test-windows.result == 'success'
+      && needs.build-linux.result == 'success' && needs.build-macos.result == 'success'
+      && needs.windows.result == 'success'
+      && (needs.images-check.result == 'success' || needs.images-upload.result == 'success') }}
+    runs-on: ubuntu-24.04
     steps:
-      # Takes whatever build-windows got as far as.
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
+      - uses: actions/checkout@v4
         with:
-          pattern: windows-x86_64-*
-          path: windows
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ needs.plan.outputs.bundle }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
           merge-multiple: true
 
-      - name: Add the Windows files and their checksums to the release
+      - uses: actions/download-artifact@v4
+        with:
+          name: win-zip
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: win-setup
+          path: dist
+
+      - name: Check the file list and write SHA256SUMS
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          base="mahcode-${GITHUB_REF_NAME#v}-x86_64-pc-windows-msvc"
-          files=()
-          for asset in "${base}.zip" "${base}-setup.exe"; do
-            if [ -f "windows/${asset}" ]; then
-              files+=("${asset}")
-            else
-              msg="${GITHUB_REF_NAME} is published WITHOUT ${asset}: build-windows ${{ needs.build-windows.result }}. Re-run the failed jobs to add it."
-              echo "::warning title=Missing Windows download::${msg}"
-              echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-          [ ${#files[@]} -gt 0 ] || exit 0
-          gh release download "${GITHUB_REF_NAME}" --pattern SHA256SUMS --dir sums
-          for asset in "${files[@]}"; do
-            sed -i "/  ${asset}\$/d" sums/SHA256SUMS
-            (cd windows && sha256sum "${asset}") >> sums/SHA256SUMS
-            gh release upload "${GITHUB_REF_NAME}" "windows/${asset}" --clobber
-          done
-          gh release upload "${GITHUB_REF_NAME}" sums/SHA256SUMS --clobber
+          ./scripts/release-assets.sh sums "$VERSION" dist
+          { echo '```'; cat dist/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/*
+          if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.retention }}
+          overwrite: true
+
+  publish:
+    needs: [plan, assemble]
+    if: >-
+      ${{ !cancelled() && needs.assemble.result == 'success'
+      && needs.plan.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the release, the version commit and the tag
+      actions: write # start ci and images on main after the version commit
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ needs.plan.outputs.bundle }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release-files
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ needs.plan.outputs.mode }}
+        run: |
+          push=()
+          [ "$MODE" != "button" ] || push=(--push)
+          ./scripts/release-publish.sh "$RUNNER_TEMP/release-files" "${push[@]}"
+
+      # The push above started no workflow: GitHub ignores pushes by workflows.
+      - name: Start CI and the images of main
+        if: needs.plan.outputs.mode == 'button'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run ci.yml --ref main
+          gh workflow run images.yml --ref main
+
+  images-tag:
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/images-build.yml
+    with:
+      build: false
+      tag: true
+      release-tag: v${{ needs.plan.outputs.version }}
+      release-sha: ${{ needs.plan.outputs.short-sha }}
