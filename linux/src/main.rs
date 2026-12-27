@@ -1,6 +1,7 @@
 mod config;
 mod drop;
 mod policy;
+mod renderer;
 mod theme;
 
 #[cfg(test)]
@@ -10,10 +11,13 @@ mod drop_tests;
 #[cfg(test)]
 mod policy_tests;
 #[cfg(test)]
+mod renderer_tests;
+#[cfg(test)]
 mod theme_tests;
 
 use std::cell::RefCell;
 use std::fs;
+use std::path::Path;
 use std::process;
 use std::rc::Rc;
 use std::time::Instant;
@@ -34,19 +38,23 @@ use crate::policy::{
     CrashTracker, NavigationDecision, classify_navigation, crash_html, is_same_app_origin,
     offline_html, should_show_offline_page,
 };
+use crate::renderer::{
+    DMABUF_SWITCH, SYS_DRM, SYS_MODULE, displays_on_other_gpu, dmabuf_override, has_nvidia_module,
+    plain_wayland,
+};
 
 const APP_ID: &str = "dev.mahcode.app";
 
-/// WebKit's DMA-BUF renderer drops about half the frames on some Wayland/Mesa
-/// setups (measured on an AMD iGPU under Hyprland: ~37 fps scrolling vs 59
-/// without it, the same as Chrome). Turned off unless the user sets the
-/// variable themselves.
+/// Applies the renderer choice from [`renderer`].
 fn tune_webkit_env() {
-    const DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
-    if std::env::var_os(DMABUF).is_none() {
+    let user_set = std::env::var_os(DMABUF_SWITCH).is_some();
+    let nvidia_loaded = has_nvidia_module(Path::new(SYS_MODULE));
+    let nvidia_idle = plain_wayland(|key| std::env::var(key).ok())
+        && displays_on_other_gpu(Path::new(SYS_DRM));
+    if let Some(value) = dmabuf_override(user_set, nvidia_loaded, nvidia_idle) {
         // SAFETY: called first thing in `main`, before GTK/WebKit or any other
         // thread starts, so nothing reads the environment concurrently.
-        unsafe { std::env::set_var(DMABUF, "1") };
+        unsafe { std::env::set_var(DMABUF_SWITCH, value) };
     }
 }
 

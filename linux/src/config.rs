@@ -23,7 +23,10 @@ pub fn help_text() -> &'static str {
        --inspector     Enable WebKit Web Inspector (also MAHCODE_WEB_INSPECTOR=1)\n\
        --new-window    Open a separate window instead of focusing an existing one\n\
        -V, --version   Print version and exit\n\
-       -h, --help      Print help and exit\n"
+       -h, --help      Print help and exit\n\
+     \n\
+     Blank or broken window? Start with WEBKIT_DISABLE_DMABUF_RENDERER=1\n\
+     (slower, but does not use the GPU to draw). 0 forces the GPU path.\n"
 }
 
 pub fn load_config() -> Result<AppConfig, String> {

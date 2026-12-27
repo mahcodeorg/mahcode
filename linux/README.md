@@ -25,6 +25,16 @@ Or run `./scripts/reload-all.sh` on Linux — it detects Linux and builds/instal
 - Shortcuts: `Ctrl+R` / `F5` reload, `Ctrl+Shift+R` hard reload, `Ctrl+=`/`-`/`0` zoom, `Ctrl+Q` quit.
 - Persistent WebKit storage (localStorage, IndexedDB, cookies) lives under `${XDG_DATA_HOME:-~/.local/share}/mahcode/webkit`.
 
+## Blank or broken window
+
+The app lets WebKitGTK draw with the GPU (its DMA-BUF renderer). It turns that off only when the NVIDIA kernel module is loaded, unless it can see that this is a Wayland session with every screen on an Intel or AMD GPU. If your window stays blank or shows garbage, turn it off yourself:
+
+```sh
+WEBKIT_DISABLE_DMABUF_RENDERER=1 mahcode-gui
+```
+
+That path paints on one CPU core, so large windows scroll noticeably slower. `WEBKIT_DISABLE_DMABUF_RENDERER=0` forces the GPU path (for example on NVIDIA, to see whether it works for you). A value you set always wins. For the desktop launcher, change its `Exec=` line to `env WEBKIT_DISABLE_DMABUF_RENDERER=1 …`.
+
 ## Isolated Chrome fallback
 
 If you ever prefer launching the web UI in Chrome/Chromium without sharing your main browser profile or extensions:
