@@ -21,7 +21,7 @@ const GO_LISTED_DEEPSEEK = ['deepseek-v4.1-flash', 'deepseek-v4-pro'];
 /** Free tiers known to record text. Mirrors `utility_choice::records_text`. */
 export function recordsText(model: string): boolean {
   return (
-    (model.startsWith('kilo/') && model.endsWith(':free')) ||
+    /^kilo\/.*(?:[:/-]free|-contributor)(?:#[^/]*)?$/.test(model) ||
     model.startsWith('opencode-free/') ||
     (model.startsWith('opencode/') && model.endsWith('-free'))
   );
@@ -41,6 +41,16 @@ export function privacyNote(model: string): PrivacyNote {
     return {
       keepsText: true,
       text: 'Text is sent to Kilo and on to NVIDIA. NVIDIA offers this model as a free trial: it records what is sent, may use it to improve its products, and asks you not to send personal or confidential information. Not for private or work code.',
+      links: [
+        { label: 'What Kilo says', href: KILO_TERMS },
+        { label: 'NVIDIA’s trial terms', href: NVIDIA_TERMS },
+      ],
+    };
+  }
+  if (model.startsWith('kilo/kilo-auto/') && recordsText(model)) {
+    return {
+      keepsText: true,
+      text: 'Text is sent to Kilo, which passes it to one of several companies’ free models, NVIDIA’s among them, and the choice changes. Kilo says they may log it and use it to improve their services. Not for private or work code.',
       links: [
         { label: 'What Kilo says', href: KILO_TERMS },
         { label: 'NVIDIA’s trial terms', href: NVIDIA_TERMS },

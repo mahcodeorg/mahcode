@@ -23,10 +23,10 @@ Linux and macOS behaviour must not change because of Windows work.
   page, npm-installed Claude Code, finding newly installed tools without a restart, sign-in messages,
   deleting a worktree that is in use, terminals opening in the worktree.
 
-**In progress on the Linux side (don't start these here):**
+- One-click **Connect** (install and sign in) for Claude Code, Codex and Antigravity, and a native
+  WebView2 window with mahcode's own title bar (Edge or the default browser as the fallback).
 
-- Model picker: show "Not signed in" for an AI tool that is installed but signed out.
-- Second test round on the virtual machine, then the release.
+**Next:** a release.
 
 **Not verified yet, and best done on a real PC:**
 
@@ -41,8 +41,8 @@ Linux and macOS behaviour must not change because of Windows work.
 autostart, tray icon or `mahcode update`; the files are not signed, so SmartScreen warns; programs an
 AI tool starts are closed when its turn ends; the Start menu entries always use port 4040.
 
-**Idea for a later version, not decided:** a real Windows app (WebView2) with mahcode's own title bar
-instead of the Edge window. `linux/` and `macos/` hold the existing apps.
+Not tried on a real PC yet: the sign-in link and code box that Connect shows, its pasted-code entry
+under Windows' pseudo console, and the launcher finding its own window by a mark.
 
 ## Good to know
 
@@ -92,7 +92,8 @@ $env:XDG_CONFIG_HOME = "$PWD\.tmp\config"
 | Current `PATH` from the registry | `crates/mahcode-server/src/windows_path.rs` |
 | Deleting worktrees | `crates/mahcode-server/src/workspace_remove.rs` |
 | Windows paths in the page | `frontend/src/lib/paths.ts` |
-| Start menu launcher and setup file | `windows/` |
+| Connect (install and sign in) | `crates/mahcode-server/src/engine_connect.rs`, `engine_connect/` |
+| Start menu launcher, its window and setup file | `windows/` |
 | Build and test scripts | `scripts/*.ps1` |
 | Windows CI | `.github/workflows/windows.yml`, `windows-installer.yml` |
 
@@ -123,14 +124,14 @@ Tested on a real Windows 11 x64 PC (2026-12-27, mahcode 1.8.0 built from `mahcod
 1. **Antigravity CLI install folder missing from fallback search (`cli_command.rs`):** `antigravity.google/cli/install.ps1` installs `agy.exe` into `%LOCALAPPDATA%\agy\bin`. Added `%LOCALAPPDATA%\agy\bin` and `%LOCALAPPDATA%\agy` to `engine_search_dirs("agy")` on Windows so discovery still works even if User `PATH` was not updated.
 2. **One-click "Connect" for Claude Code, Antigravity, and Codex (`engine_connect.rs`, `routes_engine_status.rs`, `AiStep.tsx`, `OnboardingFlow.tsx`, `SignInPanel.tsx`):**
    - Users with Claude Desktop or Antigravity Desktop often expect mahcode to connect to the desktop app. Clarified in onboarding that mahcode uses the CLI tools, and added a primary **Connect** button in both Onboarding and the Model Picker (`POST` / `GET /api/models/engines/{id}/connect`).
-   - Clicking **Connect** installs the missing CLI (`claude.ai/install.{ps1,sh}`, `antigravity.google/cli/install.{ps1,sh}`, or `npm install -g @openai/codex`), then runs interactive auth inside a 512-column `portable_pty` so browser OAuth opens directly without a popup console window and long tokens never wrap.
+   - Clicking **Connect** installs the missing CLI (`claude.ai/install.{ps1,sh}`, `antigravity.google/cli/install.{ps1,sh}`, or `npm install -g @openai/codex`), then runs interactive auth inside a wide `portable_pty` so browser OAuth opens directly without a popup console window and long tokens never wrap.
    - **Windows pitfall caught during live test:** PowerShell `Start-Transcript` does not capture stdout from native `.exe` console apps (`claude.exe`), which initially left Connect spinning after browser authorization. Switching to `portable_pty` fixed it completely on Windows (and unifies Windows/macOS/Linux).
    - **Claude 1-year token live reload (`claude_auth.rs`):** `claude setup-token` prints the 108-char `sk-ant-oat01-...` token instead of writing `~/.claude/.credentials.json`. Connect captures it from the PTY stream (with fallback to `claude auth login` for non-subscription accounts), saves it to `config_dir()/secrets/claude-oauth-token`, and updates `claude_auth` in memory (`RwLock` replacing `OnceCell`) so it takes effect immediately without restarting mahcode.
 3. **Claude Code 2.1.358 bare model display names (`claude_code_discovery.rs`):** `claude 2.1.358` now returns bare `displayName` values (`"Opus"`, `"Sonnet"`, `"Fable"`, `"Haiku"`) in the `initialize` probe and puts the versioned name in `description` (`"Opus 5.6 · …"`). Updated `claude_code_models_from` / `default_name` to extract the versioned label from `description` when `displayName` omits digits (`Opus 5.6`, `Sonnet 5.6`, `Fable 5.2`, `Haiku 5.5`, `Default (Sonnet 5.6)`).
 
 ### Notes for the Linux/macOS side
 - Branch `mahcode/windows-pc-easy-connect` is based on `origin/mahcode/windows-signed-out-picker` (`cb4d182f`).
-- Verified on Windows 11; the Linux/macOS `install_cli` and `portable_pty` Connect paths compile cleanly via unit tests and clippy but still need live verification on Linux/macOS.
+- Verified on Windows 11. Linux was verified afterwards (see `docs/STATE.md`); macOS is not.
 
 ### Native Windows WebView2 app (`mahcode/windows-pc-webview2-app`)
 - Replaced Edge `--app` launch with a native frameless **WebView2** window inside `windows/src/win/webview.rs` (`tao` + `wry`, 1.27 MB static-CRT binary, zero MSVC/UCRT DLL imports, automatic fallback to Edge/default browser if WebView2 Runtime is unavailable).

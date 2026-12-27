@@ -11,8 +11,23 @@
 - `release.yml`: tests on Linux, macOS and Windows (`windows-checks.yml`, shared with `windows.yml`), builds with a smoke test on each, Windows installer and setup checks (`windows-package.yml`, shared with `windows-installer.yml`), Linux packages tested in containers. A draft release gets every file, is checked against `scripts/release-assets.sh`, then made public and latest.
 - Run workflow: `test` (default, publishes nothing) or `patch`/`minor`/`major` from a green `main`; the version commit is pushed only after all checks. `v*` tags from `scripts/release.sh` work as before. `images.yml` now covers `main` only.
 - Optional notarized DMG when the `apple-release` environment has its secrets; `scripts/release-add-dmg.sh` adds one by hand. See `docs/guides/releasing.md`.
-- `test-setup-windows.ps1` follows the launcher's WebView2 window. Open for the Windows launcher: two quick clicks can open an Edge window next to it, and the window stays open after **Stop mahcode**.
 - Untested: publishing on GitHub itself (only against a fake `gh`), the DMG job (no secrets exist).
+### One-click Connect and the Windows window, reviewed for Linux and macOS (2026-12-27)
+
+- From the Windows side: Connect (install + sign-in) for Claude Code, Codex and Antigravity, a WebView2 window with its own title bar, a 336px sidebar, `kilo/kilo-auto/free` as the suggested free model and versioned Claude model names.
+- Privacy: every free Kilo name (`:free`, `/free`, `-free`, `-contributor`) counts as recording, on the server and the page, so it is never the Private utility model. A free Kilo model without such a name (e.g. `stealth/glyph-cluster`) is not caught.
+- Installers run under bash from a fully downloaded script (dash could not run them); a failed or empty download fails the install.
+- Claude token: env and file read on every use, the login shell asked once per run, a saved token wins until its file changes, the file is 0600 from creation and replaced atomically.
+- Connect shows the provider's sign-in link (and Codex's one-time code, using `--device-auth` without a display), passes a pasted code to Claude Code and Antigravity, fails after 30 s without display and link, and ends the command's whole process group.
+- The Windows launcher finds its window by a window property and compares origins exactly.
+- Verified on Linux with fake CLIs (unit tests, a throwaway daemon, headless Chrome) and the real installers in a Debian container. No real sign-in was made. macOS is untested.
+
+### Forking bots and chats with messages (2026-12-27)
+
+- Cause: both fork paths read `messages.id` and `tool_calls.message_id` as text; they are `Uuid` BLOBs, so any chat with messages failed with `500 SQLite error`. The tests inserted text ids with raw SQL and passed.
+- Fix: `fork_copy.rs` copies history for both forks in the stored formats (BLOB message/session ids, TEXT references), including `via`, `origin_session_id` and the memory reflection mark; attachment URLs **and file paths** point at the fork. A forked session keeps `restricted_by_bot_id`. A failed fork removes the bot, session, project, folder and files, and shows a plain sentence (detail in the log).
+- Tests use the app's write functions (`fork_history_tests.rs`: project bot, personal bot, session; open, page, continue, compact, fork again). 7 of 11 fork tests fail on the old code.
+- Verified on a copy of a real database with a daemon without network: a large project bot and a normal chat, each forked twice. Gates: `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/ci-test.sh`, `check-naming.sh`.
 
 ### Model picker: signed-out AI tools are shown as such (2026-12-27)
 

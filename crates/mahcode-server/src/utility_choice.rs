@@ -62,11 +62,22 @@ pub(crate) fn private_setting(state: &AppState) -> Option<String> {
     text(value.as_deref()).filter(|m| !records_text(m) && !is_cli_model(m))
 }
 
+/// A free model of the Kilo gateway, by the ways its catalog names one: `:free`,
+/// the routers `kilo-auto/free` and `openrouter/free`, `-free`, and the
+/// `-contributor` models. Kilo marks all of these as training on prompts.
+pub(crate) fn is_kilo_free(model: &str) -> bool {
+    let base = crate::routes::strip_model_effort_suffix(model);
+    base.starts_with("kilo/")
+        && [":free", "/free", "-free", "-contributor"]
+            .iter()
+            .any(|marker| base.ends_with(marker))
+}
+
 /// Free tiers whose terms say that submitted text is logged or may be used to
 /// improve models.
 pub(crate) fn records_text(model: &str) -> bool {
     let base = crate::routes::strip_model_effort_suffix(model);
-    (base.starts_with("kilo/") && base.ends_with(":free"))
+    is_kilo_free(base)
         || base.starts_with("opencode-free/")
         || (base.starts_with("opencode/") && base.ends_with("-free"))
 }
@@ -91,7 +102,7 @@ fn own_free_model(state: &AppState, sessions: &[SessionId]) -> Option<String> {
         .map(|id| {
             let model = state.db.get_session(id).ok().flatten()?.selected_model?;
             let base = crate::routes::strip_model_effort_suffix(&model);
-            (base.starts_with("kilo/") && base.ends_with(":free") && state.model_is_available(base))
+            (is_kilo_free(base) && state.model_is_available(base))
                 .then(|| base.to_string())
         })
         .collect();

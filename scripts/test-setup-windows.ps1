@@ -127,23 +127,20 @@ function Get-MessageBox {
     Get-Process -Name mahcode-launcher -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'mahcode' }
 }
 
-# mahcode's window is the launcher's own (WebView2), or an Edge app window when
-# that cannot be made.
-function Get-NativeWindow {
-    @(Get-Process -Name mahcode-launcher -ErrorAction SilentlyContinue |
-        Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'mahcode' })
+# mahcode's own window is a launcher that stays until it is closed. Its title is
+# the same as a message box's, so call this only where no message box can be.
+function Close-Window {
+    $windows = @(Get-MessageBox)
+    foreach ($window in $windows) { $null = $window.CloseMainWindow() }
+    Assert (Wait-For { @($windows | Where-Object { -not $_.HasExited }).Count -eq 0 } 20) 'the mahcode window closes'
 }
 
-function Get-EdgeAppWindow {
-    @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match "--app=$url" })
-}
-
-function Test-AppWindow { (Get-NativeWindow).Count -gt 0 -or (Get-EdgeAppWindow).Count -gt 0 }
-
-function Close-AppWindow {
-    Get-Process -Name msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    foreach ($window in Get-NativeWindow) { $window.CloseMainWindow() | Out-Null }
-    Assert (Wait-For { -not (Test-AppWindow) -and -not (Get-Process -Name msedge -ErrorAction SilentlyContinue) } 30) 'the window is closed'
+# Start mahcode from $folder, wait for its window and close it again.
+function Start-AndClose([string]$folder) {
+    Start-Process (Join-Path $folder 'mahcode-launcher.exe') -ArgumentList '--quiet'
+    Assert (Wait-For { Test-Healthy }) 'mahcode starts'
+    Assert (Wait-For { @(Get-MessageBox).Count -eq 1 } 30) 'with its window'
+    Close-Window
 }
 
 # A local release for install.ps1.
@@ -194,33 +191,29 @@ try {
     Start-Process $startLink
     Start-Process $startLink
     Assert (Wait-For { Test-Healthy }) 'the Start menu entry starts mahcode'
-    Assert (Wait-For { Test-AppWindow }) 'mahcode opens in a window'
-    Start-Sleep -Seconds 10
-    Write-Output "windows open: $((Get-NativeWindow).Count) native, $((Get-EdgeAppWindow).Count) Edge"
-    if ((Get-NativeWindow).Count -gt 0 -and (Get-EdgeAppWindow).Count -gt 0) {
-        Write-Output '::warning title=Two windows::Two quick clicks opened the mahcode window and an Edge window too.'
-    }
+    Start-Sleep -Seconds 5
     $running = Get-Server
     Assert ($running.Count -eq 1) 'two quick clicks start one server'
     Assert ($running[0].Path -eq (Join-Path $dir 'mahcode.exe')) 'it is the installed one'
     Assert ($running[0].MainWindowHandle -eq 0) 'the server has no window'
+    Assert (Wait-For { @(Get-MessageBox).Count -eq 1 } 30) 'mahcode opens one window of its own'
+    Assert (-not ((Get-Content -Raw (Join-Path $env:MAHCODE_DATA_DIR 'logs\launcher.log')) -match 'WebView2 window unavailable')) 'with WebView2'
     $page = (Invoke-WebRequest "$url/" -UseBasicParsing).Content
     Assert ($page -match 'assets/[^"]+\.js') 'the web page is served'
     $log = Join-Path $env:MAHCODE_DATA_DIR 'logs\server.log'
     Assert (Wait-For { (Get-Content -Raw $log) -match 'mahcode server listening' } 10) 'the server output is in the log'
 
     # The window and the server do not depend on each other.
-    Close-AppWindow
+    Close-Window
     Start-Sleep -Seconds 2
     Assert ((Get-Server).Count -eq 1 -and (Test-Healthy)) 'closing the window leaves the server running'
 
     $first = $running[0].Id
     Start-Process $startLink
-    Start-Sleep -Seconds 5
-    Assert ((Get-Server).Count -eq 1 -and (Get-Server)[0].Id -eq $first) 'a later click only opens the window'
-    Assert (Wait-For { Test-AppWindow }) 'the window is back'
-    # The window is its own program and would outlast the server.
-    Close-AppWindow
+    Assert (Wait-For { @(Get-MessageBox).Count -eq 1 } 30) 'a later click opens the window again'
+    Assert ((Get-Server).Count -eq 1 -and (Get-Server)[0].Id -eq $first) 'on the same server'
+    # Setup cannot replace a launcher whose window is open.
+    Close-Window
 
     # Running: nothing is changed without being asked.
     $written = (Get-Item (Join-Path $dir 'mahcode.exe')).LastWriteTimeUtc
@@ -341,11 +334,7 @@ try {
 
     # Uninstall keeps the data. The server runs, and Yes is answered.
     Assert (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode.db')) 'there is data'
-    # (Not waited for: the launcher stays as long as its window is open.)
-    Start-Process (Join-Path $dir 'mahcode-launcher.exe') -ArgumentList '--quiet'
-    Assert (Wait-For { Test-Healthy }) 'mahcode runs again'
-    Assert (Wait-For { Test-AppWindow }) 'in a window'
-    Close-AppWindow
+    Start-AndClose $dir
     Start-Process (Join-Path $dir 'unins000.exe')
     Answer-Uninstaller 'Are you sure' 'Yes'
     Answer-Uninstaller 'Running chats are interrupted' 'Yes'
@@ -372,10 +361,8 @@ try {
     # that the setup writes to from this variable.
     $realProfile = $env:USERPROFILE
     $env:USERPROFILE = $home2.FullName
-    Start-Process (Join-Path $odd 'mahcode-launcher.exe') -ArgumentList '--quiet'
-    Assert (Wait-For { Test-Healthy }) 'it starts from there and answers'
-    Assert (Wait-For { Test-AppWindow }) 'with a window'
-    Close-AppWindow
+    Start-AndClose $odd
+    Assert (Test-Healthy) 'and answers'
     Assert ((Get-Server)[0].Path -eq (Join-Path $odd 'mahcode.exe')) 'the server runs from that folder'
     Assert ((Invoke-Launcher $odd '--stop', '--quiet') -eq 0) 'it stops'
     Assert ((Get-Server).Count -eq 0 -and -not (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'))) 'cleanly'

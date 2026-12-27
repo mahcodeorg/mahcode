@@ -189,6 +189,7 @@ pub(crate) const ROUTES: &[(&str, Guard)] = &[
     ("/api/models/engines", G::Open),
     ("/api/models/engines/check", G::Open),
     ("/api/models/engines/{id}/connect", G::Open),
+    ("/api/models/engines/{id}/connect/code", G::Open),
     ("/api/agents", G::Open),
     ("/api/skills", G::Open),
     ("/api/browsers", G::Open),

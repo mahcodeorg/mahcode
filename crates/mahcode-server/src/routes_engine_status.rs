@@ -19,6 +19,7 @@ pub(crate) fn engine_status_routes() -> Router<AppState> {
             "/api/models/engines/{id}/connect",
             get(connect_status).post(connect_start),
         )
+        .route("/api/models/engines/{id}/connect/code", post(connect_code))
 }
 
 /// The last known statuses, at once.
@@ -39,6 +40,19 @@ async fn connect_start(
     Path(id): Path<String>,
 ) -> Result<Json<ConnectView>, ServerError> {
     Ok(Json(engine_connect::start(state, &id)?))
+}
+
+#[derive(serde::Deserialize)]
+struct PastedCode {
+    code: String,
+}
+
+/// Passes the code from the provider's sign-in page to the waiting CLI.
+async fn connect_code(
+    Path(id): Path<String>,
+    Json(body): Json<PastedCode>,
+) -> Result<Json<ConnectView>, ServerError> {
+    Ok(Json(engine_connect::submit_code(&id, &body.code)?))
 }
 
 /// Current progress of a running one-click connect job for an engine.

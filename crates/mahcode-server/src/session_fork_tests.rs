@@ -3,13 +3,13 @@
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
-use mahcode_core::SessionId;
+use mahcode_core::{Message, SessionId};
 use rusqlite::params;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::ProjectRecord;
+use crate::{ProjectRecord, ToolCallRecord};
 use crate::routes::{AppState, build_router};
 use crate::routes_bots_tests::build_test_state;
 
@@ -100,26 +100,28 @@ async fn fork_session_clones_messages_tools_watchdog_and_attachments() {
             params![src_sid.0],
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at) \
-             VALUES ('src-msg-1', ?1, 'user', ?2, NULL, NULL, 100)",
-            params![src_sid.0, format!("See {attach_url}")],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at) \
-             VALUES ('src-msg-2', ?1, 'assistant', 'Done', 'hmm', '{\"input\":10}', 200)",
-            params![src_sid.0],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO tool_calls \
-             (id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at) \
-             VALUES ('tc-1', ?1, 'src-msg-2', 'read', '{\"path\":\"a\"}', 'ok', 0, 15, 201)",
-            params![src_sid.0],
-        )
-        .unwrap();
     }
+    let mut first = Message::user(src_sid, format!("See {attach_url}"));
+    let mut second = Message::assistant(src_sid, "Done");
+    second.thinking = Some("hmm".into());
+    first.created_at = chrono::Utc::now() - chrono::Duration::seconds(10);
+    second.created_at = chrono::Utc::now() - chrono::Duration::seconds(5);
+    state.db.insert_message(&first).unwrap();
+    state.db.insert_message(&second).unwrap();
+    state
+        .db
+        .insert_tool_call(&ToolCallRecord {
+            id: "tc-1".into(),
+            session_id: src_sid,
+            message_id: Some(second.id),
+            tool_name: "read".into(),
+            arguments: json!({ "path": "a" }),
+            result: Some("ok".into()),
+            is_error: false,
+            duration_ms: Some(15),
+            created_at: chrono::Utc::now(),
+        })
+        .unwrap();
 
     let src_attach_dir = state.transcript_mgr.attachments_dir(&src_sid);
     std::fs::create_dir_all(&src_attach_dir).unwrap();
@@ -149,6 +151,20 @@ async fn fork_session_clones_messages_tools_watchdog_and_attachments() {
     let dst_attach_file = state.transcript_mgr.attachments_dir(&dst_sid).join("pic.png");
     assert_eq!(std::fs::read(dst_attach_file).unwrap(), b"png-bytes");
 
+    // Messages cloned with attachment URL rewritten, tool call remapped.
+    let messages = state.db.list_messages(&dst_sid).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_ne!(messages[0].id, first.id);
+    assert_eq!(
+        messages[0].content,
+        format!("See /api/sessions/{dst_sid}/attachments/pic.png")
+    );
+    assert_ne!(messages[1].id, second.id);
+    assert_eq!(messages[1].content, "Done");
+    assert_eq!(messages[1].tool_calls.len(), 1);
+    assert_ne!(messages[1].tool_calls[0].id, "tc-1");
+    assert_eq!(messages[1].tool_calls[0].tool_name, "read");
+
     {
         let conn = state.db.lock();
         // Cleared columns & no engine bindings copied.
@@ -165,7 +181,7 @@ async fn fork_session_clones_messages_tools_watchdog_and_attachments() {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .unwrap();
-        assert!(inf_id.is_none());
+        assert!(inf_id.is_some_and(|id| id != "ext-123"));
         assert!(last_engine.is_none());
         assert!(ext_model.is_none());
         assert!(ext_synced.is_none());
@@ -188,42 +204,6 @@ async fn fork_session_clones_messages_tools_watchdog_and_attachments() {
             )
             .unwrap();
         assert_eq!(watchdog, (1, 99));
-
-        // Messages cloned with attachment URL rewritten.
-        let msgs: Vec<(String, String, String)> = {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, role, content FROM messages WHERE session_id = ?1 \
-                     ORDER BY created_at ASC, rowid ASC",
-                )
-                .unwrap();
-            stmt.query_map(params![dst_sid.0], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap()
-        };
-        assert_eq!(msgs.len(), 2);
-        assert_ne!(msgs[0].0, "src-msg-1");
-        assert_eq!(
-            msgs[0].2,
-            format!("See /api/sessions/{dst_sid}/attachments/pic.png")
-        );
-        assert_ne!(msgs[1].0, "src-msg-2");
-        assert_eq!(msgs[1].2, "Done");
-
-        // Tool call cloned and remapped to the new message ID.
-        let (tc_id, tc_msg_id, tc_name): (String, Option<String>, String) = conn
-            .query_row(
-                "SELECT id, message_id, tool_name FROM tool_calls WHERE session_id = ?1",
-                params![dst_sid.0],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_ne!(tc_id, "tc-1");
-        assert_eq!(tc_msg_id.as_deref(), Some(msgs[1].0.as_str()));
-        assert_eq!(tc_name, "read");
 
         // Source session remains unmodified.
         let (src_title, src_inf, src_bindings): (String, Option<String>, i64) = (

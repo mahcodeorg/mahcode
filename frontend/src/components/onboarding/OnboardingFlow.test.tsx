@@ -247,3 +247,48 @@ describe('OnboardingFlow', () => {
     }
   });
 });
+
+describe('the suggested free model and Private', () => {
+  const ROUTER = 'kilo/kilo-auto/free';
+
+  /** Continues from the utility step and returns what was saved. */
+  async function saveUtilities(saved: { private: string | null }) {
+    let put: unknown;
+    const { api, client } = makeApi({});
+    const inner = client.request.getMockImplementation()!;
+    const request = client.request as ReturnType<typeof vi.fn<(method: string, url: string, body?: unknown) => Promise<unknown>>>;
+    request.mockImplementation(async (method, url, body) => {
+      if (url === '/api/utility-models') {
+        if (method === 'PUT') put = body;
+        return { general: null, private: saved.private, general_off: false, free_models: [ROUTER] };
+      }
+      const answer = await inner(method, url, body);
+      return url === '/api/onboarding/setup' ? { ...(answer as object), free_models: [ROUTER] } : answer;
+    });
+    // "Use the same model for both" was ticked before the model turned out to record.
+    saveDraft(storage, 'srv', { ...EMPTY_DRAFT, step: 1, choice: 'free', same: true });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <OnboardingFlow api={api} serverId="srv" createBot={vi.fn()} createPersonalBot={vi.fn()} onCreated={vi.fn()} onSkip={vi.fn()} />,
+      );
+    });
+    await flush();
+    await act(async () => {
+      [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Continue'))!.click();
+    });
+    await flush();
+    await act(async () => root.unmount());
+    return put;
+  }
+
+  it('suggests the router for General and leaves Private empty', async () => {
+    expect(await saveUtilities({ private: null })).toMatchObject({ general: ROUTER, private: null });
+  });
+
+  it('clears a router saved for Private earlier', async () => {
+    expect(await saveUtilities({ private: ROUTER })).toMatchObject({ general: ROUTER, private: null });
+  });
+});
