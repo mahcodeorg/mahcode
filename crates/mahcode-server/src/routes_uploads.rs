@@ -208,7 +208,17 @@ fn append(part: &FsPath, offset: u64, bytes: &[u8]) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(crate::open_file::NO_FOLLOW);
+    }
     let mut file = options.open(part)?;
+    // Windows opens the link itself where Unix fails to open it.
+    #[cfg(windows)]
+    if !file.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
     file.seek(SeekFrom::Start(offset))?;
     file.write_all(bytes)
 }

@@ -235,7 +235,7 @@ async fn a_download_takes_only_a_name_and_follows_no_link() {
     let outside = chat.dir.path().join("secret");
     std::fs::write(&outside, "secret").unwrap();
     let name = format!("{}-link.txt", Uuid::new_v4());
-    std::os::unix::fs::symlink(&outside, dir.join(&name)).unwrap();
+    crate::test_platform::symlink(&outside, dir.join(&name)).unwrap();
     let (status, _, body) = chat.download(&name).await;
     assert!(!status.is_success() && !body.windows(6).any(|w| w == b"secret"));
     for bad in ["..%2F..%2Fsecret", ".upload-x.part", "secret"] {

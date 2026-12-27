@@ -1,7 +1,6 @@
 //! Tests for [`crate::routes_git_pr`].
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
 use std::sync::Arc;
@@ -129,14 +128,9 @@ fn fixture() -> Fixture {
 }
 
 fn write_fake_gh(dir: &Path, script_body: &str) -> GhRunOptions {
-    let script_path = dir.join("gh");
-    let full = format!("#!/bin/sh\n{script_body}\n");
-    std::fs::write(&script_path, full).expect("write fake gh");
-    let mut perms = std::fs::metadata(&script_path).expect("metadata").permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&script_path, perms).expect("chmod +x");
+    let script = crate::test_platform::shell_program(dir, "gh", script_body);
     GhRunOptions {
-        gh_bin: Some(script_path),
+        gh_bin: Some(script.expect("write fake gh")),
         ..Default::default()
     }
 }

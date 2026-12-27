@@ -295,7 +295,7 @@ async fn files_go_both_ways_and_only_from_where_the_bot_may() {
     assert!(both.chat.fake.data.lock().unwrap().uploads.is_empty());
     // Neither a link inside the folder nor `..` leads out of it.
     let link = both.chat.dir.path().join("folder-Nova/link.txt");
-    std::os::unix::fs::symlink(&others, link).unwrap();
+    crate::test_platform::symlink(&others, link).unwrap();
     assert!(send("link.txt".into()).await.is_err());
     assert!(send("../telegram-personal/state.json".into()).await.is_err());
     assert!(!both.chat.state.db.lock_blocks(&nova.id, 9).unwrap().is_empty());
@@ -363,7 +363,7 @@ async fn a_folder_that_cannot_take_a_file_is_said_and_the_file_still_arrives() {
     let (both, nova, _, _) = crowd().await;
     let outside = tempfile::TempDir::new().unwrap();
     let link = both.chat.dir.path().join("folder-Nova/Telegram files");
-    std::os::unix::fs::symlink(outside.path(), link).unwrap();
+    crate::test_platform::symlink(outside.path(), link).unwrap();
     let document = json!({ "document": { "file_id": "d", "file_name": "../../bill.pdf" } });
     sends(&both, "d", b"%PDF", document).await;
     let heard = both.chat.heard(&nova);

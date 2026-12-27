@@ -62,6 +62,11 @@ fn read_stored(path: &std::path::Path, part: Option<u64>) -> std::io::Result<Vec
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(crate::open_file::NO_FOLLOW);
+    }
     let mut file = options.open(path)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::ErrorKind::NotFound.into());

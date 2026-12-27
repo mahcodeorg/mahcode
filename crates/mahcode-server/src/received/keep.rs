@@ -7,13 +7,16 @@
 use std::path::Path;
 
 /// Longest file name in bytes, leaving room for a number.
+#[cfg(unix)]
 const NAME_BYTES: usize = 200;
 /// Files of one name before giving up.
+#[cfg(unix)]
 const COPIES: u32 = 1000;
 
 /// A file kept in a bot's folder, removable without trusting any path.
 pub(crate) struct Kept {
     subfolder: &'static str,
+    #[cfg(unix)]
     dir: std::fs::File,
     pub(crate) name: String,
 }
@@ -25,6 +28,7 @@ impl Kept {
     }
 }
 
+#[cfg(unix)]
 /// The end of `name`, which holds the extension, in at most [`NAME_BYTES`].
 fn clipped(name: &str) -> &str {
     let mut start = name.len().saturating_sub(NAME_BYTES);
@@ -34,6 +38,7 @@ fn clipped(name: &str) -> &str {
     &name[start..]
 }
 
+#[cfg(unix)]
 fn numbered(name: &str, n: u32) -> String {
     match (n, name.split_once('.')) {
         (1, _) => name.to_string(),
@@ -145,6 +150,9 @@ pub(crate) fn keep(
         return Err("the file name is not usable".into());
     }
     sys::keep(folder, into, name, bytes).map_err(|error| match error.raw_os_error() {
+        _ if cfg!(not(unix)) && error.kind() == std::io::ErrorKind::Unsupported => {
+            "mahcode cannot save into a bot's folder on this operating system yet".to_string()
+        }
         #[cfg(unix)]
         Some(libc::ENOTDIR | libc::ELOOP) => {
             format!("\"{into}\" there is not an ordinary folder")
@@ -160,3 +168,7 @@ pub(crate) fn remove(kept: &Kept) {
 #[cfg(all(test, unix))]
 #[path = "keep_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "keep_windows_tests.rs"]
+mod windows_tests;

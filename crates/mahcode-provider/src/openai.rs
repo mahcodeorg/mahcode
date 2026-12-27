@@ -379,6 +379,10 @@ pub(crate) fn find_image_files_in_text(text: &str) -> Vec<std::path::PathBuf> {
             if let Some(q) = prefix.rfind(['\'', '"']) {
                 candidates.push(&prefix[q + 1..]);
             }
+            // Windows paths start with a drive, not with `/`. They
+            // come first: without its drive the same text may name a file too.
+            #[cfg(windows)]
+            candidates.extend(windows_path_starts(prefix).map(|at| &prefix[at..]));
             if let Some(s) = prefix.rfind(" /") {
                 candidates.push(&prefix[s + 1..]);
             }
@@ -406,14 +410,14 @@ pub(crate) fn find_image_files_in_text(text: &str) -> Vec<std::path::PathBuf> {
                 let clean = cand.trim_matches(|c| {
                     c == '\'' || c == '"' || c == '(' || c == ')' || c == '<' || c == '>' || c == '`' || c == '[' || c == ']'
                 });
-                let path = if clean.starts_with("~/") {
+                let path = if clean.starts_with("~/") || (cfg!(windows) && clean.starts_with("~\\")) {
                     std::env::home_dir()
                         .map(|h| h.join(&clean[2..]))
                         .unwrap_or_else(|| std::path::PathBuf::from(clean))
                 } else {
                     std::path::PathBuf::from(clean)
                 };
-                if path.is_file() {
+                if !is_share(clean) && path.is_file() {
                     if !found.contains(&path) {
                         found.push(path);
                     }
@@ -425,6 +429,25 @@ pub(crate) fn find_image_files_in_text(text: &str) -> Vec<std::path::PathBuf> {
         }
     }
     found
+}
+
+/// Where `C:\…` or `C:/…` may begin in `text`.
+#[cfg(windows)]
+fn windows_path_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let bytes = text.as_bytes();
+    (0..bytes.len().saturating_sub(2)).filter(move |&at| {
+        bytes[at].is_ascii_alphabetic()
+            && bytes[at + 1] == b':'
+            && matches!(bytes[at + 2], b'\\' | b'/')
+            && text.is_char_boundary(at)
+    })
+}
+
+/// Whether `path` names another computer. Windows would connect to it, and
+/// sign in, only to see whether the file is there; a URL reads this way too.
+fn is_share(path: &str) -> bool {
+    let mut start = path.chars().take(2);
+    cfg!(windows) && (0..2).all(|_| matches!(start.next(), Some('\\' | '/')))
 }
 
 impl ChatMessage {

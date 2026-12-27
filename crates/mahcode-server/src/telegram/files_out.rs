@@ -254,6 +254,17 @@ async fn read(policy: &Policy, base: &Path, raw: &str) -> Result<Outgoing, Strin
             return Err(refused("it has several hard links; send a copy"));
         }
     }
+    // The same two checks; no file identity is compared here, so the opened
+    // path is.
+    #[cfg(windows)]
+    {
+        if crate::open_file::opened_path(&file).ok().as_deref() != Some(path.as_path()) {
+            return Err(refused("it changed while being checked"));
+        }
+        if !crate::open_file::hard_links(&file).is_ok_and(|links| links == 1) {
+            return Err(refused("it has several hard links; send a copy"));
+        }
+    }
     if meta.len() > MAX_FILE {
         return Err(refused("it is larger than 50 MB"));
     }

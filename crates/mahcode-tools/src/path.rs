@@ -9,6 +9,17 @@ use mahcode_core::tool::{
     ToolError,
 };
 
+/// A path as search results show it: `/` between names on every system, which
+/// the file tools accept on Windows too.
+pub(crate) fn shown_path(path: &Path) -> String {
+    if cfg!(windows) {
+        let path = mahcode_core::platform::strip_verbatim_prefix(path.to_path_buf());
+        path.to_string_lossy().replace('\\', "/")
+    } else {
+        path.to_string_lossy().into_owned()
+    }
+}
+
 /// Resolve a caller-supplied path to its canonical target, preserving the
 /// workspace boundary and returning a typed permission request for paths
 /// outside the workspace.

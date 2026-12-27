@@ -16,7 +16,7 @@ use serde_json::json;
 use mahcode_core::ToolResult;
 use mahcode_core::tool::{AsyncTool, BoxFuture, PermissionCapability, ToolContext, ToolError};
 
-use crate::path::resolve_path_with_permission;
+use crate::path::{resolve_path_with_permission, shown_path};
 
 // ---------------------------------------------------------------------------
 // GrepArgs
@@ -328,7 +328,7 @@ fn search_file(
             }
             let display_truncated = searchable.chars().count() > MAX_DISPLAY_LINE_CHARS;
             let display = truncate_chars(searchable, MAX_DISPLAY_LINE_CHARS);
-            let entry = format!("{}:{}: {}", rel.display(), line_number, display);
+            let entry = format!("{}:{}: {}", shown_path(rel), line_number, display);
             let used =
                 matches.iter().map(String::len).sum::<usize>() + matches.len().saturating_sub(1);
             let separator = usize::from(!matches.is_empty());

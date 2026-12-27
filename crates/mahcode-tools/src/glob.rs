@@ -14,7 +14,7 @@ use serde_json::json;
 use mahcode_core::ToolResult;
 use mahcode_core::tool::{AsyncTool, BoxFuture, PermissionCapability, ToolContext, ToolError};
 
-use crate::path::resolve_path_with_permission;
+use crate::path::{resolve_path_with_permission, shown_path};
 
 // ---------------------------------------------------------------------------
 // GlobArgs
@@ -179,7 +179,7 @@ impl AsyncTool for GlobTool {
             let limited: Vec<PathBuf> = matches.into_iter().take(MAX_RESULTS).collect();
             let text = limited
                 .iter()
-                .map(|path| path.to_string_lossy().to_string())
+                .map(|path| shown_path(path))
                 .collect::<Vec<String>>()
                 .join("\n");
 
