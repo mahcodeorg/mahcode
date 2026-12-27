@@ -1,115 +1,131 @@
+#[cfg(unix)]
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+#[cfg(unix)]
 use mahcode_core::release::asset_url;
+#[cfg(unix)]
 use sha2::{Digest, Sha256};
 
-use super::release::{Body, listed_sha};
+#[cfg(unix)]
+use super::release::Body;
+use super::release::listed_sha;
 use super::*;
 #[cfg(target_os = "linux")]
 use crate::service::{CmdOutput, Runner, platform_manager};
 
-struct Files(HashMap<String, Vec<u8>>);
+// `mahcode update` refuses to run on Windows (updates go through the PowerShell
+// installer). The staging/apply tests below execute fake `#!/bin/sh` scripts,
+// so keep them Unix-only along with their helpers.
+#[cfg(unix)]
+mod unix_replace {
+    use super::*;
 
-impl Fetcher for Files {
-    fn get<'a>(&'a self, url: &'a str) -> Body<'a> {
-        Box::pin(async move {
-            self.0
-                .get(url)
-                .cloned()
-                .ok_or_else(|| CliError::Daemon(format!("404 {url}")))
-        })
+    pub(super) struct Files(pub(super) HashMap<String, Vec<u8>>);
+
+    impl Fetcher for Files {
+        fn get<'a>(&'a self, url: &'a str) -> Body<'a> {
+            Box::pin(async move {
+                self.0
+                    .get(url)
+                    .cloned()
+                    .ok_or_else(|| CliError::Daemon(format!("404 {url}")))
+            })
+        }
+    }
+
+    pub(super) fn sha(bytes: &[u8]) -> String {
+        Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    pub(super) fn script(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("#!/bin/sh\necho {text}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// A `.tar.gz` holding `dir/name`, a script printing `text`.
+    pub(super) fn archive(work: &Path, dir: &str, name: &str, text: &str) -> Vec<u8> {
+        script(&work.join(dir).join(name), text);
+        let out = work.join(format!("{dir}.tar.gz"));
+        release::run_tool(
+            "tar",
+            &["-czf".as_ref(), out.as_os_str(), "-C".as_ref(), work.as_os_str(), dir.as_ref()],
+        )
+        .unwrap();
+        std::fs::read(out).unwrap()
+    }
+
+    pub(super) const TARGET: &str = "x86_64-unknown-linux-gnu";
+
+    pub(super) fn published(work: &Path, with_app: bool) -> Files {
+        let mut assets = vec![(
+            format!("mahcode-2.0.0-{TARGET}.tar.gz"),
+            archive(work, &format!("mahcode-2.0.0-{TARGET}"), "mahcode", "new-daemon"),
+        )];
+        if with_app {
+            assets.push((
+                format!("mahcode-gui-2.0.0-{TARGET}.tar.gz"),
+                archive(work, &format!("mahcode-gui-2.0.0-{TARGET}"), "mahcode-gui", "new-app"),
+            ));
+        }
+        let sums: String = assets
+            .iter()
+            .map(|(name, body)| format!("{}  {name}\n", sha(body)))
+            .collect();
+        assets.push(("SHA256SUMS".into(), sums.into_bytes()));
+        Files(
+            assets
+                .into_iter()
+                .map(|(name, body)| (asset_url("v2.0.0", &name), body))
+                .collect(),
+        )
+    }
+
+    pub(super) fn install(home: &Path) -> std::path::PathBuf {
+        let exe = home.join(".local/bin/mahcode");
+        script(&exe, "old-daemon");
+        let gui = home.join(".local/bin/mahcode-gui");
+        script(&gui, "old-app");
+        let record = home.join(".local/share/mahcode/app-install");
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        std::fs::write(
+            record,
+            format!(
+                "path={}\nsha256={}\nversion=1.0.0\n",
+                gui.display(),
+                sha(&std::fs::read(&gui).unwrap())
+            ),
+        )
+        .unwrap();
+        exe
+    }
+
+    pub(super) async fn run(home: &Path, files: &Files) -> Result<(), CliError> {
+        let exe = home.join(".local/bin/mahcode");
+        let plan = Plan {
+            current: "1.0.0",
+            exe: &exe,
+            home,
+            target: TARGET,
+        };
+        let release = Release { tag: "v2.0.0".into() };
+        let app = app::installed(home)?;
+        let staged = stage(files, &plan, &release, app.as_ref()).await?;
+        apply(&staged, &plan, &release)
+    }
+
+    pub(super) fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap()
     }
 }
 
-fn sha(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-}
+#[cfg(unix)]
+use unix_replace::{Files, TARGET, archive, install, published, read, run, script, sha};
 
-fn script(path: &Path, text: &str) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, format!("#!/bin/sh\necho {text}\n")).unwrap();
-    #[cfg(unix)]
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-/// A `.tar.gz` holding `dir/name`, a script printing `text`.
-fn archive(work: &Path, dir: &str, name: &str, text: &str) -> Vec<u8> {
-    script(&work.join(dir).join(name), text);
-    let out = work.join(format!("{dir}.tar.gz"));
-    release::run_tool(
-        "tar",
-        &["-czf".as_ref(), out.as_os_str(), "-C".as_ref(), work.as_os_str(), dir.as_ref()],
-    )
-    .unwrap();
-    std::fs::read(out).unwrap()
-}
-
-const TARGET: &str = "x86_64-unknown-linux-gnu";
-
-fn published(work: &Path, with_app: bool) -> Files {
-    let mut assets = vec![(
-        format!("mahcode-2.0.0-{TARGET}.tar.gz"),
-        archive(work, &format!("mahcode-2.0.0-{TARGET}"), "mahcode", "new-daemon"),
-    )];
-    if with_app {
-        assets.push((
-            format!("mahcode-gui-2.0.0-{TARGET}.tar.gz"),
-            archive(work, &format!("mahcode-gui-2.0.0-{TARGET}"), "mahcode-gui", "new-app"),
-        ));
-    }
-    let sums: String = assets
-        .iter()
-        .map(|(name, body)| format!("{}  {name}\n", sha(body)))
-        .collect();
-    assets.push(("SHA256SUMS".into(), sums.into_bytes()));
-    Files(
-        assets
-            .into_iter()
-            .map(|(name, body)| (asset_url("v2.0.0", &name), body))
-            .collect(),
-    )
-}
-
-fn install(home: &Path) -> std::path::PathBuf {
-    let exe = home.join(".local/bin/mahcode");
-    script(&exe, "old-daemon");
-    let gui = home.join(".local/bin/mahcode-gui");
-    script(&gui, "old-app");
-    let record = home.join(".local/share/mahcode/app-install");
-    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
-    std::fs::write(
-        record,
-        format!(
-            "path={}\nsha256={}\nversion=1.0.0\n",
-            gui.display(),
-            sha(&std::fs::read(&gui).unwrap())
-        ),
-    )
-    .unwrap();
-    exe
-}
-
-async fn run(home: &Path, files: &Files) -> Result<(), CliError> {
-    let exe = home.join(".local/bin/mahcode");
-    let plan = Plan {
-        current: "1.0.0",
-        exe: &exe,
-        home,
-        target: TARGET,
-    };
-    let release = Release { tag: "v2.0.0".into() };
-    let app = app::installed(home)?;
-    let staged = stage(files, &plan, &release, app.as_ref()).await?;
-    apply(&staged, &plan, &release)
-}
-
-fn read(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap()
-}
-
+#[cfg(unix)]
 #[tokio::test]
 async fn replaces_daemon_and_app_together_and_cleans_up() {
     let work = tempfile::tempdir().unwrap();
@@ -127,6 +143,7 @@ async fn replaces_daemon_and_app_together_and_cleans_up() {
     assert_eq!(left, 2, "no staging files are left");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_release_without_an_app_keeps_the_installed_one() {
     let work = tempfile::tempdir().unwrap();
@@ -139,6 +156,7 @@ async fn a_release_without_an_app_keeps_the_installed_one() {
     assert!(read(&home.join(".local/bin/mahcode-gui")).contains("old-app"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_app_that_was_replaced_by_hand_is_not_ours() {
     let work = tempfile::tempdir().unwrap();
@@ -152,6 +170,7 @@ async fn an_app_that_was_replaced_by_hand_is_not_ours() {
     assert!(read(&home.join(".local/bin/mahcode-gui")).contains("built-from-source"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_bad_checksum_changes_nothing() {
     let work = tempfile::tempdir().unwrap();
@@ -168,6 +187,7 @@ async fn a_bad_checksum_changes_nothing() {
     assert_eq!(std::fs::read_dir(home.join(".local/bin")).unwrap().count(), 2);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_hand_attached_dmg_is_never_picked() {
     let work = tempfile::tempdir().unwrap();
@@ -253,6 +273,7 @@ fn only_a_service_running_this_binary_is_restarted() {
     assert_eq!((running.port, running.pid), (5050, Some(42)));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn stage_never_downgrades_newer_installed_app() {
     let work = tempfile::tempdir().unwrap();
@@ -278,6 +299,7 @@ async fn stage_never_downgrades_newer_installed_app() {
     assert!(staged.app.is_none(), "newer app must not be downgraded");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn apply_rolls_back_daemon_when_app_replace_fails() {
     let work = tempfile::tempdir().unwrap();

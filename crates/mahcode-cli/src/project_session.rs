@@ -115,7 +115,9 @@ pub(super) async fn resolve_or_create_project_for_dir(
     dir: &Path,
 ) -> Result<ProjectRecord, CliError> {
     let target = if dir.exists() {
-        std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+        mahcode_core::platform::strip_verbatim_prefix(
+            std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
+        )
     } else {
         dir.to_path_buf()
     };
@@ -178,7 +180,9 @@ fn select_session(
 }
 
 fn canonical_project(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    mahcode_core::platform::strip_verbatim_prefix(
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
+    )
 }
 
 // A stable hash keeps filenames short, while the saved path detects collisions.

@@ -15,7 +15,7 @@ use tokio::process::{Child, Command};
 #[derive(Debug, Default)]
 pub(crate) struct ChildTreeGuard {
     #[cfg(windows)]
-    pid: Option<u32>,
+    job: Option<mahcode_tools::process_tree::Job>,
 }
 
 /// Prepare `command` before `spawn()`.
@@ -31,16 +31,18 @@ pub(crate) fn prepare(command: &mut Command) {
     let _ = command;
 }
 
-/// Adopt a newly spawned `child` into its Windows job object and resume it.
+/// Adopt a newly spawned `child` into an owned Windows job object and resume it.
 ///
-/// On Windows, if adopting fails, `mahcode_tools::process_tree::adopt` kills
-/// the child so it never runs untracked. On Unix, this is a no-op.
+/// On Windows, if adopting fails, `mahcode_tools::process_tree::adopt_job` kills
+/// the child so it never runs untracked. Because the guard owns the [`Job`]
+/// handle directly instead of looking up a PID, stale drops can never hit a
+/// reused PID. On Unix, this is a no-op.
 #[inline]
 pub(crate) fn adopt(child: &mut Child) -> std::io::Result<ChildTreeGuard> {
     #[cfg(windows)]
     {
-        mahcode_tools::process_tree::adopt(child)?;
-        Ok(ChildTreeGuard { pid: child.id() })
+        let job = mahcode_tools::process_tree::adopt_job(child)?;
+        Ok(ChildTreeGuard { job: Some(job) })
     }
     #[cfg(not(windows))]
     {
@@ -54,9 +56,17 @@ impl ChildTreeGuard {
     #[inline]
     pub(crate) fn kill(&self) {
         #[cfg(windows)]
-        if let Some(pid) = self.pid {
-            mahcode_tools::process_tree::kill(pid);
+        if let Some(job) = &self.job {
+            job.terminate();
         }
+    }
+
+    /// Whether any non-conhost process in the owned job is still running.
+    #[cfg(all(test, windows))]
+    pub(crate) fn is_active(&self) -> bool {
+        self.job
+            .as_ref()
+            .is_some_and(mahcode_tools::process_tree::Job::is_active)
     }
 }
 
