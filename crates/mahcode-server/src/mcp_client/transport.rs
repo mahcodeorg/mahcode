@@ -26,8 +26,8 @@ pub(super) type ListChanged = Arc<AtomicBool>;
 const LIST_CHANGED: &str = "notifications/tools/list_changed";
 
 enum ConnectedTransport {
-    Stdio(StdioClient),
-    Http(HttpClient),
+    Stdio(Box<StdioClient>),
+    Http(Box<HttpClient>),
 }
 
 impl McpConnection {
@@ -39,12 +39,12 @@ impl McpConnection {
                 args,
                 env,
                 cwd,
-            } => ConnectedTransport::Stdio(
+            } => ConnectedTransport::Stdio(Box::new(
                 StdioClient::start(command, args, env, cwd.as_deref(), Arc::clone(&changed)).await?,
-            ),
-            ServerTransport::Http { url, headers } => {
-                ConnectedTransport::Http(HttpClient::new(url, headers, Arc::clone(&changed))?)
-            }
+            )),
+            ServerTransport::Http { url, headers } => ConnectedTransport::Http(Box::new(
+                HttpClient::new(url, headers, Arc::clone(&changed))?,
+            )),
             ServerTransport::Unsupported(reason) => return Err(reason.clone()),
         }, changed);
         connection.initialize().await?;

@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::blocks::BlockLog;
-use super::browser::{LockedBrowserTool, Tabs, stage_uploads};
+use super::browser::{LockedBrowserTool, Tabs};
+#[cfg(unix)]
+use super::browser::stage_uploads;
 use super::tools::Lock;
 
 /// Records what reached the browser; `tab` is where its tab is.
@@ -114,6 +116,7 @@ async fn a_local_tab_is_neither_read_nor_reached_by_a_click() {
     assert_eq!(*fake.tab.lock().unwrap(), "about:blank");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn uploads_and_saved_screenshots_stay_in_the_folder() {
     let dir = TempDir::new().unwrap();

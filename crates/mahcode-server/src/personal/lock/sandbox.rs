@@ -45,6 +45,18 @@ fn isolation() -> impl Iterator<Item = &'static str> {
     .into_iter()
 }
 
+/// Why an entire locked personal bot turn must be refused on `os`.
+///
+/// On Windows, filesystem sandboxing is unavailable, so locked personal bots
+/// must never run unlocked — even for file tools alone.
+pub(crate) fn turn_refusal_for(os: &str) -> Option<&'static str> {
+    if os == "windows" {
+        Some("locked personal bots are not supported on Windows yet because filesystem sandboxing is unavailable")
+    } else {
+        None
+    }
+}
+
 /// Why commands cannot be sandboxed here, given what was found.
 pub(crate) fn refusal_for(os: &str, bwrap: Option<&Path>, landlock: bool) -> Option<String> {
     if os != "linux" {

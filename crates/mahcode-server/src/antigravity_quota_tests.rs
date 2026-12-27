@@ -77,6 +77,7 @@ fn parse_language_server_line_requires_csrf_and_port() {
 // resolve_real_port fallback behavior (unit-level, no network)
 // ---------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[tokio::test]
 async fn resolve_real_port_with_impossible_pid_returns_none() {
     assert!(resolve_real_port(0).await.is_none());
