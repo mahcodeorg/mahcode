@@ -12,6 +12,7 @@
 mod cli;
 mod health;
 mod logfile;
+mod origin;
 mod pathvar;
 #[cfg(windows)]
 mod win;

@@ -14,13 +14,18 @@ use windows_sys::Win32::Graphics::Dwm::{
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, IsIconic, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
+    FindWindowExW, GetPropW, IsIconic, RemovePropW, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
+    SetPropW, ShowWindow,
 };
 use wry::{PageLoadEvent, WebContext, WebViewBuilder};
 
 use super::data_dir;
+use crate::origin::same_origin;
 
 const WINDOW_TITLE: &str = "mahcode";
+/// Window property that marks our own window. Its title alone does not: an
+/// Explorer window of a folder named `mahcode` or a browser tab can have it too.
+const WINDOW_MARK: &str = "mahcode.launcher.window";
 const DEFAULT_WIDTH: f64 = 1540.0;
 const DEFAULT_HEIGHT: f64 = 920.0;
 const MIN_WIDTH: f64 = 720.0;
@@ -136,14 +141,29 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// The top-level window titled `mahcode` that carries our mark.
+fn own_window() -> Option<HWND> {
+    let title = wide(WINDOW_TITLE);
+    let mark = wide(WINDOW_MARK);
+    let mut hwnd: HWND = std::ptr::null_mut();
+    loop {
+        // SAFETY: `title` is null-terminated UTF-16; `hwnd` is null or the last match.
+        hwnd = unsafe { FindWindowExW(std::ptr::null_mut(), hwnd, std::ptr::null(), title.as_ptr()) };
+        if hwnd.is_null() {
+            return None;
+        }
+        // SAFETY: a window that is gone by now just has no property.
+        if !unsafe { GetPropW(hwnd, mark.as_ptr()) }.is_null() {
+            return Some(hwnd);
+        }
+    }
+}
+
 /// If a mahcode WebView2 window is already open, restore and focus it.
 fn focus_existing_window() -> bool {
-    let title_w = wide(WINDOW_TITLE);
-    // SAFETY: `title_w` is null-terminated UTF-16.
-    let hwnd = unsafe { FindWindowW(std::ptr::null(), title_w.as_ptr()) };
-    if hwnd.is_null() {
+    let Some(hwnd) = own_window() else {
         return false;
-    }
+    };
     unsafe {
         if IsIconic(hwnd) != 0 {
             ShowWindow(hwnd, SW_RESTORE);
@@ -151,6 +171,19 @@ fn focus_existing_window() -> bool {
         SetForegroundWindow(hwnd);
     }
     true
+}
+
+/// Sets or removes the mark; the value only has to be non-null.
+fn mark_window(hwnd: HWND, on: bool) {
+    let mark = wide(WINDOW_MARK);
+    // SAFETY: our own live window and a null-terminated name.
+    unsafe {
+        if on {
+            SetPropW(hwnd, mark.as_ptr(), std::ptr::without_provenance_mut(1));
+        } else {
+            RemovePropW(hwnd, mark.as_ptr());
+        }
+    }
 }
 
 fn apply_dwm_styling(hwnd: HWND) {
@@ -223,6 +256,7 @@ pub fn open(url: &str) -> Result<(), String> {
 
     let hwnd = window.hwnd() as HWND;
     apply_dwm_styling(hwnd);
+    mark_window(hwnd, true);
 
     let webview_dir = data_dir().join("webview2");
     let _ = std::fs::create_dir_all(&webview_dir);
@@ -231,7 +265,7 @@ pub fn open(url: &str) -> Result<(), String> {
     let ipc_proxy = proxy.clone();
     let load_proxy = proxy.clone();
     let fallback_proxy = proxy.clone();
-    let origin = url.trim_end_matches('/').to_string();
+    let own = url.to_string();
     let webview = WebViewBuilder::with_web_context(&mut web_context)
         .with_background_color((7, 7, 9, 255))
         .with_url(url)
@@ -257,7 +291,7 @@ pub fn open(url: &str) -> Result<(), String> {
             }
         })
         .with_new_window_req_handler(move |target_url| {
-            if target_url.starts_with(&origin) {
+            if same_origin(&target_url, &own) {
                 true
             } else {
                 open_external_url(&target_url);
@@ -278,6 +312,9 @@ pub fn open(url: &str) -> Result<(), String> {
     let mut last_maximized = window.is_maximized();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
+        if matches!(event, Event::LoopDestroyed) {
+            mark_window(hwnd, false);
+        }
         match event {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
