@@ -530,3 +530,13 @@ fn git_is_never_run_in_a_bot_folder() {
     let result = runtime.block_on(crate::git_runner::git_status(dir.path()));
     assert!(result.unwrap_err().to_string().contains("personal bot"));
 }
+
+#[test]
+fn locked_bot_turns_are_refused_on_windows_only() {
+    assert!(
+        super::sandbox::turn_refusal_for("windows")
+            .is_some_and(|reason| reason.contains("Windows"))
+    );
+    assert_eq!(super::sandbox::turn_refusal_for("linux"), None);
+    assert_eq!(super::sandbox::turn_refusal_for("macos"), None);
+}

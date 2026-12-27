@@ -302,6 +302,14 @@ pub(crate) async fn run_external_turn(
     bin: std::path::PathBuf,
     switch: SwitchPlan,
 ) {
+    let policy = crate::personal::policy_for(&state.db, session_id);
+    let locked = policy.as_ref().is_some_and(|p| p.locked());
+    if locked
+        && let Some(reason) = crate::personal::lock::sandbox::turn_refusal_for(std::env::consts::OS)
+    {
+        crate::dispatch::publish_error(&state.event_bus, session_id, reason.to_string());
+        return;
+    }
     let (cancel_token, mut steer_rx, waiting) = register_controls(&state, session_id, &workspace_root);
     if crate::quota_block::is_different_quota_lane(
         session_record.selected_model.as_deref(),
@@ -312,9 +320,6 @@ pub(crate) async fn run_external_turn(
     }
     set_status(&state, session_id, SessionStatus::Running, None);
     let start_time = Instant::now();
-
-    let policy = crate::personal::policy_for(&state.db, session_id);
-    let locked = policy.as_ref().is_some_and(|p| p.locked());
     // Locking or unlocking leaves the conversation behind; its history goes along.
     let (binding, left_behind) = crate::engine_switch::resumable_binding(&state, session_id, engine);
     let conversation_id = binding.as_ref().map(|b| b.conversation_id.clone());
