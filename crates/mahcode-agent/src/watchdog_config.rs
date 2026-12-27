@@ -201,7 +201,7 @@ impl WatchdogSettings {
             Err(source) => return Err(WatchdogSettingsError::Io { path, source }),
         };
 
-        let has_frontmatter = content.starts_with("---\n");
+        let has_frontmatter = crate::frontmatter::strip_opening_fence(&content).is_some();
         let (frontmatter, body) = split_frontmatter(&content)?;
         let value = if enabled { "true" } else { "false" };
         let mut lines = frontmatter.lines().map(str::to_string).collect::<Vec<_>>();
@@ -237,16 +237,15 @@ pub fn starter_template() -> String {
 }
 
 fn split_frontmatter(content: &str) -> Result<(&str, &str), WatchdogSettingsError> {
-    let Some(content) = content.strip_prefix("---\n") else {
+    let Some(content) = crate::frontmatter::strip_opening_fence(content) else {
         return Ok(("", content));
     };
-    if let Some(body) = content.strip_prefix("---\n") {
+    if let Some(body) = crate::frontmatter::strip_opening_fence(content) {
         return Ok(("", body));
     }
-    let index = content.find("\n---\n").ok_or_else(|| {
+    crate::frontmatter::split_closing_fence(content).ok_or_else(|| {
         WatchdogSettingsError::Invalid("YAML frontmatter must end with `---`".into())
-    })?;
-    Ok((&content[..index], &content[index + 5..]))
+    })
 }
 
 #[cfg(test)]

@@ -269,4 +269,16 @@ fn home_directory_is_abbreviated_only_at_a_path_boundary() {
         abbreviate_home_from("/Users/nc2/skills", "/Users/nc"),
         "/Users/nc2/skills"
     );
+    assert_eq!(
+        abbreviate_home_from(r"C:\Users\nc\.codex\skills", r"C:\Users\nc"),
+        r"~\.codex\skills"
+    );
+    assert_eq!(
+        abbreviate_home_from(r"C:\Users\nc", r"C:\Users\nc"),
+        "~"
+    );
+    assert_eq!(
+        abbreviate_home_from(r"C:\Users\nc2\skills", r"C:\Users\nc"),
+        r"C:\Users\nc2\skills"
+    );
 }

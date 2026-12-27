@@ -168,6 +168,7 @@ async fn commands_have_no_network() {
     assert!(out.trim_start().starts_with("lo:"), "only loopback: {out}");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn commands_get_no_environment_descriptors_or_other_processes() {
     if !sandbox_works() {
@@ -230,6 +231,7 @@ async fn commands_leave_nothing_behind_and_background_ones_are_sandboxed() {
     assert!(out.contains("hidden") && !out.contains("VISIBLE\n"), "{out}");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn file_tools_stay_in_the_folder() {
     let bot = locked_bot(json!({ "files": true })).await;
@@ -527,4 +529,14 @@ fn git_is_never_run_in_a_bot_folder() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let result = runtime.block_on(crate::git_runner::git_status(dir.path()));
     assert!(result.unwrap_err().to_string().contains("personal bot"));
+}
+
+#[test]
+fn locked_bot_turns_are_refused_on_windows_only() {
+    assert!(
+        super::sandbox::turn_refusal_for("windows")
+            .is_some_and(|reason| reason.contains("Windows"))
+    );
+    assert_eq!(super::sandbox::turn_refusal_for("linux"), None);
+    assert_eq!(super::sandbox::turn_refusal_for("macos"), None);
 }

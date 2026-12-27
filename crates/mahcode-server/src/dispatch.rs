@@ -216,6 +216,10 @@ pub(crate) async fn dispatch_turn_locked(
     // A locked bot's sessions work in its folder, wherever they were made.
     let locked = crate::personal::policy_for(&state.db, session_id).filter(|p| p.locked());
     if let Some(policy) = &locked {
+        if let Some(reason) = crate::personal::lock::sandbox::turn_refusal_for(std::env::consts::OS) {
+            publish_error(&state.event_bus, session_id, reason.to_string());
+            return;
+        }
         workspace_root = policy.folder.clone();
     }
     // What a path written in a message may send to the model.

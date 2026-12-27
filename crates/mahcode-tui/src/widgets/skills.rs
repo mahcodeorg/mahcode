@@ -174,7 +174,7 @@ fn abbreviate_home_from(source: &str, home: &str) -> String {
     if source == home {
         "~".to_owned()
     } else if let Some(suffix) = source.strip_prefix(home)
-        && suffix.starts_with(std::path::MAIN_SEPARATOR)
+        && suffix.starts_with(['/', '\\'])
     {
         format!("~{suffix}")
     } else {

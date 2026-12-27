@@ -331,9 +331,8 @@ fn first_existing(root: &Path, candidates: &[&str]) -> Option<PathBuf> {
 }
 
 fn split_frontmatter(content: &str) -> Result<(&str, &str), ()> {
-    let content = content.strip_prefix("---\n").ok_or(())?;
-    let pos = content.find("\n---\n").ok_or(())?;
-    Ok((&content[..pos], &content[pos + 5..]))
+    let content = crate::frontmatter::strip_opening_fence(content).ok_or(())?;
+    crate::frontmatter::split_closing_fence(content).ok_or(())
 }
 
 fn read_frontmatter(path: &Path) -> std::io::Result<String> {

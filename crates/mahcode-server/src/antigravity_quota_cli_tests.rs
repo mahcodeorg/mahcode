@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -107,6 +108,7 @@ fn parse_agy_usage_json_rejects_error_status_and_missing_data() {
     assert!(parse_agy_usage_json("no json here").is_err());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn fetch_cli_quota_summary_from_executes_binary_and_parses_json() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -124,6 +126,7 @@ async fn fetch_cli_quota_summary_from_executes_binary_and_parses_json() {
     assert_eq!(summary.groups[0].display_name, "Gemini Models");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn fetch_cli_quota_summary_from_reports_nonzero_exit() {
     let dir = tempfile::tempdir().expect("tempdir");

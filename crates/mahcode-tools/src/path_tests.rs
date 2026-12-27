@@ -497,3 +497,41 @@ fn a_link_reached_back_through_a_missing_directory_is_followed() {
     assert_eq!(resolve("nope/../new/file").unwrap(), workspace.join("new/file"));
     assert_eq!(resolve("nope/..").unwrap(), workspace);
 }
+
+#[cfg(windows)]
+#[test]
+fn resolve_path_canonicalizes_windows_8_3_short_name_before_env_check() {
+    let workspace = fresh_workspace("windows-short-name");
+    let long_dir = workspace.join("LongDirectoryNameForShortTest");
+    fs::create_dir_all(&long_dir).expect("create long dir");
+    let env_file = long_dir.join(".env");
+    fs::write(&env_file, "SECRET=1\n").expect("write .env");
+
+    use std::os::windows::process::CommandExt;
+    let output = std::process::Command::new("cmd")
+        .raw_arg(format!(
+            "/C for %I in (\"{}\") do @echo %~sI",
+            long_dir.display()
+        ))
+        .output()
+        .expect("query 8.3 short name");
+    assert!(output.status.success(), "cmd failed: {output:?}");
+    let short_dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if short_dir.is_empty() || short_dir.eq_ignore_ascii_case(&long_dir.display().to_string()) {
+        eprintln!("skipping 8.3 short-name test: short names disabled on this volume");
+        return;
+    }
+
+    let short_env = format!(r"{short_dir}\.env");
+    let err = resolve_path(&workspace, &short_env, PermissionCapability::Read)
+        .expect_err("8.3 path to .env must still be protected");
+    match err {
+        ToolError::PermissionRequired { canonical_path, .. } => {
+            assert_eq!(
+                PathBuf::from(canonical_path),
+                fs::canonicalize(&env_file).unwrap()
+            );
+        }
+        other => panic!("expected PermissionRequired for 8.3 .env, got {other:?}"),
+    }
+}

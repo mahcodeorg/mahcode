@@ -101,16 +101,15 @@ impl CompactionSettings {
 }
 
 fn split_frontmatter(content: &str) -> Result<(&str, &str), CompactionSettingsError> {
-    let content = content.strip_prefix("---\n").ok_or_else(|| {
+    let content = crate::frontmatter::strip_opening_fence(content).ok_or_else(|| {
         CompactionSettingsError::Invalid("file must begin with YAML frontmatter (`---`)".into())
     })?;
-    if let Some(body) = content.strip_prefix("---\n") {
+    if let Some(body) = crate::frontmatter::strip_opening_fence(content) {
         return Ok(("", body));
     }
-    let index = content.find("\n---\n").ok_or_else(|| {
+    crate::frontmatter::split_closing_fence(content).ok_or_else(|| {
         CompactionSettingsError::Invalid("YAML frontmatter must end with `---`".into())
-    })?;
-    Ok((&content[..index], &content[index + 5..]))
+    })
 }
 
 #[cfg(test)]

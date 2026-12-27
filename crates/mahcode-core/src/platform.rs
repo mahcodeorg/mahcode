@@ -465,7 +465,7 @@ pub fn expand_tilde_with(input: &str, home: Option<&Path>, allow_backslash: bool
 /// On Unix, delegates directly to `Path::starts_with`.
 /// On Windows, strips `\\?\` / `\\?\UNC\` verbatim prefixes, normalizes `/`
 /// and `\` separators, ignores trailing slashes, rejects un-normalized `..`
-/// components, and compares components ASCII case-insensitively.
+/// components, and compares components case-insensitively (Unicode case-folding).
 #[must_use]
 pub fn path_is_within(child: &Path, parent: &Path) -> bool {
     #[cfg(unix)]
@@ -505,7 +505,7 @@ pub fn path_is_within_str(child: &str, parent: &str, is_windows: bool) -> bool {
     child_parts
         .iter()
         .zip(parent_parts.iter())
-        .all(|(c, p)| c.eq_ignore_ascii_case(p))
+        .all(|(c, p)| c.to_lowercase() == p.to_lowercase())
 }
 
 fn normalize_windows_components(raw: &str) -> Option<Vec<String>> {
@@ -552,8 +552,50 @@ fn normalize_windows_components(raw: &str) -> Option<Vec<String>> {
     Some(parts)
 }
 
+/// Returns `true` if `path` contains an NTFS alternate data stream specifier
+/// (a `:` in any component after a valid Windows drive prefix).
+///
+/// Always returns `false` on non-Windows platforms where `:` is a legal
+/// filename character.
+#[must_use]
+pub fn has_windows_alternate_data_stream(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        path.to_str()
+            .is_none_or(|s| has_windows_alternate_data_stream_str(s, true))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Pure helper implementing [`has_windows_alternate_data_stream`] for string
+/// paths on Unix or Windows, enabling cross-platform unit tests on any host OS.
+#[must_use]
+pub fn has_windows_alternate_data_stream_str(path: &str, is_windows: bool) -> bool {
+    if !is_windows {
+        return false;
+    }
+    let stripped = strip_verbatim_str(path);
+    let unified = stripped.replace('\\', "/");
+    let rest = if let Some(unc) = unified.strip_prefix("//") {
+        unc
+    } else {
+        let bytes = unified.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            &unified[2..]
+        } else {
+            unified.as_str()
+        }
+    };
+    rest.contains(':')
+}
+
 /// Returns `true` if `file_name` names a `.env` file (exact match on Unix,
-/// ASCII case-insensitive with trailing `.`/` ` trimmed on Windows).
+/// ASCII case-insensitive with any NTFS `:stream` suffix and trailing `.`/` `
+/// trimmed on Windows).
 #[must_use]
 pub fn is_env_file_name(file_name: &OsStr) -> bool {
     is_env_file_name_for(file_name, cfg!(windows))
@@ -563,12 +605,70 @@ pub fn is_env_file_name(file_name: &OsStr) -> bool {
 #[must_use]
 pub fn is_env_file_name_for(file_name: &OsStr, is_windows: bool) -> bool {
     if is_windows {
-        file_name
-            .to_str()
-            .is_some_and(|name| name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".env"))
+        file_name.to_str().is_some_and(|name| {
+            let base = name.split(':').next().unwrap_or(name);
+            base.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".env")
+        })
     } else {
         file_name == ".env"
     }
+}
+
+/// Returns OS-specific system directories that a locked bot folder must never
+/// be placed inside.
+///
+/// On Unix, returns `["/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib"]`.
+/// On Windows, returns non-empty `SystemRoot` (default `C:\Windows`),
+/// `ProgramFiles` (default `C:\Program Files`), `ProgramFiles(x86)` (default
+/// `C:\Program Files (x86)`), and `ProgramData` (default `C:\ProgramData`).
+#[must_use]
+pub fn system_protected_dirs() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        let system_root = std::env::var_os("SystemRoot");
+        let program_files = std::env::var_os("ProgramFiles");
+        let program_files_x86 = std::env::var_os("ProgramFiles(x86)");
+        let program_data = std::env::var_os("ProgramData");
+        system_protected_dirs_from(
+            system_root.as_deref(),
+            program_files.as_deref(),
+            program_files_x86.as_deref(),
+            program_data.as_deref(),
+            true,
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        system_protected_dirs_from(None, None, None, None, false)
+    }
+}
+
+/// Pure helper implementing [`system_protected_dirs`] for Unix or Windows,
+/// enabling cross-platform unit tests on any host OS.
+#[must_use]
+pub fn system_protected_dirs_from(
+    system_root: Option<&OsStr>,
+    program_files: Option<&OsStr>,
+    program_files_x86: Option<&OsStr>,
+    program_data: Option<&OsStr>,
+    is_windows: bool,
+) -> Vec<PathBuf> {
+    if !is_windows {
+        return ["/usr", "/etc", "/proc", "/sys", "/dev", "/boot", "/var/lib"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+    }
+    let pick = |val: Option<&OsStr>, default: &str| {
+        val.filter(|v| !v.is_empty())
+            .map_or_else(|| PathBuf::from(default), PathBuf::from)
+    };
+    vec![
+        pick(system_root, r"C:\Windows"),
+        pick(program_files, r"C:\Program Files"),
+        pick(program_files_x86, r"C:\Program Files (x86)"),
+        pick(program_data, r"C:\ProgramData"),
+    ]
 }
 
 #[cfg(test)]

@@ -368,6 +368,7 @@ async fn git_is_not_run_in_a_repository_the_bot_may_have_made() {
     assert!(git::holds(&projects.join("planted")));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_folder_that_leads_elsewhere_gives_nothing_until_shared_again() {
     let bot = bot().await;
@@ -483,6 +484,7 @@ async fn an_answer_counts_once_and_old_requests_expire() {
     assert!(bot.pending().is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_folder_that_changed_before_the_answer_is_not_given() {
     let bot = bot().await;

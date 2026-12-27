@@ -10,7 +10,9 @@
 //! disturbs the TUI.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(unix)]
+use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use mahcode_core::SessionId;
 use mahcode_tui::{App, TuiModal};
@@ -24,6 +26,7 @@ const SOURCE: &str = "custom:mahcode";
 const AGENT: &str = "mahcode";
 /// Upper bound for each socket write/read so a stalled herdr cannot freeze
 /// the TUI loop.
+#[cfg(unix)]
 const IO_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// The pane state last mirrored into herdr.
