@@ -246,6 +246,8 @@ pub mod combine_runner;
 pub mod external_stream;
 pub mod external_subagents;
 pub mod external_turn;
+pub(crate) mod cli_command;
+pub(crate) mod windows_path;
 pub mod antigravity_discovery;
 pub mod antigravity_history;
 pub mod antigravity_quota;

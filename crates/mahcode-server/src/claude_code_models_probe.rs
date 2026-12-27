@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const INIT_REQUEST: &str =
@@ -76,7 +75,7 @@ pub async fn probe_claude_models(binary: &Path) -> Option<Vec<ClaudeModelEntry>>
 }
 
 async fn run_probe(binary: &Path) -> Option<Vec<ClaudeModelEntry>> {
-    let mut cmd = Command::new(binary);
+    let mut cmd = crate::cli_command::command_for(binary);
     crate::claude_auth::apply(&mut cmd).await;
     cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
         .current_dir(std::env::temp_dir())

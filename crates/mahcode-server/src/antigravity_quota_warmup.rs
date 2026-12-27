@@ -503,8 +503,11 @@ pub(crate) async fn run_warmup_with_bin(
     bin: &Path,
     model: Option<&str>,
 ) -> Result<(), String> {
+    if !crate::antigravity_discovery::is_antigravity_signed_in(bin).await {
+        return Err("Antigravity is not signed in".into());
+    }
     let workdir = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
-    let mut cmd = tokio::process::Command::new(bin);
+    let mut cmd = crate::cli_command::command_for(bin);
     cmd.current_dir(workdir);
     cmd.args(warmup_args(model));
     cmd.stdin(Stdio::null());

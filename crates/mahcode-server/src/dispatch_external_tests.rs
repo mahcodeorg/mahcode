@@ -294,3 +294,64 @@ fn codex_command_line() {
     assert_eq!(&resumed[..3], ["exec", "resume", "01a1f33f-1ad6-70c2-a368-0f9ddf0b88e5"]);
     assert_eq!(encode_user_message(ExternalEngineKind::Codex, "hi"), "hi", "plain text, not NDJSON");
 }
+
+#[test]
+fn login_command_quotes_paths_with_spaces_when_off_path() {
+    assert_eq!(
+        login_command_for_binary_os("claude", "auth login", std::path::Path::new("/usr/bin/claude"), true, false),
+        "claude auth login"
+    );
+    assert_eq!(
+        login_command_for_binary_os(
+            "claude",
+            "auth login",
+            std::path::Path::new(r"C:\Users\My User\.local\bin\claude.exe"),
+            false,
+            true
+        ),
+        r#"& "C:\Users\My User\.local\bin\claude.exe" auth login"#
+    );
+    assert_eq!(
+        login_command_for_binary_os(
+            "claude",
+            "auth login",
+            std::path::Path::new("/Users/My User/.local/bin/claude"),
+            false,
+            false
+        ),
+        r#""/Users/My User/.local/bin/claude" auth login"#
+    );
+    assert_eq!(
+        login_command_for_binary_os(
+            "agy",
+            "login",
+            std::path::Path::new(r"C:\Users\alice\.local\bin\agy.exe"),
+            false,
+            true
+        ),
+        r#"C:\Users\alice\.local\bin\agy.exe login"#
+    );
+    assert_eq!(
+        login_shell_label(r#"& "C:\Users\My User\.local\bin\claude.exe" auth login"#),
+        "in PowerShell"
+    );
+    assert_eq!(login_shell_label("claude auth login"), "in a terminal");
+}
+
+#[test]
+fn rewrite_external_error_replaces_claude_slash_login_hint() {
+    let rewritten = rewrite_external_error(
+        ExternalEngineKind::ClaudeCode,
+        std::path::Path::new("/nonexistent/dir/claude"),
+        "Please run /login".to_string(),
+    );
+    assert!(rewritten.contains("auth login"), "got: {rewritten}");
+    assert!(!rewritten.contains("/login"), "got: {rewritten}");
+
+    let unrelated = rewrite_external_error(
+        ExternalEngineKind::ClaudeCode,
+        std::path::Path::new("/nonexistent/dir/claude"),
+        "network timeout".to_string(),
+    );
+    assert_eq!(unrelated, "network timeout");
+}

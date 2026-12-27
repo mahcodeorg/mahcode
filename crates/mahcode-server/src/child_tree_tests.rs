@@ -59,68 +59,58 @@ mod windows_grandchild_tests {
     use std::process::Stdio;
     use std::time::Duration;
 
-    use tokio::io::{AsyncBufReadExt, BufReader};
+    use mahcode_tools::process_tree::pid_is_running;
     use tokio::process::Command;
 
     use super::super::{ChildTreeGuard, adopt, output, prepare};
 
-    const PATIENCE: Duration = Duration::from_secs(15);
-
-    fn running(pid: u32) -> bool {
-        let listed = std::process::Command::new("tasklist")
-            .args(["/NH", "/FO", "CSV", "/FI", &format!("PID eq {pid}")])
-            .output()
-            .expect("tasklist runs");
-        String::from_utf8_lossy(&listed.stdout).contains(&format!("\"{pid}\""))
-    }
+    const PATIENCE: Duration = Duration::from_secs(60);
 
     async fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
         let deadline = tokio::time::Instant::now() + PATIENCE;
         while !done() {
             assert!(tokio::time::Instant::now() < deadline, "timed out: {what}");
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
     }
 
+    /// Spawns a fast `cmd.exe` child that starts a background `ping.exe`
+    /// grandchild (zero PowerShell / .NET cold start) and reads the exact
+    /// grandchild PID from the job object.
     async fn spawn_grandchild(exit_direct_child: bool) -> (tokio::process::Child, ChildTreeGuard, u32) {
-        let tail = if exit_direct_child {
-            "exit 0"
+        let cmd_line = if exit_direct_child {
+            "start /B ping.exe -n 90 127.0.0.1 >NUL 2>&1 & exit /b 0"
         } else {
-            "Start-Sleep -Seconds 90"
+            "start /B ping.exe -n 90 127.0.0.1 >NUL 2>&1 & ping.exe -n 90 127.0.0.1 >NUL 2>&1"
         };
-        let script = format!(
-            "$p = Start-Process ping.exe -ArgumentList '-n','90','127.0.0.1' -WindowStyle Hidden -PassThru; \
-             Write-Output ('GRANDCHILD=' + $p.Id + ';'); \
-             {tail}"
-        );
-        let mut cmd = Command::new("powershell.exe");
-        cmd.args(["-NoProfile", "-Command", &script])
-            .stdout(Stdio::piped())
+        let mut cmd = Command::new("cmd.exe");
+        cmd.args(["/C", cmd_line])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
             .stderr(Stdio::null());
         prepare(&mut cmd);
-        let mut child = cmd.spawn().expect("spawn powershell child");
-        let guard = adopt(&mut child).expect("adopt powershell child into job");
+        let mut child = cmd.spawn().expect("spawn cmd child");
+        let child_pid = child.id().expect("cmd child pid");
+        let guard = adopt(&mut child).expect("adopt cmd child into job");
 
-        let stdout = child.stdout.take().expect("piped stdout");
-        let mut lines = BufReader::new(stdout).lines();
-        let mut grandchild_pid = None;
         let deadline = tokio::time::Instant::now() + PATIENCE;
-        while grandchild_pid.is_none() {
-            let line = tokio::time::timeout_at(deadline, lines.next_line())
-                .await
-                .expect("timed out waiting for grandchild pid")
-                .expect("read stdout line")
-                .expect("child printed grandchild pid before EOF");
-            if let Some(rest) = line.split("GRANDCHILD=").nth(1)
-                && let Some(digits) = rest.split(';').next()
-                && let Ok(pid) = digits.trim().parse::<u32>()
+        let grandchild_pid = loop {
+            if let Some((pid, _)) = guard
+                .running_pids()
+                .into_iter()
+                .find(|(pid, name)| *pid != child_pid && name.eq_ignore_ascii_case("ping.exe"))
             {
-                grandchild_pid = Some(pid);
+                break pid;
             }
-        }
-        let grandchild_pid = grandchild_pid.expect("grandchild pid parsed");
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for ping.exe grandchild pid in job: {:?}",
+                guard.running_pids()
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
         assert!(guard.is_active(), "job should be active while grandchild runs");
-        assert!(running(grandchild_pid), "grandchild should be running");
+        assert!(pid_is_running(grandchild_pid), "grandchild should be running");
         (child, guard, grandchild_pid)
     }
 
@@ -128,7 +118,7 @@ mod windows_grandchild_tests {
     async fn explicit_kill_terminates_grandchild() {
         let (mut child, guard, grandchild_pid) = spawn_grandchild(false).await;
         guard.kill();
-        wait_until("grandchild killed explicitly", || !running(grandchild_pid)).await;
+        wait_until("grandchild killed explicitly", || !pid_is_running(grandchild_pid)).await;
         wait_until("job inactive after kill", || !guard.is_active()).await;
         let _ = child.wait().await;
     }
@@ -137,7 +127,7 @@ mod windows_grandchild_tests {
     async fn dropping_guard_terminates_grandchild() {
         let (mut child, guard, grandchild_pid) = spawn_grandchild(false).await;
         drop(guard);
-        wait_until("grandchild killed on drop", || !running(grandchild_pid)).await;
+        wait_until("grandchild killed on drop", || !pid_is_running(grandchild_pid)).await;
         let _ = child.wait().await;
     }
 
@@ -151,12 +141,12 @@ mod windows_grandchild_tests {
             "job should remain active after direct child exits"
         );
         assert!(
-            running(grandchild_pid),
+            pid_is_running(grandchild_pid),
             "grandchild should still be running after direct child exits"
         );
         drop(guard);
         wait_until("grandchild killed when guard drops after child exit", || {
-            !running(grandchild_pid)
+            !pid_is_running(grandchild_pid)
         })
         .await;
     }
@@ -192,10 +182,10 @@ mod windows_grandchild_tests {
             }
         };
 
-        assert!(running(grandchild_pid), "grandchild should be running before drop");
+        assert!(pid_is_running(grandchild_pid), "grandchild should be running before drop");
         drop(fut);
         wait_until("grandchild killed when output future drops", || {
-            !running(grandchild_pid)
+            !pid_is_running(grandchild_pid)
         })
         .await;
     }

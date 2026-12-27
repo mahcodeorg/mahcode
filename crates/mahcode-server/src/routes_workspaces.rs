@@ -89,6 +89,7 @@ pub(crate) fn lifecycle_err_status(err: &WorkspaceLifecycleError) -> (StatusCode
         WorkspaceLifecycleError::NotManaged => (StatusCode::UNPROCESSABLE_ENTITY, "not_managed"),
         WorkspaceLifecycleError::BranchExists(_) => (StatusCode::CONFLICT, "branch_exists"),
         WorkspaceLifecycleError::Dirty(_) => (StatusCode::CONFLICT, "workspace_dirty"),
+        WorkspaceLifecycleError::InUse(_) => (StatusCode::CONFLICT, "workspace_in_use"),
         WorkspaceLifecycleError::Git(_) | WorkspaceLifecycleError::Io(_) => {
             (StatusCode::INTERNAL_SERVER_ERROR, "git_failed")
         }

@@ -142,3 +142,167 @@ async fn remove_deletes_unmerged_branch_when_forced() {
         "unmerged branch should be deleted when force is true"
     );
 }
+
+#[tokio::test]
+async fn remove_refuses_dirty_worktree_without_force() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (repo, _origin) = init_repo_with_origin(tmp.path());
+    let wt = tmp.path().join("wt").join("dirty");
+    let branch = "mahcode/dirty";
+
+    create_managed_worktree(&repo, &wt, branch, "origin/main", false)
+        .await
+        .expect("create worktree");
+    std::fs::write(wt.join("untracked.txt"), "unsaved\n").expect("write dirty file");
+
+    let err = remove_managed_worktree(&repo, &wt, Some(branch), Some("origin/main"), false)
+        .await
+        .expect_err("dirty worktree must fail without force");
+    assert!(
+        matches!(err, crate::workspace_create::WorkspaceLifecycleError::Dirty(_)),
+        "expected Dirty error, got: {err:?}"
+    );
+    assert!(wt.exists(), "dirty worktree must stay intact");
+}
+
+#[tokio::test]
+async fn remove_recovers_empty_unregistered_worktree_without_force() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (repo, _origin) = init_repo_with_origin(tmp.path());
+    let leftover = tmp.path().join("wt").join("empty-leftover");
+    std::fs::create_dir_all(leftover.join("nested-empty")).expect("mkdir leftover");
+
+    // Empty leftover folder (no files): safe to remove even with force = false.
+    remove_managed_worktree(&repo, &leftover, None, Some("origin/main"), false)
+        .await
+        .expect("empty half-deleted retry should succeed without force");
+    assert!(!leftover.exists(), "empty leftover directory should be removed");
+}
+
+#[tokio::test]
+async fn remove_refuses_unregistered_worktree_with_files_until_forced() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (repo, _origin) = init_repo_with_origin(tmp.path());
+    let wt = tmp.path().join("wt").join("orphaned");
+    let branch = "mahcode/orphaned";
+
+    create_managed_worktree(&repo, &wt, branch, "origin/main", false)
+        .await
+        .expect("create worktree");
+    let unsaved = wt.join("notes.txt");
+    std::fs::write(&unsaved, "important unsaved work\n").expect("write unsaved file");
+
+    // Replace the main repo with a fresh clone/init so Git says "is not a working tree"
+    // while the worktree folder and its untracked file are still intact.
+    std::fs::remove_dir_all(&repo).expect("remove original repo");
+    std::fs::create_dir_all(&repo).expect("recreate repo dir");
+    run_git_cmd(&repo, &["init", "-b", "main"]);
+
+    let err = remove_managed_worktree(&repo, &wt, Some(branch), Some("origin/main"), false)
+        .await
+        .expect_err("unregistered folder with files must refuse delete without force");
+    assert!(
+        matches!(err, crate::workspace_create::WorkspaceLifecycleError::Dirty(_)),
+        "expected Dirty error, got: {err:?}"
+    );
+    assert!(unsaved.exists(), "unsaved file must remain intact without force");
+
+    // Confirming force delete removes it cleanly.
+    remove_managed_worktree(&repo, &wt, Some(branch), Some("origin/main"), true)
+        .await
+        .expect("force delete should remove orphaned worktree");
+    assert!(!wt.exists(), "orphaned worktree should be deleted with force");
+}
+
+#[test]
+fn restores_stranded_probe_folder_before_delete() {
+    use super::{probe_prefix_for, restore_stranded_probe};
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let wt = tmp.path().join("my-worktree");
+    let prefix = probe_prefix_for(&wt).expect("prefix");
+    let hex32 = "0123456789abcdef0123456789abcdef";
+    let stranded = tmp.path().join(format!("{prefix}{hex32}"));
+    std::fs::create_dir_all(&stranded).expect("mkdir stranded");
+    std::fs::write(stranded.join("keep.txt"), "safe").expect("write keep.txt");
+
+    assert!(!wt.exists());
+    restore_stranded_probe(&wt).expect("restore stranded probe");
+    assert!(!stranded.exists(), "stranded probe should be moved back");
+    assert_eq!(
+        std::fs::read_to_string(wt.join("keep.txt")).expect("read restored file"),
+        "safe"
+    );
+}
+
+#[test]
+fn restore_stranded_probe_ignores_sibling_with_shared_prefix() {
+    use super::{probe_prefix_for, restore_stranded_probe};
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let foo = tmp.path().join("foo");
+    let foo_bar = tmp.path().join("foo-bar");
+    let sibling_prefix = probe_prefix_for(&foo_bar).expect("sibling prefix");
+    let hex32 = "fedcba9876543210fedcba9876543210";
+    let sibling_probe = tmp.path().join(format!("{sibling_prefix}{hex32}"));
+    std::fs::create_dir_all(&sibling_probe).expect("mkdir sibling probe");
+    std::fs::write(sibling_probe.join("sibling.txt"), "leave me alone").expect("write sibling");
+
+    restore_stranded_probe(&foo).expect("restore for foo must succeed without touching foo-bar");
+    assert!(!foo.exists(), "foo must not adopt foo-bar's stranded probe");
+    assert!(
+        sibling_probe.join("sibling.txt").exists(),
+        "sibling stranded probe must remain untouched"
+    );
+}
+
+#[test]
+fn detects_in_use_io_errors_and_not_working_tree_message() {
+    use super::{is_in_use_io_error, is_not_a_working_tree_error};
+    assert!(is_not_a_working_tree_error(
+        "fatal: 'C:/wt/foo' is not a working tree"
+    ));
+    assert!(!is_not_a_working_tree_error("fatal: modified or untracked"));
+
+    assert!(is_in_use_io_error(&std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "denied"
+    )));
+    assert!(is_in_use_io_error(&std::io::Error::from_raw_os_error(32)));
+    assert!(is_in_use_io_error(&std::io::Error::from_raw_os_error(5)));
+    assert!(!is_in_use_io_error(&std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "missing"
+    )));
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_remove_refuses_in_use_worktree_before_deleting_anything() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (repo, _origin) = init_repo_with_origin(tmp.path());
+    let wt = tmp.path().join("wt").join("in-use");
+    let branch = "mahcode/in-use";
+
+    create_managed_worktree(&repo, &wt, branch, "origin/main", false)
+        .await
+        .expect("create worktree");
+    let sentinel = wt.join("keep.txt");
+    std::fs::write(&sentinel, "do not delete\n").expect("write sentinel");
+
+    // Hold a file open inside the worktree without delete sharing.
+    let _handle = std::fs::OpenOptions::new()
+        .read(true)
+        .open(&sentinel)
+        .expect("open sentinel");
+
+    let err = remove_managed_worktree(&repo, &wt, Some(branch), Some("origin/main"), true)
+        .await
+        .expect_err("in-use worktree must be refused");
+    assert!(
+        matches!(err, crate::workspace_create::WorkspaceLifecycleError::InUse(_)),
+        "expected InUse error, got: {err:?}"
+    );
+    assert!(sentinel.exists(), "sentinel file must remain untouched");
+    assert!(wt.join(".git").exists(), "git worktree link must remain intact");
+}

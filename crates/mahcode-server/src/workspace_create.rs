@@ -53,6 +53,7 @@ pub enum WorkspaceLifecycleError {
     NotManaged,
     BranchExists(String),
     Dirty(String),
+    InUse(String),
     Git(GitError),
     Io(std::io::Error),
 }
@@ -72,9 +73,11 @@ impl From<std::io::Error> for WorkspaceLifecycleError {
 impl WorkspaceLifecycleError {
     pub fn message(&self) -> String {
         match self {
-            Self::InvalidName(m) | Self::InvalidBranch(m) | Self::InvalidPath(m) | Self::Dirty(m) => {
-                m.clone()
-            }
+            Self::InvalidName(m)
+            | Self::InvalidBranch(m)
+            | Self::InvalidPath(m)
+            | Self::Dirty(m)
+            | Self::InUse(m) => m.clone(),
             Self::NotGit => "This folder is not a Git repository.".to_string(),
             Self::GitNotInstalled => "Git is not installed on this machine.".to_string(),
             Self::NotManaged => "only managed workspaces can be deleted".to_string(),

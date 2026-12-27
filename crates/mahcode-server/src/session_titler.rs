@@ -230,21 +230,22 @@ pub fn spawn_auto_title_task(
         let is_antigravity = model_id.as_deref().is_some_and(|m| m.starts_with("antigravity"));
         let mut title = String::new();
 
-        if is_antigravity {
-            if let Some(agy_bin) = crate::antigravity_discovery::find_agy_binary() {
-                let prompt = format!(
-                    "Generate a concise 3 to 5 word title for a conversation starting with: {excerpt}. Output ONLY the title, no quotes or prefixes."
-                );
-                let mut cmd = tokio::process::Command::new(agy_bin);
-                cmd.arg("-p")
-                    .arg(&prompt)
-                    .arg("--dangerously-skip-permissions");
-                let output = crate::child_tree::output(&mut cmd).await;
-                if let Ok(res) = output {
-                    if res.status.success() {
-                        title = String::from_utf8_lossy(&res.stdout).to_string();
-                    }
-                }
+        if is_antigravity
+            && let Some(agy_bin) = crate::antigravity_discovery::find_agy_binary()
+            && crate::antigravity_discovery::is_antigravity_signed_in(&agy_bin).await
+        {
+            let prompt = format!(
+                "Generate a concise 3 to 5 word title for a conversation starting with: {excerpt}. Output ONLY the title, no quotes or prefixes."
+            );
+            let mut cmd = crate::cli_command::command_for(&agy_bin);
+            cmd.arg("-p")
+                .arg(&prompt)
+                .arg("--dangerously-skip-permissions");
+            let output = crate::child_tree::output(&mut cmd).await;
+            if let Ok(res) = output
+                && res.status.success()
+            {
+                title = String::from_utf8_lossy(&res.stdout).to_string();
             }
         }
 
@@ -253,7 +254,7 @@ pub fn spawn_auto_title_task(
             let prompt = format!(
                 "Generate a concise 3 to 5 word title for a conversation starting with: {excerpt}. Output ONLY the title, no quotes or prefixes."
             );
-            let mut cmd = tokio::process::Command::new(claude_bin);
+            let mut cmd = crate::cli_command::command_for(&claude_bin);
             crate::claude_auth::apply(&mut cmd).await;
             cmd.arg("-p")
                 .arg(&prompt)

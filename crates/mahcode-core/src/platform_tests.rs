@@ -1,8 +1,8 @@
 use super::{
     cache_dir_from, config_dir_from, data_dir_from, executable_candidates, expand_tilde_with,
-    has_windows_alternate_data_stream_str, home_dir_from, is_env_file_name_for,
-    is_windows_batch_script, path_is_within_str, strip_verbatim_prefix, strip_verbatim_str,
-    system_protected_dirs_from, xdg_config_root_from,
+    find_executable_preferring_native_with, has_windows_alternate_data_stream_str, home_dir_from,
+    is_env_file_name_for, is_windows_batch_script, path_is_within_str, strip_verbatim_prefix,
+    strip_verbatim_str, system_protected_dirs_from, xdg_config_root_from,
 };
 #[cfg(unix)]
 use super::{
@@ -646,4 +646,46 @@ fn system_protected_dirs_from_matches_unix_and_windows_defaults() {
             PathBuf::from(r"D:\ProgramData"),
         ]
     );
+}
+
+#[test]
+fn find_executable_preferring_native_picks_exe_over_earlier_cmd() {
+    let npm_dir = PathBuf::from("/fake/npm");
+    let local_bin = PathBuf::from("/fake/local/bin");
+    let cmd_path = npm_dir.join("claude.CMD");
+    let exe_path = local_bin.join("claude.EXE");
+
+    // Native .exe in a later dir wins over .cmd in an earlier dir on Windows.
+    let found = find_executable_preferring_native_with(
+        "claude",
+        vec![npm_dir.clone(), local_bin.clone()],
+        Some(".EXE;.CMD"),
+        true,
+        |p| p == cmd_path || p == exe_path,
+    );
+    assert_eq!(found, Some(exe_path));
+
+    // Falls back to .cmd when no native .exe exists anywhere.
+    let found_shim = find_executable_preferring_native_with(
+        "claude",
+        vec![npm_dir, local_bin],
+        Some(".EXE;.CMD"),
+        true,
+        |p| p == cmd_path,
+    );
+    assert_eq!(found_shim, Some(cmd_path));
+}
+
+#[test]
+fn find_executable_preferring_native_preserves_order_on_unix() {
+    let first = PathBuf::from("/first");
+    let second = PathBuf::from("/second");
+    let found = find_executable_preferring_native_with(
+        "claude",
+        vec![first.clone(), second.clone()],
+        None,
+        false,
+        |p| p == first.join("claude") || p == second.join("claude"),
+    );
+    assert_eq!(found, Some(first.join("claude")));
 }

@@ -2,27 +2,110 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::process::Stdio;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use mahcode_provider::DiscoveredModel;
 
-/// Finds the `agy` binary via `MAHCODE_AGY_BIN`, `PATH`, or standard installation locations.
-pub fn find_agy_binary() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("MAHCODE_AGY_BIN") {
-        let p = PathBuf::from(path);
-        if p.is_file() {
-            return Some(p);
+/// Timeout for `agy login --status`.
+const AGY_AUTH_STATUS_TIMEOUT: Duration = Duration::from_secs(8);
+/// Short TTL for caching `agy login --status` across background tasks.
+const AGY_AUTH_CACHE_TTL: Duration = Duration::from_secs(20);
+
+/// Result of checking `agy login --status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AntigravityAuthStatus {
+    SignedIn,
+    SignedOut,
+    /// Older `agy` without `--status` or indeterminate failure.
+    Unknown,
+}
+
+static AGY_AUTH_CACHE: LazyLock<Mutex<Option<(PathBuf, AntigravityAuthStatus, Instant)>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+/// Clears the short-lived `agy login --status` cache (called on "Check again").
+pub fn clear_antigravity_auth_cache() {
+    if let Ok(mut guard) = AGY_AUTH_CACHE.lock() {
+        *guard = None;
+    }
+}
+
+/// Parses the exit status and output of `agy login --status`.
+///
+/// Uses an explicit allowlist for `SignedOut` so offline/network failures
+/// (e.g. `"could not verify saved credentials: ... dial tcp ..."`) and unknown
+/// flags stay `Unknown` and never falsely block chats or prompt re-login.
+pub fn parse_agy_login_status(
+    success: bool,
+    _exit_code: Option<i32>,
+    combined_output: &str,
+) -> AntigravityAuthStatus {
+    if success {
+        return AntigravityAuthStatus::SignedIn;
+    }
+    let lower = combined_output.to_ascii_lowercase();
+    if lower.contains("not signed in")
+        || lower.contains("not logged in")
+        || lower.contains("no saved credentials")
+        || lower.contains("run 'agy login'")
+        || lower.contains("run \"agy login\"")
+        || lower.contains("signed out")
+        || lower.contains("logged out")
+    {
+        return AntigravityAuthStatus::SignedOut;
+    }
+    AntigravityAuthStatus::Unknown
+}
+
+/// Runs `agy login --status` with a short timeout (never opens a browser).
+pub async fn antigravity_auth_status_uncached(agy_path: &Path) -> AntigravityAuthStatus {
+    let mut cmd = crate::cli_command::command_for(agy_path);
+    cmd.args(["login", "--status"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let status = match tokio::time::timeout(AGY_AUTH_STATUS_TIMEOUT, crate::child_tree::output(&mut cmd)).await {
+        Ok(Ok(out)) => {
+            let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
+            if !out.stderr.is_empty() {
+                combined.push('\n');
+                combined.push_str(&String::from_utf8_lossy(&out.stderr));
+            }
+            parse_agy_login_status(out.status.success(), out.status.code(), &combined)
         }
+        Ok(Err(_)) | Err(_) => AntigravityAuthStatus::Unknown,
+    };
+    if let Ok(mut guard) = AGY_AUTH_CACHE.lock() {
+        *guard = Some((agy_path.to_path_buf(), status, Instant::now()));
     }
-    if let Some(found) = mahcode_core::platform::find_executable_in_path("agy") {
-        return Some(found);
+    status
+}
+
+/// Cached `agy login --status` check (20s TTL) to avoid spawning `agy` on
+/// every background tick.
+pub async fn antigravity_auth_status_cached(agy_path: &Path) -> AntigravityAuthStatus {
+    if let Ok(guard) = AGY_AUTH_CACHE.lock()
+        && let Some((cached_path, status, checked_at)) = guard.as_ref()
+        && cached_path == agy_path
+        && checked_at.elapsed() < AGY_AUTH_CACHE_TTL
+    {
+        return *status;
     }
-    let mut fallback_dirs = Vec::new();
-    if let Some(home) = mahcode_core::platform::home_dir_or_account() {
-        fallback_dirs.push(home.join(".local/bin"));
-    }
-    fallback_dirs.extend(mahcode_core::platform::standard_bin_dirs());
-    mahcode_core::platform::find_executable_in_dirs("agy", fallback_dirs)
+    antigravity_auth_status_uncached(agy_path).await
+}
+
+/// Returns `false` only when `agy login --status` explicitly reports signed out.
+/// Older `agy` versions (`Unknown`) return `true` so callers keep working.
+pub async fn is_antigravity_signed_in(agy_path: &Path) -> bool {
+    antigravity_auth_status_cached(agy_path).await != AntigravityAuthStatus::SignedOut
+}
+
+/// Finds the `agy` binary via `MAHCODE_AGY_BIN`, fresh `PATH`, or standard installation locations.
+pub fn find_agy_binary() -> Option<PathBuf> {
+    crate::cli_command::find_engine_binary("MAHCODE_AGY_BIN", "agy")
 }
 
 /// Returns true if the `agy` CLI binary is installed and executable.
@@ -123,7 +206,11 @@ pub(crate) async fn discover_antigravity_models_with_timeout(
     agy_path: &Path,
     timeout: Duration,
 ) -> Vec<DiscoveredModel> {
-    let mut cmd = tokio::process::Command::new(agy_path);
+    if !is_antigravity_signed_in(agy_path).await {
+        tracing::debug!("skipping agy models discovery because Antigravity is signed out");
+        return parse_agy_models_output("");
+    }
+    let mut cmd = crate::cli_command::command_for(agy_path);
     cmd.arg("models");
     cmd.stdin(std::process::Stdio::null());
     cmd.stdout(std::process::Stdio::piped());

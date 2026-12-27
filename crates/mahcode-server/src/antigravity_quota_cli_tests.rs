@@ -131,13 +131,18 @@ async fn fetch_cli_quota_summary_from_executes_binary_and_parses_json() {
 async fn fetch_cli_quota_summary_from_reports_nonzero_exit() {
     let dir = tempfile::tempdir().expect("tempdir");
     let fake_agy = dir.path().join("agy");
-    std::fs::write(&fake_agy, "#!/bin/sh\necho 'auth required' >&2\nexit 1\n").expect("write");
+    std::fs::write(
+        &fake_agy,
+        "#!/bin/sh\nif [ \"$1\" = \"login\" ] && [ \"$2\" = \"--status\" ]; then\n  exit 0\nfi\necho 'auth required' >&2\nexit 1\n",
+    )
+    .expect("write");
     std::fs::set_permissions(&fake_agy, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    crate::antigravity_discovery::clear_antigravity_auth_cache();
 
     let err = fetch_cli_quota_summary_from(&fake_agy)
         .await
         .expect_err("nonzero exit fails");
-    assert!(err.to_string().contains("auth required"));
+    assert!(err.to_string().contains("auth required"), "got: {err}");
 }
 
 struct SharedClock(Arc<Mutex<DateTime<Utc>>>);
