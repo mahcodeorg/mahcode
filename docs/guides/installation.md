@@ -68,8 +68,10 @@ $env:MAHCODE_VERSION = '1.9.0'          # a specific release
 $env:MAHCODE_INSTALL_DIR = 'D:\mahcode'  # another folder
 ```
 
-Releases made before Windows support have no Windows download, and a new release gets it a while
-after the other files. If the installer says so, pick an older release that has one.
+The installer takes the newest stable release that has a Windows download. Releases made before
+Windows support have none, and a new release gets it a while after the other files; the installer
+says when it installs an older one for that reason. It does not replace a newer installed mahcode
+with an older one unless you name the version in `MAHCODE_VERSION`.
 
 **Upgrade:** stop mahcode and run the installer again. While the installed `mahcode.exe` is running
 it changes nothing and says how to stop it. `mahcode update` does not work on Windows yet.

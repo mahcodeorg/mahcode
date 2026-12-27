@@ -5,16 +5,19 @@
 #   irm https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.ps1 | iex
 #
 # Optional environment variables:
-#   MAHCODE_VERSION       Specific version to install (e.g. 1.9.0 or v1.9.0); default: latest
+#   MAHCODE_VERSION       Specific version to install (e.g. 1.9.0 or v1.9.0); default: the
+#                         newest release that has a Windows download
 #   MAHCODE_INSTALL_DIR   Folder for mahcode.exe; default: %LOCALAPPDATA%\Programs\mahcode
 #   MAHCODE_RELEASES_URL  Another release source (mirrors and tests)
 #
 # Nothing is started, no autostart is set up and no running program is stopped.
 # Everything is inside one script block, so that a download that is cut off half
 # way runs nothing, and so that `irm | iex` leaves nothing behind in the session.
-# It never calls `exit`, which would close the window it was pasted into.
+# `exit` is used only when this runs as a saved file: with `irm | iex` it would
+# close the window the command was pasted into.
 
 & {
+    param([bool]$fromFile)
     $ErrorActionPreference = 'Stop'
     # The progress bar makes downloads in Windows PowerShell 5.1 very slow.
     $ProgressPreference = 'SilentlyContinue'
@@ -37,6 +40,30 @@
         } catch {
             throw "Download of $url failed: $($_.Exception.Message)"
         }
+    }
+
+    # Version of the installed program, or nothing when there is none.
+    function Get-InstalledVersion([string]$exe) {
+        if (-not (Test-Path -LiteralPath $exe)) { return }
+        try { $reported = [string](& $exe --version) } catch { return }
+        if ($reported -match '(\d+\.\d+\.\d+)') { return [version]$Matches[1] }
+    }
+
+    # Checksum of $asset in the release's SHA256SUMS, or nothing when not listed.
+    function Get-ListedSha([string]$downloads, [string]$asset, [string]$work) {
+        $sums = Join-Path $work 'SHA256SUMS'
+        Save-Url "$downloads/SHA256SUMS" $sums
+        foreach ($line in Get-Content -LiteralPath $sums) {
+            $sha, $name = $line.Trim() -split '\s+', 2
+            if ($name -and ($name -replace '^\*', '' -replace '^\./', '') -eq $asset) { return $sha.ToLowerInvariant() }
+        }
+    }
+
+    # An expected refusal: the message alone, without PowerShell's error report.
+    # As a saved file the exit code says that it failed.
+    function Deny([string]$message) {
+        Write-Host $message -ForegroundColor Red
+        if ($fromFile) { exit 1 }
     }
 
     # mahcode.exe processes that run the file we are about to replace.
@@ -103,39 +130,68 @@
     $dir = [System.IO.Path]::GetFullPath($dir).TrimEnd('\')
     if ($dir.Contains(';')) { throw "The install folder must not contain ';': $dir" }
     $exe = Join-Path $dir 'mahcode.exe'
-    Assert-NotRunning $exe
+    $installed = Get-InstalledVersion $exe
 
     $work = Join-Path ([System.IO.Path]::GetTempPath()) ('mahcode-install-' + [System.Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work | Out-Null
     try {
         $base = $env:MAHCODE_RELEASES_URL
         if ($base) { $base = $base.TrimEnd('/') }
+        $downloadRoot = "https://github.com/$repo/releases/download"
+        if ($base) { $downloadRoot = "$base/download" }
+        $releasesPage = "https://github.com/$repo/releases"
 
         if ($env:MAHCODE_VERSION) {
-            $tag = 'v' + ($env:MAHCODE_VERSION -replace '^v', '')
+            $version = $env:MAHCODE_VERSION -replace '^v', ''
+            $tag = "v$version"
+            $asset = "mahcode-$version-$target.zip"
+            $expected = Get-ListedSha "$downloadRoot/$tag" $asset $work
+            if (-not $expected) {
+                Deny ("Release $tag has no Windows download. Nothing was changed. See $releasesPage, or remove " +
+                    "`$env:MAHCODE_VERSION to get the newest release that has one.")
+                return
+            }
+            if ($installed -and $version -match '^\d+\.\d+\.\d+$' -and $installed -gt [version]$version) {
+                Write-Host "==> Replacing mahcode $installed with the older $version, as MAHCODE_VERSION asks"
+            }
         } else {
-            $latest = "https://api.github.com/repos/$repo/releases/latest"
-            if ($base) { $latest = "$base/latest" }
-            Save-Url $latest (Join-Path $work 'latest.json')
-            $tag = (Get-Content -Raw -LiteralPath (Join-Path $work 'latest.json') | ConvertFrom-Json).tag_name
-            if (-not $tag) { throw "Could not determine the release tag from $latest" }
+            $list = "https://api.github.com/repos/$repo/releases?per_page=100"
+            if ($base) { $list = "$base/releases" }
+            Save-Url $list (Join-Path $work 'releases.json')
+            # Assigned first: Windows PowerShell 5.1 passes a JSON array down a
+            # pipeline as one object.
+            $releases = Get-Content -Raw -LiteralPath (Join-Path $work 'releases.json') | ConvertFrom-Json
+            $stable = @($releases |
+                Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' } |
+                Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)
+            $expected = $null
+            foreach ($release in $stable) {
+                $tag = $release.tag_name
+                $version = $tag.Substring(1)
+                $asset = "mahcode-$version-$target.zip"
+                $names = @($release.assets | ForEach-Object { $_.name })
+                if ($names -notcontains $asset -or $names -notcontains 'SHA256SUMS') { continue }
+                # The zip is uploaded just before SHA256SUMS lists it.
+                $expected = Get-ListedSha "$downloadRoot/$tag" $asset $work
+                if ($expected) { break }
+            }
+            if (-not $expected) {
+                Deny "No mahcode release has a Windows download yet. Nothing was changed. See $releasesPage."
+                return
+            }
+            $newest = $stable[0].tag_name.Substring(1)
+            $missing = ''
+            if ($newest -ne $version) { $missing = "The newer release $newest has no Windows download (yet)." }
+            if ($installed -and $installed -gt [version]$version) {
+                Write-Host ("mahcode $installed is installed, which is newer than $version, the newest release with a " +
+                    "Windows download. $missing Nothing was changed. To go back to $version anyway, set " +
+                    "`$env:MAHCODE_VERSION = '$version' and run the installer again.")
+                return
+            }
+            if ($missing) { Write-Host "==> $missing Installing $version, the newest one that has it." }
         }
-        $version = $tag -replace '^v', ''
-        $downloads = "https://github.com/$repo/releases/download/$tag"
-        if ($base) { $downloads = "$base/download/$tag" }
-        $asset = "mahcode-$version-$target.zip"
-
-        $sums = Join-Path $work 'SHA256SUMS'
-        Save-Url "$downloads/SHA256SUMS" $sums
-        $expected = $null
-        foreach ($line in Get-Content -LiteralPath $sums) {
-            $sha, $name = $line.Trim() -split '\s+', 2
-            if ($name -and ($name -replace '^\*', '' -replace '^\./', '') -eq $asset) { $expected = $sha.ToLowerInvariant() }
-        }
-        if (-not $expected) {
-            throw ("Release $tag has no Windows download ($asset is not in its SHA256SUMS). " +
-                "See https://github.com/$repo/releases and set `$env:MAHCODE_VERSION to a release that has one.")
-        }
+        Assert-NotRunning $exe
+        $downloads = "$downloadRoot/$tag"
 
         Write-Host "==> Downloading $asset ($tag)"
         $zip = Join-Path $work $asset
@@ -192,4 +248,4 @@
     Write-Host 'mahcode does not start by itself yet: run "mahcode serve" again after signing in.'
     Write-Host 'To upgrade, stop mahcode and run this installer again.'
     Write-Host "Uninstall and known limits: https://github.com/$repo/blob/main/docs/guides/installation.md#windows"
-}
+} ([bool]$MyInvocation.MyCommand.Path)
