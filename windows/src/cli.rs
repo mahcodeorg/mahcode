@@ -9,6 +9,8 @@ pub enum Command {
     Open,
     /// Stop the server; with a folder, only one that runs from that folder.
     Stop(Option<PathBuf>),
+    /// Close the window of the launcher in this folder and wait for it to end.
+    CloseWindow(PathBuf),
     /// Run the server and write its output to the log.
     Supervise,
     /// Exit with [`RUNNING`] when a `mahcode.exe` of this folder runs.
@@ -43,6 +45,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Invocation, String> {
             "--quiet" => quiet = true,
             "--stop" => command = Command::Stop(None),
             "--supervise" => command = Command::Supervise,
+            "--close-window" => command = Command::CloseWindow(folder()?),
             "--running" => command = Command::Running(folder()?),
             "--path-add" => command = Command::PathAdd(folder()?),
             "--path-remove" => command = Command::PathRemove(folder()?),

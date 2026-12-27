@@ -36,6 +36,13 @@ fn note(text: &str) {
     }
 }
 
+fn own_folder() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Cannot find this program: {e}"))?;
+    exe.parent()
+        .map(PathBuf::from)
+        .ok_or_else(|| "Cannot find this program's folder.".to_string())
+}
+
 pub fn run(args: Vec<OsString>) -> ExitCode {
     let invocation = match cli::parse(args) {
         Ok(invocation) => invocation,
@@ -47,15 +54,22 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     let quiet = invocation.quiet;
     let result = match invocation.command {
         Command::Open => server::open().map(|()| ExitCode::SUCCESS),
-        Command::Stop(dir) => server::stop(dir.as_deref()).map(|stopped| {
+        Command::Stop(dir) => server::stop(dir.as_deref()).and_then(|stopped| {
+            // Its window would only show a dead page.
+            let folder = match dir {
+                Some(dir) => dir,
+                None => own_folder()?,
+            };
+            webview::close(&folder)?;
             if !quiet {
                 system::message(
                     if stopped { "mahcode has stopped." } else { "mahcode is not running." },
                     false,
                 );
             }
-            ExitCode::SUCCESS
+            Ok(ExitCode::SUCCESS)
         }),
+        Command::CloseWindow(dir) => webview::close(&dir).map(|()| ExitCode::SUCCESS),
         Command::Supervise => server::supervise(),
         Command::Running(dir) => Ok(if system::processes_of(&dir.join("mahcode.exe")).is_empty() {
             ExitCode::SUCCESS

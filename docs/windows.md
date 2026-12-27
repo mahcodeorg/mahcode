@@ -25,6 +25,8 @@ Linux and macOS behaviour must not change because of Windows work.
 
 - One-click **Connect** (install and sign in) for Claude Code, Codex and Antigravity, and a native
   WebView2 window with mahcode's own title bar (Edge or the default browser as the fallback).
+- Setup, the uninstaller and **Stop mahcode** close that window (`mahcode-launcher.exe
+  --close-window <folder>`) and wait for its process, which otherwise keeps the launcher's file open.
 
 **Next:** a release.
 

@@ -176,8 +176,11 @@ pub fn stop(of: Option<&Path>) -> Result<bool, String> {
     system::interrupt_and_wait(pid, STOP_TIMEOUT)?;
     // The process that wrote its log ends right after it.
     let supervisor = own_exe()?.with_file_name("mahcode-launcher.exe");
+    let windows = super::webview::window_processes();
     let started = Instant::now();
-    while !system::processes_of(&supervisor).is_empty() && started.elapsed() < Duration::from_secs(5) {
+    while system::processes_of(&supervisor).iter().any(|pid| !windows.contains(pid))
+        && started.elapsed() < Duration::from_secs(5)
+    {
         std::thread::sleep(Duration::from_millis(100));
     }
     Ok(true)

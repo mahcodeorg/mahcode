@@ -33,7 +33,7 @@ function Assert([bool]$ok, [string]$what) {
             ForEach-Object { Write-Output "--- $($_.Name)"; Get-Content $_.FullName -Tail 30 }
         throw "FAILED: $what"
     }
-    Write-Output "ok: $what"
+    Write-Host "ok: $what"
 }
 
 function Wait-For([scriptblock]$condition, [int]$seconds = 60) {
@@ -135,12 +135,23 @@ function Close-Window {
     Assert (Wait-For { @($windows | Where-Object { -not $_.HasExited }).Count -eq 0 } 20) 'the mahcode window closes'
 }
 
-# Start mahcode from $folder, wait for its window and close it again.
-function Start-AndClose([string]$folder) {
+# The process that shows mahcode's window, once there is one.
+function Get-Window {
+    Assert (Wait-For { @(Get-MessageBox).Count -eq 1 } 30) 'mahcode shows its window'
+    return @(Get-MessageBox)[0]
+}
+
+# Start mahcode from $folder and leave its window open.
+function Open-Window([string]$folder) {
     Start-Process (Join-Path $folder 'mahcode-launcher.exe') -ArgumentList '--quiet'
     Assert (Wait-For { Test-Healthy }) 'mahcode starts'
-    Assert (Wait-For { @(Get-MessageBox).Count -eq 1 } 30) 'with its window'
-    Close-Window
+    return Get-Window
+}
+
+# End the server behind the window's back, so that only the window is left.
+function Stop-ServerOnly {
+    Get-Server | Stop-Process -Force
+    Assert (Wait-For { @(Get-Process -Name mahcode-launcher -ErrorAction SilentlyContinue).Count -eq 1 }) 'only the window is left'
 }
 
 # A local release for install.ps1.
@@ -210,10 +221,8 @@ try {
 
     $first = $running[0].Id
     Start-Process $startLink
-    Assert (Wait-For { @(Get-MessageBox).Count -eq 1 } 30) 'a later click opens the window again'
-    Assert ((Get-Server).Count -eq 1 -and (Get-Server)[0].Id -eq $first) 'on the same server'
-    # Setup cannot replace a launcher whose window is open.
-    Close-Window
+    $window = Get-Window
+    Assert ((Get-Server).Count -eq 1 -and (Get-Server)[0].Id -eq $first) 'a later click opens the window on the same server'
 
     # Running: nothing is changed without being asked.
     $written = (Get-Item (Join-Path $dir 'mahcode.exe')).LastWriteTimeUtc
@@ -223,6 +232,7 @@ try {
     Assert ((Test-Path (Join-Path $dir 'mahcode.exe')) -and (Test-Path $startLink)) 'nothing was removed'
     Assert ((Get-Server)[0].Id -eq $first -and (Test-Healthy)) 'the server kept running'
     Assert ((Get-Item (Join-Path $dir 'mahcode.exe')).LastWriteTimeUtc -eq $written) 'the program is unchanged'
+    Assert (-not $window.HasExited) 'the window stays open'
 
     # As a user removes it: nothing happens to mahcode before a Yes.
     $uninstaller = Join-Path $dir 'unins000.exe'
@@ -239,6 +249,24 @@ try {
     Assert (Wait-UninstallerGone) 'the uninstaller ends'
     Assert ((Get-Server)[0].Id -eq $first -and (Test-Healthy)) 'declining the stop leaves the server running'
     Assert ((Test-Path (Join-Path $dir 'mahcode.exe')) -and (Test-Path $startLink)) 'and everything installed'
+    Assert (-not $window.HasExited) 'the window too'
+
+    # An upgrade by hand, with the server and the window left open.
+    $windowState = Join-Path $env:MAHCODE_DATA_DIR 'window-state.json'
+    Remove-Item $windowState -ErrorAction SilentlyContinue
+    Start-Process $setupFile
+    $wizard = '^' + [regex]::Escape("mahcode-$version")
+    Invoke-Button $wizard 'additional tasks|Additional Tasks' '^Next'
+    Invoke-Button $wizard 'Ready to Install' '^Install$'
+    Invoke-Button $wizard 'Running chats are interrupted' '^Yes$'
+    Assert (Wait-For { $window.HasExited }) 'setup closes the window'
+    Assert (Test-Path $windowState) 'which saves its size'
+    # The last page starts mahcode again.
+    Invoke-Button $wizard 'Completing' '^Finish$'
+    Assert (Wait-For { -not (Get-Process | Where-Object { $_.ProcessName -match $wizard }) } 30) 'the setup ends'
+    Assert (Wait-For { Test-Healthy }) 'the upgraded mahcode runs'
+    Assert ((Get-Server)[0].Id -ne $first) 'as a new server'
+    $window = Get-Window
 
     # Stop through its Start menu entry. A killed server leaves its PID file.
     $pidFile = Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'
@@ -253,10 +281,17 @@ try {
     Assert (Wait-For { (Get-Server).Count -eq 0 }) 'Stop mahcode ends the server'
     Assert (-not (Test-Path $pidFile)) 'it shut down cleanly (removed its PID file)'
     Assert (@($edge | Where-Object { -not (Get-Process -Id $_ -ErrorAction SilentlyContinue) }).Count -eq 0) 'stopping leaves Edge open'
+    Assert (Wait-For { $window.HasExited }) 'and closes the mahcode window'
     Assert (Wait-For { Get-MessageBox } 15) 'and says so in a message box'
     Get-MessageBox | Stop-Process
     Assert (Wait-For { -not (Get-Process -Name mahcode-launcher -ErrorAction SilentlyContinue) } 10) 'no launcher is left'
     Assert ((Invoke-Launcher $dir '--stop', '--quiet') -eq 0) 'stopping when nothing runs is fine'
+
+    # Only a window is open: a silent setup closes it.
+    $window = Open-Window $dir
+    Stop-ServerOnly
+    Assert ((Invoke-Setup 'window-only') -eq 0) 'silent setup with only the window open'
+    Assert ($window.HasExited) 'it closed the window'
 
     # From the setup file back to install.ps1.
     Set-ItemProperty $entry DisplayVersion '0.0.1'
@@ -330,11 +365,12 @@ try {
 
     # Uninstall keeps the data. The server runs, and Yes is answered.
     Assert (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode.db')) 'there is data'
-    Start-AndClose $dir
+    $window = Open-Window $dir
     Start-Process (Join-Path $dir 'unins000.exe')
     Answer-Uninstaller 'Are you sure' 'Yes'
     Answer-Uninstaller 'Running chats are interrupted' 'Yes'
     Answer-Uninstaller 'were kept' 'OK'
+    Assert ($window.HasExited) 'the window was closed'
     Answer-Uninstaller 'successfully removed' 'OK'
     Assert (Wait-UninstallerGone) 'the uninstaller ends'
     Assert ((Get-Server).Count -eq 0 -and -not (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'))) 'the server was stopped cleanly'
@@ -357,14 +393,17 @@ try {
     # that the setup writes to from this variable.
     $realProfile = $env:USERPROFILE
     $env:USERPROFILE = $home2.FullName
-    Start-AndClose $odd
-    Assert (Test-Healthy) 'and answers'
+    $window = Open-Window $odd
     Assert ((Get-Server)[0].Path -eq (Join-Path $odd 'mahcode.exe')) 'the server runs from that folder'
     Assert ((Invoke-Launcher $odd '--stop', '--quiet') -eq 0) 'it stops'
     Assert ((Get-Server).Count -eq 0 -and -not (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'))) 'cleanly'
+    Assert ($window.HasExited) 'and the window is closed'
+    $window = Open-Window $odd
+    Stop-ServerOnly
     $env:USERPROFILE = $realProfile
     Set-Content (Join-Path $odd 'my notes.txt') 'not ours'
-    Assert ((Invoke-Uninstall $odd) -eq 0) 'uninstall'
+    Assert ((Invoke-Uninstall $odd) -eq 0) 'uninstall with only the window open'
+    Assert ($window.HasExited) 'it closed the window'
     Assert (Wait-For { -not (Test-Path (Join-Path $odd 'mahcode.exe')) } 30) 'the program is removed from there'
     Assert (Wait-For { -not (Test-Path (Join-Path $odd 'unins000.exe')) } 30) 'and the uninstaller'
     Assert ((Get-ChildItem -Force $odd).Name -eq 'my notes.txt') 'a file that is not ours stays, with its folder'

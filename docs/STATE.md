@@ -6,6 +6,13 @@
 
 ---
 
+### Windows: setup, uninstall and Stop close the mahcode window (2026-12-28)
+
+- The WebView2 window keeps `mahcode-launcher.exe` open. Setup and the uninstaller now close it before files are replaced or removed, with or without a running server, and **Stop mahcode** closes it too.
+- `--close-window <folder>` posts a close to windows with our mark whose process is that folder's launcher, and waits 20 s for the process to end. If it stays, nothing is changed: this happens before the server is stopped.
+- The rules for a running server are unchanged (ask first; silent refuses). `install.ps1` replaces only `mahcode.exe`, which the window does not hold.
+- `scripts/test-setup-windows.ps1` upgrades and uninstalls with the window left open. Only Windows CI can check this.
+
 ### One-click Connect and the Windows window, reviewed for Linux and macOS (2026-12-27)
 
 - From the Windows side: Connect (install + sign-in) for Claude Code, Codex and Antigravity, a WebView2 window with its own title bar, a 336px sidebar, `kilo/kilo-auto/free` as the suggested free model and versioned Claude model names.
