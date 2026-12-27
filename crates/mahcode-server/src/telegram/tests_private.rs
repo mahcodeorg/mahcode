@@ -42,7 +42,10 @@ async fn call(state: &AppState, method: Method, uri: &str, body: Option<Value>) 
         .header("content-type", "application/json")
         .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
         .unwrap();
-    let response = tokio::time::timeout(Duration::from_secs(5), router(state).oneshot(request))
+    // `/git/checks` runs this machine's `gh`, which on a Windows runner can
+    // take longer than 5 s; the route itself gives up on it after 30 s.
+    let patience = Duration::from_secs(if cfg!(windows) { 60 } else { 5 });
+    let response = tokio::time::timeout(patience, router(state).oneshot(request))
         .await
         .unwrap_or_else(|_| panic!("{uri} did not answer"))
         .unwrap();
@@ -289,15 +292,7 @@ async fn crawl(state: &AppState, secrets: &Secrets) -> Vec<String> {
 #[tokio::test]
 async fn no_route_gives_the_app_a_private_bots_words() {
     let both = Both::start().await;
-    // No turn is sent, so the bot keeps the default lock on every system. It
-    // also keeps the crawl from running this machine's `gh` in its folder.
-    let nova = both.bot("Nova");
-    let locked = crate::db_bots::BotPatch {
-        permissions: Some(crate::personal::permissions::BotPermissions::new_bot()),
-        ..Default::default()
-    };
-    both.chat.state.db.update_bot(&nova.id, &locked).unwrap();
-    let secrets = fill(&both, nova);
+    let secrets = fill(&both, both.bot("Nova"));
     let state = &both.chat.state;
     // The search finds what it is meant to guard.
     let before = crawl(state, &secrets).await;
