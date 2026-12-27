@@ -9,7 +9,13 @@ import type { PrCheck, PrInfo, ReviewNote } from '../../api/gitReview';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { createLatestRequestGuard } from './asyncGuard';
 import { ChangesTab } from './ChangesTab';
-import { ChecksTab, classifyCheckOutcome, formatFixChecksPrompt, loadChecksWithGuard } from './ChecksTab';
+import {
+  ChecksTab,
+  classifyCheckOutcome,
+  formatCheckStatusLabel,
+  formatFixChecksPrompt,
+  loadChecksWithGuard,
+} from './ChecksTab';
 import { NotesTab, formatNoteLineRange, formatNotesForAgent, loadNotesWithGuard } from './NotesTab';
 import { GitReviewError } from '../../api/gitReviewHttp';
 
@@ -26,6 +32,19 @@ describe('ChecksTab', () => {
     expect(prompt).toContain('frontend vitest (FAILURE)');
   });
 
+  it('formats check status labels as readable words instead of ALL CAPS', () => {
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'SUCCESS' })).toBe('Passed');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'FAILURE' })).toBe('Failed');
+    expect(formatCheckStatusLabel({ state: 'IN_PROGRESS', conclusion: null })).toBe('Running');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'SKIPPED' })).toBe('Skipped');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'CANCELLED' })).toBe('Cancelled');
+    expect(formatCheckStatusLabel({ state: 'QUEUED', conclusion: null })).toBe('Queued');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'NEUTRAL' })).toBe('Neutral');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'TIMED_OUT' })).toBe('Timed out');
+    expect(formatCheckStatusLabel({ state: 'COMPLETED', conclusion: 'ACTION_REQUIRED' })).toBe('Action required');
+    expect(formatCheckStatusLabel({ state: 'CUSTOM_CHECK_STATE', conclusion: null })).toBe('Custom check state');
+  });
+
   it('renders PR summary, check list, and Fix with agent button (enabled even without focused session)', () => {
     const html = renderToStaticMarkup(
       <ChecksTab
@@ -39,6 +58,12 @@ describe('ChecksTab', () => {
     expect(html).toContain('cargo test');
     expect(html).toContain('frontend vitest');
     expect(html).toContain('clippy');
+    expect(html).toContain('Passed');
+    expect(html).toContain('Failed');
+    expect(html).toContain('Running');
+    expect(html).not.toContain('SUCCESS');
+    expect(html).not.toContain('FAILURE');
+    expect(html).not.toContain('IN_PROGRESS');
     expect(html).toContain('Fix with agent');
     expect(html).not.toContain('disabled=""');
 

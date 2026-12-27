@@ -9,9 +9,18 @@ export interface CommitBoxProps {
   committing?: boolean;
   drafting?: boolean;
   error?: string | null;
+  isMac?: boolean;
   onChange: (message: string) => void;
   onSubmit: () => void;
   onDraft?: () => void;
+}
+
+const DEFAULT_IS_MAC =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform ?? '');
+
+/** Returns the platform-appropriate commit shortcut hint. */
+export function commitShortcutHint(isMac = DEFAULT_IS_MAC): string {
+  return isMac ? '⌘Enter' : 'Ctrl+Enter';
 }
 
 /** Commit message composer + Draft/Commit actions at the bottom of the Changes tab (§7). */
@@ -21,6 +30,7 @@ export function CommitBox({
   committing = false,
   drafting = false,
   error = null,
+  isMac = DEFAULT_IS_MAC,
   onChange,
   onSubmit,
   onDraft,
@@ -75,7 +85,11 @@ export function CommitBox({
         disabled={committing || drafting}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder={stagedCount > 0 ? 'Commit message (⌘Enter to commit)' : 'Stage changes to commit'}
+        placeholder={
+          stagedCount > 0
+            ? `Commit message (${commitShortcutHint(isMac)} to commit)`
+            : 'Stage changes to commit'
+        }
         aria-label="Commit message"
         className="w-full resize-none rounded-lg border border-input-border bg-surface px-2.5 py-2 text-[13px] text-fg placeholder:text-faint transition-colors focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-50"
       />

@@ -106,13 +106,18 @@ export function RightPanel({
                 onClick={() => setActiveTab(tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
                 className={clsx(
-                  'inline-flex min-h-[44px] items-center rounded-md px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/35 sm:min-h-[26px]',
-                  selected
-                    ? 'bg-fg/[0.08] text-fg'
-                    : 'text-faint hover:bg-fg/[0.05] hover:text-fg',
+                  'group inline-flex min-h-[44px] items-center rounded-md text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/35 sm:min-h-[26px]',
+                  selected ? 'text-fg' : 'text-faint hover:text-fg',
                 )}
               >
-                {tab.label}
+                <span
+                  className={clsx(
+                    'rounded-md px-2.5 py-1.5 leading-none transition-colors sm:py-1',
+                    selected ? 'bg-fg/[0.08]' : 'group-hover:bg-fg/[0.05]',
+                  )}
+                >
+                  {tab.label}
+                </span>
               </button>
             );
           })}

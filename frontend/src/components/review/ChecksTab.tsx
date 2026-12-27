@@ -49,6 +49,33 @@ const PASSING_CONCLUSIONS = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 
 export type CheckOutcome = 'pass' | 'fail' | 'pending';
 
+const CHECK_LABELS: Record<string, string> = {
+  SUCCESS: 'Passed',
+  FAILURE: 'Failed',
+  ERROR: 'Failed',
+  STARTUP_FAILURE: 'Failed',
+  IN_PROGRESS: 'Running',
+  PENDING: 'Running',
+  QUEUED: 'Queued',
+  WAITING: 'Queued',
+  SKIPPED: 'Skipped',
+  CANCELLED: 'Cancelled',
+  NEUTRAL: 'Neutral',
+  TIMED_OUT: 'Timed out',
+  ACTION_REQUIRED: 'Action required',
+  STALE: 'Stale',
+};
+
+/** Formats a raw GitHub check conclusion/state into a readable label. */
+export function formatCheckStatusLabel(check: Pick<PrCheck, 'state' | 'conclusion'>): string {
+  const raw = (check.conclusion ?? check.state).trim();
+  if (!raw) return 'Pending';
+  const mapped = CHECK_LABELS[raw.toUpperCase()];
+  if (mapped) return mapped;
+  const words = raw.replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** Maps a `PrCheck` status/conclusion pair to `pass`, `fail`, or `pending`. */
 export function classifyCheckOutcome(check: PrCheck): CheckOutcome {
   const conc = (check.conclusion ?? '').toUpperCase();
@@ -310,7 +337,7 @@ export function ChecksTab({
           <ul className="divide-y divide-fg/[0.04]">
             {checks.map((check) => {
               const outcome = classifyCheckOutcome(check);
-              const label = check.conclusion ?? check.state;
+              const label = formatCheckStatusLabel(check);
               return (
                 <li
                   key={check.name}

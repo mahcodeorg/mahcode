@@ -9,7 +9,7 @@ import { createLatestRequestGuard } from './asyncGuard';
 import { callComponent } from '../../testutil/callComponent';
 import { ChangesFileList, unstagePathsForEntry } from './ChangesFileList';
 import { ChangesTab, loadChangesWithGuard, loadDiffWithGuard } from './ChangesTab';
-import { CommitBox } from './CommitBox';
+import { CommitBox, commitShortcutHint } from './CommitBox';
 import { RightPanel, nextReviewTabForKey } from './RightPanel';
 import {
   canSubmitCommit,
@@ -258,6 +258,7 @@ describe('RightPanel & ChangesTab', () => {
       <CommitBox
         message=""
         stagedCount={1}
+        isMac
         onChange={() => undefined}
         onSubmit={() => undefined}
         onDraft={() => undefined}
@@ -265,6 +266,21 @@ describe('RightPanel & ChangesTab', () => {
     );
     expect(activeHtml).toContain('<textarea');
     expect(activeHtml).toContain('Draft message');
+    expect(activeHtml).toContain('⌘Enter to commit');
+
+    const nonMacHtml = renderToStaticMarkup(
+      <CommitBox
+        message=""
+        stagedCount={1}
+        isMac={false}
+        onChange={() => undefined}
+        onSubmit={() => undefined}
+      />,
+    );
+    expect(nonMacHtml).toContain('Ctrl+Enter to commit');
+    expect(nonMacHtml).not.toContain('⌘Enter');
+    expect(commitShortcutHint(true)).toBe('⌘Enter');
+    expect(commitShortcutHint(false)).toBe('Ctrl+Enter');
 
     const errorHtml = renderToStaticMarkup(
       <CommitBox
