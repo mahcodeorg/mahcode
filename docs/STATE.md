@@ -19,6 +19,18 @@
   - `service/bundle_tests.rs`: escape `exe.display()` with `xml_escape` when asserting rendered plist `<string>` text.
 - **`glob` audit:** Verified `shown_path` is already used on output (from `4d6f7c3b`, 163/163 passing on Windows in run `52120649198`). Switched `.mc` containment checks in `crates/mahcode-tools/src/glob.rs` to `mahcode_core::platform::path_is_within` (no-op on Unix).
 
+### Windows: release archive and PowerShell installer (2026-12-27)
+
+- `release.yml`: `build-windows` builds `mahcode-<version>-x86_64-pc-windows-msvc.zip` with `scripts/package-windows.ps1`; `publish-windows` adds it and its checksum to the release **after** `publish`. Nothing on Linux or macOS `needs` either job: a Windows failure leaves the release without the zip, with a warning in the run. "Re-run failed jobs" adds it later.
+- The C runtime is linked statically (also in the CMake speech engine); the script fails the build if `mahcode.exe` imports a Visual C++ or UCRT DLL.
+- `scripts/install.ps1` (Windows PowerShell 5.1 and 7, no admin, `irm | iex`): checks `SHA256SUMS`, installs into `%LOCALAPPDATA%\Programs\mahcode`, appends to the user `PATH` keeping its registry type, refuses while the installed `mahcode.exe` runs. No autostart.
+- `mahcode update` on Windows changes nothing and names the installer. Limits: `docs/guides/installation.md#windows`.
+- `windows-installer.yml` (`mahcode/windows-*`) builds with the same script and runs `scripts/test-install-windows.ps1` in both shells.
+- **Linux:** clippy `--all-targets -D warnings` and naming check clean; `ci-test.sh` 3,558 passed, 0 failed, 1 ignored with `RUST_TEST_THREADS=4` (the first run hit the known race `a_request_survives_a_restart`).
+- **Windows (run 52129593094, `windows-installer`):** package built (23 MB zip); all installer checks pass in PowerShell 5.1 and 7. The full `windows` run 52129593161 still fails on tests (server 8, cli 18/19, as before).
+- **Not tested:** `release.yml` itself (no tag), download from GitHub, SmartScreen, a Windows without Visual C++, ARM64.
+- **Follow-up:** without `MAHCODE_VERSION` the installer takes the newest stable release that has the Windows zip listed in `SHA256SUMS`, says so when that is not the newest, and never downgrades by itself. `update --check` on Windows does not announce a release without it (Settings → About still does). Merged `c8fd6d8e`; Linux `ci-test.sh` 3,564 passed, 0 failed, 1 ignored, clippy and naming clean; installer run 52132245464 passes in 5.1 and 7. Windows clippy fails in `personal/access/folders.rs:50`, as on `main` (run 52130006671).
+
 ### Windows server security fixes & cross-platform `gh_runner` refusal (2026-12-27)
 
 - **Security — protected folders & `git::holds` on Windows:**
