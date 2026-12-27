@@ -411,15 +411,25 @@ pub fn strip_verbatim_str(s: &str) -> String {
 }
 
 /// Strips Windows extended-length (`\\?\`) verbatim prefixes from a [`PathBuf`].
+///
+/// On non-Windows platforms this is a no-op because `\` is a legal filename
+/// character.
 #[must_use]
 pub fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
-    let Some(text) = path.to_str() else {
-        return path;
-    };
-    let stripped = strip_verbatim_str(text);
-    if stripped.len() != text.len() {
-        PathBuf::from(stripped)
-    } else {
+    #[cfg(windows)]
+    {
+        let Some(text) = path.to_str() else {
+            return path;
+        };
+        let stripped = strip_verbatim_str(text);
+        if stripped.len() != text.len() {
+            PathBuf::from(stripped)
+        } else {
+            path
+        }
+    }
+    #[cfg(not(windows))]
+    {
         path
     }
 }

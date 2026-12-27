@@ -155,9 +155,15 @@ fn strip_verbatim_prefix_handles_drive_and_unc_paths() {
     assert_eq!(strip_verbatim_str(r"\\?\C:/forward/slash"), r"C:/forward/slash");
     assert_eq!(strip_verbatim_str("/home/dev/code"), "/home/dev/code");
     assert_eq!(strip_verbatim_str(r"C:\plain\path"), r"C:\plain\path");
+    #[cfg(windows)]
     assert_eq!(
         strip_verbatim_prefix(PathBuf::from(r"\\?\C:\repo")),
         PathBuf::from(r"C:\repo")
+    );
+    #[cfg(not(windows))]
+    assert_eq!(
+        strip_verbatim_prefix(PathBuf::from(r"\\?\C:\repo")),
+        PathBuf::from(r"\\?\C:\repo")
     );
     assert_eq!(
         strip_verbatim_prefix(PathBuf::from("/tmp/repo")),
