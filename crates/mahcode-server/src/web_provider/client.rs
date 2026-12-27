@@ -15,6 +15,7 @@ const REQUIRED_TOOLS: [&str; 4] = ["web_search", "web_fetch", "web_crawl", "web_
 
 pub(super) struct DonsetchClient {
     child: Child,
+    tree_guard: crate::child_tree::ChildTreeGuard,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
 }
@@ -36,13 +37,17 @@ impl DonsetchClient {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         configure_library_path(&mut command, binary);
+        crate::child_tree::prepare(&mut command);
         let mut child = command
             .spawn()
+            .map_err(|_| "could not start managed DonSeTch process".to_string())?;
+        let tree_guard = crate::child_tree::adopt(&mut child)
             .map_err(|_| "could not start managed DonSeTch process".to_string())?;
         let input = child.stdin.take().ok_or("DonSeTch stdin unavailable")?;
         let output = child.stdout.take().ok_or("DonSeTch stdout unavailable")?;
         let mut client = Self {
             child,
+            tree_guard,
             input,
             output: BufReader::new(output),
         };
@@ -199,6 +204,7 @@ impl DonsetchClient {
 
 impl Drop for DonsetchClient {
     fn drop(&mut self) {
+        self.tree_guard.kill();
         let _ = self.child.start_kill();
     }
 }

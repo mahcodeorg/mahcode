@@ -2274,3 +2274,14 @@ non-empty content. Not yet fixed.
 - A project bot with an empty or blank description gets `instructions_excerpt` there instead: the first 200 characters of its instructions on one line, cut at a word end where possible, with `…` when cut; `description` is then empty. Personal bots (the only ones that can be private) never get it.
 - A received `send_message` shows the model only its text, not the sender, so the line asks for the sender's session id.
 - Gates on the tree merged with `origin/main` (c82a6c62): `cargo check`, `cargo test --workspace` 3499 passed, clippy `-D warnings`, file length, `check-naming.sh`. `a_request_survives_a_restart` (Telegram) failed once under full load, then passed alone 6/6 and in the next full run.
+
+### Windows job objects wired into engines, MCP, web provider, git, and gh (2026-12-27)
+
+- Added `crates/mahcode-server/src/child_tree.rs` (with sibling `child_tree_tests.rs`): wraps `mahcode_tools::process_tree::{prepare, adopt, kill}` in a `ChildTreeGuard` whose `Drop` terminates the Windows job object. On Unix it is a zero-sized no-op so Linux/macOS spawning, signaling, and process-group behavior is unchanged.
+- Wired `prepare` / `adopt` / `kill` (and guard lifetime) into:
+  - External CLI engines: `crates/mahcode-server/src/dispatch_external.rs` (cancel, forced end, early return/drop).
+  - MCP stdio servers: `crates/mahcode-server/src/mcp_client/transport.rs` (`StdioClient` field and `Drop`).
+  - Managed web provider subprocess: `crates/mahcode-server/src/web_provider/client.rs` (`DonsetchClient` field and `Drop`). No subprocess spawns exist in `crates/mahcode-provider/`.
+  - `git` and `gh` runners: `crates/mahcode-server/src/git_runner.rs` and `crates/mahcode-server/src/gh_runner.rs` (timeout and cancelled-future drop).
+- Note on Windows `.cmd`/`.bat` engines: `std::process::Command` wraps `.cmd`/`.bat` in `cmd.exe`, which starts suspended with `CREATE_NO_WINDOW`, joins the job before resuming, and keeps its launched engine inside the same job.
+- Gates (on Linux): `./scripts/check-naming.sh` clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test -p mahcode-server --lib -- dispatch_external external_ mcp_client git_runner gh_runner child_tree` 179 passed, 0 failed. Windows runtime job-object termination was not executed on this Linux host.
