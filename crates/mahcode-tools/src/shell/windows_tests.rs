@@ -249,17 +249,14 @@ fn without_git_bash_powershell_is_chosen() {
         .shell()
         .expect("Windows has PowerShell");
     assert!(
-        matches!(shell, Shell::Pwsh(_) | Shell::WindowsPowerShell(_)),
+        matches!(shell, Shell::Pwsh(_) | Shell::PowerShell5(_)),
         "{shell:?}"
     );
     let without_pwsh = Search {
         pwsh: Vec::new(),
         ..search_without_git()
     };
-    assert!(matches!(
-        without_pwsh.shell(),
-        Some(Shell::WindowsPowerShell(_))
-    ));
+    assert!(matches!(without_pwsh.shell(), Some(Shell::PowerShell5(_))));
     assert_eq!(Search::default().shell(), None);
 }
 
@@ -295,10 +292,7 @@ fn the_model_is_told_which_shell_it_has() {
     for (shell, needle) in [
         (Shell::GitBash("b".into()), "Git Bash (`bash -c`)"),
         (Shell::Pwsh("p".into()), "PowerShell 7 (`pwsh`)"),
-        (
-            Shell::WindowsPowerShell("w".into()),
-            "5.1 (`powershell.exe`)",
-        ),
+        (Shell::PowerShell5("w".into()), "5.1 (`powershell.exe`)"),
     ] {
         let text = describe(Some(&shell), super::super::DESCRIPTION);
         assert!(text.contains(needle), "{text}");
@@ -309,14 +303,17 @@ fn the_model_is_told_which_shell_it_has() {
     }
 }
 
-#[test]
-fn verbatim_prefixes_are_removed() {
-    for (from, to) in [
-        (r"\\?\C:\work", r"C:\work"),
-        (r"\\?\UNC\host\share\x", r"\\host\share\x"),
-        (r"C:\work", r"C:\work"),
-        (r"\\?\Volume{abc}\x", r"\\?\Volume{abc}\x"),
-    ] {
-        assert_eq!(plain_path(Path::new(from)), Path::new(to));
+/// Nothing may linger after a command: not the console host, and not a
+/// process that is still going away.
+#[tokio::test]
+async fn a_finished_command_leaves_nothing_running() {
+    let dir = tempfile::tempdir().unwrap();
+    for _ in 0..20 {
+        let mut command = command(&context(dir.path()), "echo ok").unwrap();
+        command.stdout(std::process::Stdio::null());
+        let mut child = started(command.spawn().unwrap()).unwrap();
+        let pid = child.id().unwrap();
+        child.wait().await.unwrap();
+        assert_eq!(process_tree::running_names(pid), Vec::<String>::new());
     }
 }

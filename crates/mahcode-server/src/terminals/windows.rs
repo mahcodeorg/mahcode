@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use portable_pty::{Child, ChildKiller, CommandBuilder};
+use portable_pty::{Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 
 use mahcode_tools::process_tree::{Job, wait_for_exit};
 
-use super::{TerminalEntry, TerminalStatus};
+use super::TerminalEntry;
 
 /// How long ConPTY gets to render the last output of an ended shell.
 const LAST_OUTPUT_GRACE: Duration = Duration::from_millis(200);
@@ -35,7 +35,7 @@ pub(super) fn shell_command() -> CommandBuilder {
 }
 
 pub(super) fn working_dir(cwd: &str) -> PathBuf {
-    mahcode_tools::shell::plain_path(Path::new(cwd))
+    mahcode_core::platform::strip_verbatim_prefix(PathBuf::from(cwd))
 }
 
 pub(super) fn resolve_spawn_cwd(cwd: &str) -> String {
@@ -90,8 +90,31 @@ pub(super) fn killer(
     }
 }
 
+/// Stands in for a pseudo console that was closed, so that the terminal does
+/// not look like one still waiting for its shell to be started.
+struct ClosedPty;
+
+impl MasterPty for ClosedPty {
+    fn resize(&self, _size: PtySize) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn get_size(&self) -> anyhow::Result<PtySize> {
+        Ok(PtySize::default())
+    }
+
+    fn try_clone_reader(&self) -> anyhow::Result<Box<dyn io::Read + Send>> {
+        anyhow::bail!("the terminal has exited")
+    }
+
+    fn take_writer(&self) -> anyhow::Result<Box<dyn io::Write + Send>> {
+        anyhow::bail!("the terminal has exited")
+    }
+}
+
 /// ConPTY keeps the output pipe open after the shell ends, so the reader would
-/// never finish: close the pseudo console once the shell is gone.
+/// never finish: close the pseudo console once the shell is gone. The reader
+/// then reports the exit as it does everywhere.
 pub(super) fn close_pty_on_exit(entry: &Arc<TerminalEntry>, child: &(dyn Child + Send + Sync)) {
     let process: OwnedHandle = match process_of(child).and_then(|p| p.try_clone_to_owned()) {
         Ok(process) => process,
@@ -102,20 +125,18 @@ pub(super) fn close_pty_on_exit(entry: &Arc<TerminalEntry>, child: &(dyn Child +
     };
     let entry = Arc::clone(entry);
     std::thread::spawn(move || {
-        let Ok(code) = wait_for_exit(std::os::windows::io::AsHandle::as_handle(&process)) else {
+        if wait_for_exit(std::os::windows::io::AsHandle::as_handle(&process)).is_err() {
             return;
-        };
+        }
         std::thread::sleep(LAST_OUTPUT_GRACE);
-        // Marked first, so nobody starts a second shell in the gap.
-        entry
-            .record
+        // The input side first: the console host waits for it too.
+        drop(entry.writer.lock().expect("writer lock poisoned").take());
+        // Dropped outside the lock: resize and close must not wait for it.
+        let console = entry
+            .master
             .lock()
-            .expect("terminal record lock poisoned")
-            .status = TerminalStatus::Exited {
-            code: i32::try_from(code).ok(),
-        };
-        // Closed outside the lock: resize and close must not wait for it.
-        let master = entry.master.lock().expect("master lock poisoned").take();
-        drop(master);
+            .expect("master lock poisoned")
+            .replace(Box::new(ClosedPty));
+        drop(console);
     });
 }

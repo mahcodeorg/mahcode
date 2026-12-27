@@ -169,13 +169,20 @@ async fn a_background_command_is_listed_read_and_stopped_with_its_children() {
         let rest = log.split("CHILD=").nth(1)?;
         rest.split(';').next()?.parse().ok()
     };
-    until("the child is printed", || {
-        registry
-            .tail(&process.id, 4096)
-            .and_then(child_of)
-            .is_some()
-    })
-    .await;
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while registry
+        .tail(&process.id, 4096)
+        .and_then(child_of)
+        .is_none()
+    {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no child pid; status {:?}, log {:?}",
+            registry.get(&process.id).map(|p| p.status),
+            registry.tail(&process.id, 4096)
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     let child = registry.tail(&process.id, 4096).and_then(child_of).unwrap();
     assert!(running(child));
 

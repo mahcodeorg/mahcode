@@ -1,5 +1,6 @@
 //! The `shell` tool on Unix: `sh -c`, leading its own process group.
 
+use std::fs::{File, OpenOptions};
 use std::path::Path;
 
 use tokio::process::{Child, Command};
@@ -36,6 +37,10 @@ pub(super) fn command(ctx: &ToolContext, command_text: &str) -> Result<Command, 
 
 pub(super) fn working_dir(path: &Path) -> &Path {
     path
+}
+
+pub(crate) fn open_log(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new().create(true).append(true).open(path)
 }
 
 pub(super) fn started(child: Child) -> Result<Child, ToolError> {

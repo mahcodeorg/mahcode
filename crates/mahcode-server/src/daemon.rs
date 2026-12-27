@@ -8,7 +8,9 @@
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process;
+#[cfg(unix)]
+use std::process::Command;
 use std::sync::Arc;
 
 use axum::serve;

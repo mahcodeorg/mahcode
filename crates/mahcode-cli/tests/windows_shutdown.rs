@@ -24,6 +24,8 @@ fn serve(dir: &Path, port: u16) -> Command {
         .current_dir(dir)
         .env_remove("HOME")
         .env("USERPROFILE", dir)
+        .env("APPDATA", dir.join("appdata"))
+        .env("LOCALAPPDATA", dir.join("localappdata"))
         .env("MAHCODE_DATA_DIR", dir.join("data"))
         .stdin(Stdio::null());
     command

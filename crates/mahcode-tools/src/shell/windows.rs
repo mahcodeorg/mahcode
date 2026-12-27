@@ -7,12 +7,14 @@
 //! through `cmd.exe`. Both shells are told to write UTF-8.
 
 use std::ffi::OsString;
+use std::fs::{File, OpenOptions};
+use std::io::{Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use tokio::process::{Child, Command};
 
-use mahcode_core::platform::find_executable_in_path;
+use mahcode_core::platform::{find_executable_in_path, strip_verbatim_prefix};
 use mahcode_core::{ScrubSensitiveEnv, ToolContext, ToolError};
 
 use crate::process_tree;
@@ -40,7 +42,7 @@ enum Shell {
     /// PowerShell 7 or later.
     Pwsh(PathBuf),
     /// The Windows PowerShell 5.1 that ships with the system.
-    WindowsPowerShell(PathBuf),
+    PowerShell5(PathBuf),
 }
 
 /// Where to look; filled from the environment, or by tests.
@@ -99,7 +101,7 @@ impl Search {
         self.git_bash()
             .map(Shell::GitBash)
             .or_else(|| first(&self.pwsh).map(Shell::Pwsh))
-            .or_else(|| first(&self.powershell).map(Shell::WindowsPowerShell))
+            .or_else(|| first(&self.powershell).map(Shell::PowerShell5))
     }
 }
 
@@ -122,21 +124,6 @@ pub fn powershell() -> Option<PathBuf> {
         .cloned()
 }
 
-/// `path` without the `\\?\` prefix that canonicalizing adds, which shells do
-/// not accept as a working directory.
-pub fn plain_path(path: &Path) -> PathBuf {
-    let Some(text) = path.to_str() else {
-        return path.to_path_buf();
-    };
-    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
-        return PathBuf::from(format!(r"\\{share}"));
-    }
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
-        _ => path.to_path_buf(),
-    }
-}
-
 pub(super) fn description() -> &'static str {
     static TEXT: OnceLock<String> = OnceLock::new();
     TEXT.get_or_init(|| describe(shell(), super::DESCRIPTION))
@@ -153,7 +140,7 @@ fn describe(shell: Option<&Shell>, base: &str) -> String {
             "PowerShell 7 (`pwsh`)",
             "This computer runs Windows and commands run in PowerShell, not `sh`: use PowerShell syntax.",
         ),
-        Some(Shell::WindowsPowerShell(_)) => (
+        Some(Shell::PowerShell5(_)) => (
             "Windows PowerShell 5.1 (`powershell.exe`)",
             "This computer runs Windows and commands run in Windows PowerShell 5.1, not `sh`: use PowerShell syntax; `&&` and `||` are not available.",
         ),
@@ -184,7 +171,7 @@ pub(super) fn command(ctx: &ToolContext, command_text: &str) -> Result<Command, 
     })?;
     let (program, args, text): (&Path, &[&str], OsString) = match shell {
         Shell::GitBash(bash) => (bash, &["-c", BASH_SCRIPT], command_text.into()),
-        Shell::Pwsh(program) | Shell::WindowsPowerShell(program) => (
+        Shell::Pwsh(program) | Shell::PowerShell5(program) => (
             program,
             &[
                 "-NoLogo",
@@ -209,8 +196,23 @@ pub(super) fn command(ctx: &ToolContext, command_text: &str) -> Result<Command, 
     Ok(command)
 }
 
+/// Canonicalizing adds `\\?\`, which shells do not accept as a working
+/// directory.
 pub(super) fn working_dir(path: &Path) -> PathBuf {
-    plain_path(path)
+    strip_verbatim_prefix(path.to_path_buf())
+}
+
+/// Opened for plain writing: MSYS programs cannot write through the
+/// append-only handle Rust makes, so Git Bash output would be lost. The child
+/// is the only writer, and stdout and stderr share one file position.
+pub(crate) fn open_log(path: &Path) -> std::io::Result<File> {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)?;
+    file.seek(SeekFrom::End(0))?;
+    Ok(file)
 }
 
 /// The child was created suspended: put it in its job and let it run.

@@ -20,20 +20,20 @@ use std::time::{Duration, Instant};
 
 use crate::process_group::Signal;
 
-use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
-    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+    TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, GetExitCodeProcess, INFINITE, OpenProcess, OpenThread,
-    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, ResumeThread,
-    THREAD_SUSPEND_RESUME, WaitForSingleObject,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
+    ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 
 /// Exit code of processes ended through their job.
@@ -82,19 +82,32 @@ impl Job {
 
     /// Whether any process of the job is still running.
     pub fn is_active(&self) -> bool {
-        // SAFETY: an all-zero accounting structure is a valid output buffer.
-        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
-        // SAFETY: the buffer and its size match the information class.
-        let ok = unsafe {
+        !self.running().is_empty()
+    }
+
+    /// Image names of the processes still running. The console host Windows
+    /// starts for a command is left out: it lingers a moment after the command
+    /// and is not something the command started.
+    fn running(&self) -> Vec<String> {
+        // SAFETY: an all-zero list is a valid output buffer.
+        let mut list: ProcessIdList = unsafe { std::mem::zeroed() };
+        // SAFETY: the buffer and its size match the information class. A tree
+        // too large for it is still reported, with the ids that fit.
+        unsafe {
             QueryInformationJobObject(
                 self.raw(),
-                JobObjectBasicAccountingInformation,
-                (&raw mut info).cast(),
-                size_of_val(&info) as u32,
+                JobObjectBasicProcessIdList,
+                (&raw mut list).cast(),
+                size_of_val(&list) as u32,
                 std::ptr::null_mut(),
             )
         };
-        ok != 0 && info.ActiveProcesses > 0
+        let count = (list.listed as usize).min(list.ids.len());
+        list.ids[..count]
+            .iter()
+            .filter_map(|id| running_image(u32::try_from(*id).ok()?))
+            .filter(|name| !name.eq_ignore_ascii_case("conhost.exe"))
+            .collect()
     }
 
     /// End every process of the job now.
@@ -117,6 +130,42 @@ pub fn wait_for_exit(process: BorrowedHandle<'_>) -> io::Result<u32> {
         return Err(io::Error::last_os_error());
     }
     Ok(code)
+}
+
+/// `JOBOBJECT_BASIC_PROCESS_ID_LIST` with room for many ids.
+#[repr(C)]
+struct ProcessIdList {
+    _assigned: u32,
+    listed: u32,
+    ids: [usize; 1024],
+}
+
+/// The image name of `pid` if it is still running.
+fn running_image(pid: u32) -> Option<String> {
+    let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+    // SAFETY: opening by id; a null result is handled.
+    let raw = unsafe { OpenProcess(access, 0, pid) };
+    if raw.is_null() {
+        return None;
+    }
+    // SAFETY: `raw` is a handle this call just opened.
+    let process = unsafe { OwnedHandle::from_raw_handle(raw as RawHandle) };
+    // An ended process is signalled, though the job may still list it.
+    // SAFETY: the handle is open and has the synchronize right.
+    if unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } != WAIT_TIMEOUT {
+        return None;
+    }
+    let mut name = [0u16; 1024];
+    let mut length = name.len() as u32;
+    // SAFETY: `length` holds the size of `name`.
+    let ok = unsafe {
+        QueryFullProcessImageNameW(process.as_raw_handle(), 0, name.as_mut_ptr(), &mut length)
+    };
+    if ok == 0 {
+        return Some(String::new());
+    }
+    let path = std::path::PathBuf::from(String::from_utf16_lossy(&name[..length as usize]));
+    Some(path.file_name()?.to_string_lossy().into_owned())
 }
 
 struct Tree {
@@ -234,33 +283,21 @@ pub(crate) fn signal_group(pgid: i32, _signal: Signal) {
 /// Whether `pid` is a running process of the same program as this one. A pid
 /// alone says little: Windows reuses them quickly.
 pub fn runs_this_program(pid: u32) -> bool {
-    // SAFETY: opening by id; a null result is handled.
-    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if raw.is_null() {
-        return false;
-    }
-    // SAFETY: `raw` is a handle this call just opened.
-    let process = unsafe { OwnedHandle::from_raw_handle(raw as RawHandle) };
-    let mut code = 0;
-    // SAFETY: the handle is open and `code` is a valid output.
-    if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut code) } == 0
-        || code != STILL_ACTIVE as u32
-    {
-        return false;
-    }
-    let mut name = [0u16; 1024];
-    let mut length = name.len() as u32;
-    // SAFETY: `length` holds the size of `name`.
-    let ok = unsafe {
-        QueryFullProcessImageNameW(process.as_raw_handle(), 0, name.as_mut_ptr(), &mut length)
-    };
-    if ok == 0 {
-        return false;
-    }
-    let other = std::path::PathBuf::from(String::from_utf16_lossy(&name[..length as usize]));
     let this = std::env::current_exe().ok();
-    match (other.file_name(), this.as_ref().and_then(|p| p.file_name())) {
-        (Some(other), Some(this)) => other.eq_ignore_ascii_case(this),
+    match (
+        running_image(pid),
+        this.as_ref().and_then(|p| p.file_name()),
+    ) {
+        (Some(other), Some(this)) => this.eq_ignore_ascii_case(other),
         _ => false,
     }
+}
+
+/// What still runs of the tree led by `pid`, by image name.
+#[cfg(test)]
+pub(crate) fn running_names(pid: u32) -> Vec<String> {
+    trees()
+        .get(&pid)
+        .map(|tree| tree.job.running())
+        .unwrap_or_default()
 }

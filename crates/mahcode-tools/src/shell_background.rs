@@ -86,10 +86,7 @@ pub(crate) fn open_log(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)?;
+    let file = crate::shell::open_log(&path)?;
     Ok((path, file))
 }
 
