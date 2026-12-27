@@ -88,6 +88,7 @@ fn token_file() -> Option<(PathBuf, bool)> {
 pub(crate) enum ShellProbe {
     Answered(Option<String>),
     /// It could not be started, timed out or printed no answer.
+    #[cfg_attr(not(unix), allow(dead_code))]
     Failed,
 }
 
