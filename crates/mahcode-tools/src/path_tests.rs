@@ -507,11 +507,12 @@ fn resolve_path_canonicalizes_windows_8_3_short_name_before_env_check() {
     let env_file = long_dir.join(".env");
     fs::write(&env_file, "SECRET=1\n").expect("write .env");
 
+    use std::os::windows::process::CommandExt;
     let output = std::process::Command::new("cmd")
-        .args([
-            "/C",
-            &format!("for %I in (\"{}\") do @echo %~sI", long_dir.display()),
-        ])
+        .raw_arg(format!(
+            "/C for %I in (\"{}\") do @echo %~sI",
+            long_dir.display()
+        ))
         .output()
         .expect("query 8.3 short name");
     assert!(output.status.success(), "cmd failed: {output:?}");
