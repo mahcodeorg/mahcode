@@ -7,13 +7,14 @@
 //! schedules, mailboxes, and managed worker sessions.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
+use mahcode_core::SystemEvent;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use uuid::Uuid;
@@ -22,6 +23,7 @@ use crate::AppState;
 use crate::db::ProjectRecord;
 use crate::db_bots::BotRecord;
 use crate::error::ServerError;
+use crate::fork_copy::{CopiedIds, copy_files, copy_history};
 use crate::personal::routes::CreatePersonalBotRequest;
 use crate::personal::{BotKind, BotPermissions};
 use crate::routes_bots::{
@@ -35,37 +37,28 @@ use crate::routes_bots::{
 /// fields fall back to the source bot's persisted values.
 pub type ForkBotRequest = CreatePersonalBotRequest;
 
-/// Copy all files and subdirectories recursively from `src` to `dst`.
-pub(crate) fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let file_type = entry.file_type()?;
-        let dst_path = dst.join(entry.file_name());
-        if file_type.is_dir() {
-            copy_dir_recursive(&entry.path(), &dst_path)?;
-        } else {
-            std::fs::copy(entry.path(), dst_path)?;
-        }
-    }
-    Ok(())
-}
-
-/// Rewrite any `id` field inside a serialized `ContextItem` JSON blob when it
-/// matches an entry in `item_map`.
-fn remap_item_json(raw: Option<String>, item_map: &HashMap<String, String>) -> Option<String> {
+/// Point the ids inside a serialized `ContextItem` at the fork's rows.
+fn remap_item_json(
+    raw: Option<String>,
+    item_map: &HashMap<String, String>,
+    ids: &CopiedIds,
+) -> Option<String> {
     let text = raw?;
     let Ok(mut val) = serde_json::from_str::<Value>(&text) else {
         return Some(text);
     };
-    if let Some(obj) = val.as_object_mut()
-        && let Some(old_id) = obj.get("id").and_then(Value::as_str)
-        && let Some(new_id) = item_map.get(old_id)
-    {
+    let Some(obj) = val.as_object_mut() else {
+        return Some(text);
+    };
+    if let Some(new_id) = obj.get("id").and_then(Value::as_str).and_then(|id| item_map.get(id)) {
         obj.insert("id".to_string(), Value::String(new_id.clone()));
-        return serde_json::to_string(&val).ok();
     }
-    Some(text)
+    if let Some(old) = obj.get("source_message_id").and_then(Value::as_str)
+        && let Some(new_id) = ids.message(Some(old.to_string()))
+    {
+        obj.insert("source_message_id".to_string(), Value::String(new_id));
+    }
+    serde_json::to_string(&val).ok()
 }
 
 struct SessionMetaRow {
@@ -73,35 +66,6 @@ struct SessionMetaRow {
     migration_strategy: Option<String>,
     migration_summary_model: Option<String>,
     last_read_at: Option<String>,
-}
-
-struct MessageRow {
-    id: String,
-    role: String,
-    content: String,
-    thinking: Option<String>,
-    token_usage: Option<String>,
-    created_at: i64,
-}
-
-struct ToolCallRow {
-    message_id: Option<String>,
-    tool_name: String,
-    arguments: String,
-    result: Option<String>,
-    is_error: i64,
-    duration_ms: Option<i64>,
-    created_at: i64,
-}
-
-struct CheckpointRow {
-    summary: String,
-    tail_start: Option<String>,
-    divider: Option<String>,
-    compactor_model: String,
-    context_tokens_before: Option<i64>,
-    context_snapshot: Option<String>,
-    created_at: i64,
 }
 
 struct ContextItemRow {
@@ -151,8 +115,8 @@ fn clone_bot_state_conn(
     let src_sid = src_bot.session_id.0;
     let dst_sid = dst_bot.session_id.0;
 
-    // 1. Session metadata (keep inference_session_id = NULL, last_engine = NULL,
-    // and never copy session_engine_bindings).
+    // 1. Session metadata. The fork keeps its own fresh inference identity and
+    // no engine linkage: never copy session_engine_bindings.
     let src_meta: Option<SessionMetaRow> = tx
         .query_row(
             "SELECT permission_mode, migration_strategy, migration_summary_model, last_read_at \
@@ -172,7 +136,7 @@ fn clone_bot_state_conn(
         tx.execute(
             "UPDATE sessions SET permission_mode = ?1, migration_strategy = ?2, \
              migration_summary_model = ?3, last_read_at = ?4, selected_model = ?5, \
-             inference_session_id = NULL, last_engine = NULL WHERE id = ?6",
+             last_engine = NULL WHERE id = ?6",
             params![
                 meta.permission_mode,
                 meta.migration_strategy,
@@ -200,132 +164,10 @@ fn clone_bot_state_conn(
         )?;
     }
 
-    // 2. Messages (chronological order, new UUIDs, rewrite attachment URLs).
-    let src_attach_prefix = format!("/api/sessions/{}/attachments/", src_bot.session_id);
-    let dst_attach_prefix = format!("/api/sessions/{}/attachments/", dst_bot.session_id);
-    let mut msg_map: HashMap<String, String> = HashMap::new();
-    let messages: Vec<MessageRow> = {
-        let mut stmt = tx.prepare(
-            "SELECT id, role, content, thinking, token_usage, created_at \
-             FROM messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
-        )?;
-        let rows = stmt.query_map(params![src_sid], |row| {
-            Ok(MessageRow {
-                id: row.get(0)?,
-                role: row.get(1)?,
-                content: row.get(2)?,
-                thinking: row.get(3)?,
-                token_usage: row.get(4)?,
-                created_at: row.get(5)?,
-            })
-        })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    for msg in messages {
-        let new_id = Uuid::new_v4().to_string();
-        let rewritten_content = msg.content.replace(&src_attach_prefix, &dst_attach_prefix);
-        tx.execute(
-            "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                new_id,
-                dst_sid,
-                msg.role,
-                rewritten_content,
-                msg.thinking,
-                msg.token_usage,
-                msg.created_at
-            ],
-        )?;
-        msg_map.insert(msg.id, new_id);
-    }
+    // 2. Messages, tool calls and compaction checkpoints.
+    let ids = copy_history(&tx, &src_bot.session_id, &dst_bot.session_id, Some(&dst_bot.id))?;
 
-    // 3. Tool calls (new unique IDs, remapped message_id).
-    let tool_calls: Vec<ToolCallRow> = {
-        let mut stmt = tx.prepare(
-            "SELECT message_id, tool_name, arguments, result, is_error, duration_ms, created_at \
-             FROM tool_calls WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
-        )?;
-        let rows = stmt.query_map(params![src_sid], |row| {
-            Ok(ToolCallRow {
-                message_id: row.get(0)?,
-                tool_name: row.get(1)?,
-                arguments: row.get(2)?,
-                result: row.get(3)?,
-                is_error: row.get(4)?,
-                duration_ms: row.get(5)?,
-                created_at: row.get(6)?,
-            })
-        })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    for tc in tool_calls {
-        let new_msg_id = tc.message_id.and_then(|id| msg_map.get(&id).cloned());
-        tx.execute(
-            "INSERT INTO tool_calls \
-             (id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                Uuid::new_v4().to_string(),
-                dst_sid,
-                new_msg_id,
-                tc.tool_name,
-                tc.arguments,
-                tc.result,
-                tc.is_error,
-                tc.duration_ms,
-                tc.created_at,
-            ],
-        )?;
-    }
-
-    // 4. Compaction checkpoints (latest gets pending_external_seed = 1, older get 0).
-    let checkpoints: Vec<CheckpointRow> = {
-        let mut stmt = tx.prepare(
-            "SELECT summary, tail_start_message_id, divider_message_id, compactor_model, \
-             context_tokens_before, context_snapshot, created_at \
-             FROM bot_checkpoints WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
-        )?;
-        let rows = stmt.query_map(params![src_sid], |row| {
-            Ok(CheckpointRow {
-                summary: row.get(0)?,
-                tail_start: row.get(1)?,
-                divider: row.get(2)?,
-                compactor_model: row.get(3)?,
-                context_tokens_before: row.get(4)?,
-                context_snapshot: row.get(5)?,
-                created_at: row.get(6)?,
-            })
-        })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    let cp_count = checkpoints.len();
-    for (idx, cp) in checkpoints.into_iter().enumerate() {
-        let pending_seed = i64::from(idx + 1 == cp_count);
-        let new_tail = cp.tail_start.and_then(|id| msg_map.get(&id).cloned());
-        let new_divider = cp.divider.and_then(|id| msg_map.get(&id).cloned());
-        tx.execute(
-            "INSERT INTO bot_checkpoints \
-             (id, bot_id, session_id, summary, tail_start_message_id, divider_message_id, \
-              compactor_model, context_tokens_before, pending_external_seed, created_at, context_snapshot) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            params![
-                Uuid::new_v4().to_string(),
-                dst_bot.id,
-                dst_sid,
-                cp.summary,
-                new_tail,
-                new_divider,
-                cp.compactor_model,
-                cp.context_tokens_before,
-                pending_seed,
-                cp.created_at,
-                cp.context_snapshot,
-            ],
-        )?;
-    }
-
-    // 5. Bot Context items, changes, state, and notes.
+    // 3. Bot Context items, changes, state, and notes.
     let mut item_map: HashMap<String, String> = HashMap::new();
     let items: Vec<ContextItemRow> = {
         let mut stmt = tx.prepare(
@@ -352,7 +194,7 @@ fn clone_bot_state_conn(
     };
     for item in items {
         let new_id = Uuid::new_v4().to_string();
-        let new_source_msg = item.source_msg_id.and_then(|id| msg_map.get(&id).cloned());
+        let new_source_msg = ids.message(item.source_msg_id);
         tx.execute(
             "INSERT INTO bot_context_items \
              (id, bot_id, section, text, status, pinned, edited_by, source_message_id, \
@@ -397,10 +239,17 @@ fn clone_bot_state_conn(
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
+    // A deleted item lives on in the log only and can be brought back by undo:
+    // it needs a new id too, or the fork's undo would write the source's row.
+    for chg in &changes {
+        item_map
+            .entry(chg.item_id.clone())
+            .or_insert_with(|| Uuid::new_v4().to_string());
+    }
     for chg in changes {
         let new_item_id = item_map.get(&chg.item_id).cloned().unwrap_or(chg.item_id);
-        let new_before = remap_item_json(chg.before_json, &item_map);
-        let new_after = remap_item_json(chg.after_json, &item_map);
+        let new_before = remap_item_json(chg.before_json, &item_map, &ids);
+        let new_after = remap_item_json(chg.after_json, &item_map, &ids);
         tx.execute(
             "INSERT INTO bot_context_changes \
              (id, bot_id, item_id, action, actor, trigger_kind, before_json, after_json, quote, created_at, undone) \
@@ -439,7 +288,7 @@ fn clone_bot_state_conn(
         )
         .optional()?;
     if let Some(st) = ctx_state {
-        let new_bookmark = st.bookmark_msg_id.and_then(|id| msg_map.get(&id).cloned());
+        let new_bookmark = ids.message(st.bookmark_msg_id);
         tx.execute(
             "INSERT INTO bot_context_state \
              (bot_id, bookmark_message_id, bookmark_at, version, updated_at, \
@@ -452,7 +301,7 @@ fn clone_bot_state_conn(
                 st.version,
                 st.updated_at,
                 st.built,
-                st.limit_cycle,
+                ids.checkpoint(st.limit_cycle),
             ],
         )?;
     }
@@ -468,7 +317,7 @@ fn clone_bot_state_conn(
         rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
     for (line, old_msg_id, created_at) in notes {
-        let new_msg_id = old_msg_id.and_then(|id| msg_map.get(&id).cloned());
+        let new_msg_id = ids.message(old_msg_id);
         tx.execute(
             "INSERT INTO bot_context_notes (bot_id, line, message_id, created_at) \
              VALUES (?1, ?2, ?3, ?4)",
@@ -476,7 +325,7 @@ fn clone_bot_state_conn(
         )?;
     }
 
-    // 6. Auxiliary bot settings.
+    // 4. Auxiliary bot settings.
     if src_bot.kind == BotKind::Project {
         let telegram: Option<(i64, i64, String)> = tx
             .query_row(
@@ -583,6 +432,42 @@ fn build_create_request(
     }
 }
 
+/// The answer for a fork that failed inside the server; the cause is logged.
+fn fork_failed(cause: &dyn std::fmt::Display) -> Response {
+    tracing::error!(%cause, "failed to fork a bot");
+    err_resp(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "fork_failed",
+        "The bot could not be forked. Nothing was created. The server log has the details.",
+    )
+}
+
+/// Remove a half-made fork: the bot, its session and everything filled into them.
+fn discard_bot(state: &AppState, bot: &BotRecord) {
+    if let Err(err) = state.transcript_mgr.delete_sessions(&[bot.session_id]) {
+        tracing::warn!(%err, "could not remove the files of a failed fork");
+    }
+    {
+        let conn = state.db.lock();
+        for table in ["bot_telegram", "bot_privacy"] {
+            let sql = format!("DELETE FROM {table} WHERE bot_id = ?1");
+            if let Err(err) = conn.execute(&sql, params![bot.id]) {
+                tracing::warn!(%err, table, "could not clean up a failed fork");
+            }
+        }
+    }
+    if let Err(err) = state
+        .db
+        .delete_bot(&bot.id)
+        .and_then(|_| state.db.delete_session(&bot.session_id))
+    {
+        tracing::warn!(%err, "could not remove a failed fork");
+    }
+    let _ = state.event_bus.publish(SystemEvent::SessionDeleted {
+        session_id: bot.session_id,
+    });
+}
+
 /// `POST /api/bots/{id}/fork`
 pub async fn fork_bot(
     State(state): State<AppState>,
@@ -593,11 +478,7 @@ pub async fn fork_bot(
         Ok(Some(bot)) => bot,
         Ok(None) => return err_resp(StatusCode::NOT_FOUND, "bot_not_found", "bot not found"),
         Err(err) => {
-            return err_resp(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal_error",
-                err.to_string(),
-            );
+            return fork_failed(&err);
         }
     };
 
@@ -689,11 +570,7 @@ pub async fn fork_bot(
                 if created {
                     let _ = std::fs::remove_dir(&folder);
                 }
-                return err_resp(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "internal_error",
-                    err.to_string(),
-                );
+                return fork_failed(&err);
             }
         }
         crate::personal::lock::git::register(&folder);
@@ -713,77 +590,60 @@ pub async fn fork_bot(
                 );
             }
             Err(err) => {
-                return err_resp(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "internal_error",
-                    err.to_string(),
-                );
+                return fork_failed(&err);
             }
         }
     };
 
     let response = create_bot_in(&state, &project, create_req, personal_setup);
-    if response.status() != StatusCode::CREATED {
-        if src_bot.kind == BotKind::Personal {
+    let status = response.status();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap_or_default();
+    let is_personal = src_bot.kind == BotKind::Personal;
+    let discard_folder = || {
+        if is_personal {
             let _ = state.db.delete_project(&project.id);
         }
-        if let Some(folder) = created_folder {
-            let _ = std::fs::remove_dir(&folder);
+        if let Some(folder) = created_folder.as_deref() {
+            let _ = std::fs::remove_dir(folder);
         }
-        return response;
+    };
+    let created: Value = serde_json::from_slice(&body).unwrap_or_default();
+    if status != StatusCode::CREATED {
+        discard_folder();
+        if status.is_server_error() {
+            return fork_failed(&created);
+        }
+        return (status, Json(created)).into_response();
     }
 
-    // Extract the exact bot id from create_bot_in's response body.
-    let dst_bot_id = {
-        let (_, body) = response.into_parts();
-        let bytes = axum::body::to_bytes(body, usize::MAX)
-            .await
-            .unwrap_or_default();
-        serde_json::from_slice::<Value>(&bytes)
-            .ok()
-            .and_then(|v| v.get("id").and_then(Value::as_str).map(ToOwned::to_owned))
-    };
-    let dst_bot = dst_bot_id.as_deref().and_then(|bid| state.db.get_bot(bid).ok().flatten());
-
+    let dst_bot = created
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|bid| state.db.get_bot(bid).ok().flatten());
     let Some(dst_bot) = dst_bot else {
-        if src_bot.kind == BotKind::Personal {
-            let _ = state.db.delete_project(&project.id);
-        }
-        if let Some(folder) = created_folder {
-            let _ = std::fs::remove_dir(&folder);
-        }
-        return err_resp(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal_error",
-            "failed to locate forked bot",
-        );
+        discard_folder();
+        return fork_failed(&"the new bot was not found");
     };
 
-    let clone_result = {
-        let conn = state.db.lock();
-        clone_bot_state_conn(&conn, &src_bot, &dst_bot, selected_model.as_deref())
-    }
-    .and_then(|()| {
-        let section = match req.bot.utility {
-            Some(chosen) => chosen,
-            None => state.db.bot_section(&src_bot.id)?,
-        };
-        state.db.set_bot_section(&dst_bot.id, section)
-    });
-    if let Err(err) = clone_result {
-        let _ = state.db.delete_bot(&dst_bot.id);
-        let _ = state.db.delete_session(&dst_bot.session_id);
-        if src_bot.kind == BotKind::Personal {
-            let _ = state.db.delete_project(&project.id);
-        }
-        if let Some(folder) = created_folder {
-            let _ = std::fs::remove_dir(&folder);
-        }
-        return err_resp(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal_error",
-            err.to_string(),
-        );
+    let filled = copy_files(&state.transcript_mgr, &src_bot.session_id, &dst_bot.session_id)
+        .map_err(ServerError::from)
+        .and_then(|()| {
+            let conn = state.db.lock();
+            clone_bot_state_conn(&conn, &src_bot, &dst_bot, selected_model.as_deref())
+        })
+        .and_then(|()| {
+            let section = match req.bot.utility {
+                Some(chosen) => chosen,
+                None => state.db.bot_section(&src_bot.id)?,
+            };
+            state.db.set_bot_section(&dst_bot.id, section)
+        });
+    if let Err(err) = filled {
+        discard_bot(&state, &dst_bot);
+        discard_folder();
+        return fork_failed(&err);
     }
 
     if let Some(owner) = belongs_to.as_deref()
@@ -792,20 +652,6 @@ pub async fn fork_bot(
         && let Err(err) = state.db.set_bot_owner(&dst_bot.id, owner)
     {
         tracing::warn!(%err, bot_id = %dst_bot.id, "could not save forked bot owner");
-    }
-
-    // Copy attachments on disk if present.
-    let src_attachments = state.transcript_mgr.attachments_dir(&src_bot.session_id);
-    if src_attachments.is_dir() {
-        let dst_attachments = state.transcript_mgr.attachments_dir(&dst_bot.session_id);
-        if let Err(err) = copy_dir_recursive(&src_attachments, &dst_attachments) {
-            tracing::warn!(
-                src = %src_attachments.display(),
-                dst = %dst_attachments.display(),
-                %err,
-                "failed to copy attachments while forking bot"
-            );
-        }
     }
 
     let stats_map = state.db.session_message_stats().unwrap_or_default();

@@ -6,6 +6,13 @@
 
 ---
 
+### Forking bots and chats with messages (2026-12-27)
+
+- Cause: both fork paths read `messages.id` and `tool_calls.message_id` as text; they are `Uuid` BLOBs, so any chat with messages failed with `500 SQLite error`. The tests inserted text ids with raw SQL and passed.
+- Fix: `fork_copy.rs` copies history for both forks in the stored formats (BLOB message/session ids, TEXT references), including `via`, `origin_session_id` and the memory reflection mark; attachment URLs **and file paths** point at the fork. A forked session keeps `restricted_by_bot_id`. A failed fork removes the bot, session, project, folder and files, and shows a plain sentence (detail in the log).
+- Tests use the app's write functions (`fork_history_tests.rs`: project bot, personal bot, session; open, page, continue, compact, fork again). 7 of 11 fork tests fail on the old code.
+- Verified on a copy of a real database with a daemon without network: a large project bot and a normal chat, each forked twice. Gates: `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/ci-test.sh`, `check-naming.sh`.
+
 ### Model picker: signed-out AI tools are shown as such (2026-12-27)
 
 - `engine_status.rs` + `GET /api/models/engines`, `POST /api/models/engines/check` (privacy gate: `Open`): the last known status from `onboarding::engines()`, answered at once and re-checked in the background when older than 30 s (also once at daemon start). A tool that becomes usable has its models listed again without a restart.
