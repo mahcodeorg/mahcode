@@ -9,9 +9,10 @@ use crate::antigravity_quota_warmup::{
     CATCHUP_WINDOW, MAX_WARMUP_ATTEMPTS, QuotaPool, QuotaWarmupSettings, RETRY_BACKOFF,
     SchedulerState, WARMUP_PROMPT, bucket_pool, due_target, due_target_with_retries,
     load_fired_keys, load_pending_targets, merge_targets, model_pool, next_sleep,
-    record_fired_key, resolve_warmup_model, run_warmup_with_bin, warmup_args,
-    weekly_reset_targets,
+    record_fired_key, resolve_warmup_model, warmup_args, weekly_reset_targets,
 };
+#[cfg(unix)]
+use crate::antigravity_quota_warmup::run_warmup_with_bin;
 use crate::db::Database;
 
 fn bucket_with_id(id: &str, window: &str, reset_time: Option<&str>) -> QuotaBucket {

@@ -562,7 +562,7 @@ pub fn has_windows_alternate_data_stream(path: &Path) -> bool {
     #[cfg(windows)]
     {
         path.to_str()
-            .is_some_and(|s| has_windows_alternate_data_stream_str(s, true))
+            .is_none_or(|s| has_windows_alternate_data_stream_str(s, true))
     }
     #[cfg(not(windows))]
     {

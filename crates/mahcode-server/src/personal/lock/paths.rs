@@ -185,9 +185,13 @@ fn is_hidden_under_home(folder: &Path, home: &Path) -> bool {
         if !mahcode_core::platform::path_is_within(folder, home) {
             return false;
         }
-        let home_len = home.components().count();
+        let home_len = home
+            .components()
+            .filter(|c| matches!(c, Component::Normal(_)))
+            .count();
         folder
             .components()
+            .filter(|c| matches!(c, Component::Normal(_)))
             .nth(home_len)
             .is_some_and(|c| c.as_os_str().to_string_lossy().starts_with('.'))
     }
