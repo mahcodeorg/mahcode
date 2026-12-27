@@ -35,6 +35,7 @@ import workersVideo from '../assets/app/workers.mp4';
 import { AppClip } from '../components/AppClip';
 import { BotAvatar } from '../components/BotAvatar';
 import { CopyText } from '../components/CopyText';
+import { DownloadChoices } from '../components/DownloadChoices';
 import { frameStyle } from '../components/framing';
 import { Icon } from '../components/Icon';
 import { BOT_GALLERY, PERCHED_BOTS } from '../content/bots';
@@ -53,8 +54,8 @@ const ALSO_INCLUDED = [
   [Scale, 'Open source', 'MIT or Apache 2.0.'],
   [
     NotebookPen,
-    'Helper model',
-    "A second model shortens long chats and keeps the bot's notes. If you haven't set up a model of your own for this, it is a free online one. Pick your own for private work.",
+    'Utility models',
+    "A second model does the background work: it shortens long chats, keeps the bot's notes and writes handoffs. Set up a General and a Private one and choose per bot. Neither stands in for the other, and with no model to use, the work waits. Private only picks who gets that background text. The chat itself still goes to its own model.",
   ],
 ] as const;
 
@@ -90,7 +91,9 @@ export function HomePage() {
           They live on your computer and use the Claude Code, Codex or Antigravity login you already
           have, or API keys.
         </p>
+        <DownloadChoices />
         <div className="hero__install">
+          <p>Or run this in a terminal on Linux or a Mac:</p>
           <CopyText text={INSTALL_COMMAND} command />
           <Link to="/install">Other ways to install</Link>
         </div>

@@ -7,6 +7,7 @@ import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/jetbrains-mono/400.css';
 import './styles/base.css';
 import './styles/site.css';
+import './styles/download.css';
 import './styles/bots.css';
 import './styles/legal.css';
 import { App } from './App';

@@ -1,6 +1,7 @@
 import { Laptop, QrCode, Waypoints } from 'lucide-react';
 import { CopyText } from '../components/CopyText';
 import { Icon } from '../components/Icon';
+import { WindowsSection } from '../components/WindowsSection';
 import { AGENT_PROMPTS, DOWNLOAD_LINKS, INSTALL_COMMAND } from '../content/downloadLinks';
 
 export function InstallPage() {
@@ -18,14 +19,21 @@ export function InstallPage() {
         <Icon of={Laptop} size={36} />
         <h2>On your computer</h2>
         <p>
-          For Linux, and Macs with Apple Silicon. This installs mahcode, starts it in the background
-          and opens it in your browser.
+          For Linux, and Macs with Apple Silicon. One command installs mahcode and its desktop app,
+          starts it in the background and opens the app. Later, <code>mahcode update</code> updates
+          both.
         </p>
         <CopyText text={INSTALL_COMMAND} command />
+        <p>
+          On Linux the app needs WebKitGTK 4.1. Without it, or without a desktop, you use mahcode in
+          the browser.
+        </p>
         <p>Or paste this into your coding agent:</p>
         <CopyText text={AGENT_PROMPTS.daemon} />
         <a href={DOWNLOAD_LINKS.installGuideUrl}>Read the full guide</a>
       </section>
+
+      <WindowsSection />
 
       <section id="relay" className="with-icon">
         <Icon of={Waypoints} size={36} />
