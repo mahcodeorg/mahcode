@@ -1,0 +1,20 @@
+# Shipped by the mahcode package. Settings go in ~/.config/mahcode/daemon.env
+# (PORT, HOST, ...); manage it with `mahcode server`.
+[Unit]
+Description=mahcode daemon
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=PATH=%h/.cargo/bin:%h/.local/bin:%h/.bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+# Only daemon.env sets the address, not whatever the session exports.
+Environment=PORT= HOST=
+EnvironmentFile=-%h/.config/mahcode/daemon.env
+WorkingDirectory=%h
+ExecStart=/bin/sh -c 'exec /usr/bin/mahcode serve $${PORT:+--port "$$PORT"} $${HOST:+--host "$$HOST"}'
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=8192
+
+[Install]
+WantedBy=default.target

@@ -14,6 +14,13 @@ use crate::error::CliError;
 /// Unit file name.
 pub const UNIT: &str = "mahcode.service";
 
+/// The unit a Linux package ships. A user unit of the same name in
+/// `~/.config/systemd/user` takes precedence over it, so there is one daemon.
+pub const PACKAGED_UNIT: &str = "/usr/lib/systemd/user/mahcode.service";
+
+/// What [`PACKAGED_UNIT`] runs.
+pub const PACKAGED_BINARY: &str = "/usr/bin/mahcode";
+
 /// Quote a value for systemd unit syntax when needed.
 pub fn quote(value: &str) -> String {
     if value.is_empty()
@@ -140,6 +147,7 @@ pub struct Systemd<'a> {
     runner: &'a dyn Runner,
     unit: PathBuf,
     env_file: PathBuf,
+    packaged: Option<PathBuf>,
 }
 
 impl<'a> Systemd<'a> {
@@ -148,7 +156,15 @@ impl<'a> Systemd<'a> {
             runner,
             unit,
             env_file,
+            packaged: None,
         }
+    }
+
+    /// Drive `unit`, which a package owns, while the user has no unit of
+    /// their own. It is never written or deleted.
+    pub fn with_packaged(mut self, unit: Option<PathBuf>) -> Self {
+        self.packaged = unit;
+        self
     }
 
     fn ensure_available(&self) -> Result<(), CliError> {
@@ -179,7 +195,14 @@ impl ServiceManager for Systemd<'_> {
     }
 
     fn definition_path(&self) -> &Path {
-        &self.unit
+        match &self.packaged {
+            Some(packaged) if !self.unit.is_file() => packaged,
+            _ => &self.unit,
+        }
+    }
+
+    fn is_packaged(&self) -> bool {
+        self.packaged.is_some() && !self.unit.is_file()
     }
 
     fn render(&self, spec: &ServiceSpec) -> String {
@@ -187,6 +210,10 @@ impl ServiceManager for Systemd<'_> {
     }
 
     fn parse_binary(&self, definition: &str) -> Option<PathBuf> {
+        // The packaged unit goes through `sh` to pass daemon.env's address on.
+        if self.is_packaged() {
+            return Some(PathBuf::from(PACKAGED_BINARY));
+        }
         let exec = definition
             .lines()
             .find_map(|l| l.trim_start().strip_prefix("ExecStart="))?;
@@ -195,7 +222,7 @@ impl ServiceManager for Systemd<'_> {
     }
 
     fn status(&self) -> Result<ServiceStatus, CliError> {
-        if !self.unit.is_file() {
+        if !self.definition_path().is_file() {
             return Ok(ServiceStatus::new(ServiceState::NotInstalled));
         }
         self.ensure_available()?;
@@ -239,6 +266,9 @@ impl ServiceManager for Systemd<'_> {
     }
 
     fn remove(&self) -> Result<(), CliError> {
+        if self.is_packaged() {
+            return self.ctl(&["disable", "--now", UNIT]);
+        }
         if self.unit.is_file() {
             let _ = self.ctl(&["disable", "--now", UNIT]);
             std::fs::remove_file(&self.unit)?;

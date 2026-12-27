@@ -180,5 +180,7 @@ pub fn icon_candidate_paths() -> Vec<PathBuf> {
     if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
         paths.push(home.join(".local/share/icons/hicolor/256x256/apps/mahcode.png"));
     }
+    // Where a Linux package puts it.
+    paths.push(PathBuf::from("/usr/share/icons/hicolor/256x256/apps/mahcode.png"));
     paths
 }

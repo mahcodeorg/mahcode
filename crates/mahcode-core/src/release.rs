@@ -13,6 +13,34 @@ pub const INSTALL_KIND_ENV: &str = "MAHCODE_INSTALL_KIND";
 const LATEST_URL: &str = "https://api.github.com/repos/mahcodeorg/mahcode/releases/latest";
 const DOWNLOAD_URL: &str = "https://github.com/mahcodeorg/mahcode/releases/download";
 
+/// Written by the Linux packages (not by `install.sh`), so that a package's
+/// files are only ever changed by its package manager.
+pub const PACKAGE_MARKER: &str = "/usr/lib/mahcode/package";
+
+/// Which package manager owns this install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageFormat {
+    Deb,
+    Rpm,
+    /// The Arch package from the release files.
+    Arch,
+    /// Built from the AUR recipe.
+    Aur,
+}
+
+impl PackageFormat {
+    /// Contents of [`PACKAGE_MARKER`].
+    fn parse(marker: &str) -> Option<Self> {
+        match marker.trim() {
+            "deb" => Some(Self::Deb),
+            "rpm" => Some(Self::Rpm),
+            "arch" => Some(Self::Arch),
+            "aur" => Some(Self::Aur),
+            _ => None,
+        }
+    }
+}
+
 /// How this binary got here, which decides how it is updated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallKind {
@@ -22,6 +50,8 @@ pub enum InstallKind {
     Source,
     /// Part of a container image.
     Container,
+    /// Installed by a Linux package manager, which owns the files.
+    Package(PackageFormat),
 }
 
 impl InstallKind {
@@ -36,12 +66,30 @@ impl InstallKind {
             in_container,
             // Set by the release workflow only.
             option_env!("MAHCODE_RELEASE_BUILD") == Some("1"),
+            std::fs::read_to_string(PACKAGE_MARKER)
+                .ok()
+                .as_deref()
+                .and_then(PackageFormat::parse),
         )
     }
 
-    fn detect(declared: Option<&str>, exe: Option<&Path>, in_container: bool, release: bool) -> Self {
+    fn detect(
+        declared: Option<&str>,
+        exe: Option<&Path>,
+        in_container: bool,
+        release: bool,
+        package: Option<PackageFormat>,
+    ) -> Self {
         let from_image = in_container && exe.is_some_and(|exe| exe.starts_with("/usr"));
-        if declared == Some("container") || from_image {
+        // The marker speaks for `/usr/bin` only: another copy on the same
+        // machine is updated the way it was installed. A package installed in
+        // a container is still a package.
+        let packaged = package.filter(|_| exe.is_some_and(|exe| exe.starts_with("/usr/bin")));
+        if declared == Some("container") {
+            Self::Container
+        } else if let Some(format) = packaged {
+            Self::Package(format)
+        } else if from_image {
             Self::Container
         } else if release {
             Self::Release
@@ -56,6 +104,11 @@ impl InstallKind {
             Self::Release => "mahcode update",
             Self::Source => "git pull && ./deploy.sh",
             Self::Container => "docker pull ghcr.io/mahcodeorg/mahcode:latest",
+            // The new package comes from the latest release page first.
+            Self::Package(PackageFormat::Deb) => "sudo apt install ./mahcode_*.deb",
+            Self::Package(PackageFormat::Rpm) => "sudo dnf install ./mahcode-*.rpm",
+            Self::Package(PackageFormat::Arch) => "sudo pacman -U ./mahcode-*.pkg.tar.zst",
+            Self::Package(PackageFormat::Aur) => "yay -S mahcode-bin",
         }
     }
 }

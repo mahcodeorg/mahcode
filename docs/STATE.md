@@ -227,6 +227,14 @@ Gates: `./scripts/linux-app.sh --test` (23 passed, clippy clean), `./scripts/che
 - `browser` is `#![cfg(unix)]`: it builds as an empty crate on Windows.
 - Tests run under Git Bash in the workflow, so `sh` and `HOME` exist there; a stock Windows has neither.
 
+### Linux packages: .deb, .rpm, Arch, AUR recipe (2026-12-27, ships after 1.8.0)
+
+- `scripts/package-linux.sh` packages the release archives with nfpm (pinned, checksummed): deb and rpm for x86_64/arm64, an Arch package for x86_64; `aur` writes the `mahcode-bin` recipe. Files in `packaging/linux/`. `release.yml` builds them (`package-linux`) and tests each file in containers (`test-package`) first; they are optional release files, listed in `SHA256SUMS` when present. Existing asset names unchanged.
+- Nothing starts at install. The menu entry (`/usr/lib/mahcode/open-app`) or `mahcode server start` enables the packaged user unit; `mahcode server` drives it without writing one. A user's own unit takes precedence.
+- `InstallKind::Package` (marker `/usr/lib/mahcode/package`): `mahcode update` refuses and names the package manager.
+- Gates: `cargo check`, `cargo clippy --workspace -D warnings`, `cargo test --workspace --no-fail-fast` 3532 passed / 0 failed (an earlier run under load had two timing flakes: `ensure_daemon_running_errors_after_timeout`, telegram `switching_off_or_unlinking_ends_the_buttons`), naming and version checks clean, largest `.rs` 1,000 lines.
+- Containers, v1.8.0 release archives: install, `serve` 200, remove on Debian 12, Ubuntu 22.04/24.04, Arch, Fedora 45; arm64 content check only. systemd flow and `update` refusal on Debian 12 with this branch's daemon. Not tested: a real desktop session, the CI job itself, double-click installers.
+
 ### Utility models: easier to read, with icons; bot page renamed (web, 2026-12-27)
 
 - General and Private each have an icon and tint (lightning, sky; lock, violet) everywhere: Settings, first launch, bot settings, create dialog (`utility/sectionIdentity.tsx`).
