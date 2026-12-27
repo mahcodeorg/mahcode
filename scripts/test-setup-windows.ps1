@@ -266,7 +266,6 @@ try {
     Invoke-Button $wizard 'Ready to Install' '^Install$'
     Invoke-Button $wizard "mahcode $version is installed, which is newer than 0\.0\.1" '^No$'
     Invoke-Button $wizard 'nothing was changed' '^Cancel$'
-    Invoke-Button $wizard 'Exit Setup|not complete' '^Yes$'
     Assert (Wait-For { -not (Get-Process | Where-Object { $_.ProcessName -match $wizard }) } 30) 'the older setup ends'
     Assert ((Get-Item $exe).LastWriteTimeUtc -eq $written -and (Get-ItemProperty $entry).DisplayVersion -eq $version) 'No keeps the newer version'
 
