@@ -368,8 +368,10 @@ try {
     # that the setup writes to from this variable.
     $realProfile = $env:USERPROFILE
     $env:USERPROFILE = $home2.FullName
-    Assert ((Invoke-Launcher $odd '--quiet') -eq 0) 'it starts from there'
-    Assert (Test-Healthy) 'and answers'
+    Start-Process (Join-Path $odd 'mahcode-launcher.exe') -ArgumentList '--quiet'
+    Assert (Wait-For { Test-Healthy }) 'it starts from there and answers'
+    Assert (Wait-For { Test-AppWindow }) 'with a window'
+    Close-AppWindow
     Assert ((Get-Server)[0].Path -eq (Join-Path $odd 'mahcode.exe')) 'the server runs from that folder'
     Assert ((Invoke-Launcher $odd '--stop', '--quiet') -eq 0) 'it stops'
     Assert ((Get-Server).Count -eq 0 -and -not (Test-Path (Join-Path $env:MAHCODE_DATA_DIR 'mahcode-daemon.pid'))) 'cleanly'
