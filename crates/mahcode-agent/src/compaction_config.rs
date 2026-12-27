@@ -101,16 +101,34 @@ impl CompactionSettings {
 }
 
 fn split_frontmatter(content: &str) -> Result<(&str, &str), CompactionSettingsError> {
-    let content = content.strip_prefix("---\n").ok_or_else(|| {
-        CompactionSettingsError::Invalid("file must begin with YAML frontmatter (`---`)".into())
-    })?;
-    if let Some(body) = content.strip_prefix("---\n") {
+    let content = content
+        .strip_prefix("---\n")
+        .or_else(|| content.strip_prefix("---\r\n"))
+        .ok_or_else(|| {
+            CompactionSettingsError::Invalid("file must begin with YAML frontmatter (`---`)".into())
+        })?;
+    if let Some(body) = content
+        .strip_prefix("---\n")
+        .or_else(|| content.strip_prefix("---\r\n"))
+    {
         return Ok(("", body));
     }
-    let index = content.find("\n---\n").ok_or_else(|| {
-        CompactionSettingsError::Invalid("YAML frontmatter must end with `---`".into())
-    })?;
-    Ok((&content[..index], &content[index + 5..]))
+    let mut offset = 0;
+    while let Some(rel) = content[offset..].find("\n---") {
+        let pos = offset + rel;
+        let after = &content[pos + 4..];
+        if let Some(body) = after
+            .strip_prefix('\n')
+            .or_else(|| after.strip_prefix("\r\n"))
+        {
+            let frontmatter = content[..pos].strip_suffix('\r').unwrap_or(&content[..pos]);
+            return Ok((frontmatter, body));
+        }
+        offset = pos + 4;
+    }
+    Err(CompactionSettingsError::Invalid(
+        "YAML frontmatter must end with `---`".into(),
+    ))
 }
 
 #[cfg(test)]

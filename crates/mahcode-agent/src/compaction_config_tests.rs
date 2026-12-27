@@ -53,3 +53,17 @@ fn missing_file_uses_defaults() {
         CompactionSettings::default()
     );
 }
+
+#[test]
+fn parses_crlf_frontmatter_and_empty_crlf_frontmatter() {
+    let settings = CompactionSettings::parse(
+        "---\r\nmodel: provider/compact-model\r\ncontext_limit: 120000\r\n---\r\nKeep state.\r\n",
+    )
+    .unwrap();
+    assert_eq!(settings.model.as_deref(), Some("provider/compact-model"));
+    assert_eq!(settings.context_limit, Some(120_000));
+    assert_eq!(settings.prompt.as_deref(), Some("Keep state."));
+
+    let empty = CompactionSettings::parse("---\r\n---\r\nPrompt only.\r\n").unwrap();
+    assert_eq!(empty.prompt.as_deref(), Some("Prompt only."));
+}

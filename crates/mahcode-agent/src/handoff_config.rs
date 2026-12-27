@@ -85,7 +85,7 @@ fn split_optional_frontmatter(content: &str) -> Result<(&str, &str), HandoffSett
         return Ok((&rest[..index], &rest[index + 7..]));
     }
     if let Some(stripped) = rest.strip_suffix("\n---") {
-        return Ok((stripped, ""));
+        return Ok((stripped.strip_suffix('\r').unwrap_or(stripped), ""));
     }
     Err(HandoffSettingsError::Invalid(
         "YAML frontmatter must end with `---`".into(),

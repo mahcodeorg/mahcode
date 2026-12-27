@@ -94,6 +94,7 @@ pub fn extract_existing_image_files(text: &str) -> Vec<PathBuf> {
             if prefix.starts_with('/') || prefix.starts_with('~') {
                 candidates.push(prefix);
             }
+            push_windows_drive_candidates(prefix, &mut candidates);
             let mut slash_from = 0;
             while let Some(rel_slash) = prefix[slash_from..].find(['/', '~']) {
                 let slash_idx = slash_from + rel_slash;
@@ -133,6 +134,18 @@ pub fn extract_existing_image_files(text: &str) -> Vec<PathBuf> {
         }
     }
     found
+}
+
+fn push_windows_drive_candidates<'a>(prefix: &'a str, candidates: &mut Vec<&'a str>) {
+    let bytes = prefix.as_bytes();
+    for i in 0..bytes.len().saturating_sub(2) {
+        if bytes[i].is_ascii_alphabetic()
+            && bytes[i + 1] == b':'
+            && matches!(bytes[i + 2], b'\\' | b'/')
+        {
+            candidates.push(&prefix[i..]);
+        }
+    }
 }
 
 /// Returns a cached or newly generated half-block thumbnail for the given image file.

@@ -6,6 +6,17 @@
 
 ---
 
+### Windows CI fixes: `mahcode-agent` CRLF frontmatter & `mahcode-tui` Windows tests (2026-12-27)
+
+- Fixed all 6 `mahcode-agent` CRLF built-in skill failures from Windows CI run `52112671971` by updating frontmatter splitters to handle both LF (`\n`) and CRLF (`\r\n`) fences (including mixed endings and EOF `\r\n---` where applicable) in `discovery.rs`, `agent_registry.rs`, `compaction_config.rs`, `watchdog_config.rs`, and `handoff_config.rs`, with zero behavior change on LF inputs. Added CRLF unit tests in each corresponding `*_tests.rs`.
+- Fixed all 4 `mahcode-tui` Windows test failures with zero behavior change on Linux/macOS:
+  - `event.rs`: added `#[cfg(windows)]` `!std::io::IsTerminal::is_terminal(&std::io::stdin())` guard before `tokio::time::interval` in `EventHandler::new` so headless Windows returns `Err(TuiError::Crossterm(_))` instead of panicking outside a tokio runtime.
+  - `widgets/image_preview.rs`: added `push_windows_drive_candidates` to recognize `[A-Za-z]:\` and `[A-Za-z]:/` paths (with spaces or glued to surrounding text) alongside Unix paths; added cross-platform unit test in `widgets/image_preview_tests.rs`.
+  - `widgets/skills.rs`: updated `abbreviate_home_from` to check both `/` and `\` path boundaries; added Windows backslash boundary assertions in `widgets/skills_tests.rs`.
+- Gates on Linux: `./scripts/check-naming.sh` clean · `nice -n 10 cargo clippy -p mahcode-agent -p mahcode-tui --all-targets -- -D warnings` passed · `mahcode-agent` 289 unit + 2 integration (291 passed, 0 failed) · `mahcode-tui` 646 passed, 0 failed.
+
+---
+
 ### Windows paths & containment readiness (`mahcode_core::platform`, 2026-12-27)
 
 - Added centralized app directory helpers in `mahcode_core::platform` (backed by pure testable `*_from(...)` functions): `config_dir()`, `config_dir_or_account()`, `xdg_config_root()`, `data_dir()`, and `cache_dir()`, with exhaustive old-vs-new Unix parity and Windows precedence/fallback tests in `platform_tests.rs`.

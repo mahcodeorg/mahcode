@@ -155,3 +155,18 @@ fn test_project_opencode_profile_precedes_explicit_global_mahcode_root() {
         "Project OpenCode"
     );
 }
+
+#[test]
+fn test_parse_markdown_supports_crlf_frontmatter() {
+    let profile = AgentProfile::parse_markdown(
+        "---\r\nname: crlf-agent\r\ndescription: CRLF description\r\n---\r\nFollow CRLF rules.\r\n",
+    )
+    .unwrap();
+    assert_eq!(profile.name, "crlf-agent");
+    assert_eq!(profile.description, "CRLF description");
+    assert_eq!(profile.system_prompt, "Follow CRLF rules.\r\n");
+
+    let no_body = AgentProfile::parse_markdown("---\r\nname: crlf-eof\r\n---").unwrap();
+    assert_eq!(no_body.name, "crlf-eof");
+    assert_eq!(no_body.system_prompt, "");
+}

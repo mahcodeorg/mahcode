@@ -331,9 +331,24 @@ fn first_existing(root: &Path, candidates: &[&str]) -> Option<PathBuf> {
 }
 
 fn split_frontmatter(content: &str) -> Result<(&str, &str), ()> {
-    let content = content.strip_prefix("---\n").ok_or(())?;
-    let pos = content.find("\n---\n").ok_or(())?;
-    Ok((&content[..pos], &content[pos + 5..]))
+    let content = content
+        .strip_prefix("---\n")
+        .or_else(|| content.strip_prefix("---\r\n"))
+        .ok_or(())?;
+    let mut offset = 0;
+    while let Some(rel) = content[offset..].find("\n---") {
+        let pos = offset + rel;
+        let after = &content[pos + 4..];
+        if let Some(body) = after
+            .strip_prefix('\n')
+            .or_else(|| after.strip_prefix("\r\n"))
+        {
+            let frontmatter = content[..pos].strip_suffix('\r').unwrap_or(&content[..pos]);
+            return Ok((frontmatter, body));
+        }
+        offset = pos + 4;
+    }
+    Err(())
 }
 
 fn read_frontmatter(path: &Path) -> std::io::Result<String> {
