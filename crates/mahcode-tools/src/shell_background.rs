@@ -293,6 +293,6 @@ pub(crate) fn background_text(
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "shell_background_tests.rs"]
 mod shell_background_tests;

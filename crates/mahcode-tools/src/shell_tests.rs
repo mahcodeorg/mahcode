@@ -80,6 +80,8 @@ async fn shell_executes_simple_command() {
     assert_eq!(result.output, "hello world\n");
 }
 
+// Git Bash reports `/c/...` paths; `windows_tests` covers it there.
+#[cfg(unix)]
 #[tokio::test]
 async fn shell_runs_in_workspace_directory() {
     let workspace = fresh_workspace("workspace-directory");

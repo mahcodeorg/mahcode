@@ -80,6 +80,10 @@ impl Drop for PidFile {
     }
 }
 
+#[cfg(windows)]
+#[path = "daemon/windows.rs"]
+mod windows;
+
 /// Best-effort liveness check for another process.
 #[cfg(unix)]
 fn process_is_alive(pid: u32) -> bool {
@@ -504,15 +508,13 @@ pub(crate) fn loopback_authority(bound: SocketAddr) -> String {
     }
 }
 
-/// Wait for a shutdown signal: `SIGINT`/`SIGTERM` on Unix, `CTRL+C`
-/// elsewhere.
+/// Wait for a shutdown signal: `SIGINT`/`SIGTERM` on Unix; Ctrl+C,
+/// Ctrl+Break, a closed console or system shutdown on Windows.
 pub(crate) async fn wait_for_shutdown_signal() {
     #[cfg(unix)]
     wait_unix_signal().await;
     #[cfg(not(unix))]
-    tokio::signal::ctrl_c()
-        .await
-        .expect("failed to install CTRL-C handler");
+    windows::wait_for_shutdown().await;
 }
 
 /// Wait for `SIGINT` or `SIGTERM` on Unix.

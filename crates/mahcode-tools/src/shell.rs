@@ -28,6 +28,8 @@ use crate::shell_capture::{Capture, WaitOutcome, exited_output, tail_text, wait_
 #[cfg_attr(unix, path = "shell/unix.rs")]
 #[cfg_attr(windows, path = "shell/windows.rs")]
 mod os;
+#[cfg(windows)]
+pub use os::{plain_path, powershell};
 
 // ---------------------------------------------------------------------------
 // ShellArgs
