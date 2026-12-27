@@ -105,6 +105,7 @@ fn typed_folders_must_exist_and_be_absolute() {
     std::fs::create_dir(home.path().join("code")).unwrap();
     std::fs::write(home.path().join("file"), "x").unwrap();
     let real = home.path().canonicalize().unwrap();
+    let real = mahcode_core::platform::strip_verbatim_prefix(real);
     assert_eq!(
         existing_folder("~/code", home.path()).unwrap(),
         real.join("code")

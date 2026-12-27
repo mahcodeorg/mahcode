@@ -322,10 +322,9 @@ async fn stage_unstage_discard_round_trip_including_untracked() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body["files"].as_array().unwrap().len(), 0);
-    assert_eq!(
-        std::fs::read_to_string(fx.repo_dir.path().join("README.md")).unwrap(),
-        "hello\n"
-    );
+    // Git may check files out with CRLF on Windows.
+    let restored = std::fs::read_to_string(fx.repo_dir.path().join("README.md")).unwrap();
+    assert_eq!(restored.replace("\r\n", "\n"), "hello\n");
     assert!(!fx.repo_dir.path().join("scratch.txt").exists());
 }
 

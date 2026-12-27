@@ -4,9 +4,11 @@
 //! never at the bottom of `daemon.rs`.
 
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::process::Command;
 
 use super::daemon::{PidFile, validate_chatgpt_bind_host};
+#[cfg(unix)]
 use crate::ServerError;
 use tempfile::TempDir;
 
@@ -99,7 +101,12 @@ fn daemon_config_defaults_to_persistent_data_dir_not_temp_dir() {
         "expected db_path to end with mahcode.db, got {:?}",
         config.db_path
     );
-    if std::env::var_os("HOME").is_some() && std::env::var_os("MAHCODE_DATA_DIR").is_none() {
+    #[cfg(windows)]
+    if std::env::var_os("MAHCODE_DATA_DIR").is_none() {
+        let dir = config.db_path.parent().unwrap();
+        assert!(dir.ends_with("AppData/Local/mahcode"), "{dir:?}");
+    }
+    if cfg!(unix) && std::env::var_os("HOME").is_some() && std::env::var_os("MAHCODE_DATA_DIR").is_none() {
         assert!(
             config
                 .db_path

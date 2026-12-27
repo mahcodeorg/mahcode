@@ -249,6 +249,8 @@ async fn a_private_bots_reason_is_not_sent() {
     assert!(text.contains("hidden while its chat is private"), "{text}");
 }
 
+// Unix only: a locked bot asking for a folder; Windows refuses its turns.
+#[cfg(unix)]
 #[tokio::test]
 async fn the_person_who_was_writing_gets_the_follow_up() {
     let asked = Asked::start().await;

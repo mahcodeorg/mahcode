@@ -724,6 +724,8 @@ async fn the_owners_notice_about_a_private_bot_names_no_path() {
 
 /// Claude Code's path: the locked tools are served over `/api/mcp` and run
 /// before mahcode's own tool checks.
+// Unix only: a locked bot's tools; Windows refuses its turns.
+#[cfg(unix)]
 #[tokio::test]
 async fn locked_tools_over_mcp_do_not_reach_another_bot() {
     let both = Both::start().await;

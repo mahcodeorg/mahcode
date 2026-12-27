@@ -765,7 +765,7 @@ async fn models_endpoint_returns_configured_providers() {
 async fn session_skills_endpoint_returns_metadata_from_db_resolved_project() {
     let harness = harness().await;
     let workspace = TempDir::new().unwrap();
-    let skill_dir = workspace.path().join(".mc/skills/review");
+    let skill_dir = workspace.path().join(".mc").join("skills").join("review");
     std::fs::create_dir_all(&skill_dir).unwrap();
     std::fs::write(
         skill_dir.join("SKILL.md"),

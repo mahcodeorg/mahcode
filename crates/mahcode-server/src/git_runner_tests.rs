@@ -7,9 +7,11 @@ use tempfile::tempdir;
 use crate::git_runner::{
     GitDiffNumstat, GitError, GitRunOptions, GitStatus, GitStatusFile, GitWorktreeEntry,
     WorkspaceGitSummary, git_status, git_worktree_list, parse_diff_numstat_z,
-    parse_status_porcelain_v2_z, parse_worktree_list_porcelain_z, run_git, run_git_raw,
+    parse_status_porcelain_v2_z, parse_worktree_list_porcelain_z, run_git,
     run_git_with, validate_repo_relative_path, workspace_git_summary,
 };
+#[cfg(unix)]
+use crate::git_runner::run_git_raw;
 
 fn git_available() -> bool {
     StdCommand::new("git")

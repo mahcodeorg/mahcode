@@ -252,6 +252,8 @@ async fn the_tool_and_the_charter_line_follow_the_pairing() {
     assert!(!offered.iter().any(|t| t == "shell"));
 }
 
+// Unix only: what a locked bot may send; Windows refuses its turns.
+#[cfg(unix)]
 #[tokio::test]
 async fn files_go_both_ways_and_only_from_where_the_bot_may() {
     let (both, nova, _, _) = crowd().await;
@@ -350,11 +352,16 @@ async fn a_picture_is_still_an_attachment_and_also_in_the_bots_folder() {
     sends(&both, "p", PICTURE, photo).await;
     let heard = both.chat.heard(&nova);
     let attachments = both.chat.state.transcript_mgr.attachments_dir(&nova.session_id);
-    let shown = heard[0].lines().find(|l| l.starts_with('/')).unwrap();
+    let shown = heard[0].lines().find(|l| Path::new(l).is_absolute()).unwrap();
     assert!(Path::new(shown).starts_with(std::path::absolute(attachments).unwrap()));
-    assert!(heard[0].contains("saved in your folder: Telegram files/photo.png]"), "{heard:?}");
-    let kept = both.chat.dir.path().join("folder-Nova/Telegram files/photo.png");
-    assert_eq!(std::fs::read(kept).unwrap(), PICTURE);
+    // Saving into a bot's folder is not supported on Windows; it says so.
+    if cfg!(unix) {
+        assert!(heard[0].contains("saved in your folder: Telegram files/photo.png]"), "{heard:?}");
+        let kept = both.chat.dir.path().join("folder-Nova/Telegram files/photo.png");
+        assert_eq!(std::fs::read(kept).unwrap(), PICTURE);
+    } else {
+        assert!(heard[0].contains("could not be saved in your folder"), "{heard:?}");
+    }
 }
 
 #[cfg(unix)]

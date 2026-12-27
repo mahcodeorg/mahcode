@@ -48,6 +48,16 @@ fn check(name: &str, actual: &str) {
         return;
     }
     let expected = std::fs::read_to_string(&path).unwrap_or_default();
+    // The `shell` tool describes this system's shell; the files hold Unix's.
+    let other_shell = |text: &str| -> String {
+        let lines = text.lines().filter(|l| !l.starts_with("{\"name\":\"shell\","));
+        lines.map(|line| format!("{line}\n")).collect()
+    };
+    let (expected, actual) = if cfg!(windows) {
+        (other_shell(&expected), other_shell(actual))
+    } else {
+        (expected, actual.to_string())
+    };
     let differs = expected
         .lines()
         .zip(actual.lines())

@@ -164,7 +164,8 @@ async fn an_upload_given_up_leaves_nothing() {
     let id = started["upload_id"].as_str().unwrap().to_string();
     chat.piece(&id, 0, b"b").await;
     let copy = chat.dir.path().join("home/Attached files/b.txt");
-    assert!(copy.exists());
+    // Saving into a bot's folder is not supported on Windows.
+    assert_eq!(copy.exists(), cfg!(unix));
     send(&chat.router, Method::DELETE, &chat.url(&format!("/{id}")), None).await;
     assert!(chat.files().is_empty() && !copy.exists());
 }
@@ -182,6 +183,8 @@ fn abandoned_parts_are_swept() {
     assert!(!part.exists() && kept.exists());
 }
 
+// Unix only: saving into a bot's folder, and locked bots, are unsupported on Windows.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_locked_bot_is_given_the_copy_in_its_folder() {
     let chat = chat(true).await;
@@ -208,7 +211,12 @@ async fn an_unlocked_chat_gets_a_documents_text_beside_it() {
     let record = chat.upload("note.rtf", br"{\rtf1 The fee is 40 EUR.}").await;
     let last = record["lines"].as_array().unwrap().last().unwrap().as_str().unwrap();
     let at = last.strip_prefix("[Its text, extracted, is at ").unwrap().strip_suffix(']').unwrap();
-    assert_eq!(at, "Attached files/note.rtf.txt");
+    // In the bot's folder, or beside the upload where that is not supported.
+    if cfg!(unix) {
+        assert_eq!(at, "Attached files/note.rtf.txt");
+    } else {
+        assert!(at.ends_with("-note.rtf.txt"), "{at}");
+    }
     let text = std::fs::read_to_string(chat.dir.path().join("home").join(at)).unwrap();
     assert_eq!(text, "The fee is 40 EUR.");
 }
@@ -220,7 +228,12 @@ async fn a_picture_stays_a_picture_and_older_clients_still_upload() {
     let record = chat.upload("shot.png", png).await;
     assert_eq!(record["mime_type"], "image/png");
     assert_eq!(record["lines"][0], record["path"]);
-    assert_eq!(record["lines"][1], "[That picture is also saved in your folder: Attached files/shot.png]");
+    let note = record["lines"][1].as_str().unwrap();
+    if cfg!(unix) {
+        assert_eq!(note, "[That picture is also saved in your folder: Attached files/shot.png]");
+    } else {
+        assert!(note.starts_with("[It could not be saved in your folder: "), "{note}");
+    }
     let uri = format!("/api/sessions/{}/attachments", chat.session);
     let (status, old) = send(&chat.router, Method::POST, &uri, Some(json!({ "data": encode(png) }))).await;
     assert_eq!(status, StatusCode::CREATED);

@@ -29,8 +29,9 @@ async fn a_photo_with_caption_is_stored_like_an_app_attachment() {
     chat.quiet().await;
     let heard = chat.heard(&fox);
     assert_eq!(heard.len(), 1, "{heard:?}");
-    assert!(heard[0].starts_with("/stop looking\n\n/"), "{}", heard[0]);
+    assert!(heard[0].starts_with("/stop looking\n\n"), "{}", heard[0]);
     let path = saved_path(&heard[0]);
+    assert!(path.is_absolute(), "{}", heard[0]);
     assert_eq!(
         path.parent().unwrap(),
         std::path::absolute(chat.state.transcript_mgr.attachments_dir(&fox.session_id)).unwrap()
