@@ -70,22 +70,37 @@ begin
   Result := Launcher(ExePath, '--running "' + ExpandConstant('{app}') + '"') = 10;
 end;
 
-{ Stop the server cleanly. Empty on success, else why nothing may be changed. }
+{ Close mahcode's window, which keeps the launcher's file open, and stop the
+  server cleanly. Empty on success, else why nothing may be changed. }
 function StopMahcode(const ExePath: String; Silent: Boolean): String;
+var
+  Running: Boolean;
 begin
   Result := '';
-  if not IsRunning(ExePath) then
-    exit;
-  if Silent then
+  Running := IsRunning(ExePath);
+  if Running then
   begin
-    Result := 'mahcode is running. Stop it first; nothing was changed.';
+    if Silent then
+    begin
+      Result := 'mahcode is running. Stop it first; nothing was changed.';
+      exit;
+    end;
+    if MsgBox(StopQuestion, mbConfirmation, MB_YESNO) <> IDYES then
+    begin
+      Result := 'mahcode is still running, so nothing was changed.';
+      exit;
+    end;
+  end;
+  { Before the server: a window that stays leaves everything as it was. }
+  if FileExists(ExePath) and
+    (Launcher(ExePath, '--close-window "' + ExpandConstant('{app}') + '" --quiet') <> 0) then
+  begin
+    Result := 'The mahcode window did not close, so nothing was changed. Close it ' +
+      'and try again.';
     exit;
   end;
-  if MsgBox(StopQuestion, mbConfirmation, MB_YESNO) <> IDYES then
-  begin
-    Result := 'mahcode is still running, so nothing was changed.';
+  if not Running then
     exit;
-  end;
   Launcher(ExePath, '--stop --quiet --dir "' + ExpandConstant('{app}') + '"');
   if IsRunning(ExePath) then
     Result := 'mahcode could not be stopped, so nothing was changed. Close every ' +

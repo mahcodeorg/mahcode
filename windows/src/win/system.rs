@@ -101,6 +101,24 @@ pub fn image_of(pid: u32) -> Option<PathBuf> {
     if ended { None } else { image_path(&process) }
 }
 
+/// A process that was running when it was looked up.
+pub struct Process(Handle);
+
+impl Process {
+    /// The process `pid`, if it runs the program at `path`.
+    pub fn running(pid: u32, path: &Path) -> Option<Self> {
+        let process = open_process(pid)?;
+        let image = image_path(&process)?;
+        same_file(&image, path).then_some(Self(process))
+    }
+
+    /// Whether it ended within `timeout`.
+    pub fn wait(&self, timeout: Duration) -> bool {
+        // SAFETY: the handle is open and may be waited on.
+        unsafe { WaitForSingleObject(self.0.0, timeout.as_millis() as u32) == WAIT_OBJECT_0 }
+    }
+}
+
 pub fn same_file(left: &Path, right: &Path) -> bool {
     let real = |path: &Path| {
         std::fs::canonicalize(path)

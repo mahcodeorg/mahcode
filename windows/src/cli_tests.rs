@@ -22,3 +22,11 @@ fn folders_and_unknown_arguments_are_checked() {
     assert!(parsed(&["--running"]).is_err());
     assert!(parsed(&["--nope"]).is_err());
 }
+
+#[test]
+fn closing_the_window_needs_the_folder() {
+    let found = parsed(&["--close-window", "C:\\a b", "--quiet"]).unwrap();
+    assert_eq!(found.command, Command::CloseWindow("C:\\a b".into()));
+    assert!(found.quiet);
+    assert!(parsed(&["--close-window"]).is_err());
+}

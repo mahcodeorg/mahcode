@@ -71,7 +71,8 @@ The Start menu then has:
   up-to-date Windows 10). Without WebView2 it opens an Edge window instead, and without Edge your
   default browser. Starting it again brings the open window to the front. The server keeps running
   when you close the window.
-- **Stop mahcode** — shuts the server down, as Ctrl+C would. This interrupts running chats.
+- **Stop mahcode** — shuts the server down, as Ctrl+C would, and closes mahcode's window. This
+  interrupts running chats.
 
 The server listens on `http://127.0.0.1:4040`. If it cannot start, a message says why. Logs are in
 `%LOCALAPPDATA%\mahcode\logs` (`server.log`, `launcher.log`; each is limited to 5 MB plus one
@@ -81,7 +82,9 @@ older file).
 Port 4040 is fixed for the Start menu entries: a port set in `config.toml` is not used by them.
 
 **Upgrade:** run the newer setup file. If mahcode is running it asks before stopping it; in a silent
-install (`/VERYSILENT`) it changes nothing and ends with an error code. Close terminals that run
+install (`/VERYSILENT`) it changes nothing and ends with an error code. An open mahcode window is
+closed, also by a silent install when the server is not running; if it does not close, nothing is
+changed. The uninstaller does the same. Close terminals that run
 `mahcode` first. A setup file older than the installed mahcode asks before replacing it; a silent
 install refuses unless you add `/ALLOWDOWNGRADE`. Upgrading this way also
 works over an installation made by the script below, and the other way round.

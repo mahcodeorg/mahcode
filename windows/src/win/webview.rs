@@ -1,6 +1,7 @@
 //! Native Windows 10/11 WebView2 window for mahcode with an integrated custom
 //! title bar (frameless window + Windows 11 DWM rounded corners and drop shadow).
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use tao::dpi::LogicalSize;
@@ -16,13 +17,13 @@ use windows_sys::Win32::Graphics::Dwm::{
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetPropW, IsIconic, RemovePropW, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
-    SetPropW, ShowWindow,
+    FindWindowExW, GetPropW, GetWindowThreadProcessId, IsIconic, PostMessageW, RemovePropW,
+    SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, SetPropW, ShowWindow, WM_CLOSE,
 };
 use wry::{PageLoadEvent, WebContext, WebViewBuilder};
 
 use super::data_dir;
-use super::system::Lock;
+use super::system::{Lock, Process};
 use crate::origin::same_origin;
 
 const WINDOW_TITLE: &str = "mahcode";
@@ -34,6 +35,8 @@ const WINDOW_MARK: &str = "mahcode.launcher.window";
 const WINDOW_LOCK: &str = "Local\\mahcode-window";
 /// How long another click's window may take to appear.
 const WINDOW_WAIT: Duration = Duration::from_secs(15);
+/// How long a window that was asked to close may take to end its process.
+const CLOSE_WAIT: Duration = Duration::from_secs(20);
 const DEFAULT_WIDTH: f64 = 1540.0;
 const DEFAULT_HEIGHT: f64 = 920.0;
 const MIN_WIDTH: f64 = 720.0;
@@ -149,8 +152,9 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// The top-level window titled `mahcode` that carries our mark.
-fn own_window() -> Option<HWND> {
+/// The top-level windows titled `mahcode` that carry our mark.
+fn own_windows() -> Vec<HWND> {
+    let mut found = Vec::new();
     let title = wide(WINDOW_TITLE);
     let mark = wide(WINDOW_MARK);
     let mut hwnd: HWND = std::ptr::null_mut();
@@ -158,18 +162,50 @@ fn own_window() -> Option<HWND> {
         // SAFETY: `title` is null-terminated UTF-16; `hwnd` is null or the last match.
         hwnd = unsafe { FindWindowExW(std::ptr::null_mut(), hwnd, std::ptr::null(), title.as_ptr()) };
         if hwnd.is_null() {
-            return None;
+            return found;
         }
         // SAFETY: a window that is gone by now just has no property.
         if !unsafe { GetPropW(hwnd, mark.as_ptr()) }.is_null() {
-            return Some(hwnd);
+            found.push(hwnd);
         }
     }
 }
 
+fn process_id(hwnd: HWND) -> u32 {
+    let mut pid = 0;
+    // SAFETY: `pid` is writable; a window that is gone by now leaves it 0.
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    pid
+}
+
+/// The processes that show a window of ours.
+pub fn window_processes() -> Vec<u32> {
+    own_windows().into_iter().map(process_id).collect()
+}
+
+/// Close our window when the launcher in `dir` shows it, as its close button
+/// would, and wait until that process has ended and let go of its file.
+pub fn close(dir: &Path) -> Result<(), String> {
+    let launcher = dir.join("mahcode-launcher.exe");
+    for hwnd in own_windows() {
+        let Some(process) = Process::running(process_id(hwnd), &launcher) else {
+            continue;
+        };
+        // SAFETY: posting to a window that is gone by now only fails.
+        unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+        if !process.wait(CLOSE_WAIT) {
+            return Err(format!(
+                "The mahcode window did not close within {} seconds.",
+                CLOSE_WAIT.as_secs()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// If a mahcode WebView2 window is already open, restore and focus it.
 fn focus_existing_window() -> bool {
-    let Some(hwnd) = own_window() else {
+    let Some(&hwnd) = own_windows().first() else {
         return false;
     };
     unsafe {
