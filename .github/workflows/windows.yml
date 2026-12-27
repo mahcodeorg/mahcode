@@ -107,6 +107,31 @@ jobs:
           done
           exit $failed
 
+      # The steps above run in Git Bash, which puts `sh` and the Unix tools on
+      # PATH and sets HOME. A user's machine has neither.
+      - name: Without Git's Unix tools and HOME
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $env:PATH = ($env:PATH -split ';' |
+            Where-Object { $_ -and $_ -notmatch '\\Git\\(usr|bin|mingw64)|msys|mingw|cygwin' }) -join ';'
+          Remove-Item Env:HOME -ErrorAction SilentlyContinue
+          $left = Get-Command sh, ls, sleep, cat -CommandType Application -ErrorAction SilentlyContinue
+          if ($left) { throw "Unix tools are still on PATH: $($left.Source -join ', ')" }
+          New-Item -ItemType Directory -Force .tmp/windows | Out-Null
+          $failed = @()
+          foreach ($test in @(
+              '-p mahcode-tools',
+              '-p mahcode-server --test windows_processes',
+              '-p mahcode-cli --test windows_shutdown')) {
+            Write-Output "::group::cargo test $test"
+            cargo test $test.Split(' ') --no-fail-fast 2>&1 | Tee-Object -Append .tmp/windows/native.log
+            if ($LASTEXITCODE -ne 0) { $failed += $test }
+            Write-Output '::endgroup::'
+          }
+          if ($failed) { throw "failed: $($failed -join '; ')" }
+
       - name: Summary per crate
         if: ${{ !cancelled() }}
         run: |
