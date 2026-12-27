@@ -134,7 +134,10 @@ try {
     $said = Install 'behind' '' ''
     Assert ($said -match "release 999\.0\.0 has no Windows download \(yet\)\. Installing $([regex]::Escape($version))") 'it says which older release it takes'
     Assert ((& $exe --version) -match [regex]::Escape($version)) 'and installs that one'
-    Remove-Item -Recurse -Force $dir
+    # Windows may still hold a program for a moment after it ran.
+    foreach ($try in 1..50) {
+        try { Remove-Item -Recurse -Force $dir; break } catch { if ($try -eq 50) { throw }; Start-Sleep -Milliseconds 200 }
+    }
     Set-UserPath $long 'ExpandString'
 
     Assert ((Install 'good' '' '') -match '==> Installed mahcode') 'fresh install'

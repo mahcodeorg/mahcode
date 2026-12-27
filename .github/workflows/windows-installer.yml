@@ -54,6 +54,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # For the downgrade checks: the same programs, calling themselves older.
+      - name: Build an older setup file
+        shell: pwsh
+        run: ./scripts/build-windows-setup.ps1 -OutDir dist-older -Version 0.0.1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup-older
+          path: dist-older/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Lint and test the launcher
         shell: bash
         env:
@@ -103,5 +115,6 @@ jobs:
         shell: pwsh
         run: >-
           ./scripts/test-setup-windows.ps1
-          -Setup (Get-Item dist/*-setup.exe).FullName
+          -Setup (Get-Item dist/*-setup.exe -Exclude 'mahcode-0.0.1-*').FullName
+          -OlderSetup (Get-Item dist/mahcode-0.0.1-*-setup.exe).FullName
           -Zip (Get-Item dist/*.zip).FullName
