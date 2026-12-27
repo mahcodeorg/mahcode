@@ -161,8 +161,9 @@ fn running_image(pid: u32) -> Option<String> {
     let ok = unsafe {
         QueryFullProcessImageNameW(process.as_raw_handle(), 0, name.as_mut_ptr(), &mut length)
     };
+    // A process already being torn down has no image name left to read.
     if ok == 0 {
-        return Some(String::new());
+        return None;
     }
     let path = std::path::PathBuf::from(String::from_utf16_lossy(&name[..length as usize]));
     Some(path.file_name()?.to_string_lossy().into_owned())
