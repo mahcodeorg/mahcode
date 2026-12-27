@@ -435,7 +435,7 @@ pub fn expand_tilde(input: &str) -> PathBuf {
 /// Pure helper implementing [`expand_tilde`].
 #[must_use]
 pub fn expand_tilde_with(input: &str, home: Option<&Path>, allow_backslash: bool) -> PathBuf {
-    let Some(home) = home else {
+    let Some(home) = home.filter(|h| !h.as_os_str().is_empty()) else {
         return PathBuf::from(input);
     };
     if input == "~" {
@@ -505,14 +505,25 @@ fn normalize_windows_components(raw: &str) -> Option<Vec<String>> {
     let stripped = strip_verbatim_str(raw);
     let unified = stripped.replace('\\', "/");
     let mut parts = Vec::new();
-    let rest = if let Some(unc) = unified.strip_prefix("//") {
+    let (is_unc, rest) = if let Some(unc) = unified.strip_prefix("//") {
         parts.push(r"\\".to_string());
-        unc
+        (true, unc)
     } else if unified.starts_with('/') {
         parts.push("/".to_string());
-        unified.trim_start_matches('/')
+        (false, unified.trim_start_matches('/'))
     } else {
-        unified.as_str()
+        let bytes = unified.as_bytes();
+        // Drive-letter paths must be rooted (`C:/...`); reject bare `C:` and
+        // drive-relative `C:relative` so they never collide with `C:\`.
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            if bytes.len() < 3 || bytes[2] != b'/' {
+                return None;
+            }
+            parts.push(unified[..2].to_string());
+            (false, unified[3..].trim_start_matches('/'))
+        } else {
+            (false, unified.as_str())
+        }
     };
 
     for seg in rest.split('/') {
@@ -524,11 +535,15 @@ fn normalize_windows_components(raw: &str) -> Option<Vec<String>> {
         }
         parts.push(seg.to_string());
     }
+    // UNC paths must include both server and share components.
+    if is_unc && parts.len() < 3 {
+        return None;
+    }
     Some(parts)
 }
 
 /// Returns `true` if `file_name` names a `.env` file (exact match on Unix,
-/// ASCII case-insensitive on Windows).
+/// ASCII case-insensitive with trailing `.`/` ` trimmed on Windows).
 #[must_use]
 pub fn is_env_file_name(file_name: &OsStr) -> bool {
     is_env_file_name_for(file_name, cfg!(windows))
@@ -540,7 +555,7 @@ pub fn is_env_file_name_for(file_name: &OsStr, is_windows: bool) -> bool {
     if is_windows {
         file_name
             .to_str()
-            .is_some_and(|name| name.eq_ignore_ascii_case(".env"))
+            .is_some_and(|name| name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".env"))
     } else {
         file_name == ".env"
     }

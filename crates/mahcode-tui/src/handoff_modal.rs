@@ -89,7 +89,7 @@ impl HandoffModalState {
 
 /// Path to the cached handoff model JSON file (`~/.config/mahcode/handoff_model.json`).
 pub fn handoff_cache_path() -> Option<PathBuf> {
-    mahcode_core::platform::config_dir_or_account().map(|dir| dir.join("handoff_model.json"))
+    mahcode_core::platform::config_dir().map(|dir| dir.join("handoff_model.json"))
 }
 
 /// Loads the last-selected handoff model ID from `~/.config/mahcode/handoff_model.json`.

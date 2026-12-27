@@ -463,6 +463,14 @@ fn expand_tilde_handles_separators_and_ignores_other_users() {
         PathBuf::from("~/docs")
     );
     assert_eq!(
+        expand_tilde_with("~", Some(Path::new("")), false),
+        PathBuf::from("~")
+    );
+    assert_eq!(
+        expand_tilde_with("~/docs", Some(Path::new("")), true),
+        PathBuf::from("~/docs")
+    );
+    assert_eq!(
         expand_tilde_with("/abs/path", Some(home), true),
         PathBuf::from("/abs/path")
     );
@@ -517,6 +525,11 @@ fn path_is_within_str_handles_unix_and_windows_rules() {
         r"C:\Users\Me\..",
         true
     ));
+    // Rejects bare drive roots, drive-relative paths, and incomplete UNC roots.
+    assert!(!path_is_within_str(r"C:\Users\alice\secret", r"C:", true));
+    assert!(!path_is_within_str(r"C:relative", r"C:\", true));
+    assert!(!path_is_within_str(r"\\server\share\sub", r"\\", true));
+    assert!(!path_is_within_str(r"\\server\share\sub", r"\\server", true));
     assert!(!path_is_within_str("", r"C:\Users\Me", true));
     assert!(!path_is_within_str(r"C:\Users\Me", "", true));
 }
@@ -525,10 +538,15 @@ fn path_is_within_str_handles_unix_and_windows_rules() {
 fn is_env_file_name_respects_os_case_sensitivity() {
     assert!(is_env_file_name_for(OsStr::new(".env"), false));
     assert!(!is_env_file_name_for(OsStr::new(".ENV"), false));
+    assert!(!is_env_file_name_for(OsStr::new(".env."), false));
+    assert!(!is_env_file_name_for(OsStr::new(".env "), false));
     assert!(!is_env_file_name_for(OsStr::new(".env.local"), false));
 
     assert!(is_env_file_name_for(OsStr::new(".env"), true));
     assert!(is_env_file_name_for(OsStr::new(".ENV"), true));
     assert!(is_env_file_name_for(OsStr::new(".Env"), true));
+    assert!(is_env_file_name_for(OsStr::new(".env."), true));
+    assert!(is_env_file_name_for(OsStr::new(".env "), true));
+    assert!(is_env_file_name_for(OsStr::new(".ENV. "), true));
     assert!(!is_env_file_name_for(OsStr::new(".env.local"), true));
 }
