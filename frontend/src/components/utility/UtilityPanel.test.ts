@@ -99,3 +99,27 @@ describe('free models behind a gateway', () => {
     expect(html).toContain('aria-haspopup="listbox"');
   });
 });
+
+describe('Kilo’s free router', () => {
+  const ids = ['kilo/kilo-auto/free', 'kilo/openrouter/free', 'kilo/upstage/solar-mini-4-5-free', 'kilo/reflection/beam-contributor'];
+
+  it('counts as recording, with or without an effort', () => {
+    for (const id of ids) {
+      expect(recordsText(id), id).toBe(true);
+      expect(recordsText(`${id}#high`), id).toBe(true);
+    }
+    expect(recordsText('kilo/kilo-auto/balanced')).toBe(false);
+  });
+
+  it('says it may rotate between companies that log text', () => {
+    const note = privacyNote('kilo/kilo-auto/free');
+    expect(note.keepsText).toBe(true);
+    expect(note.text).toContain('choice changes');
+    expect(note.links).toHaveLength(2);
+  });
+
+  it('is not offered for Private', () => {
+    const models = ids.map((id) => ({ id, name: id, provider: 'kilo', status: 'discovered', isActive: false }) as ModelInfo);
+    expect(sectionModels('private', models)).toEqual([]);
+  });
+});

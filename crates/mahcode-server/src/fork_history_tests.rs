@@ -538,6 +538,8 @@ async fn a_forked_project_bot_is_a_working_chat() {
     a_fork_is_a_working_chat(Kind::Project).await;
 }
 
+// A new personal bot is locked to its folder, and Windows refuses its turns.
+#[cfg(not(windows))]
 #[tokio::test]
 async fn a_forked_personal_bot_is_a_working_chat() {
     a_fork_is_a_working_chat(Kind::Personal).await;

@@ -31,7 +31,7 @@ pub(super) fn fault_turn(state: &AppState, session_id: SessionId, message: Strin
 
 /// Say what to do when a free Kilo model is gone: the gateway's own 404 does not.
 pub(super) fn explain(model: &str, error: String) -> String {
-    if model.starts_with("kilo/") && model.ends_with(":free") && error.contains("404") {
+    if crate::utility_choice::is_kilo_free(model) && error.contains("404") {
         return format!("The free model {model} isn't answering on Kilo. Choose another model. ({error})");
     }
     error

@@ -66,9 +66,11 @@ that "isn't commonly downloaded". To check the file first, compare
 
 The Start menu then has:
 
-- **mahcode** — starts the server in the background when it is not running and opens mahcode in an
-  Edge window of its own (in your default browser without Edge). The server keeps running when you
-  close the window.
+- **mahcode** — starts the server in the background when it is not running and opens mahcode in a
+  window of its own, with mahcode's title bar (Microsoft's WebView2, part of Windows 11 and of
+  up-to-date Windows 10). Without WebView2 it opens an Edge window instead, and without Edge your
+  default browser. Starting it again brings the open window to the front. The server keeps running
+  when you close the window.
 - **Stop mahcode** — shuts the server down, as Ctrl+C would. This interrupts running chats.
 
 The server listens on `http://127.0.0.1:4040`. If it cannot start, a message says why. Logs are in
@@ -127,7 +129,7 @@ block it.
 - personal bots with the folder lock ("locked" bots): their turns are refused;
 - saving a received file into a bot's folder;
 - autostart and `mahcode server` (the background service): start mahcode yourself after signing in;
-- a tray icon and the desktop app: mahcode runs in a browser window;
+- a tray icon;
 - `mahcode update`;
 - background commands stop when mahcode stops or restarts (on Linux and macOS they keep running);
 - programs that an AI tool (Claude Code, Codex, Antigravity) starts during a turn, such as a dev
@@ -140,6 +142,27 @@ The agent's shell commands run in Git Bash when Git for Windows is installed, el
 remove that entry under **Edit environment variables for your account → Path**. Your chats, settings
 and keys stay in `%LOCALAPPDATA%\mahcode` and `%APPDATA%\mahcode`; delete those two only if you want
 them gone for good.
+
+## Connect an AI tool
+
+mahcode can run chats with Claude Code, Codex and Antigravity through their command-line tools (not
+their desktop apps). Where one is missing or signed out (first-run setup and the model picker),
+**Connect** installs it on the computer running mahcode and starts its sign-in.
+
+- **Needed for the install:** `bash` and `curl` on Linux and macOS; Node.js (`npm`) for Codex. If
+  npm may not write to its global folder, run `npm config set prefix ~/.local` once.
+- **Sign-in link:** when the tool prints one, Connect shows it, so you can open it yourself, also
+  from a phone. Claude Code and Antigravity then show a code on that page to paste back into
+  mahcode.
+- **A computer without a display** (a server, or mahcode run as a service without a desktop): use
+  the link on any device. Codex signs in with a one-time code there, which your ChatGPT settings
+  must allow. A link marked "only works on the computer running mahcode" returns to that computer.
+- **Claude Code** gets a one-year token, saved in `~/.config/mahcode/secrets/claude-oauth-token`
+  (`%APPDATA%\mahcode\secrets` on Windows), readable by you only on Linux and macOS. A
+  `CLAUDE_CODE_OAUTH_TOKEN` in mahcode's environment or your shell profile wins over that file
+  after a restart.
+
+If Connect fails, run the command it shows in a terminal on that computer, then **Check again**.
 
 ## Update
 

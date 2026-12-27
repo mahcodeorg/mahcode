@@ -333,6 +333,7 @@ export function ModelPicker({
             onCheckSignIn={checkSignIn}
             onConnectSignIn={signIn && engineStatus?.connect ? () => engineStatus.connect!(signIn.engine) : undefined}
             onConnectSignInStatus={signIn && engineStatus?.connectStatus ? () => engineStatus.connectStatus!(signIn.engine) : undefined}
+            onConnectSignInCode={signIn && engineStatus?.connectCode ? (code) => engineStatus.connectCode!(signIn.engine, code) : undefined}
             footer={effortFooter}
           />
         </Popover>

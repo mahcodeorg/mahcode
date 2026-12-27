@@ -8,6 +8,7 @@ import type { CliEngineId } from '../../api/onboarding';
 import { copyText } from '../../lib/clipboard';
 import { providerLabel } from '../../lib/modelProviders';
 import { Spinner } from '../ui/primitives';
+import { ConnectProgress } from './ConnectSteps';
 import { pressProps } from './ModelPickerPanels';
 
 const LOGIN_COMMANDS: Record<CliEngineId, string> = {
@@ -35,6 +36,7 @@ export function SignInPanel({
   onCheck,
   onConnect,
   onConnectStatus,
+  onConnectCode,
 }: SignIn & {
   /** Resolves to true when the tool is still signed out. */
   onCheck: () => Promise<boolean>;
@@ -42,6 +44,8 @@ export function SignInPanel({
   onConnect?: () => Promise<EngineConnectView>;
   /** Polls current one-click connect job status. */
   onConnectStatus?: () => Promise<EngineConnectView>;
+  /** Sends a pasted sign-in code to the job. */
+  onConnectCode?: (code: string) => Promise<EngineConnectView>;
 }) {
   const [copied, setCopied] = useState(false);
   const [state, setState] = useState<'idle' | 'checking' | 'signed_out' | 'failed'>('idle');
@@ -76,7 +80,8 @@ export function SignInPanel({
           pollConnect();
         } else if (view.phase === 'connected') {
           setConnectError(null);
-          await onCheck().catch(() => true);
+          // With something to read, the person asks for the models with Check again.
+          if (!view.message) await onCheck().catch(() => true);
         } else if (view.phase === 'failed') {
           setConnectError(view.message ?? `Could not connect ${name}.`);
         }
@@ -96,7 +101,7 @@ export function SignInPanel({
         if (!alive.current) return;
         setConnectJob(view);
         if (view.phase === 'connected') {
-          void onCheck().catch(() => true);
+          if (!view.message) void onCheck().catch(() => true);
         } else if (view.phase === 'failed') {
           setConnectError(view.message ?? `Could not connect ${name}.`);
         } else if (view.phase === 'installing' || view.phase === 'signing_in') {
@@ -143,8 +148,9 @@ export function SignInPanel({
               Check again
             </button>
           </div>
-          {connecting && connectJob?.message && (
-            <p role="status" className="text-xs text-muted">
+          {connecting && connectJob && <ConnectProgress job={connectJob} onCode={onConnectCode} />}
+          {connectJob?.phase === 'connected' && connectJob.message && (
+            <p role="status" className="text-xs text-warn">
               {connectJob.message}
             </p>
           )}

@@ -6,6 +6,16 @@
 
 ---
 
+### One-click Connect and the Windows window, reviewed for Linux and macOS (2026-12-27)
+
+- From the Windows side: Connect (install + sign-in) for Claude Code, Codex and Antigravity, a WebView2 window with its own title bar, a 336px sidebar, `kilo/kilo-auto/free` as the suggested free model and versioned Claude model names.
+- Privacy: every free Kilo name (`:free`, `/free`, `-free`, `-contributor`) counts as recording, on the server and the page, so it is never the Private utility model. A free Kilo model without such a name (e.g. `stealth/glyph-cluster`) is not caught.
+- Installers run under bash from a fully downloaded script (dash could not run them); a failed or empty download fails the install.
+- Claude token: env and file read on every use, the login shell asked once per run, a saved token wins until its file changes, the file is 0600 from creation and replaced atomically.
+- Connect shows the provider's sign-in link (and Codex's one-time code, using `--device-auth` without a display), passes a pasted code to Claude Code and Antigravity, fails after 30 s without display and link, and ends the command's whole process group.
+- The Windows launcher finds its window by a window property and compares origins exactly.
+- Verified on Linux with fake CLIs (unit tests, a throwaway daemon, headless Chrome) and the real installers in a Debian container. No real sign-in was made. macOS is untested.
+
 ### Forking bots and chats with messages (2026-12-27)
 
 - Cause: both fork paths read `messages.id` and `tool_calls.message_id` as text; they are `Uuid` BLOBs, so any chat with messages failed with `500 SQLite error`. The tests inserted text ids with raw SQL and passed.

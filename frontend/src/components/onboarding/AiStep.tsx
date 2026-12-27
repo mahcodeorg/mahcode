@@ -5,6 +5,7 @@ import { Plug, RefreshCw, Sparkles, KeyRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { EngineConnectView } from '../../api/engines';
 import type { CliEngineId, EngineStatus } from '../../api/onboarding';
+import { ConnectProgress } from '../session/ConnectSteps';
 import { ModelPicker } from '../session/ModelPicker';
 import { EngineIcon } from '../ui/EngineIcon';
 import { Button, Spinner } from '../ui/primitives';
@@ -35,8 +36,13 @@ function nextAction(
   looking: boolean,
   connectJob?: EngineConnectView,
   onConnect?: (engine: CliEngineId) => void,
+  onCode?: (engine: CliEngineId, code: string) => Promise<unknown>,
 ): ReactNode {
   const { id, status } = choice;
+  // Something to read about a job that succeeded, such as an older token.
+  if (connectJob?.phase === 'connected' && connectJob.message) {
+    return <span role="status" className="text-warn">{connectJob.message}</span>;
+  }
   if ((status === 'ready' || status === 'installed') && !choice.models.length) {
     return looking ? 'Looking for its models…' : 'No models were listed. Check again in a moment.';
   }
@@ -55,10 +61,8 @@ function nextAction(
           {connecting ? <Spinner className="h-3.5 w-3.5 motion-reduce:animate-none" /> : <Plug className="h-3.5 w-3.5" aria-hidden />}
           {connecting ? 'Connecting…' : 'Connect'}
         </Button>
-        {connecting && connectJob?.message && (
-          <span role="status" className="text-[11px] text-muted">
-            {connectJob.message}
-          </span>
+        {connecting && connectJob && (
+          <ConnectProgress job={connectJob} onCode={onCode && ((code) => onCode(id, code))} />
         )}
         {connectJob?.phase === 'failed' && connectJob.message && (
           <span role="alert" className="text-[11px] text-danger">
@@ -160,7 +164,8 @@ function nextAction(
       if (status !== 'ready') return 'The free models are turned off or not listed.';
       return (
         <>
-          No account needed. The companies behind them may record what you send, so don’t use them for private or work code (
+          No account needed. Which company runs a free model can change, and it may log what you send and use it to improve its
+          services, so don’t use these for private or work code (
           <ExternalLink href={KILO_TERMS}>Kilo</ExternalLink>, <ExternalLink href={NVIDIA_TERMS}>NVIDIA</ExternalLink>).
         </>
       );
@@ -183,6 +188,7 @@ export function AiStep({
   onModel,
   onRefresh,
   onConnect,
+  onCode,
 }: {
   choices: Choice[];
   selected: ChoiceId | null;
@@ -195,11 +201,12 @@ export function AiStep({
   onModel: (id: string) => void;
   onRefresh: () => void;
   onConnect?: (engine: CliEngineId) => void;
+  onCode?: (engine: CliEngineId, code: string) => Promise<unknown>;
 }) {
   const current = choices.find((c) => c.id === selected);
   return (
     <div className="space-y-2">
-      <fieldset className="space-y-1.5">
+      <fieldset className="min-w-0 space-y-1.5">
         <legend className="sr-only">What your bot runs on</legend>
         {choices.map((choice) => (
           <ChoiceCard
@@ -220,7 +227,7 @@ export function AiStep({
               </span>
             }
           >
-            {nextAction(choice, looking, isCliEngine(choice.id) ? connecting?.[choice.id] : undefined, onConnect)}
+            {nextAction(choice, looking, isCliEngine(choice.id) ? connecting?.[choice.id] : undefined, onConnect, onCode)}
           </ChoiceCard>
         ))}
       </fieldset>

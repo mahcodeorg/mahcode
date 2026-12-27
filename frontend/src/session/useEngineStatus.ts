@@ -4,6 +4,7 @@ import {
   connectEngine,
   getEngineConnectStatus,
   getEngineStatus,
+  submitEngineCode,
   type EngineConnectView,
   type EngineState,
   type EngineStatusView,
@@ -22,6 +23,8 @@ export interface EngineStatuses {
   connect?: (engine: CliEngineId) => Promise<EngineConnectView>;
   /** Reads current progress of a one-click connect job. */
   connectStatus?: (engine: CliEngineId) => Promise<EngineConnectView>;
+  /** Sends a pasted sign-in code to a running job. */
+  connectCode?: (engine: CliEngineId, code: string) => Promise<EngineConnectView>;
 }
 
 /** Provided per server; without it pickers show every listed model. */
@@ -123,10 +126,15 @@ export function useEngineStatus(api: ApiClient): EngineStatuses {
   const connect = useCallback((engine: CliEngineId) => connectEngine(api.workspaceClient(), engine), [api]);
   const connectStatus = useCallback((engine: CliEngineId) => getEngineConnectStatus(api.workspaceClient(), engine), [api]);
 
+  const connectCode = useCallback(
+    (engine: CliEngineId, code: string) => submitEngineCode(api.workspaceClient(), engine, code),
+    [api],
+  );
+
   // Another server's statuses never apply to this one.
   const engines = state.api === api ? state.engines : [];
   return useMemo(
-    () => ({ engines, refresh: controller.refresh, check: controller.check, connect, connectStatus }),
-    [engines, controller, connect, connectStatus],
+    () => ({ engines, refresh: controller.refresh, check: controller.check, connect, connectStatus, connectCode }),
+    [engines, controller, connect, connectStatus, connectCode],
   );
 }
