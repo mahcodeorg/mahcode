@@ -21,6 +21,7 @@ use crate::db_bots::{BotCheckpointRecord, BotRecord};
 use crate::db_memories::{MemoryKind, MemoryScope, MemorySource, MemoryStatus, NewMemory};
 use crate::personal::BotPermissions;
 use crate::personal::lock::blocks::{Block, BlockLog};
+#[cfg(unix)]
 use crate::scoped_tokens::ScopedMcpCaller;
 use crate::privacy::gate::ROUTES;
 use crate::privacy::switch::{NOW_PRIVATE, NOW_VISIBLE};
@@ -288,7 +289,15 @@ async fn crawl(state: &AppState, secrets: &Secrets) -> Vec<String> {
 #[tokio::test]
 async fn no_route_gives_the_app_a_private_bots_words() {
     let both = Both::start().await;
-    let secrets = fill(&both, both.bot("Nova"));
+    // No turn is sent, so the bot keeps the default lock on every system. It
+    // also keeps the crawl from running this machine's `gh` in its folder.
+    let nova = both.bot("Nova");
+    let locked = crate::db_bots::BotPatch {
+        permissions: Some(crate::personal::permissions::BotPermissions::new_bot()),
+        ..Default::default()
+    };
+    both.chat.state.db.update_bot(&nova.id, &locked).unwrap();
+    let secrets = fill(&both, nova);
     let state = &both.chat.state;
     // The search finds what it is meant to guard.
     let before = crawl(state, &secrets).await;

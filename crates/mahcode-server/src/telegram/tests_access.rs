@@ -1,6 +1,7 @@
 //! Folder access requests over Telegram: who gets the message, what a press
 //! does, and that the answer reaches the bot once.
 
+#[cfg(unix)]
 use serde_json::json;
 use tempfile::TempDir;
 
