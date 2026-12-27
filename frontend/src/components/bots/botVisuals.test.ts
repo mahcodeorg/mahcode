@@ -70,15 +70,27 @@ describe('botVisuals avatar resolution', () => {
       'fruit-bat',
       'sakura-bot',
       'cassette-bot',
+      'pufferfish',
+      'matcha-cup',
+      'sugar-glider',
+      'cloud-bot',
+      'boba-bot',
+      'clockwork-bot',
+      'prism-bot',
+      'samurai-bot',
+      'vinyl-bot',
+      'terrarium-bot',
+      'astro-cat-bot',
+      'arcade-bot',
     ]);
-    expect(BOT_ANIMATED_AVATARS).toHaveLength(46);
+    expect(BOT_ANIMATED_AVATARS).toHaveLength(58);
     for (const avatar of BOT_ANIMATED_AVATARS) {
       expect(['robot', 'animal']).toContain(avatar.category);
     }
     const robotCount = BOT_ANIMATED_AVATARS.filter((a) => a.category === 'robot').length;
     const animalCount = BOT_ANIMATED_AVATARS.filter((a) => a.category === 'animal').length;
-    expect(robotCount).toBe(21);
-    expect(animalCount).toBe(25);
+    expect(robotCount).toBe(31);
+    expect(animalCount).toBe(27);
   });
 
   it('exposes curated static flat icons and backdrops with display metadata helpers', () => {
@@ -137,7 +149,7 @@ describe('botVisuals avatar resolution', () => {
   });
 
   it('resolves current ids, retired static ids via fixed mod 11, bare numbers, legacy names, and fallbacks', () => {
-    // Current ids (200..245)
+    // Current ids (200..257)
     expect(resolveBotAvatar('avatar:200').slug).toBe('lavender-antenna');
     expect(resolveBotAvatar('avatar:200').id).toBe('avatar:200');
     expect(resolveBotAvatar('avatar:200').index).toBe(0);
@@ -186,6 +198,42 @@ describe('botVisuals avatar resolution', () => {
     expect(resolveBotAvatar('avatar:245').slug).toBe('cassette-bot');
     expect(resolveBotAvatar('avatar:245').id).toBe('avatar:245');
     expect(resolveBotAvatar('avatar:245').index).toBe(45);
+    expect(resolveBotAvatar('avatar:246').slug).toBe('pufferfish');
+    expect(resolveBotAvatar('avatar:246').id).toBe('avatar:246');
+    expect(resolveBotAvatar('avatar:246').index).toBe(46);
+    expect(resolveBotAvatar('avatar:247').slug).toBe('matcha-cup');
+    expect(resolveBotAvatar('avatar:247').id).toBe('avatar:247');
+    expect(resolveBotAvatar('avatar:247').index).toBe(47);
+    expect(resolveBotAvatar('avatar:248').slug).toBe('sugar-glider');
+    expect(resolveBotAvatar('avatar:248').id).toBe('avatar:248');
+    expect(resolveBotAvatar('avatar:248').index).toBe(48);
+    expect(resolveBotAvatar('avatar:249').slug).toBe('cloud-bot');
+    expect(resolveBotAvatar('avatar:249').id).toBe('avatar:249');
+    expect(resolveBotAvatar('avatar:249').index).toBe(49);
+    expect(resolveBotAvatar('avatar:250').slug).toBe('boba-bot');
+    expect(resolveBotAvatar('avatar:250').id).toBe('avatar:250');
+    expect(resolveBotAvatar('avatar:250').index).toBe(50);
+    expect(resolveBotAvatar('avatar:251').slug).toBe('clockwork-bot');
+    expect(resolveBotAvatar('avatar:251').id).toBe('avatar:251');
+    expect(resolveBotAvatar('avatar:251').index).toBe(51);
+    expect(resolveBotAvatar('avatar:252').slug).toBe('prism-bot');
+    expect(resolveBotAvatar('avatar:252').id).toBe('avatar:252');
+    expect(resolveBotAvatar('avatar:252').index).toBe(52);
+    expect(resolveBotAvatar('avatar:253').slug).toBe('samurai-bot');
+    expect(resolveBotAvatar('avatar:253').id).toBe('avatar:253');
+    expect(resolveBotAvatar('avatar:253').index).toBe(53);
+    expect(resolveBotAvatar('avatar:254').slug).toBe('vinyl-bot');
+    expect(resolveBotAvatar('avatar:254').id).toBe('avatar:254');
+    expect(resolveBotAvatar('avatar:254').index).toBe(54);
+    expect(resolveBotAvatar('avatar:255').slug).toBe('terrarium-bot');
+    expect(resolveBotAvatar('avatar:255').id).toBe('avatar:255');
+    expect(resolveBotAvatar('avatar:255').index).toBe(55);
+    expect(resolveBotAvatar('avatar:256').slug).toBe('astro-cat-bot');
+    expect(resolveBotAvatar('avatar:256').id).toBe('avatar:256');
+    expect(resolveBotAvatar('avatar:256').index).toBe(56);
+    expect(resolveBotAvatar('avatar:257').slug).toBe('arcade-bot');
+    expect(resolveBotAvatar('avatar:257').id).toBe('avatar:257');
+    expect(resolveBotAvatar('avatar:257').index).toBe(57);
     expect(resolveBotAvatar('200').slug).toBe('lavender-antenna');
     expect(resolveBotAvatar('210').slug).toBe('teal-astronaut');
     expect(resolveBotAvatar('211').slug).toBe('arctic-fox');
@@ -202,6 +250,18 @@ describe('botVisuals avatar resolution', () => {
     expect(resolveBotAvatar('243').slug).toBe('fruit-bat');
     expect(resolveBotAvatar('244').slug).toBe('sakura-bot');
     expect(resolveBotAvatar('245').slug).toBe('cassette-bot');
+    expect(resolveBotAvatar('246').slug).toBe('pufferfish');
+    expect(resolveBotAvatar('247').slug).toBe('matcha-cup');
+    expect(resolveBotAvatar('248').slug).toBe('sugar-glider');
+    expect(resolveBotAvatar('249').slug).toBe('cloud-bot');
+    expect(resolveBotAvatar('250').slug).toBe('boba-bot');
+    expect(resolveBotAvatar('251').slug).toBe('clockwork-bot');
+    expect(resolveBotAvatar('252').slug).toBe('prism-bot');
+    expect(resolveBotAvatar('253').slug).toBe('samurai-bot');
+    expect(resolveBotAvatar('254').slug).toBe('vinyl-bot');
+    expect(resolveBotAvatar('255').slug).toBe('terrarium-bot');
+    expect(resolveBotAvatar('256').slug).toBe('astro-cat-bot');
+    expect(resolveBotAvatar('257').slug).toBe('arcade-bot');
 
     // Retired static ids (0..199) map deterministically via n % 11
     expect(resolveBotAvatar('avatar:0').index).toBe(0);
@@ -221,7 +281,7 @@ describe('botVisuals avatar resolution', () => {
     expect(resolveBotAvatar('199').slug).toBe('mint-cube');
 
     // Legacy names, empty, unknown, and out-of-range fall back to default (Lavender Antenna)
-    for (const value of ['bot', 'rocket', 'broom', 'shield', 'spark', 'wrench', 'eye', 'brain', '', 'unknown', 'avatar:-1', 'avatar:246', '246', 'avatar:abc']) {
+    for (const value of ['bot', 'rocket', 'broom', 'shield', 'spark', 'wrench', 'eye', 'brain', '', 'unknown', 'avatar:-1', 'avatar:258', '258', 'avatar:abc']) {
       const resolved = resolveBotAvatar(value);
       expect(resolved.index).toBe(0);
       expect(resolved.slug).toBe('lavender-antenna');

@@ -94,9 +94,13 @@ pub mod bot_compactor_split;
 pub mod bot_compactor;
 pub(crate) mod compaction_live;
 pub mod bot_fork;
+mod fork_copy;
 #[cfg(test)]
 #[path = "bot_fork_tests.rs"]
 mod bot_fork_tests;
+#[cfg(test)]
+#[path = "fork_history_tests.rs"]
+mod fork_history_tests;
 pub(crate) mod bot_compactor_summary;
 mod bot_context_size;
 pub mod bot_quota_resume;

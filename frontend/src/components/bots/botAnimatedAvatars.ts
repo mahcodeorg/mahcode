@@ -1,12 +1,17 @@
 import alpacaSrc from '../../assets/bot-animated/alpaca.webp';
 import amberIndustrialSrc from '../../assets/bot-animated/amber-industrial.webp';
+import arcadeBotSrc from '../../assets/bot-animated/arcade-bot.webp';
 import arcticFoxSrc from '../../assets/bot-animated/arctic-fox.webp';
+import astroCatBotSrc from '../../assets/bot-animated/astro-cat-bot.webp';
 import axolotlSrc from '../../assets/bot-animated/axolotl.webp';
 import babyDragonSrc from '../../assets/bot-animated/baby-dragon.webp';
+import bobaBotSrc from '../../assets/bot-animated/boba-bot.webp';
 import bumbleSrc from '../../assets/bot-animated/bumble.webp';
 import capybaraSrc from '../../assets/bot-animated/capybara.webp';
 import cassetteBotSrc from '../../assets/bot-animated/cassette-bot.webp';
 import chameleonSrc from '../../assets/bot-animated/chameleon.webp';
+import clockworkBotSrc from '../../assets/bot-animated/clockwork-bot.webp';
+import cloudBotSrc from '../../assets/bot-animated/cloud-bot.webp';
 import copperLanternSrc from '../../assets/bot-animated/copper-lantern.webp';
 import coralCatSrc from '../../assets/bot-animated/coral-cat.webp';
 import cosmicVioletSrc from '../../assets/bot-animated/cosmic-violet.webp';
@@ -20,6 +25,7 @@ import koalaSrc from '../../assets/bot-animated/koala.webp';
 import koiDiverSrc from '../../assets/bot-animated/koi-diver.webp';
 import ladybirdSrc from '../../assets/bot-animated/ladybird.webp';
 import lavenderAntennaSrc from '../../assets/bot-animated/lavender-antenna.webp';
+import matchaCupSrc from '../../assets/bot-animated/matcha-cup.webp';
 import midnightOwlSrc from '../../assets/bot-animated/midnight-owl.webp';
 import mintCubeSrc from '../../assets/bot-animated/mint-cube.webp';
 import mossBotSrc from '../../assets/bot-animated/moss-bot.webp';
@@ -27,22 +33,28 @@ import otterSrc from '../../assets/bot-animated/otter.webp';
 import pandaPodSrc from '../../assets/bot-animated/panda-pod.webp';
 import pearlMinimalSrc from '../../assets/bot-animated/pearl-minimal.webp';
 import penguinSrc from '../../assets/bot-animated/penguin.webp';
+import prismBotSrc from '../../assets/bot-animated/prism-bot.webp';
+import pufferfishSrc from '../../assets/bot-animated/pufferfish.webp';
 import quokkaSrc from '../../assets/bot-animated/quokka.webp';
 import raccoonSrc from '../../assets/bot-animated/raccoon.webp';
 import redPandaSrc from '../../assets/bot-animated/red-panda.webp';
 import retroGameboySrc from '../../assets/bot-animated/retro-gameboy.webp';
 import roseBunnySrc from '../../assets/bot-animated/rose-bunny.webp';
 import sakuraBotSrc from '../../assets/bot-animated/sakura-bot.webp';
+import samuraiBotSrc from '../../assets/bot-animated/samurai-bot.webp';
 import seaTurtleSrc from '../../assets/bot-animated/sea-turtle.webp';
 import sealPupSrc from '../../assets/bot-animated/seal-pup.webp';
 import shibaSrc from '../../assets/bot-animated/shiba.webp';
 import skySphereSrc from '../../assets/bot-animated/sky-sphere.webp';
 import slothSrc from '../../assets/bot-animated/sloth.webp';
 import snowOwlSrc from '../../assets/bot-animated/snow-owl.webp';
+import sugarGliderSrc from '../../assets/bot-animated/sugar-glider.webp';
 import tabbyKittenSrc from '../../assets/bot-animated/tabby-kitten.webp';
 import tangerineTvSrc from '../../assets/bot-animated/tangerine-tv.webp';
 import tealAstronautSrc from '../../assets/bot-animated/teal-astronaut.webp';
+import terrariumBotSrc from '../../assets/bot-animated/terrarium-bot.webp';
 import toucanSrc from '../../assets/bot-animated/toucan.webp';
+import vinylBotSrc from '../../assets/bot-animated/vinyl-bot.webp';
 import whiteWolfSrc from '../../assets/bot-animated/white-wolf.webp';
 import type { BotView } from '../../api/bots';
 import { characterOfIcon } from '../avatar3d/catalog';
@@ -140,6 +152,18 @@ export const BOT_ANIMATED_AVATARS: readonly BotAvatarDefinition[] = [
   { slug: 'fruit-bat', label: 'Fruit Bat', src: fruitBatSrc, category: 'animal' },
   { slug: 'sakura-bot', label: 'Sakura Bot', src: sakuraBotSrc, category: 'robot' },
   { slug: 'cassette-bot', label: 'Cassette Bot', src: cassetteBotSrc, category: 'robot' },
+  { slug: 'pufferfish', label: 'Pufferfish', src: pufferfishSrc, category: 'animal' },
+  { slug: 'matcha-cup', label: 'Matcha Cup', src: matchaCupSrc, category: 'robot' },
+  { slug: 'sugar-glider', label: 'Sugar Glider', src: sugarGliderSrc, category: 'animal' },
+  { slug: 'cloud-bot', label: 'Cloud Bot', src: cloudBotSrc, category: 'robot' },
+  { slug: 'boba-bot', label: 'Boba Bot', src: bobaBotSrc, category: 'robot' },
+  { slug: 'clockwork-bot', label: 'Clockwork Bot', src: clockworkBotSrc, category: 'robot' },
+  { slug: 'prism-bot', label: 'Prism Bot', src: prismBotSrc, category: 'robot' },
+  { slug: 'samurai-bot', label: 'Samurai Bot', src: samuraiBotSrc, category: 'robot' },
+  { slug: 'vinyl-bot', label: 'Vinyl Bot', src: vinylBotSrc, category: 'robot' },
+  { slug: 'terrarium-bot', label: 'Terrarium Bot', src: terrariumBotSrc, category: 'robot' },
+  { slug: 'astro-cat-bot', label: 'Astro Cat Bot', src: astroCatBotSrc, category: 'robot' },
+  { slug: 'arcade-bot', label: 'Arcade Bot', src: arcadeBotSrc, category: 'robot' },
 ];
 
 export const BOT_ANIMATED_AVATAR_COUNT = BOT_ANIMATED_AVATARS.length;
