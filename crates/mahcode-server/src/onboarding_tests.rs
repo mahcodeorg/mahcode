@@ -87,7 +87,9 @@ fn engine_answers_are_read_and_unknown_ones_are_not_guessed() {
 
 #[test]
 fn free_models_keep_their_order_and_need_to_be_listed() {
-    assert_eq!(free_models(|_| true).len(), 2);
+    let all = free_models(|_| true);
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[0], "kilo/kilo-auto/free");
     let listed = free_models(|id| id.ends_with("lightning:free"));
     assert_eq!(listed, ["kilo/nvidia/nemotron-3.5-lightning:free"]);
 }

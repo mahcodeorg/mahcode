@@ -176,7 +176,10 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
   const choiceId = current?.id ?? defaultChoice(all);
   const choice = all.find((c) => c.id === choiceId);
   const model = choice && setup ? (choice.models.some((m) => m.id === draft.model) ? draft.model : defaultModelFor(choice, setup)) : null;
-  const general = draft.general === undefined ? (saved?.general ?? null) : draft.general;
+  const general =
+    draft.general === undefined
+      ? (saved?.general ?? (!saved?.general_off ? (setup?.free_models[0] ?? null) : null))
+      : draft.general;
   const pickedPrivate = draft.private === undefined ? (saved?.private ?? null) : draft.private;
   const privateModel = draft.same && general && !recordsText(general) ? general : pickedPrivate;
 

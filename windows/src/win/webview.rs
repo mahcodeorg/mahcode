@@ -25,6 +25,76 @@ const DEFAULT_WIDTH: f64 = 1540.0;
 const DEFAULT_HEIGHT: f64 = 920.0;
 const MIN_WIDTH: f64 = 720.0;
 const MIN_HEIGHT: f64 = 480.0;
+const MAX_SAVED_WIDTH: f64 = 3840.0;
+const MAX_SAVED_HEIGHT: f64 = 2160.0;
+
+#[derive(Debug, Clone, Copy)]
+struct WindowState {
+    width: f64,
+    height: f64,
+    maximized: bool,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        Self {
+            width: DEFAULT_WIDTH,
+            height: DEFAULT_HEIGHT,
+            maximized: false,
+        }
+    }
+}
+
+fn state_file() -> std::path::PathBuf {
+    data_dir().join("window-state.json")
+}
+
+fn load_window_state() -> WindowState {
+    let Ok(raw) = std::fs::read_to_string(state_file()) else {
+        return WindowState::default();
+    };
+    let mut state = WindowState::default();
+    for part in raw.trim().trim_matches(|c| c == '{' || c == '}').split(',') {
+        let Some((k, v)) = part.split_once(':') else {
+            continue;
+        };
+        let key = k.trim().trim_matches('"');
+        let val = v.trim();
+        match key {
+            "width" => {
+                if let Ok(n) = val.parse::<f64>()
+                    && n.is_finite()
+                {
+                    state.width = n.clamp(MIN_WIDTH, MAX_SAVED_WIDTH);
+                }
+            }
+            "height" => {
+                if let Ok(n) = val.parse::<f64>()
+                    && n.is_finite()
+                {
+                    state.height = n.clamp(MIN_HEIGHT, MAX_SAVED_HEIGHT);
+                }
+            }
+            "maximized" => state.maximized = val == "true",
+            _ => {}
+        }
+    }
+    state
+}
+
+fn save_window_state(state: WindowState) {
+    let path = state_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let json = format!(
+        "{{\"width\":{},\"height\":{},\"maximized\":{}}}\n",
+        state.width.round() as u32,
+        state.height.round() as u32,
+        state.maximized
+    );
+    let _ = std::fs::write(path, json);
+}
 
 #[derive(Debug)]
 enum UserEvent {
@@ -137,6 +207,7 @@ pub fn open(url: &str) -> Result<(), String> {
         return Ok(());
     }
 
+    let saved = load_window_state();
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
@@ -144,8 +215,9 @@ pub fn open(url: &str) -> Result<(), String> {
         .with_title(WINDOW_TITLE)
         .with_decorations(false)
         .with_visible(false)
-        .with_inner_size(LogicalSize::new(DEFAULT_WIDTH, DEFAULT_HEIGHT))
+        .with_inner_size(LogicalSize::new(saved.width, saved.height))
         .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT))
+        .with_maximized(saved.maximized)
         .build(&event_loop)
         .map_err(|e| format!("Could not create window: {e}"))?;
 
@@ -202,6 +274,7 @@ pub fn open(url: &str) -> Result<(), String> {
     });
 
     let mut shown = false;
+    let mut current_state = saved;
     let mut last_maximized = window.is_maximized();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -210,13 +283,22 @@ pub fn open(url: &str) -> Result<(), String> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                save_window_state(current_state);
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent {
-                event: WindowEvent::Resized(_),
+                event: WindowEvent::Resized(size),
                 ..
             } => {
                 let max = window.is_maximized();
+                if !max && !window.is_minimized() {
+                    let logical: LogicalSize<f64> = size.to_logical(window.scale_factor());
+                    if logical.width >= MIN_WIDTH && logical.height >= MIN_HEIGHT {
+                        current_state.width = logical.width;
+                        current_state.height = logical.height;
+                    }
+                }
+                current_state.maximized = max;
                 if max != last_maximized {
                     last_maximized = max;
                     let js = format!(
@@ -241,12 +323,14 @@ pub fn open(url: &str) -> Result<(), String> {
                     let next = !window.is_maximized();
                     window.set_maximized(next);
                     last_maximized = next;
+                    current_state.maximized = next;
                     let js = format!(
                         "if(window.__mahcodeWindow){{window.__mahcodeWindow.maximized={next};window.dispatchEvent(new CustomEvent('mahcode:window-state',{{detail:{{maximized:{next}}}}}));}}"
                     );
                     let _ = webview.evaluate_script(&js);
                 }
                 UserEvent::Close => {
+                    save_window_state(current_state);
                     *control_flow = ControlFlow::Exit;
                 }
                 UserEvent::OpenExternal(target) => open_external_url(&target),

@@ -18,9 +18,9 @@ pub(crate) const STARTED: &str = "started";
 /// The states a client may save.
 pub(crate) const CLIENT_STATES: [&str; 3] = [STARTED, "completed", "skipped"];
 
-/// Free models that answer without a key, best first. NVIDIA publishes the
-/// terms of both, which is what the flow links to.
-const FREE_MODELS: [&str; 2] = [
+/// Free models that answer without a key, best first.
+const FREE_MODELS: [&str; 3] = [
+    "kilo/kilo-auto/free",
     "kilo/nvidia/nemotron-3.5-super-vl:free",
     "kilo/nvidia/nemotron-3.5-lightning:free",
 ];
