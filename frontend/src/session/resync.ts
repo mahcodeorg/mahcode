@@ -2,6 +2,7 @@
 // transcript (reconnect, app resume, history-changed): older pages the user
 // scrolled back to, row keys and local-only rows survive the re-fetch.
 
+import { LAST_ERROR_KEY } from './hydrate';
 import type { MessageRecord } from '../api/types';
 import { isCompactionMarker } from './hydrate';
 import type { SessionViewState, TranscriptItem } from './state';
@@ -137,6 +138,8 @@ export function mergeResync(
       after = recordId(item) ?? after;
       if (item.kind !== 'notice' || !item.key.startsWith('notice-')) continue;
       if (item.tone !== 'error' && item.tone !== 'info') continue;
+      // The same reason, restored from the session record.
+      if (items.some((shown) => shown.kind === 'notice' && shown.key === LAST_ERROR_KEY && shown.text === item.text)) continue;
       let index = items.length;
       for (let i = items.length - 1; i >= 0; i -= 1) {
         if (recordId(items[i]!) === after) {

@@ -155,7 +155,7 @@ async fn create_project(
         .path
         .as_deref()
         .filter(|p| !p.trim().is_empty())
-        .map(str::to_string);
+        .map(|p| crate::project_path::unquote(p).to_string());
     let name_for_folder = payload.name.clone();
     let (path, created_new) = tokio::task::spawn_blocking(move || -> Result<_, ServerError> {
         let home = onboarding::home_dir()?;

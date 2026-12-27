@@ -22,7 +22,7 @@ describe('AppShell, HeaderBar & StatusBar (§5.1, §5.6)', () => {
     expect(html).toContain('main-slot');
     expect(html).toContain('right-slot');
     expect(html).toContain('82%');
-    expect(html).toContain('⌘K');
+    expect(html).toContain('Ctrl+K');
   });
 
   it('hides sidebar and rightPanel when closed', () => {

@@ -1,4 +1,5 @@
 import { useNow } from '../../lib/useNow';
+import { paletteKeys } from '../../lib/keyNames';
 import { clsx } from 'clsx';
 import { Merge, Plus, Search, Server, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -287,7 +288,7 @@ export function WorkspaceSidebar({
               type="button"
               onClick={() => onOpenPalette?.()}
               aria-label="Search workspaces and commands"
-              title="Search (⌘K)"
+              title={`Search (${paletteKeys()})`}
               data-sidebar-search
               className="flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:text-fg hover:bg-fg/10 min-[900px]:h-6 min-[900px]:w-7 min-[900px]:rounded-md"
             >

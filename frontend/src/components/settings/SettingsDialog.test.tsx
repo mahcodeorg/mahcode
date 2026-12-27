@@ -28,7 +28,7 @@ describe('SettingsDialog', () => {
     expect(html).toContain('bg-emerald-500/15');
     expect(html).toContain('Input Box');
     expect(html).toContain('Send message');
-    expect(html).toContain('Cmd+Enter');
+    expect(html).toContain('Ctrl+Enter');
     expect(html).toContain('max-w-[760px]');
   });
 

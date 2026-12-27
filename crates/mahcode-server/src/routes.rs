@@ -398,23 +398,8 @@ pub(crate) fn build_router_with_proxies(
 
 // Web endpoint handlers are implemented in `crate::routes_web`.
 
-// ---------------------------------------------------------------------------
-// Health
-// ---------------------------------------------------------------------------
-
-/// `GET /api/health` — liveness check returning the daemon version.
-async fn health() -> impl IntoResponse {
-    Json(HealthResponse {
-        status: "ok".to_string(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
-    })
-}
-
-#[derive(Serialize)]
-pub struct HealthResponse {
-    pub status: String,
-    pub version: String,
-}
+pub use crate::routes_health::HealthResponse;
+use crate::routes_health::health;
 
 /// `GET /api/antigravity/quota` — Antigravity language-server quota snapshot.
 async fn get_antigravity_quota(
@@ -462,7 +447,7 @@ async fn create_project(
 ) -> Result<Json<ProjectRecord>, ServerError> {
     let project = ProjectRecord {
         id: Uuid::new_v4().to_string(),
-        path: payload.path,
+        path: crate::project_path::new_project_path(&payload.path)?,
         name: payload.name,
         created_at: Utc::now(),
     };

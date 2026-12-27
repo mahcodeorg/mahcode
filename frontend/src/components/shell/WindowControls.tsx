@@ -1,4 +1,5 @@
 import { PanelLeft, PanelRight, Search } from 'lucide-react';
+import { paletteKeys } from '../../lib/keyNames';
 import type { ReactNode } from 'react';
 
 const ICON_BTN =
@@ -25,7 +26,7 @@ export function TrailingWindowControls({ pinned, onOpenPalette, rightPanelOpen, 
   return (
     <>
       {pinned}
-      <button type="button" aria-label="Open command palette" title="Search (⌘K)" onClick={onOpenPalette} className={ICON_BTN}>
+      <button type="button" aria-label="Open command palette" title={`Search (${paletteKeys()})`} onClick={onOpenPalette} className={ICON_BTN}>
         <Search size={14} />
       </button>
       {onToggleRightPanel ? (

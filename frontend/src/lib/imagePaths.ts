@@ -6,10 +6,13 @@ import { isAttachmentPath } from './attachments';
 export const MAX_IMAGE_PREVIEWS = 8;
 
 const EXT = String.raw`\.(?:png|jpe?g|gif|webp)`;
+// `/…`, `C:\…`, `C:/…` or `\\server\…`. A drive letter stands alone, so the
+// `h:/` of `path:/tmp/a.png` is not one.
+const ROOT = String.raw`(?:/|(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\(?=[A-Za-z0-9]))`;
 // Quoted / backticked paths may contain spaces.
-const QUOTED = new RegExp(String.raw`(["'\`])(?:file://)?((?:/|[A-Za-z]:\\)[^"'\`\n]*?${EXT})\1`, 'gi');
+const QUOTED = new RegExp(String.raw`(["'\`])(?:file://)?(${ROOT}[^"'\`\n]*?${EXT})\1`, 'gi');
 // Unquoted paths stop at whitespace and common delimiters.
-const BARE = new RegExp(String.raw`(?:file://)?((?:/|[A-Za-z]:\\)[^\s"'\`()<>\[\]{}]*?${EXT})(?![A-Za-z0-9_]|\.[A-Za-z0-9_])`, 'gi');
+const BARE = new RegExp(String.raw`(?:file://)?(${ROOT}[^\s"'\`()<>\[\]{}]*?${EXT})(?![A-Za-z0-9_]|\.[A-Za-z0-9_])`, 'gi');
 
 /** Text preceding `index` ends in a char that may legitimately precede a path. */
 function boundaryBefore(text: string, index: number): boolean {
@@ -68,7 +71,7 @@ export function localImagePath(src: string | null | undefined): string | null {
     if (/^\/[A-Za-z]:[\\/]/.test(path)) path = path.slice(1);
   }
   const isPosix = path.startsWith('/') && !path.startsWith('//');
-  const isWindows = /^[A-Za-z]:[\\/]/.test(path);
+  const isWindows = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/.test(path);
   if (!isPosix && !isWindows) return null;
   path = path.replace(/[?#].*$/, '');
   return IMAGE_EXT.test(path) ? path : null;

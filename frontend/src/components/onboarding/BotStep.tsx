@@ -40,10 +40,13 @@ function useFolderNote(client: WorkspaceHttpClient, path: string) {
 
 export function BotStep({
   client,
+  os = null,
   draft,
   onChange,
 }: {
   client: WorkspaceHttpClient;
+  /** The server's system, for the example paths. */
+  os?: string | null;
   draft: Draft;
   onChange: (patch: Partial<Draft>) => void;
 }) {
@@ -130,7 +133,8 @@ export function BotStep({
           <label className="flex min-h-[30px] cursor-pointer items-center gap-2 text-sm">
             <input type="radio" name="setup-folder" checked={draft.folder === 'new'} onChange={() => onChange({ folder: 'new' })} className="accent-[rgb(var(--accent))]" />
             <span className="min-w-0">
-              A new folder <span className="break-all font-mono text-xs text-muted">~/mahcode-projects/{folderSlug(draft.name)}</span>
+              A new folder <span className="break-all font-mono text-xs text-muted">{os === 'windows' ? '~\\mahcode-projects\\' : '~/mahcode-projects/'}
+              {folderSlug(draft.name)}</span>
             </span>
           </label>
           <label className="flex min-h-[30px] cursor-pointer items-center gap-2 text-sm">
@@ -144,7 +148,7 @@ export function BotStep({
                   className={inputClass}
                   aria-label="Folder path"
                   value={draft.path}
-                  placeholder="~/code/my-app"
+                  placeholder={os === 'windows' ? '~\\code\\my-app' : '~/code/my-app'}
                   onChange={(e) => onChange({ path: e.target.value })}
                   autoCapitalize="off"
                   autoCorrect="off"

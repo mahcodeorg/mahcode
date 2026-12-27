@@ -760,7 +760,7 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
     }
     if vertical.footer_rows >= 2 {
         lines.push(Line::from(Span::styled(
-            "cmd+bksp: delete selected",
+            DELETE_HINT,
             Style::default().fg(theme.text_muted),
         )));
     }
@@ -768,6 +768,13 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
         .scroll((0, 0))
         .render(inner, buf);
 }
+
+/// The footer names the modifier the user's keyboard has.
+const DELETE_HINT: &str = if cfg!(target_os = "macos") {
+    "cmd+bksp: delete selected"
+} else {
+    "ctrl+bksp: delete selected"
+};
 
 fn truncate(value: &str, width: usize) -> String {
     let mut chars = value.chars();

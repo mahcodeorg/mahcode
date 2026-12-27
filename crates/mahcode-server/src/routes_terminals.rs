@@ -51,6 +51,10 @@ pub struct CreateTerminalRequest {
     pub rows: Option<u16>,
     #[serde(default)]
     pub save_history: Option<bool>,
+    /// Folder to start in: the project's, or one of its worktrees. Absent is
+    /// the project's folder.
+    #[serde(default)]
+    pub cwd: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -93,15 +97,43 @@ async fn create_terminal(
         .db
         .get_project_by_id(&id)?
         .ok_or_else(|| ServerError::NotFoundProject(id.clone()))?;
+    let cwd = terminal_cwd(&state, &project, payload.cwd.as_deref())?;
     let record = state.terminals.create(
         &project.id,
-        &project.path,
+        &cwd,
         payload.title,
         payload.cols.unwrap_or(80),
         payload.rows.unwrap_or(24),
         payload.save_history.unwrap_or(true),
     )?;
     Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// `requested` when it is a folder this project works in.
+fn terminal_cwd(
+    state: &AppState,
+    project: &crate::ProjectRecord,
+    requested: Option<&str>,
+) -> Result<String, ServerError> {
+    let Some(dir) = requested.filter(|dir| !dir.is_empty() && *dir != project.path) else {
+        return Ok(project.path.clone());
+    };
+    let workspaces = state.db.list_workspaces(&project.id, true, true)?;
+    let known = workspaces.iter().any(|w| w.path == dir)
+        || state
+            .db
+            .list_sessions(Some(&project.id))?
+            .iter()
+            .any(|s| s.working_dir.as_deref() == Some(dir));
+    if !known {
+        return Err(ServerError::BadRequest(format!(
+            "'{dir}' is not a folder of this project."
+        )));
+    }
+    if !std::path::Path::new(dir).is_dir() {
+        return Err(ServerError::BadRequest(format!("The folder '{dir}' does not exist.")));
+    }
+    Ok(dir.to_string())
 }
 
 async fn update_terminal(

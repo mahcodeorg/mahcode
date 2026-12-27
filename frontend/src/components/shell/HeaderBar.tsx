@@ -1,4 +1,5 @@
 import { PanelLeft, PanelRight, Search } from 'lucide-react';
+import { paletteKeys } from '../../lib/keyNames';
 import type { ReactNode } from 'react';
 
 export interface HeaderBarProps {
@@ -64,7 +65,7 @@ export function HeaderBar({
         >
           <Search size={12} />
           <span>Search</span>
-          <kbd className="rounded bg-raised px-1 font-mono text-[10px]">⌘K</kbd>
+          <kbd className="rounded bg-raised px-1 font-mono text-[10px]">{paletteKeys()}</kbd>
         </button>
       ) : null}
 

@@ -956,9 +956,12 @@ where
         .send()
         .await
         .map_err(|e| CliError::Daemon(format!("failed to reach daemon at {url}: {e}")))?;
-    let response = response
-        .error_for_status()
-        .map_err(|e| CliError::Daemon(format!("daemon rejected request to {url}: {e}")))?;
+    if let Err(e) = response.error_for_status_ref() {
+        // The daemon says why in the body (a project folder that is missing).
+        let body: serde_json::Value = response.json().await.unwrap_or_default();
+        let why = body["error"].as_str().map(|why| format!(": {why}")).unwrap_or_default();
+        return Err(CliError::Daemon(format!("daemon rejected request to {url}: {e}{why}")));
+    }
     response
         .json()
         .await

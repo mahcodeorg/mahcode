@@ -47,6 +47,9 @@ pub(crate) struct SessionWithMigration {
     pub summary_progress: Option<SummaryProgressSnapshot>,
     pub effective_permission_mode: crate::db_migrations_permissions::PermissionMode,
     pub permission_modes: Vec<crate::db_migrations_permissions::PermissionMode>,
+    /// Why the last run failed, while the session is still marked failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
 }
 
 /// One entry of `GET /api/sessions`: the record plus the live background
@@ -104,7 +107,11 @@ impl SessionWithMigration {
                 .is_some_and(|p| p.compaction_ms.is_some());
         let (effective_permission_mode, permission_modes) =
             crate::routes_permissions::session_permission_info(state, &session);
+        let last_error = (session.status == mahcode_core::SessionStatus::Faulted)
+            .then(|| state.db.get_session_last_error(&session.id).ok().flatten())
+            .flatten();
         Self {
+            last_error,
             session,
             migration,
             handoff,

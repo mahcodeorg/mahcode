@@ -2346,3 +2346,14 @@ non-empty content. Not yet fixed.
   - `git` and `gh` runners: `crates/mahcode-server/src/git_runner.rs` and `crates/mahcode-server/src/gh_runner.rs` (timeout and cancelled-future drop).
 - Note on Windows `.cmd`/`.bat` engines: `std::process::Command` wraps `.cmd`/`.bat` in `cmd.exe`, which starts suspended with `CREATE_NO_WINDOW`, joins the job before resuming, and keeps its launched engine inside the same job.
 - Gates (on Linux): `./scripts/check-naming.sh` clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test -p mahcode-server --lib -- dispatch_external external_ mcp_client git_runner gh_runner child_tree` 179 passed, 0 failed. Windows runtime job-object termination was not executed on this Linux host.
+
+### Windows new-user fixes in the page (2026-12-27)
+
+- **Adding a project:** the page takes `C:\x`, `C:/x` and `\\server\share\x` when the server is Windows (`GET /api/health` now has `os`), strips one pair of quotes, and shows an example that fits the server. Other path splitting in the page handles Windows paths too.
+- **Server:** a new project (`POST /api/projects`, MCP `create_session`) needs a full path to an existing folder. Projects already registered are not rechecked. The CLI now shows the daemon's reason for a refused request.
+- **Terminal:** `POST .../terminals` takes `cwd` (a folder of that project); the page always sent it and the server ignored it, so worktree chats opened the main folder. The chat badge saying `main` there is the model (`wirellm/main`), not a branch.
+- **Failed chats:** `GET /api/sessions/{id}` returns `last_error` (the existing column) and the transcript shows it after a reload or restart. No migration.
+- **Sent drafts** of a new session are cleared; a failed send keeps them.
+- **Key names** follow the browser (`Ctrl+K`, `Ctrl+Enter`); the TUI hint says `ctrl+bksp` outside macOS.
+- **Names in other alphabets:** shown as typed or as the folder is called; folder and branch names stay ASCII.
+- Checked in headless Chrome against throwaway daemons (old and new build) on Linux. Not checked: a real Windows browser session.

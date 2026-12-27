@@ -45,7 +45,9 @@ fn latest_selected_model(state: &AppState) -> Option<String> {
 }
 
 pub(super) fn resolve_directory(directory: Option<&str>) -> Result<String, ServerError> {
-    let provided = directory.map(str::trim).filter(|path| !path.is_empty());
+    let provided = directory
+        .map(crate::project_path::unquote)
+        .filter(|path| !path.is_empty());
     let path = provided
         .map(std::path::PathBuf::from)
         .or_else(std::env::home_dir)
