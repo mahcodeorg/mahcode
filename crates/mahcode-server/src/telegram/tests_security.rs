@@ -47,16 +47,40 @@ impl Logs {
     }
 }
 
+/// Set in the child process that runs the log capture alone.
+const CAPTURE_CHILD: &str = "MAHCODE_TEST_LOG_CAPTURE_CHILD";
+
+/// Runs one test of this module again in a process of its own.
+fn run_alone(test: &str) {
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([&format!("{module}::{test}"), "--exact", "--nocapture"])
+        .env(CAPTURE_CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // "1 passed": a name that matches no test would also exit successfully.
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{stderr}"
+    );
+}
+
 #[tokio::test]
 async fn unreachable_telegram_never_leaks_the_url() {
+    // The capture needs a global subscriber (all threads), installed before
+    // any code under test runs. Beside parallel tests, a log statement first
+    // reached while it is being installed stays disabled for the whole process.
+    if std::env::var_os(CAPTURE_CHILD).is_none() {
+        return run_alone("unreachable_telegram_never_leaks_the_url");
+    }
     let logs = Logs::default();
-    let subscriber = tracing_subscriber::fmt()
+    // `init` also forwards `log` records (reqwest's), as the daemon does.
+    tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
         .with_writer(logs.clone())
-        .finish();
-    // Global, not thread-local: callsite caching from parallel tests would
-    // otherwise drop events. No other test in this crate installs one.
-    tracing::subscriber::set_global_default(subscriber).unwrap();
+        .init();
 
     // Nothing listens on port 1.
     let url = "http://127.0.0.1:1";
@@ -90,6 +114,7 @@ async fn unreachable_telegram_never_leaks_the_url() {
 
     let text = logs.text();
     assert!(text.contains("polling failed"), "{text}");
+    assert!(text.contains("starting new connection"), "{text}");
     assert!(!text.contains(SECRET_PART), "{text}");
 }
 
