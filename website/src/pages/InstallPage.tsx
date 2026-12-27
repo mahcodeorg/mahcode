@@ -1,10 +1,14 @@
 import { Laptop, QrCode, Waypoints } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { CopyText } from '../components/CopyText';
 import { Icon } from '../components/Icon';
 import { WindowsSection } from '../components/WindowsSection';
 import { AGENT_PROMPTS, DOWNLOAD_LINKS, INSTALL_COMMAND } from '../content/downloadLinks';
+import { useRelease } from '../lib/latestRelease';
 
 export function InstallPage() {
+  const linux = useRelease()?.linux;
+  const hasPackages = Object.values(linux ?? {}).some((files) => files.length > 0);
   return (
     <div className="container">
       <section className="page-head">
@@ -28,6 +32,12 @@ export function InstallPage() {
           On Linux the app needs WebKitGTK 4.1. Without it, or without a desktop, you use mahcode in
           the browser.
         </p>
+        {hasPackages && (
+          <p>
+            There are Linux packages too: choose Linux on the <Link to="/download">Downloads page</Link>
+            . <code>mahcode update</code> doesn't update those.
+          </p>
+        )}
         <p>Or paste this into your coding agent:</p>
         <CopyText text={AGENT_PROMPTS.daemon} />
         <a href={DOWNLOAD_LINKS.installGuideUrl}>Read the full guide</a>

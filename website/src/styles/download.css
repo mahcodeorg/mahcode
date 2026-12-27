@@ -77,6 +77,23 @@
   accent-color: var(--accent);
 }
 
+.linux__package,
+.linux__package > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.linux__package {
+  margin-top: 1rem;
+  gap: 1rem;
+}
+
+.linux__package .copy {
+  max-width: 100%;
+}
+
 .linux ol,
 .steps {
   margin: 1rem 0 0;

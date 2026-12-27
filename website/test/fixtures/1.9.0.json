@@ -1,0 +1,80 @@
+{
+  "tag_name": "v1.9.0",
+  "assets": [
+    {
+      "name": "mahcode-1.9.0-x86_64-pc-windows-msvc-setup.exe",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-1.9.0-x86_64-pc-windows-msvc-setup.exe"
+    },
+    {
+      "name": "mahcode-1.9.0-x86_64-pc-windows-msvc.zip",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-1.9.0-x86_64-pc-windows-msvc.zip"
+    },
+    {
+      "name": "mahcode-1.9.0-arm64.dmg",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-1.9.0-arm64.dmg"
+    },
+    {
+      "name": "mahcode-app-1.9.0-aarch64-apple-darwin.zip",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-app-1.9.0-aarch64-apple-darwin.zip"
+    },
+    {
+      "name": "mahcode-1.9.0-aarch64-apple-darwin.tar.gz",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-1.9.0-aarch64-apple-darwin.tar.gz"
+    },
+    {
+      "name": "mahcode-gui-1.9.0-x86_64-unknown-linux-gnu.tar.gz",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-gui-1.9.0-x86_64-unknown-linux-gnu.tar.gz"
+    },
+    {
+      "name": "mahcode-1.9.0-x86_64-unknown-linux-gnu.tar.gz",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-1.9.0-x86_64-unknown-linux-gnu.tar.gz"
+    },
+    {
+      "name": "mahcode-gui-1.9.0-aarch64-unknown-linux-gnu.tar.gz",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-gui-1.9.0-aarch64-unknown-linux-gnu.tar.gz"
+    },
+    {
+      "name": "mahcode-1.9.0-aarch64-unknown-linux-gnu.tar.gz",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-1.9.0-aarch64-unknown-linux-gnu.tar.gz"
+    },
+    {
+      "name": "mahcode_1.9.0_amd64.deb",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode_1.9.0_amd64.deb"
+    },
+    {
+      "name": "mahcode_1.9.0_arm64.deb",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode_1.9.0_arm64.deb"
+    },
+    {
+      "name": "mahcode-1.9.0-1.x86_64.rpm",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-1.9.0-1.x86_64.rpm"
+    },
+    {
+      "name": "mahcode-1.9.0-1.aarch64.rpm",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-1.9.0-1.aarch64.rpm"
+    },
+    {
+      "name": "mahcode-1.9.0-1-x86_64.pkg.tar.zst",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/mahcode-1.9.0-1-x86_64.pkg.tar.zst"
+    },
+    {
+      "name": "SHA256SUMS",
+      "state": "uploaded",
+      "browser_download_url": "https://github.com/mahcodeorg/mahcode/releases/download/v1.9.0/SHA256SUMS"
+    }
+  ]
+}

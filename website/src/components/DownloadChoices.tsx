@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DOWNLOAD_LINKS, INSTALL_COMMAND } from '../content/downloadLinks';
 import { detectVisitor, type System } from '../lib/detectSystem';
+import { useRelease } from '../lib/latestRelease';
 import { CopyText } from './CopyText';
 import { Icon } from './Icon';
 import { LinuxChooser } from './LinuxChooser';
@@ -17,6 +18,8 @@ export function DownloadChoices({ withCommand = false }: { withCommand?: boolean
   // Read before the first paint, so nothing moves afterwards.
   const [detected] = useState(detectVisitor);
   const [linuxOpen, setLinuxOpen] = useState(false);
+  const release = useRelease();
+  const windowsSetup = release?.windowsSetup;
   const forMac = detected.system === 'mac' || detected.system === null;
   // The open Linux choice has the command already. A Mac visitor keeps this one,
   // because the note above points at it.
@@ -27,13 +30,19 @@ export function DownloadChoices({ withCommand = false }: { withCommand?: boolean
 
   const buttons = {
     mac: (
-      <a key="mac" className={look('mac')} href={DOWNLOAD_LINKS.macDmgUrl}>
+      <a key="mac" className={look('mac')} href={release?.macDmg ?? DOWNLOAD_LINKS.latestReleaseUrl}>
         <Icon of={Laptop} size={20} />
         Download for Mac
         {!forMac && <small>Apple Silicon</small>}
       </a>
     ),
-    windows: (
+    windows: windowsSetup ? (
+      <a key="windows" className={look('windows')} href={windowsSetup}>
+        <Icon of={AppWindow} size={20} />
+        Download for Windows
+        {detected.system !== 'windows' && <small>64-bit</small>}
+      </a>
+    ) : (
       <Link key="windows" className={look('windows')} to="/install#windows">
         <Icon of={AppWindow} size={20} />
         Windows (WSL)
@@ -60,8 +69,15 @@ export function DownloadChoices({ withCommand = false }: { withCommand?: boolean
       <div className="download__buttons">{order.map((system) => buttons[system])}</div>
       {forMac && (
         <p className="download__note">
-          The Mac download is only the app, for Apple Silicon and macOS 13 or later. mahcode itself
+          The Mac app is for Apple Silicon and macOS 13 or later. It is only the app: mahcode itself
           comes with the command below, and that brings the app too.
+        </p>
+      )}
+      {windowsSetup && detected.system === 'windows' && (
+        <p className="download__note">
+          For Windows 10 or 11, 64-bit. The file is not signed, so Windows shows "Windows protected
+          your PC". Choose More info, then Run anyway.{' '}
+          <Link to="/install#windows">More about Windows</Link>
         </p>
       )}
       <div id="linux-chooser" hidden={!linuxOpen}>
