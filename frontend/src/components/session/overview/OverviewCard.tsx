@@ -1,4 +1,5 @@
 import { clsx } from 'clsx';
+import { baseName } from '../../../lib/paths';
 import { ArrowUpRight, Bot, ChevronDown, ChevronsDownUp, FileCode2, FileDiff, MessageSquare, MoreVertical, RefreshCw } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { AntigravityQuotaSnapshot } from '../../../api/types';
@@ -45,11 +46,6 @@ export interface OverviewData {
 const headerButton =
   'inline-flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-fg/[0.07] hover:text-fg focus-visible:bg-fg/[0.07] focus-visible:outline-none';
 
-function fileBasename(path: string): string {
-  const parts = path.split('/').filter(Boolean);
-  return parts[parts.length - 1] ?? path;
-}
-
 function FileChangesList({
   files,
   onSelect,
@@ -62,7 +58,7 @@ function FileChangesList({
   return (
     <ul className="scroll-thin max-h-48 overflow-y-auto pb-0.5" aria-label="Modified files">
       {files.map((file) => {
-        const name = fileBasename(file.path);
+        const name = baseName(file.path);
         return (
           <li key={file.path} className="group/file flex items-center gap-1 rounded-md pr-1 hover:bg-fg/[0.05]">
             <button
@@ -105,7 +101,7 @@ export function FileDiffModal({
 }) {
   return (
     <Sheet
-      title={fileBasename(file.path)}
+      title={baseName(file.path)}
       onClose={onClose}
       size="lg"
       footer={

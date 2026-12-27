@@ -199,7 +199,16 @@ pub(crate) async fn create_workspace_core(
         .map(|w| w.name)
         .collect();
 
+    // A name in another alphabet is shown as typed; its folder and branch get
+    // a plain one.
+    let display_name = req
+        .name
+        .as_deref()
+        .and_then(crate::workspace_names::foreign_display_name);
     let name = match req.name.as_deref() {
+        Some(raw) if display_name.is_some() => {
+            crate::workspace_names::safe_name(raw, &existing_names)
+        }
         Some(raw) => match validate_workspace_name(raw) {
             Ok(valid) => valid.to_string(),
             Err(err) => {
@@ -275,7 +284,7 @@ pub(crate) async fn create_workspace_core(
         path: &wt_str,
         kind: WorkspaceKind::Managed,
         name: &name,
-        display_name: None,
+        display_name: display_name.as_deref(),
         base_ref: Some(&base_ref),
         parent_workspace_id: req.parent_workspace_id.as_deref(),
         created_by_session_id: None,

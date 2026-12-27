@@ -111,6 +111,8 @@ export function terminalSummonIndex(event: {
 export function useProjectTerminals(
   api: ApiClient,
   projectId: string | null,
+  /** Folder new tabs start in: the chat's worktree; absent is the project's. */
+  cwd: string | null = null,
 ): ProjectTerminalsState & ProjectTerminalsActions {
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null);
@@ -167,7 +169,7 @@ export function useProjectTerminals(
     creatingRef.current = true;
     setError(null);
     try {
-      const created = await createTerminal(api, projectId);
+      const created = await createTerminal(api, projectId, cwd ? { cwd } : undefined);
       setTerminals((prev) => upsertTerminal(prev, created));
       setActiveTerminalId(created.id);
       return created;
@@ -177,7 +179,7 @@ export function useProjectTerminals(
     } finally {
       creatingRef.current = false;
     }
-  }, [api, projectId]);
+  }, [api, projectId, cwd]);
 
   const closeTab = useCallback(
     async (id: string) => {

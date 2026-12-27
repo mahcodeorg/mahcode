@@ -1,7 +1,8 @@
 # Build mahcode-<version>-x86_64-pc-windows-msvc-setup.exe. Run it after
 # scripts/package-windows.ps1, which builds mahcode.exe. Used by
 # .github/workflows/release.yml and windows-installer.yml.
-param([string]$OutDir = '.')
+# -Version builds a setup that calls itself another version, for testing upgrades.
+param([string]$OutDir = '.', [string]$Version)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -39,7 +40,8 @@ if (-not (Test-Path $iscc)) {
     if ($install.ExitCode -ne 0 -or -not (Test-Path $iscc)) { throw "installing Inno Setup failed ($($install.ExitCode))" }
 }
 
-$version = (Get-Content -Raw (Join-Path $root 'VERSION')).Trim()
+# (PowerShell variables ignore case: $version is the parameter.)
+if (-not $Version) { $Version = (Get-Content -Raw (Join-Path $root 'VERSION')).Trim() }
 $name = "mahcode-$version-$target-setup"
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 & $iscc /Qp "/DAppVersion=$version" "/DBinDir=$(Split-Path $exe)" "/DLauncherDir=$(Split-Path $launcher)" `

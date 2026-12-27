@@ -327,7 +327,7 @@ export function SessionPane({
 
   const processes = useSessionProcesses({ api, socket, sessionId });
   const projectId = record?.project_id ?? null;
-  const terminals = useProjectTerminals(api, projectId);
+  const terminals = useProjectTerminals(api, projectId, record?.working_dir ?? null);
   const transport = useMemo(() => transportFor(server), [server]);
   const [openProcessId, setOpenProcessId] = useState<string | null>(null);
   useEffect(() => setOpenProcessId(null), [sessionId]);

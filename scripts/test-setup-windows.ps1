@@ -3,7 +3,8 @@
 # runner (.github/workflows/windows-installer.yml).
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
-    [Parameter(Mandatory = $true)][string]$Zip
+    [Parameter(Mandatory = $true)][string]$Zip,
+    [Parameter(Mandatory = $true)][string]$OlderSetup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,8 +85,8 @@ function Test-Healthy {
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
-# Click a button in the uninstaller's dialog that says $text.
-function Answer-Uninstaller([string]$text, [string]$button) {
+# Click a button (a pattern) in a window of a process (a pattern) that says $text.
+function Invoke-Button([string]$owner, [string]$text, [string]$button) {
     $any = [System.Windows.Automation.Condition]::TrueCondition
     $seen = @{}
     $clicked = Wait-For {
@@ -93,14 +94,14 @@ function Answer-Uninstaller([string]$text, [string]$button) {
         foreach ($window in $windows) {
             try {
                 $process = (Get-Process -Id $window.Current.ProcessId -ErrorAction Stop).ProcessName
-                if ($process -notmatch '^(_iu|_unins|unins)') { continue }
+                if ($process -notmatch $owner) { continue }
                 $parts = @($window.FindAll('Subtree', $any))
                 $names = @($parts | ForEach-Object { $_.Current.Name })
                 $seen[$window.Current.Name] = "$process : $($names -join ' | ')"
                 if (-not ($names -match $text)) { continue }
                 $found = $parts | Where-Object {
                     $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
-                    ($_.Current.Name -replace '&', '') -eq $button
+                    ($_.Current.Name -replace '&', '') -match $button
                 } | Select-Object -First 1
                 if (-not $found) { continue }
                 $found.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -110,8 +111,12 @@ function Answer-Uninstaller([string]$text, [string]$button) {
         return $false
     } 30
     if (-not $clicked) { $seen.Values | ForEach-Object { Write-Host "window: $_" } }
-    Assert $clicked "the uninstaller asks '$text'; answered $button"
+    Assert $clicked "a window says '$text'; clicked $button"
     Start-Sleep -Seconds 1
+}
+
+function Answer-Uninstaller([string]$text, [string]$button) {
+    Invoke-Button '^(_iu|_unins|unins)' $text "^$button`$"
 }
 
 function Wait-UninstallerGone {
@@ -243,6 +248,53 @@ try {
     Assert ((Test-Path (Join-Path $dir 'mahcode-launcher.exe')) -and (Test-Path $startLink)) 'the Start menu entry stays'
     Assert ((Get-UserPath).Value -ceq "$long;$dir") 'PATH is unchanged'
     Assert ((Invoke-Setup 'again') -eq 0) 'the setup file upgrades it again'
+
+    # An older setup over a newer mahcode.
+    $exe = Join-Path $dir 'mahcode.exe'
+    $written = (Get-Item $exe).LastWriteTimeUtc
+    $older = (Get-Item $OlderSetup).FullName
+    $process = Start-Process $older -Wait -PassThru -ArgumentList `
+        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$work\older.log`""
+    Assert ($process.ExitCode -ne 0) 'a silent older setup is refused'
+    Assert ((Get-Content -Raw "$work\older.log") -match "mahcode $version is installed, which is newer than 0\.0\.1") 'naming both versions'
+    Assert ((Get-Item $exe).LastWriteTimeUtc -eq $written -and (Get-ItemProperty $entry).DisplayVersion -eq $version) 'nothing was changed'
+
+    # Its windows, asked: the pages, the question, then leaving the wizard.
+    Start-Process $older
+    $wizard = '^mahcode-0\.0\.1'
+    Invoke-Button $wizard 'additional tasks|Additional Tasks' '^Next'
+    Invoke-Button $wizard 'Ready to Install' '^Install$'
+    Invoke-Button $wizard "mahcode $version is installed, which is newer than 0\.0\.1" '^No$'
+    Invoke-Button $wizard 'nothing was changed' '^Cancel$'
+    Assert (Wait-For { -not (Get-Process | Where-Object { $_.ProcessName -match $wizard }) } 30) 'the older setup ends'
+    Assert ((Get-Item $exe).LastWriteTimeUtc -eq $written -and (Get-ItemProperty $entry).DisplayVersion -eq $version) 'No keeps the newer version'
+
+    $process = Start-Process $older -Wait -PassThru -ArgumentList `
+        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLOWDOWNGRADE'
+    Assert ($process.ExitCode -eq 0 -and (Get-ItemProperty $entry).DisplayVersion -eq '0.0.1') '/ALLOWDOWNGRADE installs it'
+    Assert ((Invoke-Setup 'back') -eq 0 -and (Get-ItemProperty $entry).DisplayVersion -eq $version) 'and the current setup upgrades it'
+
+    # A server that the terminal interface started (in a console of its own).
+    $terminal = Start-Process $exe -PassThru -WorkingDirectory $work
+    Assert (Wait-For { Test-Healthy }) 'the terminal interface starts a server'
+    $daemon = @(Get-Server | Where-Object { $_.Id -ne $terminal.Id })
+    Assert ($daemon.Count -eq 1 -and -not $terminal.HasExited) 'as a second process'
+    Assert ($daemon[0].MainWindowHandle -eq 0) 'without a window'
+    Assert ((Invoke-Launcher $dir '--stop', '--quiet') -eq 0) 'Stop mahcode accepts it'
+    Assert (Wait-For { -not (Get-Process -Id $daemon[0].Id -ErrorAction SilentlyContinue) }) 'the server ends'
+    Assert (-not (Test-Path $pidFile)) 'cleanly'
+    Stop-Process -Id $terminal.Id -Force -ErrorAction SilentlyContinue
+    Wait-Process -Id $terminal.Id -ErrorAction SilentlyContinue
+
+    # Its server stays when the terminal interface goes away.
+    $terminal = Start-Process $exe -PassThru -WorkingDirectory $work
+    Assert (Wait-For { Test-Healthy }) 'the terminal interface starts a server again'
+    Stop-Process -Id $terminal.Id -Force
+    Start-Sleep -Seconds 3
+    Assert ((Get-Server).Count -eq 1 -and (Test-Healthy)) 'the server outlives its terminal'
+    Assert ((Invoke-Setup 'over-terminal-server') -ne 0) 'a silent upgrade refuses while it runs'
+    Assert ((Invoke-Launcher $dir '--stop', '--quiet') -eq 0) 'and can be stopped'
+    Assert ((Get-Server).Count -eq 0 -and -not (Test-Path $pidFile)) 'cleanly, again'
 
     # Something else on the port.
     $other = Start-Process python -PassThru -WindowStyle Hidden -ArgumentList `

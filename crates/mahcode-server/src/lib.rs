@@ -348,6 +348,9 @@ pub(crate) mod routes_terminals;
 #[cfg(test)]
 mod routes_terminals_tests;
 mod routes_catalog;
+mod project_path;
+mod workspace_names;
+mod routes_health;
 mod routes_projects;
 mod routes_project_patch;
 #[cfg(test)]

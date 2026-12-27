@@ -75,11 +75,13 @@ The server listens on `http://127.0.0.1:4040`. If it cannot start, a message say
 `%LOCALAPPDATA%\mahcode\logs` (`server.log`, `launcher.log`; each is limited to 5 MB plus one
 older file).
 
-A server started by the terminal interface (`mahcode` in a terminal) has no console and cannot be
-stopped by **Stop mahcode**; end `mahcode.exe` in Task Manager.
+**Stop mahcode** also stops a server that the terminal interface (`mahcode` in a terminal) started.
+Port 4040 is fixed for the Start menu entries: a port set in `config.toml` is not used by them.
 
 **Upgrade:** run the newer setup file. If mahcode is running it asks before stopping it; in a silent
-install (`/VERYSILENT`) it changes nothing and ends with an error code. Upgrading this way also
+install (`/VERYSILENT`) it changes nothing and ends with an error code. Close terminals that run
+`mahcode` first. A setup file older than the installed mahcode asks before replacing it; a silent
+install refuses unless you add `/ALLOWDOWNGRADE`. Upgrading this way also
 works over an installation made by the script below, and the other way round.
 
 **Uninstall:** **Settings → Apps → Installed apps → mahcode**. This removes the program, the

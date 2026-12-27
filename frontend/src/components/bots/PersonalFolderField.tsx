@@ -3,10 +3,12 @@ export interface PersonalFolderFieldProps {
   value: string | null;
   onChange: (next: string | null) => void;
   disabled?: boolean;
+  /** An example path that fits the server. */
+  example?: string;
 }
 
 /** Where a new personal bot keeps its files. */
-export function PersonalFolderField({ value, onChange, disabled }: PersonalFolderFieldProps) {
+export function PersonalFolderField({ value, onChange, disabled, example }: PersonalFolderFieldProps) {
   const existing = value !== null;
   return (
     <fieldset disabled={disabled} className="space-y-1.5">
@@ -39,7 +41,7 @@ export function PersonalFolderField({ value, onChange, disabled }: PersonalFolde
           aria-label="Existing folder path"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="/home/you/Documents/family"
+          placeholder={example}
           spellCheck={false}
           className="w-full rounded-lg border border-input-border bg-surface px-2.5 py-1.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/70 focus:outline-none"
         />

@@ -81,7 +81,7 @@ describe('WorkspaceSidebar (§5.2)', () => {
       />,
     );
     expect(html).toContain('aria-label="Search workspaces and commands"');
-    expect(html).toContain('Search (⌘K)');
+    expect(html).toContain('Search (Ctrl+K)');
     expect(html).toContain('Projects');
     expect(html).toContain('mahcode');
     expect(html).toContain('Sidebar Work');

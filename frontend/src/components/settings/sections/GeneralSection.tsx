@@ -1,4 +1,5 @@
 import { requestSetup } from '../../../lib/openSetup';
+import { sendKeys } from '../../../lib/keyNames';
 import { updateAppSettings, useAppSettings } from '../../../store/appSettings';
 import { Button } from '../../ui/primitives';
 import { Segmented } from '../../ui/Segmented';
@@ -9,7 +10,7 @@ import type { UiPrefsAccess } from '../settingsTypes';
 
 const SEND_KEY_OPTIONS: { id: 'enter' | 'mod-enter'; label: string }[] = [
   { id: 'enter', label: 'Enter' },
-  { id: 'mod-enter', label: 'Cmd+Enter' },
+  { id: 'mod-enter', label: sendKeys() },
 ];
 
 export function GeneralSection({ ui }: { ui?: UiPrefsAccess }) {

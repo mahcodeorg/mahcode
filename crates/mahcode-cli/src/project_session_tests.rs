@@ -143,15 +143,23 @@ async fn create_session_for_project_dir_scopes_to_provided_dir_and_falls_back_to
     let canonical_cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
     assert_eq!(std::fs::canonicalize(&proj_b.path).unwrap(), canonical_cwd);
 
-    let remote_nonexistent = Path::new("/remote/nonexistent/workspace/trading");
-    let proj_remote_1 = resolve_or_create_project_for_dir(&client, &base_url, remote_nonexistent)
+    let missing = Path::new("/remote/nonexistent/workspace/trading");
+    let refused = resolve_or_create_project_for_dir(&client, &base_url, missing)
         .await
-        .expect("creates remote project path without local canonicalization");
-    let proj_remote_2 = resolve_or_create_project_for_dir(&client, &base_url, remote_nonexistent)
+        .expect_err("a folder that does not exist is not registered");
+    assert!(refused.to_string().contains("bad request"), "{refused}");
+
+    // A registered project keeps resolving after its folder is gone.
+    let gone = test_dir.join("gone");
+    std::fs::create_dir_all(&gone).unwrap();
+    let first = resolve_or_create_project_for_dir(&client, &base_url, &gone)
         .await
-        .expect("matches existing remote project path without duplicating");
-    assert_eq!(proj_remote_1.id, proj_remote_2.id);
-    assert_eq!(Path::new(&proj_remote_1.path), remote_nonexistent);
+        .expect("registers the folder");
+    std::fs::remove_dir_all(&gone).unwrap();
+    let again = resolve_or_create_project_for_dir(&client, &base_url, Path::new(&first.path))
+        .await
+        .expect("matches the existing project without its folder");
+    assert_eq!(first.id, again.id);
 
     let _ = tx.send(());
     let _ = std::fs::remove_dir_all(test_dir);

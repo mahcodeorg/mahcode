@@ -40,6 +40,8 @@ export interface TokenUsage {
 export interface HealthResponse {
   status: string;
   version: string;
+  /** The daemon's system (`windows`, `linux`, `macos`); absent on older ones. */
+  os?: string;
 }
 
 export interface ApiErrorBody {
@@ -95,6 +97,8 @@ export interface SessionRecord
   selected_model?: string | null;
   model_selected_at?: Timestamp | null;
   last_outcome?: string | null;
+  /** Why the last run failed; only on `GET /api/sessions/{id}`. */
+  last_error?: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
   status_changed_at?: Timestamp | null;

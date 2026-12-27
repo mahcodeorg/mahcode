@@ -24,6 +24,8 @@ import { BOT_AVATAR_FIRST_ID, botColorStyle } from './botVisuals';
 import { PermissionSwitches } from './PermissionSwitches';
 import { defaultPermissions } from './permissionState';
 import { PersonalFolderField } from './PersonalFolderField';
+import { exampleFolder } from '../../lib/paths';
+import { useServerOs } from '../../lib/useServerOs';
 import { usePermissionList } from './usePermissionList';
 
 export const MAX_BOT_NAME_CHARS = 48;
@@ -94,6 +96,7 @@ export function CreateBotDialog({
   const [quotaResumeEnabled, setQuotaResumeEnabled] = useState(true);
 
   const [folder, setFolder] = useState<string | null>(null);
+  const os = useServerOs(api, open && personal);
   /** Null until a switch is touched, so the daemon's defaults show. */
   const [chosen, setChosen] = useState<BotPermissions | null>(null);
   const permissionList = usePermissionList(api, model, open && isPersonal);
@@ -455,7 +458,7 @@ export function CreateBotDialog({
 
           {isPersonal ? (
             <>
-              <PersonalFolderField value={folder} onChange={setFolder} disabled={pending} />
+              <PersonalFolderField value={folder} onChange={setFolder} disabled={pending} example={exampleFolder(os, 'Documents', 'family')} />
               <div>
                 <span className={LABEL_CLASS}>Permissions</span>
                 <div className="rounded-lg border border-border/70 bg-surface/50">
