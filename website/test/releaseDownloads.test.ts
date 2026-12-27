@@ -15,15 +15,51 @@ const asset = (name: string, url = `${BASE}/v1.9.0/${name}`, state = 'uploaded')
   browser_download_url: url,
 });
 
-test('the real 1.8.0: a DMG, nothing for Windows', () => {
+const NO_PACKAGES = { debian: [], fedora: [], arch: [] };
+const pkg = (cpu: string, file: string) => ({ cpu, file, url: `${BASE}/v1.9.0/${file}` });
+
+test('each distribution gets its packages by exact name, Intel/AMD first', () => {
+  assert.deepEqual(readRelease(fixture('1.9.0'))?.linux, {
+    debian: [pkg('Intel/AMD', 'mahcode_1.9.0_amd64.deb'), pkg('ARM', 'mahcode_1.9.0_arm64.deb')],
+    fedora: [
+      pkg('Intel/AMD', 'mahcode-1.9.0-1.x86_64.rpm'),
+      pkg('ARM', 'mahcode-1.9.0-1.aarch64.rpm'),
+    ],
+    arch: [pkg('Intel/AMD', 'mahcode-1.9.0-1-x86_64.pkg.tar.zst')],
+  });
+});
+
+test('a missing architecture or distribution is not offered', () => {
+  assert.deepEqual(readRelease(fixture('1.9.0-some-packages'))?.linux, {
+    debian: [pkg('Intel/AMD', 'mahcode_1.9.0_amd64.deb')],
+    fedora: [pkg('ARM', 'mahcode-1.9.0-1.aarch64.rpm')],
+    arch: [],
+  });
+});
+
+test('near names are not packages', () => {
+  const answer = release(
+    'v1.9.0',
+    asset('mahcode-1.9.0_amd64.deb'),
+    asset('mahcode_1.8.0_amd64.deb'),
+    asset('mahcode-1.9.0.x86_64.rpm'),
+    asset('mahcode-1.9.0-1-aarch64.pkg.tar.zst'),
+    asset('mahcode-1.9.0-1-x86_64.pkg.tar.zst.sig'),
+  );
+  assert.deepEqual(readRelease(answer)?.linux, NO_PACKAGES);
+});
+
+test('the real 1.8.0: a DMG, nothing for Windows or as a Linux package', () => {
   assert.deepEqual(readRelease(fixture('1.8.0')), {
+    linux: NO_PACKAGES,
     macDmg: `${BASE}/v1.8.0/mahcode-1.8.0-arm64.dmg`,
     windowsSetup: null,
   });
 });
 
 test('a full 1.9.0 has both', () => {
-  assert.deepEqual(readRelease(fixture('1.9.0')), {
+  const { macDmg, windowsSetup } = readRelease(fixture('1.9.0'))!;
+  assert.deepEqual({ macDmg, windowsSetup }, {
     macDmg: `${BASE}/v1.9.0/mahcode-1.9.0-arm64.dmg`,
     windowsSetup: `${BASE}/v1.9.0/${SETUP}`,
   });
@@ -31,6 +67,7 @@ test('a full 1.9.0 has both', () => {
 
 test('1.9.0 before its DMG is added', () => {
   assert.deepEqual(readRelease(fixture('1.9.0-no-dmg')), {
+    linux: NO_PACKAGES,
     macDmg: null,
     windowsSetup: `${BASE}/v1.9.0/${SETUP}`,
   });
@@ -48,7 +85,7 @@ test("names match the release's own version exactly", () => {
     asset(`${SETUP}.sha256`),
     asset('mahcode-app-1.9.0-arm64.dmg'),
   );
-  assert.deepEqual(readRelease(answer), { macDmg: null, windowsSetup: null });
+  assert.deepEqual(readRelease(answer), { linux: NO_PACKAGES, macDmg: null, windowsSetup: null });
 });
 
 test('only files under our releases are linked', () => {
