@@ -1,11 +1,12 @@
 //! Unit tests for [`crate::child_tree`].
 
-use super::{ChildTreeGuard, adopt, prepare};
+use super::{adopt, prepare};
 use tokio::process::Command;
 
 #[cfg(unix)]
 #[test]
 fn unix_guard_is_zero_sized_noop() {
+    use super::ChildTreeGuard;
     assert_eq!(std::mem::size_of::<ChildTreeGuard>(), 0);
     let guard = ChildTreeGuard::default();
     guard.kill();
