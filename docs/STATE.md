@@ -6,6 +6,15 @@
 
 ---
 
+### Windows: setup file and Start menu entries (2026-12-27)
+
+- `windows/` (own Cargo workspace): `mahcode-launcher.exe`, no console. It starts `mahcode serve` through a supervisor process that keeps `%LOCALAPPDATA%\mahcode\logs\server.log` (5 MB plus one old file), opens an Edge `--app` window (else the default browser), and `--stop` sends Ctrl+C to the server's console (never kills). Port 4040 is fixed.
+- `windows/mahcode.iss` (Inno Setup 6.7.4, checksum pinned in `scripts/build-windows-setup.ps1`): per user, same folder as `install.ps1`, so either upgrades the other; asks before stopping a running mahcode, fails in silent mode; uninstall keeps all data.
+- `release.yml`: the zip is uploaded before the setup file is built, so a setup failure still publishes the zip. Signing goes into `scripts/sign-windows.ps1`.
+- **Tested** (`windows-installer.yml`, run 52142638724): `scripts/test-setup-windows.ps1` end to end; launcher clippy and tests on Windows. Full `windows` run 52142638730 green (lf, crlf). One earlier lf run failed 3 `child_tree` grandchild tests (timeout), not repeated. Linux: `ci-test.sh` 3,564 passed, 0 failed, 1 ignored; clippy, naming, version check clean.
+- **Not tested:** the setup's windows and dialogs, SmartScreen, a PC without Edge, `release.yml` itself.
+- **Open:** a server spawned by the terminal interface has no console, so it cannot be stopped cleanly. The setup file does not refuse to install over a newer version.
+
 ### Windows `child_tree` Job-owned guard, grandchild tests & CLI/glob fixes (2026-12-27)
 
 - **Windows vs Linux behavior (external AI tools):** On Windows, anything an external AI tool leaves running in the background now terminates when its turn ends (when `ChildTreeGuard` drops and closes its `KILL_ON_JOB_CLOSE` job handle), whereas on Unix/Linux background descendants can outlive the turn.
