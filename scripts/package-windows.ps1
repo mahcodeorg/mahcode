@@ -22,8 +22,9 @@ $env:MAHCODE_RELEASE_BUILD = '1'
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
 $env:TRANSCRIBE_CMAKE_ARGS = '-DGGML_NATIVE=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'
 
-Invoke-Checked npm --prefix frontend ci
-Invoke-Checked npm --prefix frontend run build
+# npm.cmd: the npm.ps1 that PowerShell would pick garbles the arguments.
+Invoke-Checked npm.cmd --prefix frontend ci
+Invoke-Checked npm.cmd --prefix frontend run build
 Invoke-Checked cargo build --release --locked --bin mahcode --target $target
 
 $exe = Join-Path $root "target\$target\release\mahcode.exe"
