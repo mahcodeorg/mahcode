@@ -1,0 +1,8 @@
+#!/bin/sh
+# Sourced by the image's entrypoint after 15-local-resolvers.envsh.
+# nginx refuses to start on an empty `resolver`, or on a link-local address with
+# a zone (fe80::1%eth0). Drop those, and with nothing left point at this
+# machine: lookups fail, the site is served and the page uses its fallbacks.
+NGINX_LOCAL_RESOLVERS=$(echo "${NGINX_LOCAL_RESOLVERS:-}" | tr ' ' '\n' | grep -v '%' | tr '\n' ' ')
+[ -n "$(echo "$NGINX_LOCAL_RESOLVERS" | tr -d ' ')" ] || NGINX_LOCAL_RESOLVERS=127.0.0.1
+export NGINX_LOCAL_RESOLVERS

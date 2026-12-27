@@ -1,14 +1,9 @@
-// scripts/version.sh copies the root VERSION file into package.json. The website
-// image is built from this folder alone, so this is the copy it can see.
-import { version } from '../../package.json';
-
 const REPO = 'https://github.com/mahcodeorg/mahcode';
 
 export const DOWNLOAD_LINKS = {
   repoUrl: REPO,
   releasesUrl: `${REPO}/releases`,
   latestReleaseUrl: `${REPO}/releases/latest`,
-  macDmgUrl: `${REPO}/releases/download/v${version}/mahcode-${version}-arm64.dmg`,
   installGuideUrl: `${REPO}/blob/main/docs/agents/install.md`,
   relayGuideUrl: `${REPO}/blob/main/docs/guides/relay.md`,
   phoneGuideUrl: `${REPO}/blob/main/docs/agents/phone.md`,

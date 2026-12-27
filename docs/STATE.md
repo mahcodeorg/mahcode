@@ -6,6 +6,10 @@
 
 ---
 
+### Website: downloads follow the latest release (2026-12-27)
+
+- The site's nginx serves `/api/latest-release` (GitHub's latest release, cached 10 min, old copy on errors); the Mac button and the Windows setup download appear from the files actually in it. A release needs no rebuild or redeploy. Fixtures and how to view them: `website/README.md`. Gates: `npm test`, `npm run build`, proxy tested in the built image. Not deployed yet.
+
 ### Forking bots and chats with messages (2026-12-27)
 
 - Cause: both fork paths read `messages.id` and `tool_calls.message_id` as text; they are `Uuid` BLOBs, so any chat with messages failed with `500 SQLite error`. The tests inserted text ids with raw SQL and passed.
