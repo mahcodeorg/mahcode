@@ -65,7 +65,7 @@ async fn secrets_escapes_and_links_are_refused_and_nothing_is_sent() {
     std::fs::write(outside.path().join("o.txt"), "outside").unwrap();
     let root = chat.dir.path().join("proj");
     let link =
-        |target: &Path, name: &str| std::os::unix::fs::symlink(target, root.join(name)).unwrap();
+        |target: &Path, name: &str| crate::test_platform::symlink(target, root.join(name)).unwrap();
 
     write(&chat, "ok.txt", b"fine");
     write(&chat, ".env", b"A=1");

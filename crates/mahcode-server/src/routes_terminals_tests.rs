@@ -212,13 +212,15 @@ async fn terminal_ws_streams_and_handles_control_frames() {
     ))
     .await
     .expect("send resize");
-    ws.send(TungsteniteMessage::Text("echo WS_PTY_HELLO && exit 0\n".into()))
+    // A Windows terminal takes `\r` for Enter, and PowerShell 5 has no `&&`.
+    let command = if cfg!(windows) { "echo WS_PTY_HELLO\rexit 0\r" } else { "echo WS_PTY_HELLO && exit 0\n" };
+    ws.send(TungsteniteMessage::Text(command.into()))
         .await
         .expect("send command");
 
     let mut output = Vec::new();
     let mut got_exit = false;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(if cfg!(windows) { 60 } else { 5 });
     while tokio::time::Instant::now() < deadline {
         match timeout(Duration::from_millis(250), ws.next()).await {
             Ok(Some(Ok(TungsteniteMessage::Binary(bytes)))) => output.extend_from_slice(&bytes),

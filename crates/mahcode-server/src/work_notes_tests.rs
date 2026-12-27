@@ -77,5 +77,8 @@ async fn every_engine_and_api_model_gets_the_lines_once() {
             .expect("mahcode's deferred tools are listed");
         assert!(index.contains(" list_bots,"), "{index}");
     }
-    assert_personal(&world.api_request(personal).await, "personal api model");
+    // Windows refuses a locked bot's turn, so no request is made there.
+    if cfg!(unix) {
+        assert_personal(&world.api_request(personal).await, "personal api model");
+    }
 }

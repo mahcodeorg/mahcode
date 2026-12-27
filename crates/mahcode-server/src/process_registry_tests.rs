@@ -333,7 +333,10 @@ async fn startup_recovery_marks_dead_and_engine_processes_lost() {
     let status = |id: &str| db.get_background_process(id).unwrap().unwrap().status;
     assert_eq!(status(&dead.id), ProcessStatus::Lost);
     assert_eq!(status("task-9"), ProcessStatus::Lost);
-    assert_eq!(status(&alive.id), ProcessStatus::Running);
+    // On Windows nothing outlives the daemon that started it, so a pid found
+    // at startup is never taken up again, whatever runs under it now.
+    let kept = if cfg!(unix) { ProcessStatus::Running } else { ProcessStatus::Lost };
+    assert_eq!(status(&alive.id), kept);
     assert_eq!(status(&done.id), ProcessStatus::Exited);
     assert!(
         db.get_background_process(&dead.id)
@@ -342,10 +345,7 @@ async fn startup_recovery_marks_dead_and_engine_processes_lost() {
             .ended_at
             .is_some()
     );
-    assert_eq!(
-        registry.get(&alive.id).unwrap().status,
-        ProcessStatus::Running
-    );
+    assert_eq!(registry.get(&alive.id).unwrap().status, kept);
     assert!(registry.recover().is_empty(), "recovery is idempotent");
 }
 

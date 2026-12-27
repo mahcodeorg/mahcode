@@ -1,6 +1,7 @@
 //! Folder access requests over Telegram: who gets the message, what a press
 //! does, and that the answer reaches the bot once.
 
+#[cfg(unix)]
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -249,6 +250,8 @@ async fn a_private_bots_reason_is_not_sent() {
     assert!(text.contains("hidden while its chat is private"), "{text}");
 }
 
+// Unix only: a locked bot asking for a folder; Windows refuses its turns.
+#[cfg(unix)]
 #[tokio::test]
 async fn the_person_who_was_writing_gets_the_follow_up() {
     let asked = Asked::start().await;

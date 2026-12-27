@@ -54,6 +54,10 @@ mod mailbox_test_support;
 mod mailbox_tests;
 mod routes_mailbox;
 mod privacy;
+#[cfg(windows)]
+mod open_file;
+#[cfg(test)]
+mod test_platform;
 pub mod automation_describe;
 pub mod automation_runner;
 pub mod automation_schedule;

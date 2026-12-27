@@ -266,6 +266,8 @@ async fn ask_mode_approves_reply_images_like_tool_files() {
     }
 }
 
+// Unix only: a locked bot's folder limits; Windows refuses its turns.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_personal_bot_shows_only_what_its_folder_limits_allow() {
     let both = Both::start().await;

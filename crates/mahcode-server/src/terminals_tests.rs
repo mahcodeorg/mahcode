@@ -151,11 +151,15 @@ async fn sqlite_save_and_restore_across_reload() {
             .expect("create");
         let (_snap, mut rx, _status) = registry.subscribe(&rec.id).expect("subscribe");
         registry
-            .write(&rec.id, b"echo RESTORE_MARKER_123 && exit\n")
+            .write(&rec.id, if cfg!(windows) {
+                b"echo RESTORE_MARKER_123\rexit\r"
+            } else {
+                b"echo RESTORE_MARKER_123 && exit\n"
+            })
             .expect("write");
 
         let mut collected = Vec::new();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(if cfg!(windows) { 60 } else { 5 });
         while tokio::time::Instant::now() < deadline {
             if let Ok(Ok(chunk)) = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
             {
@@ -169,7 +173,7 @@ async fn sqlite_save_and_restore_across_reload() {
 
         // Wait for the reader thread to exit and flush history_tail to SQLite.
         let mut status_rx = registry.watch_status(&rec.id).expect("watch_status");
-        let wait_exit = tokio::time::timeout(Duration::from_secs(5), async {
+        let wait_exit = tokio::time::timeout(Duration::from_secs(if cfg!(windows) { 60 } else { 5 }), async {
             loop {
                 if matches!(*status_rx.borrow(), TerminalStatus::Exited { .. }) {
                     break;

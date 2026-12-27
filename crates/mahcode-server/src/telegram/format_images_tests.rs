@@ -59,3 +59,15 @@ fn long_text_is_split_around_images_and_cut_once() {
     assert!(last.plain.ends_with("the rest is in mahcode."));
     assert!(last.plain.starts_with("x Fox\n") && utf16_len(&last.plain) <= LIMIT);
 }
+
+#[test]
+fn a_windows_image_path_keeps_its_separators() {
+    let markdown = r"![a](C:\me\.cache\_out\a.png) ![b](<C:\my files\.x\b.png>)";
+    for (read, written) in [
+        (r"C:\me.cache_out\a.png", r"C:\me\.cache\_out\a.png"),
+        (r"C:\my files.x\b.png", r"C:\my files\.x\b.png"),
+    ] {
+        assert_eq!(super::drive_path_as_written(markdown, read).as_deref(), Some(written));
+    }
+    assert_eq!(super::drive_path_as_written(markdown, "/me.cache/a.png"), None);
+}

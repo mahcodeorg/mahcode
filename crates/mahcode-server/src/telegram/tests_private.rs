@@ -21,6 +21,7 @@ use crate::db_bots::{BotCheckpointRecord, BotRecord};
 use crate::db_memories::{MemoryKind, MemoryScope, MemorySource, MemoryStatus, NewMemory};
 use crate::personal::BotPermissions;
 use crate::personal::lock::blocks::{Block, BlockLog};
+#[cfg(unix)]
 use crate::scoped_tokens::ScopedMcpCaller;
 use crate::privacy::gate::ROUTES;
 use crate::privacy::switch::{NOW_PRIVATE, NOW_VISIBLE};
@@ -41,7 +42,10 @@ async fn call(state: &AppState, method: Method, uri: &str, body: Option<Value>) 
         .header("content-type", "application/json")
         .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
         .unwrap();
-    let response = tokio::time::timeout(Duration::from_secs(5), router(state).oneshot(request))
+    // `/git/checks` runs this machine's `gh`, which on a Windows runner can
+    // take longer than 5 s; the route itself gives up on it after 30 s.
+    let patience = Duration::from_secs(if cfg!(windows) { 60 } else { 5 });
+    let response = tokio::time::timeout(patience, router(state).oneshot(request))
         .await
         .unwrap_or_else(|_| panic!("{uri} did not answer"))
         .unwrap();
@@ -724,6 +728,8 @@ async fn the_owners_notice_about_a_private_bot_names_no_path() {
 
 /// Claude Code's path: the locked tools are served over `/api/mcp` and run
 /// before mahcode's own tool checks.
+// Unix only: a locked bot's tools; Windows refuses its turns.
+#[cfg(unix)]
 #[tokio::test]
 async fn locked_tools_over_mcp_do_not_reach_another_bot() {
     let both = Both::start().await;

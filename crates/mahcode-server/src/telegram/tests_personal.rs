@@ -32,6 +32,17 @@ mod reply_images;
 const ANNA: i64 = 11;
 const BEN: i64 = 12;
 
+/// A new bot's switches. Windows refuses a locked bot's turns, so there the
+/// fixture's bots are unlocked and the tests of the lock run on Unix only.
+fn fixture_permissions() -> BotPermissions {
+    let mut permissions = BotPermissions::new_bot();
+    if cfg!(windows) {
+        permissions.files = true;
+        permissions.files_elsewhere = true;
+    }
+    permissions
+}
+
 struct Both {
     chat: Chat,
     /// The personal bot's side of the fake server.
@@ -88,7 +99,7 @@ impl Both {
             context_enabled: false,
             quota_resume_enabled: false,
             kind: BotKind::Personal,
-            permissions: Some(BotPermissions::new_bot()),
+            permissions: Some(fixture_permissions()),
             folder_created: true,
             created_at: Utc::now().timestamp_millis(),
             updated_at: Utc::now().timestamp_millis(),

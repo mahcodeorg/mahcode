@@ -494,7 +494,9 @@ async fn a_missing_email_or_file_is_an_error_and_keeps_the_place() {
 #[tokio::test]
 async fn bad_paths_and_branches_are_refused() {
     let world = World::new();
-    std::os::unix::fs::symlink("other.txt", world.theirs.join("link.md")).unwrap();
+    // Git for Windows does not record links unless asked to.
+    git(&world.theirs, &["config", "core.symlinks", "true"]);
+    crate::test_platform::symlink("other.txt", world.theirs.join("link.md")).unwrap();
     git(&world.theirs, &["add", "link.md"]);
     git(&world.theirs, &["commit", "-qm", "link"]);
     git(&world.theirs, &["push", "-q", "origin", "main"]);

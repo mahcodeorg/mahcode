@@ -102,6 +102,35 @@ fn trim(runs: &mut Vec<Run>) {
     }
 }
 
+/// Markdown reads `\.` as `.`, which drops a separator from a Windows path
+/// such as `C:\me\.cache\a.png`: the destination as it was written.
+fn drive_path_as_written(markdown: &str, url: &str) -> Option<String> {
+    let mut start = url.chars();
+    let drive = start.next().is_some_and(|c| c.is_ascii_alphabetic()) && start.next() == Some(':');
+    if !drive {
+        return None;
+    }
+    let unescaped = |raw: &str| {
+        let mut out = String::with_capacity(raw.len());
+        let mut chars = raw.chars().peekable();
+        while let Some(c) = chars.next() {
+            if !(c == '\\' && chars.peek().is_some_and(char::is_ascii_punctuation)) {
+                out.push(c);
+            } else {
+                out.extend(chars.next());
+            }
+        }
+        out
+    };
+    markdown
+        .split("](")
+        .skip(1)
+        .filter_map(|rest| rest.split_once(')'))
+        .map(|(raw, _)| raw.trim().trim_start_matches('<').trim_end_matches('>'))
+        .find(|raw| unescaped(raw) == url)
+        .map(str::to_string)
+}
+
 /// The text and images of `markdown` in order; `None` when it has no image.
 /// Text parts carry the given headers and share the usual limit of parts.
 pub(crate) fn blocks(header: Option<(&str, &str)>, markdown: &str) -> Option<Vec<Block>> {
@@ -118,6 +147,13 @@ pub(crate) fn blocks(header: Option<(&str, &str)>, markdown: &str) -> Option<Vec
         None => Default::default(),
     };
     let budget = LIMIT - utf16_len(&header_plain) - utf16_len(super::CUT_NOTICE);
+    if cfg!(windows) {
+        for image in &mut images {
+            if let Some(written) = drive_path_as_written(markdown, &image.url) {
+                image.url = written;
+            }
+        }
+    }
     let mut segments: Vec<(Vec<Run>, Option<Image>)> = Vec::new();
     let mut current = Vec::new();
     let mut images = images.into_iter();
