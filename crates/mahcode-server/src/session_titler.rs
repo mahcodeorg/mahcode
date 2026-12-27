@@ -235,12 +235,11 @@ pub fn spawn_auto_title_task(
                 let prompt = format!(
                     "Generate a concise 3 to 5 word title for a conversation starting with: {excerpt}. Output ONLY the title, no quotes or prefixes."
                 );
-                let output = tokio::process::Command::new(agy_bin)
-                    .arg("-p")
+                let mut cmd = tokio::process::Command::new(agy_bin);
+                cmd.arg("-p")
                     .arg(&prompt)
-                    .arg("--dangerously-skip-permissions")
-                    .output()
-                    .await;
+                    .arg("--dangerously-skip-permissions");
+                let output = crate::child_tree::output(&mut cmd).await;
                 if let Ok(res) = output {
                     if res.status.success() {
                         title = String::from_utf8_lossy(&res.stdout).to_string();
@@ -256,16 +255,14 @@ pub fn spawn_auto_title_task(
             );
             let mut cmd = tokio::process::Command::new(claude_bin);
             crate::claude_auth::apply(&mut cmd).await;
-            let output = cmd
-                .arg("-p")
+            cmd.arg("-p")
                 .arg(&prompt)
                 .arg("--model")
                 .arg("haiku")
                 .arg("--tools")
                 .arg("")
-                .stdin(std::process::Stdio::null())
-                .output()
-                .await;
+                .stdin(std::process::Stdio::null());
+            let output = crate::child_tree::output(&mut cmd).await;
             if let Ok(res) = output
                 && res.status.success()
             {

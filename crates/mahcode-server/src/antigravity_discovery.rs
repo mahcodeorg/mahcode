@@ -130,7 +130,7 @@ pub(crate) async fn discover_antigravity_models_with_timeout(
     cmd.stderr(std::process::Stdio::null());
     cmd.kill_on_drop(true);
 
-    let output = match tokio::time::timeout(timeout, cmd.output()).await {
+    let output = match tokio::time::timeout(timeout, crate::child_tree::output(&mut cmd)).await {
         Ok(Ok(output)) if output.status.success() => {
             String::from_utf8_lossy(&output.stdout).to_string()
         }

@@ -6,6 +6,16 @@
 
 ---
 
+### Windows `child_tree::output` helper & remaining AI-tool spawn sites (2026-12-27)
+
+- **Test gate comment:** Documented in `crates/mahcode-server/src/personal/access/tests.rs` that `an_answer_during_a_switch_summary_waits_and_arrives_once` is `#[cfg(unix)]` because on Windows `dispatch_turn_locked` refuses turns for locked personal bots via `sandbox::turn_refusal_for` before `engine_switch::prepare` runs.
+- **`child_tree::output` helper:** Added `crate::child_tree::output(command: &mut Command)` in `crates/mahcode-server/src/child_tree.rs`. On Unix it delegates directly to `command.output().await` (zero behavior change). On Windows it sets `stdin(Stdio::null())`, pipes `stdout`/`stderr`, calls `prepare`, spawns, adopts the child into a `ChildTreeGuard`, and awaits `child.wait_with_output()`, so timeouts/drops terminate the whole process tree.
+- **Remaining AI-tool spawn sites wrapped:**
+  - `antigravity_quota_cli.rs` (`fetch_cli_quota_summary_from`), `antigravity_quota_warmup.rs` (`run_warmup_with_bin`), `antigravity_discovery.rs` (`discover_antigravity_models_with_timeout`), `session_titler.rs` (`agy` and `claude` title helpers), and `onboarding.rs` (`output_of`, covering `claude auth status`, `codex login status`, and `git init`) now use `crate::child_tree::output`.
+  - `claude_code_models_probe.rs` (`run_probe`, which pipes stdin) now uses `crate::child_tree::prepare` and keeps `crate::child_tree::adopt` alive for the probe's lifetime.
+  - Confirmed `external_turn.rs` only builds commands (`finish_command`); its sole spawn caller `dispatch_external.rs` already calls `child_tree::prepare` and `child_tree::adopt`. `claude_auth.rs` (`from_login_shell`) remains `#[cfg(unix)]` and untouched.
+- **Tests:** Added `output_collects_child_stdout_and_status` and `#[cfg(windows)] dropping_output_future_terminates_grandchild` in `crates/mahcode-server/src/child_tree_tests.rs`.
+
 ### Windows `child_tree` Job-owned guard, grandchild tests & CLI/glob fixes (2026-12-27)
 
 - **Windows vs Linux behavior (external AI tools):** On Windows, anything an external AI tool leaves running in the background now terminates when its turn ends (when `ChildTreeGuard` drops and closes its `KILL_ON_JOB_CLOSE` job handle), whereas on Unix/Linux background descendants can outlive the turn.

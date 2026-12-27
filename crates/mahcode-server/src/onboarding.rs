@@ -128,7 +128,7 @@ pub(crate) fn codex_status(success: bool, output: &str) -> EngineStatus {
 
 async fn output_of(mut command: tokio::process::Command) -> Option<std::process::Output> {
     command.stdin(Stdio::null()).kill_on_drop(true);
-    tokio::time::timeout(STATUS_TIMEOUT, command.output())
+    tokio::time::timeout(STATUS_TIMEOUT, crate::child_tree::output(&mut command))
         .await
         .ok()?
         .ok()
