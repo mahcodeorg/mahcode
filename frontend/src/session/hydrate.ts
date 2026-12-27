@@ -95,6 +95,9 @@ function recordedChildStatus(status: string | undefined): ChildStatus | undefine
  * live-only data that history does not contain: unacknowledged local user
  * messages and live subagent status.
  */
+/** Key of the notice restored from the session record. */
+export const LAST_ERROR_KEY = 'last-error';
+
 export function hydrateSession(
   sessionId: string,
   messages: MessageRecord[],
@@ -286,6 +289,10 @@ export function hydrateSession(
   if (running && streaming?.kind === 'assistant' && streaming.streaming && !persistedIds.has(streaming.messageId)) {
     pendingIndex = items.length;
     items.push(streaming);
+  }
+  // A failed run's reason is not a message: without this a reload loses it.
+  if (session?.status === 'faulted' && session.last_error) {
+    items.push({ kind: 'notice', key: LAST_ERROR_KEY, tone: 'error', text: session.last_error });
   }
   items.push(...waiting, ...held);
   seq = Math.max(items.length, previous.seq);

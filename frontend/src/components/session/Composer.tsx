@@ -233,6 +233,9 @@ export function Composer({
     }
     const done = (ok: boolean) => {
       if (!ok) return;
+      // Sending a first message replaces this composer before it can save the
+      // emptied box, so the stored copy goes here.
+      if (loadDraft(draftKey).trim() === content) saveDraft(draftKey, '');
       // Typed or attached while the files went up: it stays.
       setText((current) => (current.trim() === content ? '' : current));
       images.clear(attached);

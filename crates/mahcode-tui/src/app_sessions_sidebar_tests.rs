@@ -694,7 +694,7 @@ fn full_sidebar_keeps_both_shortcut_hints_visible_at_twenty_rows() {
 
     let line = |y| (1..99).map(|x| buffer[(x, y)].symbol()).collect::<String>();
     assert!(line(17).contains("ctrl+f search · ctrl+b"));
-    assert!(line(18).contains("cmd+bksp: delete selected"));
+    assert!(line(18).contains(super::DELETE_HINT));
     assert!(!line(18).contains("visible session"));
 
     let mut app = App::new();
@@ -732,7 +732,7 @@ fn compact_sidebar_keeps_delete_hint_when_list_viewport_collapses() {
 
     let line = |y| (1..39).map(|x| buffer[(x, y)].symbol()).collect::<String>();
     assert!(line(2).contains("ctrl+f search · ctrl+b"));
-    assert!(line(3).contains("cmd+bksp: delete selected"));
+    assert!(line(3).contains(super::DELETE_HINT));
 }
 
 #[test]

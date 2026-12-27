@@ -780,6 +780,7 @@ async fn resolve_or_create_session_resumes_most_recent_session() {
     // session for another project to guard against daemon-global selection.
     tokio::time::sleep(Duration::from_secs(2)).await;
 
+    std::fs::create_dir_all(test_tmp_dir("other-project")).expect("other project folder");
     let other_project: ProjectRecord = client
         .post(format!("{base_url}/api/projects"))
         .json(&json!({ "path": test_tmp_dir("other-project"), "name": "other" }))

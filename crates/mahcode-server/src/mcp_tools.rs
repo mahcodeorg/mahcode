@@ -547,6 +547,7 @@ pub(crate) async fn handle_create_session_in(
     let dir_arg = arguments.get("directory").and_then(Value::as_str);
     let directory = match dir_arg {
         Some(d) if !d.trim().is_empty() => {
+            let d = crate::project_path::unquote(d);
             let path = std::path::PathBuf::from(d);
             std::fs::canonicalize(&path)
                 .map(|p| p.to_string_lossy().into_owned())
@@ -564,9 +565,11 @@ pub(crate) async fn handle_create_session_in(
     let project = match state.db.find_project_by_directory(&directory) {
         Ok(Some(p)) => p,
         Ok(None) => {
+            let path = crate::project_path::new_project_path(&directory)
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string(), None))?;
             let p = ProjectRecord {
                 id: Uuid::new_v4().to_string(),
-                path: directory.clone(),
+                path,
                 name: std::path::Path::new(&directory)
                     .file_name()
                     .and_then(|n| n.to_str())

@@ -2,6 +2,7 @@
 // into renderable diffs. Mirrors the TUI tool card: edits diff old_string vs
 // new_string, writes show every line as added, patches parse unified hunks.
 
+import { pathSegments, pathSeparator } from '../../../lib/paths';
 import { diffLines, diffStats, toHunks, trailingSkipped, type DiffLine, type DiffStats, type Hunk } from '../../../lib/diff';
 import { parsePatch, type FileStatus } from '../../../lib/patch';
 
@@ -153,7 +154,8 @@ export function toolDiffFor(name: string, args: unknown): ToolDiff | null {
 
 /** Compact display path: keeps the last three segments of long paths. */
 export function shortPath(path: string): string {
-  const parts = path.split('/').filter(Boolean);
+  const parts = pathSegments(path);
   if (parts.length <= 3) return path;
-  return `…/${parts.slice(-3).join('/')}`;
+  const sep = pathSeparator(path);
+  return `…${sep}${parts.slice(-3).join(sep)}`;
 }

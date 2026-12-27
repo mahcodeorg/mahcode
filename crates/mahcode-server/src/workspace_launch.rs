@@ -65,9 +65,15 @@ pub(crate) async fn create_child_workspace(
         .map(|w| w.name)
         .collect();
     let taken_set: HashSet<String> = taken.iter().cloned().collect();
-    let name = match spec.title.and_then(slugify_title) {
-        Some(base) => unique_slug(&taken_set, &base),
-        None => generate_workspace_name(&taken),
+    let display_name = spec
+        .title
+        .and_then(crate::workspace_names::foreign_display_name);
+    let name = match spec.title {
+        Some(title) if display_name.is_some() => crate::workspace_names::safe_name(title, &taken),
+        title => match title.and_then(slugify_title) {
+            Some(base) => unique_slug(&taken_set, &base),
+            None => generate_workspace_name(&taken),
+        },
     };
     let project_path = PathBuf::from(&project.path);
     let base_ref = resolve_base_ref(&project_path, None, None)
@@ -107,7 +113,7 @@ pub(crate) async fn create_child_workspace(
             path: &wt_str,
             kind: WorkspaceKind::Managed,
             name: &name,
-            display_name: None,
+            display_name: display_name.as_deref(),
             base_ref: Some(&base_ref),
             parent_workspace_id,
             created_by_session_id: created_by.as_deref(),

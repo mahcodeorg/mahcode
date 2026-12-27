@@ -1,5 +1,6 @@
 // The first-launch flow: your AI, the utility models, your first bot.
 
+import { useServerOs } from '../../lib/useServerOs';
 import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BotView, CreateBotRequest, CreatePersonalBotRequest } from '../../api/bots';
@@ -40,6 +41,7 @@ export interface OnboardingFlowProps {
 
 export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, onCreated, onSkip }: OnboardingFlowProps) {
   const client = useMemo(() => api.workspaceClient(), [api]);
+  const os = useServerOs(api);
   const store = useMemo(() => browserStore(), []);
   const [draft, setDraft] = useState<Draft>(() => loadDraft(store, serverId));
   const change = useCallback((patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch })), []);
@@ -270,7 +272,7 @@ export function OnboardingFlow({ api, serverId, createBot, createPersonalBot, on
               onPersonalPrivate={(personalPrivate) => change({ personalPrivate })}
             />
           )}
-          {setup && step === 2 && <BotStep client={client} draft={draft} onChange={change} />}
+          {setup && step === 2 && <BotStep os={os} client={client} draft={draft} onChange={change} />}
           {error && (
             <p role="alert" className="mt-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
               {error}

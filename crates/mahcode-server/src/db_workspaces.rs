@@ -392,13 +392,20 @@ fn workspace_from_row(row: &Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
     let setup_raw: String = row.get(10)?;
     let setup_state = WorkspaceSetupState::parse(&setup_raw)
         .ok_or_else(|| Error::InvalidColumnType(10, "setup_state".into(), Type::Text))?;
+    let path: String = row.get(2)?;
+    let display_name: Option<String> = row.get(5)?;
+    let display_name = display_name.or_else(|| {
+        (kind != WorkspaceKind::Managed)
+            .then(|| crate::workspace_names::folder_display_name(&path))
+            .flatten()
+    });
     Ok(WorkspaceRecord {
         id: row.get(0)?,
         project_id: row.get(1)?,
-        path: row.get(2)?,
+        path,
         kind,
         name: row.get(4)?,
-        display_name: row.get(5)?,
+        display_name,
         base_ref: row.get(6)?,
         parent_workspace_id: row.get(7)?,
         created_by_session_id: session_ref_from_row(row, 8)?,

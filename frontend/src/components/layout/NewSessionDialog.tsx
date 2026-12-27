@@ -3,6 +3,8 @@ import { FolderGit2, FolderPlus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { ProjectRecord } from '../../api/types';
+import { baseName, exampleFolder, isAbsoluteServerPath, serverOs, unquotePath } from '../../lib/paths';
+import { useServerOs } from '../../lib/useServerOs';
 import { Button, Field, inputClass, Spinner } from '../ui/primitives';
 import { Sheet } from '../ui/Sheet';
 
@@ -32,6 +34,7 @@ export function NewSessionDialog({
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const os = useServerOs(api, projectId === NEW_PROJECT);
 
   const create = async () => {
     setBusy(true);
@@ -39,10 +42,11 @@ export function NewSessionDialog({
     try {
       let target = projectId;
       if (projectId === NEW_PROJECT) {
-        const trimmed = path.trim();
-        if (!trimmed.startsWith('/')) throw new Error('Enter an absolute directory path on the server.');
-        const projectName = name.trim() || trimmed.replace(/\/+$/, '').split('/').pop() || trimmed;
-        const project = await api.createProject({ path: trimmed, name: projectName });
+        const folder = unquotePath(path);
+        const system = os ?? (await serverOs(api));
+        if (!isAbsoluteServerPath(folder, system)) throw new Error('Enter an absolute directory path on the server.');
+        const projectName = name.trim() || baseName(folder);
+        const project = await api.createProject({ path: folder, name: projectName });
         onProjectCreated();
         target = project.id;
       }
@@ -94,7 +98,7 @@ export function NewSessionDialog({
       {projectId === NEW_PROJECT && (
         <div className="mt-4 space-y-3">
           <Field label="Directory on server">
-            <input className={inputClass} value={path} onChange={(e) => setPath(e.target.value)} placeholder="/home/me/code/app" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <input className={inputClass} value={path} onChange={(e) => setPath(e.target.value)} placeholder={exampleFolder(os, 'code', 'app')} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
           </Field>
           <Field label="Name" hint="Defaults to the directory name">
             <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />

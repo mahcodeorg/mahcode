@@ -8,6 +8,8 @@ import type { BotAccess, SendOption } from '../../../api/access';
 import type { ApiClient } from '../../../api/http';
 import type { MahcodeSocket } from '../../../api/ws';
 import { useBotAccess, type BotAccessState } from '../../../hooks/useBotAccess';
+import { exampleFolder } from '../../../lib/paths';
+import { useServerOs } from '../../../lib/useServerOs';
 import { BotAvatar } from '../BotAvatar';
 import { AccessCards } from './AccessCards';
 import { FolderPath } from './FolderPath';
@@ -19,7 +21,7 @@ const SMALL =
 
 const HEADING = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-muted/85';
 
-function AddFolder({ state }: { state: BotAccessState }) {
+function AddFolder({ state, example }: { state: BotAccessState; example: string }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState('');
   const [write, setWrite] = useState(false);
@@ -53,7 +55,7 @@ function AddFolder({ state }: { state: BotAccessState }) {
           onKeyDown={(event) => {
             if (event.key === 'Enter') void submit(event);
           }}
-          placeholder="/home/you/Documents/family"
+          placeholder={example}
           spellCheck={false}
           autoCapitalize="off"
           className="w-full rounded-lg border border-input-border bg-surface px-2.5 py-2 text-[13px] text-fg placeholder:text-faint focus:border-accent/70 focus:outline-none"
@@ -94,7 +96,7 @@ function AddFolder({ state }: { state: BotAccessState }) {
   );
 }
 
-function Folders({ access, state }: { access: BotAccess; state: BotAccessState }) {
+function Folders({ access, state, example }: { access: BotAccess; state: BotAccessState; example: string }) {
   return (
     <div className="space-y-2">
       <h4 className={HEADING}>Folders it can use</h4>
@@ -133,7 +135,7 @@ function Folders({ access, state }: { access: BotAccess; state: BotAccessState }
           </li>
         ))}
       </ul>
-      <AddFolder state={state} />
+      <AddFolder state={state} example={example} />
     </div>
   );
 }
@@ -221,11 +223,12 @@ export function FolderAccess({
   socket?: MahcodeSocket;
 }) {
   const state = useBotAccess(api, botId, socket);
+  const os = useServerOs(api);
   if (!state.access) return null;
   return (
     <div className="space-y-4 pt-3">
       <AccessCards bot={{ name: botName, icon: botIcon }} state={{ ...state, access: onlyWaiting(state.access) }} />
-      <Folders access={state.access} state={state} />
+      <Folders access={state.access} state={state} example={exampleFolder(os, 'Documents', 'family')} />
       <Sender access={state.access} state={state} />
       {state.error ? (
         <p role="alert" className="text-[11.5px] text-danger">

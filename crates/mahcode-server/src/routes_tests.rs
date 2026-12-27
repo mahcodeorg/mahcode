@@ -33,6 +33,8 @@ mod read_state_tests;
 mod session_meta_tests;
 #[path = "routes_projects_tests.rs"]
 mod projects_tests;
+#[path = "routes_page_tests.rs"]
+mod page_tests;
 #[path = "routes_catalog_tests.rs"]
 mod catalog_tests;
 #[path = "routes_permissions_tests.rs"]
@@ -205,15 +207,27 @@ pub(crate) async fn response_json(router: &Router, method: Method, path: &str, j
     serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("response is JSON: {bytes:?}"))
 }
 
+/// A real folder standing for `path`: the server registers only those.
+pub(crate) fn project_dir(path: &str) -> String {
+    if std::path::Path::new(path).is_dir() {
+        return path.to_string();
+    }
+    let mut dir = std::env::temp_dir().join("mahcode-routes-tests");
+    dir.extend(path.split('/').filter(|part| !part.is_empty()));
+    std::fs::create_dir_all(&dir).expect("project folder");
+    dir.to_string_lossy().into_owned()
+}
+
 /// POST a project and return its id.
 pub(crate) async fn seed_project(router: &Router, path: &str, name: &str) -> String {
+    let path = &project_dir(path);
     let payload = serde_json::to_string(&CreateProjectRequest {
         path: path.to_string(),
         name: name.to_string(),
     })
     .expect("project payload serializes");
     let body = response_json(router, Method::POST, "/api/projects", Some(payload)).await;
-    assert_eq!(body.get("path").and_then(Value::as_str), Some(path));
+    assert_eq!(body.get("path").and_then(Value::as_str), Some(path.as_str()));
     assert_eq!(body.get("name").and_then(Value::as_str), Some(name));
     body.get("id")
         .and_then(Value::as_str)
@@ -265,8 +279,9 @@ async fn health_endpoint_returns_ok_and_version() {
 #[tokio::test]
 async fn project_registration_and_retrieval() {
     let harness = harness().await;
+    let folder = project_dir("/tmp/mahcode-demo");
     let payload = serde_json::to_string(&CreateProjectRequest {
-        path: "/tmp/mahcode-demo".to_string(),
+        path: folder.clone(),
         name: "demo".to_string(),
     })
     .expect("payload serializes");
@@ -285,7 +300,7 @@ async fn project_registration_and_retrieval() {
         .to_string();
     assert_eq!(
         body.get("path").and_then(Value::as_str),
-        Some("/tmp/mahcode-demo")
+        Some(folder.as_str())
     );
     assert_eq!(body.get("name").and_then(Value::as_str), Some("demo"));
 
@@ -846,6 +861,7 @@ fn _record_type_guard() {
     let _: HealthResponse = HealthResponse {
         status: String::new(),
         version: String::new(),
+        os: String::new(),
     };
 }
 #[tokio::test]
