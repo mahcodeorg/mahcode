@@ -220,7 +220,7 @@ pub async fn handle_update(yes: bool, check: bool) -> Result<(), CliError> {
     if check {
         let release = Release::latest(&fetcher).await?;
         if is_newer(release.version(), current) {
-            // The Windows file is added to a release after the others, or not at all.
+            // Releases made before Windows support have no Windows file.
             if cfg!(windows) && kind == InstallKind::Release {
                 let asset = format!("mahcode-{}-x86_64-pc-windows-msvc.zip", release.version());
                 let sums = release.checksums(&fetcher).await?;

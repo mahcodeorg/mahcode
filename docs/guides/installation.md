@@ -52,7 +52,8 @@ running the old version until you restart it.
 
 Releases after 1.8.0 also carry packages with the daemon/CLI, the desktop app, its menu entry and a
 systemd user unit. Download the file for your system from the
-[latest release](https://github.com/mahcodeorg/mahcode/releases/latest):
+[latest release](https://github.com/mahcodeorg/mahcode/releases/latest) (a release lists only the
+packages that passed their install tests):
 
 | System | File | Install |
 |---|---|---|
@@ -171,8 +172,7 @@ $env:MAHCODE_INSTALL_DIR = 'D:\mahcode'  # another folder
 ```
 
 The script takes the newest stable release that has a Windows download. Releases made before
-Windows support have none, and a new release gets it a while after the other files; the script
-says when it installs an older one for that reason. It does not replace a newer installed mahcode
+Windows support have none; the script says when it installs an older one for that reason. It does not replace a newer installed mahcode
 with an older one unless you name the version in `MAHCODE_VERSION`.
 
 **Upgrade:** stop mahcode and run the script again. While the installed `mahcode.exe` is running

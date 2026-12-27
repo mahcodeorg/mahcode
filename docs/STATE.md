@@ -6,6 +6,14 @@
 
 ---
 
+### Releases made on GitHub: all systems tested, published at once (2026-12-28)
+
+- `release.yml`: tests on Linux, macOS and Windows (`windows-checks.yml`, shared with `windows.yml`), builds with a smoke test on each, Windows installer and setup checks (`windows-package.yml`, shared with `windows-installer.yml`), Linux packages tested in containers. A draft release gets every file, is checked against `scripts/release-assets.sh`, then made public and latest.
+- Run workflow: `test` (default, publishes nothing) or `patch`/`minor`/`major` from a green `main`; the version commit is pushed only after all checks. `v*` tags from `scripts/release.sh` work as before. `images.yml` now covers `main` only.
+- Optional notarized DMG when the `apple-release` environment has its secrets; `scripts/release-add-dmg.sh` adds one by hand. See `docs/guides/releasing.md`.
+- `test-setup-windows.ps1` follows the launcher's WebView2 window. Open for the Windows launcher: two quick clicks can open an Edge window next to it, and the window stays open after **Stop mahcode**.
+- Untested: publishing on GitHub itself (only against a fake `gh`), the DMG job (no secrets exist).
+
 ### Model picker: signed-out AI tools are shown as such (2026-12-27)
 
 - `engine_status.rs` + `GET /api/models/engines`, `POST /api/models/engines/check` (privacy gate: `Open`): the last known status from `onboarding::engines()`, answered at once and re-checked in the background when older than 30 s (also once at daemon start). A tool that becomes usable has its models listed again without a restart.
