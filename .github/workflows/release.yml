@@ -220,3 +220,67 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes
+
+  # Windows is added after the release is published, so it can neither delay
+  # nor fail the Linux and macOS files. `publish` must not `need` this job.
+  build-windows:
+    needs: gates
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-release
+
+      - name: Build and package
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -OutDir dist
+
+      # Not named `release-*`: `publish` must not pick this up.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-windows:
+    needs: [publish, build-windows]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Released without Windows
+        if: needs.build-windows.result != 'success'
+        run: |
+          msg="${GITHUB_REF_NAME} was published WITHOUT the Windows download: build-windows ${{ needs.build-windows.result }}. Re-run the failed jobs to add it."
+          echo "::warning title=No Windows download::${msg}"
+          echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@v4
+        if: needs.build-windows.result == 'success'
+        with:
+          name: windows-x86_64
+          path: windows
+
+      - name: Add the Windows file and its checksum to the release
+        if: needs.build-windows.result == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          asset="mahcode-${GITHUB_REF_NAME#v}-x86_64-pc-windows-msvc.zip"
+          gh release download "${GITHUB_REF_NAME}" --pattern SHA256SUMS --dir sums
+          sed -i "/  ${asset}\$/d" sums/SHA256SUMS
+          (cd windows && sha256sum "${asset}") >> sums/SHA256SUMS
+          gh release upload "${GITHUB_REF_NAME}" "windows/${asset}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" sums/SHA256SUMS --clobber
