@@ -255,6 +255,10 @@ try {
     Start-Sleep -Seconds 5
     $edge = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" |
         Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.ProcessId })
+    # Edge also starts short-lived processes of its own; only those that stay
+    # count as the user's window.
+    Start-Sleep -Seconds 10
+    $edge = @($edge | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
     Assert ($edge.Count -gt 0) 'Edge is open'
     Start-Process $stopLink
     Assert (Wait-For { (Get-Server).Count -eq 0 }) 'Stop mahcode ends the server'
