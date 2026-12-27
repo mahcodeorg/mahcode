@@ -1,7 +1,8 @@
 use super::{
-    executable_candidates, find_executable_in_dirs, find_executable_in_dirs_with,
-    find_executable_in_path_var, home_dir, home_dir_from, home_dir_or_account,
-    is_windows_batch_script,
+    cache_dir_from, config_dir_from, data_dir_from, executable_candidates, expand_tilde_with,
+    find_executable_in_dirs, find_executable_in_dirs_with, find_executable_in_path_var, home_dir,
+    home_dir_from, home_dir_or_account, is_env_file_name_for, is_windows_batch_script,
+    path_is_within_str, strip_verbatim_prefix, strip_verbatim_str, xdg_config_root_from,
 };
 use std::ffi::OsStr;
 use std::fs;
@@ -274,4 +275,284 @@ fn home_dir_or_account_falls_back_when_home_is_unset() {
         .status()
         .expect("spawn child test");
     assert!(status.success(), "child test exited with {status}");
+}
+
+#[test]
+fn app_dirs_unix_match_old_formulas_exhaustively() {
+    let home_values: [Option<&str>; 3] = [Some("/home/alice"), Some(""), None];
+    let xdg_values: [Option<&str>; 3] = [Some("/xdg/root"), Some(""), None];
+    let data_values: [Option<&str>; 3] = [Some("/custom/data"), Some(""), None];
+    let appdata = Some(OsStr::new(r"C:\Users\alice\AppData\Roaming"));
+    let local_appdata = Some(OsStr::new(r"C:\Users\alice\AppData\Local"));
+
+    for home_raw in home_values {
+        let home_os = home_raw.map(OsStr::new);
+        let home = home_dir_from(home_os, None, None, None, false);
+
+        // config_dir: old formula = home_dir()?.join(".config").join("mahcode")
+        let old_config = home.as_ref().map(|h| h.join(".config").join("mahcode"));
+        assert_eq!(
+            config_dir_from(appdata, home.as_deref(), false),
+            old_config,
+            "config_dir parity failed for home={home_raw:?}"
+        );
+
+        for xdg_raw in xdg_values {
+            let xdg_os = xdg_raw.map(OsStr::new);
+
+            // xdg_config_root: old formula = non-empty XDG_CONFIG_HOME else home?.join(".config")
+            let old_xdg_root = xdg_os
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| home.as_ref().map(|h| h.join(".config")));
+            assert_eq!(
+                xdg_config_root_from(xdg_os, appdata, home.as_deref(), false),
+                old_xdg_root,
+                "xdg_config_root parity failed for home={home_raw:?} xdg={xdg_raw:?}"
+            );
+
+            // cache_dir: old formula = non-empty XDG_CACHE_HOME/mahcode else home?.join(".cache/mahcode")
+            let old_cache = xdg_os
+                .filter(|v| !v.is_empty())
+                .map(|v| PathBuf::from(v).join("mahcode"))
+                .or_else(|| home.as_ref().map(|h| h.join(".cache").join("mahcode")));
+            assert_eq!(
+                cache_dir_from(xdg_os, local_appdata, home.as_deref(), false),
+                old_cache,
+                "cache_dir parity failed for home={home_raw:?} xdg={xdg_raw:?}"
+            );
+        }
+
+        for data_raw in data_values {
+            let data_os = data_raw.map(OsStr::new);
+            // data_dir: old formula = non-empty MAHCODE_DATA_DIR else home?.join(".local/share/mahcode")
+            let old_data = data_os
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| home.as_ref().map(|h| h.join(".local").join("share").join("mahcode")));
+            assert_eq!(
+                data_dir_from(data_os, local_appdata, home.as_deref(), false),
+                old_data,
+                "data_dir parity failed for home={home_raw:?} data={data_raw:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn app_dirs_windows_precedence_and_fallbacks() {
+    let home = Path::new(r"C:\Users\alice");
+    let appdata = OsStr::new(r"C:\Users\alice\AppData\Roaming");
+    let local_appdata = OsStr::new(r"C:\Users\alice\AppData\Local");
+    let xdg = OsStr::new(r"D:\xdg");
+    let custom_data = OsStr::new(r"D:\mahcode-data");
+    let empty = OsStr::new("");
+
+    // config_dir
+    assert_eq!(
+        config_dir_from(Some(appdata), Some(home), true),
+        Some(PathBuf::from(appdata).join("mahcode"))
+    );
+    assert_eq!(
+        config_dir_from(Some(empty), Some(home), true),
+        Some(home.join(".config").join("mahcode"))
+    );
+    assert_eq!(
+        config_dir_from(None, Some(home), true),
+        Some(home.join(".config").join("mahcode"))
+    );
+    assert_eq!(config_dir_from(None, None, true), None);
+
+    // xdg_config_root
+    assert_eq!(
+        xdg_config_root_from(Some(xdg), Some(appdata), Some(home), true),
+        Some(PathBuf::from(xdg))
+    );
+    assert_eq!(
+        xdg_config_root_from(Some(empty), Some(appdata), Some(home), true),
+        Some(PathBuf::from(appdata))
+    );
+    assert_eq!(
+        xdg_config_root_from(None, Some(empty), Some(home), true),
+        Some(home.join(".config"))
+    );
+    assert_eq!(xdg_config_root_from(None, None, None, true), None);
+
+    // data_dir
+    assert_eq!(
+        data_dir_from(Some(custom_data), Some(local_appdata), Some(home), true),
+        Some(PathBuf::from(custom_data))
+    );
+    assert_eq!(
+        data_dir_from(Some(empty), Some(local_appdata), Some(home), true),
+        Some(PathBuf::from(local_appdata).join("mahcode"))
+    );
+    assert_eq!(
+        data_dir_from(None, Some(empty), Some(home), true),
+        Some(home.join(".local").join("share").join("mahcode"))
+    );
+    assert_eq!(data_dir_from(None, None, None, true), None);
+
+    // cache_dir
+    assert_eq!(
+        cache_dir_from(Some(xdg), Some(local_appdata), Some(home), true),
+        Some(PathBuf::from(xdg).join("mahcode"))
+    );
+    assert_eq!(
+        cache_dir_from(Some(empty), Some(local_appdata), Some(home), true),
+        Some(PathBuf::from(local_appdata).join("mahcode").join("cache"))
+    );
+    assert_eq!(
+        cache_dir_from(None, Some(empty), Some(home), true),
+        Some(home.join(".cache").join("mahcode"))
+    );
+    assert_eq!(cache_dir_from(None, None, None, true), None);
+}
+
+#[test]
+fn strip_verbatim_handles_drive_and_unc_prefixes() {
+    assert_eq!(strip_verbatim_str(r"\\?\C:\Users\dev\code"), r"C:\Users\dev\code");
+    assert_eq!(strip_verbatim_str(r"\\?\UNC\server\share\dir"), r"\\server\share\dir");
+    assert_eq!(strip_verbatim_str(r"\\?\unc\server\share"), r"\\server\share");
+    assert_eq!(strip_verbatim_str(r"\\?\"), r"\\?\");
+    assert_eq!(
+        strip_verbatim_str(r"\\?\GLOBALROOT\Device\Harddisk0"),
+        r"\\?\GLOBALROOT\Device\Harddisk0"
+    );
+    assert_eq!(strip_verbatim_str(r"\\?\Volume{abc-123}\"), r"\\?\Volume{abc-123}\");
+    assert_eq!(strip_verbatim_str(r"\\?\C:/forward/slash"), r"C:/forward/slash");
+    assert_eq!(strip_verbatim_str("/home/dev/code"), "/home/dev/code");
+    assert_eq!(strip_verbatim_str(r"C:\plain\path"), r"C:\plain\path");
+    #[cfg(windows)]
+    assert_eq!(
+        strip_verbatim_prefix(PathBuf::from(r"\\?\C:\repo")),
+        PathBuf::from(r"C:\repo")
+    );
+    #[cfg(not(windows))]
+    assert_eq!(
+        strip_verbatim_prefix(PathBuf::from(r"\\?\C:\repo")),
+        PathBuf::from(r"\\?\C:\repo")
+    );
+    assert_eq!(
+        strip_verbatim_prefix(PathBuf::from("/tmp/repo")),
+        PathBuf::from("/tmp/repo")
+    );
+}
+
+#[test]
+fn expand_tilde_handles_separators_and_ignores_other_users() {
+    let home = Path::new("/home/alice");
+
+    assert_eq!(expand_tilde_with("~", Some(home), false), home);
+    assert_eq!(
+        expand_tilde_with("~/docs/a.txt", Some(home), false),
+        home.join("docs/a.txt")
+    );
+    assert_eq!(
+        expand_tilde_with(r"~\docs\a.txt", Some(home), false),
+        PathBuf::from(r"~\docs\a.txt")
+    );
+    assert_eq!(
+        expand_tilde_with(r"~\docs\a.txt", Some(home), true),
+        home.join(r"docs\a.txt")
+    );
+    assert_eq!(
+        expand_tilde_with("~alice/docs", Some(home), true),
+        PathBuf::from("~alice/docs")
+    );
+    assert_eq!(
+        expand_tilde_with("~alice", Some(home), false),
+        PathBuf::from("~alice")
+    );
+    assert_eq!(
+        expand_tilde_with("~/docs", None, true),
+        PathBuf::from("~/docs")
+    );
+    assert_eq!(
+        expand_tilde_with("~", Some(Path::new("")), false),
+        PathBuf::from("~")
+    );
+    assert_eq!(
+        expand_tilde_with("~/docs", Some(Path::new("")), true),
+        PathBuf::from("~/docs")
+    );
+    assert_eq!(
+        expand_tilde_with("/abs/path", Some(home), true),
+        PathBuf::from("/abs/path")
+    );
+}
+
+#[test]
+fn path_is_within_str_handles_unix_and_windows_rules() {
+    // Unix: exact component prefix matching.
+    assert!(path_is_within_str("/home/me/sub", "/home/me", false));
+    assert!(path_is_within_str("/home/me", "/home/me", false));
+    assert!(!path_is_within_str("/home/me2", "/home/me", false));
+    assert!(!path_is_within_str("/home/Me/sub", "/home/me", false));
+
+    // Windows: case-insensitive, slash normalization, verbatim & UNC stripping, trailing slashes.
+    assert!(path_is_within_str(r"C:\Users\Me\sub", "c:/users/me", true));
+    assert!(path_is_within_str(r"C:\Users\Me\", r"c:\users\me", true));
+    assert!(path_is_within_str(r"\\?\C:\Users\Me\sub", r"C:\Users\Me", true));
+    assert!(path_is_within_str(r"C:\Users\Me\sub", r"\\?\C:\Users\Me", true));
+    assert!(path_is_within_str(
+        r"\\?\UNC\server\share\sub",
+        r"\\server\share",
+        true
+    ));
+    assert!(path_is_within_str(
+        r"\\server\share\sub",
+        r"\\?\UNC\SERVER\SHARE\",
+        true
+    ));
+    assert!(path_is_within_str(r"C:\foo", r"C:\", true));
+
+    // Windows negative cases.
+    assert!(!path_is_within_str(r"C:\Users\Me2", r"C:\Users\Me", true));
+    assert!(!path_is_within_str(r"D:\Users\Me\sub", r"C:\Users\Me", true));
+    assert!(!path_is_within_str(
+        r"\\server\share2\sub",
+        r"\\server\share",
+        true
+    ));
+    assert!(!path_is_within_str(
+        r"server\share\sub",
+        r"\\server\share",
+        true
+    ));
+    // Rejects un-normalized `..` traversal components.
+    assert!(!path_is_within_str(
+        r"C:\Users\Me\..\Other",
+        r"C:\Users\Me",
+        true
+    ));
+    assert!(!path_is_within_str(
+        r"C:\Users\Me\sub",
+        r"C:\Users\Me\..",
+        true
+    ));
+    // Rejects bare drive roots, drive-relative paths, and incomplete UNC roots.
+    assert!(!path_is_within_str(r"C:\Users\alice\secret", r"C:", true));
+    assert!(!path_is_within_str(r"C:relative", r"C:\", true));
+    assert!(!path_is_within_str(r"\\server\share\sub", r"\\", true));
+    assert!(!path_is_within_str(r"\\server\share\sub", r"\\server", true));
+    assert!(!path_is_within_str("", r"C:\Users\Me", true));
+    assert!(!path_is_within_str(r"C:\Users\Me", "", true));
+}
+
+#[test]
+fn is_env_file_name_respects_os_case_sensitivity() {
+    assert!(is_env_file_name_for(OsStr::new(".env"), false));
+    assert!(!is_env_file_name_for(OsStr::new(".ENV"), false));
+    assert!(!is_env_file_name_for(OsStr::new(".env."), false));
+    assert!(!is_env_file_name_for(OsStr::new(".env "), false));
+    assert!(!is_env_file_name_for(OsStr::new(".env.local"), false));
+
+    assert!(is_env_file_name_for(OsStr::new(".env"), true));
+    assert!(is_env_file_name_for(OsStr::new(".ENV"), true));
+    assert!(is_env_file_name_for(OsStr::new(".Env"), true));
+    assert!(is_env_file_name_for(OsStr::new(".env."), true));
+    assert!(is_env_file_name_for(OsStr::new(".env "), true));
+    assert!(is_env_file_name_for(OsStr::new(".ENV. "), true));
+    assert!(!is_env_file_name_for(OsStr::new(".env.local"), true));
 }
