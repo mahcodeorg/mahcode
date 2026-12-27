@@ -161,6 +161,11 @@ pub async fn run_gh_raw<S: AsRef<OsStr>>(
     args: &[S],
     options: &GhRunOptions,
 ) -> Result<GhOutput, GhError> {
+    if crate::personal::lock::git::holds(repo) {
+        return Err(GhError::Spawn(std::io::Error::other(
+            "gh is not run in a personal bot's folder",
+        )));
+    }
     let bin = options
         .gh_bin
         .as_deref()
@@ -271,3 +276,7 @@ fn tail_lossy(bytes: &[u8], max_bytes: usize) -> String {
     }
     String::from_utf8_lossy(&bytes[start..]).trim().to_string()
 }
+
+#[cfg(test)]
+#[path = "gh_runner_tests.rs"]
+mod gh_runner_tests;

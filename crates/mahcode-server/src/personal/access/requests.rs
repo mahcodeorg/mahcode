@@ -93,7 +93,7 @@ pub(crate) fn ask(
     };
     let own = folders::own_folder(state, &bot.id).ok_or("your own folder is missing")?;
     let path = asked_folder(&own, raw)?;
-    if path.starts_with(&own) {
+    if mahcode_core::platform::path_is_within(&path, &own) {
         return Err("that is inside your own folder: you already have it".into());
     }
     if let Some(why) = folders::refusal(state, &bot.id, &path) {

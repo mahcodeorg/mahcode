@@ -32,6 +32,19 @@ enum Outcome {
     Refused(&'static str),
 }
 
+/// Why a locked personal bot turn cannot be delivered on `os`, if applicable.
+pub(super) fn locked_turn_refusal(
+    state: &AppState,
+    session_id: SessionId,
+    os: &str,
+) -> Option<&'static str> {
+    let locked = crate::personal::policy_for(&state.db, session_id).is_some_and(|p| p.locked());
+    if !locked {
+        return None;
+    }
+    crate::personal::lock::sandbox::turn_refusal_for(os)
+}
+
 async fn put_into_session(
     state: &AppState,
     session_id: SessionId,
@@ -77,6 +90,8 @@ async fn put_into_session(
         Outcome::Delivered
     } else if state.db.turn_epoch(session_id) != epoch {
         Outcome::Refused("The chat was stopped before your message ran, so it was not delivered.")
+    } else if let Some(reason) = locked_turn_refusal(state, session_id, std::env::consts::OS) {
+        Outcome::Refused(reason)
     } else {
         Outcome::Refused("Your message could not be delivered. Open mahcode to see why.")
     }

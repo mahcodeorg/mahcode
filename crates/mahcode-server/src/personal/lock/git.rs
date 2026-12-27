@@ -108,11 +108,16 @@ pub(crate) fn share(root: &Path, repos: Vec<Repo>) {
 /// A repository under a shared folder that was not there when it was shared.
 fn planted(dir: &Path) -> bool {
     let shared = SHARED.read().unwrap_or_else(|e| e.into_inner());
-    if !shared.keys().any(|root| dir.starts_with(root)) {
+    if !shared
+        .keys()
+        .any(|root| mahcode_core::platform::path_is_within(dir, root))
+    {
         return false;
     }
     for at in dir.ancestors() {
-        let roots = shared.iter().filter(|(root, _)| at.starts_with(root));
+        let roots = shared
+            .iter()
+            .filter(|(root, _)| mahcode_core::platform::path_is_within(at, root));
         let mut roots = roots.peekable();
         if roots.peek().is_none() {
             return false;
@@ -134,7 +139,9 @@ pub(crate) fn holds(dir: &Path) -> bool {
     places(dir).iter().any(|dir| {
         let own = {
             let folders = FOLDERS.read().unwrap_or_else(|e| e.into_inner());
-            folders.iter().any(|folder| dir.starts_with(folder))
+            folders
+                .iter()
+                .any(|folder| mahcode_core::platform::path_is_within(dir, folder))
         };
         own || planted(dir)
     })

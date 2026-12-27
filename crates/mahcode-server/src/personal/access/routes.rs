@@ -99,6 +99,18 @@ struct AddFolder {
     write: bool,
 }
 
+fn is_full_folder_path(raw: &str) -> bool {
+    let unix_full = raw.starts_with('/') || raw == "~" || raw.starts_with("~/");
+    #[cfg(windows)]
+    {
+        unix_full || FsPath::new(raw).is_absolute() || raw.starts_with(r"~\")
+    }
+    #[cfg(not(windows))]
+    {
+        unix_full
+    }
+}
+
 async fn add(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -112,7 +124,7 @@ async fn add(
         return invalid("This bot's own folder is missing.");
     };
     let raw = body.path.trim();
-    if !(raw.starts_with('/') || raw == "~" || raw.starts_with("~/")) {
+    if !is_full_folder_path(raw) {
         return invalid("Give the folder's full path.");
     }
     let asked = requests::asked_folder(&own, raw);
@@ -120,7 +132,7 @@ async fn add(
         Ok(path) => path,
         Err(message) => return invalid(format!("Can't add it: {message}.")),
     };
-    if path.starts_with(&own) {
+    if mahcode_core::platform::path_is_within(&path, &own) {
         return invalid("That is already inside its own folder.");
     }
     if let Some(why) = folders::refusal(&state, &bot.id, &path) {
