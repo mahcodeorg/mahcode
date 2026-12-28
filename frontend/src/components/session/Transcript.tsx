@@ -43,7 +43,9 @@ import { shouldAutoFill, shouldTrim } from './transcriptPaging';
 import {
   computeVirtualWindow,
   DEFAULT_TURN_HEIGHT,
+  findPrependCount,
   pruneHeightCache,
+  shiftWindowForPrepend,
   VIRTUALIZE_THRESHOLD,
   type VirtualWindow,
 } from './transcriptVirtual';
@@ -72,6 +74,38 @@ function sameWindow(a: VirtualWindow, b: VirtualWindow): boolean {
     a.topSpacerPx === b.topSpacerPx &&
     a.bottomSpacerPx === b.bottomSpacerPx
   );
+}
+
+interface ScrollAnchor {
+  turnId: string;
+  offsetTop: number;
+}
+
+function captureAnchor(scrollEl: HTMLDivElement, listEl: HTMLDivElement | null): ScrollAnchor | null {
+  if (!listEl) return null;
+  const scrollRect = scrollEl.getBoundingClientRect();
+  for (let i = 0; i < listEl.children.length; i++) {
+    const child = listEl.children[i];
+    if (!(child instanceof HTMLElement)) continue;
+    const turnId = child.dataset.turnId;
+    if (!turnId) continue;
+    const rect = child.getBoundingClientRect();
+    if (rect.height > 0 && rect.bottom > scrollRect.top + 1) {
+      return { turnId, offsetTop: rect.top - scrollRect.top };
+    }
+  }
+  return null;
+}
+
+function findMountedTurn(listEl: HTMLDivElement | null, turnId: string): HTMLElement | null {
+  if (!listEl) return null;
+  for (let i = 0; i < listEl.children.length; i++) {
+    const child = listEl.children[i];
+    if (child instanceof HTMLElement && child.dataset.turnId === turnId) {
+      return child;
+    }
+  }
+  return null;
 }
 
 const NO_WAITING: WaitingMessage[] = [];
@@ -163,6 +197,8 @@ export function Transcript({
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const prevFirstKeyRef = useRef<string | null>(null);
+  const prevFirstTurnIdRef = useRef<string | null>(null);
+  const anchorRef = useRef<ScrollAnchor | null>(null);
   const prevScrollRef = useRef<{ scrollHeight: number; scrollTop: number }>({ scrollHeight: 0, scrollTop: 0 });
   const scrollTopRef = useRef(0);
   const viewportHeightRef = useRef(0);
@@ -198,6 +234,8 @@ export function Transcript({
     prevSessionIdRef.current = sessionId;
     stickRef.current = true;
     prevFirstKeyRef.current = null;
+    prevFirstTurnIdRef.current = null;
+    anchorRef.current = null;
     scrollTopRef.current = 0;
     prevScrollRef.current = { scrollHeight: 0, scrollTop: 0 };
     setShowJump(false);
@@ -219,6 +257,7 @@ export function Transcript({
     if (el) {
       scrollTopRef.current = el.scrollTop;
       prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
+      anchorRef.current = captureAnchor(el, listRef.current);
     }
     stickRef.current = false;
     autoFillHeightRef.current = -1;
@@ -262,6 +301,20 @@ export function Transcript({
   const syncWindowRef = useRef(syncWindow);
   syncWindowRef.current = syncWindow;
 
+  const prependCount = findPrependCount(prevFirstTurnIdRef.current, turnIds);
+  const effectiveWindow =
+    windowState.virtualized && prependCount > 0
+      ? shiftWindowForPrepend(windowState, turnIds, prependCount, heightsRef.current)
+      : windowState;
+  const effectiveVirtual = effectiveWindow.virtualized && turns.length > VIRTUALIZE_THRESHOLD;
+  const startIndex = effectiveVirtual ? Math.min(effectiveWindow.startIndex, Math.max(0, turns.length - 1)) : 0;
+  const endIndex = effectiveVirtual
+    ? Math.max(startIndex, Math.min(effectiveWindow.endIndex, turns.length - 1))
+    : turns.length - 1;
+  const topSpacerPx = effectiveVirtual ? effectiveWindow.topSpacerPx : 0;
+  const bottomSpacerPx = effectiveVirtual ? effectiveWindow.bottomSpacerPx : 0;
+  const visibleTurns = effectiveVirtual ? turns.slice(startIndex, endIndex + 1) : turns;
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -279,11 +332,12 @@ export function Transcript({
     }
     scrollTopRef.current = el.scrollTop;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
+    anchorRef.current = captureAnchor(el, listRef.current);
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
     stickRef.current = nearBottom;
     setShowJump(!nearBottom);
     syncWindow();
-    if (el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
+    if (!isProgrammatic && el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
       onLoadMore?.();
     } else if (
       !isProgrammatic &&
@@ -304,17 +358,60 @@ export function Transcript({
     const el = scrollRef.current;
     if (!el) return;
     pruneHeightCache(heightsRef.current, turnIds);
+
+    // Measure mounted turns synchronously before paint so newly revealed overscan turns
+    // and pre-virtualized turns have exact heights before ResizeObserver fires.
+    const listEl = listRef.current;
+    const scrollRect = el.getBoundingClientRect();
+    let mountScrollDelta = 0;
+    if (listEl) {
+      for (let i = 0; i < listEl.children.length; i++) {
+        const child = listEl.children[i];
+        if (!(child instanceof HTMLElement)) continue;
+        const turnId = child.dataset.turnId;
+        if (!turnId) continue;
+        const elRect = child.getBoundingClientRect();
+        if (elRect.height <= 0) continue;
+        const newHeight = Math.round(elRect.height);
+        const oldHeight = heightsRef.current.get(turnId);
+        if (oldHeight === newHeight) continue;
+        heightsRef.current.set(turnId, newHeight);
+        if (!stickRef.current && elRect.bottom <= scrollRect.top + 1) {
+          if (oldHeight !== undefined) {
+            mountScrollDelta += newHeight - oldHeight;
+          } else if (effectiveVirtual) {
+            mountScrollDelta += newHeight - DEFAULT_TURN_HEIGHT;
+          }
+        }
+      }
+    }
+
     const firstKey = items[0]?.key ?? null;
     if (stickRef.current) {
       setScrollTopProgrammatically(el, el.scrollHeight);
     } else if (prevFirstKeyRef.current && firstKey && firstKey !== prevFirstKeyRef.current) {
       // Preserve viewport anchor seamlessly when older messages are prepended or trimmed.
-      const delta = el.scrollHeight - prevScrollRef.current.scrollHeight;
-      setScrollTopProgrammatically(el, Math.max(0, prevScrollRef.current.scrollTop + delta));
+      const anchor = anchorRef.current;
+      const anchorEl = anchor ? findMountedTurn(listEl, anchor.turnId) : null;
+      const anchorRect = anchorEl ? anchorEl.getBoundingClientRect() : null;
+      if (anchor && anchorRect && anchorRect.height > 0) {
+        const shift = anchorRect.top - scrollRect.top - anchor.offsetTop;
+        if (shift !== 0) {
+          setScrollTopProgrammatically(el, Math.max(0, el.scrollTop + shift));
+        }
+      } else {
+        const delta = el.scrollHeight - prevScrollRef.current.scrollHeight;
+        setScrollTopProgrammatically(el, Math.max(0, prevScrollRef.current.scrollTop + delta));
+      }
+    } else if (mountScrollDelta !== 0) {
+      setScrollTopProgrammatically(el, Math.max(0, el.scrollTop + mountScrollDelta));
     }
+
     scrollTopRef.current = el.scrollTop;
     prevFirstKeyRef.current = firstKey;
+    prevFirstTurnIdRef.current = turnIds[0] ?? null;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
+    anchorRef.current = captureAnchor(el, listEl);
     const sbw = Math.max(0, el.offsetWidth - el.clientWidth);
     if (sbw !== scrollbarWidthRef.current) {
       scrollbarWidthRef.current = sbw;
@@ -343,7 +440,7 @@ export function Transcript({
       autoFillHeightRef.current = el.scrollHeight;
       onLoadMoreRef.current?.();
     }
-  }, [items, turnIds, running, retry, loaded, hasMoreHistory, loadingOlder]);
+  }, [items, turnIds, startIndex, endIndex, effectiveVirtual, running, retry, loaded, hasMoreHistory, loadingOlder]);
 
   // Keep pinned to the bottom when the viewport shrinks (on-screen keyboard) and track viewport height.
   useEffect(() => {
@@ -381,6 +478,7 @@ export function Transcript({
         const turnId = target.dataset.turnId;
         if (!turnId) continue;
         const measured = entry.borderBoxSize?.[0]?.blockSize ?? target.getBoundingClientRect().height;
+        if (measured <= 0) continue;
         const newHeight = Math.round(measured);
         const oldHeight = heightsRef.current.get(turnId);
         if (oldHeight === newHeight) continue;
@@ -389,7 +487,7 @@ export function Transcript({
 
         if (!stickRef.current) {
           const elRect = target.getBoundingClientRect();
-          if (elRect.bottom < scrollRect.top) {
+          if (elRect.bottom <= scrollRect.top + 1) {
             scrollDelta += newHeight - (oldHeight ?? DEFAULT_TURN_HEIGHT);
           }
         }
@@ -404,6 +502,7 @@ export function Transcript({
         scrollTopRef.current = scrollEl.scrollTop;
       }
       prevScrollRef.current = { scrollHeight: scrollEl.scrollHeight, scrollTop: scrollEl.scrollTop };
+      anchorRef.current = captureAnchor(scrollEl, listRef.current);
       syncWindowRef.current();
     });
     turnObserverRef.current = observer;
@@ -414,15 +513,6 @@ export function Transcript({
       turnObserverRef.current = null;
     };
   }, []);
-
-  const effectiveVirtual = windowState.virtualized && turns.length > VIRTUALIZE_THRESHOLD;
-  const startIndex = effectiveVirtual ? Math.min(windowState.startIndex, Math.max(0, turns.length - 1)) : 0;
-  const endIndex = effectiveVirtual
-    ? Math.max(startIndex, Math.min(windowState.endIndex, turns.length - 1))
-    : turns.length - 1;
-  const topSpacerPx = effectiveVirtual ? windowState.topSpacerPx : 0;
-  const bottomSpacerPx = effectiveVirtual ? windowState.bottomSpacerPx : 0;
-  const visibleTurns = effectiveVirtual ? turns.slice(startIndex, endIndex + 1) : turns;
 
   // Keep the shared ResizeObserver attached to exactly the currently mounted turn elements.
   useLayoutEffect(() => {

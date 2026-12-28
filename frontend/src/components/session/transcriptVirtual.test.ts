@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   computeVirtualWindow,
   DEFAULT_TURN_HEIGHT,
+  findPrependCount,
   OVERSCAN_PX,
   pruneHeightCache,
+  shiftWindowForPrepend,
   TURN_GAP_PX,
   VIRTUALIZE_THRESHOLD,
 } from './transcriptVirtual';
@@ -237,5 +239,66 @@ describe('pruneHeightCache', () => {
     const heights = new Map<string, number>();
     pruneHeightCache(heights, ['a', 'b']);
     expect(heights.size).toBe(0);
+  });
+});
+
+describe('findPrependCount & shiftWindowForPrepend', () => {
+  it('detects how many older turns were prepended before prevFirstTurnId', () => {
+    expect(findPrependCount(null, ['a', 'b'])).toBe(0);
+    expect(findPrependCount('a', [])).toBe(0);
+    expect(findPrependCount('a', ['a', 'b'])).toBe(0);
+    expect(findPrependCount('missing', ['a', 'b'])).toBe(0);
+    expect(findPrependCount('new-0', ['old-0', 'old-1', 'old-2', 'new-0', 'new-1'])).toBe(3);
+  });
+
+  it('shifts startIndex, endIndex, topSpacerPx, and totalHeightPx synchronously on prepend', () => {
+    const initialIds = makeIds(40, 'new');
+    const heights = new Map<string, number>([['old-1', 260]]);
+    const before = computeVirtualWindow({
+      turnIds: initialIds,
+      heights,
+      scrollTop: 20 * (DEFAULT_TURN_HEIGHT + TURN_GAP_PX),
+      viewportHeight: 800,
+      listOffsetTop: 0,
+      stickToBottom: false,
+      overscanPx: 300,
+    });
+
+    const prependedIds = [...makeIds(5, 'old'), ...initialIds];
+    const shifted = shiftWindowForPrepend(before, prependedIds, 5, heights);
+    const expectedAdded = 4 * (DEFAULT_TURN_HEIGHT + TURN_GAP_PX) + (260 + TURN_GAP_PX);
+
+    expect(shifted.virtualized).toBe(true);
+    expect(shifted.startIndex).toBe(before.startIndex + 5);
+    expect(shifted.endIndex).toBe(before.endIndex + 5);
+    expect(shifted.topSpacerPx).toBe(before.topSpacerPx + expectedAdded);
+    expect(shifted.bottomSpacerPx).toBe(before.bottomSpacerPx);
+    expect(shifted.totalHeightPx).toBe(before.totalHeightPx + expectedAdded);
+    expect(prependedIds.slice(shifted.startIndex, shifted.endIndex + 1)).toEqual(
+      initialIds.slice(before.startIndex, before.endIndex + 1),
+    );
+  });
+
+  it('leaves non-virtualized windows and zero-count prepends unchanged', () => {
+    const ids = makeIds(5);
+    const nonVirt = computeVirtualWindow({
+      turnIds: ids,
+      heights: new Map(),
+      scrollTop: 0,
+      viewportHeight: 800,
+      listOffsetTop: 0,
+      stickToBottom: false,
+    });
+    expect(shiftWindowForPrepend(nonVirt, [...makeIds(3, 'old'), ...ids], 3, new Map())).toBe(nonVirt);
+
+    const virt = computeVirtualWindow({
+      turnIds: makeIds(30),
+      heights: new Map(),
+      scrollTop: 500,
+      viewportHeight: 800,
+      listOffsetTop: 0,
+      stickToBottom: false,
+    });
+    expect(shiftWindowForPrepend(virt, makeIds(30), 0, new Map())).toBe(virt);
   });
 });

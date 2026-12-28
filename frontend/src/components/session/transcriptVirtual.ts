@@ -119,6 +119,39 @@ export function computeVirtualWindow(opts: {
   };
 }
 
+export function findPrependCount(prevFirstTurnId: string | null, nextTurnIds: readonly string[]): number {
+  if (!prevFirstTurnId || nextTurnIds.length === 0) return 0;
+  const idx = nextTurnIds.indexOf(prevFirstTurnId);
+  return idx > 0 ? idx : 0;
+}
+
+export function shiftWindowForPrepend(
+  window: VirtualWindow,
+  turnIds: readonly string[],
+  prependCount: number,
+  heights: ReadonlyMap<string, number>,
+  defaultHeight = DEFAULT_TURN_HEIGHT,
+  gapPx = TURN_GAP_PX,
+): VirtualWindow {
+  if (!window.virtualized || prependCount <= 0 || turnIds.length === 0) return window;
+  let addedHeight = 0;
+  const limit = Math.min(prependCount, turnIds.length);
+  for (let i = 0; i < limit; i++) {
+    const measured = heights.get(turnIds[i]!);
+    addedHeight += (measured !== undefined && measured >= 0 ? measured : defaultHeight) + gapPx;
+  }
+  const maxIndex = Math.max(0, turnIds.length - 1);
+  const startIndex = Math.min(window.startIndex + prependCount, maxIndex);
+  const endIndex = Math.max(startIndex, Math.min(window.endIndex + prependCount, maxIndex));
+  return {
+    ...window,
+    startIndex,
+    endIndex,
+    topSpacerPx: window.topSpacerPx + addedHeight,
+    totalHeightPx: window.totalHeightPx + addedHeight,
+  };
+}
+
 export function pruneHeightCache(heights: Map<string, number>, activeIds: readonly string[]): void {
   if (heights.size === 0) return;
   const active = new Set(activeIds);
