@@ -18,7 +18,9 @@ describe('WorkerFeedbackCard', () => {
     );
 
     expect(html).toContain('data-testid="worker-feedback-card"');
-    expect(html).toContain('Worker update');
+    expect(html).toContain('border-l-attention');
+    expect(html).toContain('text-attention');
+    expect(html).toContain('Worker');
     expect(html).toContain('Refactor parser');
     expect(html).toContain('0f8fad5b');
     expect(html).toContain('aria-label="Open worker session Refactor parser"');
@@ -55,5 +57,16 @@ describe('WorkerFeedbackCard', () => {
     expect(html).toContain('text-danger');
     expect(html).toContain('deadbeef');
     expect(html).not.toContain('aria-label="Open worker session');
+  });
+
+  it('renders needs-input worker notice with attention badge', () => {
+    const feedback = parseWorkerFeedback(
+      '[worker "Deploy" (abc12345) needs input (question): Which environment?]',
+    )!;
+    const html = renderToStaticMarkup(<WorkerFeedbackCard feedback={feedback} />);
+
+    expect(html).toContain('data-testid="worker-feedback-card"');
+    expect(html).toContain('needs input (question)');
+    expect(html).toContain('Which environment?');
   });
 });

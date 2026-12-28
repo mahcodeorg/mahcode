@@ -355,3 +355,25 @@ fn rewrite_external_error_replaces_claude_slash_login_hint() {
     );
     assert_eq!(unrelated, "network timeout");
 }
+
+#[test]
+fn external_command_always_sets_caller_session_env() {
+    let session_id = SessionId::new();
+    let cmd = crate::external_turn::build_command(
+        ExternalEngineKind::ClaudeCode,
+        std::path::Path::new("claude"),
+        std::path::Path::new("/tmp"),
+        None,
+        None,
+        session_id,
+        None,
+        false,
+    );
+    let env_val = cmd
+        .as_std()
+        .get_envs()
+        .find(|(k, _)| *k == mahcode_core::env_scrub::CALLER_SESSION_ENV)
+        .and_then(|(_, v)| v)
+        .map(|v| v.to_string_lossy().into_owned());
+    assert_eq!(env_val.as_deref(), Some(session_id.to_string().as_str()));
+}
