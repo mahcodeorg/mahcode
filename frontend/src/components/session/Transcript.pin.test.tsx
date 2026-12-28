@@ -141,4 +141,19 @@ describe('Transcript bottom pin', () => {
     expect(t.scroller.scrollTop).toBe(2600);
     await t.unmount();
   });
+
+  // A nudge too small to show the button unpins; what arrives afterwards must not
+  // pile up below the fold with nothing saying so (the chat looks frozen).
+  it('offers Jump to latest when content grows below an unpinned reader', async () => {
+    const t = await mount();
+    await t.scroll(1400);
+    await t.scroll(1375);
+    const button = () => document.querySelector('[aria-label="Jump to latest"]');
+    expect(button()).toBeNull();
+    t.size.scroll = 2600;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'streaming chunk' }], true);
+    expect(t.scroller.scrollTop).toBe(1375);
+    expect(button()).not.toBeNull();
+    await t.unmount();
+  });
 });

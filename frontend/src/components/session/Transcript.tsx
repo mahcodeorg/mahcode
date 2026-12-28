@@ -229,6 +229,11 @@ export function Transcript({
     programmaticScrollTopRef.current = Math.round(el.scrollTop);
   };
 
+  // Content can grow below an unpinned reader without any scroll event.
+  const offerJump = (el: HTMLDivElement) => {
+    if (!stickRef.current) setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight >= 96);
+  };
+
   const prevSessionIdRef = useRef(sessionId);
   useEffect(() => {
     if (prevSessionIdRef.current === sessionId) return;
@@ -413,6 +418,7 @@ export function Transcript({
       setScrollTopProgrammatically(el, Math.max(0, el.scrollTop + mountScrollDelta));
     }
 
+    offerJump(el);
     scrollTopRef.current = el.scrollTop;
     prevFirstKeyRef.current = firstKey;
     prevFirstTurnIdRef.current = turnIds[0] ?? null;
@@ -507,6 +513,7 @@ export function Transcript({
         setScrollTopProgrammatically(scrollEl, Math.max(0, scrollEl.scrollTop + scrollDelta));
         scrollTopRef.current = scrollEl.scrollTop;
       }
+      offerJump(scrollEl);
       prevScrollRef.current = { scrollHeight: scrollEl.scrollHeight, scrollTop: scrollEl.scrollTop };
       anchorRef.current = captureAnchor(scrollEl, listRef.current);
       syncWindowRef.current();
