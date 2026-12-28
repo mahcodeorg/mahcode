@@ -6,6 +6,15 @@
 
 ---
 
+### Bot Context: archive that bots can search (2026-12-28)
+
+- **Status `archived`:** still believed true, but off the page for room. The size cut and over-budget removals use it; `done` / `outdated` keep their meaning. Old space cuts are migrated when the daemon starts. Listed separately in the UI, with Restore.
+- **Cut order:** what was written or restated longest ago goes first, whatever its section. Pinned, user-edited and restored items, standing rules and security reminders stay.
+- **`bot_context_search`:** the caller's own archived, done and outdated facts and earlier wordings, then its chat. `bot_context_get` returns only the page, with counts of the rest. Bot charters say to search before saying "I don't remember".
+- **Measured** with `wirellm/main`: right fact in the first 3 hits for 25 of 26 questions; a native bot searched by itself and answered 14 of 14 (made-up facts, small archive). Claude Code, Codex and Antigravity: only the text they receive is tested.
+- **Open:** the clean-up still leaves finished items on a full page. A stricter prompt rule was tried and left out: it also retired decisions that still apply.
+- Gates on the merged code (Linux): cargo check, clippy and test ok, typecheck ok, vitest 2343/2343, naming clean.
+
 ### Smooth history scrolling, 3D character, running commands (2026-12-28)
 
 - **Scrolling:** scroll logic moved from `Transcript.tsx` to `useTranscriptScroll.ts`. One on-screen element is held in place while older pages load, turn keys survive paging, loading runs several screens ahead (60 messages per page) and no longer stops at the very top.
