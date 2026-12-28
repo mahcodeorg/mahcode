@@ -153,64 +153,7 @@ describe('the composer across a compaction', () => {
     expect(textbox().value).toBe('');
   });
 
-  it('shows the clickable Compacting badge in desktopTabs mode and opens the live inspector', async () => {
-    const getCompactionLive = vi.fn(async () => ({
-      live: {
-        seq: 1,
-        active: true,
-        status: 'running',
-        model: 'test-model',
-        started_at_ms: Date.now(),
-        elapsed_ms: 1000,
-        stage: 'writing',
-        queued: false,
-        retry: null,
-        attempt: 1,
-        quality_retry_reason: null,
-        input: null,
-        thinking_text: '',
-        thinking_chars: 0,
-        thinking_truncated: false,
-        output_text: 'Drafting summary',
-        output_chars: 16,
-        output_truncated: false,
-        words: 2,
-        tokens_after: null,
-        compacted_message_count: null,
-        error: null,
-      },
-    }));
-    stubs.getCompactionLive = getCompactionLive;
-    try {
-      await act(async () =>
-        root.render(
-          <SessionPane
-            api={api}
-            socket={socket}
-            server={{ id: 'srv', name: 'Local', baseUrl: 'http://127.0.0.1:1', token: '', kind: 'direct' }}
-            sessionId="s1"
-            record={record}
-            models={[]}
-            connection="open"
-            onOpenMenu={() => undefined}
-            onSessionChanged={() => undefined}
-            desktopTabs
-          />,
-        ),
-      );
-      await startCompaction();
-      const badge = host.querySelector<HTMLButtonElement>('button[aria-label="Inspect live compaction"]');
-      expect(badge).not.toBeNull();
-      expect(badge?.textContent).toContain('Compacting');
-      await act(async () => badge!.click());
-      expect(getCompactionLive).toHaveBeenCalledWith('s1');
-      expect(document.body.textContent).toContain('Drafting summary');
-    } finally {
-      delete stubs.getCompactionLive;
-    }
-  });
-
-  it('clicking the bottom Compacting context status line opens the live compaction inspector', async () => {
+  it('clicking the bottom Compacting context status line opens the live compaction inspector without a separate badge', async () => {
     const getCompactionLive = vi.fn(async () => ({
       live: {
         seq: 1,
@@ -256,6 +199,8 @@ describe('the composer across a compaction', () => {
         ),
       );
       await startCompaction();
+      const allInspectButtons = host.querySelectorAll('button[aria-label="Inspect live compaction"]');
+      expect(allInspectButtons.length).toBe(1);
       const lineBtn = host.querySelector<HTMLButtonElement>('[data-testid="activity-line"] button[aria-label="Inspect live compaction"]');
       expect(lineBtn).not.toBeNull();
       expect(lineBtn?.textContent).toContain('Compacting context…');

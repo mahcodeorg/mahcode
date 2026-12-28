@@ -35,7 +35,7 @@ export function ActivityLine({
       Boolean(liveSource.compacting) ||
       (source.processes ?? []).some((p) => p.status === 'running'),
   );
-  const activity = deriveActivity(liveSource, running, now);
+  const activity = deriveActivity(liveSource, running || Boolean(liveSource.compacting), now);
   const ids = [...(activity?.cards ?? []).map((c) => c.callId), ...(activity?.processes ?? []).map((p) => p.id)];
   // Open for the calls that were running when it was opened, so it closes with them.
   const [openFor, setOpenFor] = useState<string[]>([]);
