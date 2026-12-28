@@ -6,6 +6,14 @@
 
 ---
 
+### Accepted messages are never lost, stuck compactions end (2026-12-28)
+
+- **Rule:** once mahcode has accepted a message, its text ends up in the transcript, answered or not. The one exception is a waiting message the user takes back. What cannot run goes through `held_messages::keep_unanswered`, which stores it once with its origin and `via`, and says it was not answered.
+- **Paths that lost text before:** a turn queued behind the lock and then stopped; a restart while a turn or an agent's steer waited (now a hidden `queued` row in `held_messages`); a provider switch with quota-held messages (now sent to the new model); a turn refused before writing its input; Telegram messages stopped while queued, downloading or transcribing; a stop during a compaction.
+- **Bot compaction** ends after 30 minutes of work, not counting the utility queue, and after 60 minutes in all. 28 measured ones: median 6 minutes, longest 18. Input too long for the summary model is split. After a failure, auto-compaction waits for a new message; manual compaction is not blocked.
+- **Open:** Telegram messages refused with a notice (bot off, question pending, chats being combined) are not stored; the order of old and new messages after a provider switch is not guaranteed; a one-time schedule stored at startup may count as delivered; idle compaction retries a permanently failing bot every 2 minutes.
+- Gates on the merged code (Linux): cargo clippy and test ok, naming clean. No frontend change.
+
 ### Bot Context: archive that bots can search (2026-12-28)
 
 - **Status `archived`:** still believed true, but off the page for room. The size cut and over-budget removals use it; `done` / `outdated` keep their meaning. Old space cuts are migrated when the daemon starts. Listed separately in the UI, with Restore.
