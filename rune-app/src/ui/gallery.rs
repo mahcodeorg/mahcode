@@ -3,14 +3,17 @@
 
 use std::collections::HashSet;
 
-use rune::{Cx, El, ScrollSpec, Tx, col, row, text};
+use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, row, text};
 
 use super::kit::{self, Card, Disclosure, Prose, Theme, Tone, avatar, icons, size, space};
+
+mod panels;
 
 /// Which of the openable samples are open.
 #[derive(Default)]
 pub struct Gallery {
     open: HashSet<&'static str>,
+    filter: TextEdit,
 }
 
 fn toggle(key: &'static str) -> impl Fn(&mut Gallery, &mut Tx) + Clone + 'static {
@@ -234,17 +237,23 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 "No messages yet",
                 "Whatever you say shows up here.",
             ))],
-        ));
-    col().w_full().h_full().fill(theme.canvas).child(
-        col()
-            .key("gallery")
-            .w_full()
-            .h_full()
-            .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .items_center()
-            .child(page),
-    )
+        ))
+        .child(panels::view(g, theme));
+    col()
+        .w_full()
+        .h_full()
+        .fill(theme.canvas)
+        .child(
+            col()
+                .key("gallery")
+                .w_full()
+                .h_full()
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .items_center()
+                .child(page),
+        )
+        .children(panels::dialogs(g, theme))
 }
