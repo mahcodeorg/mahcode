@@ -248,7 +248,7 @@ async fn a_recording_that_keeps_dying_is_given_up_with_a_word() {
 }
 
 #[tokio::test]
-async fn a_stop_during_transcription_discards_the_message() {
+async fn a_stop_during_transcription_keeps_the_message_unanswered() {
     let (chat, fox, ear) = owner().await;
     ear.shut().await;
     voice(&chat.fake, OWNER, "v1", json!({}));
@@ -259,7 +259,8 @@ async fn a_stop_during_transcription_discards_the_message() {
     ear.gate.add_permits(10);
     chat.reply_containing("The chat was stopped").await;
     chat.quiet().await;
-    assert!(chat.heard(&fox).is_empty());
+    assert_eq!(chat.heard(&fox).len(), 1, "{:?}", chat.heard(&fox));
+    assert!(chat.answers(&fox).is_empty());
 }
 
 #[tokio::test]

@@ -141,6 +141,11 @@ pub(crate) fn begin_steer(
     if !sent {
         return SteerStart::Done(settle_unsent(state, session_id, steer_id));
     }
+    // An agent's or the daemon's message is reported as sent already, so it
+    // must survive a restart. A person's client keeps and resends its own.
+    if !interrupt {
+        crate::held_messages::back_up(state, session_id, &[(content.clone(), Some(steer_id))]);
+    }
     SteerStart::Pending(Box::new(PendingSteer {
         state: state.clone(),
         session_id,
@@ -192,6 +197,7 @@ impl PendingSteer {
         };
         if persisted {
             let _ = state.db.clear_stop_latch(&session_id);
+            let _ = state.db.drop_queued_copy(session_id, steer_id);
         }
         // Persistence happens before runner consumption. Await its
         // post-record acknowledgement before reporting; never reject a

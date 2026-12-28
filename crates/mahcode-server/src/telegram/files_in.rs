@@ -317,7 +317,7 @@ impl TelegramHandle {
         message: &Inbound,
         target: &Target,
         epoch: u64,
-    ) -> Option<(Inbound, Vec<Saved>, Option<String>)> {
+    ) -> Option<(Inbound, Vec<Saved>, Option<String>, bool)> {
         let mut message = self.collect(message).await?;
         let mut heard = None;
         if message.voice.as_ref().is_some_and(|v| !v.heard) {
@@ -354,19 +354,9 @@ impl TelegramHandle {
                 }
             }
         }
-        if state.db.turn_epoch(target.session_id) != epoch {
-            remove(&saved).await;
-            self.drop_inbound(&[message.message_id]);
-            self.notice(
-                &target.bot_id,
-                message.chat_id,
-                "The chat was stopped before your message ran, so it was not delivered.",
-            )
-            .await;
-            return None;
-        }
+        let stopped = state.db.turn_epoch(target.session_id) != epoch;
         if message.files.is_empty() {
-            return Some((message, saved, heard));
+            return Some((message, saved, heard, stopped));
         }
         if !failed.is_empty() {
             let what = failed.join(", ");
@@ -400,6 +390,6 @@ impl TelegramHandle {
             content.push_str("\n\n");
         }
         content.push_str(&lines.join("\n"));
-        Some((Inbound { content, ..message }, saved, heard))
+        Some((Inbound { content, ..message }, saved, heard, stopped))
     }
 }

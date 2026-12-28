@@ -202,18 +202,18 @@ async fn the_stop_button_cancels_the_compaction_and_answers() {
 }
 
 #[tokio::test]
-async fn a_full_stop_keeps_the_message_and_says_it_was_not_answered() {
+async fn a_full_stop_during_compaction_delivers_held_messages() {
     let c = compacting("held-full-stop").await;
     let sid = c.bot.session_id;
-    let mut events = c.fx.state.event_bus.subscribe();
-    let (_, turn) = send(&c.fx, sid, "never answered");
+    let (_, turn) = send(&c.fx, sid, "still delivered");
     crate::session_stop::stop_session(&c.fx.state, sid).await.unwrap();
     c.run.await.unwrap().unwrap_err();
     turn.await.unwrap();
-    position(&transcript(&c.fx, sid), "never answered");
-    assert!(requests(&c.fx, Kind::Turn).is_empty());
+    assert!(!is_compacting(&sid));
+    assert_eq!(requests(&c.fx, Kind::Turn).len(), 1);
+    position(&transcript(&c.fx, sid), "still delivered");
+    position(&transcript(&c.fx, sid), "Understood.");
     assert!(waiting(&c.fx, sid).is_empty());
-    assert!(errors(&mut events).iter().any(|e| e.contains("1 waiting message(s) not answered")));
 }
 
 #[tokio::test]
