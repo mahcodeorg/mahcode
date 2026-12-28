@@ -42,7 +42,7 @@ pub fn view(s: &State, r: &Row, theme: &Theme, narrow: bool, today: NaiveDate) -
 }
 
 fn markdown(theme: &Theme, key: &str, source: &str) -> El {
-    col().w_full().child(
+    col().w_full().selectable(true).child(
         Markdown::new(source)
             .render(&theme.markdown)
             .key(format!("md-{key}"))
