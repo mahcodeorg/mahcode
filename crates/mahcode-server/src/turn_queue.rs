@@ -20,7 +20,7 @@ pub(crate) struct QueuedTurn {
     session_id: SessionId,
     epoch: u64,
     /// Set when the turn's messages wait for a compaction or quota (`held_messages`).
-    held: Option<MessageId>,
+    pub(crate) held: Option<MessageId>,
     /// Skip the cached-quota pre-flight check (force-send, quota-release tick,
     /// and scheduled wake-up delivery must never re-hold on a stale cache).
     skip_quota_preflight: bool,

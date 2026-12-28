@@ -58,7 +58,8 @@ pub(crate) fn parse_npm_cmd_shim(contents: &str) -> Option<String> {
     parse_npm_cmd_shim_entry(contents).map(|(_, target)| target)
 }
 
-fn parse_npm_cmd_shim_entry(contents: &str) -> Option<(Option<String>, String)> {
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) fn parse_npm_cmd_shim_entry(contents: &str) -> Option<(Option<String>, String)> {
     for raw_line in contents.lines() {
         let line = raw_line.trim();
         if line.is_empty()
@@ -100,9 +101,8 @@ fn extract_dp0_entry(line: &str) -> Option<(Option<String>, String)> {
         rest = &after[quote_end + 1..];
     }
     let first = targets.first()?;
-    if is_node_exe(first)
-        && let Some(script) = targets.iter().skip(1).find(|rel| is_js_script(rel))
-    {
+    if is_node_exe(first) {
+        let script = targets.iter().skip(1).find(|rel| is_js_script(rel))?;
         return Some((Some(first.clone()), script.clone()));
     }
     Some((None, first.clone()))

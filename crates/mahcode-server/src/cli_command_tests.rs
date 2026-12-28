@@ -134,13 +134,48 @@ fn parses_and_resolves_bundled_node_exe_with_js_script() {
     );
 
     // Case-insensitive NODE.EXE with .mjs script.
+    let mjs_script = dir
+        .path()
+        .join("node_modules")
+        .join("@openai")
+        .join("codex")
+        .join("bin")
+        .join("codex.mjs");
+    std::fs::write(&mjs_script, "// fake codex mjs").expect("write codex.mjs");
     let mjs_shim = r#"@ECHO off
 "%dp0%\NODE.EXE" "%dp0%\node_modules\@openai\codex\bin\codex.mjs" %*
 "#;
     assert_eq!(
-        parse_npm_cmd_shim(mjs_shim).as_deref(),
-        Some(r"node_modules\@openai\codex\bin\codex.mjs")
+        super::parse_npm_cmd_shim_entry(mjs_shim),
+        Some((
+            Some("NODE.EXE".to_string()),
+            r"node_modules\@openai\codex\bin\codex.mjs".to_string(),
+        ))
     );
+    let mjs_shim_path = dir.path().join("codex-mjs.cmd");
+    std::fs::write(&mjs_shim_path, mjs_shim).expect("write mjs shim");
+    if cfg!(windows) {
+        assert_eq!(
+            resolve_npm_cmd_shim(&mjs_shim_path),
+            Some(ShimTarget::Script {
+                node: dir.path().join("NODE.EXE"),
+                script: mjs_script,
+            })
+        );
+    } else {
+        // Case-sensitive filesystem: `NODE.EXE` doesn't exist, falls back to sibling `node.exe`.
+        let fallback = resolve_npm_cmd_shim(&mjs_shim_path);
+        assert!(!matches!(fallback, Some(ShimTarget::Exe(_))));
+    }
+
+    // Bundled node.exe with a non-%dp0% JS path must return None (fall back to cmd.exe).
+    let non_dp0_shim = r#"@ECHO off
+"%dp0%\node.exe" "C:\abs\path\codex.js" %*
+"#;
+    assert_eq!(parse_npm_cmd_shim(non_dp0_shim), None);
+    let non_dp0_shim_path = dir.path().join("codex-abs.cmd");
+    std::fs::write(&non_dp0_shim_path, non_dp0_shim).expect("write non-dp0 shim");
+    assert_eq!(resolve_npm_cmd_shim(&non_dp0_shim_path), None);
 
     // Standalone native codex.exe with no JS script remains ShimTarget::Exe.
     let native_exe = dir

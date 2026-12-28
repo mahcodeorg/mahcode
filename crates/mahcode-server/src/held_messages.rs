@@ -199,7 +199,7 @@ pub(crate) fn hold_steer(state: &AppState, session_id: SessionId, steer_id: Mess
     let messages = vec![(content.to_string(), Some(steer_id))];
     let mut ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
     ticket.hold(state, &messages, None, None, None);
-    let Some(group) = state.db.held_group(steer_id).ok().flatten() else {
+    let Some(group) = ticket.held else {
         return false;
     };
     if group_is_quota_held(state, session_id, group) {
