@@ -24,7 +24,9 @@ const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const COMPACTION_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(600);
 /// Hard upper bound on an entire bot compaction (including retries, quality
 /// retry, and chunking) so a hung provider never blocks a bot or held messages.
-pub(crate) const BOT_COMPACTION_DEADLINE: Duration = Duration::from_secs(180);
+/// Real compactions through a slow utility model took up to ~8 minutes, so the
+/// bound sits just above that; the 40-minute hang it guards against is far past it.
+pub(crate) const BOT_COMPACTION_DEADLINE: Duration = Duration::from_secs(600);
 
 fn is_context_length_error(error: &ServerError) -> bool {
     let ServerError::UtilityModel(msg) = error else {
