@@ -521,8 +521,8 @@ fn clears_unknown_reset_on_recovery_or_ttl() {
     assert!(should_clear_on_tick(&info, None, None, utc(2026, 5, 10, 15, 0, 0)));
 }
 
-#[test]
-fn model_switch_and_skip_preflight_bypass_stale_quota_hold() {
+#[tokio::test]
+async fn model_switch_and_skip_preflight_bypass_stale_quota_hold() {
     let h = harness();
     let state = h.state;
     let sid = seed_session(&state, PROJECT, None, Some("claude-code/sonnet"), SessionStatus::Idle);
@@ -567,6 +567,14 @@ fn model_switch_and_skip_preflight_bypass_stale_quota_hold() {
     );
     assert!(state.db.get_session(&sid).unwrap().unwrap().quota_blocked.is_none());
     assert!(state.db.held_messages(sid).unwrap().is_empty());
+    // The old hold is sent on, not thrown away.
+    for _ in 0..400 {
+        if state.db.message_exists(q_id).unwrap() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("the quota-held message was lost");
 }
 
 #[test]

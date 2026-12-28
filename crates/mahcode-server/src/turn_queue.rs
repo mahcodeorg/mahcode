@@ -4,11 +4,12 @@
 //! session's turn lock. [`crate::session_stop::stop_session`] bumps the
 //! session's turn epoch, so a ticket taken before the stop is stale once its
 //! turn finally acquires the lock: the turn is dropped instead of starting a
-//! new run (and clearing the stop latch).
+//! new run (and clearing the stop latch). Its messages are still written to the
+//! transcript (`held_messages::keep_unanswered`).
 
 use std::sync::Arc;
 
-use mahcode_core::{MessageId, SessionId, SystemEvent};
+use mahcode_core::{MessageId, SessionId};
 use tracing::info;
 
 use crate::ws_outbox::WsOutbox;
@@ -98,23 +99,37 @@ impl Drop for QueuedTurn {
 }
 
 /// Wait for the session turn lock, then run the turn unless a stop
-/// invalidated `ticket` while it waited.
+/// invalidated `ticket` while it waited. `true` when the messages will not be
+/// answered: they were only written to the transcript (or could not be).
 pub(crate) async fn dispatch_turn_queued(
     state: AppState,
     session_id: SessionId,
-    messages: Vec<(String, Option<MessageId>)>,
+    mut messages: Vec<(String, Option<MessageId>)>,
     model: Option<String>,
     ack_tx: Option<WsOutbox>,
     batch_id: Option<MessageId>,
     mut ticket: QueuedTurn,
-) {
+) -> bool {
     ticket.hold(&state, &messages, model.as_deref(), ack_tx.as_ref(), batch_id);
     if let Some(group) = ticket.held
         && crate::held_messages::group_is_quota_held(&state, session_id, group)
     {
-        return;
+        return false;
     }
     let lock = state.db.turn_lock(session_id);
+    let mut ack_tx = ack_tx;
+    if ticket.held.is_none() {
+        // A sender that named no id waits for no acknowledgement of one.
+        if batch_id.is_none() && messages.iter().all(|(_, id)| id.is_none()) {
+            ack_tx = None;
+        }
+        for (_, id) in &mut messages {
+            id.get_or_insert_with(MessageId::new);
+        }
+        if lock.try_lock().is_err() {
+            crate::held_messages::back_up(&state, session_id, &messages);
+        }
+    }
     let _guard = lock.lock().await;
     let current = ticket.is_current();
     let held = ticket.held;
@@ -122,19 +137,49 @@ pub(crate) async fn dispatch_turn_queued(
     // Held messages ignore the epoch: a full stop has already released them.
     if let Some(group) = held {
         crate::held_messages::deliver_through(state, session_id, group).await;
-        return;
+        return false;
     }
     if !current {
         discard_queued_turn(&state, session_id, &messages, ack_tx.as_ref(), batch_id);
-        return;
+        return true;
     }
-    crate::dispatch::dispatch_turn_locked(state, session_id, messages, model, ack_tx, batch_id)
-        .await;
+    let ids: Vec<MessageId> = messages.iter().filter_map(|(_, id)| *id).collect();
+    crate::held_messages::restore_origin(&state, session_id, &ids);
+    crate::dispatch::dispatch_turn_locked(
+        state.clone(),
+        session_id,
+        messages.clone(),
+        model,
+        ack_tx.clone(),
+        batch_id,
+    )
+    .await;
+    // The turn may have been refused before it wrote its input.
+    messages.retain(|(_, id)| !id.is_some_and(|id| state.db.message_exists(id).unwrap_or(false)));
+    if messages.is_empty() {
+        return false;
+    }
+    if crate::held_messages::keep_unanswered(&state, session_id, &messages, "the turn could not start") {
+        accept(&messages, ack_tx.as_ref(), batch_id);
+    }
+    true
 }
 
-/// Drop a turn that was queued before a stop. The messages are not persisted
-/// (a later turn must not act on them), but the client outbox is released and
-/// the user is told so nothing vanishes silently.
+/// Release the sender's outbox.
+fn accept(messages: &[(String, Option<MessageId>)], ack_tx: Option<&WsOutbox>, batch_id: Option<MessageId>) {
+    let Some(ack_tx) = ack_tx else { return };
+    match batch_id {
+        Some(batch_id) => crate::ws::send_messages_accepted(ack_tx, batch_id),
+        None => {
+            for message_id in messages.iter().filter_map(|(_, id)| *id) {
+                crate::ws::send_message_accepted(ack_tx, message_id);
+            }
+        }
+    }
+}
+
+/// Drop a turn that was queued before a stop. Its messages are written to the
+/// transcript without running, and the user is told.
 fn discard_queued_turn(
     state: &AppState,
     session_id: SessionId,
@@ -147,24 +192,8 @@ fn discard_queued_turn(
         message_count = messages.len(),
         "discarding queued turn: session was stopped while it waited"
     );
-    if let Some(ack_tx) = ack_tx {
-        match batch_id {
-            Some(batch_id) => crate::ws::send_messages_accepted(ack_tx, batch_id),
-            None => {
-                for message_id in messages.iter().filter_map(|(_, id)| *id) {
-                    crate::ws::send_message_accepted(ack_tx, message_id);
-                }
-            }
-        }
+    let reason = "the session was stopped before they ran";
+    if crate::held_messages::keep_unanswered(state, session_id, messages, reason) {
+        accept(messages, ack_tx, batch_id);
     }
-    if messages.is_empty() {
-        return;
-    }
-    let _ = state.event_bus.publish(SystemEvent::ErrorOccurred {
-        session_id: Some(session_id),
-        message: format!(
-            "Discarded {} queued message(s): the session was stopped before they ran.",
-            messages.len()
-        ),
-    });
 }

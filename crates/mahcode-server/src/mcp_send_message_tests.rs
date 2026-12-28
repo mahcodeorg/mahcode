@@ -389,7 +389,7 @@ async fn stop_discards_a_steer_still_waiting_for_the_turn() {
         "no fallback turn resurrects the session"
     );
     assert_eq!(fixture.calls(), 1);
-    assert_eq!(user_messages(state, id), vec!["first".to_string()]);
+    assert_eq!(user_messages(state, id), ["first", "pending steer"]);
     assert_eq!(
         state.db.stop_latch_source(&id).unwrap(),
         Some(SessionStopSource::ManualUser)

@@ -30,7 +30,11 @@ enum Outcome {
     Delivered,
     /// Not delivered, and why.
     Refused(&'static str),
+    /// In the transcript but not run, and why.
+    Unanswered(&'static str),
 }
+
+const STOPPED: &str = "The chat was stopped before your message ran. It is saved in the chat; send it again to get a reply.";
 
 /// Why a locked personal bot turn cannot be delivered on `os`, if applicable.
 pub(super) fn locked_turn_refusal(
@@ -76,7 +80,7 @@ async fn put_into_session(
     }
     // Its place behind the earlier messages is taken; the next may follow.
     drop(queued);
-    crate::turn_queue::dispatch_turn_queued(
+    let unanswered = crate::turn_queue::dispatch_turn_queued(
         state.clone(),
         session_id,
         vec![(content, Some(message_id))],
@@ -86,9 +90,18 @@ async fn put_into_session(
         ticket,
     )
     .await;
+    let stopped = state.db.turn_epoch(session_id) != epoch;
     if persisted(&state.db, message_id) {
-        Outcome::Delivered
-    } else if state.db.turn_epoch(session_id) != epoch {
+        match (unanswered, stopped) {
+            (false, _) => Outcome::Delivered,
+            (true, true) => Outcome::Unanswered(STOPPED),
+            (true, false) => Outcome::Unanswered(
+                locked_turn_refusal(state, session_id, std::env::consts::OS).unwrap_or(
+                    "Your message is saved in the chat but could not be answered. Open mahcode to see why.",
+                ),
+            ),
+        }
+    } else if stopped {
         Outcome::Refused("The chat was stopped before your message ran, so it was not delivered.")
     } else if let Some(reason) = locked_turn_refusal(state, session_id, std::env::consts::OS) {
         Outcome::Refused(reason)
@@ -174,7 +187,8 @@ impl TelegramHandle {
             // Ends when the earlier delivery lets go.
             let _ = earlier.await;
         }
-        let Some((message, saved, heard)) = self.gather(&state, &message, &target, epoch).await
+        let Some((message, saved, heard, stopped)) =
+            self.gather(&state, &message, &target, epoch).await
         else {
             return;
         };
@@ -192,6 +206,16 @@ impl TelegramHandle {
             let text = crate::telegram::voice_in::echo(&transcript);
             self.say(message.chat_id, &text, &[]).await;
         }
+        if stopped {
+            // Stopped while its files were on the way: kept, not run.
+            crate::message_origin::register_pending_via(message.message_id, VIA);
+            let text = [(message.content.clone(), Some(message.message_id))];
+            if crate::held_messages::keep_unanswered(&state, target.session_id, &text, "the session was stopped") {
+                self.drop_inbound(&[message.message_id]);
+                self.notice(&target.bot_id, message.chat_id, STOPPED).await;
+            }
+            return;
+        }
         let answers = message.voice.as_ref().and_then(|v| v.answers.clone());
         if let Some(prompt_id) = answers {
             let claimed = self.lock().claim_spoken(
@@ -208,10 +232,15 @@ impl TelegramHandle {
         let content = message.content.clone();
         let outcome =
             put_into_session(&state, target.session_id, message.message_id, content, queued).await;
-        let Outcome::Refused(why) = outcome else {
-            return;
+        let why = match outcome {
+            Outcome::Delivered => return,
+            Outcome::Refused(why) => {
+                crate::telegram::files_in::remove(&saved).await;
+                why
+            }
+            // The transcript names the files.
+            Outcome::Unanswered(why) => why,
         };
-        crate::telegram::files_in::remove(&saved).await;
         self.drop_inbound(&[message.message_id]);
         self.notice(&target.bot_id, message.chat_id, why).await;
     }

@@ -244,7 +244,11 @@ async fn cancel_discards_queued_turns_and_session_ends_idle() {
         1,
         "queued turns never reach the model"
     );
-    assert_eq!(user_messages(state, root), vec!["first".to_string()]);
+    assert_eq!(
+        user_messages(state, root),
+        ["first", "queued 1", "queued 2", "queued 3"],
+        "queued messages are kept, unanswered"
+    );
     let record = state.db.get_session(&root).unwrap().unwrap();
     assert_eq!(record.status, SessionStatus::Idle);
     assert_eq!(record.last_outcome.as_deref(), Some("cancelled"));
@@ -270,7 +274,7 @@ async fn message_sent_after_cancel_runs() {
     .await;
     assert_eq!(
         user_messages(state, root),
-        vec!["first".to_string(), "after stop".to_string()]
+        ["first", "queued 1", "queued 2", "queued 3", "after stop"]
     );
     assert!(
         !state.db.has_stop_latch(&root).unwrap(),
@@ -421,7 +425,7 @@ async fn http_cancel_also_discards_queued_turns() {
     wait_until("the root to settle", || turn_idle(state, root)).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(fixture.provider.calls(), 1);
-    assert_eq!(user_messages(state, root), vec!["first".to_string()]);
+    assert_eq!(user_messages(state, root), ["first", "queued 1", "queued 2", "queued 3"]);
 }
 
 #[tokio::test]

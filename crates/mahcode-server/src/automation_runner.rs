@@ -69,7 +69,7 @@ fn finish(state: &AppState, run_id: &str, mut status: &str, mut error: Option<&s
         .automation_run_message(run_id)
         .ok()
         .flatten()
-        .map(|id| state.db.message_exists(id).unwrap_or(false));
+        .map(|id| state.db.message_exists(id).unwrap_or(false) && !crate::held_messages::was_unanswered(id));
     if let Some(delivered) = delivered {
         if let Err(error) = state.db.set_automation_run_delivered(run_id, delivered) {
             tracing::warn!(%error, run_id, "automation: failed to store prompt delivery");

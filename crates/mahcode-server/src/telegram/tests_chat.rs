@@ -588,9 +588,10 @@ async fn a_message_discarded_by_stop_is_reported_not_replayed() {
         .await
         .unwrap();
     drop(guard);
-    chat.reply_containing("was not delivered").await;
+    chat.reply_containing("It is saved in the chat; send it again").await;
     chat.quiet().await;
-    assert!(chat.heard(&fox).is_empty());
+    assert_eq!(chat.heard(&fox), ["never run"]);
+    assert!(chat.answers(&fox).is_empty());
 }
 
 #[tokio::test]

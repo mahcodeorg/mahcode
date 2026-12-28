@@ -66,12 +66,16 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<HeldMessage> {
 }
 
 impl Database {
-    /// Keep `message`; a repeat of the same id changes nothing.
+    /// Keep `message`; a repeat of the same id changes nothing, except that a
+    /// hidden `queued` copy becomes the real waiting entry.
     pub(crate) fn hold_message(&self, session_id: SessionId, message: &HeldMessage) -> Result<(), ServerError> {
         self.lock().execute(
-            "INSERT OR IGNORE INTO held_messages
+            "INSERT INTO held_messages
              (message_id, group_id, session_id, content, model, origin_session_id, via, hold_reason, resume_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(message_id) DO UPDATE SET group_id = excluded.group_id, model = excluded.model,
+                 hold_reason = excluded.hold_reason, resume_at = excluded.resume_at
+             WHERE held_messages.hold_reason = 'queued' AND excluded.hold_reason != 'queued'",
             params![
                 message.id.0,
                 message.group.0,
@@ -91,10 +95,31 @@ impl Database {
     pub(crate) fn held_messages(&self, session_id: SessionId) -> Result<Vec<HeldMessage>, ServerError> {
         let conn = self.lock();
         let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM held_messages WHERE session_id = ?1 ORDER BY seq"
+            "SELECT {COLUMNS} FROM held_messages WHERE session_id = ?1 AND hold_reason != 'queued' ORDER BY seq"
         ))?;
         let rows = stmt.query_map(params![session_id.0], from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The waiting entry or `queued` copy of one message.
+    pub(crate) fn waiting_copy(&self, session_id: SessionId, message_id: MessageId) -> Result<Option<HeldMessage>, ServerError> {
+        Ok(self
+            .lock()
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM held_messages WHERE session_id = ?1 AND message_id = ?2"),
+                params![session_id.0, message_id.0],
+                from_row,
+            )
+            .optional()?)
+    }
+
+    /// Forget a `queued` copy.
+    pub(crate) fn drop_queued_copy(&self, session_id: SessionId, message_id: MessageId) -> Result<(), ServerError> {
+        self.lock().execute(
+            "DELETE FROM held_messages WHERE session_id = ?1 AND message_id = ?2 AND hold_reason = 'queued'",
+            params![session_id.0, message_id.0],
+        )?;
+        Ok(())
     }
 
     /// The group a waiting message belongs to.

@@ -4,6 +4,13 @@
 //! waiting list, and run as ordinary turns once the session's turn lock is
 //! free, whatever way the compaction ended. Only a full stop keeps them from
 //! being answered, and then they are written to the transcript and said so.
+//!
+//! No accepted message is lost: whatever cannot be run goes through
+//! [`keep_unanswered`]. A message that only waits for the turn lock has a
+//! hidden `queued` row here, so a daemon restart cannot drop it either.
+
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex};
 
 use mahcode_core::event::WaitingMessage;
 use mahcode_core::{Message, MessageId, SessionId, SystemEvent};
@@ -14,6 +21,24 @@ use crate::db_held_messages::HeldMessage;
 
 pub(crate) const HOLD_COMPACTION: &str = "compaction";
 pub(crate) const HOLD_QUOTA_RESET: &str = "quota_reset";
+/// A copy of a message waiting for the turn lock; never listed to clients.
+pub(crate) const HOLD_QUEUED: &str = "queued";
+
+type Ids = LazyLock<Mutex<HashSet<MessageId>>>;
+
+/// Waiting messages the user took back: they must not reach the transcript.
+static TAKEN_BACK: Ids = LazyLock::new(Mutex::default);
+/// Messages written to the transcript without being run.
+static UNANSWERED: Ids = LazyLock::new(Mutex::default);
+
+fn ids(set: &'static Ids) -> std::sync::MutexGuard<'static, HashSet<MessageId>> {
+    set.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether `id` is in the transcript only as an unanswered message.
+pub(crate) fn was_unanswered(id: MessageId) -> bool {
+    ids(&UNANSWERED).contains(&id)
+}
 
 /// Whether a message arriving now has to wait: a compaction is running, the
 /// session is quota-blocked (and not switching provider), or earlier messages
@@ -53,7 +78,7 @@ pub(crate) fn should_hold_reason_with_opts(
             ) {
                 // Switching to a different provider / quota group: if it's also
                 // exhausted, hold for the new lane; otherwise clear the block
-                // and drop old quota-held entries so this message runs now.
+                // and send the old quota-held entries to the new model.
                 if !skip_quota_preflight
                     && let Some(new_info) =
                         crate::quota_block::preflight_exhausted_provider(state, session_id, model, now)
@@ -61,7 +86,7 @@ pub(crate) fn should_hold_reason_with_opts(
                     return Some((HOLD_QUOTA_RESET.to_string(), new_info.resume_at));
                 }
                 crate::quota_block::clear_quota_blocked_and_publish(state, session_id);
-                let _ = drain_quota_held_for_delivery(state, session_id);
+                release_quota_held_if_any(state, session_id, model.map(str::to_string));
                 switched_away_from_quota = true;
             } else if !skip_quota_preflight {
                 // Already quota-blocked on this lane: ensure wake-up exists
@@ -328,6 +353,11 @@ fn publish(state: &AppState, session_id: SessionId, taken: Vec<MessageId>) {
 
 /// The turn wrote `ids` to the transcript: they stop waiting.
 pub(crate) fn delivered(state: &AppState, session_id: SessionId, ids: &[MessageId]) {
+    for id in ids {
+        if let Err(error) = state.db.drop_queued_copy(session_id, *id) {
+            tracing::warn!(%session_id, %error, "failed to drop a queued copy");
+        }
+    }
     let taken: Vec<MessageId> = ids
         .iter()
         .copied()
@@ -341,6 +371,7 @@ pub(crate) fn delivered(state: &AppState, session_id: SessionId, ids: &[MessageI
 /// The user took a waiting message back.
 pub(crate) fn remove(state: &AppState, session_id: SessionId, message_id: MessageId) {
     if state.db.drop_held_message(session_id, message_id).unwrap_or(false) {
+        ids(&TAKEN_BACK).insert(message_id);
         publish(state, session_id, Vec::new());
     }
 }
@@ -371,7 +402,8 @@ pub(crate) async fn deliver_through(state: AppState, session_id: SessionId, grou
         .await;
         // A turn refused before writing its input must not wait for ever.
         release_unanswered(&state, session_id, Some(next), "the turn could not start");
-        if next == group {
+        // What could not be written stays for later, not for a tight loop.
+        if next == group || list(&state, session_id).iter().any(|m| m.group == next) {
             return;
         }
     }
@@ -380,39 +412,118 @@ pub(crate) async fn deliver_through(state: AppState, session_id: SessionId, grou
 /// Write waiting messages (one group, or all) to the transcript without
 /// running them, and say so.
 pub(crate) fn release_unanswered(state: &AppState, session_id: SessionId, group: Option<MessageId>, reason: &str) {
+    let messages: Vec<_> = list(state, session_id)
+        .into_iter()
+        .filter(|held| group.is_none_or(|group| group == held.group))
+        .map(|held| (held.content, Some(held.id)))
+        .collect();
+    keep_unanswered(state, session_id, &messages, reason);
+}
+
+/// Put accepted messages that will not run into the transcript and say so.
+/// Ids already stored and messages the user took back are left alone, and so is
+/// the mailbox, which delivers again. `false` when something is not in the
+/// transcript; a copy of a failed write waits for the next start.
+pub(crate) fn keep_unanswered(
+    state: &AppState,
+    session_id: SessionId,
+    messages: &[(String, Option<MessageId>)],
+    reason: &str,
+) -> bool {
     let mut released = Vec::new();
-    for held in list(state, session_id) {
-        if group.is_some_and(|group| group != held.group) {
+    let mut count = 0;
+    let mut all_stored = true;
+    for (content, id) in messages {
+        let id = id.unwrap_or_else(MessageId::new);
+        if ids(&TAKEN_BACK).contains(&id) {
             continue;
         }
-        reregister(&held);
-        let mut message = Message::user(session_id, held.content);
-        message.id = held.id;
-        match state.db.insert_message_once(&message) {
-            Ok(_) => {
-                crate::message_origin::publish_user_message_added(state, &message);
-                let _ = state.db.drop_held_message(session_id, held.id);
-                released.push(held.id);
+        if crate::message_origin::pending(id).1 == Some(crate::mailbox_check::VIA)
+            && state.db.waiting_copy(session_id, id).ok().flatten().is_none()
+        {
+            all_stored = false;
+            continue;
+        }
+        restore_origin(state, session_id, &[id]);
+        let mut message = Message::user(session_id, content.clone());
+        message.id = id;
+        let stored = match state.db.message_exists(id) {
+            Ok(true) => Ok(false),
+            _ => state.db.insert_message_once(&message).map(|_| true),
+        };
+        match stored {
+            Ok(added) => {
+                if added {
+                    ids(&UNANSWERED).insert(id);
+                    crate::message_origin::publish_user_message_added(state, &message);
+                    count += 1;
+                }
+                let _ = state.db.drop_queued_copy(session_id, id);
+                if state.db.drop_held_message(session_id, id).unwrap_or(false) {
+                    released.push(id);
+                }
             }
-            Err(error) => tracing::warn!(%session_id, %error, "failed to keep an unanswered message"),
+            Err(error) => {
+                tracing::warn!(%session_id, %error, "failed to keep an unanswered message");
+                all_stored = false;
+                back_up(state, session_id, &[(content.clone(), Some(id))]);
+            }
         }
     }
-    if released.is_empty() {
-        return;
+    if !released.is_empty() {
+        publish(state, session_id, released);
     }
-    let count = released.len();
-    publish(state, session_id, released);
-    let _ = state.event_bus.publish(SystemEvent::ErrorOccurred {
-        session_id: Some(session_id),
-        message: format!("{count} waiting message(s) not answered: {reason}. Send again to get a reply."),
-    });
+    if count > 0 {
+        let _ = state.event_bus.publish(SystemEvent::ErrorOccurred {
+            session_id: Some(session_id),
+            message: format!("{count} waiting message(s) not answered: {reason}. Send again to get a reply."),
+        });
+    }
+    all_stored
+}
+
+/// Keep a copy of messages that wait for the turn lock. Telegram and the
+/// mailbox are skipped: they store their own and deliver again after a restart.
+pub(crate) fn back_up(state: &AppState, session_id: SessionId, messages: &[(String, Option<MessageId>)]) {
+    for (content, id) in messages {
+        let Some(id) = *id else { continue };
+        let (origin, via) = crate::message_origin::pending(id);
+        if via.is_some_and(|via| [crate::telegram::deliver::VIA, crate::mailbox_check::VIA].contains(&via))
+            || state.db.message_exists(id).unwrap_or(false)
+        {
+            continue;
+        }
+        let copy = HeldMessage {
+            id,
+            group: id,
+            content: content.clone(),
+            model: None,
+            origin,
+            via: via.map(str::to_string),
+            hold_reason: HOLD_QUEUED.to_string(),
+            resume_at: None,
+        };
+        if let Err(error) = state.db.hold_message(session_id, &copy) {
+            tracing::warn!(%session_id, %error, "failed to copy a queued message");
+        }
+    }
+}
+
+/// Register the stored origin and `via` again: registrations expire while a
+/// message waits, and a restart forgets them.
+pub(crate) fn restore_origin(state: &AppState, session_id: SessionId, ids: &[MessageId]) {
+    for &id in ids {
+        if let Ok(Some(held)) = state.db.waiting_copy(session_id, id) {
+            reregister(&held);
+        }
+    }
 }
 
 fn reregister(held: &HeldMessage) {
     if let Some(origin) = held.origin {
         crate::message_origin::register_pending_origin(held.id, origin);
     }
-    let via = [crate::telegram::deliver::VIA, crate::mailbox_check::VIA]
+    let via = [crate::telegram::deliver::VIA, crate::mailbox_check::VIA, "automation"]
         .into_iter()
         .find(|via| held.via.as_deref() == Some(*via));
     if let Some(via) = via {
@@ -421,8 +532,19 @@ fn reregister(held: &HeldMessage) {
 }
 
 /// Answer compaction-held messages that were still waiting when the daemon
-/// stopped. Quota-held messages stay held until `resume_at` arrives.
+/// stopped. Quota-held messages stay held until `resume_at` arrives. Messages
+/// that waited for the turn lock are written to the transcript, not run.
 pub(crate) fn resume(state: &AppState) {
+    match state.db.all_held_groups_for_reason(HOLD_QUEUED) {
+        Ok(groups) => {
+            for (session_id, id) in groups {
+                if let Ok(Some(held)) = state.db.waiting_copy(session_id, id) {
+                    keep_unanswered(state, session_id, &[(held.content, Some(id))], "mahcode restarted");
+                }
+            }
+        }
+        Err(error) => tracing::warn!(%error, "failed to read queued messages at startup"),
+    }
     let groups = state
         .db
         .all_held_groups_for_reason(HOLD_COMPACTION)
