@@ -460,6 +460,33 @@ pub(crate) fn validate(
                 quote: edit.mutation.quote,
             };
         }
+        // A fact that only lost its room comes back instead of being copied.
+        else if edit.mutation.action == "add"
+            && let Some(new) = edit.mutation.after.clone()
+            && let Some(old) = items
+                .iter()
+                .find(|i| i.status == "archived" && near_duplicate(&i.text, &new.text))
+        {
+            let mut after = ContextItem {
+                status: "active".into(),
+                edited_by: "bot".into(),
+                source_message_id: new.source_message_id,
+                source_quote: new.source_quote,
+                updated_at: new.updated_at,
+                confirmed_at: new.confirmed_at,
+                ..old.clone()
+            };
+            if old.edited_by != "user" && !old.pinned {
+                after.text = new.text;
+                after.section = new.section;
+            }
+            edit.mutation = Mutation {
+                action: "update",
+                before: Some(old.clone()),
+                after: Some(after),
+                quote: edit.mutation.quote,
+            };
+        }
         // One edit per item: a later one would build on an earlier one that
         // the judge may still reject.
         if let Some(after) = &edit.mutation.after {

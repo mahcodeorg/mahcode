@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::bot_context::{
     BUDGET_CHARS, ContextItem, MAX_ITEM_CHARS, Mutation, clean_text, looks_like_secret, render,
+    rule_worded, security_reminder, standing_wish,
 };
 use crate::bot_context_age::{self as dates, STALE_MIN_AGE_MS, SaidTimes};
 use crate::bot_context_extract::{self as extract, Source};
@@ -118,18 +119,6 @@ fn age(then: i64, now: i64) -> String {
 
 fn protected(item: &ContextItem, restored: &HashSet<String>) -> bool {
     item.pinned || item.edited_by == "user" || restored.contains(&item.id)
-}
-
-/// Wording of a rule, which age alone never retires. Narrowed to
-/// `preferences` so shipped feature specs in `decisions` or `key_facts`
-/// containing words like "only" or "must" are not immunized from `stale`.
-fn rule_worded(item: &ContextItem) -> bool {
-    let text = format!(" {} ", item.text.to_lowercase());
-    item.section == "preferences"
-        && (standing_wish(&text)
-            || [" does not ", " doesn't ", " not to ", " only "]
-                .iter()
-                .any(|w| text.contains(w)))
 }
 
 /// Put off or held up: still open however long ago it was said.
@@ -267,42 +256,8 @@ fn keeps_critical_values(old: &str, new: &str) -> bool {
         .all(|t| new.contains(t.as_str()))
 }
 
-/// A reminder to change or withdraw a credential.
-fn security_reminder(text: &str) -> bool {
-    let text = text.to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
-    has(&[
-        "password",
-        "passwd",
-        "credential",
-        "secret",
-        "api key",
-        "token",
-    ]) && has(&[
-        "change", "rotate", "revoke", "reset", "replace", "leak", "expose",
-    ])
-}
-
 fn last_stated(item: &ContextItem) -> i64 {
     item.confirmed_at.unwrap_or(0).max(item.updated_at)
-}
-
-/// A wish about how to work from now on, which carrying it out once does not end.
-fn standing_wish(text: &str) -> bool {
-    let text = format!(" {} ", text.to_lowercase());
-    [
-        " always ",
-        " never ",
-        " whenever ",
-        " every ",
-        " do not ",
-        " don't ",
-        " must ",
-        " from now on ",
-        " each time ",
-    ]
-    .iter()
-    .any(|w| text.contains(w))
 }
 
 struct Page<'a> {
@@ -503,9 +458,14 @@ impl<'a> Page<'a> {
                 } else {
                     0
                 };
-                let action = if op == "done" { "done" } else { "outdated" };
+                // Retired only for room, so still believed true.
+                let (action, status) = match (priority, op) {
+                    (2, _) => ("archive", "archived"),
+                    (_, "done") => ("done", "done"),
+                    _ => ("outdated", "outdated"),
+                };
                 Ok(Change {
-                    mutations: vec![change(action, item, with_status(action), &note)],
+                    mutations: vec![change(action, item, with_status(status), &note)],
                     relies_on: by.cloned(),
                     removes: true,
                     priority,

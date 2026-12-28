@@ -13,6 +13,8 @@ export interface ItemActions {
   onDelete: (item: BotContextItem) => void;
 }
 
+const STATUS_LABELS = { archived: 'Archived', done: 'Done', outdated: 'Outdated' } as const;
+
 const action =
   'inline-flex min-h-[36px] items-center rounded-md border border-border px-2.5 text-xs text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40';
 
@@ -38,7 +40,7 @@ function ItemRow({ item, actions }: { item: BotContextItem; actions: ItemActions
         </span>
         {item.pinned ? <Pin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-label="Pinned" /> : null}
         {item.edited_by === 'user' ? <Badge>Edited by you</Badge> : null}
-        {item.status !== 'active' ? <Badge>{item.status === 'done' ? 'Done' : 'Outdated'}</Badge> : null}
+        {item.status !== 'active' ? <Badge>{STATUS_LABELS[item.status]}</Badge> : null}
       </button>
       {open ? (
         <div className="space-y-2 px-2.5 pb-2.5 pl-8">
@@ -82,7 +84,7 @@ function ItemRow({ item, actions }: { item: BotContextItem; actions: ItemActions
                 disabled={actions.busy}
                 onClick={() => actions.onPatch(item, { status: item.status === 'active' ? 'done' : 'active' })}
               >
-                {item.status === 'active' ? 'Mark done' : 'Make active'}
+                {item.status === 'active' ? 'Mark done' : item.status === 'archived' ? 'Restore' : 'Make active'}
               </button>
               <button type="button" className={action} disabled={actions.busy} onClick={() => setConfirming(true)}>
                 Delete
@@ -97,7 +99,7 @@ function ItemRow({ item, actions }: { item: BotContextItem; actions: ItemActions
 
 const OLD_PAGE = 20;
 
-/** Done and Outdated: closed by default, newest-updated first, a page at a time. */
+/** Archived, Done and Outdated: closed by default, newest-updated first, a page at a time. */
 function Collapsed({ label, items, actions }: { label: string; items: BotContextItem[]; actions: ItemActions }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(OLD_PAGE);
@@ -152,6 +154,7 @@ export function ContextItems({ items, actions }: { items: BotContextItem[]; acti
           </section>
         );
       })}
+      <Collapsed label="Archived" items={items.filter((item) => item.status === 'archived')} actions={actions} />
       <Collapsed label="Done" items={items.filter((item) => item.status === 'done')} actions={actions} />
       <Collapsed label="Outdated" items={items.filter((item) => item.status === 'outdated')} actions={actions} />
     </div>

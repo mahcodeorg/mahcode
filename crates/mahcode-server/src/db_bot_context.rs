@@ -1,6 +1,8 @@
 //! Persistence for Bot Context: items, the change log, the update bookmark,
 //! checkpoint snapshots and notes about changes made outside the chat.
 
+use std::collections::HashSet;
+
 use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
@@ -178,6 +180,17 @@ fn log_conn(
     Ok(())
 }
 
+fn restored_conn(conn: &Connection, bot_id: &str) -> Result<HashSet<String>, ServerError> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT item_id FROM bot_context_changes
+         WHERE bot_id = ?1 AND actor = 'user' AND (action = 'undo' OR
+             (json_extract(before_json, '$.status') != 'active'
+              AND json_extract(after_json, '$.status') = 'active'))",
+    )?;
+    let rows = stmt.query_map(params![bot_id], |row| row.get(0))?;
+    rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
+}
+
 /// Bot Context was switched back on: retry at once, and if much history went
 /// by while it was off, read it as a first build again so the stale page is
 /// not given to the bot.
@@ -272,7 +285,11 @@ impl Database {
         let archived = if meta.skip_budget_archive {
             Vec::new()
         } else {
-            budget_archive(&items_conn(&tx, bot_id)?, now)
+            budget_archive(
+                &items_conn(&tx, bot_id)?,
+                &restored_conn(&tx, bot_id)?,
+                now,
+            )
         };
         for mutation in &archived {
             apply_conn(&tx, bot_id, mutation)?;
@@ -381,16 +398,8 @@ impl Database {
     pub fn context_restored_items(
         &self,
         bot_id: &str,
-    ) -> Result<std::collections::HashSet<String>, ServerError> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(
-            "SELECT DISTINCT item_id FROM bot_context_changes
-             WHERE bot_id = ?1 AND actor = 'user' AND (action = 'undo' OR
-                 (json_extract(before_json, '$.status') != 'active'
-                  AND json_extract(after_json, '$.status') = 'active'))",
-        )?;
-        let rows = stmt.query_map(params![bot_id], |row| row.get(0))?;
-        rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
+    ) -> Result<HashSet<String>, ServerError> {
+        restored_conn(&self.lock(), bot_id)
     }
 
     /// Newest-first change log.

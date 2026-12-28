@@ -369,3 +369,23 @@ async fn a_delivered_message_is_not_run_again_after_a_restart() {
     assert!(world.state.db.pending_bot_messages().unwrap().is_empty());
     assert_eq!(world.state.db.list_messages(&dad.session_id).unwrap().len(), 1);
 }
+
+/// A personal bot is told to look things up only where it may.
+#[tokio::test]
+async fn the_recall_line_follows_its_switches() {
+    let world = World::new();
+    let line = |bot: &BotRecord| {
+        let text = charter(&world.state, bot);
+        text.lines()
+            .find(|l| l.contains("before saying you don't remember"))
+            .map(str::to_string)
+    };
+    let open = world.bot("Nova", "A", everything()).await;
+    let said = line(&open).unwrap();
+    assert!(said.contains("`get_session_logs`"), "{said}");
+    let closed = world.bot("Rex", "B", json!({ "memory": false, "mahcode": false })).await;
+    assert_eq!(line(&closed), None);
+    let own = world.bot("Ada", "C", json!({ "memory": true, "mahcode": false })).await;
+    let said = line(&own).unwrap();
+    assert!(!said.contains("get_session_logs") && said.contains("`memory_search`"), "{said}");
+}

@@ -1,4 +1,4 @@
-//! MCP tools `bot_context_get` and `bot_context_save`.
+//! MCP tools `bot_context_get`, `bot_context_search` and `bot_context_save`.
 
 use serde_json::{Map, Value, json};
 
@@ -13,8 +13,20 @@ pub(crate) fn tools_catalog() -> Vec<Value> {
     vec![
         json!({
             "name": "bot_context_get",
-            "description": "Read a Project Bot's Bot Context: the rendered page of current facts and all items (with ids). Defaults to the caller session's bot.",
+            "description": "Read a Project Bot's Bot Context: the rendered page, its active items (with ids) and how many others are off the page. Defaults to the caller session's bot.",
             "inputSchema": { "type": "object", "properties": { "bot_id": bot_id }, "required": [] }
+        }),
+        json!({
+            "name": "bot_context_search",
+            "description": "Search your own older facts that are off the Bot Context page (archived, done, outdated, earlier wordings), or your chat when no fact matches. Use it before saying you don't remember. It matches words, not meaning: give key words and synonyms, in English and in the chat's language. Restore a fact with bot_context_save (item_id, status active).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": crate::bot_context_search::MAX_LIMIT },
+                },
+                "required": ["query"]
+            }
         }),
         json!({
             "name": "bot_context_save",
@@ -26,7 +38,7 @@ pub(crate) fn tools_catalog() -> Vec<Value> {
                     "item_id": { "type": "string", "description": "Item to update; omit to add." },
                     "section": { "type": "string", "enum": ["focus", "active_work", "decisions", "preferences", "open_questions", "key_facts"] },
                     "text": { "type": "string" },
-                    "status": { "type": "string", "enum": ["active", "done", "outdated"] },
+                    "status": { "type": "string", "enum": ["active", "archived", "done", "outdated"] },
                 },
                 "required": []
             }
@@ -44,6 +56,22 @@ fn method_error(error: EditError) -> MethodError {
     (rpc, message, Some(json!({ "error": code })))
 }
 
+/// Keep the active items only, so years of closed facts cannot flood a
+/// context; the others are counted and reached by search.
+fn page_only(view: &mut Value) {
+    let mut others = std::collections::BTreeMap::<String, usize>::new();
+    if let Some(items) = view.get_mut("items").and_then(Value::as_array_mut) {
+        items.retain(|item| {
+            let status = item["status"].as_str().unwrap_or_default();
+            if status != "active" {
+                *others.entry(status.to_string()).or_default() += 1;
+            }
+            status == "active"
+        });
+    }
+    view["other_items"] = json!(others);
+}
+
 pub(crate) fn call(
     state: &AppState,
     name: &str,
@@ -55,7 +83,22 @@ pub(crate) fn call(
     };
     if name == "bot_context_get" {
         let view = edit::view(state, bot).map_err(|e| method_error(e.into()))?;
-        return to_json(serde_json::to_value(view));
+        let mut view = to_json(serde_json::to_value(view))?;
+        page_only(&mut view);
+        return Ok(view);
+    }
+    if name == "bot_context_search" {
+        let query = arguments.get("query").and_then(Value::as_str).map(str::trim);
+        let Some(query) = query.filter(|q| !q.is_empty()) else {
+            return Err(method_error(EditError::Invalid(
+                "missing_field",
+                "query is required".into(),
+            )));
+        };
+        let limit = arguments.get("limit").and_then(Value::as_u64);
+        let found = crate::bot_context_search::search(state, bot, query, limit)
+            .map_err(|e| method_error(e.into()))?;
+        return to_json(serde_json::to_value(found));
     }
     if !bot.context_enabled {
         return Err(method_error(EditError::Invalid(

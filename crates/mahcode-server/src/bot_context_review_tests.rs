@@ -395,7 +395,7 @@ async fn over_budget_page_runs_clean_up_with_zero_pending_messages() {
     assert!(asked.contains("chars, added"), "{asked}");
     let judge = fx.calls(Kind::Verify)[0].last().unwrap().content.clone();
     assert!(judge.contains("BUDGET PRESSURE:"), "{judge}");
-    assert_eq!(status(&fx, &bot)[0], "outdated");
+    assert_eq!(status(&fx, &bot)[0], "archived", "retired only for room");
 }
 
 #[tokio::test]

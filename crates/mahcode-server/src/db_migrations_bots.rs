@@ -147,6 +147,28 @@ fn migrate_personal_bots(conn: &Connection) -> Result<(), ServerError> {
     Ok(())
 }
 
+/// Facts cut only for room used to be stored as `outdated`. Those whose latest
+/// change is such a cut become `archived`; the logged state moves with them, so
+/// undo still sees the item unchanged. Idempotent.
+fn migrate_archived_status(conn: &Connection) -> Result<(), ServerError> {
+    conn.execute_batch(
+        "UPDATE bot_context_items SET status = 'archived'
+         WHERE status = 'outdated' AND (
+             SELECT c.action = 'archive' AND c.undone = 0 FROM bot_context_changes c
+             WHERE c.bot_id = bot_context_items.bot_id AND c.item_id = bot_context_items.id
+             ORDER BY c.created_at DESC, c.rowid DESC LIMIT 1);
+         UPDATE bot_context_changes SET after_json = json_set(after_json, '$.status', 'archived')
+         WHERE action = 'archive' AND undone = 0
+           AND json_extract(after_json, '$.status') = 'outdated'
+           AND rowid = (
+               SELECT c.rowid FROM bot_context_changes c
+               WHERE c.bot_id = bot_context_changes.bot_id AND c.item_id = bot_context_changes.item_id
+               ORDER BY c.created_at DESC, c.rowid DESC LIMIT 1)
+           AND item_id IN (SELECT id FROM bot_context_items WHERE status = 'archived');",
+    )?;
+    Ok(())
+}
+
 /// Schema for Bot Context: the per-bot flag, the checkpoint snapshot and the
 /// item, change-log, bookmark and pending-note tables. Additive and idempotent.
 fn migrate_bot_context(conn: &Connection) -> Result<(), ServerError> {
@@ -210,6 +232,8 @@ fn migrate_bot_context(conn: &Connection) -> Result<(), ServerError> {
         );
         CREATE INDEX IF NOT EXISTS idx_bot_context_notes_bot ON bot_context_notes(bot_id);",
     )?;
+
+    migrate_archived_status(conn)?;
 
     // When the last update failed; a new attempt leaves it alone.
     if !table_column_exists(conn, "bot_context_state", "failed_at")? {

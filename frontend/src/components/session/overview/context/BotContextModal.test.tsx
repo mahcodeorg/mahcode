@@ -149,6 +149,15 @@ describe('Bot Context viewer', () => {
     expect(text()).toContain('Old thing');
   });
 
+  it('lists archived items apart from done and outdated, with restore', async () => {
+    await mount(context({ items: [item({ id: 'a1', text: 'No room for this', status: 'archived' })] }));
+    expect(text()).not.toContain('Done (');
+    await expand('Archived (1)');
+    await expand('No room for this');
+    await tap(button('Restore'));
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ status: 'active' }]);
+  });
+
   it('shows exactly what the bot sees against the budget', async () => {
     await mount();
     await tap(button('What the bot sees'));

@@ -2,6 +2,8 @@
 //! individual items. This module holds the item model, the rendered page and
 //! the size budget; storage is in [`crate::db_bot_context`].
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 /// Sections in the order they render, with their headings.
@@ -14,13 +16,8 @@ pub const SECTIONS: [(&str, &str); 6] = [
     ("key_facts", "Key facts"),
 ];
 
-/// Tier 1 sections archived first when over [`BUDGET_CHARS`].
-const ARCHIVABLE_TIER_1: [&str; 3] = ["key_facts", "active_work", "focus"];
-/// Tier 2 sections archived only after Tier 1 is empty and still over
-/// [`BUDGET_CHARS`].
-const ARCHIVABLE_TIER_2: [&str; 3] = ["open_questions", "decisions", "preferences"];
-
-pub const STATUSES: [&str; 3] = ["active", "done", "outdated"];
+/// `archived` is still believed true but was taken off the page for room.
+pub const STATUSES: [&str; 4] = ["active", "archived", "done", "outdated"];
 
 /// Size budget for the rendered page, in characters.
 pub const BUDGET_CHARS: usize = 8_000;
@@ -110,31 +107,84 @@ pub fn render(items: &[ContextItem]) -> String {
     format!("{BLOCK_HEADER}{body}\n{BLOCK_FOOTER}")
 }
 
-/// Status changes that bring the page back within [`BUDGET_CHARS`]: the
-/// stalest unpinned items become `outdated`, trying Tier 1
-/// (`key_facts`, `active_work`, `focus`) first and only falling back to Tier 2
-/// (`open_questions`, `decisions`, `preferences`) when Tier 1 is empty.
-/// Pinned items are never archived.
-/// Items already `done` or `outdated` do not render, so they cost nothing.
-pub fn budget_archive(items: &[ContextItem], now: i64) -> Vec<Mutation> {
+/// Wording of a rule, which neither age nor lack of room retires. Narrowed to
+/// `preferences` so shipped feature specs in `decisions` or `key_facts`
+/// containing words like "only" or "must" are not immunized.
+pub(crate) fn rule_worded(item: &ContextItem) -> bool {
+    let text = format!(" {} ", item.text.to_lowercase());
+    item.section == "preferences"
+        && (standing_wish(&text)
+            || [" does not ", " doesn't ", " not to ", " only "]
+                .iter()
+                .any(|w| text.contains(w)))
+}
+
+/// A wish about how to work from now on, which carrying it out once does not end.
+pub(crate) fn standing_wish(text: &str) -> bool {
+    let text = format!(" {} ", text.to_lowercase());
+    [
+        " always ",
+        " never ",
+        " whenever ",
+        " every ",
+        " do not ",
+        " don't ",
+        " must ",
+        " from now on ",
+        " each time ",
+    ]
+    .iter()
+    .any(|w| text.contains(w))
+}
+
+/// A reminder to change or withdraw a credential.
+pub(crate) fn security_reminder(text: &str) -> bool {
+    let text = text.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    has(&[
+        "password",
+        "passwd",
+        "credential",
+        "secret",
+        "api key",
+        "token",
+    ]) && has(&[
+        "change", "rotate", "revoke", "reset", "replace", "leak", "expose",
+    ])
+}
+
+/// Status changes that bring the page back within [`BUDGET_CHARS`].
+/// `restored` are the items the user brought back.
+///
+/// The order: whatever the section, what was written or said again longest ago
+/// goes first (a clean-up rewrite does not count, so an old shipped spec does
+/// not look new). Pinned, user-edited and restored items, standing rules and
+/// security reminders never go. What goes is `archived`, not judged wrong.
+pub fn budget_archive(
+    items: &[ContextItem],
+    restored: &HashSet<String>,
+    now: i64,
+) -> Vec<Mutation> {
     let mut items = items.to_vec();
     let mut out = Vec::new();
     while render(&items).chars().count() > BUDGET_CHARS {
-        let tier1_has_unpinned = items.iter().any(|i| {
-            i.status == "active" && !i.pinned && ARCHIVABLE_TIER_1.contains(&i.section.as_str())
-        });
-        let sections: &[&str] = if tier1_has_unpinned {
-            &ARCHIVABLE_TIER_1
-        } else {
-            &ARCHIVABLE_TIER_2
-        };
         let stalest = items
             .iter_mut()
-            .filter(|i| i.status == "active" && !i.pinned && sections.contains(&i.section.as_str()))
-            .min_by_key(|i| (i.confirmed_at.unwrap_or(0).max(i.updated_at), i.created_at));
+            .filter(|i| {
+                i.status == "active"
+                    && !i.pinned
+                    && i.edited_by != "user"
+                    && !restored.contains(&i.id)
+                    && !rule_worded(i)
+                    && !security_reminder(&i.text)
+            })
+            .min_by_key(|i| {
+                let said = i.confirmed_at.unwrap_or(0);
+                (i.created_at.max(said), said, i.created_at)
+            });
         let Some(item) = stalest else { break };
         let before = item.clone();
-        item.status = "outdated".into();
+        item.status = "archived".into();
         item.updated_at = now;
         out.push(Mutation {
             action: "archive",

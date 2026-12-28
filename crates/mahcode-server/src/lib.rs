@@ -125,6 +125,7 @@ pub(crate) mod bot_context_edit;
 mod bot_context_extract;
 pub(crate) mod bot_context_inject;
 mod bot_context_review;
+mod bot_context_search;
 mod bot_context_trigger;
 pub(crate) mod bot_context_update;
 mod mcp_bot_context_tools;

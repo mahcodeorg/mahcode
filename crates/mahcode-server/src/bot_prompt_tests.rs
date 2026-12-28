@@ -33,6 +33,7 @@ fn sample_bot(instructions: &str) -> BotPromptContext {
         instructions: instructions.into(),
         git: true,
         memory_enabled: true,
+        context_enabled: true,
         mcp: McpLaunch {
             bin: "/opt/bin/mahcode".into(),
             port: None,
@@ -90,6 +91,7 @@ Defaults:
 - For each session, pass `parent_session_id: 00000000-0000-4000-8000-000000000001`, `hidden: false`, a title and a self-contained brief. Use `workspace: "new"` (own git worktree) for changes. You get a message here when a session finishes or needs input, so end your turn, don't wait or poll.
 - Always pass `model`, with any effort after `#`, like `provider/model#medium`; `get_models` lists the ids. If neither the user nor memory names a model, ask once and remember it.
 - Schedules: you have your own, separate from other bots' and project automations. For anything repeated or later, use `create_automation` with `target_bot_id: bot-123`, not cron or any other scheduler. It messages you in this chat; that message isn't the user talking. Ask first only if the schedule is your own idea.
+- If the user refers to something that isn't in your context, look it up with `bot_context_search` (then `get_session_logs`, `memory_search`) before saying you don't remember.
 - These tools come from the `local-mahcode` MCP server and may load late, so search before assuming they're missing. If it isn't set up, run `claude mcp add --scope user local-mahcode -- /opt/bin/mahcode mcp serve` (keep the other servers) and tell the user; the tools appear from the next message. If that fails, say so instead of working around it.
 "#;
 
@@ -451,4 +453,38 @@ fn avatar_animate_line_is_injected_only_for_3d_avatars() {
         )
         .unwrap();
     assert!(bot_prompt_context(&h.state, rec_3d.session_id).unwrap().has_3d_avatar);
+}
+
+/// Every engine gets the recall line, naming only what the bot can search.
+#[test]
+fn the_recall_line_names_only_the_searches_the_bot_has() {
+    let line = |bot: &BotPromptContext| {
+        let all: Vec<String> = variants(bot)
+            .iter()
+            .map(|note| {
+                let found: Vec<&str> = note
+                    .lines()
+                    .filter(|l| l.contains("before saying you don't remember"))
+                    .collect();
+                assert_eq!(found.len(), 1, "{note}");
+                found[0].to_string()
+            })
+            .collect();
+        assert!(all.iter().all(|l| *l == all[0]), "{all:?}");
+        all[0].clone()
+    };
+    let mut bot = sample_bot("");
+    for (engine, _) in ENGINES {
+        let sent = engine_identity_note_with_bot(engine, sid(), None, true, Some(&bot));
+        assert_eq!(sent.matches("`bot_context_search`").count(), 1, "{sent}");
+    }
+    bot.memory_enabled = false;
+    assert!(!line(&bot).contains("memory_search"));
+    bot.context_enabled = false;
+    assert_eq!(
+        line(&bot),
+        "- If the user refers to something that isn't in your context, look it up with `get_session_logs` before saying you don't remember."
+    );
+    let plain = engine_identity_note(ENGINES[0].0.display_name(), sid(), None, true);
+    assert!(!plain.contains("bot_context_search"));
 }
