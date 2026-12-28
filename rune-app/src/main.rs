@@ -14,9 +14,6 @@ use rune::{App, AppSpec, Cx, El};
 
 const DEFAULT_URL: &str = "http://127.0.0.1:4040";
 
-/// Rune's flags that draw without a window.
-const HEADLESS: [&str; 3] = ["--snap", "--tree", "--script"];
-
 struct Options {
     source: Source,
     bot: Option<String>,
@@ -61,7 +58,8 @@ fn main() {
     }
     let Options { source, bot } = options(args, std::env::var("MAHCODE_URL").ok());
     // Without a window nobody is looking: nothing is marked read and nothing is kept.
-    let headless = args.iter().any(|a| HEADLESS.contains(&a.as_str()));
+    // Not from `args`: Rune takes its own flags out of them.
+    let headless = rune::is_headless();
 
     let (send, requests) = mpsc::channel();
     let mut state = State::new(source.name(), send);
