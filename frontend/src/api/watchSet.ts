@@ -56,6 +56,12 @@ export class WatchSet {
     return this.counts.size > 0;
   }
 
+  /** Drop a not yet sent update that a newer command has replaced. */
+  cancelPending(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
   /** Flush any pending debounced update immediately. */
   flushNow(): void {
     if (this.timer !== null) {

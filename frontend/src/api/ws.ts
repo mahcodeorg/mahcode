@@ -188,6 +188,8 @@ export class MahcodeSocket {
       this.rawSend({ command: 'watch', session_ids: [sessionId, ...others] });
       return;
     }
+    // The last watch may just have been released: its empty set must not undo this.
+    if (!this.watchSet.hasActive) this.watchSet.cancelPending();
     this.rawSend({ command: 'subscribe', session_id: sessionId });
   }
 

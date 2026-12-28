@@ -34,7 +34,7 @@ describe('ActivityLine', () => {
   it('shows the running tool with its elapsed time', () => {
     const html = renderToStaticMarkup(<ActivityLine source={source({ items: [runningBash] })} running />);
     expect(html).toContain('data-kind="tool"');
-    expect(html).toContain('Running Bash · cargo test…');
+    expect(html).toContain('Running command · cargo test…');
     expect(html).toContain('1m 03s');
     expect(html).toContain('pulse-dot');
   });

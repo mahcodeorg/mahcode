@@ -314,8 +314,10 @@ function applyRoutedEvent(previous: SessionViewState, event: SystemEvent, now: n
         const output = event.output ?? card.output;
         const childId = backgroundChildId(card.name, output);
         if (childId && !event.is_error) {
-          const child: ChildLink = card.child ?? { sessionId: childId, status: 'running' };
-          return { ...card, output, completed: false, child: { ...child, sessionId: childId } };
+          // The child may be done already: its completion came first, or this
+          // result is replayed on top of hydrated history.
+          const child: ChildLink = { ...card.child, ...(state.subagents[childId] ?? { status: card.child?.status ?? 'running' }), sessionId: childId };
+          return { ...card, output, child, completed: child.status !== 'running', isError: child.status === 'failed' };
         }
         return settleSteered({ ...card, output, isError: event.is_error, completed: true });
       });
