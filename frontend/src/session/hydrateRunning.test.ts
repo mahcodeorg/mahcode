@@ -40,7 +40,7 @@ describe('hydrating an in-flight tool call', () => {
   it('lets the activity line name the running command after a reload', () => {
     const state = hydrateSession(S, [message(M2, null)], session('running'), initialSessionState(S), Date.parse('2026-12-04T11:37:11Z') + 71_000);
     const activity = deriveActivity(state, true, Date.parse('2026-12-04T11:37:11Z') + 71_000);
-    expect(activity).toMatchObject({ kind: 'tool', label: 'Running Bash' });
+    expect(activity).toMatchObject({ kind: 'tool', label: 'Running command' });
     expect(activity!.detail).toContain('cargo test');
   });
 

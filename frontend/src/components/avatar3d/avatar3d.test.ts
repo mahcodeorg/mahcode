@@ -42,20 +42,26 @@ describe('3D character catalog', () => {
 });
 
 describe('placement', () => {
-  it('stands on the composer line in the gutter of a wide window', () => {
+  it('stands on the composer line in the free space of a wide window', () => {
     const p = placeCharacter(area(1500), 'medium', null)!;
-    expect(p).toMatchObject({ width: 198, height: 300, reserve: 0 });
+    expect(p).toMatchObject({ width: 198, height: 300 });
     expect(p.spot.bottom).toBe(110);
     // Right of the centred 736px content.
     expect(1500 - p.spot.right - p.width).toBeGreaterThanOrEqual((1500 + 736) / 2);
   });
 
-  it('makes room so no message is under it', () => {
-    for (const width of [600, 800, 950, 1100]) {
+  it('shrinks to the free space beside the column', () => {
+    const p = placeCharacter(area(1060), 'medium', null)!;
+    const contentRight = (1060 + 736) / 2;
+    expect(p.width).toBe(1060 - 4 - contentRight);
+    expect(1060 - p.spot.right - p.width).toBe(contentRight);
+  });
+
+  it('overlaps the column rather than shrink below 130px', () => {
+    for (const width of [600, 800, 950]) {
       const p = placeCharacter(area(width), 'medium', null)!;
-      const content = Math.min(736, width - p.reserve - 64);
-      const contentRight = (width - p.reserve - content) / 2 + content;
-      expect(contentRight, `width ${width}`).toBeLessThanOrEqual(width - p.spot.right - p.width + 1);
+      expect(p.width, `width ${width}`).toBe(130);
+      expect(p.spot.right, `width ${width}`).toBe(4);
     }
   });
 
@@ -70,10 +76,9 @@ describe('placement', () => {
     expect(placeCharacter(area(1000, { height: 320 }), 'large', null)!.height).toBeLessThanOrEqual(206);
   });
 
-  it('brings a remembered spot back into view and needs no room for it', () => {
+  it('brings a remembered spot back into view', () => {
     const p = placeCharacter(area(800), 'medium', { right: 2000, bottom: -50 })!;
     expect(p.spot).toEqual({ right: 800 - 198, bottom: 0 });
-    expect(p.reserve).toBe(0);
     expect(clampSpot({ right: 10.4, bottom: 900 }, area(800), 198, 300)).toEqual({ right: 10, bottom: 500 });
   });
 });

@@ -725,7 +725,7 @@ export function SessionPane({
             retry={state.retry}
             loaded={state.loaded}
             footer={hasPrompts ? prompts : undefined}
-            insetRight={overview.inset + character3d.reserve}
+            insetRight={overview.inset}
             activity={
               processes.list.length > 0
                 ? { ...state, compacting: isCompacting, processes: processes.list }

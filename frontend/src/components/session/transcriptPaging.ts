@@ -1,13 +1,19 @@
 /** Paging and wheel-pin helpers for the transcript scroller. */
 
-/** Slack, in px, below which the transcript counts as not filling the viewport. */
+/** Slack, in px, for telling a really overflowing transcript from a full one. */
 const FILL_SLACK = 120;
+
+/**
+ * History prepared before the reader scrolls: a fast flick crosses one screen
+ * sooner than a request started by it can answer.
+ */
+const AUTO_FILL_VIEWPORTS = 3;
 
 /** Max consecutive auto-fill requests allowed when scrollHeight does not grow. */
 export const MAX_UNCHANGED_AUTO_FILL_PAGES = 5;
 
 /**
- * Auto-fill older history when the loaded content does not fill the viewport.
+ * Auto-fill older history while the loaded content is under a few viewports.
  * Allows up to {@link MAX_UNCHANGED_AUTO_FILL_PAGES} consecutive pages that leave
  * the height unchanged (e.g. multi-tool turns folding into a single collapsed row)
  * before giving up, and resets once the content grows.
@@ -22,7 +28,7 @@ export function shouldAutoFill(opts: {
   unchangedPages: number;
 }): boolean {
   if (!opts.loaded || !opts.hasMoreHistory || opts.loadingOlder) return false;
-  if (opts.scrollHeight > opts.clientHeight + FILL_SLACK) return false;
+  if (opts.scrollHeight >= opts.clientHeight * AUTO_FILL_VIEWPORTS) return false;
   if (opts.scrollHeight > opts.lastRequestedHeight) return true;
   return opts.unchangedPages < MAX_UNCHANGED_AUTO_FILL_PAGES;
 }

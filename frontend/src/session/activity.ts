@@ -5,6 +5,8 @@
 
 import type { BackgroundProcess, SystemEvent } from '../api/types';
 import { summarizeToolArgs } from '../lib/format';
+import { canonicalTool } from '../components/session/tools/canonical';
+import { parseArgs } from '../components/session/tools/fileChanges';
 import { quietLabel } from '../components/session/tools/labels';
 import { commandLabel, runningProcesses } from './processModel';
 import { SUBAGENT_TOOLS, type SessionViewState, type StreamPhase, type ToolCard } from './state';
@@ -36,6 +38,10 @@ export interface Activity {
   since: number | null;
   /** Approximate tokens streamed in the current step (thinking / writing). */
   tokens?: number;
+  /** The running calls a `tool` line stands for. */
+  cards?: ToolCard[];
+  /** The running processes a `background` line stands for. */
+  processes?: BackgroundProcess[];
 }
 
 export type ActivitySource = Pick<
@@ -75,15 +81,30 @@ export function nextPhase(phase: StreamPhase | null, event: SystemEvent, running
   }
 }
 
-/** Tool name as shown to the user: Claude Code's `Bash` stays, `shell` → `Shell`. */
-function displayName(name: string): string {
+/** Canonical names of tools that run a shell command, on any engine. */
+const COMMAND_TOOLS = new Set(['shell', 'bash', 'exec_command', 'shell_command', 'local_shell', 'execute_command']);
+
+const isCommandTool = (name: string, args?: unknown): boolean => COMMAND_TOOLS.has(canonicalTool(name, args ?? {}).name);
+
+/** The full command of a shell call; null for other tools. */
+export function commandOf(card: Pick<ToolCard, 'name' | 'args'>): string | null {
+  const { name, args } = canonicalTool(card.name, card.args);
+  if (!COMMAND_TOOLS.has(name)) return null;
+  const record = parseArgs(args);
+  const command = record?.command ?? record?.cmd;
+  return typeof command === 'string' && command.trim() ? command : null;
+}
+
+/** Tool name as shown to the user: any shell is a `command`, `read` → `Read`. */
+function displayName(name: string, args?: unknown): string {
+  if (isCommandTool(name, args)) return 'command';
   return name ? name[0]!.toUpperCase() + name.slice(1) : 'tool';
 }
 
+/** One line; the view cuts it to the width it has. */
 function toolSubject(card: ToolCard): string {
   // quietLabel canonicalizes engine names (Bash, edit_file, …) itself.
-  const subject = quietLabel(card.name, card.args, true).subject || summarizeToolArgs(card.args, 72);
-  return subject.length > 72 ? `${subject.slice(0, 71)}…` : subject;
+  return commandOf(card)?.replace(/\s+/g, ' ').trim() || quietLabel(card.name, card.args, true).subject || summarizeToolArgs(card.args, 300);
 }
 
 function str(value: unknown): string {
@@ -96,16 +117,21 @@ function subagentName(card: ToolCard): string {
   return str(args.agent) || str(args.subagent_type) || str(args.name) || str(args.description);
 }
 
-/** Tool cards of the current turn (since the last accepted user message) still executing. */
+/**
+ * Tool cards still executing: all of the current turn (since the last accepted
+ * user message), and earlier calls without a result, which a steered message
+ * left running.
+ */
 function runningCards(items: ActivitySource['items']): ToolCard[] {
   const cards: ToolCard[] = [];
+  let earlier = false;
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i]!;
-    if (item.kind === 'user' && !item.delivery) break;
+    if (item.kind === 'user' && !item.delivery) earlier = true;
     if (item.kind !== 'assistant') continue;
     // A finished spawn call with a still-running child is a background
     // subagent: reported after the parent's own stream phase, not here.
-    for (const card of item.tools) if (!card.completed) cards.push(card);
+    cards.push(...item.tools.filter((card) => !card.completed && !(earlier && card.output !== null)));
   }
   return cards;
 }
@@ -148,10 +174,11 @@ function toolActivity(cards: ToolCard[]): Activity | null {
   if (cards.length === 1) {
     const card = cards[0]!;
     const detail = toolSubject(card);
-    return { kind: 'tool', label: `Running ${displayName(card.name)}`, detail: detail || undefined, since };
+    return { kind: 'tool', label: `Running ${displayName(card.name, card.args)}`, detail: detail || undefined, since, cards };
   }
-  const names = [...new Set(cards.map((c) => displayName(c.name)))].join(', ');
-  return { kind: 'tool', label: `Running ${cards.length} tools`, detail: names, since };
+  const names = [...new Set(cards.map((c) => displayName(c.name, c.args)))];
+  if (names.length === 1 && names[0] === 'command') return { kind: 'tool', label: `Running ${cards.length} commands`, since, cards };
+  return { kind: 'tool', label: `Running ${cards.length} tools`, detail: names.join(', '), since, cards };
 }
 
 function backgroundSubagents(source: ActivitySource): Activity | null {
@@ -173,8 +200,9 @@ export function backgroundProcessActivity(processes: BackgroundProcess[] | undef
   return {
     kind: 'background',
     label,
-    detail: command.length > 72 ? `${command.slice(0, 71)}…` : command,
+    detail: command,
     since: Number.isNaN(started) ? null : started,
+    processes: running,
   };
 }
 
@@ -193,7 +221,7 @@ export function deriveActivity(source: ActivitySource, running: boolean, now: nu
 
   const permission = source.permissions[0];
   if (permission) {
-    return { kind: 'approval', label: 'Waiting for approval', detail: displayName(permission.tool_name), since: null };
+    return { kind: 'approval', label: 'Waiting for approval', detail: isCommandTool(permission.tool_name) ? 'Command' : displayName(permission.tool_name), since: null };
   }
   if (source.question) return { kind: 'question', label: 'Waiting for your answer', since: null };
   if (source.compacting || phase?.kind === 'compacting') {

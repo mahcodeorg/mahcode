@@ -13,3 +13,14 @@
 @media (prefers-reduced-motion: reduce) {
   .character-heart { display: none; }
 }
+
+/* The character takes no pointer events (see useCharacterPointer): the column shows its cursor. */
+[data-over-character],
+[data-over-character] * {
+  cursor: grab !important;
+}
+
+[data-dragging-character],
+[data-dragging-character] * {
+  cursor: grabbing !important;
+}

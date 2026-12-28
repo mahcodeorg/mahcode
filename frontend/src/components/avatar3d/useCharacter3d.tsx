@@ -1,6 +1,6 @@
 /**
  * The one way into the 3D characters from a chat: give it the bot and what it is
- * doing, place `layer` over the chat column and pad the transcript by `reserve`.
+ * doing and place `layer` over the chat column. It never moves the chat itself.
  * Does nothing for any bot without a 3D character, and three.js is only loaded
  * once a character is on screen.
  */
@@ -123,15 +123,9 @@ export function useCharacter3d(options: Character3dOptions) {
   const area = useChatArea(layer, transcriptRef, inset);
   const placement = area && owns && !prefs.hidden ? placeCharacter(area, prefs.size, prefs.spot) : null;
 
-  const scroll = useCallback(
-    (deltaY: number) => transcriptRef.current?.querySelector('.overflow-y-auto')?.scrollBy({ top: deltaY }),
-    [transcriptRef],
-  );
-
-  if (!wanted || !character) return { reserve: 0, layer: null };
+  if (!wanted || !character) return { layer: null };
 
   return {
-    reserve: placement?.reserve ?? 0,
     layer: (
       <div ref={setLayer} data-testid="character-3d-layer" className="pointer-events-none absolute inset-0 z-[4] overflow-hidden">
         {placement && area ? (
@@ -151,7 +145,6 @@ export function useCharacter3d(options: Character3dOptions) {
             onMove={(spot) => change({ spot })}
             onSize={(size) => change({ size })}
             onHide={() => change({ hidden: true })}
-            onWheel={scroll}
           />
         ) : null}
         {owns && prefs.hidden && area ? (
