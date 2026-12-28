@@ -141,7 +141,13 @@ export function useDictation(): Dictation {
     setListening(false);
   }, []);
 
-  useEffect(() => () => ctlRef.current?.cancel(), []);
+  useEffect(
+    () => () => {
+      seqRef.current += 1;
+      ctlRef.current?.cancel();
+    },
+    [],
+  );
 
   const start = useCallback(
     (onText: (transcript: string) => void) => {
@@ -159,8 +165,10 @@ export function useDictation(): Dictation {
         if (native) {
           try {
             const perm = await NativeSpeech.checkPermissions();
+            if (seq !== seqRef.current) return;
             if (perm.speechRecognition !== 'granted') {
               const asked = await NativeSpeech.requestPermissions();
+              if (seq !== seqRef.current) return;
               if (asked.speechRecognition !== 'granted') {
                 setListening(false);
                 setError('Microphone permission was not granted');
@@ -168,12 +176,16 @@ export function useDictation(): Dictation {
               }
             }
             await NativeSpeech.removeAllListeners();
+            if (seq !== seqRef.current) return;
             await NativeSpeech.addListener('partialResults', (data) => {
               const best = data.matches?.[0];
               if (best !== undefined) ctlRef.current?.partial(best);
             });
+            if (seq !== seqRef.current) return;
             await NativeSpeech.addListener('listeningState', (data) => ctlRef.current?.hearing(data.status === 'started'));
+            if (seq !== seqRef.current) return;
           } catch (err) {
+            if (seq !== seqRef.current) return;
             setListening(false);
             setError((err as Error).message || 'Dictation failed');
             return;

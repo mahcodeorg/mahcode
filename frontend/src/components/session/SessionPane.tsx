@@ -485,6 +485,7 @@ export function SessionPane({
       });
       void (commands ?? noop)
         .handoff(selected, overrideCurrent, (event) => {
+          if (handoffSeqRef.current !== runId) return;
           const update = (change: (run: HandoffRun) => Partial<HandoffRun>) =>
             setHandoffRun((prev) => (prev ? { ...prev, ...change(prev) } : prev));
           if (event.type === 'status') {
@@ -903,6 +904,7 @@ export function SessionPane({
       {overview.dialogs}
       {bot && botActions && (
         <BotSettingsModal
+          key={bot.id}
           open={compactorOpen}
           bot={bot}
           models={models}

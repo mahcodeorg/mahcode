@@ -231,28 +231,17 @@ export const SUBAGENT_TOOLS = new Set([
   'Task',
 ]);
 
-/** Child id from a background `subagent`/`spawn_agent` or Antigravity/Claude subagent result. */
+/** Child id from a background `subagent`/`spawn_agent` or engine subagent spawn result. */
 export function backgroundChildId(toolName: string, output: string | null | undefined): string | null {
   if (!SUBAGENT_TOOLS.has(toolName) || !output) return null;
   try {
     const parsed = JSON.parse(output) as Record<string, unknown>;
-    if (parsed.status === 'spawned' && parsed.mode === 'background' && typeof parsed.child_session_id === 'string') {
-      return parsed.child_session_id;
-    }
-    if (typeof parsed.child_session_id === 'string') {
-      return parsed.child_session_id;
-    }
-    if (typeof parsed.conversationId === 'string') {
-      return parsed.conversationId;
+    if (parsed.status === 'spawned' && parsed.mode === 'background') {
+      if (typeof parsed.child_session_id === 'string') return parsed.child_session_id;
+      if (typeof parsed.conversationId === 'string') return parsed.conversationId;
     }
   } catch {
-    /* try matching embedded JSON or UUID */
+    return null;
   }
-  const convMatch = /"conversationId":\s*"([^"]+)"/.exec(output);
-  if (convMatch?.[1]) return convMatch[1];
-  const childMatch = /"child_session_id":\s*"([^"]+)"/.exec(output);
-  if (childMatch?.[1]) return childMatch[1];
-  const uuidMatch = /([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i.exec(output);
-  if (uuidMatch?.[1]) return uuidMatch[1];
   return null;
 }

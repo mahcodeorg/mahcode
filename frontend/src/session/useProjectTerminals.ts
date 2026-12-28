@@ -121,6 +121,7 @@ export function useProjectTerminals(
   const [error, setError] = useState<string | null>(null);
 
   const fetchTokenRef = useRef(0);
+  const projectGenRef = useRef(0);
   const creatingRef = useRef(false);
   const terminalsRef = useRef(terminals);
   terminalsRef.current = terminals;
@@ -155,58 +156,68 @@ export function useProjectTerminals(
   }, [api, projectId]);
 
   useEffect(() => {
+    projectGenRef.current += 1;
+    creatingRef.current = false;
     setOverlayOpen(false);
     setActiveTerminalId(null);
     setTerminals([]);
     void reload();
     return () => {
+      projectGenRef.current += 1;
       fetchTokenRef.current++;
     };
   }, [projectId, reload]);
 
   const createTab = useCallback(async (): Promise<TerminalRecord | null> => {
     if (!projectId || creatingRef.current) return null;
+    const gen = projectGenRef.current;
     creatingRef.current = true;
     setError(null);
     try {
       const created = await createTerminal(api, projectId, cwd ? { cwd } : undefined);
+      if (gen !== projectGenRef.current) return null;
       setTerminals((prev) => upsertTerminal(prev, created));
       setActiveTerminalId(created.id);
       return created;
     } catch (err) {
+      if (gen !== projectGenRef.current) return null;
       setError((err as Error).message || 'Failed to create terminal');
       return null;
     } finally {
-      creatingRef.current = false;
+      if (gen === projectGenRef.current) creatingRef.current = false;
     }
   }, [api, projectId, cwd]);
 
   const closeTab = useCallback(
     async (id: string) => {
+      const gen = projectGenRef.current;
       setError(null);
       try {
         await deleteTerminal(api, id);
-        setTerminals((prev) => {
-          const next = removeTerminalAndSelect(prev, id, activeTerminalId);
-          setActiveTerminalId(next.activeTerminalId);
-          return next.terminals;
-        });
+        if (gen !== projectGenRef.current) return;
+        const next = removeTerminalAndSelect(terminalsRef.current, id, activeTerminalIdRef.current);
+        setTerminals(next.terminals);
+        setActiveTerminalId(next.activeTerminalId);
       } catch (err) {
+        if (gen !== projectGenRef.current) return;
         setError((err as Error).message || 'Failed to close terminal');
       }
     },
-    [api, activeTerminalId],
+    [api],
   );
 
   const renameTab = useCallback(
     async (id: string, title: string) => {
       const trimmed = title.trim();
       if (!trimmed) return;
+      const gen = projectGenRef.current;
       setError(null);
       try {
         const updated = await renameTerminal(api, id, { title: trimmed });
+        if (gen !== projectGenRef.current) return;
         setTerminals((prev) => upsertTerminal(prev, updated));
       } catch (err) {
+        if (gen !== projectGenRef.current) return;
         setError((err as Error).message || 'Failed to rename terminal');
       }
     },
@@ -217,11 +228,14 @@ export function useProjectTerminals(
     async (id: string) => {
       const current = terminalsRef.current.find((t) => t.id === id);
       if (!current) return;
+      const gen = projectGenRef.current;
       setError(null);
       try {
         const updated = await renameTerminal(api, id, { save_history: !current.save_history });
+        if (gen !== projectGenRef.current) return;
         setTerminals((prev) => upsertTerminal(prev, updated));
       } catch (err) {
+        if (gen !== projectGenRef.current) return;
         setError((err as Error).message || 'Failed to update terminal history setting');
       }
     },

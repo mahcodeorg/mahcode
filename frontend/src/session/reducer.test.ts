@@ -3,7 +3,7 @@ import type { MessageRecord, ServerMessage, SystemEvent } from '../api/types';
 import { composeAnswer } from './answer';
 import { nextQueued, sessionReducer, type SessionAction } from './reducer';
 import { hydrateSession } from './hydrate';
-import { initialSessionState, type AssistantItem, type SessionViewState } from './state';
+import { backgroundChildId, initialSessionState, type AssistantItem, type SessionViewState } from './state';
 import { subagentEntries } from './overviewModel';
 
 const S = '11111111-1111-4111-8111-111111111111';
@@ -172,6 +172,28 @@ describe('subagents', () => {
     card = assistants(s)[0]!.tools[0]!;
     expect(card).toMatchObject({ completed: true, isError: true });
     expect(card.child).toMatchObject({ status: 'failed', summary: 'failed hard' });
+  });
+
+  it('ignores non-background subagent outputs and arbitrary UUIDs in tool_completed', () => {
+    expect(
+      backgroundChildId('subagent', JSON.stringify({ status: 'spawned', mode: 'background', child_session_id: CHILD })),
+    ).toBe(CHILD);
+    expect(
+      backgroundChildId('invoke_subagent', JSON.stringify({ status: 'spawned', mode: 'background', conversationId: CHILD })),
+    ).toBe(CHILD);
+    expect(
+      backgroundChildId('subagent', JSON.stringify({ status: 'completed', mode: 'foreground', child_session_id: CHILD })),
+    ).toBeNull();
+    expect(backgroundChildId('subagent', JSON.stringify({ child_session_id: CHILD }))).toBeNull();
+    expect(backgroundChildId('subagent', `Finished reviewing request ${CHILD}.`)).toBeNull();
+
+    const s = run([
+      { type: 'tool_started', session_id: S, message_id: M1, call_id: 'fg', tool_name: 'subagent', arguments: { agent: 'reviewer' } },
+      { type: 'tool_completed', session_id: S, message_id: M1, call_id: 'fg', is_error: false, output: `Completed request ${CHILD}` },
+    ]);
+    const card = assistants(s)[0]!.tools[0]!;
+    expect(card.completed).toBe(true);
+    expect(card.child).toBeUndefined();
   });
 });
 

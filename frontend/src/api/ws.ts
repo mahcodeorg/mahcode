@@ -373,7 +373,7 @@ export class MahcodeSocket {
     const state = getAuthState(this.authKey);
     if (state.kind === 'ok') return false;
     this.clearRetry();
-    this.watchSet.dispose();
+    if (state.kind === 'token_rejected') this.watchSet.dispose();
     if (this.state !== 'closed') this.setState('closed');
     if (state.kind === 'throttled') {
       this.retryTimer = setTimeout(() => {

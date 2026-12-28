@@ -58,8 +58,12 @@ export function BranchPicker({
     reqIdRef.current += 1;
     setStatus(null);
     setOpen(false);
+    setBusy(false);
     setError(null);
     void refresh();
+    return () => {
+      reqIdRef.current += 1;
+    };
   }, [sessionId, refresh]);
 
   useEffect(() => {
@@ -77,27 +81,32 @@ export function BranchPicker({
 
   const checkout = async (branch: string) => {
     if (actionDisabled || branch === status.current_branch) return;
+    const reqId = ++reqIdRef.current;
     setBusy(true);
     setError(null);
     try {
       const next = await api.checkoutSessionBranch(sessionId, branch);
+      if (reqId !== reqIdRef.current) return;
       setStatus(next);
       setOpen(false);
     } catch (err) {
+      if (reqId !== reqIdRef.current) return;
       setError(formatBranchError(err, 'Failed to switch branch'));
     } finally {
-      setBusy(false);
+      if (reqId === reqIdRef.current) setBusy(false);
     }
   };
 
   const createWorktree = async () => {
     if (actionDisabled) return;
+    const reqId = ++reqIdRef.current;
     setBusy(true);
     setError(null);
     try {
       const res = await api.createSessionWorktree(sessionId, {
         base_branch: status.current_branch ?? undefined,
       });
+      if (reqId !== reqIdRef.current) return;
       setStatus(res.git);
       onSessionChanged(res.session);
       if (res.created_new_session && onSelectSession) {
@@ -105,9 +114,10 @@ export function BranchPicker({
       }
       setOpen(false);
     } catch (err) {
+      if (reqId !== reqIdRef.current) return;
       setError(formatBranchError(err, 'Failed to create worktree'));
     } finally {
-      setBusy(false);
+      if (reqId === reqIdRef.current) setBusy(false);
     }
   };
 

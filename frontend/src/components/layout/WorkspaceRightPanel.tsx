@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { RightPanelTab } from '../../api/uiState';
 
@@ -25,12 +25,13 @@ export function WorkspaceRightPanel({
   focusedSessionId?: string | null;
   onOpenSession?: (sessionId: string) => void;
 }) {
+  const client = useMemo(() => api.workspaceClient(), [api]);
   return (
     <Suspense fallback={null}>
       <RightPanel
         key={workspaceId}
         workspaceId={workspaceId}
-        client={api.workspaceClient()}
+        client={client}
         baseBranch={baseBranch}
         initialTab={initialTab}
         onClose={onClose}

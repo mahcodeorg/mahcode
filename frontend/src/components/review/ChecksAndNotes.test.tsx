@@ -9,6 +9,7 @@ import type { PrCheck, PrInfo, ReviewNote } from '../../api/gitReview';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { createLatestRequestGuard } from './asyncGuard';
 import { ChangesTab } from './ChangesTab';
+import { shouldRenderNoteAtTarget } from './ChangesDiffPanel';
 import {
   ChecksTab,
   classifyCheckOutcome,
@@ -285,5 +286,30 @@ describe('Diff gutter note popover & inline markers', () => {
     expect(html).toContain('data-testid="inline-note-popover"');
     expect(html).toContain('Add note for the agent');
     expect(html).toContain('Check rounding');
+  });
+
+  it('renders inline note markers and popovers only once on in-place edits sharing a line number', () => {
+    expect(shouldRenderNoteAtTarget({ line: 10, kind: 'add', oldNo: null, newNo: 10 }, new Set([10]))).toBe(true);
+    expect(shouldRenderNoteAtTarget({ line: 10, kind: 'del', oldNo: 10, newNo: null }, new Set([10]))).toBe(false);
+    expect(shouldRenderNoteAtTarget({ line: 10, kind: 'del', oldNo: 10, newNo: null }, new Set([11]))).toBe(true);
+
+    const inPlaceDiff = {
+      ...diffFixture,
+      diff: 'diff --git a/src/a.ts b/src/a.ts\nindex 1111111..2222222 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n-const a = 1;\n+const a = 2;\n export { a };\n',
+    };
+    const html = renderToStaticMarkup(
+      <ChangesTab
+        workspaceId="ws-1"
+        initialSnapshot={{
+          status: statusFixture,
+          selected: { path: 'src/a.ts', scope: 'unstaged' },
+          diff: inPlaceDiff,
+          notes: [{ ...NOTES[0]!, id: 'note-inplace', path: 'src/a.ts', line: 1, start_line: null }],
+          noteDraft: { startLine: null, line: 1, body: 'Draft on line 1' },
+        }}
+      />,
+    );
+    expect(html.split('data-testid="inline-note-note-inplace"').length - 1).toBe(1);
+    expect(html.split('data-testid="inline-note-popover"').length - 1).toBe(1);
   });
 });
