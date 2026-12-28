@@ -58,7 +58,7 @@ const baseBot: BotView = {
   compacting: false,
 } as unknown as BotView;
 
-function renderPane(record: SessionRecord, bot: BotView | null = null): string {
+function renderPane(record: SessionRecord, bot: BotView | null = null, desktopTabs = false): string {
   return renderToStaticMarkup(
     <SessionPane
       api={api}
@@ -71,6 +71,7 @@ function renderPane(record: SessionRecord, bot: BotView | null = null): string {
       onOpenMenu={() => undefined}
       onSessionChanged={() => undefined}
       bot={bot}
+      desktopTabs={desktopTabs}
     />,
   );
 }
@@ -90,5 +91,15 @@ describe('SessionPane during a compaction known only from the record', () => {
     expect(html).not.toMatch(/<textarea[^>]*disabled=""/);
     expect(html).not.toContain('chat is locked');
     expect(html).not.toContain('progress-card');
+  });
+
+  it.each([
+    ['record.compacting', { ...baseRecord, compacting: true }, null],
+    ['bot.compacting', { ...baseRecord, compacting: false }, { ...baseBot, compacting: true }],
+  ])('shows a clickable Compacting badge in desktopTabs mode (%s)', (_name, record, bot) => {
+    stubLocalStorage();
+    const html = renderPane(record, bot, true);
+    expect(html).toContain('aria-label="Inspect live compaction"');
+    expect(html).toContain('Compacting');
   });
 });
