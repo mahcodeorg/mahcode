@@ -1,4 +1,4 @@
-/** Pure paging decisions for the transcript scroller (kept DOM-free so they are unit-testable). */
+/** Paging and wheel-pin helpers for the transcript scroller. */
 
 /** Slack, in px, below which the transcript counts as not filling the viewport. */
 const FILL_SLACK = 120;
@@ -54,7 +54,7 @@ export function shouldUnpinOnWheel(
   if (deltaY >= 0 || scroller.scrollHeight <= scroller.clientHeight || scroller.scrollTop <= 0) {
     return false;
   }
-  let node = target instanceof HTMLElement ? target : null;
+  let node: Element | null = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
   while (node && node !== scroller) {
     if (node.scrollHeight > node.clientHeight && node.scrollTop > 0) {
       const overflowY = getComputedStyle(node).overflowY;

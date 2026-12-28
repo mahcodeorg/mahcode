@@ -130,9 +130,11 @@ describe('Transcript bottom pin', () => {
     const child = document.createElement('div');
     child.style.overflowY = 'auto';
     child.scrollTop = 50;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    child.appendChild(svg);
     t.scroller.appendChild(child);
     await act(async () => {
-      child.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
+      svg.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
     });
     t.size.scroll = 2600;
     await t.rerender([...items, { kind: 'user', key: 'u2', text: 'streaming chunk' }], true);
