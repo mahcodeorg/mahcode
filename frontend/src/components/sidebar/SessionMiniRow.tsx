@@ -82,7 +82,9 @@ export function SessionMiniRow({
   const quietState = state === 'idle' || state === 'done';
   // A session whose context is being summarized, handed off, or combined shows
   // what the daemon is doing instead of its usual status mark.
-  const activity = session.activity ?? (session.combining ? 'combining' : null);
+  const activity =
+    session.activity ??
+    (session.compacting ? 'compacting' : session.combining ? 'combining' : null);
   const combining = activity === 'combining';
   const combinePaused =
     combining &&

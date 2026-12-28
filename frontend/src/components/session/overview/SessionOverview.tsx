@@ -25,6 +25,7 @@ import {
 import { useSessionMcp } from '../../../session/useSessionMcp';
 import { Popover } from '../../ui/Popover';
 import { Spinner } from '../../ui/primitives';
+import { Elapsed } from '../Elapsed';
 import type { ChildRef } from '../tools/subagent';
 import type { BotSettingsTab } from './BotSettingsModal';
 import { OverviewCard, type OverviewData } from './OverviewCard';
@@ -181,11 +182,12 @@ export function useSessionOverview({
     [onOpenChild],
   );
 
-  const indicator = running ? (
-    <Spinner className="h-3 w-3 text-accent" />
-  ) : mcpFailed ? (
-    <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-label="An MCP server failed" />
-  ) : null;
+  const indicator =
+    running || compacting ? (
+      <Spinner className="h-3 w-3 text-accent" />
+    ) : mcpFailed ? (
+      <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-label="An MCP server failed" />
+    ) : null;
 
   const managedSessions = useMemo(
     () => (attachedSessions && bot ? attachedSessions.filter((s) => s.owner_session_id === bot.session_id) : []),
@@ -246,6 +248,21 @@ export function useSessionOverview({
   const isBot = Boolean(bot && botActions);
   const cardWidth = isBot ? BOT_CARD_WIDTH : CARD_WIDTH;
 
+  const openCompaction = useCallback(() => openDialog({ kind: 'compaction' }), [openDialog]);
+  const compactingBadge = compacting ? (
+    <button
+      type="button"
+      onClick={openCompaction}
+      aria-label="Inspect live compaction"
+      title="Inspect live compaction"
+      className="pointer-events-auto flex h-8 items-center gap-1.5 rounded-xl border border-border/60 bg-shell px-2.5 text-xs font-medium text-accent shadow-lg shadow-black/10 transition-colors hover:bg-raised hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))] dark:shadow-black/40"
+    >
+      <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-working" />
+      <span>Compacting</span>
+      {compactingSince !== null && <Elapsed since={compactingSince} />}
+    </button>
+  ) : null;
+
   let floating = null;
   let inset = 0;
   if (mode === 'floating') {
@@ -253,16 +270,19 @@ export function useSessionOverview({
     floating = (
       <div className="pointer-events-none absolute inset-y-0 right-0 z-[5] flex flex-col items-end p-4" style={{ width: collapsed ? undefined : cardWidth + 32 }}>
         {collapsed ? (
-          <button
-            type="button"
-            onClick={() => setCollapsedPersist(false)}
-            aria-label="Show session overview"
-            className="pointer-events-auto flex h-8 items-center gap-2 rounded-xl border border-border/60 bg-shell pl-3.5 pr-2.5 text-[13px] font-medium text-faint shadow-lg shadow-black/10 transition-colors hover:text-fg dark:shadow-black/40"
-          >
-            Overview
-            {indicator}
-            <ChevronDown className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {compactingBadge}
+            <button
+              type="button"
+              onClick={() => setCollapsedPersist(false)}
+              aria-label="Show session overview"
+              className="pointer-events-auto flex h-8 items-center gap-2 rounded-xl border border-border/60 bg-shell pl-3.5 pr-2.5 text-[13px] font-medium text-faint shadow-lg shadow-black/10 transition-colors hover:text-fg dark:shadow-black/40"
+            >
+              Overview
+              {indicator}
+              <ChevronDown className="h-4 w-4" />
+            </button>
+          </div>
         ) : (
           <div className="pointer-events-auto flex max-h-full min-h-0 w-full flex-col">
             {renderCard('floating', () => setCollapsedPersist(true))}
@@ -289,8 +309,8 @@ export function useSessionOverview({
           )}
         >
           <LayoutList className="h-[18px] w-[18px] max-[899px]:h-5 max-[899px]:w-5" />
-          {(running || mcpFailed) && (
-            <span className={clsx('absolute right-2 top-2 h-1.5 w-1.5 rounded-full max-[899px]:right-2.5 max-[899px]:top-2.5 max-[899px]:h-2.5 max-[899px]:w-2.5 max-[899px]:ring-2 max-[899px]:ring-panel', running ? 'pulse-dot bg-working' : 'bg-danger')} aria-hidden />
+          {(running || compacting || mcpFailed) && (
+            <span className={clsx('absolute right-2 top-2 h-1.5 w-1.5 rounded-full max-[899px]:right-2.5 max-[899px]:top-2.5 max-[899px]:h-2.5 max-[899px]:w-2.5 max-[899px]:ring-2 max-[899px]:ring-panel', running || compacting ? 'pulse-dot bg-working' : 'bg-danger')} aria-hidden />
           )}
         </button>
         {popoverOpen && (
@@ -318,7 +338,14 @@ export function useSessionOverview({
 
   /** Opens the same popover from elsewhere in the header; null while the card floats. */
   const openPopover = mode === 'popover' ? () => setPopoverOpen(true) : undefined;
-  const openCompaction = useCallback(() => openDialog({ kind: 'compaction' }), [openDialog]);
 
-  return { floating, headerButton, openPopover, openCompaction, dialogs, inset };
+  return {
+    floating,
+    headerButton,
+    compactingBadge: mode === 'popover' ? compactingBadge : null,
+    openPopover,
+    openCompaction,
+    dialogs,
+    inset,
+  };
 }

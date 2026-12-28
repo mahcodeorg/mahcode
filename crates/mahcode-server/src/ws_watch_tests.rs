@@ -83,3 +83,19 @@ fn lag_tells_the_client_to_reread_each_watched_session() {
         && m["type"] == "session_history_changed"
         && m["session_id"] == serde_json::json!(watched)));
 }
+
+#[test]
+fn compaction_events_are_global_for_sidebar_indicators() {
+    use super::is_global_event;
+    use mahcode_core::SystemEvent;
+    let session_id = SessionId::new();
+    assert!(is_global_event(&SystemEvent::CompactionStarted { session_id }));
+    assert!(is_global_event(&SystemEvent::CompactionCompleted {
+        session_id,
+        original_message_count: 10,
+        compacted_message_count: 6,
+        tokens_before: 1000,
+        tokens_after: 300,
+        summary: None,
+    }));
+}

@@ -55,6 +55,12 @@ describe('SessionMiniRow activity marker', () => {
     expect(html).toContain('Compacting');
   });
 
+  it('labels an active compaction from the compacting flag', () => {
+    const html = row({ compacting: true });
+    expect(html).toContain('data-testid="session-activity"');
+    expect(html).toContain('Compacting');
+  });
+
   it('shows no activity marker for an idle session', () => {
     const html = row({});
     expect(html).not.toContain('data-testid="session-activity"');
