@@ -1,0 +1,142 @@
+//! Dots, badges, chips, buttons and the full-pane note.
+
+use rune::{Align, Color, Cursor, El, Icon, IntoPressHandler, col, el, row, text};
+
+use super::theme::{radius, size, space};
+use super::{Theme, Tone, icons};
+
+/// The keyboard focus ring every control shows.
+pub fn focusable(control: El, theme: &Theme) -> El {
+    control
+        .focusable(true)
+        .focus_ring(2.0, 1.0, theme.accent)
+        .cursor(Cursor::Pointer)
+}
+
+pub fn dot(color: Color, side: f32) -> El {
+    el().size(side, side).radius(side / 2.0).fill(color)
+}
+
+/// An uppercase pill that names what a card is.
+pub fn badge(theme: &Theme, tone: Tone, icon: Option<&'static Icon>, label: &str) -> El {
+    let shades = theme.shades(tone);
+    let mut pill = row()
+        .h(20.0)
+        .px(space::S)
+        .gap(space::XS)
+        .shrink_by(0.0)
+        .radius(radius::PILL)
+        .center_y()
+        .fill(shades.pill)
+        .border(1.0, shades.pill_border);
+    if let Some(icon) = icon {
+        pill = pill.child(icons::view(icon, 12.0, shades.ink));
+    }
+    pill.child(
+        text(label.to_uppercase())
+            .font(theme.text(size::TINY, 600.0))
+            .color(shades.ink),
+    )
+}
+
+/// A round-ended state word, such as `completed`.
+pub fn status(theme: &Theme, tone: Tone, label: &str) -> El {
+    let shades = theme.shades(tone);
+    row()
+        .h(20.0)
+        .px(space::S)
+        .shrink_by(0.0)
+        .radius(radius::PILL)
+        .center_y()
+        .fill(shades.pill)
+        .border(1.0, shades.pill_border)
+        .child(
+            text(label.to_owned())
+                .font(theme.text(size::TINY, 550.0))
+                .color(shades.ink),
+        )
+}
+
+/// A small boxed piece of machine text: an id, a folder, a branch.
+pub fn chip(theme: &Theme, label: &str) -> El {
+    row()
+        .h(20.0)
+        .min_w(0.0)
+        .max_w(200.0)
+        .px(space::S)
+        .gap(space::XS)
+        .radius(radius::S)
+        .center_y()
+        .border(1.0, theme.border)
+        .child(
+            text(label.to_owned())
+                .font(theme.mono(size::TINY))
+                .color(theme.muted)
+                .truncate(),
+        )
+}
+
+pub fn icon_button<M>(
+    theme: &Theme,
+    key: &str,
+    icon: &'static Icon,
+    label: &str,
+    on_press: impl IntoPressHandler<M>,
+) -> El {
+    focusable(row(), theme)
+        .key(key.to_owned())
+        .size(28.0, 28.0)
+        .shrink_by(0.0)
+        .radius(radius::S)
+        .center()
+        .role("button")
+        .label(label.to_owned())
+        .hover_fill(theme.raised)
+        .on_press(on_press)
+        .child(icons::view(icon, 14.0, theme.muted))
+}
+
+pub fn button<M>(theme: &Theme, key: &str, label: &str, on_press: impl IntoPressHandler<M>) -> El {
+    focusable(row(), theme)
+        .key(key.to_owned())
+        .h(32.0)
+        .px(space::L)
+        .radius(radius::M)
+        .center()
+        .role("button")
+        .fill(theme.raised)
+        .border(1.0, theme.border)
+        .hover_fill(theme.border)
+        .on_press(on_press)
+        .child(
+            text(label.to_owned())
+                .font(theme.text(size::UI, 500.0))
+                .color(theme.fg),
+        )
+}
+
+/// A title and a hint in the middle of a pane.
+pub fn centered_note(theme: &Theme, title: &str, hint: &str) -> El {
+    let note = col()
+        .w_full()
+        .h_full()
+        .center()
+        .gap(space::S)
+        .padding(space::XL)
+        .child(
+            text(title.to_owned())
+                .font(theme.text(size::TITLE, 600.0))
+                .color(theme.fg),
+        );
+    if hint.is_empty() {
+        return note;
+    }
+    note.child(
+        text(hint.to_owned())
+            .font(theme.text(size::CARD, 400.0))
+            .color(theme.faint)
+            .wrap()
+            .max_w(380.0)
+            .align(Align::Center),
+    )
+}

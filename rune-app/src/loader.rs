@@ -12,6 +12,10 @@ const REFRESH: Duration = Duration::from_secs(5);
 pub fn fetch(source: &Source, request: Request) -> Reply {
     match request {
         Request::Bots => Reply::Bots(source.bots()),
+        Request::Access { bot_id, session_id } => Reply::Access {
+            requests: source.access(&bot_id),
+            session_id,
+        },
         Request::Messages { session_id, before } => {
             let page = source.messages(&session_id, before.as_deref());
             Reply::Messages {

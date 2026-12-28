@@ -37,3 +37,27 @@ pub fn day_label(stamp: &str, today: NaiveDate) -> String {
 pub fn today() -> NaiveDate {
     Local::now().date_naive()
 }
+
+/// How long until a stamp: `in 1h 12m`, `in 45m`, or `now`.
+pub fn countdown(stamp: &str) -> String {
+    let Some(target) = local(stamp) else {
+        return String::new();
+    };
+    let left = target.signed_duration_since(Local::now());
+    let minutes = left.num_minutes();
+    match (left.num_seconds(), minutes) {
+        (..=0, _) => "now".into(),
+        (_, 0) => "in <1m".into(),
+        (_, 1..60) => format!("in {minutes}m"),
+        (_, 60..1440) => format!("in {}h {}m", minutes / 60, minutes % 60),
+        _ => format!("in {}d {}h", minutes / 1440, minutes % 1440 / 60),
+    }
+}
+
+/// A stamp's clock time, with the day when that is not today.
+pub fn moment(stamp: &str) -> String {
+    match local(stamp) {
+        Some(t) if t.date_naive() != today() => t.format("%-d %b, %H:%M").to_string(),
+        _ => clock(stamp),
+    }
+}

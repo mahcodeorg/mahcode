@@ -3,9 +3,10 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{Cursor, El, MaintainVisibleContentPosition, ScrollSpec, col, icon, row, text};
+use rune::{El, MaintainVisibleContentPosition, ScrollSpec, col, row, text};
 
-use super::{State, Theme, avatar, composer, row as transcript_row, time, widgets};
+use super::kit::{self, avatar, icons, size, space};
+use super::{State, Theme, composer, sidebar, time, transcript};
 use crate::model::types::Bot;
 
 /// The widest the reading column gets.
@@ -18,7 +19,7 @@ pub fn column(narrow: bool) -> El {
     col()
         .w_full()
         .max_w(COLUMN)
-        .px(if narrow { 12.0 } else { 24.0 })
+        .px(if narrow { space::M } else { space::XL })
 }
 
 fn header(bot: &Bot, theme: &Theme, narrow: bool) -> El {
@@ -34,7 +35,7 @@ fn header(bot: &Bot, theme: &Theme, narrow: bool) -> El {
     };
     let mut names = col().grow(1.0).min_w(0.0).child(
         text(bot.name.clone())
-            .font(theme.text(14.5, 600.0))
+            .font(theme.text(size::BODY, 600.0))
             .color(theme.fg)
             .truncate(),
     );
@@ -46,29 +47,24 @@ fn header(bot: &Bot, theme: &Theme, narrow: bool) -> El {
         };
         names = names.child(
             text(subtitle)
-                .font(theme.text(12.0, 400.0))
+                .font(theme.text(size::SMALL, 400.0))
                 .color(color)
                 .truncate(),
         );
     }
-    let mut line = row().w_full().gap(10.0).center_y();
+    let mut line = row().w_full().gap(space::M).center_y();
     if narrow {
-        line = line.child(
-            row()
-                .key("back")
-                .size(36.0, 36.0)
-                .radius(8.0)
-                .center()
-                .role("button")
-                .label("Back to bots")
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .hover_fill(theme.raised)
-                .on_press(State::deselect)
-                .child(icon(&widgets::BACK, 18.0).color(theme.fg)),
-        );
+        line = line.child(kit::icon_button(
+            theme,
+            "back",
+            &icons::BACK,
+            "Back to bots",
+            State::deselect,
+        ));
     }
-    let line = line.child(avatar::view(bot, 32.0, theme)).child(names);
+    let line = line
+        .child(avatar::view(sidebar::face(bot), 32.0, theme))
+        .child(names);
     // Aligned with the reading column below it.
     row()
         .w_full()
@@ -79,32 +75,57 @@ fn header(bot: &Bot, theme: &Theme, narrow: bool) -> El {
         .child(column(narrow).child(line))
 }
 
+/// A long job that holds the chat: a summary for a model switch, or a compaction.
+fn working_card(bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
+    let (title, detail) = if bot.summarizing {
+        (
+            "Summarizing the chat for the new model",
+            "Messages wait until it is done.",
+        )
+    } else if bot.compacting {
+        ("Compacting the context", "Messages wait until it is done.")
+    } else {
+        return None;
+    };
+    let card = kit::progress(theme, title, detail, 2, 0);
+    Some(
+        row()
+            .key("working")
+            .w_full()
+            .justify_center()
+            .pb(space::S)
+            .child(column(narrow).child(card)),
+    )
+}
+
 pub fn view(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
     col()
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(header(bot, theme, narrow))
+        .child(header(bot, theme, narrow).key("chat-head"))
         .child(
             col()
+                .key("chat-body")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .child(body(s, bot, theme, narrow)),
         )
-        .child(composer::view(s, bot, theme, narrow))
+        .children(working_card(bot, theme, narrow))
+        .child(composer::view(s, bot, theme, narrow).key("composer"))
 }
 
 fn body(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
     if bot.private {
-        return widgets::centered_note(
+        return kit::centered_note(
             theme,
             "This chat is private",
             "It belongs to the person the bot is for.",
         );
     }
     let Some(chat) = s.chats.get(&bot.session_id) else {
-        return widgets::centered_note(theme, "Loading…", "");
+        return kit::centered_note(theme, "Loading…", "");
     };
     if !chat.loaded {
         return match &chat.error {
@@ -126,16 +147,21 @@ fn body(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
                         .wrap()
                         .max_w(440.0),
                 )
-                .child(widgets::button(theme, "retry-chat", "Try again", |s| {
-                    if let Some(id) = s.selected.clone() {
-                        s.select(&id);
-                    }
-                })),
-            None => widgets::centered_note(theme, "Loading…", ""),
+                .child(kit::button(
+                    theme,
+                    "retry-chat",
+                    "Try again",
+                    |s: &mut State| {
+                        if let Some(id) = s.selected.clone() {
+                            s.select(&id);
+                        }
+                    },
+                )),
+            None => kit::centered_note(theme, "Loading…", ""),
         };
     }
     if chat.rows.is_empty() {
-        return widgets::centered_note(
+        return kit::centered_note(
             theme,
             "No messages yet",
             &format!("Whatever you and {} say shows up here.", bot.name),
@@ -157,7 +183,7 @@ fn body(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
                 Cow::Borrowed(row.map_or("", |r| r.key.as_str()))
             },
             move |s: &State, i| match s.chats.get(&row_session).and_then(|c| c.rows.get(i)) {
-                Some(r) => transcript_row::view(s, r, &row_theme, narrow, today),
+                Some(r) => transcript::view(s, r, &row_theme, narrow, today),
                 None => col(),
             },
         )
@@ -165,7 +191,7 @@ fn body(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
         .on_visible_rows(|s: &mut State, range| range.start < PREFETCH_ROWS && s.load_older());
 
     let older = if chat.error.is_some() {
-        Some(widgets::button(
+        Some(kit::button(
             theme,
             "retry-older",
             "Could not load older messages. Retry",
@@ -180,7 +206,8 @@ fn body(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
                 .color(theme.faint),
         )
     };
-    let mut content = col().w_full().pt(12.0).pb(16.0);
+    // The last message stays clear of the composer.
+    let mut content = col().w_full().pt(space::M).pb(space::XL);
     if let Some(older) = older {
         content = content.child(row().w_full().pb(8.0).justify_center().child(older));
     }

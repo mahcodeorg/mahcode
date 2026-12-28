@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use super::api::{self, Client, PAGE_SIZE};
-use super::types::{Bot, Page};
+use super::types::{AccessRequest, Bot, Page};
 
 #[derive(Clone)]
 pub enum Source {
@@ -32,6 +32,18 @@ impl Source {
                 let body = std::fs::read_to_string(&path)
                     .map_err(|e| format!("{}: {e}", path.display()))?;
                 api::parse_bots(&body)
+            }
+        }
+    }
+
+    pub fn access(&self, bot_id: &str) -> Result<Vec<AccessRequest>, String> {
+        match self {
+            Source::Daemon(client) => client.access(bot_id),
+            Source::Fixtures(dir) => {
+                match std::fs::read_to_string(dir.join(format!("access_{bot_id}.json"))) {
+                    Ok(body) => api::parse_access(&body),
+                    Err(_) => Ok(Vec::new()),
+                }
             }
         }
     }

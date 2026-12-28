@@ -1,0 +1,62 @@
+//! Markdown in the app's style: selectable, links open in the browser.
+
+use rune::{Color, El, TextStyle, col, row, text};
+use rune_kit::Markdown;
+
+use super::theme::{radius, size, space};
+use super::{Theme, icons};
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Prose {
+    /// The smaller, softer text of a card.
+    pub card: bool,
+    /// A single newline breaks the line, as typed messages expect.
+    pub breaks: bool,
+}
+
+/// What stands in for a picture, which the app does not load.
+fn image(border: Color, ink: Color, style: TextStyle, alt: &str) -> El {
+    row()
+        .self_start()
+        .h(28.0)
+        .px(space::M)
+        .gap(space::S)
+        .radius(radius::S)
+        .center_y()
+        .border(1.0, border)
+        .child(icons::view(&icons::IMAGE, 14.0, ink))
+        .child(
+            text(if alt.is_empty() { "Image" } else { alt }.to_owned())
+                .font(style)
+                .color(ink)
+                .truncate(),
+        )
+}
+
+pub fn markdown<S: 'static>(theme: &Theme, key: &str, source: &str, prose: Prose) -> El {
+    let style = if prose.card {
+        &theme.card_markdown
+    } else {
+        &theme.markdown
+    };
+    let (border, ink) = (theme.border, theme.faint);
+    let caption = theme.text(size::SMALL, 400.0);
+    let document = Markdown::new(source)
+        .hard_breaks(prose.breaks)
+        .image_fallback(move |_, alt| Some(image(border, ink, caption, alt)))
+        .on_link_tx(|_: &mut S, url, tx| {
+            // Only web and mail links open; anything else in a chat stays text.
+            if ["http://", "https://", "mailto:"]
+                .iter()
+                .any(|scheme| url.starts_with(scheme))
+            {
+                let _ = tx.open_url(url);
+            }
+        });
+    let body = document
+        .render(style)
+        .key(format!("md-{key}"))
+        .w_full()
+        .min_w(0.0);
+    col().w_full().min_w(0.0).selectable(true).child(body)
+}

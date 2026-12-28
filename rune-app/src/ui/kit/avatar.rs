@@ -1,4 +1,4 @@
-//! Bot avatars: the web app's picture strips, bundled into the binary, or a coloured badge.
+//! Avatars: the web app's picture strips, bundled into the binary, or a coloured badge.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -7,11 +7,10 @@ use std::io::Cursor;
 use rune::{Color, El, Pixels, el, row, text};
 
 use super::Theme;
-use crate::model::types::Bot;
 
 macro_rules! strips {
     ($dir:literal: $($slug:literal),* $(,)?) => {
-        &[$(($slug, include_bytes!(concat!("../../../frontend/src/assets/", $dir, "/", $slug, ".webp")))),*]
+        &[$(($slug, include_bytes!(concat!("../../../../frontend/src/assets/", $dir, "/", $slug, ".webp")))),*]
     };
 }
 
@@ -61,19 +60,23 @@ pub fn picture(icon: &str) -> Option<(&'static str, &'static [u8])> {
     ROBOTS.get(index).or_else(|| ROBOTS.first()).copied()
 }
 
-/// The strip frame for a bot's state: idle, thinking, happy, question or sleepy.
-fn mood(bot: &Bot) -> usize {
-    if bot.compacting {
-        5
-    } else if bot.attention.is_some() {
-        4
-    } else if bot.running() {
-        2
-    } else if bot.unread {
-        3
-    } else {
-        0
-    }
+/// Which frame of the picture strip is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Mood {
+    #[default]
+    Idle = 0,
+    Thinking = 2,
+    Happy = 3,
+    Asking = 4,
+    Sleepy = 5,
+}
+
+/// Whose picture: the stored icon and colour, and the name for the fallback letter.
+pub struct Face<'a> {
+    pub name: &'a str,
+    pub icon: &'a str,
+    pub color: &'a str,
+    pub mood: Mood,
 }
 
 /// One frame of a strip, box-filtered down to [`KEPT`] pixels.
@@ -133,28 +136,27 @@ fn badge_color(name: &str, dark: bool) -> Color {
     rune::oklch(if dark { 0.55 } else { 0.6 }, 0.14, hue)
 }
 
-pub fn view(bot: &Bot, size: f32, theme: &Theme) -> El {
+pub fn view(face: Face, size: f32, theme: &Theme) -> El {
     let radius = (size * 0.28).round();
-    let tile = el().size(size, size).radius(radius);
-    match picture(&bot.icon).and_then(|(slug, bytes)| pixels(slug, bytes, mood(bot))) {
-        Some(picture) => tile.pixels(&picture),
-        None => {
-            let initial: String = bot
-                .name
-                .chars()
-                .take(1)
-                .flat_map(char::to_uppercase)
-                .collect();
-            row()
-                .size(size, size)
-                .radius(radius)
-                .center()
-                .fill(badge_color(&bot.color, theme.dark))
-                .child(
-                    text(initial)
-                        .font(theme.text(size * 0.44, 600.0))
-                        .color(Color::WHITE),
-                )
-        }
+    let picture =
+        picture(face.icon).and_then(|(slug, bytes)| pixels(slug, bytes, face.mood as usize));
+    if let Some(picture) = picture {
+        return el().size(size, size).radius(radius).pixels(&picture);
     }
+    let initial: String = face
+        .name
+        .chars()
+        .take(1)
+        .flat_map(char::to_uppercase)
+        .collect();
+    row()
+        .size(size, size)
+        .radius(radius)
+        .center()
+        .fill(badge_color(face.color, theme.dark))
+        .child(
+            text(initial)
+                .font(theme.text(size * 0.44, 600.0))
+                .color(Color::WHITE),
+        )
 }

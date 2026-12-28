@@ -40,11 +40,23 @@ pub struct Bot {
     /// The chat is hidden from the apps.
     #[serde(deserialize_with = "nullable")]
     pub private: bool,
+    /// `personal` for a bot that belongs to someone.
+    #[serde(deserialize_with = "nullable")]
+    pub kind: String,
+    #[serde(deserialize_with = "nullable")]
+    pub belongs_to: String,
+    /// The chat is being summarized for a model switch.
+    #[serde(deserialize_with = "nullable")]
+    pub summarizing: bool,
 }
 
 impl Bot {
     pub fn running(&self) -> bool {
         self.status == "running"
+    }
+
+    pub fn personal(&self) -> bool {
+        self.kind == "personal"
     }
 }
 
@@ -99,4 +111,20 @@ pub struct Page {
     pub messages: Vec<Message>,
     /// `x-has-more`: older messages exist.
     pub has_more: bool,
+}
+
+/// One folder a personal bot asked for, from `GET /api/bots/{id}/access`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AccessRequest {
+    pub path: String,
+    /// Read and change was asked for.
+    pub write: bool,
+    /// The bot's own words; empty while its chat is private.
+    #[serde(deserialize_with = "nullable")]
+    pub reason: String,
+    /// `pending`, `allowed`, `read_only`, `denied`, `expired` or `cancelled`.
+    pub status: String,
+    /// The chat message that told the bot the answer.
+    pub notice_id: Option<String>,
 }

@@ -12,7 +12,7 @@ use serde_json::json;
 const WIDE: (f32, f32) = (1200.0, 800.0);
 const PHONE: (f32, f32) = (390.0, 760.0);
 
-fn fixtures(name: &str) -> Source {
+fn write(name: &str, messages: serde_json::Value) -> Source {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let bots = json!([
@@ -21,6 +21,12 @@ fn fixtures(name: &str) -> Source {
         {"id": "b2", "session_id": "s2", "name": "Cook", "icon": "icon:coffee",
          "color": "amber", "status": "running", "unread": true}
     ]);
+    std::fs::write(dir.join("bots.json"), bots.to_string()).unwrap();
+    std::fs::write(dir.join("m_s1.json"), messages.to_string()).unwrap();
+    Source::Fixtures(dir)
+}
+
+fn fixtures(name: &str) -> Source {
     // 150 messages: the latest page, then two older ones.
     let messages: Vec<_> = (0..150)
         .map(|i| {
@@ -38,13 +44,7 @@ fn fixtures(name: &str) -> Source {
             })
         })
         .collect();
-    std::fs::write(dir.join("bots.json"), bots.to_string()).unwrap();
-    std::fs::write(
-        dir.join("m_s1.json"),
-        serde_json::to_string(&messages).unwrap(),
-    )
-    .unwrap();
-    Source::Fixtures(dir)
+    write(name, json!(messages))
 }
 
 struct Harness {
@@ -56,7 +56,10 @@ struct Harness {
 
 impl Harness {
     fn new(name: &str, size: (f32, f32)) -> Harness {
-        let source = fixtures(name);
+        Harness::over(fixtures(name), size)
+    }
+
+    fn over(source: Source, size: (f32, f32)) -> Harness {
         let (send, requests) = mpsc::channel();
         let mut state = State::new(source.name(), send);
         state.retry();
@@ -117,7 +120,7 @@ fn selecting_a_bot_opens_its_chat_at_the_bottom() {
     );
 
     let viewport = h.span("chat-s1").expect("chat is shown");
-    let last = h.span("m149:t").expect("the newest row is mounted");
+    let last = h.span("m149").expect("the newest row is mounted");
     assert!(
         last.1 <= viewport.1 + 0.5 && last.1 > viewport.1 - 40.0,
         "{last:?} {viewport:?}"
@@ -178,11 +181,20 @@ fn loading_older_messages_keeps_the_visible_message_in_place() {
 }
 
 #[test]
-fn a_tool_card_opens_on_click() {
+fn a_turn_opens_to_its_tool_cards_without_moving() {
     let mut h = Harness::new("tool", WIDE);
     h.open("bot-b1");
     h.serve();
-    let closed = h.span("m149:t").unwrap();
+    assert!(h.span("m149:t").is_none(), "folded");
+    let before = h.span("fold-turn:m149").expect("the Worked line").0;
+    h.open("fold-turn:m149");
+    let after = h.span("fold-turn:m149").unwrap().0;
+    assert!(
+        (after - before).abs() < 1.0,
+        "moved from {before} to {after}"
+    );
+    let closed = h.span("m149:t").expect("the tool card");
+
     h.open("line-m149:t");
     assert!(h.rt.state.expanded.contains("m149:t"));
     let opened = h.span("m149:t").unwrap();
@@ -190,6 +202,31 @@ fn a_tool_card_opens_on_click() {
         opened.1 - opened.0 > closed.1 - closed.0 + 40.0,
         "{closed:?} {opened:?}"
     );
+}
+
+#[test]
+fn opening_a_card_holds_its_top_in_place() {
+    let report = "A line of the report that is long enough to need clamping.\n\n".repeat(12);
+    let source = write(
+        "card",
+        json!([
+            {"id": "w", "role": "user", "created_at": "2026-03-01T10:00:00Z",
+             "content": format!("[worker \"W\" (abcdef123456) finished: completed]\n{report}")},
+            {"id": "a", "role": "assistant", "content": "Noted.",
+             "created_at": "2026-03-01T10:01:00Z"}
+        ]),
+    );
+    let mut h = Harness::over(source, WIDE);
+    h.open("bot-b1");
+    h.serve();
+    let before = h.span("card-w").expect("the card");
+    h.open("more-w");
+    let after = h.span("card-w").expect("still there");
+    assert!(
+        after.1 - after.0 > before.1 - before.0 + 100.0,
+        "{before:?} {after:?}"
+    );
+    assert!((after.0 - before.0).abs() < 1.0, "{before:?} {after:?}");
 }
 
 #[test]

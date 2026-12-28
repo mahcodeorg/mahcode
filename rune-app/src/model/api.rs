@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::types::{Bot, Message, Page};
+use super::types::{AccessRequest, Bot, Message, Page};
 
 /// How many messages one page asks for.
 pub const PAGE_SIZE: usize = 60;
@@ -13,6 +13,17 @@ pub fn parse_bots(body: &str) -> Result<Vec<Bot>, String> {
 
 pub fn parse_messages(body: &str) -> Result<Vec<Message>, String> {
     serde_json::from_str(body).map_err(|e| format!("unexpected messages response: {e}"))
+}
+
+pub fn parse_access(body: &str) -> Result<Vec<AccessRequest>, String> {
+    #[derive(serde::Deserialize)]
+    struct Access {
+        #[serde(default)]
+        requests: Vec<AccessRequest>,
+    }
+    serde_json::from_str::<Access>(body)
+        .map(|a| a.requests)
+        .map_err(|e| format!("unexpected access response: {e}"))
 }
 
 /// Path and query of one history page; `before` is the oldest message already held.
@@ -67,6 +78,10 @@ impl Client {
 
     pub fn bots(&self) -> Result<Vec<Bot>, String> {
         parse_bots(&self.get("/api/bots")?.0)
+    }
+
+    pub fn access(&self, bot_id: &str) -> Result<Vec<AccessRequest>, String> {
+        parse_access(&self.get(&format!("/api/bots/{bot_id}/access"))?.0)
     }
 
     pub fn messages(&self, session_id: &str, before: Option<&str>) -> Result<Page, String> {

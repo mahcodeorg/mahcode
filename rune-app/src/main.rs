@@ -1,5 +1,5 @@
 //! `mahcode-app [--url <daemon>] [--fixtures <dir>] [--bot <name>]`, plus Rune's headless flags
-//! (`--snap`, `--tree`, `--script`, `--size`, `--theme`).
+//! (`--snap`, `--tree`, `--script`, `--size`, `--theme`); `--gallery` shows the components.
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -7,8 +7,8 @@ use std::sync::mpsc;
 use mahcode_app::loader;
 use mahcode_app::model::api::Client;
 use mahcode_app::model::source::Source;
-use mahcode_app::ui::{self, Request, State};
-use rune::{App, AppSpec};
+use mahcode_app::ui::{self, Request, State, gallery};
+use rune::{App, AppSpec, Cx, El};
 
 const DEFAULT_URL: &str = "http://127.0.0.1:4040";
 
@@ -39,8 +39,21 @@ fn options(args: &[String], env_url: Option<String>) -> Options {
     }
 }
 
+fn spec<S: 'static>(title: &'static str, view: fn(&S, &mut Cx<S>) -> El) -> AppSpec<S> {
+    let mut spec = AppSpec::without_init(title, (1200.0, 820.0), view);
+    spec.min_size = Some((360.0, 480.0));
+    spec
+}
+
 fn main() {
     let args = rune::extra_args();
+    if args.iter().any(|a| a == "--gallery") {
+        App::new(spec("mahcode gallery", gallery::view))
+            .init(gallery::Gallery::default)
+            .app_id("mahcode-app-gallery")
+            .run();
+        return;
+    }
     let Options { source, bot } = options(args, std::env::var("MAHCODE_URL").ok());
 
     let (send, requests) = mpsc::channel();
@@ -64,9 +77,7 @@ fn main() {
         state.retry();
     }
 
-    let mut spec = AppSpec::without_init("mahcode", (1200.0, 820.0), ui::view);
-    spec.min_size = Some((360.0, 480.0));
-    let app = App::new(spec);
+    let app = App::new(spec("mahcode", ui::view));
     let handle = app.handle();
     std::thread::spawn(move || {
         loader::run(source, requests, move |reply| {

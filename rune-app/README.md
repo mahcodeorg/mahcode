@@ -13,7 +13,16 @@ cargo run --release -- --bot "Name"        # open one chat at start
 
 A fixtures folder holds `bots.json` (`GET /api/bots`) and `m_<session id>.json`
 (`GET /api/sessions/{id}/messages`), optionally with `m_<session id>.more` containing `true`.
+`access_<bot id>.json` (`GET /api/bots/{id}/access`) is optional and only read for personal bots.
 Keep real chats out of the repository.
+
+`demo/` is made-up data with every card (`--bot Cards`) and every Markdown element
+(`--bot Markdown`):
+
+```sh
+cargo run -- --fixtures demo --bot Cards
+cargo run -- --gallery              # each component of ui/kit in its states
+```
 
 Without a window (Rune's headless renderer, debug builds):
 
@@ -23,9 +32,15 @@ cargo run -- --fixtures <dir> --bot "Name" --snap shot.png --settle --size 1200x
 
 ## Layout of the code
 
-- `src/model/` — types, the HTTP client, paging and row building. No UI code.
+- `src/model/` — types, the HTTP client, paging, the card parsers (`cards.rs`, `mail.rs`) and row
+  building with turn folding (`rows.rs`). No UI code.
 - `src/loader.rs` — runs the reads off the UI thread.
-- `src/ui/` — the view. `theme.rs` carries the colours of `frontend/src/index.css`.
+- `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app
+  state. Colours, spacing, radii and type sizes live in `kit/theme.rs`, which carries the colours of
+  `frontend/src/index.css`.
+- `src/ui/transcript/` — maps transcript rows onto the kit. Which card a message gets follows
+  `frontend/src/components/session/Transcript.tsx`.
+- `src/ui/gallery.rs` — the `--gallery` page.
 
 Avatars are bundled from `frontend/src/assets/`.
 

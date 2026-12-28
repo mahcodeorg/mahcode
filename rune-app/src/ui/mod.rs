@@ -1,24 +1,24 @@
 //! The view: app state, what it asks the loader for, and the window's layout.
 
-mod avatar;
 mod chat;
 mod composer;
-mod row;
+pub mod gallery;
+pub mod kit;
 mod sidebar;
-mod theme;
-mod time;
-mod widgets;
+pub mod time;
+mod transcript;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
-use rune::{Cx, El, TextEdit, col, row};
+use rune::{Align, Color, Cx, El, TextEdit, col, el, row, text};
 
-use crate::model::transcript::{self, Row, Transcript};
-use crate::model::types::{Bot, Page};
+use crate::model::rows::{self, Row};
+use crate::model::transcript::Transcript;
+use crate::model::types::{AccessRequest, Bot, Page};
 
-pub use theme::Theme;
+pub use kit::Theme;
 
 /// Below this window width the list and the chat take turns.
 pub const NARROW: f32 = 700.0;
@@ -27,6 +27,11 @@ pub const NARROW: f32 = 700.0;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Bots,
+    /// A personal bot's folder requests.
+    Access {
+        bot_id: String,
+        session_id: String,
+    },
     Messages {
         session_id: String,
         before: Option<String>,
@@ -37,6 +42,10 @@ pub enum Request {
 #[derive(Debug)]
 pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
+    Access {
+        session_id: String,
+        requests: Result<Vec<AccessRequest>, String>,
+    },
     Messages {
         session_id: String,
         before: Option<String>,
@@ -54,11 +63,26 @@ pub struct Chat {
     pub error: Option<String>,
     /// Bumped whenever rows are inserted or replaced, so the list rereads their keys.
     pub revision: u64,
+    /// Turns the person opened.
+    pub open_turns: HashSet<String>,
+    pub access: Vec<AccessRequest>,
+    /// The daemon was working on the last turn when the rows were built.
+    running: bool,
 }
 
 impl Chat {
-    fn rebuild(&mut self) {
-        self.rows = transcript::rows(&self.transcript.messages, time::day_key);
+    fn rebuild(&mut self, session_id: &str, bots: &[Bot]) {
+        self.running = bots
+            .iter()
+            .any(|b| b.session_id == session_id && b.running());
+        let context = rows::Context {
+            bots,
+            session_id,
+            running: self.running,
+            open: &self.open_turns,
+            access: &self.access,
+        };
+        self.rows = rows::rows(&self.transcript.messages, &context, time::day_key);
         self.revision += 1;
     }
 }
@@ -131,6 +155,12 @@ impl State {
         if private {
             return;
         }
+        if opened && self.bot().is_some_and(Bot::personal) {
+            self.ask(Request::Access {
+                bot_id: bot_id.to_owned(),
+                session_id: session_id.clone(),
+            });
+        }
         let chat = self.chats.entry(session_id.clone()).or_default();
         if !chat.loading && (opened || !chat.loaded || chat.error.is_some()) {
             chat.loading = true;
@@ -176,6 +206,31 @@ impl State {
         self.load_older();
     }
 
+    /// Opens the chat of the bot that owns `session_id`, as a card's arrow does.
+    pub fn open_session(&mut self, session_id: &str) {
+        if let Some(id) = self
+            .bots
+            .iter()
+            .find(|b| b.session_id == session_id)
+            .map(|b| b.id.clone())
+        {
+            self.select(&id);
+        }
+    }
+
+    /// Opens or folds a turn's steps.
+    pub fn toggle_turn(&mut self, fold: &str) {
+        let Some(session_id) = self.bot().map(|b| b.session_id.clone()) else {
+            return;
+        };
+        if let Some(chat) = self.chats.get_mut(&session_id) {
+            if !chat.open_turns.remove(fold) {
+                chat.open_turns.insert(fold.to_owned());
+            }
+            chat.rebuild(&session_id, &self.bots);
+        }
+    }
+
     pub fn toggle(&mut self, key: &str) {
         if !self.expanded.remove(key) {
             self.expanded.insert(key.to_owned());
@@ -188,6 +243,25 @@ impl State {
                 self.bots = bots;
                 self.bots_loaded = true;
                 self.bots_error = None;
+                // A turn that started or ended changes what its rows show.
+                for (session_id, chat) in &mut self.chats {
+                    let running = self
+                        .bots
+                        .iter()
+                        .any(|b| &b.session_id == session_id && b.running());
+                    if chat.loaded && chat.running != running {
+                        chat.rebuild(session_id, &self.bots);
+                    }
+                }
+            }
+            Reply::Access {
+                session_id,
+                requests,
+            } => {
+                if let (Some(chat), Ok(requests)) = (self.chats.get_mut(&session_id), requests) {
+                    chat.access = requests;
+                    chat.rebuild(&session_id, &self.bots);
+                }
             }
             Reply::Bots(Err(error)) => self.bots_error = Some(error),
             Reply::Messages {
@@ -212,7 +286,7 @@ impl State {
                             chat.transcript = Transcript::from_page(page);
                             chat.loaded = true;
                         }
-                        chat.rebuild();
+                        chat.rebuild(&session_id, &self.bots);
                     }
                 }
             }
@@ -229,8 +303,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     if !s.bots_loaded {
         return root.child(match &s.bots_error {
-            Some(error) => widgets::unreachable(&theme, &s.source_name, error),
-            None => widgets::centered_note(&theme, "Connecting to mahcode…", ""),
+            Some(error) => unreachable(&theme, &s.source_name, error),
+            None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
         });
     }
     let body = if narrow {
@@ -241,7 +315,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         let main = match s.bot() {
             Some(bot) => chat::view(s, bot, &theme, false),
-            None => widgets::centered_note(
+            None => kit::centered_note(
                 &theme,
                 if s.bots.is_empty() {
                     "No bots yet"
@@ -262,4 +336,38 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(col().grow(1.0).min_w(0.0).h_full().child(main))
     };
     root.child(body)
+}
+
+/// The daemon did not answer; the loader keeps trying.
+fn unreachable(theme: &Theme, source: &str, error: &str) -> El {
+    let line = |s: String, size: f32, color: Color| {
+        text(s)
+            .font(theme.text(size, 400.0))
+            .color(color)
+            .wrap()
+            .w_full()
+            .max_w(440.0)
+            .align(Align::Center)
+    };
+    col()
+        .key("unreachable")
+        .w_full()
+        .h_full()
+        .center()
+        .gap(kit::space::M)
+        .padding(kit::space::XL)
+        .child(kit::dot(theme.danger, 10.0))
+        .child(
+            text("Cannot reach mahcode")
+                .font(theme.text(kit::size::TITLE, 600.0))
+                .color(theme.fg),
+        )
+        .child(line(
+            format!("Nothing answered at {source}. Trying again every few seconds."),
+            kit::size::CARD,
+            theme.muted,
+        ))
+        .child(line(error.to_owned(), kit::size::SMALL, theme.faint))
+        .child(el().h(kit::space::XS))
+        .child(kit::button(theme, "retry", "Try now", State::retry))
 }
