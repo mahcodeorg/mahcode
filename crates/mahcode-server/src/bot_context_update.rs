@@ -427,17 +427,31 @@ async fn run(state: &AppState, bot_id: &str, trigger: &'static str, slot: Slot) 
         return;
     }
     let mut guard = RunGuard::start(state, &bot, trigger, slot);
-    let result = update(state, &bot, trigger, &mut guard).await;
+    let result = update(state, &bot, &mut guard).await;
     if let Err(error) = &result {
         tracing::warn!(bot_id, %error, "bot context update failed");
     }
     guard.finish(result.err().map(|e| e.to_string()));
 }
 
+fn upto_row(history: &[Message], rows: &[Row], end: usize) -> usize {
+    if end == 0 {
+        return 0;
+    }
+    let last = &rows[end - 1];
+    let mut upto = history
+        .iter()
+        .position(|m| m.id.to_string() == last.0)
+        .map_or(history.len(), |i| i + 1);
+    while history.get(upto).is_some_and(|m| m.role == Role::Tool) {
+        upto += 1;
+    }
+    upto
+}
+
 async fn update(
     state: &AppState,
     bot: &BotRecord,
-    trigger: &'static str,
     guard: &mut RunGuard,
 ) -> Result<(), ServerError> {
     let history = load_full_history(&state.db, &bot.session_id)?;
@@ -452,8 +466,30 @@ async fn update(
     }
     if start >= end {
         if !at.built {
-            commit(state, bot, trigger, None, Vec::new(), true, guard)?;
+            commit(state, bot, None, Vec::new(), true, false, guard)?;
+            return Ok(());
         }
+        let items = state.db.context_items(&bot.id)?;
+        let chars = crate::bot_context::render(&items).chars().count();
+        if chars <= review::SOFT_TARGET_CHARS {
+            return Ok(());
+        }
+        let origins: HashSet<String> = state
+            .db
+            .list_message_origins_for_session(bot.session_id)?
+            .keys()
+            .map(ToString::to_string)
+            .collect();
+        let upto = upto_row(&history, &rows, end);
+        let recent = review::recent_sources(&history[..upto], &origins);
+        let said = dates::said_times(&history);
+        let model = crate::bot_compactor::resolve_compactor_model(
+            state,
+            bot.compactor_model.as_deref(),
+            None,
+            Some(bot.session_id),
+        )?;
+        run_clean_up_and_backstop(state, bot, &model, (&recent, &said), 1, guard).await?;
         return Ok(());
     }
     let origins: HashSet<String> = state
@@ -463,13 +499,7 @@ async fn update(
         .map(ToString::to_string)
         .collect();
     let last = &rows[end - 1];
-    let mut upto = history
-        .iter()
-        .position(|m| m.id.to_string() == last.0)
-        .map_or(history.len(), |i| i + 1);
-    while history.get(upto).is_some_and(|m| m.role == Role::Tool) {
-        upto += 1;
-    }
+    let upto = upto_row(&history, &rows, end);
     let recent = review::recent_sources(&history[..upto], &origins);
     let said = dates::said_times(&history);
     let wanted: HashSet<&str> = rows[start..end].iter().map(|r| r.0.as_str()).collect();
@@ -494,10 +524,10 @@ async fn update(
         commit(
             state,
             bot,
-            trigger,
             Some((&last.0, last.3)),
             Vec::new(),
             true,
+            false,
             guard,
         )?;
         return Ok(());
@@ -509,93 +539,180 @@ async fn update(
         Some(bot.session_id),
     )?;
     let total = chunks.len();
-    for (index, chunk) in chunks.into_iter().enumerate() {
-        let number = index + 1;
-        // Stop promptly if the feature was switched off or the bot deleted.
-        if !state
-            .db
-            .get_bot(&bot.id)?
-            .is_some_and(|b| b.context_enabled)
-        {
-            return Ok(());
-        }
-        guard.progress("reading", number, total);
-        let items = state.db.context_items(&bot.id)?;
-        let (input, aliases) = extract::extract_input(&items, chunk);
+    let mut committed_any = false;
+    let loop_result: Result<bool, ServerError> = async {
+        for (index, chunk) in chunks.into_iter().enumerate() {
+            let number = index + 1;
+            // Stop promptly if the feature was switched off or the bot deleted.
+            if !state
+                .db
+                .get_bot(&bot.id)?
+                .is_some_and(|b| b.context_enabled)
+            {
+                return Ok(false);
+            }
+            guard.progress("reading", number, total);
+            let items = state.db.context_items(&bot.id)?;
+            let (input, aliases) = extract::extract_input(&items, chunk);
 
-        guard.progress("extracting", number, total);
-        let raw = ask(
-            state,
-            bot.session_id,
-            &model,
-            (extract::EXTRACT_PROMPT, STREAM_IDLE_TIMEOUT),
-            &input,
-            extract::parse_edits,
-            |notice| guard.publish_progress("extracting", number, total, notice),
-        )
-        .await?;
-        let mut edits =
-            extract::validate(&raw, &items, &aliases, chunk, Utc::now().timestamp_millis());
-        if !edits.is_empty() {
-            guard.progress("verifying", number, total);
-            let supported = ask(
+            guard.progress("extracting", number, total);
+            let raw = ask(
                 state,
                 bot.session_id,
                 &model,
-                (extract::VERIFY_PROMPT, STREAM_IDLE_TIMEOUT),
-                &extract::verify_input(&edits),
-                extract::parse_supported,
-                |notice| guard.publish_progress("verifying", number, total, notice),
+                (extract::EXTRACT_PROMPT, STREAM_IDLE_TIMEOUT),
+                &input,
+                extract::parse_edits,
+                |notice| guard.publish_progress("extracting", number, total, notice),
             )
             .await?;
-            let mut n = 0;
-            edits.retain(|edit| {
-                n += 1;
-                let keep = supported.contains(&n);
-                if !keep {
-                    tracing::debug!(edit = ?edit.mutation.after, "bot context edit unsupported");
-                }
-                keep
-            });
-        }
+            let mut edits =
+                extract::validate(&raw, &items, &aliases, chunk, Utc::now().timestamp_millis());
+            if !edits.is_empty() {
+                guard.progress("verifying", number, total);
+                let supported = ask(
+                    state,
+                    bot.session_id,
+                    &model,
+                    (extract::VERIFY_PROMPT, STREAM_IDLE_TIMEOUT),
+                    &extract::verify_input(&edits),
+                    extract::parse_supported,
+                    |notice| guard.publish_progress("verifying", number, total, notice),
+                )
+                .await?;
+                let mut n = 0;
+                edits.retain(|edit| {
+                    n += 1;
+                    let keep = supported.contains(&n);
+                    if !keep {
+                        tracing::debug!(edit = ?edit.mutation.after, "bot context edit unsupported");
+                    }
+                    keep
+                });
+            }
 
-        guard.progress("saving", number, total);
-        let bookmark = if number == total {
-            (last.0.clone(), last.3)
-        } else {
-            let tail = &chunk[chunk.len() - 1];
-            (tail.id.clone(), tail.created_at)
-        };
-        let mutations = edits.into_iter().map(|e| e.mutation).collect();
-        commit(
-            state,
-            bot,
-            trigger,
-            Some((&bookmark.0, bookmark.1)),
-            mutations,
-            number == total,
-            guard,
-        )?;
+            guard.progress("saving", number, total);
+            let bookmark = if number == total {
+                (last.0.clone(), last.3)
+            } else {
+                let tail = &chunk[chunk.len() - 1];
+                (tail.id.clone(), tail.created_at)
+            };
+            let mutations = edits.into_iter().map(|e| e.mutation).collect();
+            commit(
+                state,
+                bot,
+                Some((&bookmark.0, bookmark.1)),
+                mutations,
+                number == total,
+                true,
+                guard,
+            )?;
+            committed_any = true;
+        }
+        Ok(true)
     }
-    // The page is saved; a failed clean-up only waits for the next update.
-    if let Err(error) = clean_up(state, bot, trigger, &model, (&recent, &said), total, guard).await
-    {
-        tracing::warn!(bot_id = %bot.id, %error, "bot context clean-up failed");
+    .await;
+    match loop_result {
+        Ok(true) => {
+            run_clean_up_and_backstop(state, bot, &model, (&recent, &said), total, guard).await?;
+            Ok(())
+        }
+        Ok(false) => {
+            if committed_any {
+                enforce_budget_backstop(state, bot, guard)?;
+            }
+            Ok(())
+        }
+        Err(error) => {
+            if committed_any
+                && let Err(backstop_err) = enforce_budget_backstop(state, bot, guard)
+            {
+                tracing::warn!(
+                    bot_id = %bot.id,
+                    error = %backstop_err,
+                    "bot context budget backstop failed after chunk error"
+                );
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Run mechanical `budget_archive()` as a hard safety net if still over `BUDGET_CHARS`.
+fn enforce_budget_backstop(
+    state: &AppState,
+    bot: &BotRecord,
+    guard: &mut RunGuard,
+) -> Result<(), ServerError> {
+    let chars = crate::bot_context::render(&state.db.context_items(&bot.id)?)
+        .chars()
+        .count();
+    if chars > crate::bot_context::BUDGET_CHARS {
+        let meta = WriteMeta {
+            actor: "bot",
+            trigger: guard.trigger,
+            bookmark: None,
+            completes_build: false,
+            skip_budget_archive: false,
+            note: false,
+            undoes: None,
+        };
+        let written = state.db.context_write(&bot.id, meta, |_| Ok(Vec::new()))?;
+        guard.count(&written.applied);
     }
     Ok(())
 }
 
-/// Look over the whole page and take off what no longer holds or helps.
-async fn clean_up(
+/// Run LLM clean-up (with one follow-up pass if pass 1 reduced the page and
+/// it is still over `BUDGET_CHARS`), then invoke mechanical `budget_archive()`
+/// only as a final safety net.
+async fn run_clean_up_and_backstop(
     state: &AppState,
     bot: &BotRecord,
-    trigger: &str,
     model: &str,
     (recent, said): (&[extract::Source], &dates::SaidTimes),
     chunks: usize,
     guard: &mut RunGuard,
 ) -> Result<(), ServerError> {
+    // The page is saved; a failed clean-up only waits for the next update.
+    match clean_up(state, bot, model, (recent, said), chunks, guard).await {
+        Ok(reduced) => {
+            if reduced {
+                let chars = crate::bot_context::render(&state.db.context_items(&bot.id)?)
+                    .chars()
+                    .count();
+                if chars > crate::bot_context::BUDGET_CHARS
+                    && let Err(error) =
+                        clean_up(state, bot, model, (recent, said), chunks, guard).await
+                {
+                    tracing::warn!(
+                        bot_id = %bot.id,
+                        %error,
+                        "bot context follow-up clean-up failed"
+                    );
+                }
+            }
+        }
+        Err(error) => {
+            tracing::warn!(bot_id = %bot.id, %error, "bot context clean-up failed");
+        }
+    }
+    enforce_budget_backstop(state, bot, guard)
+}
+
+/// Look over the whole page and take off what no longer holds or helps.
+/// Returns whether the rendered page length strictly decreased.
+async fn clean_up(
+    state: &AppState,
+    bot: &BotRecord,
+    model: &str,
+    (recent, said): (&[extract::Source], &dates::SaidTimes),
+    chunks: usize,
+    guard: &mut RunGuard,
+) -> Result<bool, ServerError> {
     let items = state.db.context_items(&bot.id)?;
+    let before_chars = crate::bot_context::render(&items).chars().count();
     let restored = state.db.context_restored_items(&bot.id)?;
     let now = Utc::now().timestamp_millis();
     let (input, aliases) = review::input(&items, &restored, recent, said, now);
@@ -604,7 +721,7 @@ async fn clean_up(
         .get_bot(&bot.id)?
         .is_some_and(|b| b.context_enabled);
     if aliases.is_empty() || !enabled {
-        return Ok(());
+        return Ok(false);
     }
     guard.progress("cleaning", chunks, chunks);
     let raw = ask(
@@ -619,14 +736,14 @@ async fn clean_up(
     .await?;
     let mut changes = review::validate(&raw, &items, &aliases, &restored, recent, said, now);
     if changes.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let supported = ask(
         state,
         bot.session_id,
         model,
         (review::REVIEW_VERIFY_PROMPT, REVIEW_IDLE_TIMEOUT),
-        &review::verify_input(&changes, recent),
+        &review::verify_input(&changes, recent, before_chars),
         extract::parse_supported,
         |notice| guard.publish_progress("cleaning", chunks, chunks, notice),
     )
@@ -636,12 +753,13 @@ async fn clean_up(
         n += 1;
         supported.contains(&n)
     });
-    let changes = review::cap(changes, aliases.len());
+    let changes = review::cap(changes, aliases.len(), before_chars);
     let meta = WriteMeta {
         actor: "bot",
-        trigger,
+        trigger: guard.trigger,
         bookmark: None,
         completes_build: false,
+        skip_budget_archive: true,
         note: false,
         undoes: None,
     };
@@ -659,23 +777,27 @@ async fn clean_up(
             .collect())
     })?;
     guard.count(&written.applied);
-    Ok(())
+    let after_chars = crate::bot_context::render(&state.db.context_items(&bot.id)?)
+        .chars()
+        .count();
+    Ok(after_chars < before_chars)
 }
 
 fn commit(
     state: &AppState,
     bot: &BotRecord,
-    trigger: &str,
     bookmark: Option<(&str, i64)>,
     mutations: Vec<crate::bot_context::Mutation>,
     completes_build: bool,
+    skip_budget_archive: bool,
     guard: &mut RunGuard,
 ) -> Result<(), ServerError> {
     let meta = WriteMeta {
         actor: "bot",
-        trigger,
+        trigger: guard.trigger,
         bookmark,
         completes_build,
+        skip_budget_archive,
         note: false,
         undoes: None,
     };

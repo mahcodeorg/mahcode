@@ -254,6 +254,7 @@ fn write_context(f: &Fixture, bot: &str, messages: &[MessageId]) {
             note,
             undoes: None,
             completes_build: true,
+            skip_budget_archive: false,
         };
         db.context_write(bot, meta, |_| Ok(vec![mutation])).unwrap();
     };

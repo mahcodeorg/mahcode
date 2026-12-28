@@ -38,6 +38,7 @@ fn write(fx: &Fixture, bot: &BotRecord, item: ContextItem) {
         note: false,
         undoes: None,
         completes_build: false,
+        skip_budget_archive: false,
     };
     fx.state
         .db
@@ -149,7 +150,6 @@ async fn age_alone_never_retires_what_is_protected_ruled_or_still_open() {
                 old,
             ),
             ("preferences", "Whenever a worker finishes, merge it", old),
-            ("decisions", "Only the owner can delete a bot", old),
             ("open_questions", "Remind me about the domain name", old),
             (
                 "open_questions",
@@ -173,7 +173,7 @@ async fn age_alone_never_retires_what_is_protected_ruled_or_still_open() {
         }
         write(&fx, &bot, item.clone());
     }
-    let proposed: Vec<Value> = (1..=10).map(|n| stale(&format!("i{n}"))).collect();
+    let proposed: Vec<Value> = (1..=9).map(|n| stale(&format!("i{n}"))).collect();
     update(&fx, &bot, json!(proposed)).await;
     assert!(
         active(&fx, &bot).iter().all(|a| *a),
@@ -184,6 +184,42 @@ async fn age_alone_never_retires_what_is_protected_ruled_or_still_open() {
         fx.calls(Kind::Verify).is_empty(),
         "nothing reached the judge"
     );
+}
+
+#[tokio::test]
+async fn rule_worded_allows_stale_decisions_while_protecting_standing_preferences() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let old = 500;
+    seed(
+        &fx,
+        &bot,
+        &[
+            ("decisions", "Only the modal shows a spinner on save", old),
+            ("decisions", "Every card must show its status badge", old),
+            ("decisions", "The header does not wrap on mobile", old),
+            ("preferences", "Always keep commits small", old),
+            ("preferences", "Only use cargo nextest locally", old),
+            ("key_facts", "a", old),
+            ("key_facts", "b", old),
+            ("key_facts", "c", old),
+            ("key_facts", "d", old),
+            ("key_facts", "e", old),
+        ],
+    );
+    update(
+        &fx,
+        &bot,
+        json!([
+            stale("i1"),
+            stale("i2"),
+            stale("i3"),
+            stale("i4"),
+            stale("i5"),
+        ]),
+    )
+    .await;
+    assert_eq!(active(&fx, &bot)[..5], [false, false, false, true, true]);
 }
 
 #[tokio::test]
@@ -227,7 +263,7 @@ async fn age_counts_from_the_message_not_from_the_reading() {
     assert_eq!(active(&fx, &bot), [false]);
     let asked = fx.calls(Kind::Review)[0].last().unwrap().content.clone();
     assert!(
-        asked.contains("(added 5d ago, last said 5d ago)"),
+        asked.contains("chars, added 5d ago, last said 5d ago)"),
         "{asked}"
     );
 }
