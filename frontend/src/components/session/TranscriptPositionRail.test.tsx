@@ -147,6 +147,7 @@ describe('TranscriptPositionRail component', () => {
     scrollTop?: number;
     scrollHeight?: number;
     clientHeight?: number;
+    sessionKey?: string | null;
   }) {
     const scrollRef = createRef<HTMLDivElement>();
     (scrollRef as { current: HTMLDivElement | null }).current = scrollEl;
@@ -167,6 +168,7 @@ describe('TranscriptPositionRail component', () => {
           turns={opts.turns}
           hasMoreHistory={opts.hasMoreHistory}
           onScrubTo={onScrubTo}
+          sessionKey={opts.sessionKey}
         />,
       );
     });
@@ -291,5 +293,67 @@ describe('TranscriptPositionRail component', () => {
       slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     });
     expect(onScrubTo).toHaveBeenLastCalledWith(1000);
+  });
+
+  it('keeps click/drag scrubbing working if setPointerCapture throws', () => {
+    const onScrubTo = vi.fn((top: number) => {
+      scrollEl.scrollTop = top;
+    });
+    renderRail({ turns: makeTurns(5), scrollTop: 0, scrollHeight: 1500, clientHeight: 500, onScrubTo });
+    const slider = host.querySelector('[role="slider"]') as HTMLElement;
+    const track = slider.firstElementChild as HTMLElement;
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 200,
+      left: 0,
+      right: 24,
+      width: 24,
+      height: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    slider.setPointerCapture = vi.fn(() => {
+      throw new DOMException('Invalid pointerId', 'NotFoundError');
+    });
+    slider.hasPointerCapture = vi.fn(() => true);
+    slider.releasePointerCapture = vi.fn(() => {
+      throw new DOMException('Invalid pointerId', 'InvalidStateError');
+    });
+
+    act(() => {
+      slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientY: 100, pointerId: 42 }));
+    });
+    expect(onScrubTo).toHaveBeenCalledWith(500);
+    expect(host.querySelector('[data-testid="rail-tooltip"]')).not.toBeNull();
+
+    act(() => {
+      slider.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientY: 160, pointerId: 42 }));
+    });
+    expect(onScrubTo).toHaveBeenLastCalledWith(800);
+
+    act(() => {
+      slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 42 }));
+    });
+    expect(host.querySelector('[data-testid="rail-tooltip"]')).toBeNull();
+  });
+
+  it('resets dragging, hover, and scroll-active state when sessionKey changes', () => {
+    const turns = makeTurns(5);
+    renderRail({ turns, sessionKey: 'session-a' });
+    const slider = host.querySelector('[role="slider"]') as HTMLElement;
+
+    act(() => {
+      scrollEl.dispatchEvent(new Event('scroll'));
+      slider.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientY: 50, pointerId: 1 }));
+    });
+    expect(host.querySelector('[data-testid="transcript-position-rail"]')?.className).toContain('opacity-100');
+    expect(host.querySelector('[data-testid="rail-tooltip"]')).not.toBeNull();
+
+    renderRail({ turns, sessionKey: 'session-b' });
+    const railAfter = host.querySelector('[data-testid="transcript-position-rail"]');
+    expect(railAfter?.className).toContain('opacity-35');
+    expect(host.querySelector('[data-testid="rail-tooltip"]')).toBeNull();
   });
 });

@@ -184,6 +184,14 @@ export function TranscriptPositionRail({
   }, []);
 
   useEffect(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
     setHovered(false);
     setDragging(false);
     setHoverRatio(null);
@@ -275,7 +283,11 @@ export function TranscriptPositionRail({
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Synthetic pointer events or detached targets may throw NotFoundError/InvalidStateError.
+    }
     const ratio = ratioFromClientY(e.clientY);
     setDragging(true);
     setHoverRatio(ratio);
@@ -291,8 +303,12 @@ export function TranscriptPositionRail({
   };
 
   const handlePointerEnd = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors for synthetic pointer events or detached targets.
     }
     setDragging(false);
   };
@@ -342,7 +358,7 @@ export function TranscriptPositionRail({
     <div
       data-testid="transcript-position-rail"
       className={clsx(
-        'group/rail absolute left-2.5 top-1/2 z-10 hidden h-[min(56%,22rem)] min-h-[7rem] -translate-y-1/2 select-none flex-col items-center transition-opacity duration-300 sm:left-3 sm:flex',
+        'group/rail absolute left-1 top-1/2 z-10 hidden h-[min(56%,22rem)] min-h-[7rem] -translate-y-1/2 select-none flex-col items-center transition-opacity duration-300 sm:left-1 sm:flex',
         active ? 'opacity-100' : 'opacity-35',
       )}
     >
@@ -407,7 +423,13 @@ export function TranscriptPositionRail({
             style={
               trackHeight > 0
                 ? { height: `${thumb.heightPx}px`, top: `${thumb.topPx}px` }
-                : { height: `${Math.max(MIN_THUMB_HEIGHT_PX, Math.round(metrics.thumbRatio * 100))}px`, top: `${thumbPercent}%` }
+                : {
+                    height: `${Math.min(100, Math.round(metrics.thumbRatio * 100))}%`,
+                    minHeight: `${MIN_THUMB_HEIGHT_PX}px`,
+                    maxHeight: '100%',
+                    top: `${thumbPercent}%`,
+                    transform: `translateY(-${thumbPercent}%)`,
+                  }
             }
             className={clsx(
               'pointer-events-none absolute rounded-full transition-[width,background-color] duration-150',
