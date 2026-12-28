@@ -67,6 +67,15 @@ const env = {
 for (const name of ['DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS']) delete env[name];
 const { WAYLAND_DISPLAY: _, ...swayEnv } = env;
 const sway = spawn('sway', ['-c', join(work, 'sway.conf')], { cwd: repo, env: swayEnv, stdio: 'ignore' });
+// An interrupted run must not leave a compositor or a browser behind.
+let chrome = null;
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    chrome?.kill();
+    sway.kill();
+    process.exit(1);
+  });
+}
 for (let i = 0; i < 100 && !existsSync(join(runtime, 'wayland-1')); i++) await sleep(100);
 if (process.env.ENGINE === 'webkit') {
   const words = process.argv.slice(2).join(' ').split(' ').filter(Boolean);
@@ -88,7 +97,7 @@ if (process.env.ENGINE === 'webkit') {
   server.close();
   process.exit(driver.exitCode ?? 1);
 }
-const chrome = spawn(
+chrome = spawn(
   process.env.CHROME ?? '/opt/google/chrome/chrome',
   ['--ozone-platform=wayland', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--enable-smooth-scrolling', '--no-first-run', '--password-store=basic', '--disable-extensions', '--disable-component-extensions-with-background-pages', 'about:blank'],
   { cwd: repo, env, stdio: 'ignore' },
