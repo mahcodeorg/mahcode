@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type WheelEvent } from 'react';
 import type { TranscriptItem, RetryNotice } from '../../session/state';
 import type { Turn } from '../../session/turns';
+import { anchorShift, captureAnchor, type ScrollAnchor } from './scrollAnchor';
 import { shouldAutoFill, shouldTrim, shouldUnpinOnWheel } from './transcriptPaging';
 import {
   computeVirtualWindow,
-  DEFAULT_TURN_HEIGHT,
   findPrependCount,
   pruneHeightCache,
   shiftWindowForPrepend,
@@ -33,36 +33,9 @@ function sameWindow(a: VirtualWindow, b: VirtualWindow): boolean {
   );
 }
 
-interface ScrollAnchor {
-  turnId: string;
-  offsetTop: number;
-}
-
-function captureAnchor(scrollEl: HTMLDivElement, listEl: HTMLDivElement | null): ScrollAnchor | null {
-  if (!listEl) return null;
-  const scrollRect = scrollEl.getBoundingClientRect();
-  for (let i = 0; i < listEl.children.length; i++) {
-    const child = listEl.children[i];
-    if (!(child instanceof HTMLElement)) continue;
-    const turnId = child.dataset.turnId;
-    if (!turnId) continue;
-    const rect = child.getBoundingClientRect();
-    if (rect.height > 0 && rect.bottom > scrollRect.top + 1) {
-      return { turnId, offsetTop: rect.top - scrollRect.top };
-    }
-  }
-  return null;
-}
-
-function findMountedTurn(listEl: HTMLDivElement | null, turnId: string): HTMLElement | null {
-  if (!listEl) return null;
-  for (let i = 0; i < listEl.children.length; i++) {
-    const child = listEl.children[i];
-    if (child instanceof HTMLElement && child.dataset.turnId === turnId) {
-      return child;
-    }
-  }
-  return null;
+/** Older pages load while at least this much is still above the reader. */
+function loadAheadPx(viewport: number): number {
+  return Math.max(3000, viewport * 4);
 }
 
 export function useTranscriptScroll({
@@ -97,10 +70,8 @@ export function useTranscriptScroll({
   const listRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
-  const prevFirstKeyRef = useRef<string | null>(null);
   const prevFirstTurnIdRef = useRef<string | null>(null);
   const anchorRef = useRef<ScrollAnchor | null>(null);
-  const prevScrollRef = useRef<{ scrollHeight: number; scrollTop: number }>({ scrollHeight: 0, scrollTop: 0 });
   const scrollTopRef = useRef(0);
   const viewportHeightRef = useRef(0);
   const listOffsetTopRef = useRef(0);
@@ -113,6 +84,7 @@ export function useTranscriptScroll({
   const turnIdsRef = useRef(turnIds);
   turnIdsRef.current = turnIds;
 
+  const prevFirstKeyRef = useRef<string | null>(null);
   const autoFillHeightRef = useRef(-1);
   const autoFillUnchangedRef = useRef(0);
   const programmaticScrollTopRef = useRef<number | null>(null);
@@ -120,7 +92,27 @@ export function useTranscriptScroll({
   const setScrollTopProgrammatically = (el: HTMLDivElement, top: number) => {
     el.scrollTop = top;
     programmaticScrollTopRef.current = Math.round(el.scrollTop);
+    scrollTopRef.current = el.scrollTop;
   };
+
+  const anchorHere = (el: HTMLDivElement) => {
+    anchorRef.current = captureAnchor(el, listRef.current);
+  };
+
+  /** The one correction after any layout change: stay at the bottom, or stay put. */
+  const holdPosition = (el: HTMLDivElement, prepended = false) => {
+    if (stickRef.current) {
+      setScrollTopProgrammatically(el, el.scrollHeight);
+    } else if (anchorRef.current) {
+      // With nothing mounted to hold (a jump into unmounted history), a prepend
+      // still moves the reader by what it added.
+      const shift = anchorShift(el, anchorRef.current) ?? (prepended ? el.scrollHeight - anchorRef.current.scrollHeight : 0);
+      if (Math.abs(shift) >= 0.5) setScrollTopProgrammatically(el, Math.max(0, el.scrollTop + shift));
+    }
+    anchorHere(el);
+  };
+  const holdPositionRef = useRef(holdPosition);
+  holdPositionRef.current = holdPosition;
 
   // Content can grow below an unpinned reader without any scroll event.
   const offerJump = (el: HTMLDivElement) => {
@@ -132,11 +124,10 @@ export function useTranscriptScroll({
     if (prevSessionIdRef.current === sessionId) return;
     prevSessionIdRef.current = sessionId;
     stickRef.current = true;
-    prevFirstKeyRef.current = null;
     prevFirstTurnIdRef.current = null;
+    prevFirstKeyRef.current = null;
     anchorRef.current = null;
     scrollTopRef.current = 0;
-    prevScrollRef.current = { scrollHeight: 0, scrollTop: 0 };
     setShowJump(false);
     heightsRef.current.clear();
     autoFillHeightRef.current = -1;
@@ -147,13 +138,8 @@ export function useTranscriptScroll({
 
   const handleLoadMoreClick = () => {
     if (loadingOlder || !hasMoreHistory) return;
-    const el = scrollRef.current;
-    if (el) {
-      scrollTopRef.current = el.scrollTop;
-      prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
-      anchorRef.current = captureAnchor(el, listRef.current);
-    }
     stickRef.current = false;
+    if (scrollRef.current) anchorHere(scrollRef.current);
     autoFillHeightRef.current = -1;
     autoFillUnchangedRef.current = 0;
     onLoadMoreRef.current?.();
@@ -219,17 +205,20 @@ export function useTranscriptScroll({
     }
     const prevTop = scrollTopRef.current;
     scrollTopRef.current = el.scrollTop;
-    prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
-    anchorRef.current = captureAnchor(el, listRef.current);
+    // Correct what changed since the last capture before anchoring anew.
+    if (!stickRef.current && anchorRef.current) holdPosition(el);
+    else anchorHere(el);
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distanceFromBottom < 96;
-    const scrolledUp = !isProgrammatic && el.scrollTop < prevTop - 1;
+    // Content shrinking below a pinned reader moves the view up too, but leaves
+    // it at the very bottom; only the reader can move away from it.
+    const scrolledUp = !isProgrammatic && el.scrollTop < prevTop - 1 && distanceFromBottom > 1;
     if (scrolledUp) stickRef.current = false;
     else if (distanceFromBottom <= 16) stickRef.current = true;
     else if (!nearBottom) stickRef.current = false;
     setShowJump(!nearBottom);
     syncWindow();
-    if (!isProgrammatic && el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
+    if (!isProgrammatic && !stickRef.current && el.scrollTop < loadAheadPx(el.clientHeight) && hasMoreHistory && !loadingOlder) {
       onLoadMore?.();
     } else if (
       !isProgrammatic &&
@@ -251,60 +240,19 @@ export function useTranscriptScroll({
     if (!el) return;
     pruneHeightCache(heightsRef.current, turnIds);
 
-    // Measure mounted turns synchronously before paint so newly revealed overscan turns
-    // and pre-virtualized turns have exact heights before ResizeObserver fires.
+    // Measure mounted turns before paint so the window is computed from real heights.
     const listEl = listRef.current;
-    const scrollRect = el.getBoundingClientRect();
-    let mountScrollDelta = 0;
-    if (listEl) {
-      for (let i = 0; i < listEl.children.length; i++) {
-        const child = listEl.children[i];
-        if (!(child instanceof HTMLElement)) continue;
-        const turnId = child.dataset.turnId;
-        if (!turnId) continue;
-        const elRect = child.getBoundingClientRect();
-        if (elRect.height <= 0) continue;
-        const newHeight = Math.round(elRect.height);
-        const oldHeight = heightsRef.current.get(turnId);
-        if (oldHeight === newHeight) continue;
-        heightsRef.current.set(turnId, newHeight);
-        if (!stickRef.current && elRect.bottom <= scrollRect.top + 1) {
-          if (oldHeight !== undefined) {
-            mountScrollDelta += newHeight - oldHeight;
-          } else if (effectiveVirtual) {
-            mountScrollDelta += newHeight - DEFAULT_TURN_HEIGHT;
-          }
-        }
-      }
+    for (const child of listEl?.children ?? []) {
+      const turnId = (child as HTMLElement).dataset.turnId;
+      const height = Math.round(child.getBoundingClientRect().height);
+      if (turnId && height > 0) heightsRef.current.set(turnId, height);
     }
-
     const firstKey = items[0]?.key ?? null;
-    if (stickRef.current) {
-      setScrollTopProgrammatically(el, el.scrollHeight);
-    } else if (prevFirstKeyRef.current && firstKey && firstKey !== prevFirstKeyRef.current) {
-      // Preserve viewport anchor seamlessly when older messages are prepended or trimmed.
-      const anchor = anchorRef.current;
-      const anchorEl = anchor ? findMountedTurn(listEl, anchor.turnId) : null;
-      const anchorRect = anchorEl ? anchorEl.getBoundingClientRect() : null;
-      if (anchor && anchorRect && anchorRect.height > 0) {
-        const shift = anchorRect.top - scrollRect.top - anchor.offsetTop;
-        if (shift !== 0) {
-          setScrollTopProgrammatically(el, Math.max(0, el.scrollTop + shift));
-        }
-      } else {
-        const delta = el.scrollHeight - prevScrollRef.current.scrollHeight;
-        setScrollTopProgrammatically(el, Math.max(0, prevScrollRef.current.scrollTop + delta));
-      }
-    } else if (mountScrollDelta !== 0) {
-      setScrollTopProgrammatically(el, Math.max(0, el.scrollTop + mountScrollDelta));
-    }
-
+    holdPosition(el, prevFirstKeyRef.current !== null && firstKey !== prevFirstKeyRef.current);
+    prevFirstKeyRef.current = firstKey;
     offerJump(el);
     scrollTopRef.current = el.scrollTop;
-    prevFirstKeyRef.current = firstKey;
     prevFirstTurnIdRef.current = turnIds[0] ?? null;
-    prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
-    anchorRef.current = captureAnchor(el, listEl);
     const sbw = Math.max(0, el.offsetWidth - el.clientWidth);
     if (sbw !== scrollbarWidthRef.current) {
       scrollbarWidthRef.current = sbw;
@@ -332,6 +280,9 @@ export function useTranscriptScroll({
       }
       autoFillHeightRef.current = el.scrollHeight;
       onLoadMoreRef.current?.();
+    } else if (!stickRef.current && loaded && hasMoreHistory && !loadingOlder && el.scrollTop < loadAheadPx(el.clientHeight)) {
+      // A reader at the very top sends no more scroll events: keep loading ahead of them.
+      onLoadMoreRef.current?.();
     }
   }, [items, turnIds, startIndex, endIndex, effectiveVirtual, running, retry, loaded, hasMoreHistory, loadingOlder]);
 
@@ -341,10 +292,9 @@ export function useTranscriptScroll({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       viewportHeightRef.current = el.clientHeight;
-      if (stickRef.current) {
-        setScrollTopProgrammatically(el, el.scrollHeight);
-        scrollTopRef.current = el.scrollTop;
-      }
+      // Also covers content that changes without a render of this hook (images, unfolding).
+      holdPositionRef.current(el);
+      offerJump(el);
       const sbw = Math.max(0, el.offsetWidth - el.clientWidth);
       if (sbw !== scrollbarWidthRef.current) {
         scrollbarWidthRef.current = sbw;
@@ -353,6 +303,7 @@ export function useTranscriptScroll({
       syncWindowRef.current();
     });
     observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => observer.disconnect();
   }, []);
 
@@ -362,41 +313,19 @@ export function useTranscriptScroll({
     const observer = new ResizeObserver((entries) => {
       const scrollEl = scrollRef.current;
       if (!scrollEl) return;
-      const scrollRect = scrollEl.getBoundingClientRect();
       let anyChanged = false;
-      let scrollDelta = 0;
-
       for (const entry of entries) {
         const target = entry.target as HTMLElement;
         const turnId = target.dataset.turnId;
-        if (!turnId) continue;
         const measured = entry.borderBoxSize?.[0]?.blockSize ?? target.getBoundingClientRect().height;
-        if (measured <= 0) continue;
-        const newHeight = Math.round(measured);
-        const oldHeight = heightsRef.current.get(turnId);
-        if (oldHeight === newHeight) continue;
-        heightsRef.current.set(turnId, newHeight);
+        if (!turnId || measured <= 0 || heightsRef.current.get(turnId) === Math.round(measured)) continue;
+        heightsRef.current.set(turnId, Math.round(measured));
         anyChanged = true;
-
-        if (!stickRef.current) {
-          const elRect = target.getBoundingClientRect();
-          if (elRect.bottom <= scrollRect.top + 1) {
-            scrollDelta += newHeight - (oldHeight ?? DEFAULT_TURN_HEIGHT);
-          }
-        }
       }
 
       if (!anyChanged) return;
-      if (stickRef.current) {
-        setScrollTopProgrammatically(scrollEl, scrollEl.scrollHeight);
-        scrollTopRef.current = scrollEl.scrollTop;
-      } else if (scrollDelta !== 0) {
-        setScrollTopProgrammatically(scrollEl, Math.max(0, scrollEl.scrollTop + scrollDelta));
-        scrollTopRef.current = scrollEl.scrollTop;
-      }
+      holdPositionRef.current(scrollEl);
       offerJump(scrollEl);
-      prevScrollRef.current = { scrollHeight: scrollEl.scrollHeight, scrollTop: scrollEl.scrollTop };
-      anchorRef.current = captureAnchor(scrollEl, listRef.current);
       syncWindowRef.current();
     });
     turnObserverRef.current = observer;
@@ -445,6 +374,7 @@ export function useTranscriptScroll({
     setScrollTopProgrammatically(el, scrollTop);
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     stickRef.current = distanceFromBottom <= 16;
+    anchorRef.current = captureAnchor(el, listRef.current);
     setShowJump(distanceFromBottom >= 96);
     syncWindowRef.current();
   }, []);

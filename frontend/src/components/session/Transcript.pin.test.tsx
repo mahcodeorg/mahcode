@@ -156,4 +156,29 @@ describe('Transcript bottom pin', () => {
     expect(button()).not.toBeNull();
     await t.unmount();
   });
+
+  // Closing the activity details or folding a turn: the browser clamps scrollTop,
+  // which arrives as a scroll event that moved up.
+  it('stays pinned when content shrinks at the bottom', async () => {
+    const t = await mount();
+    await t.scroll(1400);
+    t.size.scroll = 1700;
+    await t.scroll(1100);
+    t.size.scroll = 2400;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'later' }]);
+    expect(t.scroller.scrollTop).toBe(2400);
+    await t.unmount();
+  });
+
+  it('still unpins on a 2px scroll up right after content shrank', async () => {
+    const t = await mount();
+    await t.scroll(1400);
+    t.size.scroll = 1700;
+    await t.scroll(1100);
+    await t.scroll(1098);
+    t.size.scroll = 2400;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'later' }]);
+    expect(t.scroller.scrollTop).toBe(1098);
+    await t.unmount();
+  });
 });

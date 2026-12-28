@@ -39,7 +39,7 @@ function RemoteImage({ src, alt }: { src: string; alt?: string }) {
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} aria-label={`Open image ${alt ?? ''}`.trim()} className="inline-block max-w-full cursor-zoom-in align-top">
-        <img src={src} alt={alt ?? ''} className="max-h-64 max-w-full object-contain" loading="lazy" />
+        <img src={src} alt={alt ?? ''} className="max-h-64 max-w-full object-contain" />
       </button>
       {open && <Lightbox url={src} onClose={() => setOpen(false)} />}
     </>

@@ -8,7 +8,7 @@ import type { MahcodeSocket } from '../api/ws';
 import { newId } from '../lib/id';
 import { nextQueued, type sessionReducer } from './reducer';
 import { SessionStore } from './sessionStore';
-import { HISTORY_PAGE_SIZE, startSessionSync, type SessionSync } from './sessionSync';
+import { HISTORY_PAGE_SIZE, OLDER_PAGE_SIZE, startSessionSync, type SessionSync } from './sessionSync';
 import { childrenToReconcile, lookupChildren, reconcileEvents } from './reconcileChildren';
 
 export interface SessionController {
@@ -217,7 +217,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     loadingOlderRef.current = true;
     setLoadingOlder(true);
     api
-      .listMessagesPage(sessionId, HISTORY_PAGE_SIZE, before)
+      .listMessagesPage(sessionId, OLDER_PAGE_SIZE, before)
       .then(({ messages, hasMore }) => {
         if (generation !== generationRef.current || store.getState().oldestMessageId !== before) return;
         dispatch({ type: 'prepend_history', messages, hasMore, now: Date.now() });

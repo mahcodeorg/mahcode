@@ -41,6 +41,7 @@ import { QuietToolGroup } from './tools/QuietToolGroup';
 import { SessionEmptyState } from './SessionEmptyState';
 import { TranscriptPositionRail } from './TranscriptPositionRail';
 import { useTranscriptScroll } from './useTranscriptScroll';
+import { stableTurnKeys } from './turnKeys';
 import { ErrorText } from '../ui/ErrorText';
 
 export { SessionStoreContext };
@@ -138,9 +139,14 @@ export function Transcript({
     () => projectTurns(items, { running: running && !summarizing, turnStartedAt: activity?.turnStartedAt ?? null }),
     [items, running, summarizing, activity?.turnStartedAt],
   );
-  const turnIds = useMemo(() => turns.map((turn) => turn.id), [turns]);
+  const knownKeysRef = useRef<ReadonlyMap<string, string>>(new Map());
+  const turnIds = useMemo(() => {
+    const { keys, known } = stableTurnKeys(turns, knownKeysRef.current);
+    knownKeysRef.current = known;
+    return keys;
+  }, [turns]);
   const scroll = useTranscriptScroll({ items, turns, turnIds, sessionId, running, retry, loaded, hasMoreHistory, loadingOlder, onLoadMore, onTrimToLatest, onScrollbarWidth });
-  const { scrollRef, listWrapRef, listRef, showJump, visibleTurns, topSpacerPx, bottomSpacerPx, jump, handleScrubTo, handleLoadMoreClick } = scroll;
+  const { scrollRef, listWrapRef, listRef, showJump, visibleTurns, startIndex, topSpacerPx, bottomSpacerPx, jump, handleScrubTo, handleLoadMoreClick } = scroll;
   useEffect(() => setExpandedTurns({}), [sessionId]);
 
   const turnIdsRef = useRef(turnIds);
@@ -170,20 +176,23 @@ export function Transcript({
         <div className={clsx('px-4 py-6 sm:px-8', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
           <div className={clsx('mx-auto w-full', bot && loaded && items.length === 0 && !running ? 'max-w-[50rem]' : 'max-w-[46rem]')}>
           {(loadingOlder || hasMoreHistory) && items.length > 0 && (
-            <div className="mb-4 flex justify-center text-xs text-muted">
-              {loadingOlder ? (
-                <span className="flex items-center gap-2">
-                  <Spinner className="h-3.5 w-3.5" /> Loading earlier messages…
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleLoadMoreClick}
-                  className="rounded-md px-2.5 py-1 text-xs text-muted transition-colors hover:bg-raised hover:text-fg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-                >
-                  Load earlier messages
-                </button>
-              )}
+            // In the top padding and out of the flow: swapping or removing it moves nothing.
+            <div className="relative">
+              <div className="absolute inset-x-0 -top-5 flex h-5 items-center justify-center text-xs text-muted">
+                {loadingOlder ? (
+                  <span className="flex items-center gap-2">
+                    <Spinner className="h-3.5 w-3.5" /> Loading earlier messages…
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleLoadMoreClick}
+                    className="rounded-md px-2.5 py-0.5 text-xs text-muted transition-colors hover:bg-raised hover:text-fg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                  >
+                    Load earlier messages
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {!loaded && items.length === 0 && (
@@ -203,7 +212,8 @@ export function Transcript({
             {topSpacerPx > 0 && <div style={{ height: topSpacerPx }} aria-hidden="true" />}
             <WaitingContext.Provider value={waitingValue}>
             <div ref={listRef} className="space-y-5">
-              {visibleTurns.map((turn) => {
+              {visibleTurns.map((turn, index) => {
+                const turnKey = turnIds[startIndex + index]!;
                 const isRunning = turn.status === 'running';
                 const expandKey = turnExpandKey(turn);
                 const expanded = isRunning || Boolean(expandedTurns[expandKey]);
@@ -223,8 +233,8 @@ export function Transcript({
                   turn.status === 'interrupted' ||
                   turn.items.length > 0;
                 return (
-                  <ReplyToContext.Provider key={turn.id} value={turn.userItem?.originSessionId ?? null}>
-                  <div data-turn-id={turn.id} data-turn-status={turn.status} className="space-y-5">
+                  <ReplyToContext.Provider key={turnKey} value={turn.userItem?.originSessionId ?? null}>
+                  <div data-turn-id={turnKey} data-turn-status={turn.status} className="space-y-5">
                     {turn.userItem && (
                       <Row
                         item={turn.userItem}
@@ -234,7 +244,7 @@ export function Transcript({
                       />
                     )}
                     {showHeader && (
-                      <div className={failedErrors.length > 0 ? 'space-y-1.5' : undefined}>
+                      <div data-scroll-skip className={failedErrors.length > 0 ? 'space-y-1.5' : undefined}>
                         <TurnHeader
                           status={turn.status}
                           startedAt={turn.startedAt}
