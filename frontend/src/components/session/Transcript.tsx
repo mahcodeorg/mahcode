@@ -39,6 +39,7 @@ import { toolSegmentsWithMail } from './timeline/mailSegments';
 import { botMail, ManagerSessionContext } from './timeline/botMail';
 import { QuietToolGroup } from './tools/QuietToolGroup';
 import { SessionEmptyState } from './SessionEmptyState';
+import { TranscriptPositionRail } from './TranscriptPositionRail';
 import { shouldAutoFill, shouldTrim } from './transcriptPaging';
 import {
   computeVirtualWindow,
@@ -545,6 +546,16 @@ export function Transcript({
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   };
 
+  const handleScrubTo = useCallback((scrollTop: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setScrollTopProgrammatically(el, scrollTop);
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+    stickRef.current = nearBottom;
+    setShowJump(!nearBottom);
+    syncWindowRef.current();
+  }, []);
+
   const last = items[items.length - 1];
   const streamingVisible = last?.kind === 'assistant' && last.streaming;
 
@@ -667,6 +678,7 @@ export function Transcript({
           </div>
         </div>
       </div>
+      <TranscriptPositionRail scrollRef={scrollRef} turns={turns} hasMoreHistory={hasMoreHistory} onScrubTo={handleScrubTo} sessionKey={sessionId} />
       {showJump && (
         <button
           type="button"
