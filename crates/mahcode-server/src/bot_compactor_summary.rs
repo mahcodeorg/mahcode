@@ -22,6 +22,9 @@ use crate::utility_model::{CancelScope, base_model_id, failure, publish_retry, u
 
 const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const COMPACTION_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(600);
+/// Hard upper bound on an entire bot compaction (including retries, quality
+/// retry, and chunking) so a hung provider never blocks a bot or held messages.
+pub(crate) const BOT_COMPACTION_DEADLINE: Duration = Duration::from_secs(180);
 
 fn is_context_length_error(error: &ServerError) -> bool {
     let ServerError::UtilityModel(msg) = error else {
@@ -125,20 +128,58 @@ pub(crate) async fn summarize_older(
     previous: Option<&BotCheckpointRecord>,
     older: &[Message],
 ) -> Result<String, ServerError> {
-    let stop = CancelScope::register(session_id);
-    let prev_summary = previous.map(|cp| cp.summary.as_str());
-    let prev_created_at = previous.map(|cp| cp.created_at);
-    summarize_with_fallback(
+    summarize_older_with_deadline(
         state,
         session_id,
         selected_model_id,
         prompt,
-        prev_summary,
-        prev_created_at,
+        previous,
         older,
-        stop.token(),
+        BOT_COMPACTION_DEADLINE,
     )
     .await
+}
+
+pub(crate) async fn summarize_older_with_deadline(
+    state: &AppState,
+    session_id: SessionId,
+    selected_model_id: &str,
+    prompt: &str,
+    previous: Option<&BotCheckpointRecord>,
+    older: &[Message],
+    deadline: Duration,
+) -> Result<String, ServerError> {
+    let stop = CancelScope::register(session_id);
+    let prev_summary = previous.map(|cp| cp.summary.as_str());
+    let prev_created_at = previous.map(|cp| cp.created_at);
+    let span = tracing::info_span!("bot_compactor_summary", %session_id);
+    match tokio::time::timeout(
+        deadline,
+        tracing::Instrument::instrument(
+            summarize_with_fallback(
+                state,
+                session_id,
+                selected_model_id,
+                prompt,
+                prev_summary,
+                prev_created_at,
+                older,
+                stop.token(),
+            ),
+            span,
+        ),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => {
+            stop.token().cancel();
+            Err(ServerError::UtilityModel(format!(
+                "bot compactor timed out after {}s",
+                deadline.as_secs()
+            )))
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

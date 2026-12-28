@@ -225,3 +225,32 @@ async fn daemon_restart_recovers_running_session_and_releases_held_messages() {
         SessionStatus::Idle
     );
 }
+
+#[tokio::test]
+async fn compaction_deadline_aborts_hung_summary_and_returns_error() {
+    let fx = fixture();
+    let bot = fx.bot("deadline-timeout", false);
+    let sid = bot.session_id;
+    seed_large_history(&fx, sid, 4, 1_000);
+
+    // Gate the summary call indefinitely so it exceeds the compaction deadline.
+    let gate = Arc::new(Semaphore::new(0));
+    *fx.model.summary_gate.lock().unwrap() = Some(gate);
+
+    let older = crate::dispatch::load_session_history(&fx.state.db, &sid).unwrap();
+    let err = crate::bot_compactor_summary::summarize_older_with_deadline(
+        &fx.state,
+        sid,
+        "mock/model",
+        "Summarize.",
+        None,
+        &older,
+        Duration::from_millis(50),
+    )
+    .await
+    .expect_err("hung summary must fail at overall compaction deadline");
+    assert!(
+        err.to_string().contains("timed out"),
+        "expected timeout error, got: {err}"
+    );
+}

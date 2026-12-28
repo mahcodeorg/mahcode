@@ -307,7 +307,9 @@ impl UtilityCall {
                 error: retry.error.to_string(),
                 discard: streamed,
             };
+            let session_id = session_of(&self.request);
             tracing::warn!(
+                %session_id,
                 attempt = notice.attempt,
                 max_retries = notice.max_retries,
                 retry_in_seconds = notice.retry_in_seconds,

@@ -70,8 +70,12 @@ pub(crate) fn begin_user_stop(state: &AppState, id: SessionId) -> Result<Pending
 /// Synchronous half of a stop: latch, epoch bump and main-runner tokens.
 /// Callers that must order the stop against later commands on the same
 /// connection (the websocket) run this inline and spawn [`finish_stop`].
+/// Compaction-held messages are kept so they are still delivered once the
+/// compaction stops, never discarded.
 pub(crate) fn begin_stop(state: &AppState, id: SessionId) -> Result<PendingStop, ServerError> {
-    stop_tree(state, id, None)
+    let switching = crate::migration_state::active_migration(state, &id).is_some();
+    let keep = (crate::bot_compactor::is_compacting(&id) && !switching).then_some(id);
+    stop_tree(state, id, keep)
 }
 
 fn stop_tree(state: &AppState, id: SessionId, keep: Option<SessionId>) -> Result<PendingStop, ServerError> {

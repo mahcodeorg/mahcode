@@ -129,7 +129,8 @@ pub(crate) fn lower_output_cap(request: &mut CompletionRequest, error: &Provider
         .max_tokens
         .filter(|&cap| cap > FALLBACK_MAX_OUTPUT_TOKENS)
         .map(|_| FALLBACK_MAX_OUTPUT_TOKENS);
-    tracing::warn!(%error, cap = ?request.max_tokens, "summary output cap rejected");
+    let session_id = request.messages.first().map(|m| m.session_id);
+    tracing::warn!(?session_id, %error, cap = ?request.max_tokens, "summary output cap rejected");
     true
 }
 
