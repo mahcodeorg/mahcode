@@ -70,41 +70,52 @@ export function BotSchedulesTab({
   const [editing, setEditing] = useState<Automation | null>(null);
   const onSchedulesChangedRef = useRef(onSchedulesChanged);
   onSchedulesChangedRef.current = onSchedulesChanged;
+  const reqSeqRef = useRef(0);
+
+  useEffect(
+    () => () => {
+      reqSeqRef.current += 1;
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     try {
       const list = await api.listAutomations(undefined, botId);
+      if (seq !== reqSeqRef.current) return;
       const filtered = list.filter((a) => a.target_bot_id === botId);
       setSchedules(filtered);
       setError(null);
       onSchedulesChangedRef.current?.(filtered.length);
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
       setError((err as Error).message || 'Could not load schedules');
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [api, botId]);
 
   useEffect(() => {
     if (initialSchedules != null) return;
-    let active = true;
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     void (async () => {
       try {
         const list = await api.listAutomations(undefined, botId);
-        if (!active) return;
+        if (seq !== reqSeqRef.current) return;
         const filtered = list.filter((a) => a.target_bot_id === botId);
         setSchedules(filtered);
         setError(null);
       } catch (err) {
-        if (!active) return;
+        if (seq !== reqSeqRef.current) return;
         setError((err as Error).message || 'Could not load schedules');
       } finally {
-        if (active) setLoading(false);
+        if (seq === reqSeqRef.current) setLoading(false);
       }
     })();
     return () => {
-      active = false;
+      reqSeqRef.current += 1;
     };
   }, [api, botId, initialSchedules]);
 
@@ -113,17 +124,23 @@ export function BotSchedulesTab({
   useEffect(() => {
     if (seenKey.current === refreshKey) return;
     seenKey.current = refreshKey;
+    const seq = ++reqSeqRef.current;
     void (async () => {
       try {
         const list = await api.listAutomations(undefined, botId);
+        if (seq !== reqSeqRef.current) return;
         const filtered = list.filter((a) => a.target_bot_id === botId);
         setSchedules(filtered);
         // Close the editor when its schedule is gone.
         if (editing && !filtered.some((a) => a.id === editing.id)) setModalOpen(false);
       } catch (err) {
+        if (seq !== reqSeqRef.current) return;
         setError((err as Error).message || 'Could not load schedules');
       }
     })();
+    return () => {
+      reqSeqRef.current += 1;
+    };
   }, [api, botId, refreshKey, editing]);
 
   const openCreate = () => {

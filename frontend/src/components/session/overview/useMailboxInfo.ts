@@ -59,6 +59,10 @@ export function useMailboxInfo(api: ApiClient | undefined, socket: MahcodeSocket
   }, [client, botId]);
 
   useEffect(() => {
+    seqRef.current += 1;
+    setState({ info: null, supported: true, loadError: null });
+    setChecking(false);
+    setCheckResult(null);
     refresh();
     if (!botId || !socket) return () => void (seqRef.current += 1);
     const offMessage = socket.onMessage((message) => {

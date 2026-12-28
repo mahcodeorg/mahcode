@@ -64,15 +64,18 @@ export function useModelSwitch({
     (strategy: SwitchStrategy) => {
       if (!pending) return;
       const { candidateModel, pendingSend } = pending;
+      const seq = ++seqRef.current;
       setPending((prev) => (prev ? { ...prev, submitting: true, error: null } : null));
       api
         .updateSession(sessionId, { selected_model: candidateModel, migration_strategy: strategy })
         .then((updated) => {
+          if (seq !== seqRef.current) return;
           setPending(null);
           onChosen(updated, candidateModel);
           void deliver(pendingSend.text, pendingSend.attachments, candidateModel);
         })
         .catch((error: Error) => {
+          if (seq !== seqRef.current) return;
           setPending((prev) =>
             prev ? { ...prev, submitting: false, error: error.message || 'Failed to update session' } : null,
           );

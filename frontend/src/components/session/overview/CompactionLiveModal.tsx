@@ -63,6 +63,7 @@ export function CompactionLiveModal({
   const fetchedRef = useRef(false);
   const bufferedRef = useRef<SystemEvent[]>([]);
   const mountedRef = useRef(true);
+  const sessionSeqRef = useRef(0);
   const thinkingTouchedRef = useRef(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchorRef = useRef<{ startedAtMs: number; seq: number; receivedAt: number; elapsedMs: number } | null>(null);
@@ -82,10 +83,11 @@ export function CompactionLiveModal({
   }, []);
 
   const refreshLive = useCallback(() => {
+    const seq = sessionSeqRef.current;
     api
       .getCompactionLive(sessionId)
       .then((res) => {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || seq !== sessionSeqRef.current) return;
         recordAnchor(res.live);
         setLive((prev) => mergeLiveSnapshot(prev, res.live));
       })
@@ -95,17 +97,23 @@ export function CompactionLiveModal({
   }, [api, sessionId, recordAnchor]);
 
   useEffect(() => {
+    const seq = ++sessionSeqRef.current;
     mountedRef.current = true;
     fetchedRef.current = false;
     bufferedRef.current = [];
     anchorRef.current = null;
+    thinkingTouchedRef.current = false;
+    setLive(null);
+    setTab('live');
+    setThinkingOpen(false);
+    setPrevOpen(false);
     setLoading(true);
     setError(null);
 
     api
       .getCompactionLive(sessionId)
       .then((res) => {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || seq !== sessionSeqRef.current) return;
         let next = res.live;
         recordAnchor(next);
         const buffered = bufferedRef.current;
@@ -126,7 +134,7 @@ export function CompactionLiveModal({
         }
       })
       .catch((err: Error) => {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || seq !== sessionSeqRef.current) return;
         fetchedRef.current = true;
         bufferedRef.current = [];
         setError(err.message || 'Could not load compaction status');
@@ -135,6 +143,7 @@ export function CompactionLiveModal({
 
     if (!socket) {
       return () => {
+        sessionSeqRef.current += 1;
         mountedRef.current = false;
       };
     }
@@ -150,6 +159,7 @@ export function CompactionLiveModal({
       }
     });
     return () => {
+      sessionSeqRef.current += 1;
       mountedRef.current = false;
       off();
     };

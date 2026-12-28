@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../../../api/errors';
 import type { ApiClient } from '../../../api/http';
 import { saveMailbox, type MailboxInfo, type MailboxInput } from '../../../api/mailbox';
@@ -35,6 +35,14 @@ export function useAgentMailbox(api: ApiClient | undefined, botId: string | unde
   const [takenBy, setTakenBy] = useState<string | null>(null);
   const [takeOver, setTakeOver] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setEdits({});
+    setError(null);
+    setTakenBy(null);
+    setTakeOver(false);
+    setSaving(false);
+  }, [botId]);
 
   const saved = info ? fieldsOf(info) : null;
   const fields: Fields = { ...(saved ?? { enabled: false, file: '', branch: '', instructions: '' }), ...edits };

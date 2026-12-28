@@ -14,13 +14,20 @@ class FakeSocket {
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
+  sent: string[] = [];
   constructor(
     readonly url: string,
     readonly protocols?: string[],
   ) {
     FakeSocket.instances.push(this);
   }
-  send(): void {}
+  send(data: string): void {
+    this.sent.push(data);
+  }
+  open(): void {
+    this.readyState = FakeSocket.OPEN;
+    this.onopen?.();
+  }
   close(): void {
     this.readyState = 3;
   }
@@ -157,5 +164,46 @@ describe('MahcodeSocket auth handling', () => {
     expect(second.connectionState).toBe('closed');
     await vi.advanceTimersByTimeAsync(61_000);
     expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it('preserves watchSet subscriptions across 429 throttle and restores them on reconnect', async () => {
+    fetchMock.mockResolvedValue(json(429, { 'Retry-After': '10' }));
+    const s = connect();
+    const first = last();
+    first.open();
+    s.watch('s1');
+    first.fail();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getAuthState('srv').kind).toBe('throttled');
+
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(FakeSocket.instances).toHaveLength(2);
+    const second = last();
+    second.open();
+    const watches = second.sent
+      .map((raw) => JSON.parse(raw) as { command?: string; session_ids?: string[] })
+      .filter((msg) => msg.command === 'watch');
+    expect(watches.some((msg) => msg.session_ids?.includes('s1'))).toBe(true);
+  });
+
+  it('disposes watchSet subscriptions on 401 token_rejected', async () => {
+    fetchMock.mockResolvedValue(json(401));
+    const s = connect();
+    const first = last();
+    first.open();
+    s.watch('s1');
+    first.fail();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getAuthState('srv').kind).toBe('token_rejected');
+
+    clearTokenRejected('srv');
+    s.reconnectNow();
+    expect(FakeSocket.instances).toHaveLength(2);
+    const second = last();
+    second.open();
+    const watches = second.sent
+      .map((raw) => JSON.parse(raw) as { command?: string; session_ids?: string[] })
+      .filter((msg) => msg.command === 'watch');
+    expect(watches).toHaveLength(0);
   });
 });

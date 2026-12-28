@@ -1,9 +1,20 @@
 import { AlertTriangle, Loader2, X } from 'lucide-react';
+import { useMemo } from 'react';
 import type { GitDiffResponse, ReviewNote } from '../../api/gitReview';
+import { buildRows } from '../session/tools/diffRows';
 import { DiffView, type DiffLineTarget } from '../session/tools/DiffView';
 import type { FileDiffModel } from '../session/tools/fileChanges';
 import type { SelectedChange } from './ChangesFileList';
 import { InlineNoteMarker, InlineNotePopover, type NoteDraft } from './InlineNoteWidget';
+
+/** True when a review note/popover should render after this diff row (avoids duplicates on in-place edits). */
+export function shouldRenderNoteAtTarget(
+  target: DiffLineTarget,
+  newLineNumbers: ReadonlySet<number>,
+): boolean {
+  if (target.newNo !== null) return true;
+  return !newLineNumbers.has(target.line);
+}
 
 export interface ChangesDiffPanelProps {
   selected: SelectedChange;
@@ -41,7 +52,20 @@ export function ChangesDiffPanel({
   onCancelNote,
   onDeleteNote,
 }: ChangesDiffPanelProps) {
-  const renderAfterLine = (target: DiffLineTarget) => {
+  const modelNewLines = useMemo(
+    () =>
+      diffModels.map((model) => {
+        const set = new Set<number>();
+        for (const row of buildRows(model)) {
+          if (row.type === 'line' && row.newNo !== null) set.add(row.newNo);
+        }
+        return set;
+      }),
+    [diffModels],
+  );
+
+  const renderAfterLineFor = (newLineNumbers: ReadonlySet<number>) => (target: DiffLineTarget) => {
+    if (!shouldRenderNoteAtTarget(target, newLineNumbers)) return null;
     const lineNotes = fileNotes.filter((n) => n.line === target.line);
     const showPopover = noteDraft?.line === target.line;
     if (lineNotes.length === 0 && !showPopover) return null;
@@ -112,7 +136,7 @@ export function ChangesDiffPanel({
                   key={`${model.path}-${idx}`}
                   file={model}
                   onGutterAdd={onGutterAdd}
-                  renderAfterLine={renderAfterLine}
+                  renderAfterLine={renderAfterLineFor(modelNewLines[idx] ?? new Set())}
                 />
               ))}
             </div>

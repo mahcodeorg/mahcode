@@ -192,7 +192,15 @@ export function Transcript({
     programmaticScrollTopRef.current = Math.round(el.scrollTop);
   };
 
+  const prevSessionIdRef = useRef(sessionId);
   useEffect(() => {
+    if (prevSessionIdRef.current === sessionId) return;
+    prevSessionIdRef.current = sessionId;
+    stickRef.current = true;
+    prevFirstKeyRef.current = null;
+    scrollTopRef.current = 0;
+    prevScrollRef.current = { scrollHeight: 0, scrollTop: 0 };
+    setShowJump(false);
     setExpandedTurns({});
     heightsRef.current.clear();
     autoFillHeightRef.current = -1;

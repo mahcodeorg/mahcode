@@ -217,6 +217,8 @@ export function ChangesTab({
   );
 
   const handleSelectFile = (entry: ChangeEntry) => {
+    setNoteDraft(null);
+    setNoteError(null);
     if (selected?.path === entry.path && selected?.scope === entry.scope) {
       diffGuardRef.current.invalidate();
       setSelected(null);
@@ -269,6 +271,8 @@ export function ChangesTab({
       setCommitMessage('');
       setSelected(null);
       setDiff(null);
+      setNoteDraft(null);
+      setNoteError(null);
     } catch (err) {
       setCommitError(toGitReviewError(err).message);
     } finally {

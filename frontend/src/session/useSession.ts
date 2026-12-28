@@ -65,6 +65,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
 
   useEffect(() => {
     dispatch({ type: 'reset', sessionId });
+    modelRef.current = null;
     setLoadError(null);
     loadingOlderRef.current = false;
     setLoadingOlder(false);
@@ -248,8 +249,9 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     (key: string) => {
       const item = store.getState().items.find((i) => i.kind === 'user' && i.key === key && i.delivery === 'queued');
       if (!item || item.kind !== 'user') return;
-      dispatch({ type: 'remove_queued', key });
-      send(item.text, modelRef.current);
+      if (send(item.text, modelRef.current)) {
+        dispatch({ type: 'remove_queued', key });
+      }
     },
     [store, dispatch, send],
   );
