@@ -5,6 +5,7 @@
 //
 //   scripts/measure-transcript-scroll.mjs [filter]     e.g. "desktop fast 200"
 //   SHOTS=.tmp/shots takes screenshots of the layout with the 3D character instead.
+//   ENGINE=webkit measures wheel scrolling in WebKitGTK instead.
 //   CHROME=/path/to/chrome overrides the browser.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -67,6 +68,26 @@ for (const name of ['DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK', 'DBUS_
 const { WAYLAND_DISPLAY: _, ...swayEnv } = env;
 const sway = spawn('sway', ['-c', join(work, 'sway.conf')], { cwd: repo, env: swayEnv, stdio: 'ignore' });
 for (let i = 0; i < 100 && !existsSync(join(runtime, 'wayland-1')); i++) await sleep(100);
+if (process.env.ENGINE === 'webkit') {
+  const words = process.argv.slice(2).join(' ').split(' ').filter(Boolean);
+  const scenarios = ['slow', 'fast']
+    .flatMap((input) => [50, 200, 500].flatMap((delay) => ['', 'avatar', 'avatar-stream'].map((v) => [input, delay, v])))
+    .filter((s) => words.every((w) => [s[0], String(s[1]), s[2] || 'plain'].includes(w)));
+  const driver = spawn('python3', ['-I', join(repo, 'scripts', 'measure-transcript-scroll-webkit.py'), origin, JSON.stringify(scenarios)], {
+    cwd: repo,
+    env: { ...env, GDK_BACKEND: 'wayland' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  let out = '';
+  driver.stdout.on('data', (data) => (out += data));
+  await new Promise((done) => driver.on('close', done));
+  const [engine, ...results] = out.trim().split('\n').map((line) => JSON.parse(line));
+  console.log(engine?.engine);
+  console.table(Object.fromEntries(results.map(({ name, ...row }) => [name, row])));
+  sway.kill();
+  server.close();
+  process.exit(driver.exitCode ?? 1);
+}
 const chrome = spawn(
   process.env.CHROME ?? '/opt/google/chrome/chrome',
   ['--ozone-platform=wayland', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--enable-smooth-scrolling', '--no-first-run', '--password-store=basic', '--disable-extensions', '--disable-component-extensions-with-background-pages', 'about:blank'],
