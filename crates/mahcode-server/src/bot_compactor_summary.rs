@@ -1,7 +1,11 @@
 //! The model side of split-tail compaction: update the previous checkpoint with
 //! the older turns, and never let its content vanish.
 
+use std::future::Future;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use tokio::time::Instant;
 
 use mahcode_agent::summary_guard::{
     Baseline, CHECKPOINT_BUDGET_CHARS, baseline_from_messages, checkpoint_body, guarded_summary,
@@ -22,11 +26,64 @@ use crate::utility_model::{CancelScope, base_model_id, failure, publish_retry, u
 
 const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const COMPACTION_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(600);
-/// Hard upper bound on an entire bot compaction (including retries, quality
-/// retry, and chunking) so a hung provider never blocks a bot or held messages.
-/// Real compactions through a slow utility model took up to ~8 minutes, so the
-/// bound sits just above that; the 40-minute hang it guards against is far past it.
-pub(crate) const BOT_COMPACTION_DEADLINE: Duration = Duration::from_secs(600);
+/// How long a whole bot compaction may work (retries, quality retry and
+/// chunking included), so a hung provider never blocks a bot or held messages.
+/// Time waiting in the utility queue is not work. Measured auto compactions
+/// (turn end to checkpoint, queue included) had a median of 6 minutes, a 90th
+/// percentile of 9, two of 28 over 10 and a longest of 18, so a limit near 10
+/// would leave slow bots unable to compact. Twice this bounds the wall clock,
+/// queue and all.
+pub(crate) const BOT_COMPACTION_DEADLINE: Duration = Duration::from_secs(30 * 60);
+
+/// Time the running compaction's calls have spent queued.
+#[derive(Default)]
+struct QueueClock(Mutex<(Duration, Option<Instant>)>);
+
+impl QueueClock {
+    fn set_queued(&self, queued: bool) {
+        let mut clock = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        match (queued, clock.1) {
+            (true, None) => clock.1 = Some(Instant::now()),
+            (false, Some(since)) => *clock = (clock.0 + since.elapsed(), None),
+            _ => {}
+        }
+    }
+
+    fn queued(&self) -> Duration {
+        let clock = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        clock.0 + clock.1.map_or(Duration::ZERO, |since| since.elapsed())
+    }
+}
+
+tokio::task_local! {
+    static QUEUE_CLOCK: Arc<QueueClock>;
+}
+
+fn set_queued(session_id: SessionId, queued: bool) {
+    let _ = QUEUE_CLOCK.try_with(|clock| clock.set_queued(queued));
+    crate::compaction_live::set_queued(session_id, queued);
+}
+
+/// `future`'s output, or `None` once it has worked for `limit` or taken twice
+/// that in all.
+async fn within<F: Future>(limit: Duration, future: F) -> Option<F::Output> {
+    let clock = Arc::new(QueueClock::default());
+    let future = QUEUE_CLOCK.scope(Arc::clone(&clock), future);
+    tokio::pin!(future);
+    let started = Instant::now();
+    loop {
+        let elapsed = started.elapsed();
+        let left = limit
+            .saturating_sub(elapsed.saturating_sub(clock.queued()))
+            .min((limit * 2).saturating_sub(elapsed));
+        if left.is_zero() {
+            return None;
+        }
+        if let Ok(output) = tokio::time::timeout(left, &mut future).await {
+            return Some(output);
+        }
+    }
+}
 
 fn is_context_length_error(error: &ServerError) -> bool {
     let ServerError::UtilityModel(msg) = error else {
@@ -98,10 +155,10 @@ async fn request_summary(
                     }
                 }
                 UtilityEvent::Queued => {
-                    crate::compaction_live::set_queued(session_id, true);
+                    set_queued(session_id, true);
                 }
                 UtilityEvent::Dequeued => {
-                    crate::compaction_live::set_queued(session_id, false);
+                    set_queued(session_id, false);
                 }
                 UtilityEvent::Retrying(notice) => {
                     crate::compaction_live::set_retry(session_id, notice);
@@ -155,7 +212,7 @@ pub(crate) async fn summarize_older_with_deadline(
     let prev_summary = previous.map(|cp| cp.summary.as_str());
     let prev_created_at = previous.map(|cp| cp.created_at);
     let span = tracing::info_span!("bot_compactor_summary", %session_id);
-    match tokio::time::timeout(
+    match within(
         deadline,
         tracing::Instrument::instrument(
             summarize_with_fallback(
@@ -173,8 +230,8 @@ pub(crate) async fn summarize_older_with_deadline(
     )
     .await
     {
-        Ok(result) => result,
-        Err(_) => {
+        Some(result) => result,
+        None => {
             stop.token().cancel();
             Err(ServerError::UtilityModel(format!(
                 "bot compactor timed out after {}s",

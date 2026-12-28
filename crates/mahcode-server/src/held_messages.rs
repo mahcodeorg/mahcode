@@ -564,3 +564,7 @@ pub(crate) fn resume(state: &AppState) {
 #[cfg(test)]
 #[path = "held_messages_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "held_messages_loss_tests.rs"]
+mod loss_tests;

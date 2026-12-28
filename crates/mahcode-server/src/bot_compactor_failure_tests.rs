@@ -254,3 +254,71 @@ async fn compaction_deadline_aborts_hung_summary_and_returns_error() {
         "expected timeout error, got: {err}"
     );
 }
+
+/// The queue of this test server with its only slot taken.
+async fn busy_queue(fx: &Fixture) -> mahcode_agent::utility_queue::Permit {
+    let queue = crate::utility_model::queue(&fx.state);
+    queue.set_limit(1);
+    queue
+        .acquire(SessionId::new(), mahcode_agent::utility_queue::Urgency::waiting())
+        .await
+        .unwrap()
+}
+
+async fn summarize_within(
+    fx: &Fixture,
+    session_id: SessionId,
+    deadline: Duration,
+) -> Result<String, crate::ServerError> {
+    let older = crate::dispatch::load_session_history(&fx.state.db, &session_id).unwrap();
+    crate::bot_compactor_summary::summarize_older_with_deadline(
+        &fx.state,
+        session_id,
+        "mock/model",
+        "Summarize.",
+        None,
+        &older,
+        deadline,
+    )
+    .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn waiting_in_the_queue_does_not_use_up_the_compaction_deadline() {
+    let fx = fixture();
+    let sid = fx.bot("queued-summary", false).session_id;
+    seed_large_history(&fx, sid, 4, 1_000);
+    let slot = busy_queue(&fx).await;
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        drop(slot);
+    });
+    summarize_within(&fx, sid, Duration::from_secs(10))
+        .await
+        .expect("15 s in the queue is not work");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_compaction_that_never_leaves_the_queue_still_ends() {
+    let fx = fixture();
+    let sid = fx.bot("starved-summary", false).session_id;
+    seed_large_history(&fx, sid, 4, 1_000);
+    let _slot = busy_queue(&fx).await;
+    let started = tokio::time::Instant::now();
+    let err = summarize_within(&fx, sid, Duration::from_secs(10)).await.unwrap_err();
+    assert!(err.to_string().contains("timed out"), "{err}");
+    assert_eq!(started.elapsed().as_secs(), 20);
+}
+
+#[tokio::test]
+async fn a_bot_can_compact_again_after_a_failed_compaction() {
+    let fx = fixture();
+    let bot = fx.bot("retry-later", false);
+    seed_large_history(&fx, bot.session_id, 4, 1_000);
+    fx.model.fail_summary.store(true, Ordering::SeqCst);
+    compact_bot_session(&fx.state, &bot.id).await.unwrap_err();
+    assert!(!is_compacting(&bot.session_id));
+    fx.model.fail_summary.store(false, Ordering::SeqCst);
+    let outcome = compact_bot_session(&fx.state, &bot.id).await.unwrap();
+    assert!(!outcome.noop);
+}
