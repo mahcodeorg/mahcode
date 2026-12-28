@@ -34,7 +34,7 @@
       const key = node.textContent.slice(0, 48);
       if (key.includes('§') && !seen.has(key)) seen.set(key, r.top - box.top);
     }
-    return { top, seen };
+    return { top, seen, pinned: el.scrollHeight - top - el.clientHeight < 1 };
   };
 
   let last = performance.now();
@@ -53,6 +53,8 @@
           // Movement not explained by native scrolling: layout shift minus JS compensation.
           const shift = y + cur.top - (was + prev.top) - written;
           if (anchor === null) anchor = shift;
+          // A view still at the bottom is meant to follow a streaming reply.
+          if (prev.pinned && (cur.pinned || Math.abs(shift + written) < 0.5)) continue;
           if (Math.abs(shift) > Math.abs(worst)) worst = shift;
           // Text going up while the reader scrolls up is a visible jump.
           if (was - y > back) back = was - y;
