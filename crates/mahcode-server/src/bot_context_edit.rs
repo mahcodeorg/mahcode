@@ -115,7 +115,7 @@ fn checked(fields: &ItemFields, editor: Editor) -> Result<ItemFields, EditError>
     {
         return Err(invalid(
             "invalid_status",
-            "status must be active, done or outdated",
+            "status must be active, archived, done or outdated",
         ));
     }
     if let Some(text) = out.text.as_deref() {
@@ -244,8 +244,16 @@ pub(crate) fn patch(
             after.edited_by = meta(editor).actor.into();
         }
         after.updated_at = Utc::now().timestamp_millis();
+        // Brought back, or restated by the bot: it counts as just said, so
+        // neither the size cut nor age takes it straight off again. A value
+        // equal to `updated_at` would be read as no confirmation.
+        let restored = after.status == "active" && before.status != "active";
+        if restored || (editor == Editor::Bot && content_edit) {
+            after.confirmed_at = Some(after.updated_at - 1);
+        }
         outcome = Ok(after.clone());
         let action = match (after.status != before.status, after.status.as_str()) {
+            (true, "archived") => "archive",
             (true, "done") => "done",
             (true, "outdated") => "outdated",
             _ => "update",

@@ -38,6 +38,8 @@ pub struct BotPromptContext {
     pub git: bool,
     /// Whether long-term memory is exposed to agents.
     pub memory_enabled: bool,
+    /// Whether the bot keeps a Bot Context, and so has older facts to search.
+    pub context_enabled: bool,
     /// `Some(report_important_events)` when the bot can message over Telegram.
     pub telegram: Option<bool>,
     /// Whether the bot uses a `3d:*` avatar and can call `avatar_animate`.
@@ -69,6 +71,7 @@ pub fn bot_prompt_context(
             .map(|(other, owner)| (crate::personal::messages::plain(&other.name), owner))
             .collect(),
         has_3d_avatar: crate::avatar3d::model_id_of_icon(&bot.icon).is_some(),
+        context_enabled: bot.context_enabled,
     });
     let git = personal.is_none() && project.as_ref().is_some_and(|project| {
         crate::workspace_create::is_git_repo_blocking(std::path::Path::new(&project.path))
@@ -86,6 +89,7 @@ pub fn bot_prompt_context(
         git,
         memory_enabled: crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents,
         telegram,
+        context_enabled: bot.context_enabled,
         has_3d_avatar: crate::avatar3d::model_id_of_icon(&bot.icon).is_some(),
         mcp: McpLaunch::current(),
         personal,
@@ -161,6 +165,9 @@ pub fn format_bot_prompt_note_for(
     if bot.has_3d_avatar {
         note.push_str(&format!("- {AVATAR_ANIMATE_LINE}\n"));
     }
+    if let Some(recall) = recall_line(bot.context_enabled, true, bot.memory_enabled) {
+        note.push_str(&format!("- {recall}\n"));
+    }
     if let BotPromptTarget::External(engine) = target {
         let setup = bot.mcp.setup_instruction(engine);
         let appear = match engine {
@@ -172,6 +179,28 @@ pub fn format_bot_prompt_note_for(
         ));
     }
     note
+}
+
+/// Where a bot looks before saying it doesn't remember, naming only the
+/// searches it has: its own older facts, its chat, long-term memory.
+pub(crate) fn recall_line(facts: bool, chat: bool, memory: bool) -> Option<String> {
+    let tools: Vec<&str> = [
+        (facts, "`bot_context_search`"),
+        (chat, "`get_session_logs`"),
+        (memory, "`memory_search`"),
+    ]
+    .into_iter()
+    .filter_map(|(has, name)| has.then_some(name))
+    .collect();
+    let (first, rest) = tools.split_first()?;
+    let then = if rest.is_empty() {
+        String::new()
+    } else {
+        format!(" (then {})", rest.join(", "))
+    };
+    Some(format!(
+        "If the user refers to something that isn't in your context, look it up with {first}{then} before saying you don't remember."
+    ))
 }
 
 /// What a bot with Telegram on is told about it.

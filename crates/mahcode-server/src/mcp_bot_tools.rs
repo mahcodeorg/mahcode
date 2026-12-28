@@ -174,6 +174,9 @@ pub async fn call(
         "avatar_animate" => handle_avatar_animate(state, arguments, caller),
         "bot_context_get" | "bot_context_save" => resolve_target_bot(state, arguments, caller)
             .and_then(|bot| crate::mcp_bot_context_tools::call(state, name, arguments, &bot)),
+        // Only ever the caller's own: no argument names another bot.
+        "bot_context_search" => resolve_target_bot(state, &Map::new(), caller)
+            .and_then(|bot| crate::mcp_bot_context_tools::call(state, name, arguments, &bot)),
         _ => return None,
     };
     Some(result)

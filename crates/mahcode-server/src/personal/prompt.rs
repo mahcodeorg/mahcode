@@ -18,6 +18,8 @@ pub struct PersonalPrompt {
     pub others: Vec<(String, String)>,
     /// Whether the bot uses a `3d:*` avatar and can call `avatar_animate`.
     pub has_3d_avatar: bool,
+    /// Whether it keeps a Bot Context, and so has older facts to search.
+    pub context_enabled: bool,
 }
 
 /// Added while someone is paired with the bot on Telegram.
@@ -85,6 +87,13 @@ pub(crate) fn charter(
     }
     if telegram {
         note.push_str(&format!("{TELEGRAM_LINE}\n"));
+    }
+    if let Some(recall) = crate::engine_prompt::recall_line(
+        personal.context_enabled && permissions.memory,
+        permissions.allows(Permission::Mahcode) && !permissions.locked(),
+        memory_enabled && permissions.memory,
+    ) {
+        note.push_str(&format!("{recall}\n"));
     }
     if personal.has_3d_avatar {
         note.push_str(&format!("{}\n", crate::engine_prompt::AVATAR_ANIMATE_LINE));

@@ -30,7 +30,8 @@ pub(crate) fn need(name: &str) -> Need {
         | "run_skill" | "avatar_animate" => {
             Need::Nothing
         }
-        "bot_context_get" | "bot_context_save" | "memory_search" | "memory_remember" => {
+        "bot_context_get" | "bot_context_search" | "bot_context_save" | "memory_search"
+        | "memory_remember" => {
             Need::Switch(Memory)
         }
         "create_automation" | "list_automations" | "get_automation" | "update_automation"
