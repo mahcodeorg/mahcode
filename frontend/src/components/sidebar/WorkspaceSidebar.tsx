@@ -461,6 +461,8 @@ export function WorkspaceSidebar({
                         onReorderProjects: reorderProjects,
                         onMoveWorkspace: moveWorkspace,
                         botsByProject,
+                        botOrder,
+                        onMoveBot,
                         runningManagedByBot,
                         compactingSessionIds,
                         botSessionsById,
@@ -498,6 +500,8 @@ export function WorkspaceSidebar({
             onReorderProjects={reorderProjects}
             onMoveWorkspace={moveWorkspace}
             botsByProject={botsByProject}
+            botOrder={botOrder}
+            onMoveBot={onMoveBot}
             runningManagedByBot={runningManagedByBot}
             compactingSessionIds={compactingSessionIds}
             botSessionsById={botSessionsById}

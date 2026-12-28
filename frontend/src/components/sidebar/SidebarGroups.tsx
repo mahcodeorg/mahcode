@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { BotView } from '../../api/bots';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { WorkspaceRecord } from '../../api/workspaces';
@@ -6,6 +6,7 @@ import type { SidebarGroup } from '../../sidebar/workspaceTreeModel';
 import type { ClickModifiers } from './SessionMiniRow';
 import type { MenuPoint } from './sidebarActions';
 import { PROJECT_DRAG_TYPE, dropModeFromOffset, planProjectDrop, type ProjectDropMode } from '../../sidebar/projectReorder';
+import { byCreation } from './botOrder';
 import { ProjectGroupSection } from './ProjectGroupSection';
 import type { OrderMove } from '../../sidebar/order';
 import { useDragReorder } from './useDragReorder';
@@ -38,6 +39,8 @@ export interface SidebarGroupsProps {
   readOnly?: boolean;
   /** Project Bots grouped by project id. */
   botsByProject?: ReadonlyMap<string, readonly BotView[]>;
+  botOrder?: readonly string[];
+  onMoveBot?: (move: OrderMove, known: string[]) => void;
   /** Map from bot `session_id` to count of running managed worker sessions. */
   runningManagedByBot?: ReadonlyMap<string, number>;
   compactingSessionIds?: ReadonlySet<string>;
@@ -66,6 +69,10 @@ export function SidebarGroups(props: SidebarGroupsProps) {
     canDrop: (dragged, target) => siblings.some((ids) => ids.includes(dragged) && ids.includes(target)),
   });
   const reorderable = onReorderProjects != null && !props.readOnly && groups.some((g) => g.project);
+  const knownBotIds = useMemo(
+    () => [...(props.botsByProject?.values() ?? [])].flat().sort(byCreation).map((bot) => bot.id),
+    [props.botsByProject],
+  );
 
   const resolveDrop = (targetId: string, canNest: boolean, e: React.DragEvent<HTMLElement>) => {
     const id = dragIdRef.current ?? dragId ?? e.dataTransfer.getData(PROJECT_DRAG_TYPE);
@@ -138,6 +145,7 @@ export function SidebarGroups(props: SidebarGroupsProps) {
           isFirst={index === 0}
           alternate={index % 2 === 1}
           sidebar={props}
+          knownBotIds={knownBotIds}
           dnd={dnd}
           workspaceDrag={props.onMoveWorkspace && !props.readOnly ? workspaceDrag : undefined}
         />

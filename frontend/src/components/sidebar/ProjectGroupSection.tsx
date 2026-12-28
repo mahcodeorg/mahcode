@@ -45,6 +45,7 @@ export function ProjectGroupSection({
   isFirst = false,
   alternate = false,
   sidebar: props,
+  knownBotIds,
   dnd,
   workspaceDrag,
 }: {
@@ -53,6 +54,7 @@ export function ProjectGroupSection({
   isFirst?: boolean;
   alternate?: boolean;
   sidebar: SidebarGroupsProps;
+  knownBotIds?: readonly string[];
   dnd?: ProjectDnd;
   workspaceDrag?: DragReorder;
 }) {
@@ -250,6 +252,9 @@ export function ProjectGroupSection({
                 projectLabel={group.label}
                 showModels={props.showModels}
                 readOnly={props.readOnly}
+                botOrder={props.botOrder}
+                knownBotIds={knownBotIds}
+                onMoveBot={props.onMoveBot}
                 collapsed={props.collapsed.has(botsCollapsedKey(projectId))}
                 onToggleCollapsed={() =>
                   props.onToggleCollapsed?.(botsCollapsedKey(projectId))
@@ -315,6 +320,7 @@ export function ProjectGroupSection({
               group={child}
               depth={depth + 1}
               sidebar={props}
+              knownBotIds={knownBotIds}
               dnd={dnd}
               workspaceDrag={workspaceDrag}
             />
