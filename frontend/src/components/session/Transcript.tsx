@@ -40,7 +40,7 @@ import { botMail, ManagerSessionContext } from './timeline/botMail';
 import { QuietToolGroup } from './tools/QuietToolGroup';
 import { SessionEmptyState } from './SessionEmptyState';
 import { TranscriptPositionRail } from './TranscriptPositionRail';
-import { shouldAutoFill, shouldTrim } from './transcriptPaging';
+import { shouldAutoFill, shouldTrim, shouldUnpinOnWheel } from './transcriptPaging';
 import {
   computeVirtualWindow,
   DEFAULT_TURN_HEIGHT,
@@ -331,11 +331,16 @@ export function Transcript({
       syncWindow();
       return;
     }
+    const prevTop = scrollTopRef.current;
     scrollTopRef.current = el.scrollTop;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
     anchorRef.current = captureAnchor(el, listRef.current);
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
-    stickRef.current = nearBottom;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 96;
+    const scrolledUp = !isProgrammatic && el.scrollTop < prevTop - 1;
+    if (scrolledUp) stickRef.current = false;
+    else if (distanceFromBottom <= 16) stickRef.current = true;
+    else if (!nearBottom) stickRef.current = false;
     setShowJump(!nearBottom);
     syncWindow();
     if (!isProgrammatic && el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
@@ -344,7 +349,7 @@ export function Transcript({
       !isProgrammatic &&
       shouldTrim({
         wasNearBottom,
-        nearBottom,
+        nearBottom: stickRef.current,
         loadingOlder,
         itemCount: items.length,
         scrollHeight: el.scrollHeight,
@@ -550,9 +555,9 @@ export function Transcript({
     const el = scrollRef.current;
     if (!el) return;
     setScrollTopProgrammatically(el, scrollTop);
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
-    stickRef.current = nearBottom;
-    setShowJump(!nearBottom);
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickRef.current = distanceFromBottom <= 16;
+    setShowJump(distanceFromBottom >= 96);
     syncWindowRef.current();
   }, []);
 
@@ -565,7 +570,7 @@ export function Transcript({
     <SessionStoreContext.Provider value={sessionStore}>
     <TranscriptSessionContext.Provider value={sessionId}>
     <div className="relative min-h-0 flex-1">
-      <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" style={insetRight ? { paddingRight: insetRight } : undefined}>
+      <div ref={scrollRef} onScroll={onScroll} onWheel={(e) => { if (shouldUnpinOnWheel(e.deltaY, e.target, e.currentTarget)) stickRef.current = false; }} className="scroll-thin h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" style={insetRight ? { paddingRight: insetRight } : undefined}>
         <div className={clsx('px-4 py-6 sm:px-8', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
           <div className={clsx('mx-auto w-full', bot && loaded && items.length === 0 && !running ? 'max-w-[50rem]' : 'max-w-[46rem]')}>
           {(loadingOlder || hasMoreHistory) && items.length > 0 && (
