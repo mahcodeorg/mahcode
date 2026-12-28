@@ -1,0 +1,217 @@
+# The container images:
+#   ghcr.io/mahcodeorg/mahcode          daemon + relay (linux/amd64, linux/arm64)
+#   ghcr.io/mahcodeorg/mahcode/website  promo website (linux/amd64, linux/arm64)
+#
+# Called by images.yml (main) and release.yml. Two steps that can be run apart:
+# `build` builds (and with `push` uploads, by digest, without any tag), and
+# `tag` names what was uploaded in the same run.
+#
+# The daemon image is compiled natively on one runner per architecture (no
+# QEMU: emulated Rust builds are far too slow), pushed by digest, then merged
+# into one multi-arch manifest.
+#
+# No `permissions` here: each caller grants what its call needs (`packages:
+# write` only when pushing).
+name: images-build
+
+on:
+  workflow_call:
+    inputs:
+      build:
+        type: boolean
+        default: true
+      push:
+        type: boolean
+        default: false
+      tag:
+        type: boolean
+        default: false
+      # Empty on main: tags `latest` and `sha-<short>`.
+      release-tag:
+        type: string
+        default: ""
+      release-sha:
+        type: string
+        default: ""
+      source-bundle:
+        type: string
+        default: ""
+
+env:
+  REGISTRY: ghcr.io
+  DAEMON_IMAGE: ghcr.io/mahcodeorg/mahcode
+  WEBSITE_IMAGE: ghcr.io/mahcodeorg/mahcode/website
+
+jobs:
+  daemon-build:
+    if: inputs.build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ inputs.source-bundle }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: inputs.push
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.DAEMON_IMAGE }}
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: ${{ inputs.push && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.DAEMON_IMAGE) || 'type=cacheonly' }}
+          cache-from: type=gha,scope=daemon-${{ matrix.runner }}
+          cache-to: type=gha,mode=max,scope=daemon-${{ matrix.runner }}
+
+      - name: Export digest
+        if: inputs.push
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.push
+        with:
+          name: digest-daemon-${{ matrix.runner }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  website-build:
+    if: inputs.build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-source
+        with:
+          bundle: ${{ inputs.source-bundle }}
+
+      # The website Dockerfile builds on $BUILDPLATFORM and only copies static
+      # files into nginx, so the arm64 leg needs QEMU just for the final layer.
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: inputs.push
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.WEBSITE_IMAGE }}
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: website
+          file: website/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: ${{ inputs.push && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.WEBSITE_IMAGE) || 'type=cacheonly' }}
+          cache-from: type=gha,scope=website
+          cache-to: type=gha,mode=max,scope=website
+
+      - name: Export digest
+        if: inputs.push
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.push
+        with:
+          name: digest-website
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  manifest:
+    needs: [daemon-build, website-build]
+    if: >-
+      ${{ !cancelled() && inputs.tag
+      && needs.daemon-build.result != 'failure' && needs.website-build.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ghcr.io/mahcodeorg/mahcode
+            digests: digest-daemon-*
+          - image: ghcr.io/mahcodeorg/mahcode/website
+            digests: digest-website
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: ${{ matrix.digests }}
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ matrix.image }}
+          tags: |
+            type=raw,value=latest,enable=${{ inputs.release-tag == '' && github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-,enable=${{ inputs.release-tag == '' }}
+            type=ref,event=tag
+            type=raw,value=${{ inputs.release-tag }},enable=${{ inputs.release-tag != '' }}
+            type=raw,value=sha-${{ inputs.release-sha }},enable=${{ inputs.release-sha != '' }}
+
+      - name: Create multi-arch manifest
+        env:
+          IMAGE: ${{ matrix.image }}
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          mapfile -t tags < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          args=()
+          for tag in "${tags[@]}"; do args+=(-t "$tag"); done
+          sources=()
+          for digest in *; do sources+=("${IMAGE}@sha256:${digest}"); done
+          docker buildx imagetools create "${args[@]}" "${sources[@]}"
+          docker buildx imagetools inspect "${tags[0]}"

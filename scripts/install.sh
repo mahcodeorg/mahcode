@@ -179,6 +179,7 @@ leave_alone() {
     say ""
     say "Nothing was changed. Your settings, service and binary are as they were."
     say "  Built from source:  git pull && ./deploy.sh   (in your mahcode checkout)"
+    say "  Linux package:      update it with your package manager"
     say "  Status:             mahcode server status"
     say "  Address:            $URL"
     say "To put a second copy in $INSTALL_DIR without touching that setup:"

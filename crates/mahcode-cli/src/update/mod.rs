@@ -12,7 +12,7 @@ pub mod service;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
-use mahcode_core::release::{InstallKind, is_newer};
+use mahcode_core::release::{InstallKind, PackageFormat, is_newer};
 
 use crate::error::CliError;
 use crate::service::{ServicePaths, SystemRunner};
@@ -160,6 +160,44 @@ pub fn apply(staged: &Staged, plan: &Plan<'_>, release: &Release) -> Result<(), 
     Ok(())
 }
 
+/// What to do to get a newer version, for an install of this kind.
+pub fn instructions(kind: InstallKind) -> String {
+    match kind {
+        InstallKind::Package(format) if format != PackageFormat::Aur => format!(
+            "download the new package from \
+             https://github.com/mahcodeorg/mahcode/releases/latest and run: {}",
+            kind.update_command()
+        ),
+        InstallKind::Release if cfg!(windows) => WINDOWS_UPDATE.to_string(),
+        _ => kind.update_command().to_string(),
+    }
+}
+
+/// Why `update` leaves this install alone; `None` when it may replace it.
+pub fn refusal(kind: InstallKind) -> Option<String> {
+    let how = instructions(kind);
+    match kind {
+        InstallKind::Release if cfg!(windows) => Some(format!(
+            "`mahcode update` does not work on Windows yet, so nothing was changed. \
+             Stop mahcode, then run the new setup file from \
+             https://github.com/mahcodeorg/mahcode/releases, or in PowerShell: {how}"
+        )),
+        InstallKind::Release => None,
+        InstallKind::Source => Some(format!(
+            "this mahcode was built from source, so `update` leaves it alone. \
+             In your checkout run: {how}"
+        )),
+        InstallKind::Container => Some(format!(
+            "this mahcode is part of a container image. Run `{how}` and recreate the container."
+        )),
+        InstallKind::Package(_) => Some(format!(
+            "this mahcode was installed by a package manager, which owns its files, so \
+             `update` leaves it alone. To update, {}{how}. Then run `mahcode server restart`.",
+            if how.starts_with("download") { "" } else { "run: " }
+        )),
+    }
+}
+
 fn confirm_restart() -> Result<bool, CliError> {
     println!("Updating restarts the mahcode service, which interrupts running chats.");
     if !std::io::stdin().is_terminal() {
@@ -182,7 +220,7 @@ pub async fn handle_update(yes: bool, check: bool) -> Result<(), CliError> {
     if check {
         let release = Release::latest(&fetcher).await?;
         if is_newer(release.version(), current) {
-            // The Windows file is added to a release after the others, or not at all.
+            // Releases made before Windows support have no Windows file.
             if cfg!(windows) && kind == InstallKind::Release {
                 let asset = format!("mahcode-{}-x86_64-pc-windows-msvc.zip", release.version());
                 let sums = release.checksums(&fetcher).await?;
@@ -197,39 +235,15 @@ pub async fn handle_update(yes: bool, check: bool) -> Result<(), CliError> {
             println!(
                 "mahcode {} is available (you have {current}). Update with: {}",
                 release.version(),
-                if cfg!(windows) && kind == InstallKind::Release {
-                    WINDOWS_UPDATE
-                } else {
-                    kind.update_command()
-                }
+                instructions(kind)
             );
         } else {
             println!("mahcode {current} is up to date.");
         }
         return Ok(());
     }
-    match kind {
-        InstallKind::Release if cfg!(windows) => {
-            return Err(CliError::Daemon(format!(
-                "`mahcode update` does not work on Windows yet, so nothing was changed. \
-                 Stop mahcode, then run the new setup file from \
-                 https://github.com/mahcodeorg/mahcode/releases, or in PowerShell: {WINDOWS_UPDATE}"
-            )));
-        }
-        InstallKind::Release => {}
-        InstallKind::Source => {
-            return Err(CliError::Daemon(format!(
-                "this mahcode was built from source, so `update` leaves it alone. \
-                 In your checkout run: {}",
-                kind.update_command()
-            )));
-        }
-        InstallKind::Container => {
-            return Err(CliError::Daemon(format!(
-                "this mahcode is part of a container image. Run `{}` and recreate the container.",
-                kind.update_command()
-            )));
-        }
+    if let Some(why) = refusal(kind) {
+        return Err(CliError::Daemon(why));
     }
 
     let release = Release::latest(&fetcher).await?;

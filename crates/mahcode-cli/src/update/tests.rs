@@ -458,3 +458,22 @@ async fn wait_for_restart_ignores_transient_status_errors() {
         "status should have been polled again after the transient error"
     );
 }
+
+#[test]
+fn package_installs_are_left_to_their_package_manager() {
+    use mahcode_core::release::{InstallKind, PackageFormat};
+
+    // On Windows `update` leaves a release install alone too.
+    assert_eq!(super::refusal(InstallKind::Release).is_none(), !cfg!(windows));
+    for (format, command) in [
+        (PackageFormat::Deb, "sudo apt install"),
+        (PackageFormat::Rpm, "sudo dnf install"),
+        (PackageFormat::Arch, "sudo pacman -U"),
+        (PackageFormat::Aur, "yay -S mahcode-bin"),
+    ] {
+        let why = super::refusal(InstallKind::Package(format)).unwrap();
+        assert!(why.contains("leaves it alone"), "{why}");
+        assert!(why.contains(command), "{why}");
+        assert_eq!(why.contains("releases/latest"), format != PackageFormat::Aur, "{why}");
+    }
+}

@@ -13,6 +13,13 @@
 - The rules for a running server are unchanged (ask first; silent refuses). `install.ps1` replaces only `mahcode.exe`, which the window does not hold.
 - `scripts/test-setup-windows.ps1` upgrades and uninstalls with the window left open. Only Windows CI can check this.
 
+### Releases made on GitHub: all systems tested, published at once (2026-12-28)
+
+- `release.yml`: tests on Linux, macOS and Windows (`windows-checks.yml`, shared with `windows.yml`), builds with a smoke test on each, Windows installer and setup checks (`windows-package.yml`, shared with `windows-installer.yml`), Linux packages tested in containers. A draft release gets every file, is checked against `scripts/release-assets.sh`, then made public and latest.
+- Run workflow: `test` (default, publishes nothing) or `patch`/`minor`/`major` from a green `main`; the version commit is pushed only after all checks. `v*` tags from `scripts/release.sh` work as before. `images.yml` now covers `main` only.
+- Optional notarized DMG when the `apple-release` environment has its secrets; `scripts/release-add-dmg.sh` adds one by hand. See `docs/guides/releasing.md`.
+- Untested: publishing on GitHub itself (only against a fake `gh`), the DMG job (no secrets exist).
+
 ### One-click Connect and the Windows window, reviewed for Linux and macOS (2026-12-27)
 
 - From the Windows side: Connect (install + sign-in) for Claude Code, Codex and Antigravity, a WebView2 window with its own title bar, a 336px sidebar, `kilo/kilo-auto/free` as the suggested free model and versioned Claude model names.
@@ -98,6 +105,7 @@
   - Confirmed `external_turn.rs` only builds commands (`finish_command`); its sole spawn caller `dispatch_external.rs` already calls `child_tree::prepare` and `child_tree::adopt`. `claude_auth.rs` (`from_login_shell`) remains `#[cfg(unix)]` and untouched.
 - **Tests:** Added `output_collects_child_stdout_and_status` and `#[cfg(windows)] dropping_output_future_terminates_grandchild` in `crates/mahcode-server/src/child_tree_tests.rs`.
 - **Job-lifetime policy (Windows):** Keeping Option A (`KILL_ON_JOB_CLOSE` without breakaway) for the first Windows release. Possible future follow-up: if closing cold-started GUI apps or background processes on normal turn completion annoys users, release the job without killing on normal turn exit (matching Linux) and kill only on stop, error, or daemon shutdown — noting the leak trade-off (orphaned background servers/subprocesses left behind by a turn would survive until manually stopped or logout).
+
 ### Windows: setup file and Start menu entries (2026-12-27)
 
 - `windows/` (own Cargo workspace): `mahcode-launcher.exe`, no console. It starts `mahcode serve` through a supervisor process that keeps `%LOCALAPPDATA%\mahcode\logs\server.log` (5 MB plus one old file), opens an Edge `--app` window (else the default browser), and `--stop` sends Ctrl+C to the server's console (never kills). Port 4040 is fixed.
@@ -255,6 +263,14 @@ Gates: `./scripts/linux-app.sh --test` (23 passed, clippy clean), `./scripts/che
 - `browser` is `#![cfg(unix)]`: it builds as an empty crate on Windows.
 - Tests run under Git Bash in the workflow, so `sh` and `HOME` exist there; a stock Windows has neither.
 
+### Linux packages: .deb, .rpm, Arch, AUR recipe (2026-12-27, ships after 1.8.0)
+
+- `scripts/package-linux.sh` packages the release archives with nfpm (pinned, checksummed): deb and rpm for x86_64/arm64, an Arch package for x86_64; `aur` writes the `mahcode-bin` recipe. Files in `packaging/linux/`. `release.yml` builds them (`package-linux`) and tests each file in containers (`test-package`) first; they are optional release files, listed in `SHA256SUMS` when present. Existing asset names unchanged.
+- Nothing starts at install. The menu entry (`/usr/lib/mahcode/open-app`) or `mahcode server start` enables the packaged user unit; `mahcode server` drives it without writing one. A user's own unit takes precedence.
+- `InstallKind::Package` (marker `/usr/lib/mahcode/package`): `mahcode update` refuses and names the package manager.
+- Gates: `cargo check`, `cargo clippy --workspace -D warnings`, `cargo test --workspace --no-fail-fast` 3532 passed / 0 failed (an earlier run under load had two timing flakes: `ensure_daemon_running_errors_after_timeout`, telegram `switching_off_or_unlinking_ends_the_buttons`), naming and version checks clean, largest `.rs` 1,000 lines.
+- Containers, v1.8.0 release archives: install, `serve` 200, remove on Debian 12, Ubuntu 22.04/24.04, Arch, Fedora 45; arm64 content check only. systemd flow and `update` refusal on Debian 12 with this branch's daemon. Not tested: a real desktop session, the CI job itself, double-click installers.
+
 ### Utility models: easier to read, with icons; bot page renamed (web, 2026-12-27)
 
 - General and Private each have an icon and tint (lightning, sky; lock, violet) everywhere: Settings, first launch, bot settings, create dialog (`utility/sectionIdentity.tsx`).
@@ -377,6 +393,7 @@ Gates: `./scripts/linux-app.sh --test` (23 passed, clippy clean), `./scripts/che
 - A locked bot asks with `request_access`; the owner answers in the app or on Telegram (Allow / Read only / Deny) through a bot they choose; folders are stored per bot and enforced by the path check, Landlock and bubblewrap. See `docs/plans/personal-bots.md`.
 - Checked in a browser against a throwaway daemon with a fake Telegram: `wirellm/main` and `agy` (Gemini Helium Low) asked, were answered and carried on; read-only refused the write tool and a shell write. Claude Code was run with the real CLI but a scripted stand-in for the model (no sign-in available to the test daemon), so `claude-code/haiku` itself is untested. No real Telegram, phone, Codex or macOS.
 - Gates on the tree merged with `origin/main` (1946cad8): `cargo test --workspace` 3356 passed, 1 ignored, clippy `--all-targets -D warnings`, `check-naming.sh`, no `.rs` over 1,000 lines, `vitest` 2003 passed, `tsc -b`, production build.
+
 ### The folder lock is enforced on Antigravity and Codex (2026-12-25)
 
 - A locked `agy` or `codex` turn runs in an empty directory with its own config directory under `<data>/locked-engines/<session>/`, without its own file and shell tools, using mahcode's sandboxed tools over `/api/mcp` under a session-scoped token. See [`plans/personal-bots.md`](plans/personal-bots.md#how-each-engine-enforces-them). No model is refused.

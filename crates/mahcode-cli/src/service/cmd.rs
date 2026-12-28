@@ -8,7 +8,7 @@ use super::env_file::{self, Source};
 use super::sync::{LOG_ROTATE_BYTES, SyncInput, SyncMode, SyncOutcome, rotate_log, sync};
 use super::{
     Runner, ServiceManager, ServicePaths, ServiceState, ServiceStatus, SystemRunner,
-    definition_arg, definition_port, platform_manager,
+    definition_arg, definition_port, env_address, platform_manager,
 };
 use crate::cli::ServerAction;
 use crate::config::MahcodeConfig;
@@ -153,12 +153,11 @@ pub async fn handle_server(action: ServerAction, config: &MahcodeConfig) -> Resu
             Ok(())
         }
         ServerAction::Uninstall => {
+            let packaged = mgr.is_packaged();
+            let definition = mgr.definition_path().display().to_string();
             mgr.remove()?;
-            println!(
-                "Removed {} (kept {}).",
-                mgr.definition_path().display(),
-                paths.env_file.display()
-            );
+            let done = if packaged { "Stopped and disabled" } else { "Removed" };
+            println!("{done} {definition} (kept {}).", paths.env_file.display());
             Ok(())
         }
         ServerAction::Start => start_or_restart(mgr, &input, false).await,
@@ -340,14 +339,18 @@ async fn status_report(
 ) -> Result<StatusReport, CliError> {
     let status = mgr.status()?;
     let def = std::fs::read_to_string(mgr.definition_path()).ok();
-    let host = def
-        .as_deref()
-        .and_then(|d| definition_arg(d, "--host"))
-        .unwrap_or_else(|| config.server_host());
-    let port = def
-        .as_deref()
-        .and_then(definition_port)
-        .unwrap_or_else(|| config.server_port());
+    let (host, port) = if mgr.is_packaged() {
+        env_address(paths)
+    } else {
+        (
+            def.as_deref()
+                .and_then(|d| definition_arg(d, "--host"))
+                .unwrap_or_else(|| config.server_host()),
+            def.as_deref()
+                .and_then(definition_port)
+                .unwrap_or_else(|| config.server_port()),
+        )
+    };
     let env = std::fs::read_to_string(&paths.env_file)
         .map(|t| env_file::parse(&t))
         .unwrap_or_default();

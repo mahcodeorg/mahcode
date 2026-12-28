@@ -17,6 +17,7 @@ pub mod systemd;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::CliError;
+use mahcode_core::release::InstallKind;
 
 /// Output of one external command.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -284,6 +285,10 @@ pub trait ServiceManager: Send + Sync {
     /// Human label, e.g. `launchd: dev.mahcode.daemon`.
     fn label(&self) -> String;
     fn definition_path(&self) -> &Path;
+    /// The definition belongs to a Linux package: use it, never rewrite it.
+    fn is_packaged(&self) -> bool {
+        false
+    }
     fn render(&self, spec: &ServiceSpec) -> String;
     /// Binary path recorded in a rendered definition.
     fn parse_binary(&self, definition: &str) -> Option<PathBuf>;
@@ -311,16 +316,34 @@ pub fn platform_manager<'a>(
             paths.plist.clone(),
         )))
     } else if cfg!(target_os = "linux") {
-        Ok(Box::new(systemd::Systemd::new(
-            runner,
-            paths.unit.clone(),
-            paths.env_file.clone(),
-        )))
+        Ok(Box::new(
+            systemd::Systemd::new(runner, paths.unit.clone(), paths.env_file.clone())
+                .with_packaged(packaged_unit()),
+        ))
     } else {
         Err(CliError::Daemon(
             "`mahcode server` supports macOS (launchd) and Linux (systemd --user) only".to_string(),
         ))
     }
+}
+
+/// The unit to fall back to when this binary came from a Linux package.
+fn packaged_unit() -> Option<PathBuf> {
+    matches!(InstallKind::current(), InstallKind::Package(_))
+        .then(|| PathBuf::from(systemd::PACKAGED_UNIT))
+}
+
+/// Address the packaged unit serves on: it has no arguments of its own, only
+/// what daemon.env sets.
+pub fn env_address(paths: &ServicePaths) -> (String, u16) {
+    let env = std::fs::read_to_string(&paths.env_file)
+        .map(|t| env_file::parse(&t))
+        .unwrap_or_default();
+    let host = env_file::get(&env, "HOST").unwrap_or("127.0.0.1").to_string();
+    let port = env_file::get(&env, "PORT")
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(4040);
+    (host, port)
 }
 
 /// Port of the installed service for this user, when a definition exists.
@@ -331,6 +354,9 @@ pub fn installed_service_port() -> Option<u16> {
     } else {
         &paths.unit
     };
+    if cfg!(target_os = "linux") && !def.is_file() && packaged_unit().is_some_and(|u| u.is_file()) {
+        return Some(env_address(&paths).1);
+    }
     definition_port(&std::fs::read_to_string(def).ok()?)
 }
 
@@ -348,3 +374,7 @@ pub(crate) fn current_uid() -> u32 {
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "packaged_tests.rs"]
+mod packaged_tests;

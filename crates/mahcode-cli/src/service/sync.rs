@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::bundle::{AGENT_BUNDLE_ID, AgentBundle, Prepared, SigningConfig};
 use super::env_file::{self, Entries, Source};
+use super::systemd::PACKAGED_BINARY;
 use super::{ServiceManager, ServicePaths, ServiceSpec, resolve_binary};
 use crate::error::CliError;
 
@@ -80,8 +81,18 @@ pub fn sync(
     let env_text = read_opt(&paths.env_file)?;
     let existing_env = env_text.as_deref().map(env_file::parse).unwrap_or_default();
     let existing_def = read_opt(mgr.definition_path())?;
+    let packaged = mgr.is_packaged();
+    if packaged && matches!(mode, SyncMode::Install { binary: Some(_) }) {
+        return Err(CliError::Daemon(
+            "the service of a packaged mahcode always runs /usr/bin/mahcode; `--binary` \
+             is not supported"
+                .into(),
+        ));
+    }
     let mode = match mode {
-        SyncMode::Refresh if existing_def.is_none() => SyncMode::Install { binary: None },
+        SyncMode::Refresh if existing_def.is_none() || (packaged && env_text.is_none()) => {
+            SyncMode::Install { binary: None }
+        }
         other => other,
     };
 
@@ -100,6 +111,7 @@ pub fn sync(
 
     let in_bundle = |p: &Path| input.bundle.is_some_and(|b| b.contains(p));
     let source = match mode {
+        _ if packaged => PathBuf::from(PACKAGED_BINARY),
         SyncMode::Install { binary } => {
             resolve_binary(binary, &paths.home, input.current_exe.clone())?
         }
@@ -147,7 +159,7 @@ pub fn sync(
     };
 
     let definition = mgr.render(&spec);
-    let definition_changed = existing_def.as_deref() != Some(definition.as_str());
+    let definition_changed = !packaged && existing_def.as_deref() != Some(definition.as_str());
     if definition_changed {
         write_file(mgr.definition_path(), &definition, 0o644)?;
     }

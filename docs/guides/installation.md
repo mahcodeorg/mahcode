@@ -48,6 +48,69 @@ script did not install (the DMG, TestFlight, a source build) is left as it is an
 installed. Running the script again on its own installation replaces the files and leaves the service
 running the old version until you restart it.
 
+## Linux packages (.deb, .rpm, Arch)
+
+Releases after 1.8.0 also carry packages with the daemon/CLI, the desktop app, its menu entry and a
+systemd user unit. Download the file for your system from the
+[latest release](https://github.com/mahcodeorg/mahcode/releases/latest) (a release lists only the
+packages that passed their install tests):
+
+| System | File | Install |
+|---|---|---|
+| Debian 12+, Ubuntu 22.04+ | `mahcode_<version>_amd64.deb` / `_arm64.deb` | `sudo apt install ./mahcode_*.deb` |
+| Fedora | `mahcode-<version>-1.x86_64.rpm` / `.aarch64.rpm` | `sudo dnf install ./mahcode-*.rpm` |
+| Arch, Omarchy (x86_64) | `mahcode-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./mahcode-*.pkg.tar.zst` |
+
+The daemon needs glibc 2.34 and the libstdc++ of GCC 11 or later. Debian 11 and Ubuntu 20.04 are too old.
+
+**The desktop app's libraries.** On Debian, Ubuntu and Fedora, WebKitGTK 4.1 is a *recommended*
+dependency: `apt` and `dnf` install it by default. On a server leave it out with
+`sudo apt install --no-install-recommends ./mahcode_*.deb` (which also skips `git`; install it
+yourself) or `sudo dnf install --setopt=install_weak_deps=False ./mahcode-*.rpm`. `pacman` installs
+no optional dependencies by itself, so the Arch package requires WebKitGTK; for an Arch server
+without it, use `install.sh`.
+
+**Starting it.** Installing starts nothing: mahcode runs per user. Opening **Mahcode** from the
+application menu starts your daemon and enables it for your next logins. Without the app:
+
+```bash
+mahcode server start        # enables and starts the packaged user unit
+loginctl enable-linger $USER   # servers: keep it running after you log out
+```
+
+The unit is `/usr/lib/systemd/user/mahcode.service`. `mahcode server status|restart|stop|logs` work
+on it; `mahcode server uninstall` disables it. Set `PORT`, `HOST` and so on in
+`~/.config/mahcode/daemon.env`. `server install --binary` does not apply.
+
+**Updating.** Download the new package and install it the same way, then `mahcode server restart`.
+`mahcode update` refuses, because the package manager owns the files.
+
+**If `install.sh` or a source install is already there**, installing the package changes nothing in
+your home directory and there is still only one daemon:
+
+- `~/.config/systemd/user/mahcode.service` takes precedence over the packaged unit, so the old
+  binary keeps serving, and the menu entry only starts that service.
+- `~/.local/share/applications/Mahcode.desktop` hides the package's menu entry, and `~/.local/bin`
+  or `~/.cargo/bin` usually comes before `/usr/bin` in `PATH`.
+
+To switch to the package, remove the old install (not your data) and start again:
+
+```bash
+~/.local/bin/mahcode server uninstall      # or ~/.cargo/bin/mahcode
+rm -f ~/.local/bin/mahcode ~/.local/bin/mahcode-gui \
+      ~/.local/share/applications/Mahcode.desktop ~/.local/share/mahcode/app-install
+/usr/bin/mahcode server start
+```
+
+(Source installs: also remove `~/.cargo/bin/mahcode`, `mahcode-gui` and your shortcut.)
+
+**Removing.** First `mahcode server uninstall`, then `sudo apt remove mahcode`,
+`sudo dnf remove mahcode` or `sudo pacman -R mahcode`. Your data in `~/.local/share/mahcode` and
+`~/.config/mahcode` is never deleted. A daemon that is still running stays until you log out.
+
+**AUR.** `./scripts/package-linux.sh aur --input DIR --out DIR` (`DIR` with the release's
+`SHA256SUMS`) writes the `mahcode-bin` recipe. It is not published yet.
+
 ## Windows
 
 For 64-bit x86 Windows 10 or 11. No administrator rights and no terminal needed.
@@ -114,8 +177,7 @@ $env:MAHCODE_INSTALL_DIR = 'D:\mahcode'  # another folder
 ```
 
 The script takes the newest stable release that has a Windows download. Releases made before
-Windows support have none, and a new release gets it a while after the other files; the script
-says when it installs an older one for that reason. It does not replace a newer installed mahcode
+Windows support have none; the script says when it installs an older one for that reason. It does not replace a newer installed mahcode
 with an older one unless you name the version in `MAHCODE_VERSION`.
 
 **Upgrade:** stop mahcode and run the script again. While the installed `mahcode.exe` is running
