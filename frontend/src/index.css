@@ -34,6 +34,7 @@
   --working: 234 179 8;
   --working-ink: 180 83 9;
   --attention: 234 88 12;
+  --notice-worker: 120 90 32;
   --success: 20 118 56;
   --danger: 228 0 20;
   --warn: 161 98 7;
@@ -91,6 +92,7 @@
     --working: 234 179 8;
     --working-ink: 250 204 21;
     --attention: 249 115 22;
+    --notice-worker: 214 188 136;
     --success: 134 239 172;
     --danger: 255 101 104;
     --warn: 234 179 8;
@@ -141,6 +143,7 @@
   --working: 234 179 8;
   --working-ink: 250 204 21;
   --attention: 249 115 22;
+  --notice-worker: 214 188 136;
   --success: 134 239 172;
   --danger: 255 101 104;
   --warn: 234 179 8;

@@ -29,11 +29,11 @@ const TONE_STYLES: Record<NoticeTone, ToneStyle> = {
     footer: 'border-accent/15 bg-accent/[0.04] hover:bg-accent/[0.1]',
   },
   worker: {
-    card: 'border-attention/30 border-l-attention',
-    cardHover: 'hover:border-attention/50',
-    header: 'border-attention/20 bg-attention/[0.06]',
-    pill: 'border-attention/30 bg-attention/15 text-attention',
-    footer: 'border-attention/15 bg-attention/[0.04] hover:bg-attention/[0.1]',
+    card: 'border-notice-worker/25 border-l-notice-worker/70',
+    cardHover: 'hover:border-notice-worker/40',
+    header: 'border-notice-worker/15 bg-notice-worker/[0.04]',
+    pill: 'border-notice-worker/25 bg-notice-worker/[0.12] text-notice-worker',
+    footer: 'border-notice-worker/15 bg-notice-worker/[0.03] hover:bg-notice-worker/[0.08]',
   },
 };
 
