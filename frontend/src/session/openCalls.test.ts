@@ -135,3 +135,31 @@ describe('a background subagent card', () => {
     expect(tools(state)[0]!.interrupted).toBeFalsy();
   });
 });
+
+describe('a spawn result for a child that may already be finished', () => {
+  const spawned = JSON.stringify({ status: 'spawned', mode: 'background', child_session_id: CHILD });
+  const spawn = [
+    { type: 'session_status_changed', status: 'running' },
+    { type: 'tool_started', message_id: 'a1', call_id: 'c1', tool_name: 'Task', arguments: {} },
+  ];
+  const result = { type: 'tool_completed', message_id: 'a1', call_id: 'c1', is_error: false, output: spawned };
+  const finished = (success: boolean) => ({ type: 'subagent_completed', parent_session_id: S, child_session_id: CHILD, success });
+
+  it.each([true, false])('closes the card when the child finished first (success: %s)', (success) => {
+    const state = events(initialSessionState(S), [...spawn, finished(success), result]);
+    expect(tools(state)[0]).toMatchObject({ completed: true, isError: !success, child: { status: success ? 'completed' : 'failed' } });
+  });
+
+  it('runs until the child finishes afterwards', () => {
+    const open = events(initialSessionState(S), [...spawn, result]);
+    expect(tools(open)[0]).toMatchObject({ completed: false });
+    expect(tools(events(open, [finished(true)]))[0]).toMatchObject({ completed: true, isError: false });
+  });
+
+  it('stays closed when the result is replayed on top of hydrated history', () => {
+    const record = assistant('a1', CALL_AT, 'Task');
+    record.tool_calls![0] = { ...record.tool_calls![0]!, id: 'c1', result: spawned, child_status: 'completed' };
+    const state = events(hydrate([record], session('running')), [result]);
+    expect(tools(state)[0]).toMatchObject({ completed: true, child: { status: 'completed' } });
+  });
+});
