@@ -11,7 +11,7 @@ pub enum Provider {
     Antigravity,
     Claude,
     Codex,
-    OpenCode,
+    Go,
 }
 
 impl Provider {
@@ -29,7 +29,7 @@ impl Provider {
         } else if is(&["codex", "codex-cli"]) {
             Some(Provider::Codex)
         } else if is(&["opencode-go"]) {
-            Some(Provider::OpenCode)
+            Some(Provider::Go)
         } else {
             None
         }
@@ -40,7 +40,7 @@ impl Provider {
             Provider::Antigravity => "antigravity",
             Provider::Claude => "claude",
             Provider::Codex => "codex",
-            Provider::OpenCode => "opencode",
+            Provider::Go => "opencode",
         }
     }
 
@@ -49,7 +49,7 @@ impl Provider {
             Provider::Antigravity => "Antigravity quota",
             Provider::Claude => "Claude quota",
             Provider::Codex => "Codex quota",
-            Provider::OpenCode => "OpenCode Go",
+            Provider::Go => "OpenCode Go",
         }
     }
 }

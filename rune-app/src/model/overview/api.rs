@@ -99,7 +99,7 @@ impl Want {
                 model,
                 force,
             } => match provider {
-                Provider::OpenCode => format!("/api/opencode/quota?model={}", encode(model)),
+                Provider::Go => format!("/api/opencode/quota?model={}", encode(model)),
                 Provider::Claude if *force => "/api/claude/quota?force=1".to_owned(),
                 other => format!("/api/{}/quota", other.key()),
             },

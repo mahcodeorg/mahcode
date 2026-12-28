@@ -21,7 +21,7 @@ pub fn quota_want(bot: &Bot, force: bool) -> Option<Want> {
     let provider = Provider::of(model)?;
     Some(Want::Quota {
         provider,
-        model: if provider == Provider::OpenCode {
+        model: if provider == Provider::Go {
             model.to_owned()
         } else {
             String::new()
