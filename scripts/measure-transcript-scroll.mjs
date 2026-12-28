@@ -156,7 +156,29 @@ async function run(cdp, viewport, input, delay) {
     if (await evaluate('!window.__probe.hasMore && document.querySelector(".scroll-thin").scrollTop < 1')) break;
   }
   await sleep(600);
+  if (process.env.WHY) console.error(await evaluate('window.__why'));
   return evaluate('window.__scroll.stop()');
+}
+
+/** Content shrinking under a pinned reader must not unpin; a small wheel up must. */
+async function checkPin(cdp) {
+  const evaluate = async (expression) => (await cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+  await cdp('Emulation.setDeviceMetricsOverride', VIEWPORTS.desktop);
+  await cdp('Page.navigate', { url: `${origin}/?delay=50&run=pin` });
+  await sleep(1200);
+  const fromBottom = 'const e = document.querySelector(".scroll-thin"); Math.round(e.scrollHeight - e.scrollTop - e.clientHeight)';
+  const step = async (label, expression) => {
+    await evaluate(expression);
+    await sleep(250);
+    console.log(`  ${label}: ${await evaluate(`{ ${fromBottom} }`)} px from the bottom`);
+  };
+  console.log('pinning:');
+  await step('footer opens', 'window.__footer(600)');
+  await step('footer closes', 'window.__footer(0)');
+  await step('content grows (expect 0)', 'window.__footer(400)');
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 600, y: 400, deltaX: 0, deltaY: -5 });
+  await step('5 px wheel up', '0');
+  await step('content grows (expect the reader left there)', 'window.__footer(700)');
 }
 
 const filter = process.argv.slice(2).join(' ').split(' ').filter(Boolean);
@@ -176,6 +198,7 @@ try {
   }
   process.stderr.write('\n');
   console.table(rows);
+  if (!filter.length || filter.includes('pin')) await checkPin(cdp);
 } finally {
   chrome.kill();
   await sleep(500);

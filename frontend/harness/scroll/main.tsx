@@ -1,5 +1,6 @@
 // The real Transcript over the real history hook, with a fake daemon.
 // Query: ?delay=200 (ms per page) &total=320 &images=1
+import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
@@ -38,6 +39,9 @@ function Harness() {
   const { state } = session;
   probe.hasMore = state.hasMoreHistory;
   probe.items = state.items.length;
+  // A block under the last message that can grow and shrink, like activity details.
+  const [footer, setFooter] = useState(0);
+  Object.assign(window, { __footer: setFooter });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100dvh' }}>
       <Transcript
@@ -51,6 +55,7 @@ function Harness() {
         loadingOlder={session.loadingOlder}
         onLoadMore={session.loadOlderHistory}
         onTrimToLatest={session.trimHistory}
+        footer={footer ? <div style={{ height: footer }} /> : undefined}
       />
     </div>
   );

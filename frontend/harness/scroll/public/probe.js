@@ -57,6 +57,14 @@
           // Text going up while the reader scrolls up is a visible jump.
           if (was - y > back) back = was - y;
         }
+        if (Math.abs(worst) > 1) {
+          const box = el.getBoundingClientRect();
+          (window.__why ||= []).push({
+            shift: Math.round(worst), written: Math.round(written), top: Math.round(cur.top),
+            moved: [...cur.seen].filter(([k]) => prev.seen.has(k)).map(([k, y]) => `${k.split(' ')[0]}@${Math.round(y)}:${Math.round(y + cur.top - prev.seen.get(k) - prev.top - written)}`).slice(0, 12).join(' '),
+            imgs: [...el.querySelectorAll('img')].map((i) => [Math.round(i.getBoundingClientRect().top - box.top), Math.round(i.getBoundingClientRect().height), i.complete ? 1 : 0].join('/')).join(' '),
+          });
+        }
         rec.push({
           dt: now - last,
           top: cur.top,
@@ -74,13 +82,22 @@
     last = now;
   };
 
-  // Sample after the frame is painted, so ResizeObserver corrections are in.
-  const channel = new MessageChannel();
-  channel.port1.onmessage = () => {
-    sample();
+  // Sample exactly what gets painted: inside the rendering step, after the
+  // app's ResizeObservers (observers run in creation order, and this one is
+  // created once the app has mounted). A task after rAF can see states that are
+  // never painted, such as a loaded image not yet compensated for.
+  const sentinel = document.createElement('div');
+  sentinel.style.cssText = 'position:fixed;top:0;left:0;height:1px;width:1px;visibility:hidden';
+  let observer = null;
+  const tick = () => {
+    if (!observer && hook() && window.__probe.items > 0) {
+      document.body.appendChild(sentinel);
+      observer = new ResizeObserver(sample);
+      observer.observe(sentinel);
+    }
+    sentinel.style.width = sentinel.style.width === '1px' ? '2px' : '1px';
     requestAnimationFrame(tick);
   };
-  const tick = () => channel.port2.postMessage(0);
   requestAnimationFrame(tick);
 
   window.__scroll = {
