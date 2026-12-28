@@ -6,6 +6,14 @@
 
 ---
 
+### Smooth history scrolling, 3D character, running commands (2026-12-28)
+
+- **Scrolling:** scroll logic moved from `Transcript.tsx` to `useTranscriptScroll.ts`. One on-screen element is held in place while older pages load, turn keys survive paging, loading runs several screens ahead (60 messages per page) and no longer stops at the very top.
+- **3D character:** never narrows the chat; it stands in the free space right of the column, shrinks to 130 px and lets wheel, touch and clicks through.
+- **Running commands:** a call that still runs is no longer shown as "Interrupted"; the activity line opens its details; a reply that arrives only in the engine result is sent live; a new subscription survives the release of the last watch.
+- **Measured** with `scripts/measure-transcript-scroll.mjs` (headless Chrome, 200 ms page delay, on the merged code): at most 0.5 px unexpected movement, no stalls. WebKitGTK still has an occasional one-frame jump on fast wheel scrolling. Not measured: Safari / WKWebView on iOS and macOS.
+- Gates on the merged code (Linux): cargo check, clippy and test ok, `tsc -b` ok, vitest 2340/2340, naming clean.
+
 ### Frontend tests: shortcut labels no longer depend on the host OS (2026-12-28)
 
 - `SettingsDialog`, `AppShell` and `WorkspaceSidebar` tests expect `Ctrl` labels but failed on a Mac, where the UI shows `⌘`. They now stub `navigator` as Linux. No production code changed.
