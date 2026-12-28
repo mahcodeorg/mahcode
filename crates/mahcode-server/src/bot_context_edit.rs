@@ -150,6 +150,7 @@ fn meta(editor: Editor) -> WriteMeta<'static> {
         // The bot's own edits happen in the chat, so it needs no note.
         note: editor == Editor::User,
         completes_build: false,
+        skip_budget_archive: false,
         undoes: None,
     }
 }

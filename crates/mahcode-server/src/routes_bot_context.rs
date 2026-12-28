@@ -67,7 +67,18 @@ async fn start_update(State(state): State<AppState>, Path(id): Path<String>) -> 
                 "Bot Context is off",
             );
         }
-        if crate::bot_context_update::pending_messages(&state, &bot) > 0
+        let over_soft_target = state
+            .db
+            .context_state(&bot.id)
+            .is_ok_and(|at| at.built)
+            && state
+                .db
+                .context_items(&bot.id)
+                .is_ok_and(|items| {
+                    crate::bot_context::render(&items).chars().count()
+                        > crate::bot_context_review::SOFT_TARGET_CHARS
+                });
+        if (crate::bot_context_update::pending_messages(&state, &bot) > 0 || over_soft_target)
             && crate::utility_choice::missing_for(&state, &bot)
         {
             return crate::utility_choice::needed(&state, &[bot.session_id]).into_response();

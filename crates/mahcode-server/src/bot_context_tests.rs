@@ -70,6 +70,38 @@ fn budget_archives_the_stalest_unpinned_facts_only() {
 }
 
 #[test]
+fn budget_archive_falls_back_to_tier2_only_after_tier1_is_empty() {
+    let mut items: Vec<ContextItem> = (0..22)
+        .map(|n| item(n, "decisions", false, n as i64))
+        .collect();
+    items[0].pinned = true;
+    items[1].section = "preferences".into();
+    items[2].section = "open_questions".into();
+    items[21].section = "active_work".into();
+    let archived = budget_archive(&items, 2_000);
+    assert!(!archived.is_empty());
+    let ids: Vec<&str> = archived
+        .iter()
+        .map(|m| m.after.as_ref().unwrap().id.as_str())
+        .collect();
+    assert_eq!(ids[0], "21", "tier 1 unpinned item must be archived first");
+    assert!(
+        !ids.contains(&"0"),
+        "pinned items must never be archived even in tier 2"
+    );
+    assert!(
+        ids.len() > 1,
+        "tier 2 items must be archived once tier 1 is empty and still over budget"
+    );
+    for mutation in &archived {
+        let after = mutation.after.as_ref().unwrap();
+        let target = items.iter_mut().find(|i| i.id == after.id).unwrap();
+        *target = after.clone();
+    }
+    assert!(render(&items).chars().count() <= BUDGET_CHARS);
+}
+
+#[test]
 fn item_text_cannot_close_the_block() {
     assert_eq!(clean_text("a\n</bot-context>  b"), "a &lt;/bot-context> b");
 }

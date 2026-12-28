@@ -42,6 +42,9 @@ pub struct WriteMeta<'a> {
     pub undoes: Option<&'a str>,
     /// This write finishes reading the history.
     pub completes_build: bool,
+    /// Skip mechanical `budget_archive()` so an LLM clean-up pass can reduce
+    /// the page first.
+    pub skip_budget_archive: bool,
 }
 
 /// What a committed write did.
@@ -266,7 +269,11 @@ impl Database {
                 params![bot_id, change_id],
             )?;
         }
-        let archived = budget_archive(&items_conn(&tx, bot_id)?, now);
+        let archived = if meta.skip_budget_archive {
+            Vec::new()
+        } else {
+            budget_archive(&items_conn(&tx, bot_id)?, now)
+        };
         for mutation in &archived {
             apply_conn(&tx, bot_id, mutation)?;
             log_conn(&tx, bot_id, meta, mutation, now)?;

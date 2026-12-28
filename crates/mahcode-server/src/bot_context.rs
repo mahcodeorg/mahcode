@@ -14,9 +14,11 @@ pub const SECTIONS: [(&str, &str); 6] = [
     ("key_facts", "Key facts"),
 ];
 
-/// Sections the budget may archive from (never preferences, decisions or open
-/// questions).
-const ARCHIVABLE_SECTIONS: [&str; 3] = ["key_facts", "active_work", "focus"];
+/// Tier 1 sections archived first when over [`BUDGET_CHARS`].
+const ARCHIVABLE_TIER_1: [&str; 3] = ["key_facts", "active_work", "focus"];
+/// Tier 2 sections archived only after Tier 1 is empty and still over
+/// [`BUDGET_CHARS`].
+const ARCHIVABLE_TIER_2: [&str; 3] = ["open_questions", "decisions", "preferences"];
 
 pub const STATUSES: [&str; 3] = ["active", "done", "outdated"];
 
@@ -109,19 +111,26 @@ pub fn render(items: &[ContextItem]) -> String {
 }
 
 /// Status changes that bring the page back within [`BUDGET_CHARS`]: the
-/// stalest unpinned items of the archivable sections become `outdated`.
+/// stalest unpinned items become `outdated`, trying Tier 1
+/// (`key_facts`, `active_work`, `focus`) first and only falling back to Tier 2
+/// (`open_questions`, `decisions`, `preferences`) when Tier 1 is empty.
+/// Pinned items are never archived.
 /// Items already `done` or `outdated` do not render, so they cost nothing.
 pub fn budget_archive(items: &[ContextItem], now: i64) -> Vec<Mutation> {
     let mut items = items.to_vec();
     let mut out = Vec::new();
     while render(&items).chars().count() > BUDGET_CHARS {
+        let tier1_has_unpinned = items.iter().any(|i| {
+            i.status == "active" && !i.pinned && ARCHIVABLE_TIER_1.contains(&i.section.as_str())
+        });
+        let sections: &[&str] = if tier1_has_unpinned {
+            &ARCHIVABLE_TIER_1
+        } else {
+            &ARCHIVABLE_TIER_2
+        };
         let stalest = items
             .iter_mut()
-            .filter(|i| {
-                i.status == "active"
-                    && !i.pinned
-                    && ARCHIVABLE_SECTIONS.contains(&i.section.as_str())
-            })
+            .filter(|i| i.status == "active" && !i.pinned && sections.contains(&i.section.as_str()))
             .min_by_key(|i| (i.confirmed_at.unwrap_or(0).max(i.updated_at), i.created_at));
         let Some(item) = stalest else { break };
         let before = item.clone();

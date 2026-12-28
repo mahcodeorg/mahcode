@@ -33,6 +33,10 @@ fn seed(fx: &Fixture, bot: &BotRecord, items: &[(&str, &str)]) {
 }
 
 fn write(fx: &Fixture, bot: &BotRecord, item: ContextItem) {
+    write_with(fx, bot, item, false);
+}
+
+fn write_with(fx: &Fixture, bot: &BotRecord, item: ContextItem, skip_budget_archive: bool) {
     let meta = WriteMeta {
         actor: "bot",
         trigger: "idle",
@@ -40,6 +44,7 @@ fn write(fx: &Fixture, bot: &BotRecord, item: ContextItem) {
         note: false,
         undoes: None,
         completes_build: false,
+        skip_budget_archive,
     };
     fx.state
         .db
@@ -343,4 +348,153 @@ async fn a_removal_the_judge_rejects_stays() {
     update(&fx, &bot).await;
     assert_eq!(status(&fx, &bot), ["active"]);
     assert_eq!(fx.calls(Kind::Verify).len(), 1);
+}
+
+fn seed_unarchived(fx: &Fixture, bot: &BotRecord, items: &[(&str, &str)]) {
+    for (index, (section, text)) in items.iter().enumerate() {
+        let at = Utc::now().timestamp_millis() - 100_000 + index as i64;
+        let item = ContextItem {
+            id: format!("seed-{}-{index}", bot.id),
+            section: (*section).into(),
+            text: (*text).into(),
+            status: "active".into(),
+            pinned: false,
+            edited_by: "bot".into(),
+            source_message_id: None,
+            source_quote: None,
+            created_at: at,
+            updated_at: at,
+            confirmed_at: None,
+        };
+        write_with(fx, bot, item, true);
+    }
+}
+
+#[tokio::test]
+async fn over_budget_page_runs_clean_up_with_zero_pending_messages() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let long = "word ".repeat(90);
+    let items: Vec<(&str, &str)> = (0..15).map(|_| ("decisions", long.as_str())).collect();
+    seed_unarchived(&fx, &bot, &items);
+    assert!(
+        crate::bot_context::render(&fx.state.db.context_items(&bot.id).unwrap())
+            .chars()
+            .count()
+            > crate::bot_context_review::SOFT_TARGET_CHARS
+    );
+    script(
+        &fx,
+        json!([{"item": "i1", "op": "outdated", "reason": "shipped spec", "over_budget": true}]),
+    );
+    // 0 pending messages, still triggers review because page > SOFT_TARGET_CHARS.
+    fx.update(&bot).await;
+    assert_eq!(fx.calls(Kind::Review).len(), 1);
+    let asked = fx.calls(Kind::Review)[0].last().unwrap().content.clone();
+    assert!(asked.contains("BUDGET PRESSURE:"), "{asked}");
+    assert!(asked.contains("chars, added"), "{asked}");
+    let judge = fx.calls(Kind::Verify)[0].last().unwrap().content.clone();
+    assert!(judge.contains("BUDGET PRESSURE:"), "{judge}");
+    assert_eq!(status(&fx, &bot)[0], "outdated");
+}
+
+#[tokio::test]
+async fn new_active_work_survives_when_clean_up_retires_old_decisions_first() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let long = "x".repeat(450);
+    // 18 * 450 = 8,100 chars > BUDGET_CHARS, all in decisions.
+    let items: Vec<(&str, &str)> = (0..18).map(|_| ("decisions", long.as_str())).collect();
+    seed_unarchived(&fx, &bot, &items);
+    script(
+        &fx,
+        json!([
+            {"item": "i1", "op": "outdated", "reason": "old shipped spec", "over_budget": true},
+            {"item": "i2", "op": "outdated", "reason": "old shipped spec", "over_budget": true},
+            {"item": "i3", "op": "outdated", "reason": "old shipped spec", "over_budget": true},
+        ]),
+    );
+    fx.turn(&bot, "FACT: active_work | Brand new active task", "ok");
+    fx.update(&bot).await;
+    let stored = fx.state.db.context_items(&bot.id).unwrap();
+    let active_work = stored
+        .iter()
+        .find(|i| i.text == "Brand new active task")
+        .expect("new active_work must exist");
+    assert_eq!(
+        active_work.status, "active",
+        "new active_work must survive because clean_up retired old decisions before budget_archive"
+    );
+    assert!(
+        crate::bot_context::render(&stored).chars().count() <= crate::bot_context::BUDGET_CHARS
+    );
+}
+
+#[tokio::test]
+async fn over_budget_relaxes_shorten_and_merge_while_protecting_security_and_pinned() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let long = "x".repeat(420);
+    let mut items: Vec<(&str, &str)> = (0..14).map(|_| ("decisions", long.as_str())).collect();
+    items.push(("decisions", "Pinned item that must stay"));
+    items.push(("active_work", "Rotate the leaked api key token-123"));
+    items.push(("key_facts", "Service uses commit abc123def and port 8080"));
+    items.push(("key_facts", "Service lives at /srv/svc and flag --verbose"));
+    items.push(("key_facts", "Service config is /etc/svc.toml"));
+    seed_unarchived(&fx, &bot, &items);
+    let mut saved = fx.state.db.context_items(&bot.id).unwrap();
+    saved[14].pinned = true;
+    write_with(&fx, &bot, saved[14].clone(), true);
+
+    script(
+        &fx,
+        json!([
+            {"item": "i15", "op": "outdated", "reason": "try pinned", "over_budget": true},
+            {"item": "i16", "op": "outdated", "reason": "try secret", "over_budget": true},
+            {"item": "i16", "op": "shorten", "text": "Short", "reason": "drops reminder"},
+            {"item": "i17", "op": "shorten", "text": "Service port 8080", "reason": "drop hash"},
+            {"item": "i18", "op": "merge", "into": "i19", "text": "Service at /srv/svc", "reason": "merge"},
+        ]),
+    );
+    fx.update(&bot).await;
+    let stored = fx.state.db.context_items(&bot.id).unwrap();
+    assert_eq!(stored[14].status, "active", "pinned stays");
+    assert_eq!(stored[15].status, "active", "security reminder stays");
+    assert_eq!(stored[15].text, "Rotate the leaked api key token-123");
+    assert_eq!(stored[16].status, "active");
+    assert_eq!(stored[16].text, "Service port 8080");
+    assert_eq!(stored[17].status, "outdated", "merged even though --verbose dropped");
+    assert_eq!(stored[18].status, "active");
+    assert_eq!(stored[18].text, "Service at /srv/svc");
+}
+
+#[tokio::test]
+async fn second_clean_up_pass_runs_when_still_over_budget_cap() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let long = "x".repeat(450);
+    // 20 * 450 = 9,000 chars > BUDGET_CHARS (8,000)
+    let items: Vec<(&str, &str)> = (0..20).map(|_| ("decisions", long.as_str())).collect();
+    seed_unarchived(&fx, &bot, &items);
+    // First pass removes 1 item -> still ~8,550 > 8,000, so a second pass runs.
+    script(
+        &fx,
+        json!([{"item": "i1", "op": "outdated", "reason": "old", "over_budget": true}]),
+    );
+    // Second pass removes 2 more -> <= 8,000 chars.
+    script(
+        &fx,
+        json!([
+            {"item": "i1", "op": "outdated", "reason": "old", "over_budget": true},
+            {"item": "i2", "op": "outdated", "reason": "old", "over_budget": true},
+        ]),
+    );
+    fx.update(&bot).await;
+    assert_eq!(fx.calls(Kind::Review).len(), 2);
+    assert!(
+        crate::bot_context::render(&fx.state.db.context_items(&bot.id).unwrap())
+            .chars()
+            .count()
+            <= crate::bot_context::BUDGET_CHARS
+    );
 }

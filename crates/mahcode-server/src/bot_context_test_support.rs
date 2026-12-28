@@ -333,6 +333,7 @@ impl Fixture {
             note: false,
             undoes: None,
             completes_build: true,
+            skip_budget_archive: false,
         };
         self.state
             .db
