@@ -115,6 +115,58 @@ pub fn button<M>(theme: &Theme, key: &str, label: &str, on_press: impl IntoPress
         )
 }
 
+/// How much a [`small_button`] asks for attention.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Quiet,
+    Accent,
+    Danger,
+}
+
+/// A compact button for card headers, lists and dialogs.
+pub fn small_button<M>(
+    theme: &Theme,
+    key: &str,
+    icon: Option<&'static Icon>,
+    label: &str,
+    look: Look,
+    on_press: impl IntoPressHandler<M>,
+) -> El {
+    let (ink, fill, border) = match look {
+        Look::Quiet => (theme.fg, theme.canvas, theme.border),
+        Look::Accent => {
+            let shades = theme.shades(Tone::Accent);
+            (shades.ink, shades.pill, shades.pill_border)
+        }
+        Look::Danger => {
+            let shades = theme.shades(Tone::Danger);
+            (shades.ink, shades.pill, shades.pill_border)
+        }
+    };
+    let mut button = focusable(row(), theme)
+        .key(key.to_owned())
+        .h(26.0)
+        .px(space::M)
+        .gap(space::XS)
+        .shrink_by(0.0)
+        .radius(radius::S)
+        .center()
+        .role("button")
+        .label(label.to_owned())
+        .fill(fill)
+        .border(1.0, border)
+        .hover(theme.fg.alpha(0.06))
+        .on_press(on_press);
+    if let Some(icon) = icon {
+        button = button.child(icons::view(icon, 12.0, ink));
+    }
+    button.child(
+        text(label.to_owned())
+            .font(theme.text(size::SMALL, 550.0))
+            .color(ink),
+    )
+}
+
 /// A title and a hint in the middle of a pane.
 pub fn centered_note(theme: &Theme, title: &str, hint: &str) -> El {
     let note = col()

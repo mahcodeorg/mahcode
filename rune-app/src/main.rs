@@ -6,6 +6,7 @@ use std::sync::mpsc;
 
 use mahcode_app::loader;
 use mahcode_app::model::api::Client;
+use mahcode_app::model::overview::worker;
 use mahcode_app::model::source::Source;
 use mahcode_app::ui::{self, Request, State, gallery};
 use rune::{App, AppSpec, Cx, El};
@@ -58,6 +59,8 @@ fn main() {
 
     let (send, requests) = mpsc::channel();
     let mut state = State::new(source.name(), send);
+    let (command, commands) = mpsc::channel();
+    state.overview.connect(command);
     // Saved responses and an asked-for chat are read before the first frame, so a headless
     // snapshot shows them.
     if matches!(source, Source::Fixtures(_)) || bot.is_some() {
@@ -79,6 +82,12 @@ fn main() {
 
     let app = App::new(spec("mahcode", ui::view));
     let handle = app.handle();
+    let (panel, overview_source) = (app.handle(), source.clone());
+    std::thread::spawn(move || {
+        worker::run(overview_source, commands, move |message| {
+            panel.update(move |state: &mut State, _| state.apply_overview(message));
+        });
+    });
     std::thread::spawn(move || {
         loader::run(source, requests, move |reply| {
             handle.update(move |state: &mut State, _| state.apply(reply));

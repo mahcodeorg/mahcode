@@ -4,15 +4,27 @@
 pub mod avatar;
 mod basics;
 mod card;
+mod dialog;
 mod disclosure;
 mod fold;
 pub mod icons;
+mod items;
 mod markdown;
+mod rows;
+mod search;
+mod section;
 mod theme;
 
-pub use basics::{badge, button, centered_note, chip, dot, focusable, icon_button, status};
+pub use basics::{
+    Look, badge, button, centered_note, chip, dot, focusable, icon_button, small_button, status,
+};
 pub use card::{Card, card_title, clamped, footer, stamp};
+pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use disclosure::{Disclosure, code_block};
 pub use fold::{divider, fold_line, meta_line, progress};
+pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
 pub use markdown::{Prose, markdown};
+pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
+pub use search::search_field;
+pub use section::{Head, card, count_pill, section};
 pub use theme::{Shades, Theme, Tone, radius, size, space};

@@ -1,4 +1,5 @@
-//! Read-only HTTP access to the daemon. Only `GET` requests are made here.
+//! Read-only HTTP access to the daemon's chats. Only `GET` requests are made here; the few
+//! actions of the bot overview are in [`super::overview::api`].
 
 use std::time::Duration;
 
@@ -38,8 +39,8 @@ pub fn messages_path(session_id: &str, before: Option<&str>) -> String {
 
 #[derive(Clone)]
 pub struct Client {
-    base: String,
-    agent: ureq::Agent,
+    pub(crate) base: String,
+    pub(crate) agent: ureq::Agent,
 }
 
 impl Client {
@@ -60,7 +61,7 @@ impl Client {
     }
 
     /// The body and the `x-has-more` header of one `GET`.
-    fn get(&self, path: &str) -> Result<(String, bool), String> {
+    pub(crate) fn get(&self, path: &str) -> Result<(String, bool), String> {
         let url = format!("{}{path}", self.base);
         let mut response = self.agent.get(&url).call().map_err(|e| e.to_string())?;
         let has_more = response

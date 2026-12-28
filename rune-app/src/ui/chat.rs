@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::{El, MaintainVisibleContentPosition, ScrollSpec, col, row, text};
 
 use super::kit::{self, avatar, icons, size, space};
-use super::{State, Theme, composer, sidebar, time, transcript};
+use super::{State, Theme, composer, overview, sidebar, time, transcript};
 use crate::model::types::Bot;
 
 /// The widest the reading column gets.
@@ -22,7 +22,32 @@ pub fn column(narrow: bool) -> El {
         .px(if narrow { space::M } else { space::XL })
 }
 
-fn header(bot: &Bot, theme: &Theme, narrow: bool) -> El {
+/// Opens and closes the bot overview.
+pub(super) fn panel_toggle(s: &State, theme: &Theme, place: overview::Place) -> El {
+    let shown = s.overview.open_in(place);
+    let label = if shown {
+        "Hide bot overview"
+    } else {
+        "Show bot overview"
+    };
+    let button = kit::icon_button(
+        theme,
+        "overview-toggle",
+        &icons::PANEL,
+        label,
+        move |s: &mut State| {
+            let open = !s.overview.open_in(place);
+            s.overview.set_open(place, open);
+        },
+    );
+    if shown && place == overview::Place::Beside {
+        button.fill(theme.raised)
+    } else {
+        button
+    }
+}
+
+fn header(s: &State, bot: &Bot, theme: &Theme, narrow: bool, place: overview::Place) -> El {
     let subtitle = if bot.running() {
         "Working".to_owned()
     } else {
@@ -65,14 +90,19 @@ fn header(bot: &Bot, theme: &Theme, narrow: bool) -> El {
     let line = line
         .child(avatar::view(sidebar::face(bot), 32.0, theme))
         .child(names);
-    // Aligned with the reading column below it.
-    row()
+    // Aligned with the reading column below it; the empty side balances the button.
+    let side = || row().w(40.0).shrink_by(0.0).justify_center();
+    let mut bar = row()
         .w_full()
         .h(56.0)
         .items_center()
         .justify_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
-        .child(column(narrow).child(line))
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline);
+    if !narrow {
+        bar = bar.child(side());
+    }
+    bar.child(column(narrow).grow(1.0).min_w(0.0).child(line))
+        .child(side().child(panel_toggle(s, theme, place)))
 }
 
 /// A long job that holds the chat: a summary for a model switch, or a compaction.
@@ -98,33 +128,56 @@ fn working_card(bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
     )
 }
 
-pub fn view(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
+pub fn view(
+    s: &State,
+    bot: &Bot,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    place: overview::Place,
+) -> El {
     col()
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(header(bot, theme, narrow).key("chat-head"))
+        .child(header(s, bot, theme, narrow, place).key("chat-head"))
         .child(
             col()
                 .key("chat-body")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(body(s, bot, theme, narrow)),
+                .child(body(
+                    s,
+                    Target {
+                        session_id: &bot.session_id,
+                        private: bot.private,
+                        name: &bot.name,
+                    },
+                    theme,
+                    narrow,
+                )),
         )
         .children(working_card(bot, theme, narrow))
         .child(composer::view(s, bot, theme, narrow).key("composer"))
 }
 
-fn body(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
-    if bot.private {
+/// Whose transcript the body shows: a bot's chat or one of its sessions.
+pub(super) struct Target<'a> {
+    pub session_id: &'a str,
+    pub private: bool,
+    /// Named where there is nothing to read yet.
+    pub name: &'a str,
+}
+
+pub(super) fn body(s: &State, target: Target<'_>, theme: &Rc<Theme>, narrow: bool) -> El {
+    if target.private {
         return kit::centered_note(
             theme,
             "This chat is private",
             "It belongs to the person the bot is for.",
         );
     }
-    let Some(chat) = s.chats.get(&bot.session_id) else {
+    let Some(chat) = s.chats.get(target.session_id) else {
         return kit::centered_note(theme, "Loading…", "");
     };
     if !chat.loaded {
@@ -151,11 +204,7 @@ fn body(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
                     theme,
                     "retry-chat",
                     "Try again",
-                    |s: &mut State| {
-                        if let Some(id) = s.selected.clone() {
-                            s.select(&id);
-                        }
-                    },
+                    State::reload_chat,
                 )),
             None => kit::centered_note(theme, "Loading…", ""),
         };
@@ -164,11 +213,11 @@ fn body(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
         return kit::centered_note(
             theme,
             "No messages yet",
-            &format!("Whatever you and {} say shows up here.", bot.name),
+            &format!("Whatever you and {} say shows up here.", target.name),
         );
     }
 
-    let session = bot.session_id.clone();
+    let session = target.session_id.to_owned();
     let (key_session, row_session) = (session.clone(), session.clone());
     let row_theme = theme.clone();
     let today = time::today();

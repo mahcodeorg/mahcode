@@ -4,6 +4,7 @@ mod chat;
 mod composer;
 pub mod gallery;
 pub mod kit;
+pub mod overview;
 mod sidebar;
 pub mod time;
 mod transcript;
@@ -12,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
-use rune::{Align, Color, Cx, El, TextEdit, col, el, row, text};
+use rune::{Align, Color, Cx, El, TextEdit, Transition, col, el, row, text};
 
 use crate::model::rows::{self, Row};
 use crate::model::transcript::Transcript;
@@ -71,10 +72,8 @@ pub struct Chat {
 }
 
 impl Chat {
-    fn rebuild(&mut self, session_id: &str, bots: &[Bot]) {
-        self.running = bots
-            .iter()
-            .any(|b| b.session_id == session_id && b.running());
+    fn rebuild(&mut self, session_id: &str, bots: &[Bot], running: bool) {
+        self.running = running;
         let context = rows::Context {
             bots,
             session_id,
@@ -87,12 +86,23 @@ impl Chat {
     }
 }
 
+/// Whether the daemon is working on a chat: a bot's own, or a session a bot manages.
+fn working(bots: &[Bot], overview: &overview::Overview, session_id: &str) -> bool {
+    match bots.iter().find(|b| b.session_id == session_id) {
+        Some(bot) => bot.running(),
+        None => overview.store.session(session_id).is_some_and(|s| s.running()),
+    }
+}
+
 pub struct State {
     pub bots: Vec<Bot>,
     pub bots_loaded: bool,
     pub bots_error: Option<String>,
     /// The selected bot's id.
     pub selected: Option<String>,
+    /// A session the selected bot manages, open instead of the bot's own chat.
+    pub managed: Option<String>,
+    pub overview: overview::Overview,
     /// By session id.
     pub chats: HashMap<String, Chat>,
     /// Rows the person opened.
@@ -112,6 +122,8 @@ impl State {
             bots_loaded: false,
             bots_error: None,
             selected: None,
+            managed: None,
+            overview: overview::Overview::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
             draft: TextEdit::default(),
@@ -131,8 +143,66 @@ impl State {
         self.bots.iter().find(|b| b.id == id)
     }
 
+    /// The session whose transcript is open.
+    pub fn chat_id(&self) -> Option<String> {
+        let bot = self.bot()?;
+        Some(
+            self.managed
+                .clone()
+                .unwrap_or_else(|| bot.session_id.clone()),
+        )
+    }
+
     pub fn chat(&self) -> Option<&Chat> {
-        self.chats.get(&self.bot()?.session_id)
+        self.chats.get(&self.chat_id()?)
+    }
+
+    /// Reads a chat's latest page unless that is under way; what is loaded shows meanwhile.
+    fn read_chat(&mut self, session_id: &str) {
+        let chat = self.chats.entry(session_id.to_owned()).or_default();
+        if !chat.loading {
+            chat.loading = true;
+            chat.error = None;
+            self.ask(Request::Messages {
+                session_id: session_id.to_owned(),
+                before: None,
+            });
+        }
+    }
+
+    fn rebuild(&mut self, session_id: &str) {
+        let running = working(&self.bots, &self.overview, session_id);
+        if let Some(chat) = self.chats.get_mut(session_id)
+            && chat.loaded
+        {
+            chat.rebuild(session_id, &self.bots, running);
+        }
+    }
+
+    /// Opens a managed session over the bot's chat, which keeps its place underneath.
+    pub fn open_managed(&mut self, session_id: &str) {
+        let Some(private) = self.overview.store.session(session_id).map(|s| s.private) else {
+            return;
+        };
+        self.overview.list_open = false;
+        // A panel over the chat would hide what was asked for.
+        self.overview.set_open(overview::Place::Over, false);
+        self.managed = Some(session_id.to_owned());
+        // A private chat is never asked for.
+        if !private {
+            self.read_chat(session_id);
+        }
+    }
+
+    /// Back to the bot.
+    pub fn close_managed(&mut self) {
+        self.managed = None;
+    }
+
+    pub fn reload_chat(&mut self) {
+        if let Some(id) = self.chat_id() {
+            self.read_chat(&id);
+        }
     }
 
     pub fn retry(&mut self) {
@@ -147,7 +217,10 @@ impl State {
         };
         let (session_id, private) = (bot.session_id.clone(), bot.private);
         let opened = self.selected.as_deref() != Some(bot_id);
+        self.managed = None;
         if opened {
+            self.overview.list_open = false;
+            self.overview.deleting = None;
             self.selected = Some(bot_id.to_owned());
             self.draft = TextEdit::default();
         }
@@ -175,11 +248,12 @@ impl State {
     /// Back to the list, in the one-column layout.
     pub fn deselect(&mut self) {
         self.selected = None;
+        self.managed = None;
     }
 
     /// Asks for the page before the oldest loaded message, once at a time.
     pub fn load_older(&mut self) -> bool {
-        let Some(session_id) = self.bot().map(|b| b.session_id.clone()) else {
+        let Some(session_id) = self.chat_id() else {
             return false;
         };
         let Some(chat) = self.chats.get_mut(&session_id) else {
@@ -196,11 +270,7 @@ impl State {
 
     /// Retries an older page that failed.
     pub fn retry_older(&mut self) {
-        if let Some(chat) = self
-            .bot()
-            .map(|b| b.session_id.clone())
-            .and_then(|id| self.chats.get_mut(&id))
-        {
+        if let Some(chat) = self.chat_id().and_then(|id| self.chats.get_mut(&id)) {
             chat.error = None;
         }
         self.load_older();
@@ -215,19 +285,21 @@ impl State {
             .map(|b| b.id.clone())
         {
             self.select(&id);
+        } else {
+            self.open_managed(session_id);
         }
     }
 
     /// Opens or folds a turn's steps.
     pub fn toggle_turn(&mut self, fold: &str) {
-        let Some(session_id) = self.bot().map(|b| b.session_id.clone()) else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
         if let Some(chat) = self.chats.get_mut(&session_id) {
             if !chat.open_turns.remove(fold) {
                 chat.open_turns.insert(fold.to_owned());
             }
-            chat.rebuild(&session_id, &self.bots);
+            self.rebuild(&session_id);
         }
     }
 
@@ -245,12 +317,9 @@ impl State {
                 self.bots_error = None;
                 // A turn that started or ended changes what its rows show.
                 for (session_id, chat) in &mut self.chats {
-                    let running = self
-                        .bots
-                        .iter()
-                        .any(|b| &b.session_id == session_id && b.running());
+                    let running = working(&self.bots, &self.overview, session_id);
                     if chat.loaded && chat.running != running {
-                        chat.rebuild(session_id, &self.bots);
+                        chat.rebuild(session_id, &self.bots, running);
                     }
                 }
             }
@@ -260,7 +329,7 @@ impl State {
             } => {
                 if let (Some(chat), Ok(requests)) = (self.chats.get_mut(&session_id), requests) {
                     chat.access = requests;
-                    chat.rebuild(&session_id, &self.bots);
+                    self.rebuild(&session_id);
                 }
             }
             Reply::Bots(Err(error)) => self.bots_error = Some(error),
@@ -286,7 +355,7 @@ impl State {
                             chat.transcript = Transcript::from_page(page);
                             chat.loaded = true;
                         }
-                        chat.rebuild(&session_id, &self.bots);
+                        self.rebuild(&session_id);
                     }
                 }
             }
@@ -307,14 +376,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
         });
     }
+    let place = overview::place(width, narrow);
     let body = if narrow {
         match s.bot() {
-            Some(bot) => chat::view(s, bot, &theme, true),
+            Some(bot) if s.overview.open_in(place) => overview::panel(s, bot, &theme, place),
+            Some(bot) => main_pane(s, bot, &theme, true, place),
             None => sidebar::view(s, &theme, true),
         }
     } else {
         let main = match s.bot() {
-            Some(bot) => chat::view(s, bot, &theme, false),
+            Some(bot) => main_pane(s, bot, &theme, false, place),
             None => kit::centered_note(
                 &theme,
                 if s.bots.is_empty() {
@@ -329,13 +400,67 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 },
             ),
         };
+        let mut centre = row()
+            .key("main")
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .child(col().grow(1.0).min_w(0.0).h_full().child(main));
+        if let Some(bot) = s.bot()
+            && s.overview.open_in(place)
+        {
+            let panel = overview::panel(s, bot, &theme, place);
+            centre = centre.child(match place {
+                overview::Place::Over => over_chat(&theme, panel),
+                _ => panel,
+            });
+        }
         row()
             .w_full()
             .h_full()
             .child(sidebar::view(s, &theme, false))
-            .child(col().grow(1.0).min_w(0.0).h_full().child(main))
+            .child(centre)
     };
-    root.child(body)
+    root.child(body).children(overview::dialogs(s, &theme))
+}
+
+/// The bot's chat, with an open managed session in front of it. The chat stays mounted, hidden,
+/// so it is where it was left on the way back.
+fn main_pane(
+    s: &State,
+    bot: &Bot,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    place: overview::Place,
+) -> El {
+    let chat = chat::view(s, bot, theme, narrow, place)
+        .key("bot-chat")
+        .hidden(s.managed.is_some());
+    let mut pane = col().w_full().h_full().min_h(0.0).child(chat);
+    if let Some(id) = &s.managed {
+        pane = pane.child(overview::session_view::view(s, bot, id, theme, narrow, place));
+    }
+    pane
+}
+
+/// The panel over the chat's right edge; a press beside it closes it.
+fn over_chat(theme: &Theme, panel: El) -> El {
+    let shade = Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.5 } else { 0.25 });
+    row()
+        .key("overview-over")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .justify_end()
+        .fill(shade)
+        .transition(Transition::opacity())
+        .child(
+            panel
+                .shadow(0.0, 32.0, Color::srgb_u8(0, 0, 0).alpha(0.3))
+                .modal(true, |s: &mut State| {
+                    s.overview.set_open(overview::Place::Over, false);
+                }),
+        )
 }
 
 /// The daemon did not answer; the loader keeps trying.
