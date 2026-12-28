@@ -198,3 +198,66 @@ async fn compaction_streams_between_a_single_start_and_completion() {
         ]
     );
 }
+
+#[test]
+fn external_checkpoint_seed_deduplicates_trailing_batched_user_messages() {
+    let (_dir, state) = state_with(ReasoningProvider::new(vec![]));
+    state
+        .db
+        .insert_project(&ProjectRecord {
+            id: "p".into(),
+            name: "p".into(),
+            path: "/p".into(),
+            created_at: chrono::Utc::now(),
+        })
+        .expect("project");
+    let session = Session::new("manager", "p", None);
+    let sid = session.id;
+    state.db.insert_session(&session).expect("session");
+
+    let older = Message::user(sid, "keep me");
+    let older_id = older.id.to_string();
+    let batch_one = Message::user(sid, "first in batch");
+    let batch_two = Message::user(sid, "second in batch");
+    for msg in [&older, &batch_one, &batch_two] {
+        state.db.insert_message(msg).expect("insert msg");
+    }
+    state
+        .db
+        .insert_bot_checkpoint(&BotCheckpointRecord {
+            id: "cp-batch".into(),
+            bot_id: None,
+            session_id: sid,
+            summary: "- summary".into(),
+            tail_start_message_id: Some(older_id),
+            divider_message_id: None,
+            compactor_model: "mock/model".into(),
+            context_tokens_before: None,
+            pending_external_seed: true,
+            created_at: 1,
+        })
+        .expect("checkpoint");
+
+    let (_, seed) = crate::bot_compactor::build_external_checkpoint_seed(
+        &state,
+        sid,
+        "first in batch\n\nsecond in batch",
+    )
+    .expect("seed");
+    assert!(seed.contains("keep me"), "earlier user message preserved: {seed}");
+    assert!(!seed.contains("first in batch"), "batch message 1 stripped: {seed}");
+    assert!(!seed.contains("second in batch"), "batch message 2 stripped: {seed}");
+
+    // Single message containing an internal blank line still deduplicates cleanly.
+    let multi_para = Message::user(sid, "para one\n\npara two");
+    state.db.insert_message(&multi_para).expect("insert multi_para");
+    let (_, seed2) = crate::bot_compactor::build_external_checkpoint_seed(
+        &state,
+        sid,
+        "para one\n\npara two",
+    )
+    .expect("seed2");
+    assert!(seed2.contains("keep me"), "{seed2}");
+    assert!(seed2.contains("first in batch"), "{seed2}");
+    assert!(!seed2.contains("para one\n\npara two"), "{seed2}");
+}

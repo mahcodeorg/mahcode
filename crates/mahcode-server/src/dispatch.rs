@@ -130,6 +130,9 @@ pub async fn dispatch_turn_with_messages(
     .await;
 }
 
+pub(crate) fn join_external_batch_prompt(accepted_inputs: &[String], fallback: &str) -> String {
+    if accepted_inputs.is_empty() { fallback.to_string() } else { accepted_inputs.join("\n\n") }
+}
 pub(crate) async fn dispatch_turn_locked(
     state: AppState,
     session_id: SessionId,
@@ -387,12 +390,13 @@ pub(crate) async fn dispatch_turn_locked(
                 selected_model.clone(),
             );
         }
+        let external_user_content = join_external_batch_prompt(&accepted_inputs, &user_content);
         crate::dispatch_external::dispatch_external_turn(
             state,
             session_id,
             &session_record,
             &workspace_root,
-            &user_content,
+            &external_user_content,
             selected_model.as_deref(),
             engine,
             switch,

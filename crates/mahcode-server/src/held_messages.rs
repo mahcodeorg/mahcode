@@ -193,13 +193,16 @@ pub(crate) fn keep_with_reason(
 /// Hold a `steer` sent during a compaction or while quota-blocked;
 /// `false` hands it to the running turn.
 pub(crate) fn hold_steer(state: &AppState, session_id: SessionId, steer_id: MessageId, content: &str) -> bool {
-    let Some((reason, _)) = should_hold_reason(state, session_id, None) else {
+    if should_hold_reason(state, session_id, None).is_none() {
         return false;
-    };
+    }
     let messages = vec![(content.to_string(), Some(steer_id))];
     let mut ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
     ticket.hold(state, &messages, None, None, None);
-    if reason == HOLD_QUOTA_RESET {
+    let Some(group) = ticket.held else {
+        return false;
+    };
+    if group_is_quota_held(state, session_id, group) {
         // Stay held without blocking a turn lock until quota resets, force-send,
         // or a provider switch releases it.
         return true;
