@@ -24,6 +24,7 @@ import { SentImage } from './Attachments';
 import { TranscriptSessionContext } from './ImagePreviews';
 import { Markdown } from './Markdown';
 import { MailboxCard } from './MailboxCard';
+import { OriginMessageCard } from './OriginMessageCard';
 import { QuotaLimitCard } from './QuotaLimitCard';
 import { ScheduledPingCard } from './ScheduledPingCard';
 import { SessionStoreContext } from './sessionStoreContext';
@@ -31,7 +32,6 @@ import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
 import { TurnHeader } from './TurnHeader';
 import { WorkerFeedbackCard } from './WorkerFeedbackCard';
-import { OriginMessageRow } from './timeline/TimelineRow';
 import { BotDirectoryContext } from '../bots/botDirectory';
 import { BotMailCard } from './timeline/BotMailCard';
 import { FoldedSentMail, OpenSenderContext, ReplyToContext, SentMailCard } from './timeline/SentMailCard';
@@ -730,6 +730,17 @@ const Row = memo(function Row({
     if (answered) {
       return <AccessCard bot={access!.bot} request={answered} />;
     }
+    const workerFeedback = parseWorkerFeedback(item.text);
+    if (workerFeedback) {
+      const time = formatMessageTime(item.createdAt);
+      return (
+        <WorkerFeedbackCard
+          feedback={workerFeedback}
+          time={time}
+          onOpenSession={onOpenSession ? () => onOpenSession(workerFeedback.sessionId) : undefined}
+        />
+      );
+    }
     if (item.originSessionId) {
       const originId = item.originSessionId;
       const time = formatMessageTime(item.createdAt) ?? undefined;
@@ -745,25 +756,17 @@ const Row = memo(function Row({
       }
       const originTitle = item.originTitle?.trim() || 'another session';
       return (
-        <OriginMessageRow
-          kind={isFirstOrigin ? 'task' : 'message'}
-          originTitle={originTitle}
-          originSessionId={originId}
-          body={item.text}
-          time={time}
-          onOpen={open}
-        />
-      );
-    }
-    const workerFeedback = parseWorkerFeedback(item.text);
-    if (workerFeedback) {
-      const time = formatMessageTime(item.createdAt);
-      return (
-        <WorkerFeedbackCard
-          feedback={workerFeedback}
-          time={time}
-          onOpenSession={onOpenSession ? () => onOpenSession(workerFeedback.sessionId) : undefined}
-        />
+        <div className={clsx('flex flex-col', (item.delivery || item.held) && 'opacity-70')}>
+          <OriginMessageCard
+            kind={isFirstOrigin ? 'task' : 'message'}
+            originTitle={originTitle}
+            originSessionId={originId}
+            body={item.text}
+            time={time}
+            onOpen={open}
+          />
+          <WaitingNote item={item} />
+        </div>
       );
     }
     const scheduledPing = parseScheduledPing(item.text);
