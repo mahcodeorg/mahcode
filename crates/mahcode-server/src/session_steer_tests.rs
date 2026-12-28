@@ -199,3 +199,32 @@ async fn stop_after_hand_off_refuses_persistence_and_keeps_latch() {
         "a steer racing a stop does not resurrect the session"
     );
 }
+
+#[tokio::test]
+async fn an_agent_steer_the_turn_never_took_survives_a_restart() {
+    let harness = harness();
+    let state = &harness.state;
+    let session_id = session(state);
+    let _rx = register_turn(&harness, session_id, None);
+    let (agent, person) = (MessageId::new(), MessageId::new());
+    let _agent = begin_steer(state, session_id, agent, "report".into(), false);
+    let _person = begin_steer(state, session_id, person, "typed".into(), true);
+
+    crate::held_messages::resume(state);
+    assert_eq!(count_id(state, session_id, agent), 1);
+    assert_eq!(count_id(state, session_id, person), 0, "the client still has it");
+}
+
+#[tokio::test]
+async fn a_taken_agent_steer_leaves_no_copy() {
+    let harness = harness();
+    let state = &harness.state;
+    let session_id = session(state);
+    let mut rx = register_turn(&harness, session_id, None);
+    let id = MessageId::new();
+    let start = begin_steer(state, session_id, id, "report".into(), false);
+    let runner = tokio::spawn(async move { runner_applies(&mut rx).await });
+    assert_eq!(finish(start).await, SteerOutcome::Accepted);
+    runner.await.unwrap();
+    assert!(state.db.waiting_copy(session_id, id).unwrap().is_none());
+}
