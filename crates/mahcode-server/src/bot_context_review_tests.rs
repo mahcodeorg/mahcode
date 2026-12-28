@@ -453,7 +453,7 @@ async fn over_budget_relaxes_shorten_and_merge_while_protecting_security_and_pin
             {"item": "i16", "op": "outdated", "reason": "try secret", "over_budget": true},
             {"item": "i16", "op": "shorten", "text": "Short", "reason": "drops reminder"},
             {"item": "i17", "op": "shorten", "text": "Service port 8080", "reason": "drop hash"},
-            {"item": "i18", "op": "merge", "into": "i19", "text": "Service at /srv/svc", "reason": "merge"},
+            {"item": "i18", "op": "merge", "into": "i19", "text": "Service at /srv/svc, /etc/svc.toml", "reason": "merge"},
         ]),
     );
     fx.update(&bot).await;
@@ -465,7 +465,7 @@ async fn over_budget_relaxes_shorten_and_merge_while_protecting_security_and_pin
     assert_eq!(stored[16].text, "Service port 8080");
     assert_eq!(stored[17].status, "outdated", "merged even though --verbose dropped");
     assert_eq!(stored[18].status, "active");
-    assert_eq!(stored[18].text, "Service at /srv/svc");
+    assert_eq!(stored[18].text, "Service at /srv/svc, /etc/svc.toml");
 }
 
 #[tokio::test]
@@ -497,4 +497,146 @@ async fn second_clean_up_pass_runs_when_still_over_budget_cap() {
             .count()
             <= crate::bot_context::BUDGET_CHARS
     );
+}
+
+#[tokio::test]
+async fn mid_chunk_failure_runs_budget_backstop() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let long = "x".repeat(450);
+    // 18 * 450 = 8,100 chars > BUDGET_CHARS (8,000), all in decisions.
+    let items: Vec<(&str, &str)> = (0..18).map(|_| ("decisions", long.as_str())).collect();
+    seed_unarchived(&fx, &bot, &items);
+    let filler = "word ".repeat(3_500);
+    fx.turn(&bot, &format!("FACT: active_work | Chunk one\n{filler}"), "ok");
+    fx.turn(&bot, &format!("FACT: active_work | Chunk two\n{filler}"), "ok");
+    *fx.model.fail_on.lock().unwrap() = Some("Chunk two".into());
+    fx.update(&bot).await;
+    assert!(
+        crate::bot_context::render(&fx.state.db.context_items(&bot.id).unwrap())
+            .chars()
+            .count()
+            <= crate::bot_context::BUDGET_CHARS,
+        "backstop must enforce BUDGET_CHARS even when chunk 2 fails"
+    );
+}
+
+#[tokio::test]
+async fn clean_up_pass_with_zero_reduction_skips_second_pass() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let long = "x".repeat(450);
+    let items: Vec<(&str, &str)> = (0..20).map(|_| ("decisions", long.as_str())).collect();
+    seed_unarchived(&fx, &bot, &items);
+    script(&fx, json!([]));
+    script(
+        &fx,
+        json!([{"item": "i1", "op": "outdated", "reason": "should not run", "over_budget": true}]),
+    );
+    fx.update(&bot).await;
+    assert_eq!(fx.calls(Kind::Review).len(), 1);
+    assert!(
+        crate::bot_context::render(&fx.state.db.context_items(&bot.id).unwrap())
+            .chars()
+            .count()
+            <= crate::bot_context::BUDGET_CHARS,
+        "backstop still runs after skipped follow-up pass"
+    );
+}
+
+#[tokio::test]
+async fn over_budget_never_retires_rule_worded_or_parked_items() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let long = "x".repeat(450);
+    let mut items: Vec<(&str, &str)> = (0..18).map(|_| ("decisions", long.as_str())).collect();
+    items.push(("preferences", "Always keep commits small"));
+    items.push(("open_questions", "Waiting for vendor reply on TLS"));
+    items.push(("open_questions", "Remind me to renew the cert"));
+    seed_unarchived(&fx, &bot, &items);
+    script(
+        &fx,
+        json!([
+            {"item": "i19", "op": "outdated", "reason": "over cap", "over_budget": true},
+            {"item": "i20", "op": "outdated", "reason": "over cap", "over_budget": true},
+            {"item": "i21", "op": "outdated", "reason": "over cap", "over_budget": true},
+        ]),
+    );
+    fx.turn(&bot, "hello", "hi");
+    fx.update(&bot).await;
+    assert!(fx.calls(Kind::Verify).is_empty(), "none may reach the judge");
+}
+
+#[tokio::test]
+async fn over_target_shorten_keeps_paths_and_urls_but_allows_dropping_symbols_and_numbers() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let long = "x".repeat(420);
+    let mut items: Vec<(&str, &str)> = (0..15).map(|_| ("decisions", long.as_str())).collect();
+    items.push((
+        "key_facts",
+        "API https://example.com/api returns 409 after 30-second timeout in foo_bar::run (b297504e)",
+    ));
+    items.push((
+        "key_facts",
+        "Logs live in /var/log/mahcode/server.log with commit deadbeef",
+    ));
+    seed_unarchived(&fx, &bot, &items);
+    script(
+        &fx,
+        json!([
+            // Drops URL -> must be rejected.
+            {"item": "i16", "op": "shorten", "text": "API returns 409", "reason": "drop url"},
+            // Keeps URL, drops 409/30-second/foo_bar::run/b297504e -> allowed.
+            {"item": "i16", "op": "shorten", "text": "API endpoint at https://example.com/api", "reason": "condense"},
+            // Drops path -> must be rejected.
+            {"item": "i17", "op": "shorten", "text": "Logs live on disk", "reason": "drop path"},
+        ]),
+    );
+    fx.turn(&bot, "hello", "hi");
+    fx.update(&bot).await;
+    let stored = fx.state.db.context_items(&bot.id).unwrap();
+    assert_eq!(stored[15].text, "API endpoint at https://example.com/api");
+    assert_eq!(
+        stored[16].text,
+        "Logs live in /var/log/mahcode/server.log with commit deadbeef"
+    );
+}
+
+#[tokio::test]
+async fn cap_prioritizes_evidenced_over_stale_over_over_budget() {
+    let fx = fixture();
+    let bot = fx.bot("b1", true);
+    let old = Utc::now().timestamp_millis() - 10 * 24 * 60 * 60 * 1000;
+    let long = "x".repeat(420);
+    // 15 decisions (~6,300 chars > SOFT_TARGET_CHARS, <= BUDGET_CHARS -> cap = active/3 = 5)
+    let items: Vec<(&str, &str)> = (0..15).map(|_| ("decisions", long.as_str())).collect();
+    seed_unarchived(&fx, &bot, &items);
+    // Age them so stale is allowed.
+    for mut item in fx.state.db.context_items(&bot.id).unwrap() {
+        item.created_at = old;
+        item.updated_at = old;
+        item.confirmed_at = Some(old);
+        write_with(&fx, &bot, item, true);
+    }
+    // Propose 3 over_budget, 3 stale, 2 evidenced (quote). Total 8; cap = 5.
+    // Expected kept removals: 2 evidenced + 3 stale; 0 over_budget.
+    script(
+        &fx,
+        json!([
+            {"item": "i1", "op": "outdated", "reason": "budget", "over_budget": true},
+            {"item": "i2", "op": "outdated", "reason": "budget", "over_budget": true},
+            {"item": "i3", "op": "outdated", "reason": "budget", "over_budget": true},
+            {"item": "i4", "op": "outdated", "reason": "old", "stale": true},
+            {"item": "i5", "op": "outdated", "reason": "old", "stale": true},
+            {"item": "i6", "op": "outdated", "reason": "old", "stale": true},
+            {"item": "i7", "op": "outdated", "reason": "said", "quote": "the build finished", "message": "m1"},
+            {"item": "i8", "op": "outdated", "reason": "said", "quote": "the build finished", "message": "m1"},
+        ]),
+    );
+    update(&fx, &bot).await;
+    let statuses = status(&fx, &bot);
+    assert_eq!(&statuses[..3], ["active", "active", "active"], "over_budget last");
+    assert_eq!(&statuses[3..6], ["outdated", "outdated", "outdated"], "stale second");
+    assert_eq!(&statuses[6..8], ["outdated", "outdated"], "evidenced first");
 }
