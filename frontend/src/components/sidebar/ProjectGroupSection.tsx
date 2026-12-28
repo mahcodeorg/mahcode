@@ -20,12 +20,22 @@ export interface ProjectDnd {
   drop: ProjectDropState | null;
   onDragStart: (projectId: string, e: DragEvent) => void;
   onDragEnd: () => void;
+  onDragEnter: (
+    targetId: string,
+    canNest: boolean,
+    e: DragEvent<HTMLElement>,
+  ) => void;
   onDragOver: (
     targetId: string,
     canNest: boolean,
     e: DragEvent<HTMLElement>,
   ) => void;
-  onDrop: (targetId: string, e: DragEvent) => void;
+  onDragLeave: (targetId: string, e: DragEvent<HTMLElement>) => void;
+  onDrop: (
+    targetId: string,
+    canNest: boolean,
+    e: DragEvent<HTMLElement>,
+  ) => void;
 }
 
 /** One project group: header (draggable), workspace cards, nested sub-project groups. */
@@ -78,6 +88,16 @@ export function ProjectGroupSection({
       aria-label={group.label}
       data-project-id={projectId}
       data-project-stripe={isTopLevel ? (alternate ? "odd" : "even") : undefined}
+      onDragEnter={
+        draggable ? (e) => dnd.onDragEnter(projectId, false, e) : undefined
+      }
+      onDragOver={
+        draggable ? (e) => dnd.onDragOver(projectId, false, e) : undefined
+      }
+      onDragLeave={
+        draggable ? (e) => dnd.onDragLeave(projectId, e) : undefined
+      }
+      onDrop={draggable ? (e) => dnd.onDrop(projectId, false, e) : undefined}
       className={[
         "group/section relative",
         isTopLevel
@@ -99,10 +119,16 @@ export function ProjectGroupSection({
           draggable ? (e) => dnd.onDragStart(projectId, e) : undefined
         }
         onDragEnd={draggable ? dnd.onDragEnd : undefined}
+        onDragEnter={
+          draggable ? (e) => dnd.onDragEnter(projectId, canNest, e) : undefined
+        }
         onDragOver={
           draggable ? (e) => dnd.onDragOver(projectId, canNest, e) : undefined
         }
-        onDrop={draggable ? (e) => dnd.onDrop(projectId, e) : undefined}
+        onDragLeave={
+          draggable ? (e) => dnd.onDragLeave(projectId, e) : undefined
+        }
+        onDrop={draggable ? (e) => dnd.onDrop(projectId, canNest, e) : undefined}
         className={[
           "group/header sticky top-0 z-10 flex h-8 items-center gap-1 transition-colors",
           isTopLevel

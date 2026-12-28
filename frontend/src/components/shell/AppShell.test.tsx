@@ -1,8 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from './AppShell';
 import { HeaderBar } from './HeaderBar';
 import { StatusBar } from './StatusBar';
+
+// Shortcut labels follow the browser's system: pin a non-Mac one.
+beforeEach(() => vi.stubGlobal('navigator', { platform: 'Linux x86_64', userAgent: '' }));
+afterEach(() => vi.unstubAllGlobals());
 
 describe('AppShell, HeaderBar & StatusBar (§5.1, §5.6)', () => {
   it('renders all slots when panels are open', () => {

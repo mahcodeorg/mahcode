@@ -9,6 +9,8 @@ pub(crate) fn is_global_event(event: &SystemEvent) -> bool {
         SystemEvent::SessionCreated { .. }
             | SystemEvent::SessionRenamed { .. }
             | SystemEvent::SessionStatusChanged { .. }
+            | SystemEvent::CompactionStarted { .. }
+            | SystemEvent::CompactionCompleted { .. }
             | SystemEvent::SessionReadChanged { .. }
             | SystemEvent::SessionMetadataChanged { .. }
             | SystemEvent::SessionModelChanged { .. }
