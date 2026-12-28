@@ -104,29 +104,35 @@ function finishItem(item: AssistantItem, now: number): AssistantItem {
   };
 }
 
-/** Close the streaming step, if any, and any tool card the turn left running. */
+/**
+ * Close the streaming step, if any. Its calls may still be running: a steered
+ * message or the next step does not end them.
+ */
 function finalizePending(state: SessionViewState, now: number): SessionViewState {
   const pending = pendingItem(state);
   if (!pending || state.pendingIndex === null) return { ...state, pendingIndex: null };
   return {
     ...state,
-    items: replaceItem(state.items, state.pendingIndex, finalizeAssistant(pending, now)),
+    items: replaceItem(state.items, state.pendingIndex, finishItem(pending, now)),
     pendingIndex: null,
   };
 }
 
 /**
- * Finish a step at the end of its turn. A tool call still running here never
- * got its `tool_completed`, so it would spin forever: close it as interrupted
- * (the call may have succeeded server-side, so it is neither success nor error).
+ * The turn is over: close the streaming step and every call still without a
+ * result. Such a call never got its `tool_completed`, so it would spin forever:
+ * close it as interrupted (it may have succeeded server-side, so it is neither
+ * success nor error). A background spawn has its result; its child runs on.
  */
-function finalizeAssistant(item: AssistantItem, now: number): AssistantItem {
-  const finished = finishItem(item, now);
-  if (finished.tools.every((tool) => tool.completed)) return finished;
-  return {
-    ...finished,
-    tools: finished.tools.map((tool) => (tool.completed ? tool : { ...tool, completed: true, interrupted: true })),
-  };
+function endTurn(state: SessionViewState, now: number): SessionViewState {
+  const next = finalizePending(state, now);
+  const open = (tool: ToolCard) => !tool.completed && tool.output === null;
+  const items = next.items.map((item) =>
+    item.kind === 'assistant' && item.tools.some(open)
+      ? { ...item, tools: item.tools.map((tool) => (open(tool) ? { ...tool, completed: true, interrupted: true } : tool)) }
+      : item,
+  );
+  return { ...next, items };
 }
 
 function startPending(state: SessionViewState, messageId: string, now: number): SessionViewState {
@@ -210,7 +216,7 @@ function endCompaction(state: SessionViewState): SessionViewState {
 }
 
 function stopRunning(state: SessionViewState, now: number): SessionViewState {
-  return { ...clearWaiting(endCompaction(finalizePending(state, now))), running: false, turnStartedAt: null, retry: null };
+  return { ...clearWaiting(endCompaction(endTurn(state, now))), running: false, turnStartedAt: null, retry: null };
 }
 
 /**
@@ -298,16 +304,18 @@ function applyRoutedEvent(previous: SessionViewState, event: SystemEvent, now: n
         startedAt: now,
       };
       const exists = pending.tools.some((tool) => tool.callId === event.call_id);
-      const tools = exists ? pending.tools.map((t) => (t.callId === event.call_id ? { ...t, ...card, child: t.child, startedAt: t.startedAt ?? now } : t)) : [...pending.tools, card];
+      const tools = exists ? pending.tools.map((t) => (t.callId === event.call_id ? { ...t, ...card, child: t.child, startedAt: t.startedAt ?? now, interrupted: undefined, steered: undefined } : t)) : [...pending.tools, card];
       return updatePending(next, { ...pending, tools, thinkingDone: true });
     }
     case 'tool_completed':
-      return updateTool(state, event.call_id, (card) => {
+      return updateTool(state, event.call_id, (closed) => {
+        // A result beats an earlier guess that the call would never get one.
+        const card = closed.interrupted ? { ...closed, interrupted: undefined, steered: undefined } : closed;
         const output = event.output ?? card.output;
         const childId = backgroundChildId(card.name, output);
         if (childId && !event.is_error) {
           const child: ChildLink = card.child ?? { sessionId: childId, status: 'running' };
-          return { ...card, output, child: { ...child, sessionId: childId } };
+          return { ...card, output, completed: false, child: { ...child, sessionId: childId } };
         }
         return settleSteered({ ...card, output, isError: event.is_error, completed: true });
       });
@@ -335,7 +343,7 @@ function applyRoutedEvent(previous: SessionViewState, event: SystemEvent, now: n
       }
       return stopRunning(state, now);
     case 'turn_completed':
-      return { ...endCompaction(finalizePending(state, now)), retry: null };
+      return { ...endCompaction(endTurn(state, now)), retry: null };
     case 'error_occurred':
       return pushNotice(stopRunning(state, now), { tone: 'error', text: event.message });
     case 'question_requested':
@@ -476,7 +484,8 @@ function applyRoutedEvent(previous: SessionViewState, event: SystemEvent, now: n
         if (existing?.kind === 'user' && existing.held) return placeDelivered(state, event.message_id);
         return setDelivery(state, event.message_id, undefined);
       }
-      const next = finalizePending(state, now);
+      // Steered into a running turn, it ends nothing.
+      const next = state.running ? state : endTurn(state, now);
       const userItem: UserItem = { kind: 'user', key: event.message_id, text: event.content };
       if (event.via) {
         userItem.via = event.via;
@@ -602,9 +611,10 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
     case 'server':
       return applyServerMessage(state, action.message, action.now);
     case 'local_send': {
+      const ended = endTurn(state, action.now);
       return {
-        ...finalizePending(state, action.now),
-        items: [...state.items, { kind: 'user', key: action.messageId, text: action.text, delivery: 'sending' }],
+        ...ended,
+        items: [...ended.items, { kind: 'user', key: action.messageId, text: action.text, delivery: 'sending' }],
         running: true,
         turnStartedAt: action.now,
         question: null,

@@ -121,9 +121,12 @@ describe('deriveActivity', () => {
     });
   });
 
-  it('ignores tool cards from earlier turns', () => {
-    const items = [assistant({ tools: [card()] }), { kind: 'user' as const, key: 'u2', text: 'next' }];
-    expect(deriveActivity(source({ items, phase: { kind: 'model', since: T0 } }), true, T0)?.kind).toBe('working');
+  it('ignores a background spawn of an earlier turn, but not a call still without a result', () => {
+    const user = { kind: 'user' as const, key: 'u2', text: 'next' };
+    const spawned = [assistant({ tools: [card({ output: 'spawned' })] }), user];
+    expect(deriveActivity(source({ items: spawned, phase: { kind: 'model', since: T0 } }), true, T0)?.kind).toBe('working');
+    const open = [assistant({ tools: [card()] }), user];
+    expect(deriveActivity(source({ items: open, phase: { kind: 'model', since: T0 } }), true, T0)?.kind).toBe('tool');
   });
 
   it('background subagents show only when the parent itself is not streaming', () => {

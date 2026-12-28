@@ -96,16 +96,21 @@ function subagentName(card: ToolCard): string {
   return str(args.agent) || str(args.subagent_type) || str(args.name) || str(args.description);
 }
 
-/** Tool cards of the current turn (since the last accepted user message) still executing. */
+/**
+ * Tool cards still executing: all of the current turn (since the last accepted
+ * user message), and earlier calls without a result, which a steered message
+ * left running.
+ */
 function runningCards(items: ActivitySource['items']): ToolCard[] {
   const cards: ToolCard[] = [];
+  let earlier = false;
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i]!;
-    if (item.kind === 'user' && !item.delivery) break;
+    if (item.kind === 'user' && !item.delivery) earlier = true;
     if (item.kind !== 'assistant') continue;
     // A finished spawn call with a still-running child is a background
     // subagent: reported after the parent's own stream phase, not here.
-    for (const card of item.tools) if (!card.completed) cards.push(card);
+    cards.push(...item.tools.filter((card) => !card.completed && !(earlier && card.output !== null)));
   }
   return cards;
 }
