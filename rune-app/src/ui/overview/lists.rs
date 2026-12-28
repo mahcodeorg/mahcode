@@ -41,7 +41,9 @@ pub(super) fn session_entry(s: &State, theme: &Theme, session: &Session, prefix:
     let models = s.overview.store.models().data.unwrap_or_default();
     let mut detail: Vec<String> = Vec::new();
     if let Some(model) = &session.selected_model {
-        detail.push(text::model_name(model, models));
+        // The provider is left off so the time and workspace fit.
+        let name = text::model_name(model, models);
+        detail.push(name.rsplit(" · ").next().unwrap_or(&name).to_owned());
     } else if !session.agent.is_empty() && session.agent != title {
         detail.push(session.agent.clone());
     }
@@ -96,9 +98,7 @@ pub fn sessions(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
     let data = s.overview.store.sessions();
     let managed = s.overview.store.managed(&bot.session_id);
     // A personal bot without the switch has none to speak of.
-    if bot.personal()
-        && bot.details.permissions.get("mahcode") != Some(&true)
-        && managed.is_empty()
+    if bot.personal() && bot.details.permissions.get("mahcode") != Some(&true) && managed.is_empty()
     {
         return None;
     }
@@ -142,6 +142,7 @@ pub fn sessions(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
                 .data
                 .map(|_| (managed.len().to_string(), Tone::Neutral)),
             note: (running > 0).then(|| (format!("{running} running"), theme.accent)),
+            summary: None,
         },
         None,
         body,
@@ -191,8 +192,8 @@ fn server_row(s: &State, theme: &Theme, row_of: &Server<'_>) -> El {
             selected: open,
         },
         Some(move |s: &mut State| {
-            s.overview.mcp_open = (s.overview.mcp_open.as_deref() != Some(&toggle))
-                .then(|| toggle.clone());
+            s.overview.mcp_open =
+                (s.overview.mcp_open.as_deref() != Some(&toggle)).then(|| toggle.clone());
         }),
         None,
     );
@@ -264,7 +265,11 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
         };
         let mut color = theme.faint;
         for (kind, word, ink) in [
-            (McpKind::Connecting, "connecting", theme.shades(Tone::Warn).ink),
+            (
+                McpKind::Connecting,
+                "connecting",
+                theme.shades(Tone::Warn).ink,
+            ),
             (McpKind::Blocked, "blocked", theme.shades(Tone::Warn).ink),
             (McpKind::Failed, "failed", theme.danger),
         ] {
@@ -327,6 +332,7 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             title: "MCP servers",
             count: None,
             note: Some(note),
+            summary: None,
         },
         action,
         body,
@@ -463,6 +469,7 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             title: provider.title(),
             count: None,
             note,
+            summary: None,
         },
         Some(refresh),
         body,

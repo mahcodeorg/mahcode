@@ -11,19 +11,15 @@ use super::Place;
 use crate::model::overview::text;
 use crate::model::types::Bot;
 
-pub fn view(
-    s: &State,
-    bot: &Bot,
-    id: &str,
-    theme: &Rc<Theme>,
-    narrow: bool,
-    place: Place,
-) -> El {
+pub fn view(s: &State, bot: &Bot, id: &str, theme: &Rc<Theme>, narrow: bool, place: Place) -> El {
     let session = s.overview.store.session(id);
     let title = session.map_or_else(|| "Session".to_owned(), |x| x.label());
     let subtitle = session.map(|x| {
         let models = s.overview.store.models().data.unwrap_or_default();
-        let mut parts = vec![x.attention().map_or_else(|| x.status.clone(), str::to_owned)];
+        let mut parts = vec![
+            x.attention()
+                .map_or_else(|| x.status.clone(), str::to_owned),
+        ];
         parts.extend(
             x.selected_model
                 .as_deref()

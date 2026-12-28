@@ -18,9 +18,9 @@ impl Provider {
     pub fn of(model: &str) -> Option<Provider> {
         let lower = model.to_lowercase();
         let is = |names: &[&str]| {
-            names.iter().any(|n| {
-                lower == *n || lower.strip_prefix(n).is_some_and(|r| r.starts_with('/'))
-            })
+            names
+                .iter()
+                .any(|n| lower == *n || lower.strip_prefix(n).is_some_and(|r| r.starts_with('/')))
         };
         if is(&["antigravity", "agy"]) {
             Some(Provider::Antigravity)

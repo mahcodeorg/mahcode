@@ -76,6 +76,12 @@ fn main() {
             }
         }
         loader::serve_pending(&mut state, &requests, &source);
+        if matches!(source, Source::Fixtures(_))
+            && let Some(id) = state.selected.clone()
+        {
+            state.overview_shown(&id);
+            ui::overview::serve_pending(&mut state, &commands, &source);
+        }
     } else {
         state.retry();
     }

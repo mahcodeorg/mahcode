@@ -77,13 +77,19 @@ fn list(s: &State, theme: &Theme) -> Option<El> {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .child(col().w_full().px(space::L).pb(space::S).child(kit::search_field(
-            theme,
-            "session-filter",
-            &s.overview.query,
-            "Filter sessions by title, agent, or status…",
-            |s: &mut State| &mut s.overview.query,
-        )))
+        .child(
+            col()
+                .w_full()
+                .px(space::L)
+                .pb(space::S)
+                .child(kit::search_field(
+                    theme,
+                    "session-filter",
+                    &s.overview.query,
+                    "Filter sessions by title, agent, or status…",
+                    |s: &mut State| &mut s.overview.query,
+                )),
+        )
         .child(
             col()
                 .key("session-list")

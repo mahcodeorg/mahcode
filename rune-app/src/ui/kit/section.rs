@@ -14,6 +14,8 @@ pub struct Head<'a> {
     pub count: Option<(String, Tone)>,
     /// A few words at the right, shown folded or not.
     pub note: Option<(String, Color)>,
+    /// A line under the header, for a note too long to sit beside the title.
+    pub summary: Option<(String, Color)>,
 }
 
 /// A raised card on the panel.
@@ -95,13 +97,26 @@ pub fn section<M>(
     if !open {
         inner = inner.inert();
     }
-    card(theme).key(key.to_owned()).child(header).child(
-        col()
-            .key(format!("{key}-body"))
+    let summary = head.summary.map(|(words, color)| {
+        text(words)
+            .font(theme.text(size::TINY, 500.0))
+            .color(color)
+            .wrap()
             .w_full()
-            .animated_height_auto(open, Spring::SMOOTH)
-            .child(inner),
-    )
+            .px(space::M)
+            .pb(space::S)
+    });
+    card(theme)
+        .key(key.to_owned())
+        .child(header)
+        .children(summary)
+        .child(
+            col()
+                .key(format!("{key}-body"))
+                .w_full()
+                .animated_height_auto(open, Spring::SMOOTH)
+                .child(inner),
+        )
 }
 
 /// A round counter.

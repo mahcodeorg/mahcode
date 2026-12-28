@@ -107,9 +107,9 @@ pub fn schedule_detail(schedule: &Schedule) -> String {
             .map_or_else(|| "once".to_owned(), |at| format!("at {}", when(at))),
         _ => {
             let s = schedule.every_seconds;
-            let span = if s > 0 && s % 86_400 == 0 {
+            let span = if s > 0 && s.is_multiple_of(86_400) {
                 format!("every {}d", s / 86_400)
-            } else if s > 0 && s % 3600 == 0 {
+            } else if s > 0 && s.is_multiple_of(3600) {
                 format!("every {}h", s / 3600)
             } else {
                 format!("every {}m", (s as f64 / 60.0).round())
@@ -178,7 +178,10 @@ pub fn mcp_state(server: &McpServer) -> (McpKind, String) {
         (McpKind::Disabled, "shadowed")
     } else if lower.starts_with("skipped") {
         let here = lower.contains("this mahcode daemon");
-        (McpKind::Disabled, if here { "this daemon" } else { "skipped" })
+        (
+            McpKind::Disabled,
+            if here { "this daemon" } else { "skipped" },
+        )
     } else if lower == "disabled" || lower.contains("discovery is disabled") {
         (McpKind::Disabled, "disabled")
     } else if lower.starts_with("connecting") {
@@ -200,7 +203,9 @@ pub fn model_name(id: &str, models: &[Model]) -> String {
     if let Some(model) = known(id).or_else(|| known(base)) {
         return model.name.clone();
     }
-    base.split_once('/').map_or(base, |(_, rest)| rest).to_owned()
+    base.split_once('/')
+        .map_or(base, |(_, rest)| rest)
+        .to_owned()
 }
 
 /// "General utility model (name)".

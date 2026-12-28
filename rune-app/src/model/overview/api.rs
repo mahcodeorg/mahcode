@@ -243,9 +243,7 @@ impl Act {
             // The route that refuses a session with work in it, rather than stopping it first.
             Act::Delete(id) => ("DELETE", format!("/api/v1/sessions/{}", encode(id))),
             Act::Compact(bot) => ("POST", format!("/api/bots/{}/compact", encode(bot))),
-            Act::CheckMailbox(bot) => {
-                ("POST", format!("/api/bots/{}/mailbox/check", encode(bot)))
-            }
+            Act::CheckMailbox(bot) => ("POST", format!("/api/bots/{}/mailbox/check", encode(bot))),
         }
     }
 }

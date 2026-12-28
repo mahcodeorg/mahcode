@@ -114,11 +114,10 @@ pub fn bar(theme: &Theme, fraction: f32, color: Color) -> El {
 
 /// Shows whether something is on. It is not a switch: nothing happens on a press.
 pub fn switch_mark(theme: &Theme, on: bool) -> El {
-    let knob = el().size(10.0, 10.0).radius(5.0).fill(if on {
-        theme.accent_fg
-    } else {
-        theme.faint
-    });
+    let knob =
+        el().size(10.0, 10.0)
+            .radius(5.0)
+            .fill(if on { theme.accent_fg } else { theme.faint });
     let track = row()
         .size(24.0, 14.0)
         .shrink_by(0.0)

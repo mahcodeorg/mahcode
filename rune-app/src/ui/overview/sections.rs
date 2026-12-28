@@ -189,7 +189,7 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme) -> El {
         ))
         .child(kit::info_row(
             theme,
-            &icons::BOOK,
+            &icons::BOT,
             "Instructions",
             &instructions,
             theme.muted,
@@ -198,10 +198,16 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme) -> El {
             theme,
             &icons::COMPACT,
             "Compaction",
-            &compactor,
+            "",
             theme.muted,
         ))
-        .child(kit::note(theme, &auto, theme.faint));
+        .child(
+            col()
+                .w_full()
+                .pl(space::XL - space::XS)
+                .child(kit::note(theme, &compactor, theme.muted))
+                .child(kit::note(theme, &auto, theme.faint)),
+        );
     let note = ratio.map(|r| {
         (
             format!("{}%", (r * 100.0).round()),
@@ -217,6 +223,7 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme) -> El {
             title: "Context",
             count: None,
             note,
+            summary: None,
         },
         None,
         body,
@@ -248,23 +255,13 @@ pub fn personal(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
                 .w_full()
                 .gap(space::S)
                 .child(icons::view(&icons::FOLDER, 13.0, theme.muted))
-                .child(
-                    kit::note(theme, folder, theme.muted)
-                        .grow(1.0)
-                        .min_w(0.0),
-                ),
+                .child(kit::note(theme, folder, theme.muted).grow(1.0).min_w(0.0)),
         );
     }
     let warn = theme.shades(Tone::Warn).ink;
     body = body
         .child(if locked {
-            kit::info_row(
-                theme,
-                &icons::LOCK,
-                "Locked to its folder",
-                "",
-                theme.muted,
-            )
+            kit::info_row(theme, &icons::LOCK, "Locked to its folder", "", theme.muted)
         } else {
             kit::info_row(
                 theme,
@@ -337,6 +334,7 @@ pub fn personal(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             title: "Personal bot",
             count: None,
             note: (!locked).then(|| ("Unlocked".to_owned(), warn)),
+            summary: None,
         },
         None,
         body,
@@ -363,13 +361,10 @@ pub fn bot_context(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
                 .iter()
                 .filter(|i| i.status == "active")
                 .count() as u64;
-            let updated = context
-                .updated_at
-                .and_then(text::from_ms)
-                .map_or_else(
-                    || "never updated".to_owned(),
-                    |at| format!("updated {}", text::ago(at, Utc::now())),
-                );
+            let updated = context.updated_at.and_then(text::from_ms).map_or_else(
+                || "never updated".to_owned(),
+                |at| format!("updated {}", text::ago(at, Utc::now())),
+            );
             let mut body = col().w_full().gap(space::XS).child(kit::note(
                 theme,
                 &format!("{} · {updated}", plural(active, "active item")),
@@ -415,6 +410,7 @@ pub fn bot_context(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             title: "Bot Context",
             count: None,
             note,
+            summary: None,
         },
         None,
         body,
@@ -484,6 +480,7 @@ pub fn schedules(s: &State, bot: &Bot, theme: &Theme) -> El {
             title: "Schedules",
             count,
             note: None,
+            summary: None,
         },
         None,
         body,
@@ -592,5 +589,6 @@ fn mailbox_head(note: Option<(String, rune::Color)>) -> Head<'static> {
         title: "Agent mailbox",
         count: None,
         note,
+        summary: None,
     }
 }

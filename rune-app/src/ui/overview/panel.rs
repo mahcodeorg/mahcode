@@ -76,7 +76,10 @@ fn working(bot: &Bot, theme: &Theme) -> Option<El> {
     let (title, stage) = if bot.summarizing {
         ("Summarizing the chat…", "For the new model")
     } else if bot.compacting {
-        ("Compacting context…", "Recent messages are kept as they are.")
+        (
+            "Compacting context…",
+            "Recent messages are kept as they are.",
+        )
     } else {
         return None;
     };

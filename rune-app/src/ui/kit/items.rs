@@ -141,11 +141,8 @@ pub struct Schedule<'a> {
 }
 
 pub fn schedule(theme: &Theme, key: &str, item: Schedule<'_>) -> El {
-    let small = |words: String, color: Color| {
-        text(words)
-            .font(theme.text(size::TINY, 450.0))
-            .color(color)
-    };
+    let small =
+        |words: String, color: Color| text(words).font(theme.text(size::TINY, 450.0)).color(color);
     let mut block = col()
         .key(key.to_owned())
         .w_full()

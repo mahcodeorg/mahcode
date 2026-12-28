@@ -8,15 +8,18 @@ mod sections;
 pub mod session_view;
 
 use std::collections::HashSet;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender};
 
 use rune::TextEdit;
 
 pub use dialogs::view as dialogs;
 pub use panel::view as panel;
 
+use super::State;
+use crate::model::overview::api;
 use crate::model::overview::store::Store;
-use crate::model::overview::worker::Command;
+use crate::model::overview::worker::{Command, Message};
+use crate::model::source::Source;
 
 /// The panel's width when it stands beside the chat or lies over it.
 pub const WIDTH: f32 = 340.0;
@@ -99,6 +102,23 @@ impl Default for Overview {
             said: None,
             watching: None,
             discover: HashSet::new(),
+        }
+    }
+}
+
+/// Answers everything the panel has asked so far on this thread: for fixtures and tests.
+pub fn serve_pending(state: &mut State, commands: &Receiver<Command>, source: &Source) {
+    while let Ok(command) = commands.try_recv() {
+        match command {
+            Command::Fetch(want) => {
+                let result = api::fetch(source, &want);
+                state.apply_overview(Message::Fetched(want, result));
+            }
+            Command::Act(act) => {
+                let result = api::run(source, &act);
+                state.apply_overview(Message::Done(act, result));
+            }
+            Command::Watch(_) => {}
         }
     }
 }

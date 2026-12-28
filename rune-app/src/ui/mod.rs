@@ -90,7 +90,10 @@ impl Chat {
 fn working(bots: &[Bot], overview: &overview::Overview, session_id: &str) -> bool {
     match bots.iter().find(|b| b.session_id == session_id) {
         Some(bot) => bot.running(),
-        None => overview.store.session(session_id).is_some_and(|s| s.running()),
+        None => overview
+            .store
+            .session(session_id)
+            .is_some_and(|s| s.running()),
     }
 }
 
@@ -426,19 +429,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// The bot's chat, with an open managed session in front of it. The chat stays mounted, hidden,
 /// so it is where it was left on the way back.
-fn main_pane(
-    s: &State,
-    bot: &Bot,
-    theme: &Rc<Theme>,
-    narrow: bool,
-    place: overview::Place,
-) -> El {
+fn main_pane(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool, place: overview::Place) -> El {
     let chat = chat::view(s, bot, theme, narrow, place)
         .key("bot-chat")
         .hidden(s.managed.is_some());
     let mut pane = col().w_full().h_full().min_h(0.0).child(chat);
     if let Some(id) = &s.managed {
-        pane = pane.child(overview::session_view::view(s, bot, id, theme, narrow, place));
+        pane = pane.child(overview::session_view::view(
+            s, bot, id, theme, narrow, place,
+        ));
     }
     pane
 }

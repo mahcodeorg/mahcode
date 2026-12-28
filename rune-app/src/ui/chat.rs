@@ -128,13 +128,7 @@ fn working_card(bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
     )
 }
 
-pub fn view(
-    s: &State,
-    bot: &Bot,
-    theme: &Rc<Theme>,
-    narrow: bool,
-    place: overview::Place,
-) -> El {
+pub fn view(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool, place: overview::Place) -> El {
     col()
         .w_full()
         .h_full()
