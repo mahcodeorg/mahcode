@@ -295,3 +295,41 @@ async fn waiting_messages_are_answered_after_a_restart() {
     let from = fx.state.db.list_message_origins_for_session(sid).unwrap();
     assert_eq!(from.values().copied().collect::<Vec<_>>(), [origin]);
 }
+
+#[tokio::test]
+async fn hold_steer_returns_false_when_quota_hold_does_not_persist() {
+    let fx = fixture();
+    let bot = fx.bot("held-steer-race", false);
+    let sid = bot.session_id;
+    let qb = crate::quota_block::QuotaBlockInfo {
+        provider: "antigravity".into(),
+        provider_label: "Antigravity".into(),
+        group_label: None,
+        window_label: Some("5h".into()),
+        resets_at: None,
+        resume_at: None,
+        raw_message: "quota exceeded".into(),
+        hit_at: chrono::Utc::now().to_rfc3339(),
+        auto_resume_scheduled: false,
+        auto_resume_at: None,
+    };
+    fx.state.db.set_session_quota_blocked(&sid, Some(&qb)).unwrap();
+
+    // Persist a message with the same ID before hold_steer runs so `keep_with_reason`
+    // refuses to insert into `held_messages` (simulating `ticket.hold` returning None).
+    let already_known = MessageId::new();
+    let mut existing = Message::user(sid, "already delivered");
+    existing.id = already_known;
+    fx.state.db.insert_message(&existing).unwrap();
+
+    assert!(
+        !hold_steer(&fx.state, sid, already_known, "already delivered"),
+        "hold_steer must return false when the message was not actually held"
+    );
+    assert!(waiting(&fx, sid).is_empty());
+
+    // A brand-new steer during the quota block IS actually held and returns true.
+    let fresh_id = MessageId::new();
+    assert!(hold_steer(&fx.state, sid, fresh_id, "queued behind quota"));
+    assert_eq!(waiting(&fx, sid), ["queued behind quota"]);
+}

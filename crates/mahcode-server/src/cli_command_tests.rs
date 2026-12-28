@@ -101,6 +101,71 @@ fn resolves_npm_cmd_shim_exe_directly_without_node() {
 }
 
 #[test]
+fn parses_and_resolves_bundled_node_exe_with_js_script() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let node_exe = dir.path().join("node.exe");
+    std::fs::write(&node_exe, b"fake-node").expect("write node.exe");
+    let script = dir
+        .path()
+        .join("node_modules")
+        .join("@openai")
+        .join("codex")
+        .join("bin")
+        .join("codex.js");
+    std::fs::create_dir_all(script.parent().unwrap()).expect("mkdir");
+    std::fs::write(&script, "// fake codex").expect("write codex.js");
+
+    let shim = r#"@ECHO off
+"%dp0%\node.exe" "%dp0%\node_modules\@openai\codex\bin\codex.js" %*
+"#;
+    assert_eq!(
+        parse_npm_cmd_shim(shim).as_deref(),
+        Some(r"node_modules\@openai\codex\bin\codex.js")
+    );
+
+    let shim_path = dir.path().join("codex.cmd");
+    std::fs::write(&shim_path, shim).expect("write shim");
+    assert_eq!(
+        resolve_npm_cmd_shim(&shim_path),
+        Some(ShimTarget::Script {
+            node: node_exe.clone(),
+            script: script.clone(),
+        })
+    );
+
+    // Case-insensitive NODE.EXE with .mjs script.
+    let mjs_shim = r#"@ECHO off
+"%dp0%\NODE.EXE" "%dp0%\node_modules\@openai\codex\bin\codex.mjs" %*
+"#;
+    assert_eq!(
+        parse_npm_cmd_shim(mjs_shim).as_deref(),
+        Some(r"node_modules\@openai\codex\bin\codex.mjs")
+    );
+
+    // Standalone native codex.exe with no JS script remains ShimTarget::Exe.
+    let native_exe = dir
+        .path()
+        .join("node_modules")
+        .join("@openai")
+        .join("codex")
+        .join("bin")
+        .join("codex.exe");
+    std::fs::write(&native_exe, b"fake-native").expect("write codex.exe");
+    let native_shim = dir.path().join("codex-native.cmd");
+    std::fs::write(
+        &native_shim,
+        r#"@ECHO off
+"%dp0%\node_modules\@openai\codex\bin\codex.exe" %*
+"#,
+    )
+    .expect("write native shim");
+    assert_eq!(
+        resolve_npm_cmd_shim(&native_shim),
+        Some(ShimTarget::Exe(native_exe))
+    );
+}
+
+#[test]
 fn resolves_npm_cmd_shim_against_sibling_node() {
     let dir = tempfile::tempdir().expect("tempdir");
     let script = dir

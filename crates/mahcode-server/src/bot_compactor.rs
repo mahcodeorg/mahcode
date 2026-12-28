@@ -597,20 +597,33 @@ pub(crate) fn build_external_checkpoint_seed(
         .skip(start_idx)
         .filter(|m| !is_bot_checkpoint_divider(&m.content))
         .collect();
-    let incoming = current_user_prompt.trim();
-    if !incoming.is_empty()
-        && tail
-            .last()
-            .is_some_and(|m| m.role == Role::User && m.content.trim() == incoming)
-    {
-        tail.pop();
-    }
+    strip_trailing_current_prompt(&mut tail, current_user_prompt);
     crate::automated_messages::senders(&state.db, session_id).mark_messages(&mut tail);
     let seed = crate::bot_context_inject::prefixed(
         crate::bot_context_inject::checkpoint_block(state, &cp),
         format_external_seed_block(&cp.summary, &tail),
     );
     Some((cp.id, seed))
+}
+
+fn strip_trailing_current_prompt(tail: &mut Vec<Message>, current_user_prompt: &str) {
+    let incoming = current_user_prompt.trim();
+    if incoming.is_empty() {
+        return;
+    }
+    let mut idx = tail.len();
+    while idx > 0 && tail[idx - 1].role == Role::User {
+        idx -= 1;
+        let joined = tail[idx..]
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        if joined.trim() == incoming {
+            tail.truncate(idx);
+            return;
+        }
+    }
 }
 
 /// Returns `true` when `session_id` has produced a new non-divider assistant

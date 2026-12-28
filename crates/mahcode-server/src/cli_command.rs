@@ -53,7 +53,12 @@ pub(crate) fn command_for(bin: &Path) -> Command {
 /// - `node "%~dp0\node_modules\...\bin.mjs" %*`
 /// - `"%dp0%\node_modules\@anthropic-ai\claude-code\bin\claude.exe" %*`
 /// - `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\node_modules\...\index.cjs" %*`
+#[cfg(test)]
 pub(crate) fn parse_npm_cmd_shim(contents: &str) -> Option<String> {
+    parse_npm_cmd_shim_entry(contents).map(|(_, target)| target)
+}
+
+fn parse_npm_cmd_shim_entry(contents: &str) -> Option<(Option<String>, String)> {
     for raw_line in contents.lines() {
         let line = raw_line.trim();
         if line.is_empty()
@@ -71,14 +76,15 @@ pub(crate) fn parse_npm_cmd_shim(contents: &str) -> Option<String> {
         {
             continue;
         }
-        if let Some(target) = extract_dp0_target(line) {
-            return Some(target);
+        if let Some(entry) = extract_dp0_entry(line) {
+            return Some(entry);
         }
     }
     None
 }
 
-fn extract_dp0_target(line: &str) -> Option<String> {
+fn extract_dp0_entry(line: &str) -> Option<(Option<String>, String)> {
+    let mut targets = Vec::new();
     let mut rest = line;
     while let Some(quote_start) = rest.find('"') {
         let after = &rest[quote_start + 1..];
@@ -89,11 +95,23 @@ fn extract_dp0_target(line: &str) -> Option<String> {
         if let Some(rel) = strip_dp0_prefix(token)
             && is_supported_shim_target(rel)
         {
-            return Some(rel.to_string());
+            targets.push(rel.to_string());
         }
         rest = &after[quote_end + 1..];
     }
-    None
+    let first = targets.first()?;
+    if is_node_exe(first)
+        && let Some(script) = targets.iter().skip(1).find(|rel| is_js_script(rel))
+    {
+        return Some((Some(first.clone()), script.clone()));
+    }
+    Some((None, first.clone()))
+}
+
+fn is_node_exe(rel: &str) -> bool {
+    rel.rsplit(['\\', '/'])
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("node.exe"))
 }
 
 fn strip_dp0_prefix(token: &str) -> Option<&str> {
@@ -130,7 +148,7 @@ pub(crate) fn resolve_npm_cmd_shim(bin: &Path) -> Option<ShimTarget> {
         return None;
     }
     let contents = std::fs::read_to_string(bin).ok()?;
-    let rel_target = parse_npm_cmd_shim(&contents)?;
+    let (bundled_node_rel, rel_target) = parse_npm_cmd_shim_entry(&contents)?;
     let shim_dir = bin.parent()?;
     let target_path = join_shim_relative_path(shim_dir, &rel_target);
     if !target_path.is_file() {
@@ -139,7 +157,10 @@ pub(crate) fn resolve_npm_cmd_shim(bin: &Path) -> Option<ShimTarget> {
     if is_exe_target(&rel_target) {
         return Some(ShimTarget::Exe(target_path));
     }
-    let node = find_node_executable(shim_dir)?;
+    let node = bundled_node_rel
+        .map(|rel| join_shim_relative_path(shim_dir, &rel))
+        .filter(|path| path.is_file())
+        .or_else(|| find_node_executable(shim_dir))?;
     Some(ShimTarget::Script {
         node,
         script: target_path,

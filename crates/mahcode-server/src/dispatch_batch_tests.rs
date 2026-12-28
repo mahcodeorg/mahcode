@@ -84,3 +84,20 @@ async fn queued_batch_persists_distinct_messages_and_runs_once_before_idle() {
             .is_none()
     );
 }
+
+#[test]
+fn external_batch_prompt_includes_every_accepted_message() {
+    use crate::dispatch::join_external_batch_prompt;
+    assert_eq!(
+        join_external_batch_prompt(&[], "fallback"),
+        "fallback"
+    );
+    assert_eq!(
+        join_external_batch_prompt(&["only one".into()], "fallback"),
+        "only one"
+    );
+    assert_eq!(
+        join_external_batch_prompt(&["first".into(), "second".into(), "third".into()], "first"),
+        "first\n\nsecond\n\nthird"
+    );
+}
