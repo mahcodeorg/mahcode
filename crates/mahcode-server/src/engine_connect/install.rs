@@ -6,19 +6,59 @@ use tokio::process::Command;
 
 use crate::dispatch_external::ExternalEngineKind;
 
-/// Ends a process group: hang up, then kill what ignored that.
 #[cfg(unix)]
-pub(crate) fn end_group(leader: u32) {
+fn siginfo_pid(info: &libc::siginfo_t) -> libc::pid_t {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: `siginfo_t::si_pid` is safe to read after a successful `waitid`.
+        unsafe { info.si_pid() }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        info.si_pid
+    }
+}
+
+/// Checks whether `leader` has exited (or is already gone) without reaping it,
+/// keeping its PID/PGID pinned until the caller explicitly signals and reaps.
+#[cfg(unix)]
+pub(crate) fn poll_exited_no_reap(leader: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(leader) else { return true };
+    if pid <= 1 {
+        return true;
+    }
+    // SAFETY: an all-zero `siginfo_t` is valid as an output buffer for `waitid`.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `WNOWAIT | WNOHANG` observes exit status without reaping or blocking.
+    let rc = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &raw mut info,
+            libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+        )
+    };
+    if rc == 0 {
+        siginfo_pid(&info) != 0
+    } else {
+        let err = std::io::Error::last_os_error().raw_os_error();
+        err != Some(libc::EINTR)
+    }
+}
+
+/// Ends a process group synchronously: hang up, wait briefly, then kill what
+/// ignored that. Keep the leader unreaped until this returns so the OS cannot
+/// recycle its PGID to an unrelated process.
+#[cfg(unix)]
+pub(crate) fn end_group_blocking(leader: u32) {
     let Ok(group) = libc::pid_t::try_from(leader) else { return };
     // SAFETY: `killpg` only signals; a group that is gone is an error we ignore.
     if group <= 1 || unsafe { libc::killpg(group, libc::SIGHUP) } != 0 {
         return;
     }
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(500));
-        // SAFETY: as above.
-        unsafe { libc::killpg(group, libc::SIGKILL) };
-    });
+    std::thread::sleep(Duration::from_millis(500));
+    // SAFETY: as above.
+    unsafe { libc::killpg(group, libc::SIGKILL) };
 }
 
 /// Where the Linux and macOS installers are published.
@@ -128,8 +168,9 @@ pub(crate) async fn run_command(name: &str, mut cmd: Command, limit: Duration) -
     use std::process::Stdio;
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.kill_on_drop(true);
     let timed_out = || format!("Timed out installing {name} CLI.");
     #[cfg(windows)]
     let output = tokio::time::timeout(limit, crate::child_tree::output(&mut cmd))
@@ -156,11 +197,19 @@ pub(crate) async fn run_command(name: &str, mut cmd: Command, limit: Duration) -
 async fn group_output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
     use tokio::io::{AsyncRead, AsyncReadExt};
 
-    struct Group(Option<u32>);
+    struct Group(Option<tokio::process::Child>);
     impl Drop for Group {
         fn drop(&mut self) {
-            if let Some(leader) = self.0 {
-                end_group(leader);
+            if let Some(child) = self.0.take() {
+                let pid = child.id();
+                std::thread::spawn(move || {
+                    if let Some(pid) = pid {
+                        end_group_blocking(pid);
+                    }
+                    // Keep the leader unreaped until after SIGHUP/SIGKILL so its
+                    // PGID cannot be recycled to an unrelated process.
+                    drop(child);
+                });
             }
         }
     }
@@ -175,11 +224,20 @@ async fn group_output(cmd: &mut Command) -> std::io::Result<std::process::Output
     }
 
     let mut child = cmd.spawn()?;
-    let group = Group(child.id());
+    let pid = child.id();
     let stdout = collect(child.stdout.take());
     let stderr = collect(child.stderr.take());
+    let mut group = Group(Some(child));
+    if let Some(pid) = pid {
+        while !poll_exited_no_reap(pid) {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let _ = tokio::task::spawn_blocking(move || end_group_blocking(pid)).await;
+    }
+    let Some(mut child) = group.0.take() else {
+        return Err(std::io::Error::other("installer child handle missing"));
+    };
     let status = child.wait().await?;
-    drop(group);
     let drain = Duration::from_secs(2);
     let read = |task| async move {
         tokio::time::timeout(drain, task).await.ok().and_then(Result::ok).unwrap_or_default()

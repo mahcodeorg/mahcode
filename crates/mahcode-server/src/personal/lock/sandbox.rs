@@ -139,7 +139,8 @@ pub(crate) fn command_prefix(
         add(&[if write { "--bind" } else { "--ro-bind" }, text, text]);
         if write && is_shared {
             // What the owner's own programs take orders from stays as it is.
-            for kept in git::kept_in(path) {
+            // Fail closed if the folder cannot be scanned completely.
+            for kept in git::kept_in(path)? {
                 let kept = kept.to_string_lossy();
                 add(&["--ro-bind-try", &kept, &kept]);
             }

@@ -164,7 +164,7 @@ fn roots(state: &AppState, bot: &BotRecord, working: Option<PathBuf>) -> (Vec<Pa
         .collect();
     roots.extend(project);
     roots.extend(working);
-    roots.push(state.transcript_mgr.all_attachments_dir());
+    roots.push(state.transcript_mgr.attachments_dir(&bot.session_id));
     (roots, false)
 }
 

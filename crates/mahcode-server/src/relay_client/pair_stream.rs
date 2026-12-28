@@ -132,6 +132,11 @@ async fn approve(
     let Some(runtime) = handle.runtime() else {
         return;
     };
+    if let Err(status) = handle.check_pairing_active(pairing_id) {
+        let _ = channel.send(ctx, &result(status)).await;
+        ctx.close(1000, status);
+        return;
+    }
     let file = runtime.files.state();
     let (token_id, device_id, token) = (new_short_id(), new_short_id(), new_secret());
     let (tid, hash, label) = (token_id.clone(), sha256_hex(&token), name.clone());
@@ -153,16 +158,20 @@ async fn approve(
         created_at: chrono::Utc::now().to_rfc3339(),
         last_seen_at: None,
     };
-    let stored = added.is_ok() && runtime.db.insert_relay_device(&record).is_ok();
-    if !stored {
+    let committed = if added.is_ok() {
+        handle.commit_approved_device(pairing_id, &runtime.db, &record)
+    } else {
+        Err("error")
+    };
+    if let Err(status) = committed {
         if added.is_ok() {
             let _ = ctx
                 .link
                 .request(|req| Control::RevokeClientToken { req, token_id })
                 .await;
         }
-        let _ = channel.send(ctx, &result("error")).await;
-        ctx.close(1000, "error");
+        let _ = channel.send(ctx, &result(status)).await;
+        ctx.close(1000, status);
         handle
             .finish_pairing(pairing_id, PairState::Failed, None)
             .await;
@@ -178,7 +187,6 @@ async fn approve(
     };
     let _ = channel.send(ctx, &message).await;
     ctx.close(1000, "approved");
-    handle.set_pairing_state(pairing_id, PairState::Approved);
     handle
         .finish_pairing(pairing_id, PairState::Approved, None)
         .await;

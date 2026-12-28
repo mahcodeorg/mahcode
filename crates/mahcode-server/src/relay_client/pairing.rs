@@ -47,7 +47,7 @@ impl PairState {
         }
     }
 
-    fn is_final(self) -> bool {
+    pub(super) fn is_final(self) -> bool {
         !matches!(self, Self::Waiting | Self::PendingApproval)
     }
 }
@@ -294,11 +294,73 @@ impl RelayHandle {
         }
     }
 
-    pub(super) fn set_pairing_state(&self, id: &str, state: PairState) {
-        self.inner.pairings.update(id, |p| {
-            if !p.state.is_final() || state == PairState::Approved {
-                p.state = state;
+    pub(super) fn check_pairing_active(&self, id: &str) -> Result<(), &'static str> {
+        let mut map = lock(&self.inner.pairings.map);
+        let Some(p) = map.get_mut(id) else {
+            return Err("expired");
+        };
+        if p.state == PairState::Expired || p.expires_at <= unix_now() {
+            if !p.state.is_final() {
+                p.state = PairState::Expired;
             }
+            return Err("expired");
+        }
+        if p.state == PairState::Rejected {
+            return Err("rejected");
+        }
+        if p.state.is_final() {
+            return Err("error");
+        }
+        Ok(())
+    }
+
+    /// Atomically verify the pairing is still active, insert the device row,
+    /// and transition the pairing state to [`PairState::Approved`].
+    pub(super) fn commit_approved_device(
+        &self,
+        id: &str,
+        db: &crate::db::Database,
+        record: &crate::db::RelayDeviceRecord,
+    ) -> Result<(), &'static str> {
+        let result = self.inner.pairings.update(id, |p| {
+            if p.state == PairState::Expired || p.expires_at <= unix_now() {
+                if !p.state.is_final() {
+                    p.state = PairState::Expired;
+                }
+                return Err("expired");
+            }
+            if p.state == PairState::Rejected {
+                return Err("rejected");
+            }
+            if p.state.is_final() {
+                return Err("error");
+            }
+            db.insert_relay_device(record).map_err(|_| "error")?;
+            p.state = PairState::Approved;
+            Ok(())
         });
+        result.unwrap_or(Err("expired"))
+    }
+
+    #[cfg(test)]
+    pub(super) fn insert_test_pairing(&self, id: &str, state: PairState, expires_at: i64) {
+        lock(&self.inner.pairings.map).insert(
+            id.to_string(),
+            Pairing {
+                code: "123456".into(),
+                approve_key: "key".into(),
+                expires_at,
+                state,
+                device: None,
+                sas: None,
+                attempts_left: MAX_SAS_ATTEMPTS,
+                decision: None,
+            },
+        );
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_pairing_state(&self, id: &str) -> Option<PairState> {
+        lock(&self.inner.pairings.map).get(id).map(|p| p.state)
     }
 }

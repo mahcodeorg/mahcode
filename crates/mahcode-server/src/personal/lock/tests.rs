@@ -540,3 +540,38 @@ fn locked_bot_turns_are_refused_on_windows_only() {
     assert_eq!(super::sandbox::turn_refusal_for("linux"), None);
     assert_eq!(super::sandbox::turn_refusal_for("macos"), None);
 }
+
+#[test]
+fn kept_in_finds_nested_configs_deep_and_skipped_git_and_fails_closed_on_cap() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+
+    // Nested instruction & config files beyond depth 1.
+    let nested_agents = root.join("a/b/AGENTS.md");
+    let nested_env = root.join("a/b/c/.env");
+    let nested_claude = root.join("pkg/.claude/settings.json");
+    // Deep .git (depth > 4) and .git inside node_modules/target.
+    let deep_git = root.join("d1/d2/d3/d4/d5/d6/.git");
+    let nm_git = root.join("node_modules/pkg/.git");
+    let target_git = root.join("target/sub/.GIT");
+
+    for path in [&nested_agents, &nested_env, &nested_claude] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x").unwrap();
+    }
+    for path in [&deep_git, &nm_git, &target_git] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+
+    let kept = super::git::kept_in(root).unwrap();
+    assert!(kept.contains(&nested_agents), "{kept:?}");
+    assert!(kept.contains(&nested_env), "{kept:?}");
+    assert!(kept.contains(&root.join("pkg/.claude")), "{kept:?}");
+    assert!(kept.contains(&deep_git), "{kept:?}");
+    assert!(kept.contains(&nm_git), "{kept:?}");
+    assert!(kept.contains(&target_git), "{kept:?}");
+
+    // Entry cap fails closed instead of silently returning a partial list.
+    let err = super::git::kept_in_with_limit(root, 3).unwrap_err();
+    assert!(err.contains("refusing to mount it writable"), "{err}");
+}

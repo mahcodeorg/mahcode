@@ -23,13 +23,16 @@ pub(crate) fn register(folder: &Path) {
 /// Folders shared with a bot for writing, and the repositories they had then.
 static SHARED: LazyLock<RwLock<HashMap<PathBuf, Vec<Repo>>>> = LazyLock::new(Default::default);
 
-/// How far below a shared folder repositories are looked for.
-const DEPTH: usize = 4;
+/// Maximum entries scanned in a shared folder before failing closed.
 const ENTRIES: usize = 20_000;
 
 /// Names that the owner's own tools take orders from.
 const NAMES: [&str; 6] =
     ["agents.md", "claude.md", "gemini.md", "mcp.json", "opencode.json", "opencode.jsonc"];
+
+fn is_dot_git(name: &std::ffi::OsStr) -> bool {
+    name.to_string_lossy().eq_ignore_ascii_case(".git")
+}
 
 /// Whether `path`, below the shared `root`, is hidden, a settings file or an
 /// instruction file.
@@ -40,43 +43,76 @@ pub(crate) fn kept(root: &Path, path: &Path) -> bool {
     })
 }
 
-/// Every entry below `root` called `.git`, a few levels deep.
-fn dot_gits(root: &Path) -> Vec<PathBuf> {
+/// Every entry below `root` called `.git` (case-insensitive), without skipping
+/// subdirectories or limiting depth. Fails if the entry cap is exceeded.
+fn dot_gits_with_limit(root: &Path, limit: usize) -> Result<Vec<PathBuf>, String> {
     let mut found = Vec::new();
-    let mut queue = vec![(root.to_path_buf(), 0)];
+    let mut queue = vec![root.to_path_buf()];
     let mut seen = 0;
-    while let Some((dir, depth)) = queue.pop() {
+    while let Some(dir) = queue.pop() {
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             seen += 1;
-            if seen > ENTRIES {
-                return found;
+            if seen > limit {
+                return Err(format!(
+                    "shared folder {} has more than {limit} entries; refusing to mount it writable",
+                    root.display()
+                ));
             }
             let name = entry.file_name();
-            if name == ".git" {
-                found.push(entry.path());
-            } else if depth < DEPTH
-                && entry.file_type().is_ok_and(|t| t.is_dir())
-                && name != "node_modules"
-                && name != "target"
-            {
-                queue.push((entry.path(), depth + 1));
+            let ft = entry.file_type();
+            let is_link = ft.as_ref().is_ok_and(|t| t.is_symlink());
+            if is_dot_git(&name) {
+                if !is_link {
+                    found.push(entry.path());
+                }
+            } else if !is_link && ft.is_ok_and(|t| t.is_dir()) {
+                queue.push(entry.path());
             }
         }
     }
-    found
+    Ok(found)
+}
+
+fn dot_gits(root: &Path) -> Result<Vec<PathBuf>, String> {
+    dot_gits_with_limit(root, ENTRIES)
+}
+
+/// What a command may only read in a folder shared for writing: every nested
+/// `.git` and every path matching [`kept`], without skipping subdirectories or
+/// limiting depth. Fails closed if the entry cap is exceeded.
+pub(crate) fn kept_in_with_limit(root: &Path, limit: usize) -> Result<Vec<PathBuf>, String> {
+    let mut found = Vec::new();
+    let mut queue = vec![root.to_path_buf()];
+    let mut seen = 0;
+    while let Some(dir) = queue.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            seen += 1;
+            if seen > limit {
+                return Err(format!(
+                    "shared folder {} has more than {limit} entries; refusing to mount it writable",
+                    root.display()
+                ));
+            }
+            let path = entry.path();
+            let name = entry.file_name();
+            let ft = entry.file_type();
+            let is_link = ft.as_ref().is_ok_and(|t| t.is_symlink());
+            if is_link {
+                continue;
+            }
+            if is_dot_git(&name) || kept(root, &path) {
+                found.push(path);
+            } else if ft.is_ok_and(|t| t.is_dir()) {
+                queue.push(path);
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// What a command may only read in a folder shared for writing.
-pub(crate) fn kept_in(root: &Path) -> Vec<PathBuf> {
-    let mut found = dot_gits(root);
-    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
-        let path = entry.path();
-        let link = entry.file_type().is_ok_and(|t| t.is_symlink());
-        if !link && entry.file_name() != ".git" && kept(root, &path) {
-            found.push(path);
-        }
-    }
-    found
+pub(crate) fn kept_in(root: &Path) -> Result<Vec<PathBuf>, String> {
+    kept_in_with_limit(root, ENTRIES)
 }
 
 fn identity(repo: &Path) -> Option<Repo> {
@@ -122,7 +158,14 @@ fn identity(repo: &Path) -> Option<Repo> {
 
 /// The repositories in `root` now.
 pub(crate) fn repos_in(root: &Path) -> Vec<Repo> {
-    dot_gits(root).iter().filter_map(|git| identity(git.parent()?)).collect()
+    dot_gits(root)
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not fully scan shared folder for repositories");
+            Vec::new()
+        })
+        .iter()
+        .filter_map(|git| identity(git.parent()?))
+        .collect()
 }
 
 /// The daemon runs git in `root` only in the repositories it had when shared:

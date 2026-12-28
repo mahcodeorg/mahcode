@@ -103,3 +103,113 @@ fn state_files_round_trip_with_private_modes() {
     files.remove_all().unwrap();
     assert!(files.state().is_none());
 }
+
+#[tokio::test]
+async fn revocation_during_handshake_closes_stream_with_4403() {
+    use super::RelayHandle;
+    use super::session::{StreamCtx, check_revocation_after_register};
+    use super::tunnel::Link;
+    use crate::db::{Database, RelayDeviceRecord};
+    use crate::relay_proto::frame::{Frame, FrameType};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("test.db")).unwrap();
+    let key = [7_u8; 32];
+    db.insert_relay_device(&RelayDeviceRecord {
+        id: "dev1".into(),
+        name: "Phone".into(),
+        platform: "ios".into(),
+        public_key: key.to_vec(),
+        token_id: "tok1".into(),
+        created_at: "2026-01-01T00:00:00Z".into(),
+        last_seen_at: None,
+    })
+    .unwrap();
+
+    let (link, mut wire) = Link::test_pair();
+    let (ended, _) = tokio::sync::mpsc::unbounded_channel();
+    let ctx = StreamCtx {
+        handle: RelayHandle::default(),
+        link,
+        stream_id: 42,
+        ended,
+    };
+
+    // Active device passes the post-register check.
+    assert!(check_revocation_after_register(&ctx, &db, &key, "dev1").await);
+    assert!(wire.try_recv().is_none());
+
+    // Simulate device revoked during handshake before register_live.
+    db.delete_relay_device("dev1").unwrap();
+    assert!(!check_revocation_after_register(&ctx, &db, &key, "dev1").await);
+    let (bytes, _) = wire.try_recv().expect("expected close frame");
+    let frame = Frame::decode(&bytes).unwrap();
+    assert_eq!(frame.kind, FrameType::Close);
+    assert_eq!(frame.stream_id, 42);
+    assert_eq!(&frame.payload[..2], &4403_u16.to_be_bytes());
+}
+
+#[test]
+fn pairing_approval_does_not_overwrite_final_state_or_insert_device() {
+    use super::RelayHandle;
+    use super::pairing::PairState;
+    use crate::db::{Database, RelayDeviceRecord};
+    use crate::relay_proto::ids::unix_now;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("test.db")).unwrap();
+    let handle = RelayHandle::default();
+    let record = |id: &str, key: u8| RelayDeviceRecord {
+        id: id.into(),
+        name: "Phone".into(),
+        platform: "ios".into(),
+        public_key: vec![key; 32],
+        token_id: format!("tok-{id}"),
+        created_at: "2026-01-01T00:00:00Z".into(),
+        last_seen_at: None,
+    };
+    let future = unix_now() + 60;
+
+    // Canceled (Failed) while awaiting AddClientToken.
+    handle.insert_test_pairing("p-failed", PairState::Failed, future);
+    assert_eq!(
+        handle.commit_approved_device("p-failed", &db, &record("d-failed", 1)),
+        Err("error")
+    );
+    assert_eq!(handle.test_pairing_state("p-failed"), Some(PairState::Failed));
+
+    // Expired while awaiting AddClientToken.
+    handle.insert_test_pairing("p-expired", PairState::Expired, future);
+    assert_eq!(
+        handle.commit_approved_device("p-expired", &db, &record("d-expired", 2)),
+        Err("expired")
+    );
+    assert_eq!(handle.test_pairing_state("p-expired"), Some(PairState::Expired));
+
+    // Rejected while awaiting AddClientToken.
+    handle.insert_test_pairing("p-rejected", PairState::Rejected, future);
+    assert_eq!(
+        handle.commit_approved_device("p-rejected", &db, &record("d-rejected", 3)),
+        Err("rejected")
+    );
+    assert_eq!(handle.test_pairing_state("p-rejected"), Some(PairState::Rejected));
+
+    // TTL passed even if state hasn't flipped yet.
+    handle.insert_test_pairing("p-ttl", PairState::PendingApproval, unix_now() - 1);
+    assert_eq!(
+        handle.commit_approved_device("p-ttl", &db, &record("d-ttl", 4)),
+        Err("expired")
+    );
+    assert_eq!(handle.test_pairing_state("p-ttl"), Some(PairState::Expired));
+
+    assert!(db.list_relay_devices().unwrap().is_empty());
+
+    // Active pairing commits atomically.
+    handle.insert_test_pairing("p-ok", PairState::PendingApproval, future);
+    assert_eq!(
+        handle.commit_approved_device("p-ok", &db, &record("d-ok", 5)),
+        Ok(())
+    );
+    assert_eq!(handle.test_pairing_state("p-ok"), Some(PairState::Approved));
+    assert_eq!(db.list_relay_devices().unwrap().len(), 1);
+}

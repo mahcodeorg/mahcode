@@ -48,6 +48,18 @@ pub struct Link {
 }
 
 impl Link {
+    #[cfg(test)]
+    pub(super) fn test_pair() -> (Self, crate::byte_queue::ByteReceiver<Vec<u8>>) {
+        let (out, rx) = byte_queue::channel(TUNNEL_DATA_BYTES, TUNNEL_CONTROL_BYTES);
+        let link = Self {
+            out,
+            pending: Default::default(),
+            next_req: Default::default(),
+            machine_id: "m".into(),
+        };
+        (link, rx)
+    }
+
     /// Whether both handles refer to the same tunnel connection.
     pub fn same(&self, other: &Self) -> bool {
         self.out.same_queue(&other.out)

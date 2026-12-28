@@ -250,12 +250,67 @@ async fn is_gitignored(repo: &Path, rel: &str) -> bool {
         .is_ok_and(|out| out.status == Some(0))
 }
 
+/// Resolve `src` relative to the canonical `project_root`, refusing symlinks
+/// that escape `project_root` (including broken symlinks).
+fn resolve_src_within(
+    project_root: &Path,
+    src: &Path,
+    valid: &str,
+) -> Result<Option<PathBuf>, WorkspaceLifecycleError> {
+    let meta = match std::fs::symlink_metadata(src) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(WorkspaceLifecycleError::Io(err)),
+    };
+    let canon = match src.canonicalize() {
+        Ok(canon) => canon,
+        Err(err) => {
+            if meta.file_type().is_symlink() {
+                return Err(WorkspaceLifecycleError::InvalidPath(format!(
+                    "refusing to follow broken symlink: {valid}"
+                )));
+            }
+            return Err(WorkspaceLifecycleError::Io(err));
+        }
+    };
+    if !mahcode_core::platform::path_is_within(&canon, project_root) {
+        return Err(WorkspaceLifecycleError::InvalidPath(format!(
+            "refusing to read path outside project: {valid}"
+        )));
+    }
+    Ok(Some(canon))
+}
+
+/// Ensure neither `dst` nor any intermediate parent component inside
+/// `worktree_path` is a symlink.
+fn ensure_no_symlink_in_worktree(
+    worktree_path: &Path,
+    valid: &str,
+) -> Result<PathBuf, WorkspaceLifecycleError> {
+    let mut cur = worktree_path.to_path_buf();
+    for component in Path::new(valid).components() {
+        cur.push(component);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(WorkspaceLifecycleError::InvalidPath(format!(
+                    "refusing to write through symlink in worktree: {valid}"
+                )));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(WorkspaceLifecycleError::Io(err)),
+        }
+    }
+    Ok(cur)
+}
+
 /// Copy `.env`, `local.env`, and `[worktree].copy`, and symlink gitignored `[worktree].link`.
 pub async fn apply_worktree_files(
     project_path: &Path,
     worktree_path: &Path,
     config: &WorkspaceToml,
 ) -> Result<(), WorkspaceLifecycleError> {
+    let project_root = project_path.canonicalize()?;
     let mut copy_paths = vec![".env".to_string(), "local.env".to_string()];
     for p in &config.worktree.copy {
         if !copy_paths.contains(p) {
@@ -267,21 +322,31 @@ pub async fn apply_worktree_files(
         let valid = validate_repo_relative_path(rel)
             .map_err(|e| WorkspaceLifecycleError::InvalidPath(e.to_string()))?;
         let src = project_path.join(valid);
-        if !src.is_file() {
+        let Some(canon_src) = resolve_src_within(&project_root, &src, valid)? else {
+            continue;
+        };
+        if !canon_src.is_file() {
             continue;
         }
-        let dst = worktree_path.join(valid);
+        let dst = ensure_no_symlink_in_worktree(worktree_path, valid)?;
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::copy(&src, &dst)?;
+        std::fs::copy(&canon_src, &dst)?;
     }
 
     for rel in &config.worktree.link {
         let valid = validate_repo_relative_path(rel)
             .map_err(|e| WorkspaceLifecycleError::InvalidPath(e.to_string()))?;
         let src = project_path.join(valid);
-        if !src.exists() {
+        let Some(canon_src) = resolve_src_within(&project_root, &src, valid)? else {
+            continue;
+        };
+        if !canon_src.exists() {
+            continue;
+        }
+        let dst = ensure_no_symlink_in_worktree(worktree_path, valid)?;
+        if dst.exists() {
             continue;
         }
         if !is_gitignored(project_path, valid).await {
@@ -289,21 +354,17 @@ pub async fn apply_worktree_files(
                 "refusing to symlink tracked/unignored path: {valid}"
             )));
         }
-        let dst = worktree_path.join(valid);
-        if dst.exists() {
-            continue;
-        }
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent)?;
         }
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&src, &dst)?;
+        std::os::unix::fs::symlink(&canon_src, &dst)?;
         #[cfg(windows)]
         {
-            if src.is_dir() {
-                std::os::windows::fs::symlink_dir(&src, &dst)?;
+            if canon_src.is_dir() {
+                std::os::windows::fs::symlink_dir(&canon_src, &dst)?;
             } else {
-                std::os::windows::fs::symlink_file(&src, &dst)?;
+                std::os::windows::fs::symlink_file(&canon_src, &dst)?;
             }
         }
     }
@@ -375,3 +436,7 @@ pub async fn create_managed_worktree(
     apply_worktree_files(project_path, worktree_path, &config).await?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "workspace_create_tests.rs"]
+mod tests;
