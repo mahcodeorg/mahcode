@@ -44,3 +44,23 @@ export function shouldTrim(opts: {
   if (opts.wasNearBottom || !opts.nearBottom || opts.loadingOlder || opts.itemCount <= 60) return false;
   return opts.scrollHeight > opts.clientHeight * 2 + FILL_SLACK;
 }
+
+/** Whether an upward wheel gesture on the transcript scroller should unpin from bottom. */
+export function shouldUnpinOnWheel(
+  deltaY: number,
+  target: EventTarget | null,
+  scroller: HTMLElement,
+): boolean {
+  if (deltaY >= 0 || scroller.scrollHeight <= scroller.clientHeight || scroller.scrollTop <= 0) {
+    return false;
+  }
+  let node = target instanceof HTMLElement ? target : null;
+  while (node && node !== scroller) {
+    if (node.scrollHeight > node.clientHeight && node.scrollTop > 0) {
+      const overflowY = getComputedStyle(node).overflowY;
+      if (overflowY === 'auto' || overflowY === 'scroll') return false;
+    }
+    node = node.parentElement;
+  }
+  return true;
+}

@@ -52,7 +52,9 @@ describe('Transcript bottom pin', () => {
 
   it('unpins on a tiny upward scroll inside the 96px zone and does not bounce back', async () => {
     const t = await mount();
-    // Initial mount pins to scrollHeight (2000). Scroll up 25px from bottom (1400 -> 1375).
+    // Initialize at the clamped bottom (2000 - 600 = 1400), since happy-dom does not clamp scrollTop = 2000.
+    await t.scroll(1400);
+    // Scroll up 25px from bottom (1400 -> 1375).
     await t.scroll(1375);
     expect(t.scroller.scrollTop).toBe(1375);
 
@@ -105,6 +107,36 @@ describe('Transcript bottom pin', () => {
     t.size.scroll = 2600;
     await t.rerender([...items, { kind: 'user', key: 'u2', text: 'streaming chunk' }], true);
     expect(t.scroller.scrollTop).toBe(1400);
+    await t.unmount();
+  });
+
+  it('stays pinned when wheeling up on a non-overflowing transcript or at scrollTop 0', async () => {
+    const t = await mount();
+    t.size.scroll = 400;
+    t.size.client = 600;
+    t.scroller.scrollTop = 0;
+    await act(async () => {
+      t.scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
+    });
+    t.size.scroll = 1200;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'overflows now' }], true);
+    expect(t.scroller.scrollTop).toBe(1200);
+    await t.unmount();
+  });
+
+  it('stays pinned when wheeling up inside a nested scrollable child', async () => {
+    const t = await mount();
+    t.scroller.scrollTop = 1400;
+    const child = document.createElement('div');
+    child.style.overflowY = 'auto';
+    child.scrollTop = 50;
+    t.scroller.appendChild(child);
+    await act(async () => {
+      child.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
+    });
+    t.size.scroll = 2600;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'streaming chunk' }], true);
+    expect(t.scroller.scrollTop).toBe(2600);
     await t.unmount();
   });
 });

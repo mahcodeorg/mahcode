@@ -40,7 +40,7 @@ import { botMail, ManagerSessionContext } from './timeline/botMail';
 import { QuietToolGroup } from './tools/QuietToolGroup';
 import { SessionEmptyState } from './SessionEmptyState';
 import { TranscriptPositionRail } from './TranscriptPositionRail';
-import { shouldAutoFill, shouldTrim } from './transcriptPaging';
+import { shouldAutoFill, shouldTrim, shouldUnpinOnWheel } from './transcriptPaging';
 import {
   computeVirtualWindow,
   DEFAULT_TURN_HEIGHT,
@@ -570,7 +570,7 @@ export function Transcript({
     <SessionStoreContext.Provider value={sessionStore}>
     <TranscriptSessionContext.Provider value={sessionId}>
     <div className="relative min-h-0 flex-1">
-      <div ref={scrollRef} onScroll={onScroll} onWheel={(e) => { if (e.deltaY < 0) stickRef.current = false; }} className="scroll-thin h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" style={insetRight ? { paddingRight: insetRight } : undefined}>
+      <div ref={scrollRef} onScroll={onScroll} onWheel={(e) => { if (shouldUnpinOnWheel(e.deltaY, e.target, e.currentTarget)) stickRef.current = false; }} className="scroll-thin h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" style={insetRight ? { paddingRight: insetRight } : undefined}>
         <div className={clsx('px-4 py-6 sm:px-8', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
           <div className={clsx('mx-auto w-full', bot && loaded && items.length === 0 && !running ? 'max-w-[50rem]' : 'max-w-[46rem]')}>
           {(loadingOlder || hasMoreHistory) && items.length > 0 && (
