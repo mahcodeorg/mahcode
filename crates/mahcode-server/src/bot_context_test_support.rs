@@ -44,6 +44,8 @@ pub(crate) struct Model {
     pub fail_extract: AtomicBool,
     pub fail_verify: AtomicBool,
     pub fail_summary: AtomicBool,
+    pub fail_summary_with_context_error: AtomicBool,
+    pub fail_summary_over_chars: AtomicUsize,
     pub fail_turn: AtomicBool,
     pub panic_extract: AtomicBool,
     /// Extraction fails when its transcript holds this text.
@@ -190,6 +192,15 @@ impl LlmProvider for Model {
                 if let Some(gate) = gate {
                     gate.acquire().await.expect("gate").forget();
                 }
+                let over_chars = self.fail_summary_over_chars.load(Ordering::SeqCst);
+                if self.fail_summary_with_context_error.load(Ordering::SeqCst)
+                    || (over_chars > 0 && input.chars().count() > over_chars)
+                {
+                    return Err(ProviderError::ApiError {
+                        status: 400,
+                        message: "This request exceeds the model's maximum context length. However, your messages resulted in about 53879 tokens. Please reduce the length of the messages or run compaction.".into(),
+                    });
+                }
                 if let Some(err) = down(&self.fail_summary) {
                     return Err(err);
                 }
@@ -244,6 +255,8 @@ pub(crate) fn fixture() -> Fixture {
         fail_extract: false.into(),
         fail_verify: false.into(),
         fail_summary: false.into(),
+        fail_summary_with_context_error: false.into(),
+        fail_summary_over_chars: 0.into(),
         fail_turn: false.into(),
         panic_extract: false.into(),
         fail_on: Mutex::default(),

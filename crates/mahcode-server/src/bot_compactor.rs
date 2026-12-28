@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use mahcode_agent::utility_queue::Urgency;
-use mahcode_core::{Message, Role, SessionId, SessionStatus, SystemEvent, TokenUsage};
+use mahcode_core::{Message, MessageId, Role, SessionId, SessionStatus, SystemEvent, TokenUsage};
 use serde::Serialize;
 use tokio::sync::Mutex;
 use tokio::sync::broadcast::error::RecvError;
@@ -666,12 +666,22 @@ pub(crate) fn bot_context_tokens(state: &AppState, session_id: &SessionId) -> u6
         .unwrap_or(0)
 }
 
+fn latest_message_id(state: &AppState, session_id: &SessionId) -> Option<MessageId> {
+    state
+        .db
+        .list_messages(session_id)
+        .ok()
+        .and_then(|msgs| msgs.last().map(|m| m.id))
+}
+
 /// Background listener on finished turns: compacts a bot at or above its
 /// configured `auto_compact_tokens`, and below that brings its Bot Context up to
 /// date when the limit is close.
 pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
     let mut events = state.event_bus.subscribe();
     let in_flight: Arc<Mutex<HashSet<SessionId>>> = Arc::new(Mutex::new(HashSet::new()));
+    let failed_at_head: Arc<Mutex<HashMap<SessionId, Option<MessageId>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
     tokio::spawn(async move {
         loop {
             let event = match events.recv().await {
@@ -686,6 +696,17 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
                 continue;
             };
             if !matches!(status, SessionStatus::Completed | SessionStatus::Idle) {
+                continue;
+            }
+            if is_compacting(&session_id)
+                || state.db.turn_lock(session_id).try_lock().is_err()
+                || state
+                    .db
+                    .get_session(&session_id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|s| s.status == SessionStatus::Running)
+            {
                 continue;
             }
             let Ok(Some(bot)) = state.db.get_bot_by_session_id(&session_id) else {
@@ -716,6 +737,15 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             {
                 continue;
             }
+            let head_id = latest_message_id(&state, &session_id);
+            if failed_at_head
+                .lock()
+                .await
+                .get(&session_id)
+                .is_some_and(|prev| *prev == head_id)
+            {
+                continue;
+            }
             {
                 let mut guard = in_flight.lock().await;
                 if !guard.insert(session_id) {
@@ -724,11 +754,13 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             }
             let task_state = state.clone();
             let task_in_flight = in_flight.clone();
+            let task_failed_at_head = failed_at_head.clone();
             let bot_id = bot.id.clone();
             tokio::spawn(async move {
                 // The turn just ended, so its user is likely still there.
                 match compact_bot(&task_state, &bot_id, Urgency::waiting()).await {
                     Ok(outcome) if !outcome.noop => {
+                        task_failed_at_head.lock().await.remove(&session_id);
                         tracing::info!(
                             %session_id,
                             bot_id = %bot_id,
@@ -737,8 +769,18 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
                             "bot auto-compaction completed"
                         );
                     }
-                    Ok(_) => {}
+                    Ok(_) => {
+                        task_failed_at_head.lock().await.remove(&session_id);
+                    }
+                    Err(ServerError::RunningSession(_)) => {
+                        tracing::debug!(
+                            %session_id,
+                            bot_id = %bot_id,
+                            "bot auto-compaction skipped: session became busy"
+                        );
+                    }
                     Err(error) => {
+                        task_failed_at_head.lock().await.insert(session_id, head_id);
                         tracing::warn!(
                             %session_id,
                             bot_id = %bot_id,
@@ -940,3 +982,7 @@ pub(crate) fn spawn_bot_idle_compact(state: AppState) -> JoinHandle<()> {
         }
     })
 }
+
+#[cfg(test)]
+#[path = "bot_compactor_failure_tests.rs"]
+mod failure_tests;
