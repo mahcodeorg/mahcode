@@ -331,11 +331,16 @@ export function Transcript({
       syncWindow();
       return;
     }
+    const prevTop = scrollTopRef.current;
     scrollTopRef.current = el.scrollTop;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
     anchorRef.current = captureAnchor(el, listRef.current);
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
-    stickRef.current = nearBottom;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 96;
+    const scrolledUp = !isProgrammatic && el.scrollTop < prevTop - 1;
+    if (scrolledUp) stickRef.current = false;
+    else if (distanceFromBottom <= 16) stickRef.current = true;
+    else if (!nearBottom) stickRef.current = false;
     setShowJump(!nearBottom);
     syncWindow();
     if (!isProgrammatic && el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
@@ -344,7 +349,7 @@ export function Transcript({
       !isProgrammatic &&
       shouldTrim({
         wasNearBottom,
-        nearBottom,
+        nearBottom: stickRef.current,
         loadingOlder,
         itemCount: items.length,
         scrollHeight: el.scrollHeight,
@@ -550,9 +555,9 @@ export function Transcript({
     const el = scrollRef.current;
     if (!el) return;
     setScrollTopProgrammatically(el, scrollTop);
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
-    stickRef.current = nearBottom;
-    setShowJump(!nearBottom);
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickRef.current = distanceFromBottom <= 16;
+    setShowJump(distanceFromBottom >= 96);
     syncWindowRef.current();
   }, []);
 

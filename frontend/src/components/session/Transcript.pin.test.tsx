@@ -27,7 +27,9 @@ async function mount() {
       scroller.scrollTop = top;
       scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
     });
-  return { size, scroller, scroll, unmount: () => act(async () => root.unmount()) };
+  const rerender = (nextItems: TranscriptItem[]) =>
+    act(async () => root.render(<Transcript items={nextItems} running={false} retry={null} loaded />));
+  return { size, scroller, scroll, rerender, unmount: () => act(async () => root.unmount()) };
 }
 
 describe('Transcript bottom pin', () => {
@@ -45,6 +47,51 @@ describe('Transcript bottom pin', () => {
     t.size.client = 400;
     await t.scroll(500);
     expect(t.scroller.scrollTop).toBe(500);
+    await t.unmount();
+  });
+
+  it('unpins on a tiny upward scroll inside the 96px zone and does not bounce back', async () => {
+    const t = await mount();
+    // Initial mount pins to scrollHeight (2000). Scroll up 25px from bottom (1400 -> 1375).
+    await t.scroll(1375);
+    expect(t.scroller.scrollTop).toBe(1375);
+
+    // New content arrives and triggers useLayoutEffect; must stay at 1375, not jump to bottom.
+    t.size.scroll = 2200;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'more' }]);
+    expect(t.scroller.scrollTop).toBe(1375);
+    await t.unmount();
+  });
+
+  it('preserves unpinned state when nudging down between 16px and 96px from bottom', async () => {
+    const t = await mount();
+    // Scroll up 60px from bottom (1400 -> 1340).
+    await t.scroll(1340);
+    expect(t.scroller.scrollTop).toBe(1340);
+
+    // Nudge down to 30px from bottom (1370): still outside the 16px pin threshold.
+    await t.scroll(1370);
+    expect(t.scroller.scrollTop).toBe(1370);
+
+    t.size.scroll = 2200;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'more' }]);
+    expect(t.scroller.scrollTop).toBe(1370);
+    await t.unmount();
+  });
+
+  it('re-pins when scrolling back within 16px of the bottom', async () => {
+    const t = await mount();
+    // Unpin with a tiny upward scroll.
+    await t.scroll(1375);
+    t.size.scroll = 2100;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'more' }]);
+    expect(t.scroller.scrollTop).toBe(1375);
+
+    // Scroll back within 16px of the bottom (2100 - 600 = 1500; 1490 is 10px away).
+    await t.scroll(1490);
+    t.size.scroll = 2400;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'more' }, { kind: 'user', key: 'u3', text: 'latest' }]);
+    expect(t.scroller.scrollTop).toBe(2400);
     await t.unmount();
   });
 });
