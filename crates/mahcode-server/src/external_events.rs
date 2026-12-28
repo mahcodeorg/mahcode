@@ -100,6 +100,8 @@ pub struct TurnState {
     pub last_error: Option<String>,
     /// Text in the most recent final response, excluding thinking and tool output.
     pub final_text: String,
+    /// All reply text sent live since the last `result`, across tool calls.
+    streamed_text: String,
     /// Children woken by an in-flight `send_message` step (`step_index -> (child_id, prev_status)`),
     /// kept so a failed `send_message` can restore the previous status.
     pub woken_by_step: HashMap<usize, (SessionId, mahcode_core::SessionStatus)>,
@@ -141,6 +143,7 @@ impl TurnState {
             child_stall_limit: CHILD_STALL_LIMIT,
             last_error: None,
             final_text: String::new(),
+            streamed_text: String::new(),
             woken_by_step: HashMap::new(),
         }
     }
@@ -500,6 +503,7 @@ impl TurnState {
             }
             ExternalEngineEvent::ContentDelta { delta } => {
                 self.final_text.push_str(&delta);
+                self.streamed_text.push_str(&delta);
                 self.accum.split_after_tools(state, session_id, &delta);
                 self.accum.mark_started();
                 self.accum.content.push_str(&delta);
@@ -512,6 +516,7 @@ impl TurnState {
             ExternalEngineEvent::Result { usage, .. } if interrupted => {
                 // The stopped turn: it is answered (counted) but is neither an
                 // error nor the end of the user's turn.
+                self.streamed_text.clear();
                 if usage.is_some() { self.accum.usage = usage.map(|u| self.with_context(u)); }
                 self.accum.flush(state, session_id);
                 self.results += 1;
@@ -519,8 +524,13 @@ impl TurnState {
             }
             ExternalEngineEvent::Result { response, status, usage } => {
                 if !response.trim().is_empty() { self.final_text = response.clone(); }
-                if !response.is_empty() && self.accum.content.is_empty() && self.accum.tool_calls.is_empty() {
+                // A reply nobody streamed is saved and sent live; one already
+                // shown, even before a later tool call, is not repeated.
+                let shown = std::mem::take(&mut self.streamed_text).trim_end().ends_with(response.trim());
+                if !shown && self.accum.content.is_empty() && self.accum.tool_calls.is_empty() {
+                    self.accum.mark_started();
                     self.accum.content = response.clone();
+                    let _ = state.event_bus.publish(SystemEvent::TokenDelta { session_id, message_id: self.accum.message_id, delta: response.clone() });
                 }
                 if let Some(usage) = usage {
                     let usage = self.with_context(usage);
