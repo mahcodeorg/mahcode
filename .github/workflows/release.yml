@@ -11,8 +11,6 @@ name: release
 on:
   push:
     tags: ["v*"]
-    # TEMPORARY: a test run for the branch that adds this file.
-    branches: ["mahcode/release-automation"]
   workflow_dispatch:
     inputs:
       release:

@@ -82,6 +82,17 @@ Nothing public exists until the last step. Open the run, read the failed job, th
 | Publishing failed after the push (tag exists, release is a draft) | **Re-run failed jobs**. Do not press the button again: that would make the next version. |
 | `images-tag` or the `ci` / `images` start failed | The release is public. **Re-run failed jobs**. |
 
+To run one job again (and the jobs that depend on it) instead of all failed ones:
+
+```bash
+gh run view <run id> --json jobs --jq '.jobs[] | "\(.databaseId) \(.conclusion) \(.name)"'
+gh run rerun --job <databaseId>
+```
+
+This is also the way to repeat a failed DMG or package job: they do not make the run fail, so
+**Re-run failed jobs** may not include them. Do it before the release is public; publishing does not
+add files to a release that already is.
+
 A leftover draft release is replaced by the next attempt for the same version; you may also delete it.
 
 Only one publishing run works at a time; a second waits, and a third replaces the waiting one.
