@@ -86,6 +86,9 @@ impl WaitingSteers {
                     after_compaction: false,
                     hold_reason: None,
                     resume_at: None,
+                    origin_session_id: None,
+                    origin_title: None,
+                    via: None,
                 });
                 true
             },

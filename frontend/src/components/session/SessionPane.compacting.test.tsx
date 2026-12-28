@@ -96,10 +96,13 @@ describe('SessionPane during a compaction known only from the record', () => {
   it.each([
     ['record.compacting', { ...baseRecord, compacting: true }, null],
     ['bot.compacting', { ...baseRecord, compacting: false }, { ...baseBot, compacting: true }],
-  ])('shows a clickable Compacting badge in desktopTabs mode (%s)', (_name, record, bot) => {
+  ])('shows clickable Compacting context… at the bottom without a separate badge in desktopTabs mode (%s)', (_name, record, bot) => {
     stubLocalStorage();
     const html = renderPane(record, bot, true);
+    expect(html).toContain('data-testid="activity-line"');
+    expect(html).toContain('data-kind="compacting"');
     expect(html).toContain('aria-label="Inspect live compaction"');
-    expect(html).toContain('Compacting');
+    expect(html).toContain('Compacting context…');
+    expect(html).not.toContain('<span>Compacting</span>');
   });
 });

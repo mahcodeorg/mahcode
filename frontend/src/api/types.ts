@@ -293,6 +293,9 @@ export interface WaitingMessage {
   hold_reason?: 'compaction' | 'quota_reset' | string | null;
   /** RFC3339 UTC timestamp when a quota-held message is eligible to resume. */
   resume_at?: string | null;
+  origin_session_id?: Uuid | null;
+  origin_title?: string | null;
+  via?: 'telegram' | 'mailbox' | 'automation' | null;
 }
 
 export interface MessageRecord {
@@ -307,7 +310,7 @@ export interface MessageRecord {
   origin_session_id?: Uuid | null;
   origin_title?: string | null;
   /** How the message arrived when not from a mahcode client. */
-  via?: 'telegram' | 'mailbox' | null;
+  via?: 'telegram' | 'mailbox' | 'automation' | null;
 }
 
 /** `POST /api/sessions/{id}/attachments` body (crates/mahcode-server/src/routes_attachments.rs). */
@@ -562,7 +565,7 @@ export type SystemEvent =
   /** `tail` is the last ≤ 4 KB of the log: replace, never append. */
   | { type: 'process_output'; session_id: Uuid; process_id: string; tail: string }
   | { type: 'process_finished'; session_id: Uuid; process: BackgroundProcess }
-  | { type: 'user_message_added'; session_id: Uuid; message_id: Uuid; content: string; origin_session_id?: Uuid | null; origin_title?: string | null; via?: 'telegram' | 'mailbox' | null }
+  | { type: 'user_message_added'; session_id: Uuid; message_id: Uuid; content: string; origin_session_id?: Uuid | null; origin_title?: string | null; via?: 'telegram' | 'mailbox' | 'automation' | null }
   | { type: 'message_added'; session_id: Uuid; message_id: Uuid; role: string; content: string }
   | { type: 'session_history_changed'; session_id: Uuid }
   | {

@@ -741,6 +741,7 @@ export function SessionPane({
             bot={bot}
             model={model}
             onOpenCompactorSettings={bot && botActions ? () => openBotSettings('compaction') : undefined}
+            onOpenCompaction={overview.openCompaction}
           />
           </AccessNoticesContext.Provider>
           </ProcessLinkContext.Provider>
@@ -752,12 +753,7 @@ export function SessionPane({
           <>
             {/* Anchor for the telemetry popover now that the chip lives in the Overview. */}
             <span ref={chipRef} aria-hidden className="pointer-events-none absolute right-6 top-3 h-0 w-0" />
-            {(overview.compactingBadge || overview.headerButton) && (
-              <div className="absolute right-2 top-2 z-[5] flex items-center gap-1.5">
-                {overview.compactingBadge}
-                {overview.headerButton}
-              </div>
-            )}
+            {overview.headerButton && <div className="absolute right-2 top-2 z-[5]">{overview.headerButton}</div>}
           </>
         )}
       </div>

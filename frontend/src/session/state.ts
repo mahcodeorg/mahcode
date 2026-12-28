@@ -65,8 +65,8 @@ export interface UserItem {
   originSessionId?: string;
   /** Sending session title when available. */
   originTitle?: string;
-  /** Sent from Telegram. */
-  via?: 'telegram' | 'mailbox';
+  /** Delivery channel when not typed directly in the UI. */
+  via?: 'telegram' | 'mailbox' | 'automation';
 }
 
 /** A message sent into a running turn that the agent has not picked up yet. */

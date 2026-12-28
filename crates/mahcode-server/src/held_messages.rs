@@ -224,12 +224,13 @@ pub(crate) fn waiting_list(state: &AppState, session_id: SessionId) -> Vec<Waiti
         .and_then(|map| map.get(&session_id).map(|active| active.waiting.list()))
         .unwrap_or_default();
     waiting.extend(entries(state, session_id));
+    crate::message_origin::annotate_waiting_messages(state, &mut waiting);
     waiting
 }
 
 /// The held messages as waiting-list entries.
 pub(crate) fn entries(state: &AppState, session_id: SessionId) -> Vec<WaitingMessage> {
-    list(state, session_id)
+    let mut out: Vec<WaitingMessage> = list(state, session_id)
         .into_iter()
         .map(|held| {
             let is_compaction = held.hold_reason == HOLD_COMPACTION;
@@ -242,9 +243,14 @@ pub(crate) fn entries(state: &AppState, session_id: SessionId) -> Vec<WaitingMes
                 after_compaction: is_compaction,
                 hold_reason: Some(held.hold_reason),
                 resume_at: held.resume_at,
+                origin_session_id: held.origin,
+                origin_title: None,
+                via: held.via,
             }
         })
-        .collect()
+        .collect();
+    crate::message_origin::annotate_waiting_messages(state, &mut out);
+    out
 }
 
 /// Whether `group` currently contains any `quota_reset` held messages.

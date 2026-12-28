@@ -38,6 +38,7 @@ export default {
         working: token('working'),
         'working-ink': token('working-ink'),
         attention: token('attention'),
+        'notice-worker': token('notice-worker'),
         unread: token('unread'),
         'git-added': token('git-added'),
         'git-modified': token('git-modified'),

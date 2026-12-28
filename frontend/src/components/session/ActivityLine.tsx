@@ -12,16 +12,30 @@ import { useNow } from './tools/SubagentRow';
  * agent is doing right now (`Thinking… 12s`, `Running command · cargo test… 1m 03s`).
  * A line that stands for running calls or processes opens to show them in full.
  */
-export function ActivityLine({ source, running }: { source: ActivitySource; running: boolean }) {
+export function ActivityLine({
+  source,
+  running,
+  onOpenCompaction,
+}: {
+  source: ActivitySource;
+  running: boolean;
+  onOpenCompaction?: () => void;
+}) {
   const store = useContext(SessionStoreContext);
-  const now = useNow(running || (source.processes ?? []).some((p) => p.status === 'running'));
   const latest = store ? store.getState() : null;
   const liveSource: ActivitySource = latest
-    ? source.processes
-      ? { ...latest, processes: source.processes }
-      : latest
+    ? {
+        ...latest,
+        compacting: latest.compacting || source.compacting,
+        ...(source.processes ? { processes: source.processes } : {}),
+      }
     : source;
-  const activity = deriveActivity(liveSource, running, now);
+  const now = useNow(
+    running ||
+      Boolean(liveSource.compacting) ||
+      (source.processes ?? []).some((p) => p.status === 'running'),
+  );
+  const activity = deriveActivity(liveSource, running || Boolean(liveSource.compacting), now);
   const ids = [...(activity?.cards ?? []).map((c) => c.callId), ...(activity?.processes ?? []).map((p) => p.id)];
   // Open for the calls that were running when it was opened, so it closes with them.
   const [openFor, setOpenFor] = useState<string[]>([]);
@@ -41,6 +55,7 @@ export function ActivityLine({ source, running }: { source: ActivitySource; runn
   // Read out once per change: the seconds in a quiet or retry line are left out.
   const announced = quiet || activity.kind === 'retry' ? activity.label : text;
   const expandable = ids.length > 0;
+  const compactingClickable = activity.kind === 'compacting' && Boolean(onOpenCompaction);
   const line = (
     <>
       <span aria-hidden className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', quiet ? 'bg-faint' : 'pulse-dot bg-working')} />
@@ -70,6 +85,16 @@ export function ActivityLine({ source, running }: { source: ActivitySource; runn
           aria-label={announced}
           onClick={() => setOpenFor(open ? [] : ids)}
           className={clsx(row, '-mx-1 rounded px-1 text-left hover:bg-raised/60 touch:min-h-[32px]')}
+        >
+          {line}
+        </button>
+      ) : compactingClickable ? (
+        <button
+          type="button"
+          aria-label="Inspect live compaction"
+          title="Inspect live compaction"
+          onClick={onOpenCompaction}
+          className={clsx(row, '-mx-1 cursor-pointer rounded px-1 text-left transition-colors hover:bg-raised/60 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--accent))] touch:min-h-[32px]')}
         >
           {line}
         </button>

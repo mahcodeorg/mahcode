@@ -18,8 +18,9 @@ describe('WorkerFeedbackCard', () => {
     );
 
     expect(html).toContain('data-testid="worker-feedback-card"');
-    expect(html).toContain('border-l-attention');
-    expect(html).toContain('text-attention');
+    expect(html).toContain('border-l-notice-worker/70');
+    expect(html).toContain('text-notice-worker');
+    expect(html).not.toContain('border-l-attention');
     expect(html).toContain('Worker');
     expect(html).toContain('Refactor parser');
     expect(html).toContain('0f8fad5b');

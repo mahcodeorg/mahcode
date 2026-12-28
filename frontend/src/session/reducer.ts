@@ -483,7 +483,20 @@ function applyRoutedEvent(previous: SessionViewState, event: SystemEvent, now: n
       const existingIdx = state.items.findIndex((item) => item.kind === 'user' && item.key === event.message_id);
       if (existingIdx !== -1) {
         const existing = state.items[existingIdx];
-        if (existing?.kind === 'user' && existing.held) return placeDelivered(state, event.message_id);
+        if (existing?.kind === 'user') {
+          const patch: Partial<UserItem> = {};
+          if (event.via && !existing.via) patch.via = event.via;
+          if (event.origin_session_id && !existing.originSessionId) {
+            patch.originSessionId = event.origin_session_id;
+            if (event.origin_title) patch.originTitle = event.origin_title;
+          }
+          const base =
+            Object.keys(patch).length > 0
+              ? { ...state, items: replaceItem(state.items, existingIdx, { ...existing, ...patch }) }
+              : state;
+          if (existing.held) return placeDelivered(base, event.message_id);
+          return setDelivery(base, event.message_id, undefined);
+        }
         return setDelivery(state, event.message_id, undefined);
       }
       // Steered into a running turn, it ends nothing.

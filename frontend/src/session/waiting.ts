@@ -39,7 +39,20 @@ export function applyWaiting(state: SessionViewState, event: WaitingEvent): Sess
   for (const message of event.messages) {
     if (shown.has(message.id)) continue;
     const held = isHeldWaiting(message) ? { held: true } : {};
-    items.push({ kind: 'user', key: message.id, text: message.content, delivery: 'steering', mirrored: true, ...held });
+    const item: Extract<TranscriptItem, { kind: 'user' }> = {
+      kind: 'user',
+      key: message.id,
+      text: message.content,
+      delivery: 'steering',
+      mirrored: true,
+      ...held,
+    };
+    if (message.via) item.via = message.via;
+    if (message.origin_session_id) {
+      item.originSessionId = message.origin_session_id;
+      if (message.origin_title) item.originTitle = message.origin_title;
+    }
+    items.push(item);
   }
   return { ...withItems(state, items), waiting: event.messages };
 }

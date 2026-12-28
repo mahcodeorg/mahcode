@@ -3,6 +3,7 @@ import { NoticeCard } from './NoticeCard';
 
 export interface OriginMessageCardProps {
   kind: 'task' | 'message';
+  badge?: string;
   originTitle?: string | null;
   originSessionId?: string;
   body: string;
@@ -17,6 +18,7 @@ export interface OriginMessageCardProps {
  */
 export function OriginMessageCard({
   kind,
+  badge: badgeOverride,
   originTitle,
   originSessionId,
   body,
@@ -25,7 +27,7 @@ export function OriginMessageCard({
   defaultExpanded = false,
 }: OriginMessageCardProps) {
   const displayTitle = originTitle?.trim() || 'another session';
-  const badge = kind === 'task' ? 'Task from' : 'From session';
+  const badge = badgeOverride ?? (kind === 'task' ? 'Task from' : 'From session');
   const Icon = kind === 'task' ? Bot : MessageSquare;
 
   return (

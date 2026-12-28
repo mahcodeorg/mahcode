@@ -680,3 +680,86 @@ async fn user_message_event_carries_the_origin() {
     }
     assert_eq!(found, Some((Some(sender), Some("Boss".to_string()))));
 }
+
+#[tokio::test]
+async fn send_message_from_automation_stamps_automation_via() {
+    let fixture = fixture(false, false);
+    let state = &fixture.state;
+    let target = fixture.id;
+    let auto_session = state
+        .db
+        .insert_session(&Session::new("test-agent", "send-project", None))
+        .unwrap();
+    state
+        .db
+        .set_session_automation(&auto_session, "auto-mailbox")
+        .unwrap();
+    let mut events = state.event_bus.subscribe();
+    call_as(
+        state,
+        auto_session,
+        "send_message",
+        serde_json::json!({
+            "session_id": target.to_string(),
+            "content": "Новое в mailbox от коворкеров (автопроверка)",
+            "wait": true
+        }),
+    )
+    .await;
+
+    let mut event_via = None;
+    while let Ok(event) = events.try_recv() {
+        if let mahcode_core::SystemEvent::UserMessageAdded { via, .. } = event {
+            event_via = via;
+        }
+    }
+    assert_eq!(event_via.as_deref(), Some("automation"));
+
+    let mut body = serde_json::to_value(state.db.list_messages(&target).unwrap()).unwrap();
+    crate::message_origin::annotate_message_origins(&state.db, target, &mut body).unwrap();
+    let msg = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["content"] == "Новое в mailbox от коворкеров (автопроверка)")
+        .unwrap();
+    assert_eq!(msg["origin_session_id"], auto_session.to_string());
+    assert_eq!(msg["via"], "automation");
+}
+
+#[tokio::test]
+async fn held_waiting_list_carries_origin_metadata() {
+    let fixture = fixture(false, false);
+    let state = &fixture.state;
+    let target = fixture.id;
+    let sender = state
+        .db
+        .insert_session(&Session::new("test-agent", "send-project", None))
+        .unwrap();
+    state
+        .db
+        .update_session_title(&sender, Some("CTO".into()))
+        .unwrap();
+    let message_id = mahcode_core::MessageId::new();
+    let group_id = mahcode_core::MessageId::new();
+    let held = crate::db_held_messages::HeldMessage {
+        id: message_id,
+        group: group_id,
+        content: "От CTO: проверь сборку".into(),
+        model: None,
+        origin: Some(sender),
+        via: Some("automation".into()),
+        hold_reason: "compaction".into(),
+        resume_at: None,
+    };
+    state
+        .db
+        .hold_message(target, &held)
+        .unwrap();
+
+    let waiting = crate::held_messages::waiting_list(state, target);
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].origin_session_id, Some(sender));
+    assert_eq!(waiting[0].origin_title.as_deref(), Some("CTO"));
+    assert_eq!(waiting[0].via.as_deref(), Some("automation"));
+}

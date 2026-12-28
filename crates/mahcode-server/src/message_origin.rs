@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use mahcode_core::event::WaitingMessage;
 use mahcode_core::{Message, MessageId, SessionId, SystemEvent};
 use rusqlite::{Connection, params, params_from_iter};
 use serde_json::Value;
@@ -125,6 +126,62 @@ pub(crate) fn publish_user_message_added(state: &AppState, message: &Message) {
         origin_title,
         via: state.db.get_message_via(message.id).ok().flatten(),
     });
+}
+
+/// If `caller` is a session started by an automation, mark `message_id` as
+/// `via = "automation"` so the UI can render it as an automation notice even
+/// if the ephemeral automation session is later deleted or has no title.
+pub(crate) fn register_automation_via(
+    state: &AppState,
+    message_id: MessageId,
+    caller: Option<SessionId>,
+) {
+    let Some(origin) = caller else { return };
+    if state
+        .db
+        .get_session(&origin)
+        .ok()
+        .flatten()
+        .is_some_and(|session| session.automation_id.is_some())
+    {
+        register_pending_via(message_id, "automation");
+    }
+}
+
+/// Populate `origin_session_id`, `origin_title`, and `via` on waiting/held
+/// messages from pending registrations and the sessions table.
+pub(crate) fn annotate_waiting_messages(state: &AppState, messages: &mut [WaitingMessage]) {
+    if messages.is_empty() {
+        return;
+    }
+    let mut ids: Vec<SessionId> = Vec::new();
+    for message in messages.iter_mut() {
+        let (pending_origin, pending_via) = pending(message.id);
+        if message.origin_session_id.is_none() {
+            message.origin_session_id = pending_origin;
+        }
+        if message.via.is_none() {
+            message.via = pending_via.map(str::to_string);
+        }
+        if let Some(origin) = message.origin_session_id
+            && message.origin_title.is_none()
+        {
+            ids.push(origin);
+        }
+    }
+    ids.sort_by_key(|id| id.0);
+    ids.dedup();
+    let Ok(titles) = state.db.session_titles(&ids) else {
+        return;
+    };
+    for message in messages.iter_mut() {
+        if message.origin_title.is_none()
+            && let Some(origin) = message.origin_session_id
+            && let Some(title) = titles.get(&origin)
+        {
+            message.origin_title = Some(title.clone());
+        }
+    }
 }
 
 /// Add `origin_session_id` / `origin_title` (string or null) to every message
