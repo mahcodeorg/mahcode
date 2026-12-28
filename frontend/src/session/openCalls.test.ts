@@ -55,7 +55,7 @@ describe('a running call followed by steered messages, live', () => {
   });
 
   it('is named by the activity line', () => {
-    expect(deriveActivity(live, true, NOW + 90_000)).toMatchObject({ kind: 'tool', label: 'Running Run_command' });
+    expect(deriveActivity(live, true, NOW + 90_000)).toMatchObject({ kind: 'tool', label: 'Running command' });
   });
 
   it('survives the next step', () => {
