@@ -741,6 +741,7 @@ export function SessionPane({
             bot={bot}
             model={model}
             onOpenCompactorSettings={bot && botActions ? () => openBotSettings('compaction') : undefined}
+            onOpenCompaction={overview.openCompaction}
           />
           </AccessNoticesContext.Provider>
           </ProcessLinkContext.Provider>

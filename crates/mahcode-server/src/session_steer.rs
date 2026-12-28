@@ -59,6 +59,7 @@ pub(crate) fn waiting_for(state: &AppState, session_id: SessionId) -> WaitingSte
     let state = state.clone();
     WaitingSteers::with_listener(move |mut messages, taken| {
         messages.extend(crate::held_messages::entries(&state, session_id));
+        crate::message_origin::annotate_waiting_messages(&state, &mut messages);
         let _ = state.event_bus.publish(SystemEvent::WaitingMessagesChanged { session_id, messages, taken });
     })
 }

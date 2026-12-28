@@ -209,4 +209,61 @@ describe('the composer across a compaction', () => {
       delete stubs.getCompactionLive;
     }
   });
+
+  it('clicking the bottom Compacting context status line opens the live compaction inspector', async () => {
+    const getCompactionLive = vi.fn(async () => ({
+      live: {
+        seq: 1,
+        active: true,
+        status: 'running',
+        model: 'test-model',
+        started_at_ms: Date.now(),
+        elapsed_ms: 1000,
+        stage: 'writing',
+        queued: false,
+        retry: null,
+        attempt: 1,
+        quality_retry_reason: null,
+        input: null,
+        thinking_text: '',
+        thinking_chars: 0,
+        thinking_truncated: false,
+        output_text: 'Drafting from bottom line',
+        output_chars: 25,
+        output_truncated: false,
+        words: 4,
+        tokens_after: null,
+        compacted_message_count: null,
+        error: null,
+      },
+    }));
+    stubs.getCompactionLive = getCompactionLive;
+    try {
+      await act(async () =>
+        root.render(
+          <SessionPane
+            api={api}
+            socket={socket}
+            server={{ id: 'srv', name: 'Local', baseUrl: 'http://127.0.0.1:1', token: '', kind: 'direct' }}
+            sessionId="s1"
+            record={record}
+            models={[]}
+            connection="open"
+            onOpenMenu={() => undefined}
+            onSessionChanged={() => undefined}
+            desktopTabs
+          />,
+        ),
+      );
+      await startCompaction();
+      const lineBtn = host.querySelector<HTMLButtonElement>('[data-testid="activity-line"] button[aria-label="Inspect live compaction"]');
+      expect(lineBtn).not.toBeNull();
+      expect(lineBtn?.textContent).toContain('Compacting context…');
+      await act(async () => lineBtn!.click());
+      expect(getCompactionLive).toHaveBeenCalledWith('s1');
+      expect(document.body.textContent).toContain('Drafting from bottom line');
+    } finally {
+      delete stubs.getCompactionLive;
+    }
+  });
 });

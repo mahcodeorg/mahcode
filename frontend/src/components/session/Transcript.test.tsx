@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { BotView } from '../../api/bots';
-import type { TranscriptItem } from '../../session/state';
+import type { MessageRecord } from '../../api/types';
+import { hydrateSession } from '../../session/hydrate';
+import { initialSessionState, type TranscriptItem } from '../../session/state';
 import { BotDirectoryContext } from '../bots/botDirectory';
 import { AttachmentFetcherContext } from './Attachments';
 import { ThinkingBlock } from './ThinkingBlock';
@@ -434,5 +436,74 @@ describe('Transcript mail this bot sent', () => {
     expect(html).toContain('Not delivered');
     expect(html).toContain('session is busy');
     expect(html).not.toContain('>Sent<');
+  });
+});
+
+describe('Transcript realistic API-hydrated bot & worker messages', () => {
+  it('renders cross-session, automation, and worker messages as cards while keeping only user-typed messages in user bubbles', () => {
+    const botSessionId = 'b80167ac-0000-4000-8000-000000000001';
+    const records: MessageRecord[] = [
+      {
+        id: 'm-user',
+        session_id: botSessionId,
+        role: 'user',
+        content: 'Check the release status',
+        thinking: null,
+        token_usage: null,
+        created_at: '2026-12-28T16:40:00.000Z',
+        tool_calls: [],
+        origin_session_id: null,
+        origin_title: null,
+      },
+      {
+        id: 'm-auto-origin',
+        session_id: botSessionId,
+        role: 'user',
+        content: 'Новое в mailbox от коворкеров (автопроверка):\n\n### #174 · coworker → agent',
+        thinking: null,
+        token_usage: null,
+        created_at: '2026-12-28T16:42:11.773Z',
+        tool_calls: [],
+        origin_session_id: 'abacd39f-0000-4000-8000-000000000002',
+        origin_title: null,
+        via: 'automation',
+      },
+      {
+        id: 'm-auto-via-only',
+        session_id: botSessionId,
+        role: 'user',
+        content: 'Mailbox watcher: new entry #175',
+        thinking: null,
+        token_usage: null,
+        created_at: '2026-12-28T16:43:00.000Z',
+        tool_calls: [],
+        origin_session_id: null,
+        origin_title: null,
+        via: 'automation',
+      },
+      {
+        id: 'm-worker',
+        session_id: botSessionId,
+        role: 'user',
+        content:
+          '[worker "OPS: scheduled checks" (8d887c61-5608-411d-9f5b-f83bef193439, workspace: repo-a) finished: completed]\nAll three checks passed.',
+        thinking: null,
+        token_usage: null,
+        created_at: '2026-12-28T16:44:00.000Z',
+        tool_calls: [],
+        origin_session_id: '8d887c61-5608-411d-9f5b-f83bef193439',
+        origin_title: 'OPS: scheduled checks',
+      },
+    ];
+    const hydrated = hydrateSession(botSessionId, records, null, initialSessionState(botSessionId));
+    const html = renderToStaticMarkup(
+      <Transcript sessionId={botSessionId} items={hydrated.items} running={false} retry={null} loaded />,
+    );
+    expect(html.match(/data-testid="origin-message-card"/g)).toHaveLength(2);
+    expect(html.match(/data-testid="worker-feedback-card"/g)).toHaveLength(1);
+    expect(html.match(/bg-chat-user-surface/g)).toHaveLength(1);
+    expect(html).toContain('Automation');
+    expect(html).toContain('OPS: scheduled checks');
+    expect(html).toContain('Check the release status');
   });
 });

@@ -392,6 +392,84 @@ describe('questions, permissions, and local actions', () => {
     });
     expect((s.items[1] as { originTitle?: string }).originTitle).toBeUndefined();
   });
+
+  it('preserves origin_session_id, origin_title, and via across waiting_messages_changed -> user_message_added', () => {
+    const waitingState = run(
+      [
+        { type: 'session_status_changed', session_id: S, status: 'running' },
+        {
+          type: 'waiting_messages_changed',
+          session_id: S,
+          messages: [
+            {
+              id: 'u-steer-1',
+              content: 'Mailbox watcher ping',
+              can_force: true,
+              forcing: false,
+              origin_session_id: CHILD,
+              origin_title: 'Mailbox check',
+              via: 'automation',
+            },
+            {
+              id: 'u-held-1',
+              content: 'From CTO: check logs',
+              can_force: false,
+              forcing: false,
+              after_compaction: true,
+              hold_reason: 'compaction',
+            },
+          ],
+          taken: [],
+        },
+      ],
+      initialSessionState(S),
+    );
+    expect(waitingState.items[0]).toMatchObject({
+      kind: 'user',
+      key: 'u-steer-1',
+      originSessionId: CHILD,
+      originTitle: 'Mailbox check',
+      via: 'automation',
+    });
+
+    const deliveredState = run(
+      [
+        {
+          type: 'user_message_added',
+          session_id: S,
+          message_id: 'u-steer-1',
+          content: 'Mailbox watcher ping',
+          origin_session_id: CHILD,
+          origin_title: 'Mailbox check',
+          via: 'automation',
+        },
+        {
+          type: 'user_message_added',
+          session_id: S,
+          message_id: 'u-held-1',
+          content: 'From CTO: check logs',
+          origin_session_id: CHILD,
+          origin_title: 'CTO',
+        },
+      ],
+      waitingState,
+    );
+    expect(deliveredState.items).toEqual([
+      expect.objectContaining({
+        kind: 'user',
+        key: 'u-steer-1',
+        originSessionId: CHILD,
+        originTitle: 'Mailbox check',
+        via: 'automation',
+      }),
+      expect.objectContaining({
+        kind: 'user',
+        key: 'u-held-1',
+        originSessionId: CHILD,
+        originTitle: 'CTO',
+      }),
+    ]);
+  });
 });
 
 describe('hydrate', () => {
@@ -516,6 +594,84 @@ describe('hydrate', () => {
       originSessionId: CHILD,
     });
     expect((s.items[1] as { originTitle?: string }).originTitle).toBeUndefined();
+  });
+
+  it('preserves origin_session_id, origin_title, and via across waiting_messages_changed -> user_message_added', () => {
+    const waitingState = run(
+      [
+        { type: 'session_status_changed', session_id: S, status: 'running' },
+        {
+          type: 'waiting_messages_changed',
+          session_id: S,
+          messages: [
+            {
+              id: 'u-steer-1',
+              content: 'Mailbox watcher ping',
+              can_force: true,
+              forcing: false,
+              origin_session_id: CHILD,
+              origin_title: 'Mailbox check',
+              via: 'automation',
+            },
+            {
+              id: 'u-held-1',
+              content: 'From CTO: check logs',
+              can_force: false,
+              forcing: false,
+              after_compaction: true,
+              hold_reason: 'compaction',
+            },
+          ],
+          taken: [],
+        },
+      ],
+      initialSessionState(S),
+    );
+    expect(waitingState.items[0]).toMatchObject({
+      kind: 'user',
+      key: 'u-steer-1',
+      originSessionId: CHILD,
+      originTitle: 'Mailbox check',
+      via: 'automation',
+    });
+
+    const deliveredState = run(
+      [
+        {
+          type: 'user_message_added',
+          session_id: S,
+          message_id: 'u-steer-1',
+          content: 'Mailbox watcher ping',
+          origin_session_id: CHILD,
+          origin_title: 'Mailbox check',
+          via: 'automation',
+        },
+        {
+          type: 'user_message_added',
+          session_id: S,
+          message_id: 'u-held-1',
+          content: 'From CTO: check logs',
+          origin_session_id: CHILD,
+          origin_title: 'CTO',
+        },
+      ],
+      waitingState,
+    );
+    expect(deliveredState.items).toEqual([
+      expect.objectContaining({
+        kind: 'user',
+        key: 'u-steer-1',
+        originSessionId: CHILD,
+        originTitle: 'Mailbox check',
+        via: 'automation',
+      }),
+      expect.objectContaining({
+        kind: 'user',
+        key: 'u-held-1',
+        originSessionId: CHILD,
+        originTitle: 'CTO',
+      }),
+    ]);
   });
 });
 

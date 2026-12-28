@@ -74,6 +74,7 @@ export function Transcript({
   bot = null,
   model = null,
   onOpenCompactorSettings,
+  onOpenCompaction,
   waiting = NO_WAITING,
   onForceSend,
   compacting = false,
@@ -114,6 +115,8 @@ export function Transcript({
   model?: string | null;
   /** Optional callback to open the bot's compactor settings modal from the empty state. */
   onOpenCompactorSettings?: () => void;
+  /** Opens the live compaction inspector when clicking the bottom compacting status line. */
+  onOpenCompaction?: () => void;
   /** The session that manages this one; its messages are tasks, not mail from another bot. */
   managerSessionId?: string | null;
   /** Messages the running turn has not picked up yet. */
@@ -279,7 +282,7 @@ export function Transcript({
           </div>
           {retry && <RetryRow retry={retry} />}
           {onContinue && !running && endsWithErrorNotice(items) && <ContinueRow onContinue={onContinue} />}
-          {activity && <ActivityLine source={activity} running={running} />}
+          {activity && <ActivityLine source={activity} running={running} onOpenCompaction={onOpenCompaction} />}
           {!activity && running && !streamingVisible && !retry && (
             <div className="mt-5 flex items-center gap-2 text-sm text-muted">
               <span className="pulse-dot h-2 w-2 rounded-full bg-working" /> Working…
@@ -347,24 +350,28 @@ const Row = memo(function Row({
         />
       );
     }
-    if (item.originSessionId) {
+    if (item.originSessionId || item.via === 'automation') {
       const originId = item.originSessionId;
       const time = formatMessageTime(item.createdAt) ?? undefined;
-      const open = onOpenSession ? () => onOpenSession(originId) : undefined;
-      const mail = botMail(item.text, originId, item.originTitle, bots, managerSessionId);
-      if (mail) {
-        return (
-          <div className={clsx('flex flex-col', (item.delivery || item.held) && 'opacity-70')}>
-            <BotMailCard mail={mail} time={time} onOpen={open} />
-            <WaitingNote item={item} />
-          </div>
-        );
+      const open = originId && onOpenSession ? () => onOpenSession(originId) : undefined;
+      if (originId) {
+        const mail = botMail(item.text, originId, item.originTitle, bots, managerSessionId);
+        if (mail) {
+          return (
+            <div className={clsx('flex flex-col', (item.delivery || item.held) && 'opacity-70')}>
+              <BotMailCard mail={mail} time={time} onOpen={open} />
+              <WaitingNote item={item} />
+            </div>
+          );
+        }
       }
-      const originTitle = item.originTitle?.trim() || 'another session';
+      const isAutomation = item.via === 'automation';
+      const originTitle = item.originTitle?.trim() || (isAutomation ? 'Automation' : 'another session');
       return (
         <div className={clsx('flex flex-col', (item.delivery || item.held) && 'opacity-70')}>
           <OriginMessageCard
             kind={isFirstOrigin ? 'task' : 'message'}
+            badge={isAutomation && !item.originTitle?.trim() ? 'Automation' : undefined}
             originTitle={originTitle}
             originSessionId={originId}
             body={item.text}

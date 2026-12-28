@@ -79,6 +79,15 @@ pub struct WaitingMessage {
     /// RFC3339 UTC timestamp when a quota-held message is eligible to resume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_at: Option<String>,
+    /// Originating session when sent by another session/bot/automation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_session_id: Option<SessionId>,
+    /// Current title of `origin_session_id` when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_title: Option<String>,
+    /// Delivery channel marker (`"telegram"`, `"mailbox"`, `"automation"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 /// Lifecycle, streaming, and subagent notifications emitted by the harness.

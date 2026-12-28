@@ -62,6 +62,14 @@ fn event_for_app(hidden: &Hidden, mut event: SystemEvent) -> Option<SystemEvent>
             *content = PLACEHOLDER.into();
             *origin_title = None;
         }
+        if let E::WaitingMessagesChanged { messages, .. } = &mut event {
+            for message in messages {
+                if message.origin_session_id.is_some_and(|origin| hidden.session(origin)) {
+                    message.content = PLACEHOLDER.into();
+                    message.origin_title = None;
+                }
+            }
+        }
         return Some(event);
     };
     for_hidden(hidden, session, event)

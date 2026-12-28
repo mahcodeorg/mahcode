@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivitySource } from '../../session/activity';
+import { SessionStore } from '../../session/sessionStore';
 import { initialSessionState, type TranscriptItem } from '../../session/state';
 import { ActivityLine } from './ActivityLine';
-import { Transcript } from './Transcript';
+import { SessionStoreContext, Transcript } from './Transcript';
 
 const NOW = 2_000_000;
 
@@ -72,5 +73,23 @@ describe('ActivityLine', () => {
     expect(html).toContain('Preparing Write…');
     expect(html).toContain('40s');
     expect(html).not.toContain('Working…</div>');
+  });
+
+  it('renders Compacting context as a clickable button even when compacting comes from props alongside SessionStoreContext', () => {
+    const store = new SessionStore('s1');
+    const onOpenCompaction = vi.fn();
+    const html = renderToStaticMarkup(
+      <SessionStoreContext.Provider value={store}>
+        <ActivityLine
+          source={source({ compacting: true, phase: { kind: 'compacting', since: NOW - 15_000 } })}
+          running
+          onOpenCompaction={onOpenCompaction}
+        />
+      </SessionStoreContext.Provider>,
+    );
+    expect(html).toContain('data-kind="compacting"');
+    expect(html).toContain('<button');
+    expect(html).toContain('aria-label="Inspect live compaction"');
+    expect(html).toContain('Compacting context…');
   });
 });

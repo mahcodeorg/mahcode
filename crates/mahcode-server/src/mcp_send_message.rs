@@ -15,7 +15,7 @@ use mahcode_core::{MessageId, SessionId};
 use serde_json::Value;
 
 use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
-use crate::message_origin::register_pending_origin;
+use crate::message_origin::{register_automation_via, register_pending_origin};
 use crate::mcp_stream::{StreamSink, spawn_stream_listener};
 use crate::routes::AppState;
 use crate::session_launch::spawn_user_turn_with_ticket;
@@ -143,6 +143,7 @@ pub(crate) async fn handle_send_message(
     let message_id = MessageId::new();
     if let Some(origin) = caller.filter(|origin| *origin != session_id) {
         register_pending_origin(message_id, origin);
+        register_automation_via(state, message_id, Some(origin));
     }
     let started = Instant::now();
     // Watch before delivering, so even a very short turn is reported.
@@ -277,6 +278,7 @@ pub(crate) async fn create_session_configured(
     let message_id = MessageId::new();
     if let Some(origin) = origin {
         register_pending_origin(message_id, origin);
+        register_automation_via(state, message_id, Some(origin));
     }
     let model = arguments.get("model").and_then(Value::as_str).map(str::to_string);
     let delivery = deliver(
