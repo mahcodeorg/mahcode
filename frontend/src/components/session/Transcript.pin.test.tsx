@@ -27,8 +27,8 @@ async function mount() {
       scroller.scrollTop = top;
       scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
     });
-  const rerender = (nextItems: TranscriptItem[]) =>
-    act(async () => root.render(<Transcript items={nextItems} running={false} retry={null} loaded />));
+  const rerender = (nextItems: TranscriptItem[], running = false) =>
+    act(async () => root.render(<Transcript items={nextItems} running={running} retry={null} loaded />));
   return { size, scroller, scroll, rerender, unmount: () => act(async () => root.unmount()) };
 }
 
@@ -92,6 +92,19 @@ describe('Transcript bottom pin', () => {
     t.size.scroll = 2400;
     await t.rerender([...items, { kind: 'user', key: 'u2', text: 'more' }, { kind: 'user', key: 'u3', text: 'latest' }]);
     expect(t.scroller.scrollTop).toBe(2400);
+    await t.unmount();
+  });
+
+  it('unpins immediately on upward wheel event before streaming growth snaps back', async () => {
+    const t = await mount();
+    t.scroller.scrollTop = 1400;
+    await act(async () => {
+      t.scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
+    });
+    // Streaming grows scrollHeight before a scroll event fires; must stay at 1400.
+    t.size.scroll = 2600;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'streaming chunk' }], true);
+    expect(t.scroller.scrollTop).toBe(1400);
     await t.unmount();
   });
 });
