@@ -1,9 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_UI_PREFS } from '../../api/uiState';
 import { SettingsDialog, type SettingsDialogProps } from './SettingsDialog';
 import { Notice, SettingsGroup } from './SettingsParts';
 import { formatKeys } from './sections/KeyboardSection';
+
+// Shortcut labels follow the browser's system: pin a non-Mac one. Hoisted above
+// the imports because GeneralSection builds its send-key label at module load.
+vi.hoisted(() => {
+  vi.stubGlobal('navigator', { platform: 'Linux x86_64', userAgent: '' });
+});
+afterAll(() => vi.unstubAllGlobals());
 
 const SERVER = { id: 'srv-1', name: 'Local', baseUrl: 'http://127.0.0.1:4040' };
 
