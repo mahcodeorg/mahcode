@@ -100,11 +100,29 @@ pub fn publish_summary_queued(bus: &EventBus, session_id: SessionId, waiting: bo
     });
 }
 
+fn is_prompt_too_long_error(error: &ProviderError) -> bool {
+    let message = error.to_string().to_ascii_lowercase();
+    [
+        "your messages resulted in",
+        "prompt is too long",
+        "input is too long",
+    ]
+    .iter()
+    .any(|marker| message.contains(marker))
+}
+
 /// When the endpoint rejected the output cap (an unknown lower limit, or a
 /// model that wants another parameter name), lower it and then drop it.
 /// Returns whether the request changed and is worth sending again.
 pub(crate) fn lower_output_cap(request: &mut CompletionRequest, error: &ProviderError) -> bool {
     if request.max_tokens.is_none() || !rejects_output_cap(error) {
+        return false;
+    }
+    if is_prompt_too_long_error(error)
+        && request
+            .max_tokens
+            .is_some_and(|cap| cap <= FALLBACK_MAX_OUTPUT_TOKENS)
+    {
         return false;
     }
     request.max_tokens = request

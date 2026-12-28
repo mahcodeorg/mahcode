@@ -21,6 +21,25 @@ use crate::error::ServerError;
 use crate::utility_model::{CancelScope, base_model_id, failure, publish_retry, utility_call};
 
 const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+const COMPACTION_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(600);
+
+fn is_context_length_error(error: &ServerError) -> bool {
+    let ServerError::UtilityModel(msg) = error else {
+        return false;
+    };
+    let lower = msg.to_ascii_lowercase();
+    [
+        "maximum context length",
+        "context_length_exceeded",
+        "context length exceeded",
+        "context window",
+        "prompt is too long",
+        "input is too long",
+        "too many tokens",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
 
 /// The knowledge the new checkpoint must preserve: the previous checkpoint, or
 /// a newer one found in `older`, else a briefing the session started from.
@@ -56,6 +75,7 @@ async fn request_summary(
     let reply = utility_call(state, selected_model_id, messages)?
         .output_limit(base_model_id(state, selected_model_id))
         .idle_timeout(COMPACTION_STREAM_IDLE_TIMEOUT)
+        .attempt_timeout(COMPACTION_ATTEMPT_TIMEOUT)
         .cancel(cancel)
         .run(|event| {
             publish_retry(state, session_id, &event, preview);
@@ -92,6 +112,11 @@ async fn request_summary(
 }
 
 /// Produce the next checkpoint from the `previous` one and the `older` turns.
+///
+/// If the summary model rejects the request for exceeding its context window,
+/// falls back to splitting `older` into smaller rolling chunks (or trimming an
+/// oversized single message) so compaction completes or fails cleanly without
+/// looping.
 pub(crate) async fn summarize_older(
     state: &AppState,
     session_id: SessionId,
@@ -100,11 +125,144 @@ pub(crate) async fn summarize_older(
     previous: Option<&BotCheckpointRecord>,
     older: &[Message],
 ) -> Result<String, ServerError> {
+    let stop = CancelScope::register(session_id);
+    let prev_summary = previous.map(|cp| cp.summary.as_str());
+    let prev_created_at = previous.map(|cp| cp.created_at);
+    summarize_with_fallback(
+        state,
+        session_id,
+        selected_model_id,
+        prompt,
+        prev_summary,
+        prev_created_at,
+        older,
+        stop.token(),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+fn summarize_with_fallback<'a>(
+    state: &'a AppState,
+    session_id: SessionId,
+    selected_model_id: &'a str,
+    prompt: &'a str,
+    prev_summary: Option<&'a str>,
+    prev_created_at: Option<i64>,
+    older: &'a [Message],
+    cancel: CancellationToken,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, ServerError>> + Send + 'a>> {
+    Box::pin(async move {
+        if cancel.is_cancelled() {
+            return Err(ServerError::UtilityModel("compaction was stopped".into()));
+        }
+        match summarize_older_once(
+            state,
+            session_id,
+            selected_model_id,
+            prompt,
+            prev_summary,
+            prev_created_at,
+            older,
+            None,
+            cancel.clone(),
+        )
+        .await
+        {
+            Ok(summary) => Ok(summary),
+            Err(err) if is_context_length_error(&err) && !cancel.is_cancelled() => {
+                if older.len() > 1 {
+                    let mid = older.len() / 2;
+                    tracing::info!(
+                        %session_id,
+                        older_len = older.len(),
+                        mid,
+                        "bot compactor prompt exceeded model context; splitting older history into chunks"
+                    );
+                    let first = summarize_with_fallback(
+                        state,
+                        session_id,
+                        selected_model_id,
+                        prompt,
+                        prev_summary,
+                        prev_created_at,
+                        &older[..mid],
+                        cancel.clone(),
+                    )
+                    .await?;
+                    summarize_with_fallback(
+                        state,
+                        session_id,
+                        selected_model_id,
+                        prompt,
+                        Some(&first),
+                        prev_created_at,
+                        &older[mid..],
+                        cancel,
+                    )
+                    .await
+                } else {
+                    let trimmed = format_trimmed_single_message(state, session_id, older);
+                    tracing::info!(
+                        %session_id,
+                        trimmed_chars = trimmed.chars().count(),
+                        "bot compactor single-message prompt exceeded model context; trimming transcript"
+                    );
+                    summarize_older_once(
+                        state,
+                        session_id,
+                        selected_model_id,
+                        prompt,
+                        prev_summary,
+                        prev_created_at,
+                        older,
+                        Some(trimmed),
+                        cancel,
+                    )
+                    .await
+                }
+            }
+            Err(err) => Err(err),
+        }
+    })
+}
+
+fn format_trimmed_single_message(
+    state: &AppState,
+    session_id: SessionId,
+    older: &[Message],
+) -> String {
+    let mut bounded = older.to_vec();
+    mahcode_agent::context::ContextAssembler::bound_tool_history(&mut bounded);
+    crate::automated_messages::senders(&state.db, session_id).mark_messages(&mut bounded);
+    let full = format_transcript_for_prompt(&bounded);
+    let total_chars = full.chars().count();
+    let keep_each = (total_chars / 4).clamp(512, 8_000);
+    if total_chars <= keep_each * 2 {
+        return full;
+    }
+    let head: String = full.chars().take(keep_each).collect();
+    let tail: String = full
+        .chars()
+        .skip(total_chars.saturating_sub(keep_each))
+        .collect();
+    format!("{head}\n\n[... middle truncated to fit summary model context ...]\n\n{tail}")
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn summarize_older_once(
+    state: &AppState,
+    session_id: SessionId,
+    selected_model_id: &str,
+    prompt: &str,
+    prev_summary: Option<&str>,
+    prev_created_at: Option<i64>,
+    older: &[Message],
+    older_text_override: Option<String>,
+    cancel: CancellationToken,
+) -> Result<String, ServerError> {
     let mut content_parts = Vec::new();
-    if let Some(prev) = previous
-        .map(|cp| cp.summary.trim())
-        .filter(|s| !s.is_empty())
-    {
+    if let Some(prev) = prev_summary.map(str::trim).filter(|s| !s.is_empty()) {
         content_parts.push(format!(
             "<previous-checkpoint>\n{prev}\n</previous-checkpoint>"
         ));
@@ -112,7 +270,7 @@ pub(crate) async fn summarize_older(
     let mut older_bounded = older.to_vec();
     mahcode_agent::context::ContextAssembler::bound_tool_history(&mut older_bounded);
     crate::automated_messages::senders(&state.db, session_id).mark_messages(&mut older_bounded);
-    let older_text = format_transcript_for_prompt(&older_bounded);
+    let older_text = older_text_override.unwrap_or_else(|| format_transcript_for_prompt(&older_bounded));
     content_parts.push(format!(
         "<older-transcript>\n{older_text}\n</older-transcript>"
     ));
@@ -125,13 +283,24 @@ pub(crate) async fn summarize_older(
     crate::compaction_live::set_input(
         session_id,
         selected_model_id.to_string(),
-        previous.map(|cp| cp.summary.as_str()),
+        prev_summary,
         &older_bounded,
         system_prompt.chars().count() + user_prompt.chars().count(),
     );
-    let stop = CancelScope::register(session_id);
 
-    let baseline = baseline(previous, older);
+    let prev_cp = prev_summary.map(|summary| BotCheckpointRecord {
+        id: String::new(),
+        bot_id: None,
+        session_id,
+        summary: summary.to_string(),
+        tail_start_message_id: None,
+        divider_message_id: None,
+        compactor_model: String::new(),
+        context_tokens_before: None,
+        pending_external_seed: false,
+        created_at: prev_created_at.unwrap_or(0),
+    });
+    let baseline = baseline(prev_cp.as_ref(), older);
     let baselines: Vec<Baseline> = baseline
         .as_deref()
         .map(Baseline::whole)
@@ -162,12 +331,12 @@ pub(crate) async fn summarize_older(
             &system_prompt,
             user_prompt,
             preview,
-            stop.token(),
+            cancel.clone(),
         )
     })
     .await?;
     // A stop during the quality retry must not commit the first attempt.
-    if stop.token().is_cancelled() {
+    if cancel.is_cancelled() {
         return Err(ServerError::UtilityModel("compaction was stopped".into()));
     }
     Ok(match (&baseline, &guarded.loss) {
