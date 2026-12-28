@@ -31,6 +31,8 @@ export function useMailboxInfo(api: ApiClient | undefined, socket: MahcodeSocket
   const client = useMemo(() => api?.workspaceClient?.(), [api]);
   // Only the newest answer applies: a slower, older one is stale.
   const seqRef = useRef(0);
+  // Bumped only when botId changes or on unmount (independent of apply/refresh).
+  const botSeqRef = useRef(0);
 
   const apply = useCallback((info: MailboxInfo) => {
     seqRef.current += 1;
@@ -60,11 +62,16 @@ export function useMailboxInfo(api: ApiClient | undefined, socket: MahcodeSocket
 
   useEffect(() => {
     seqRef.current += 1;
+    botSeqRef.current += 1;
     setState({ info: null, supported: true, loadError: null });
     setChecking(false);
     setCheckResult(null);
     refresh();
-    if (!botId || !socket) return () => void (seqRef.current += 1);
+    if (!botId || !socket)
+      return () => {
+        seqRef.current += 1;
+        botSeqRef.current += 1;
+      };
     const offMessage = socket.onMessage((message) => {
       if (message.kind === 'event' && message.type === 'mailbox_changed' && message.bot_id === botId) refresh();
     });
@@ -74,6 +81,7 @@ export function useMailboxInfo(api: ApiClient | undefined, socket: MahcodeSocket
     const offResume = socket.onResume(refresh);
     return () => {
       seqRef.current += 1;
+      botSeqRef.current += 1;
       offMessage();
       offState();
       offResume();
@@ -82,16 +90,19 @@ export function useMailboxInfo(api: ApiClient | undefined, socket: MahcodeSocket
 
   const checkNow = useCallback(async () => {
     if (!client || !botId) return;
+    const botSeq = botSeqRef.current;
     setChecking(true);
     setCheckResult(null);
     try {
       const result = await checkMailbox(client, botId);
+      if (botSeq !== botSeqRef.current) return;
       apply(result.info);
       setCheckResult({ text: result.summary, failed: Boolean(result.info.mailbox?.last_error), requestFailed: false });
     } catch (err) {
+      if (botSeq !== botSeqRef.current) return;
       setCheckResult({ text: (err as Error).message || 'Could not check the mailbox', failed: true, requestFailed: true });
     } finally {
-      setChecking(false);
+      if (botSeq === botSeqRef.current) setChecking(false);
     }
   }, [client, botId, apply]);
 

@@ -58,8 +58,12 @@ export function BranchPicker({
     reqIdRef.current += 1;
     setStatus(null);
     setOpen(false);
+    setBusy(false);
     setError(null);
     void refresh();
+    return () => {
+      reqIdRef.current += 1;
+    };
   }, [sessionId, refresh]);
 
   useEffect(() => {

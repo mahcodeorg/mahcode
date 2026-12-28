@@ -249,6 +249,8 @@ export function ChangesTab({
           setSelected(null);
           setDiff(null);
           setDiffError(null);
+          setNoteDraft(null);
+          setNoteError(null);
         }
       }
     } catch (err) {

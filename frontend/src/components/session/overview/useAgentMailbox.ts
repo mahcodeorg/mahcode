@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/errors';
 import type { ApiClient } from '../../../api/http';
 import { saveMailbox, type MailboxInfo, type MailboxInput } from '../../../api/mailbox';
@@ -35,13 +35,18 @@ export function useAgentMailbox(api: ApiClient | undefined, botId: string | unde
   const [takenBy, setTakenBy] = useState<string | null>(null);
   const [takeOver, setTakeOver] = useState(false);
   const [saving, setSaving] = useState(false);
+  const seqRef = useRef(0);
 
   useEffect(() => {
+    seqRef.current += 1;
     setEdits({});
     setError(null);
     setTakenBy(null);
     setTakeOver(false);
     setSaving(false);
+    return () => {
+      seqRef.current += 1;
+    };
   }, [botId]);
 
   const saved = info ? fieldsOf(info) : null;
@@ -77,6 +82,7 @@ export function useAgentMailbox(api: ApiClient | undefined, botId: string | unde
   /** `false` keeps the modal open: the save failed or left an error to read. */
   const save = async (): Promise<boolean> => {
     if (!client || !botId || !saved) return true;
+    const seq = seqRef.current;
     const input: MailboxInput = {
       enabled: fields.enabled,
       file: fields.file.trim(),
@@ -88,18 +94,20 @@ export function useAgentMailbox(api: ApiClient | undefined, botId: string | unde
     setError(null);
     try {
       const next = await saveMailbox(client, botId, input);
+      if (seq !== seqRef.current) return false;
       apply(next);
       setEdits({});
       setTakenBy(null);
       setTakeOver(false);
       return !next.mailbox?.last_error;
     } catch (err) {
+      if (seq !== seqRef.current) return false;
       const message = (err instanceof ApiError && err.detail) || (err as Error).message;
       if (err instanceof ApiError && err.code === 'mailbox_in_use') setTakenBy(message);
       else setError(message || 'Could not save the mailbox');
       return false;
     } finally {
-      setSaving(false);
+      if (seq === seqRef.current) setSaving(false);
     }
   };
 
