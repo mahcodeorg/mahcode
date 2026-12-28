@@ -3,10 +3,10 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{El, MaintainVisibleContentPosition, ScrollSpec, col, row, text};
+use rune::{El, MaintainVisibleContentPosition, ScrollSpec, Tx, col, row, text};
 
-use super::kit::{self, avatar, icons, size, space};
-use super::{State, Theme, composer, sidebar, time, transcript};
+use super::kit::{self, Tone, avatar, icons, size, space};
+use super::{Attention, State, Theme, composer, sidebar, time, transcript};
 use crate::model::types::Bot;
 
 /// The widest the reading column gets.
@@ -76,7 +76,7 @@ fn header(bot: &Bot, theme: &Theme, narrow: bool) -> El {
 }
 
 /// A long job that holds the chat: a summary for a model switch, or a compaction.
-fn working_card(bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
+fn working_card(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
     let (title, detail) = if bot.summarizing {
         (
             "Summarizing the chat for the new model",
@@ -87,32 +87,102 @@ fn working_card(bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
     } else {
         return None;
     };
-    let card = kit::progress(theme, title, detail, 2, 0);
+    let words = s.chat().map_or(0, |c| c.summary_words);
+    Some(kit::progress(theme, title, detail, 2, words as usize).key("working"))
+}
+
+/// What sits between the transcript and the composer.
+fn notices(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
+    let chat = s.chat();
+    let mut cards: Vec<El> = Vec::new();
+    cards.extend(working_card(s, bot, theme));
+    let answer_elsewhere = "Answer it in the mahcode web app for now.";
+    match chat.and_then(|c| c.attention.as_ref()) {
+        Some(Attention::Question {
+            question, options, ..
+        }) => cards.push(kit::ask_card(
+            theme,
+            "Question",
+            question,
+            options,
+            answer_elsewhere,
+        )),
+        Some(Attention::Permission { tool, target, .. }) => cards.push(kit::ask_card(
+            theme,
+            "Permission",
+            &format!("{tool} {target}"),
+            &[],
+            answer_elsewhere,
+        )),
+        None if bot.attention.is_some() => cards.push(kit::ask_card(
+            theme,
+            "Waiting for you",
+            &format!("{} asked something.", bot.name),
+            &[],
+            answer_elsewhere,
+        )),
+        None => {}
+    }
+    let mut strips: Vec<El> = Vec::new();
+    if let Some(retrying) = chat.and_then(|c| c.retrying.as_deref()) {
+        strips.push(kit::banner(theme, "retrying", Tone::Warn, retrying));
+    }
+    if let Some(failure) = chat.and_then(|c| c.failure.as_deref()) {
+        strips.push(kit::banner(theme, "failure", Tone::Danger, failure));
+    }
+    if s.lost || s.bots_error.is_some() {
+        strips.push(kit::banner(
+            theme,
+            "offline",
+            Tone::Warn,
+            "Offline, reconnecting. What you see may be behind.",
+        ));
+    }
+    if cards.is_empty() && strips.is_empty() {
+        return None;
+    }
+    let mut stack = column(narrow).gap(space::S).children(cards);
+    for strip in strips {
+        stack = stack.child(row().w_full().justify_center().child(strip));
+    }
     Some(
         row()
-            .key("working")
+            .key("notices")
             .w_full()
             .justify_center()
             .pb(space::S)
-            .child(column(narrow).child(card)),
+            .child(stack),
     )
 }
 
 pub fn view(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
+    let mut transcript = col()
+        .key("chat-body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(body(s, bot, theme, narrow));
+    if s.chat().is_some_and(|c| !c.at_bottom && c.unseen) {
+        transcript = transcript.child(
+            row()
+                .key("jump-row")
+                // Floats over the transcript's last lines.
+                .pin(Some(0.0), None, Some(0.0), Some(space::S))
+                .justify_center()
+                .child(kit::jump_button(
+                    theme,
+                    "New messages",
+                    |s: &mut State, tx: &mut Tx| s.follow(tx),
+                )),
+        );
+    }
     col()
         .w_full()
         .h_full()
         .min_h(0.0)
         .child(header(bot, theme, narrow).key("chat-head"))
-        .child(
-            col()
-                .key("chat-body")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(body(s, bot, theme, narrow)),
-        )
-        .children(working_card(bot, theme, narrow))
+        .child(transcript)
+        .children(notices(s, bot, theme, narrow))
         .child(composer::view(s, bot, theme, narrow).key("composer"))
 }
 
@@ -219,6 +289,7 @@ fn body(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: true })
         .maintain_visible_content_position(MaintainVisibleContentPosition::follow_bottom(48.0))
+        .on_at_bottom(|s: &mut State, at_bottom| s.at_bottom(at_bottom))
         .child(content.child(rows));
     theme.kit.scroll_bar(viewport)
 }

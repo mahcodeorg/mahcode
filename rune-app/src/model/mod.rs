@@ -3,10 +3,15 @@
 pub mod api;
 pub mod cards;
 pub mod mail;
+pub mod model_label;
+pub mod outbox;
 pub mod rows;
+pub mod socket;
 pub mod source;
+pub mod store;
 pub mod transcript;
 pub mod types;
+pub mod wire;
 
 #[cfg(test)]
 mod api_tests;

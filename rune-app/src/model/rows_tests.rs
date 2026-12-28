@@ -38,6 +38,8 @@ fn build(messages: &[Message], running: bool, open: &[&str]) -> Vec<Row> {
         running,
         open: &open,
         access: &[],
+        delivery: &Default::default(),
+        waiting: &[],
     };
     rows(messages, &ctx, day)
 }
@@ -210,6 +212,8 @@ fn sent_mail_stays_in_sight_in_a_folded_turn() {
         running: false,
         open: &open,
         access: &access,
+        delivery: &Default::default(),
+        waiting: &[],
     };
     let rows = rows(&[step, msg("b", Role::Assistant, "Sent.")], &ctx, day);
     assert_eq!(

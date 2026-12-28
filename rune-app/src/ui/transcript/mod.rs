@@ -6,9 +6,9 @@ mod tool;
 use chrono::NaiveDate;
 use rune::{El, Tx, col, row, text};
 
-use super::kit::{self, Prose, Theme, radius, size, space};
+use super::kit::{self, Prose, Theme, Tone, radius, size, space};
 use super::{State, chat, time};
-use crate::model::rows::{Gap, Row, RowKind, TurnStatus};
+use crate::model::rows::{Delivery, Gap, Row, RowKind, TurnStatus};
 
 use tool::fold;
 
@@ -25,7 +25,12 @@ pub fn view(s: &State, r: &Row, theme: &Theme, narrow: bool, today: NaiveDate) -
     let key = r.key.as_str();
     let body = match &r.kind {
         RowKind::Day(stamp) => day(theme, &time::day_label(stamp, today)),
-        RowKind::User { text, at, telegram } => user(theme, key, text, at, *telegram),
+        RowKind::User {
+            text,
+            at,
+            telegram,
+            delivery,
+        } => user(theme, key, text, at, *telegram, delivery.as_ref()),
         RowKind::Worker(report, at) => cards::worker(s, theme, key, report, at, open),
         RowKind::Ping { name, body, at } => cards::ping(theme, key, name, body, at, open),
         RowKind::Mailbox(mail, at) => cards::mailbox(theme, key, mail, at, open),
@@ -96,7 +101,14 @@ fn day(theme: &Theme, label: &str) -> El {
 }
 
 /// What the person wrote: a bubble at the right.
-fn user(theme: &Theme, key: &str, message: &str, at: &str, telegram: bool) -> El {
+fn user(
+    theme: &Theme,
+    key: &str,
+    message: &str,
+    at: &str,
+    telegram: bool,
+    delivery: Option<&(String, Delivery)>,
+) -> El {
     let prose = Prose {
         breaks: true,
         ..Prose::default()
@@ -118,13 +130,69 @@ fn user(theme: &Theme, key: &str, message: &str, at: &str, telegram: bool) -> El
             theme.faint,
         ));
     }
+    let below = match delivery {
+        Some((id, delivery)) => delivery_line(theme, id, delivery),
+        None => foot.child(kit::stamp(theme, &time::clock(at))),
+    };
+    let bubble = match delivery {
+        // Not in the chat yet: drawn fainter.
+        Some(_) => bubble.opacity(0.72),
+        None => bubble,
+    };
     col()
         .w_full()
         .items_end()
         .gap(space::XS)
         .pl(space::XXL + space::XXL)
         .child(bubble)
-        .child(foot.child(kit::stamp(theme, &time::clock(at))))
+        .child(below)
+}
+
+/// What an unconfirmed message says about itself, and what can be done about it.
+fn delivery_line(theme: &Theme, id: &str, delivery: &Delivery) -> El {
+    let action = |name: &str, label: &str, run: fn(&mut State, &str)| {
+        let id = id.to_owned();
+        kit::link_button(
+            theme,
+            &format!("{name}-{id}"),
+            label,
+            move |s: &mut State| run(s, &id),
+        )
+    };
+    match delivery {
+        Delivery::Sending => kit::delivery_line(theme, Tone::Neutral, "Sending…", Vec::new()),
+        Delivery::Queued => {
+            kit::delivery_line(theme, Tone::Neutral, "Sends when the turn ends", Vec::new())
+        }
+        Delivery::Waiting {
+            can_force,
+            forcing,
+            held,
+        } => {
+            let label = match (held, forcing) {
+                (true, _) => "Held until the bot is free",
+                (_, true) => "Interrupting to deliver…",
+                _ => "Waiting for the bot to take it",
+            };
+            let mut actions = Vec::new();
+            if *can_force && !forcing {
+                actions.push(action("force", "Send now", State::force_send));
+            }
+            if *held {
+                actions.push(action("edit", "Take back", State::take_back));
+            }
+            kit::delivery_line(theme, Tone::Neutral, label, actions)
+        }
+        Delivery::Failed(why) => kit::delivery_line(
+            theme,
+            Tone::Danger,
+            &format!("Not sent. {why}."),
+            vec![
+                action("resend", "Retry", State::resend),
+                action("edit", "Edit", State::take_back),
+            ],
+        ),
+    }
 }
 
 /// The line a turn's steps fold into.

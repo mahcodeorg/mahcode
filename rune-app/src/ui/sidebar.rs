@@ -52,7 +52,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         list = list.child(entry(s, bot, theme));
     }
     let mut pane = col().h_full().min_h(0.0).fill(theme.panel).child(header);
-    if s.bots_error.is_some() {
+    if s.bots_error.is_some() || s.lost {
         pane = pane.child(
             row()
                 .key("offline")

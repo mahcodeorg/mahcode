@@ -45,6 +45,11 @@ pub struct Bot {
     pub kind: String,
     #[serde(deserialize_with = "nullable")]
     pub belongs_to: String,
+    /// `provider/model#effort`; `None` follows the default.
+    pub selected_model: Option<String>,
+    /// Milliseconds since the epoch: the daemon's own order of the list.
+    #[serde(deserialize_with = "nullable")]
+    pub created_at: i64,
     /// The chat is being summarized for a model switch.
     #[serde(deserialize_with = "nullable")]
     pub summarizing: bool,
@@ -127,4 +132,13 @@ pub struct AccessRequest {
     pub status: String,
     /// The chat message that told the bot the answer.
     pub notice_id: Option<String>,
+}
+
+/// One entry of `GET /api/models`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Model {
+    pub id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub name: String,
 }
