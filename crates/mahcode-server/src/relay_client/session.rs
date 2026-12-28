@@ -207,7 +207,7 @@ pub(crate) async fn run(ctx: StreamCtx, open: OpenPayload, mut rx: ByteReceiver<
     let channel = Channel::new(transport);
     match (open, device) {
         (OpenPayload::Connect { .. }, Some(device)) => {
-            serve_connect(ctx, channel, rx, device.id).await
+            serve_connect(ctx, channel, rx, device.id, remote).await
         }
         (OpenPayload::Pair { pairing_id, .. }, _) => {
             pair_stream::run_pair_stream(ctx, channel, rx, pairing_id, remote, hash).await;
@@ -232,6 +232,7 @@ async fn serve_connect(
     mut channel: Channel,
     mut rx: ByteReceiver<Vec<u8>>,
     device_id: String,
+    remote: [u8; 32],
 ) {
     let Some(runtime) = ctx.handle.runtime() else {
         return;
@@ -260,6 +261,13 @@ async fn serve_connect(
     let mut revoked = ctx.handle.revocations();
     ctx.handle
         .register_live(&device_id, ctx.stream_id, &ctx.link);
+    // Re-check after subscribing to revocations and registering live so a
+    // revoke that raced with the handshake cannot slip past both checks.
+    let still_exists = device_still_registered(&runtime.db, &remote, &device_id);
+    if !still_exists {
+        ctx.handle.unregister_live(ctx.stream_id, &ctx.link);
+        return ctx.close(4403, "revoked");
+    }
     // Receiving and sending run side by side: a full tunnel stops neither
     // client commands nor revocation.
     let receive = async {
@@ -455,6 +463,35 @@ fn dispatch(
         }
         _ => {}
     }
+}
+
+pub(super) fn device_still_registered(
+    db: &crate::db::Database,
+    remote: &[u8; 32],
+    device_id: &str,
+) -> bool {
+    db.relay_device_by_key(remote)
+        .ok()
+        .flatten()
+        .is_some_and(|d| d.id == device_id)
+}
+
+#[cfg(test)]
+pub(super) async fn check_revocation_after_register(
+    ctx: &StreamCtx,
+    db: &crate::db::Database,
+    remote: &[u8; 32],
+    device_id: &str,
+) -> bool {
+    let _revoked = ctx.handle.revocations();
+    ctx.handle
+        .register_live(device_id, ctx.stream_id, &ctx.link);
+    if !device_still_registered(db, remote, device_id) {
+        ctx.handle.unregister_live(ctx.stream_id, &ctx.link);
+        ctx.close(4403, "revoked");
+        return false;
+    }
+    true
 }
 
 fn is_allowed_ws_path(path: &str) -> bool {

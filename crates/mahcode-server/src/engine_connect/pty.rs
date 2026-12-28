@@ -4,6 +4,8 @@
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
+#[cfg(unix)]
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -25,6 +27,12 @@ pub(crate) struct PtySession {
     killer: Box<dyn ChildKiller + Send + Sync>,
     #[cfg_attr(not(unix), allow(dead_code))]
     pid: Option<u32>,
+    #[cfg(unix)]
+    child: Option<Box<dyn portable_pty::Child + Send + Sync>>,
+    #[cfg(unix)]
+    watch_lock: Arc<Mutex<()>>,
+    #[cfg(windows)]
+    job: mahcode_tools::process_tree::Job,
 }
 
 fn command(bin: &Path, args: &[&str]) -> CommandBuilder {
@@ -108,6 +116,19 @@ fn read_output(
     Ok(())
 }
 
+#[cfg(windows)]
+fn attach_job(
+    child: &mut (dyn portable_pty::Child + Send + Sync),
+) -> std::io::Result<mahcode_tools::process_tree::Job> {
+    use std::os::windows::io::BorrowedHandle;
+    let handle = child
+        .as_raw_handle()
+        .ok_or_else(|| std::io::Error::other("PTY child has no process handle"))?;
+    // SAFETY: the child owns the handle and outlives the returned borrow.
+    let process = unsafe { BorrowedHandle::borrow_raw(handle) };
+    mahcode_tools::process_tree::Job::containing(process)
+}
+
 impl PtySession {
     pub(crate) fn spawn(bin: &Path, args: &[&str]) -> std::io::Result<Self> {
         let pair = native_pty_system()
@@ -121,16 +142,68 @@ impl PtySession {
         let (chunk_tx, output) = mpsc::unbounded_channel();
         read_output(pair.master.as_ref(), stop.clone(), chunk_tx)?;
 
+        #[cfg_attr(unix, allow(unused_mut))]
         let mut child = pair.slave.spawn_command(cmd).map_err(std::io::Error::other)?;
         drop(pair.slave);
+        #[cfg(windows)]
+        let job = match attach_job(child.as_mut()) {
+            Ok(job) => job,
+            Err(error) => {
+                let _ = child.kill();
+                return Err(error);
+            }
+        };
         let killer = child.clone_killer();
         let pid = child.process_id();
         let (exit_tx, exit) = oneshot::channel();
+        #[cfg(unix)]
+        let watch_lock = {
+            let watch_lock = Arc::new(Mutex::new(()));
+            let watch_guard = Arc::clone(&watch_lock);
+            let watch_stop = Arc::clone(&stop);
+            if let Some(leader) = pid {
+                std::thread::spawn(move || {
+                    loop {
+                        if watch_stop.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        let exited = {
+                            let _guard = watch_guard.lock().unwrap_or_else(|e| e.into_inner());
+                            if watch_stop.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            super::install::poll_exited_no_reap(leader)
+                        };
+                        if exited {
+                            let _ = exit_tx.send(());
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                });
+            }
+            watch_lock
+        };
+        #[cfg(not(unix))]
         std::thread::spawn(move || {
             let _ = child.wait();
             let _ = exit_tx.send(());
         });
-        Ok(Self { output, exit, master: pair.master, writer: None, stop, killer, pid })
+        Ok(Self {
+            output,
+            exit,
+            master: pair.master,
+            writer: None,
+            stop,
+            killer,
+            pid,
+            #[cfg(unix)]
+            child: Some(child),
+            #[cfg(unix)]
+            watch_lock,
+            #[cfg(windows)]
+            job,
+        })
     }
 
     /// Types `text` and presses Enter, apart so a full-screen prompt does not
@@ -152,14 +225,28 @@ impl PtySession {
 
 impl Drop for PtySession {
     fn drop(&mut self) {
-        // The command leads its own session, so its pid names the group that
-        // holds everything it started, also after the command itself ended.
-        #[cfg(unix)]
-        if let Some(pid) = self.pid {
-            super::install::end_group(pid);
-        }
-        #[cfg(not(unix))]
-        let _ = self.killer.kill();
         self.stop.store(true, Ordering::Relaxed);
+        // The command leads its own session, so its pid names the group that
+        // holds everything it started. Keep the child unreaped until after
+        // SIGHUP/SIGKILL so the OS cannot recycle its PGID early.
+        #[cfg(unix)]
+        if let Some(mut child) = self.child.take() {
+            let pid = self.pid;
+            let watch_lock = Arc::clone(&self.watch_lock);
+            std::thread::spawn(move || {
+                if let Some(pid) = pid {
+                    super::install::end_group_blocking(pid);
+                }
+                let _guard = watch_lock.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = child.wait();
+            });
+        }
+        #[cfg(windows)]
+        {
+            self.job.terminate();
+            let _ = self.killer.kill();
+        }
+        #[cfg(not(any(unix, windows)))]
+        let _ = self.killer.kill();
     }
 }

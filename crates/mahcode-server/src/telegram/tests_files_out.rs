@@ -159,6 +159,40 @@ async fn a_project_around_the_data_directory_does_not_open_it() {
 }
 
 #[tokio::test]
+async fn project_bot_cannot_send_another_sessions_attachment() {
+    let chat = Chat::start().await;
+    let fox = chat.bot("Fox");
+    let other_session = mahcode_core::SessionId::new();
+    let own_dir = chat.state.transcript_mgr.attachments_dir(&fox.session_id);
+    let other_dir = chat.state.transcript_mgr.attachments_dir(&other_session);
+    std::fs::create_dir_all(&own_dir).unwrap();
+    std::fs::create_dir_all(&other_dir).unwrap();
+    let own_file = own_dir.join("own.txt");
+    let other_file = other_dir.join("secret.txt");
+    std::fs::write(&own_file, "mine").unwrap();
+    std::fs::write(&other_file, "someone else's").unwrap();
+
+    send(
+        &chat,
+        &fox,
+        json!({ "files": [own_file.to_string_lossy().into_owned()] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(uploads(&chat).len(), 1);
+
+    let refused = send(
+        &chat,
+        &fox,
+        json!({ "files": [other_file.to_string_lossy().into_owned()] }),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.contains("outside"), "{refused}");
+    assert_eq!(uploads(&chat).len(), 1);
+}
+
+#[tokio::test]
 async fn ask_mode_asks_first_and_deny_sends_nothing() {
     let chat = Chat::start().await;
     let fox = chat.bot("Fox");
