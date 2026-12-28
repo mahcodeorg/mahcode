@@ -43,6 +43,8 @@ pub(crate) struct Found {
     /// Messages of the chat, given when no fact matched: not checked facts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     chat: Vec<ChatHit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -292,6 +294,22 @@ fn snippet(content: &str, terms: &[String]) -> String {
     clip(&format!("{lead}{}", flat[from..].join(" ")), SNIPPET_CHARS)
 }
 
+/// A bot with a Bot Context gets the tool loaded, not only listed on demand:
+/// otherwise it tries `memory_search`, which it has at hand, and stops there.
+pub(crate) fn load_directly(
+    state: &AppState,
+    session_id: mahcode_core::SessionId,
+    tools: &mut mahcode_core::tool::ToolRegistry,
+    on_demand: &mut mahcode_core::tool_deferral::OnDemandSettings,
+) {
+    let bot = state.db.get_bot_by_session_id(&session_id).ok().flatten();
+    if bot.is_some_and(|bot| bot.context_enabled) {
+        let name = format!("{}bot_context_search", crate::native_mcp::PREFIX);
+        on_demand.pinned.insert(name);
+        tools.set_on_demand(on_demand.clone());
+    }
+}
+
 /// Search the facts of `bot`, the caller, and its chat when none match.
 pub(crate) fn search(
     state: &AppState,
@@ -317,7 +335,8 @@ pub(crate) fn search(
         .iter()
         .filter_map(|(index, _)| slots[*index].take())
         .map(|c| c.hit)
-        .filter(|hit| shown.insert(hit.text.clone()))
+        // One hit an item, so its wordings cannot fill the answer.
+        .filter(|hit| shown.insert(hit.item_id.clone()))
         .take(limit)
         .map(|mut hit| {
             hit.around_index = hit
@@ -364,7 +383,11 @@ pub(crate) fn search(
             })
             .collect();
     }
+    let hint = facts.is_empty().then_some(
+        "No fact matched. Facts are often written in English: search again with English words.",
+    );
     Ok(Found {
+        hint,
         session_id: bot.session_id.to_string(),
         facts,
         chat,

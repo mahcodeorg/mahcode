@@ -278,3 +278,16 @@ fn old_space_cuts_migrate_to_archived_and_can_still_be_undone() {
     edit::undo(&fx.state, &bot, &change.id).unwrap();
     assert_eq!(status_of(&fx, &bot, "cut"), "active");
 }
+
+#[test]
+fn only_a_bot_with_a_context_gets_the_search_loaded_up_front() {
+    let fx = fixture();
+    let name = format!("{}bot_context_search", crate::native_mcp::PREFIX);
+    for (id, context) in [("on", true), ("off", false)] {
+        let bot = fx.bot(id, context);
+        let mut tools = mahcode_core::tool::ToolRegistry::new();
+        let mut on_demand = Default::default();
+        super::load_directly(&fx.state, bot.session_id, &mut tools, &mut on_demand);
+        assert_eq!(on_demand.pinned.contains(&name), context, "{id}");
+    }
+}

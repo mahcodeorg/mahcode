@@ -18,7 +18,7 @@ pub(crate) fn tools_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "bot_context_search",
-            "description": "Search your own older facts that are off the Bot Context page (archived, done, outdated, earlier wordings), or your chat when no fact matches. Use it before saying you don't remember. It matches words, not meaning: give key words and synonyms, in English and in the chat's language. Restore a fact with bot_context_save (item_id, status active).",
+            "description": "Search your own older facts that are off the Bot Context page (archived, done, outdated, earlier wordings), or your chat when no fact matches. Use it before saying you don't remember. It matches words, not meaning, and facts are often written in English: always give English key words and synonyms, plus the chat's language. Restore a fact with bot_context_save (item_id, status active).",
             "inputSchema": {
                 "type": "object",
                 "properties": {

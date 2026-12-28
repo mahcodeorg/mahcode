@@ -513,6 +513,7 @@ pub(crate) async fn dispatch_turn_locked(
     }
     crate::telegram::tool::load_directly(&state, session_id, &mut tools, &mut on_demand);
     crate::personal::messages::tool::load_directly(&state, session_id, &mut tools, &mut on_demand);
+    crate::bot_context_search::load_directly(&state, session_id, &mut tools, &mut on_demand);
     tools.register(crate::mcp_client::status_tool(mcp_statuses));
     register_web_tools(&mut tools, Arc::clone(&state.web_provider));
     #[cfg(all(unix, feature = "browser"))]
