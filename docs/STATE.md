@@ -6,6 +6,13 @@
 
 ---
 
+### Mac fixes after 1.10.0: compaction indicator, project drag, messages from other sessions (2026-12-28)
+
+- **Compaction indicator:** the "Compacting" badge shows next to the Overview button (popover mode and collapsed) and opens the live inspector; `SessionPane` follows `bot.compacting`; `CompactionStarted` / `CompactionCompleted` are global events so the sidebar shows them (`ws_events.rs`).
+- **Project drag reorder:** the whole project `<section>` takes the drop (top half = before, bottom half = after); nesting only through the header. The drop mode is computed from the drop event. Before, a drop over a project's body snapped back (since `b432e9a6`).
+- **Messages from other sessions:** `send_message` / automation / bot messages render as a violet "TASK FROM <session>" card, worker notices as an orange "WORKER" card (`NoticeCard.tsx`, `OriginMessageCard.tsx`). Every external turn now sets `MAHCODE_SESSION_ID`, so `origin_session_id` is recorded; `session_wake.rs` records the worker as the origin of its notice. Messages stored before this keep the old bubble.
+- Gates on the merged `main` (Mac): clippy clean, `cargo test -p mahcode-server` 1974 passed, `tsc -b` ok, vitest 2289/2292 (the 3 known `Ctrl+K` tests that depend on the host OS, nchanged fixes them), naming clean.
+
 ### Windows: setup, uninstall and Stop close the mahcode window (2026-12-28)
 
 - The WebView2 window keeps `mahcode-launcher.exe` open. Setup and the uninstaller now close it before files are replaced or removed, with or without a running server, and **Stop mahcode** closes it too.
