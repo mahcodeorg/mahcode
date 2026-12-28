@@ -1,0 +1,102 @@
+//! The daemon's JSON, reduced to what the app shows. Unknown fields are ignored and optional
+//! ones default, so an older or newer daemon still parses.
+
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
+
+/// `null` reads as the default, as a missing field does.
+fn nullable<'de, D, T>(de: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(de)?.unwrap_or_default())
+}
+
+/// One entry of `GET /api/bots`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Bot {
+    pub id: String,
+    pub session_id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub name: String,
+    #[serde(deserialize_with = "nullable")]
+    pub description: String,
+    /// `avatar:216`, `3d:miku`, `icon:<slug>` …
+    #[serde(deserialize_with = "nullable")]
+    pub icon: String,
+    #[serde(deserialize_with = "nullable")]
+    pub color: String,
+    /// `idle`, `running`, `faulted` …
+    #[serde(deserialize_with = "nullable")]
+    pub status: String,
+    #[serde(deserialize_with = "nullable")]
+    pub unread: bool,
+    /// Set while the bot waits for the person.
+    pub attention: Option<Value>,
+    #[serde(deserialize_with = "nullable")]
+    pub compacting: bool,
+    /// The chat is hidden from the apps.
+    #[serde(deserialize_with = "nullable")]
+    pub private: bool,
+}
+
+impl Bot {
+    pub fn running(&self) -> bool {
+        self.status == "running"
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    User,
+    Assistant,
+    System,
+    /// Tool result rows some engines store; the calls already carry their results.
+    #[default]
+    #[serde(other)]
+    Tool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ToolCall {
+    pub id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub tool_name: String,
+    pub arguments: Value,
+    pub result: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    pub is_error: bool,
+    pub duration_ms: Option<u64>,
+}
+
+/// One entry of `GET /api/sessions/{id}/messages`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Message {
+    pub id: String,
+    pub role: Role,
+    #[serde(deserialize_with = "nullable")]
+    pub content: String,
+    pub thinking: Option<String>,
+    /// RFC 3339.
+    #[serde(deserialize_with = "nullable")]
+    pub created_at: String,
+    #[serde(deserialize_with = "nullable")]
+    pub tool_calls: Vec<ToolCall>,
+    pub origin_session_id: Option<String>,
+    pub origin_title: Option<String>,
+    /// `telegram`, `mailbox` or `automation`; absent for mahcode's own clients.
+    pub via: Option<String>,
+}
+
+/// One page of a chat, oldest first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Page {
+    pub messages: Vec<Message>,
+    /// `x-has-more`: older messages exist.
+    pub has_more: bool,
+}

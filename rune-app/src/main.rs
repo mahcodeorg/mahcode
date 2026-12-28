@@ -1,0 +1,77 @@
+//! `mahcode-app [--url <daemon>] [--fixtures <dir>] [--bot <name>]`, plus Rune's headless flags
+//! (`--snap`, `--tree`, `--script`, `--size`, `--theme`).
+
+use std::path::PathBuf;
+use std::sync::mpsc;
+
+use mahcode_app::loader;
+use mahcode_app::model::api::Client;
+use mahcode_app::model::source::Source;
+use mahcode_app::ui::{self, Request, State};
+use rune::{App, AppSpec};
+
+const DEFAULT_URL: &str = "http://127.0.0.1:4040";
+
+struct Options {
+    source: Source,
+    bot: Option<String>,
+}
+
+fn options(args: &[String], env_url: Option<String>) -> Options {
+    let value = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let source = match value("--fixtures") {
+        Some(dir) => Source::Fixtures(PathBuf::from(dir)),
+        None => {
+            let url = value("--url")
+                .or(env_url)
+                .unwrap_or_else(|| DEFAULT_URL.into());
+            Source::Daemon(Client::new(&url))
+        }
+    };
+    Options {
+        source,
+        bot: value("--bot"),
+    }
+}
+
+fn main() {
+    let args = rune::extra_args();
+    let Options { source, bot } = options(args, std::env::var("MAHCODE_URL").ok());
+
+    let (send, requests) = mpsc::channel();
+    let mut state = State::new(source.name(), send);
+    // Saved responses and an asked-for chat are read before the first frame, so a headless
+    // snapshot shows them.
+    if matches!(source, Source::Fixtures(_)) || bot.is_some() {
+        state.apply(loader::fetch(&source, Request::Bots));
+        if let Some(wanted) = &bot {
+            let id = state
+                .bots
+                .iter()
+                .find(|b| &b.name == wanted || &b.id == wanted)
+                .map(|b| b.id.clone());
+            if let Some(id) = id {
+                state.select(&id);
+            }
+        }
+        loader::serve_pending(&mut state, &requests, &source);
+    } else {
+        state.retry();
+    }
+
+    let mut spec = AppSpec::without_init("mahcode", (1200.0, 820.0), ui::view);
+    spec.min_size = Some((360.0, 480.0));
+    let app = App::new(spec);
+    let handle = app.handle();
+    std::thread::spawn(move || {
+        loader::run(source, requests, move |reply| {
+            handle.update(move |state: &mut State, _| state.apply(reply));
+        });
+    });
+    app.init(move || state).app_id("mahcode-app").run();
+}
