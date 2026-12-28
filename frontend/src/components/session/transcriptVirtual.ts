@@ -4,7 +4,8 @@ export const VIRTUALIZE_THRESHOLD = 12;
 export const DEFAULT_TURN_HEIGHT = 140;
 /** Matches Tailwind `space-y-5` (1.25rem = 20px). */
 export const TURN_GAP_PX = 20;
-export const OVERSCAN_PX = 600;
+/** Enough for images in a mounting turn to load before a fast reader reaches it. */
+export const OVERSCAN_PX = 1600;
 
 export interface VirtualWindow {
   virtualized: boolean;

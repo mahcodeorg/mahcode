@@ -269,13 +269,35 @@ describe('Transcript agent-to-agent origin cards', () => {
     expect(html).toContain('Task from');
     expect(html).toContain('Coordinator');
     expect(html).toContain('aria-label="Open Coordinator"');
-    expect(html).toContain('Message from');
+    expect(html).toContain('From session');
     expect(html).toContain('another session');
     expect(html).toContain('aria-label="Open another session"');
     expect(html).toContain('Typed by user');
     expect(html).toContain('bg-chat-user-surface');
-    expect(html.match(/data-testid="origin-message-row"/g)?.length).toBe(2);
+    expect(html.match(/data-testid="origin-message-card"/g)?.length).toBe(2);
     expect(html.match(/bg-chat-user-surface/g)?.length).toBe(1);
+  });
+
+  it('renders worker needs-input notice as a worker card even when originSessionId is set', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        items={[
+          {
+            kind: 'user',
+            key: 'w-1',
+            text: '[worker "Deploy" (w-sess-1) needs input (question): Proceed?]',
+            originSessionId: 'w-sess-1',
+            originTitle: 'Deploy',
+          },
+        ]}
+        running={false}
+        retry={null}
+        loaded
+      />,
+    );
+    expect(html).toContain('data-testid="worker-feedback-card"');
+    expect(html).toContain('needs input (question)');
+    expect(html).not.toContain('bg-chat-user-surface');
   });
 });
 
@@ -303,7 +325,7 @@ describe('Transcript worker feedback cards', () => {
     );
     expect(html.match(/data-testid="worker-feedback-card"/g)?.length).toBe(1);
     expect(html.match(/bg-chat-user-surface/g)?.length).toBe(1);
-    expect(html).toContain('Worker update');
+    expect(html).toContain('Worker');
     expect(html).toContain('Fix tests');
     expect(html).toContain('max-h-[100px] overflow-hidden');
     expect(html).toContain('Show full report');

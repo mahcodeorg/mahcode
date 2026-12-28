@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import { DEFAULT_UI_PREFS, type SidebarPrefs } from '../../api/uiState';
 import type { HostInfo, WorkspaceRecord } from '../../api/workspaces';
@@ -67,6 +67,10 @@ function makeHost(id: string, overrides: Partial<HostInfo> = {}): HostInfo {
 function makePrefs(overrides: Partial<SidebarPrefs> = {}): SidebarPrefs {
   return { ...DEFAULT_UI_PREFS.sidebar, ...overrides };
 }
+
+// Shortcut labels follow the browser's system: pin a non-Mac one.
+beforeEach(() => vi.stubGlobal('navigator', { platform: 'Linux x86_64', userAgent: '' }));
+afterEach(() => vi.unstubAllGlobals());
 
 describe('WorkspaceSidebar (§5.2)', () => {
   it('renders search icon, Projects header, and WorkspaceCard', () => {

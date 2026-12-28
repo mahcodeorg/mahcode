@@ -967,3 +967,6 @@ fn live_background_tasks_keep_stdin_open() {
     turn.apply(&state, ExternalEngineEvent::BackgroundTasks { task_ids: Vec::new() });
     assert!(turn.apply(&state, result()), "the wake result closes stdin");
 }
+
+#[path = "external_result_reply_tests.rs"]
+mod result_reply;

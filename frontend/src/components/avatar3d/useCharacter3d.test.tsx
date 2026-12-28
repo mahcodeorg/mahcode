@@ -7,6 +7,7 @@ import type { ApiClient } from '../../api/http';
 import type { ServerMessage } from '../../api/types';
 import type { MahcodeSocket } from '../../api/ws';
 import { loadPrefs } from './placement';
+import { TOUCH_HOLD_MS } from './useCharacterPointer';
 import { useCharacter3d, type Character3dOptions } from './useCharacter3d';
 import { fetchAnimation, forgetModels } from './useCharacterViewer';
 
@@ -56,12 +57,12 @@ function makeSocket() {
 
 function Chat(props: Partial<Character3dOptions>) {
   const transcriptRef = useRef<HTMLDivElement>(null);
-  const { layer, reserve } = useCharacter3d({
+  const { layer } = useCharacter3d({
     api, serverId: 's', bot: bot('b1'), running: false, compacting: false, asking: false,
     waitingOn: 0, inset: 0, transcriptRef, ...props,
   });
   return (
-    <div data-reserve={reserve}>
+    <div>
       <div ref={transcriptRef} data-transcript />
       {layer}
     </div>
@@ -205,7 +206,54 @@ describe('useCharacter3d', () => {
     expect(loadPrefs('s', 'b1').spot).toBeNull();
   });
 
+  it('takes no pointer events, so scrolling over it stays native', async () => {
+    await show(<Chat />);
+    expect(hit().className).toContain('pointer-events-none');
+    expect(hit().className).not.toContain('touch-none');
+  });
+
+  it('lets a finger swipe scroll, and drags only after a hold', async () => {
+    await show(<Chat />);
+    vi.useFakeTimers();
+    const touch = (type: string, x: number) =>
+      act(async () => {
+        hit().dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 2, pointerType: 'touch', clientX: x, clientY: 500 }));
+      });
+    const home = spotOf();
+    await touch('pointerdown', 500);
+    await touch('pointermove', 300);
+    await touch('pointerup', 300);
+    expect(spotOf()).toEqual(home);
+    expect(viewers[0]!.click).not.toHaveBeenCalled();
+
+    await touch('pointerdown', 500);
+    await act(async () => vi.advanceTimersByTimeAsync(TOUCH_HOLD_MS));
+    await touch('pointermove', 300);
+    await touch('pointerup', 300);
+    expect(spotOf()).not.toEqual(home);
+  });
+
+  it('keeps a press on it from clicking what is underneath', async () => {
+    await show(<Chat />);
+    const under = vi.fn();
+    host.addEventListener('click', under);
+    await pointer('pointerdown', 10, 10);
+    await pointer('pointerup', 10, 10);
+    await act(async () => {
+      hit().click();
+    });
+    expect(under).not.toHaveBeenCalled();
+    // The next click elsewhere is not swallowed.
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-transcript]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      host.querySelector<HTMLElement>('[data-transcript]')!.click();
+    });
+    expect(under).toHaveBeenCalledTimes(1);
+  });
+
   it('can be resized, hidden and brought back', async () => {
+    // Wide enough for the large size to stand beside the column unshrunk.
+    size.width = 1500;
     await show(<Chat />);
     await act(async () => hit().focus());
     await press('Large size');

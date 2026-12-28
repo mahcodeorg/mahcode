@@ -459,7 +459,11 @@ async fn deliver_to_bot(state: AppState, bot_session_id: SessionId, target: Sess
         owe(&state, bot_session_id, target);
         return;
     }
-    match crate::mcp_send_message::deliver_auto(&state, bot_session_id, text).await {
+    let message_id = mahcode_core::MessageId::new();
+    if target != bot_session_id {
+        crate::message_origin::register_pending_origin(message_id, target);
+    }
+    match crate::mcp_send_message::deliver_auto_as(&state, bot_session_id, message_id, text).await {
         Ok(delivery) => {
             tracing::info!(%bot_session_id, delivery, "session wake-up delivered");
         }

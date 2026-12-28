@@ -31,10 +31,13 @@ describe('shouldAutoFill', () => {
       }),
     ).toBe(true);
   });
-  it('does nothing while loading, without more history, or when content fills the viewport', () => {
+  it('prepares a few viewports, so a first flick does not outrun the request', () => {
+    expect(shouldAutoFill({ ...base, scrollHeight: 2000 })).toBe(true);
+  });
+  it('does nothing while loading, without more history, or with enough history above', () => {
     expect(shouldAutoFill({ ...base, loadingOlder: true })).toBe(false);
     expect(shouldAutoFill({ ...base, hasMoreHistory: false })).toBe(false);
-    expect(shouldAutoFill({ ...base, scrollHeight: 2000 })).toBe(false);
+    expect(shouldAutoFill({ ...base, scrollHeight: 2400 })).toBe(false);
   });
 });
 

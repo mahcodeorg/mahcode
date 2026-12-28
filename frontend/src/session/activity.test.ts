@@ -98,7 +98,7 @@ describe('deriveActivity', () => {
     expect(quiet).toEqual({ kind: 'quiet', label: 'Working', detail: 'no output for 45s', since: null });
     expect(deriveActivity(source({ phase: { kind: 'model', since: T0 } }), true, T0 + QUIET_AFTER_MS - 1)?.kind).toBe('working');
     const tool = deriveActivity(source({ items: [assistant({ tools: [card()] })] }), true, T0 + 63_000);
-    expect(tool).toEqual({ kind: 'tool', label: 'Running Bash', detail: 'cargo test', since: T0 });
+    expect(tool).toEqual({ kind: 'tool', label: 'Running command', detail: 'cargo test', since: T0, cards: [card()] });
   });
 
   it('a long pending tool call stays "Preparing" instead of quiet', () => {
@@ -111,8 +111,9 @@ describe('deriveActivity', () => {
     expect(deriveActivity(source({ items: [assistant({ tools: many })] }), true, T0)).toEqual({
       kind: 'tool',
       label: 'Running 2 tools',
-      detail: 'Bash, Read',
+      detail: 'command, Read',
       since: T0 - 500,
+      cards: expect.any(Array),
     });
     const agent = card({ name: 'Agent', args: { subagent_type: 'planner', prompt: 'p' } });
     expect(deriveActivity(source({ items: [assistant({ tools: [agent] })] }), true, T0)).toMatchObject({
@@ -121,9 +122,12 @@ describe('deriveActivity', () => {
     });
   });
 
-  it('ignores tool cards from earlier turns', () => {
-    const items = [assistant({ tools: [card()] }), { kind: 'user' as const, key: 'u2', text: 'next' }];
-    expect(deriveActivity(source({ items, phase: { kind: 'model', since: T0 } }), true, T0)?.kind).toBe('working');
+  it('ignores a background spawn of an earlier turn, but not a call still without a result', () => {
+    const user = { kind: 'user' as const, key: 'u2', text: 'next' };
+    const spawned = [assistant({ tools: [card({ output: 'spawned' })] }), user];
+    expect(deriveActivity(source({ items: spawned, phase: { kind: 'model', since: T0 } }), true, T0)?.kind).toBe('working');
+    const open = [assistant({ tools: [card()] }), user];
+    expect(deriveActivity(source({ items: open, phase: { kind: 'model', since: T0 } }), true, T0)?.kind).toBe('tool');
   });
 
   it('background subagents show only when the parent itself is not streaming', () => {
@@ -138,7 +142,7 @@ describe('deriveActivity', () => {
   it('blocked states win: approval, question, compaction, retry', () => {
     const permission = { tool_name: 'shell', request_id: 'r' } as PermissionRequestedMessage;
     const busy = { items: [assistant({ tools: [card()] })] };
-    expect(deriveActivity(source({ ...busy, permissions: [permission] }), true, T0)).toMatchObject({ kind: 'approval', label: 'Waiting for approval', detail: 'Shell' });
+    expect(deriveActivity(source({ ...busy, permissions: [permission] }), true, T0)).toMatchObject({ kind: 'approval', label: 'Waiting for approval', detail: 'Command' });
     expect(deriveActivity(source({ compacting: true, phase: { kind: 'compacting', since: T0 } }), true, T0)).toMatchObject({ kind: 'compacting', since: T0 });
     const retry = { attempt: 2, maxRetries: 10, error: 'HTTP 429 Too Many Requests', retryInSeconds: 8, at: T0 };
     expect(deriveActivity(source({ ...busy, retry }), true, T0 + 3000)).toMatchObject({
@@ -178,7 +182,7 @@ describe('background process activity', () => {
       false,
       T0 + 10_000,
     );
-    expect(activity).toEqual({ kind: 'background', label: '2 background processes running', detail: 'cargo watch', since: T0 + 5000 });
+    expect(activity).toEqual({ kind: 'background', label: '2 background processes running', detail: 'cargo watch', since: T0 + 5000, processes: expect.any(Array) });
     expect(deriveActivity(source({ processes: [bp('a', 'running', T0)] }), false, T0)!.label).toBe('1 background process running');
   });
 

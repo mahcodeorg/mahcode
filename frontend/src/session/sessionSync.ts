@@ -10,6 +10,8 @@ import { reachesLoaded } from './resync';
 import type { SessionStore } from './sessionStore';
 
 export const HISTORY_PAGE_SIZE = 20;
+/** Scrolling up asks for more at a time, so a fast reader does not outrun the daemon. */
+export const OLDER_PAGE_SIZE = 60;
 /** How long to wait for a subscribe acknowledgement before fetching anyway. */
 export const ACK_TIMEOUT_MS = 4_000;
 export const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];

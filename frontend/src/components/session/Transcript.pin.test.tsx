@@ -141,4 +141,44 @@ describe('Transcript bottom pin', () => {
     expect(t.scroller.scrollTop).toBe(2600);
     await t.unmount();
   });
+
+  // A nudge too small to show the button unpins; what arrives afterwards must not
+  // pile up below the fold with nothing saying so (the chat looks frozen).
+  it('offers Jump to latest when content grows below an unpinned reader', async () => {
+    const t = await mount();
+    await t.scroll(1400);
+    await t.scroll(1375);
+    const button = () => document.querySelector('[aria-label="Jump to latest"]');
+    expect(button()).toBeNull();
+    t.size.scroll = 2600;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'streaming chunk' }], true);
+    expect(t.scroller.scrollTop).toBe(1375);
+    expect(button()).not.toBeNull();
+    await t.unmount();
+  });
+
+  // Closing the activity details or folding a turn: the browser clamps scrollTop,
+  // which arrives as a scroll event that moved up.
+  it('stays pinned when content shrinks at the bottom', async () => {
+    const t = await mount();
+    await t.scroll(1400);
+    t.size.scroll = 1700;
+    await t.scroll(1100);
+    t.size.scroll = 2400;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'later' }]);
+    expect(t.scroller.scrollTop).toBe(2400);
+    await t.unmount();
+  });
+
+  it('still unpins on a 2px scroll up right after content shrank', async () => {
+    const t = await mount();
+    await t.scroll(1400);
+    t.size.scroll = 1700;
+    await t.scroll(1100);
+    await t.scroll(1098);
+    t.size.scroll = 2400;
+    await t.rerender([...items, { kind: 'user', key: 'u2', text: 'later' }]);
+    expect(t.scroller.scrollTop).toBe(1098);
+    await t.unmount();
+  });
 });

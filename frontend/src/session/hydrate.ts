@@ -113,9 +113,14 @@ export function hydrateSession(
   const persistedIds = new Set(messages.map((m) => m.id));
   let seq = 0;
 
-  // A call without a result in the last message of a running session is still
-  // executing (a long shell command), not abandoned: it stays a running card.
-  const liveMessageId = session?.status === 'running' ? messages[messages.length - 1]?.id : undefined;
+  // A call without a result is still executing (a long shell command) when it
+  // belongs to the current run, even with steered messages after it: the daemon
+  // stamps `status_changed_at` when a run starts, so older calls are abandoned.
+  // Without the stamp only the latest message can be told to be current.
+  const runStart = session?.status_changed_at ? Date.parse(session.status_changed_at) : NaN;
+  const lastMessageId = messages[messages.length - 1]?.id;
+  const inRun = (message: MessageRecord, createdAt: string) =>
+    session?.status === 'running' && (Number.isNaN(runStart) ? message.id === lastMessageId : Date.parse(createdAt) >= runStart);
 
   for (const message of messages) {
     if (message.role === 'system' && message.content.startsWith(BOT_CHECKPOINT_PREFIX)) {
@@ -163,7 +168,8 @@ export function hydrateSession(
       // live events carry the bare id, and must still find the card.
       const scope = `${message.id}:`;
       const callId = call.id.startsWith(scope) ? call.id.slice(scope.length) : call.id;
-      if (message.id === liveMessageId && call.result == null && !call.is_error && !SUBAGENT_TOOLS.has(call.tool_name)) {
+      const live = call.result == null && !call.is_error && inRun(message, call.created_at);
+      if (live && !SUBAGENT_TOOLS.has(call.tool_name)) {
         const created = Date.parse(call.created_at);
         return {
           callId,
@@ -190,16 +196,16 @@ export function hydrateSession(
       const foregroundId = !childId && SUBAGENT_TOOLS.has(call.tool_name) ? call.child_session_id : undefined;
       if (foregroundId) {
         // Foreground spawns: the daemon links the child by its initial prompt.
-        const live = previous.subagents[foregroundId];
+        const seen = previous.subagents[foregroundId];
         const status: ChildStatus = call.is_error
           ? 'failed'
-          : call.result == null && (live?.status === 'running' || session?.status === 'running')
+          : call.result == null && (seen?.status === 'running' || live)
             ? 'running'
             : 'completed';
         const link: ChildLink = {
-          ...live,
+          ...seen,
           sessionId: foregroundId,
-          agent: live?.agent ?? agentFromArgs(call.arguments),
+          agent: seen?.agent ?? agentFromArgs(call.arguments),
           status,
           durationMs: call.duration_ms ?? undefined,
         };

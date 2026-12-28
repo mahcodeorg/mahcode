@@ -248,7 +248,11 @@ export function SessionPane({
   // The view's own state is the truth: hydrated from a fresh fetch, then kept by
   // events. The record and bot flags are older snapshots, good only until then.
   // A summary for a model switch has its own quiet line, and locks nothing.
-  const isCompacting = !isMigrating && (state.compacting || (!state.loaded && Boolean(record?.compacting || bot?.compacting)));
+  const isCompacting =
+    !isMigrating &&
+    (state.compacting ||
+      Boolean(bot?.compacting) ||
+      (!state.loaded && Boolean(record?.compacting || record?.activity === 'compacting')));
   const compactingSince = state.compactingSince ?? (isCompacting ? state.turnStartedAt : null);
   // A compaction does not lock the chat: messages wait for it in the daemon.
   const isBusy = isCombining || isHandingOff;
@@ -721,7 +725,7 @@ export function SessionPane({
             retry={state.retry}
             loaded={state.loaded}
             footer={hasPrompts ? prompts : undefined}
-            insetRight={overview.inset + character3d.reserve}
+            insetRight={overview.inset}
             activity={
               processes.list.length > 0
                 ? { ...state, compacting: isCompacting, processes: processes.list }
@@ -748,7 +752,12 @@ export function SessionPane({
           <>
             {/* Anchor for the telemetry popover now that the chip lives in the Overview. */}
             <span ref={chipRef} aria-hidden className="pointer-events-none absolute right-6 top-3 h-0 w-0" />
-            {overview.headerButton && <div className="absolute right-2 top-2 z-[5]">{overview.headerButton}</div>}
+            {(overview.compactingBadge || overview.headerButton) && (
+              <div className="absolute right-2 top-2 z-[5] flex items-center gap-1.5">
+                {overview.compactingBadge}
+                {overview.headerButton}
+              </div>
+            )}
           </>
         )}
       </div>

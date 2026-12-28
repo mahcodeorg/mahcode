@@ -61,10 +61,19 @@ describe('parseWorkerFeedback', () => {
     expect(parsed?.body).toBe('(no assistant output)');
   });
 
+  it('parses a needs-input worker wake message', () => {
+    expect(parseWorkerFeedback('[worker "x" (1234567890) needs input (question): Which one?]')).toEqual({
+      title: 'x',
+      sessionId: '1234567890',
+      shortId: '12345678',
+      outcome: 'needs input (question)',
+      body: 'Which one?',
+    });
+  });
+
   it('returns null for normal user messages and malformed headers', () => {
     expect(parseWorkerFeedback('Please fix the failing test')).toBeNull();
     expect(parseWorkerFeedback('I saw [worker "x" (123) finished: completed] in the logs')).toBeNull();
-    expect(parseWorkerFeedback('[worker "x" (123) needs input (question): Which one?]')).toBeNull();
     expect(parseWorkerFeedback('[worker "x" (123) finished: completed] inline trailing text')).toBeNull();
     expect(parseWorkerFeedback('[worker "" (123) finished: completed]\nBody')).toBeNull();
     expect(parseWorkerFeedback('[worker "x" () finished: completed]\nBody')).toBeNull();

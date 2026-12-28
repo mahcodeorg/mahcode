@@ -1,4 +1,4 @@
-/** Where the character stands: sizes, the room made for it, and what is remembered. */
+/** Where the character stands: its size beside the chat, and what is remembered. */
 
 export type CharacterSize = 'small' | 'medium' | 'large';
 
@@ -12,8 +12,8 @@ const CONTENT_WIDTH = 736;
 const MIN_CHAT_WIDTH = 360;
 /** Below this width the character is not worth showing. */
 const MIN_BOX_WIDTH = 100;
-/** The box edge is empty, so it may sit this far over the content. */
-const EDGE_OVERLAP = 0;
+/** Beside the column it shrinks to fit, but not under this: it overlaps instead. */
+const MIN_STANDING_WIDTH = 130;
 const MARGIN = 4;
 
 export interface ChatArea {
@@ -36,8 +36,6 @@ export interface Placement {
   width: number;
   height: number;
   spot: Spot;
-  /** Extra right padding of the transcript so no message is under the character. */
-  reserve: number;
 }
 
 export function clampSpot(spot: Spot, area: ChatArea, width: number, height: number): Spot {
@@ -47,28 +45,29 @@ export function clampSpot(spot: Spot, area: ChatArea, width: number, height: num
 
 /**
  * The box of the character. Without a remembered spot it stands on the top line
- * of the composer, at its right end. Returns null when there is no room.
+ * of the composer, in the free space right of the column; where that is too
+ * narrow it overlaps the column's edge. The chat is never moved for it.
+ * Returns null when there is no room.
  */
 export function placeCharacter(area: ChatArea, size: CharacterSize, custom: Spot | null): Placement | null {
   const open = area.width - area.inset;
-  const above = area.height - area.composer - MARGIN;
-  // Put somewhere by hand, it needs no room of its own.
+  const composerRight = (open + Math.min(CONTENT_WIDTH, open - 24)) / 2;
+  // Put somewhere by hand, it only has to fit the chat area.
   const tallest = custom
     ? Math.min(area.height - MARGIN, (open * 0.5) / CHARACTER_ASPECT)
-    : Math.min(above, (open - MIN_CHAT_WIDTH) / CHARACTER_ASPECT);
+    : Math.min(
+        area.height - area.composer - MARGIN,
+        (open - MIN_CHAT_WIDTH) / CHARACTER_ASPECT,
+        Math.max(open - MARGIN - composerRight, MIN_STANDING_WIDTH) / CHARACTER_ASPECT,
+      );
   const height = Math.min(CHARACTER_HEIGHT[size], tallest);
   const width = Math.round(height * CHARACTER_ASPECT);
   if (width < MIN_BOX_WIDTH) return null;
   const tall = Math.round(height);
-  if (custom) return { width, height: tall, spot: clampSpot(custom, area, width, tall), reserve: 0 };
+  if (custom) return { width, height: tall, spot: clampSpot(custom, area, width, tall) };
 
-  const composerRight = (open + Math.min(CONTENT_WIDTH, open - 24)) / 2;
-  const left = Math.min(composerRight - EDGE_OVERLAP, open - width - MARGIN);
-  const spot = clampSpot({ right: area.width - left - width, bottom: area.composer }, area, width, tall);
-  // The transcript is centred with 32px of padding; see `Transcript`.
-  const footprint = width + MARGIN - EDGE_OVERLAP;
-  const reserve = Math.max(0, Math.min(footprint - 32, 2 * footprint - (open - CONTENT_WIDTH)));
-  return { width, height: tall, spot, reserve: Math.ceil(reserve) };
+  const left = Math.min(composerRight, open - width - MARGIN);
+  return { width, height: tall, spot: clampSpot({ right: area.width - left - width, bottom: area.composer }, area, width, tall) };
 }
 
 export interface CharacterPrefs {

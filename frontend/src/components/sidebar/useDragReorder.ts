@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 import type { OrderMove } from '../../sidebar/order';
 
 /**
@@ -17,20 +17,23 @@ export function useDragReorder({
   canDrop?: (dragId: string, targetId: string) => boolean;
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
+  const dragIdRef = useRef<string | null>(null);
   const [drop, setDrop] = useState<OrderMove | null>(null);
 
   const reset = () => {
+    dragIdRef.current = null;
     setDragId(null);
     setDrop(null);
   };
 
   /** The move a drop here would make; null when it would change nothing. */
   const moveAt = (targetId: string, event: DragEvent<HTMLElement>): OrderMove | null => {
-    if (dragId === null || dragId === targetId || (canDrop && !canDrop(dragId, targetId))) return null;
+    const activeId = dragIdRef.current ?? dragId;
+    if (activeId === null || activeId === targetId || (canDrop && !canDrop(activeId, targetId))) return null;
     const rect = event.currentTarget.getBoundingClientRect();
     const place = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
     const beside = ids.indexOf(targetId) + (place === 'before' ? -1 : 1);
-    return ids[beside] === dragId ? null : { id: dragId, targetId, place };
+    return ids[beside] === activeId ? null : { id: activeId, targetId, place };
   };
 
   return {
@@ -38,15 +41,27 @@ export function useDragReorder({
     /** Where the dragged item would land, for the drop line. */
     dropPlace: (id: string): OrderMove['place'] | null => (drop?.targetId === id ? drop.place : null),
     itemProps: (id: string) => ({
-      onDragStart: () => setDragId(id),
+      onDragStart: (event?: DragEvent<HTMLElement>) => {
+        event?.stopPropagation();
+        dragIdRef.current = id;
+        setDragId(id);
+      },
       onDragEnd: reset,
-      onDragOver: (event: DragEvent<HTMLElement>) => {
-        if (dragId === null) return;
+      onDragEnter: (event: DragEvent<HTMLElement>) => {
+        if ((dragIdRef.current ?? dragId) === null) return;
         const move = moveAt(id, event);
-        setDrop(move);
+        event.stopPropagation();
         if (!move) return;
         event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+      },
+      onDragOver: (event: DragEvent<HTMLElement>) => {
+        if ((dragIdRef.current ?? dragId) === null) return;
+        const move = moveAt(id, event);
+        setDrop(move);
         event.stopPropagation();
+        if (!move) return;
+        event.preventDefault();
         event.dataTransfer.dropEffect = 'move';
       },
       onDragLeave: (event: DragEvent<HTMLElement>) => {
@@ -55,11 +70,12 @@ export function useDragReorder({
         }
       },
       onDrop: (event: DragEvent<HTMLElement>) => {
+        if ((dragIdRef.current ?? dragId) === null) return;
         const move = moveAt(id, event);
         reset();
+        event.stopPropagation();
         if (!move) return;
         event.preventDefault();
-        event.stopPropagation();
         onMove(move);
       },
     }),

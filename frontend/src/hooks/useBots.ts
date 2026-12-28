@@ -203,6 +203,13 @@ export function useBots(api: ApiClient, socket: MahcodeSocket): UseBotsResult {
             next.delete(msg.session_id);
             return next;
           });
+          if (msg.type === 'session_status_changed') {
+            setBots((prev) =>
+              prev.some((b) => b.session_id === msg.session_id && b.compacting)
+                ? prev.map((b) => (b.session_id === msg.session_id ? { ...b, compacting: false } : b))
+                : prev,
+            );
+          }
         }
         if (botSessionIdsRef.current.has(msg.session_id)) {
           void refreshBots();
