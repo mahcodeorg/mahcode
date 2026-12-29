@@ -344,6 +344,12 @@ pub enum Event {
         #[serde(default)]
         state: Option<crate::model::sidebar::types::UiState>,
     },
+    /// A schedule was added, changed, removed or ran.
+    AutomationUpdated {},
+    /// An automation run started or changed status.
+    AutomationRun {},
+    /// A bot's agent mailbox changed: its settings or what a check found.
+    MailboxChanged {},
     #[serde(other)]
     Other,
 }

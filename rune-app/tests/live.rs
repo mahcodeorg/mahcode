@@ -9,6 +9,7 @@ use mahcode_app::model::overview::api::{Data, Want};
 use mahcode_app::model::overview::types::Session;
 use mahcode_app::model::overview::worker::{Command as Ask, Message as Answer};
 use mahcode_app::model::rows::{Delivery, RowKind};
+use mahcode_app::model::sidebar::status::bot_counts_text;
 use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::types::{Bot, Message, Page, Role};
 use mahcode_app::model::wire::{self, Command, ServerMessage};
@@ -551,5 +552,129 @@ fn nothing_can_be_sent_while_a_managed_session_is_open() {
     app.state.send();
     assert!(
         matches!(app.commands().pop(), Some(Command::SendMessage { session_id, .. }) if session_id == "s1")
+    );
+}
+
+#[test]
+fn a_new_schedule_moves_the_counter_without_a_click() {
+    let mut app = App::new("idle");
+    app.state.bots[0].details.schedule_count = 1;
+    let (ask, asked) = mpsc::channel();
+    app.state.overview.connect(ask);
+    app.state.overview_shown("b1");
+    asked.try_iter().for_each(drop);
+    app.asked();
+    let count = |app: &App| bot_counts_text(0, app.state.bots[0].details.schedule_count);
+    assert_eq!(count(&app), "1 schedule");
+
+    app.hear(&[
+        event("automation_updated", json!({})),
+        event("automation_run", json!({})),
+    ]);
+    let reads: Vec<Want> = asked
+        .try_iter()
+        .filter_map(|c| match c {
+            Ask::Fetch(w) => Some(w),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads, [Want::Schedules("b1".into())], "one read per batch");
+    assert_eq!(app.asked(), [Request::Bots]);
+    assert_eq!(count(&app), "1 schedule", "until the bots list is read");
+
+    let mut added = bot("idle");
+    added.details.schedule_count = 2;
+    app.state.apply(Reply::Bots(Ok(vec![added])));
+    assert_eq!(count(&app), "2 schedules");
+
+    app.asked();
+    app.hear(&[event("automation_updated", json!({}))]);
+    let reads: Vec<Want> = asked
+        .try_iter()
+        .filter_map(|c| match c {
+            Ask::Fetch(w) => Some(w),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads, [Want::Schedules("b1".into())]);
+    assert_eq!(app.asked(), [Request::Bots]);
+    let mut removed = bot("idle");
+    removed.details.schedule_count = 1;
+    app.state.apply(Reply::Bots(Ok(vec![removed])));
+    assert_eq!(count(&app), "1 schedule");
+}
+
+#[test]
+fn a_schedule_event_without_an_overview_reads_only_the_bots_list() {
+    let mut app = App::new("idle");
+    let (ask, asked) = mpsc::channel();
+    app.state.overview.connect(ask);
+    app.asked();
+    app.hear(&[json!({"kind": "event", "type": "automation_updated"})]);
+    assert_eq!(
+        app.asked(),
+        [Request::Bots],
+        "the sidebar's count stays right"
+    );
+    assert_eq!(asked.try_iter().count(), 0, "no overview, no schedule read");
+}
+
+#[test]
+fn a_mailbox_change_is_read_for_the_watched_bot_with_a_mailbox_row() {
+    let mut app = App::new("idle");
+    let (ask, asked) = mpsc::channel();
+    app.state.overview.connect(ask);
+    app.state.overview_shown("b1");
+    asked.try_iter().for_each(drop);
+    app.hear(&[json!({"kind": "event", "type": "mailbox_changed"})]);
+    let reads: Vec<Want> = asked
+        .try_iter()
+        .filter_map(|c| match c {
+            Ask::Fetch(w) => Some(w),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads, [Want::Mailbox("b1".into())]);
+
+    let mut personal = bot("idle");
+    (personal.id, personal.session_id, personal.kind) =
+        ("b2".into(), "s2".into(), "personal".into());
+    app.state.apply(Reply::Bots(Ok(vec![personal])));
+    app.state.overview_shown("b2");
+    asked.try_iter().for_each(drop);
+    app.hear(&[json!({"kind": "event", "type": "mailbox_changed"})]);
+    assert_eq!(asked.try_iter().count(), 0, "a personal bot has no mailbox");
+}
+
+#[test]
+fn the_open_overview_is_read_again_after_the_connection_returns() {
+    let mut app = App::new("idle");
+    let (ask, asked) = mpsc::channel();
+    app.state.overview.connect(ask);
+    app.state.overview_shown("b1");
+    asked.try_iter().for_each(drop);
+    app.asked();
+    app.state.live(Incoming::Down);
+    app.state.live(Incoming::Up);
+    let reads: Vec<Want> = asked
+        .try_iter()
+        .filter_map(|c| match c {
+            Ask::Fetch(w) => Some(w),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        reads
+            .iter()
+            .filter(|w| **w == Want::Schedules("b1".into()))
+            .count(),
+        1
+    );
+    assert_eq!(
+        reads
+            .iter()
+            .filter(|w| **w == Want::Mailbox("b1".into()))
+            .count(),
+        1
     );
 }

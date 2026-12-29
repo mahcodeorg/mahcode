@@ -201,6 +201,11 @@ impl Overview {
         }
     }
 
+    /// The bot whose overview is open, when one is.
+    pub fn watching_bot(&self) -> Option<String> {
+        self.watching.clone()
+    }
+
     pub fn open_in(&self, place: Place) -> bool {
         match place {
             Place::Beside => self.beside_open,
