@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
 use mahcode_app::loader;
-use mahcode_app::model::overview::api::{self, Act, Outcome, Refusal};
+use mahcode_app::model::overview::api::{self, Act, Outcome, Refusal, Want};
 use mahcode_app::model::overview::worker::{Command, Message};
 use mahcode_app::model::source::Source;
 use mahcode_app::ui::{self, Request, State, overview};
@@ -71,6 +71,10 @@ impl Harness {
         let (command, commands) = mpsc::channel();
         let mut state = State::new(source.name(), send);
         state.overview.connect(command);
+        state
+            .overview
+            .store
+            .apply(&Want::Sessions, api::fetch(&source, &Want::Sessions));
         state.retry();
         loader::serve_pending(&mut state, &requests, &source);
         let spec = AppSpec::without_init("test", size, ui::view);

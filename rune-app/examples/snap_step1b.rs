@@ -29,6 +29,7 @@ fn scene_view(st: &SlideDemo, cx: &mut Cx<SlideDemo>) -> El {
         icon: "avatar:201",
         color: "purple",
         mood: avatar::Mood::Idle,
+        lively: false,
     };
 
     match scene.as_str() {

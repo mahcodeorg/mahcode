@@ -2,7 +2,8 @@
 //! toolbar with what to the left and the action button to the right.
 
 use rune::{
-    Color, El, IntoPressHandler, Shadow, TextEdit, TextStyle, Tx, col, row, text, text_input,
+    Color, Easing, El, IntoPressHandler, LoopSpec, Shadow, ShadowBeat, ShadowSequence, TextEdit,
+    TextStyle, Tx, col, row, text, text_input,
 };
 
 use super::theme::{radius, size, space};
@@ -99,6 +100,56 @@ pub fn panel<S: 'static>(
         panel = panel.box_shadow(glow(3.0, 6.0, theme.accent.alpha(0.16)));
     }
     panel
+}
+
+const COMPOSER_BREATHE_SECS: f64 = 2.4;
+
+const COMPOSER_BREATHE_BEATS: &[ShadowBeat] = &[
+    ShadowBeat::new(0.0).blur(18.0).spread(-6.0).alpha(0.35),
+    ShadowBeat::new(COMPOSER_BREATHE_SECS * 0.5)
+        .blur(26.0)
+        .spread(2.0)
+        .alpha(0.55)
+        .easing(Easing::EASE_IN_OUT),
+    ShadowBeat::new(COMPOSER_BREATHE_SECS)
+        .blur(18.0)
+        .spread(-6.0)
+        .alpha(0.35)
+        .easing(Easing::EASE_IN_OUT),
+];
+
+/// Applies the running-turn breathing border and glow (`.composer-running` in `index.css`) to a
+/// [`panel`] without changing its layout.
+pub fn running_glow(theme: &Theme, panel: El, focused: bool) -> El {
+    let border = if focused {
+        theme.accent.alpha(0.7)
+    } else {
+        theme.accent.alpha(0.55)
+    };
+    let panel = panel.border(1.0, border);
+    if theme.avatar_motion {
+        panel
+            .box_shadow(Shadow {
+                x: 0.0,
+                y: 0.0,
+                blur: 18.0,
+                spread: -6.0,
+                color: theme.accent,
+                inset: false,
+            })
+            .looping(LoopSpec::shadow(
+                ShadowSequence::new(COMPOSER_BREATHE_BEATS).repeating(),
+            ))
+    } else {
+        panel.box_shadow(Shadow {
+            x: 0.0,
+            y: 0.0,
+            blur: 0.0,
+            spread: 3.0,
+            color: theme.accent.alpha(0.14),
+            inset: false,
+        })
+    }
 }
 
 /// The round button at the right of the toolbar.

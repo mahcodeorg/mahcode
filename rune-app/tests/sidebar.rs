@@ -358,6 +358,7 @@ fn a_long_bot_name_truncates_and_the_project_chip_stays_inside_the_row() {
                     icon: "avatar:200",
                     color: "purple",
                     mood: avatar::Mood::Idle,
+                    lively: false,
                 },
                 name: "A bot with a remarkably long name that cannot fit beside its project chip",
                 project: Some("Garden"),

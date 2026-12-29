@@ -211,6 +211,7 @@ pub fn mail(
         icon: &peer.icon,
         color: &peer.color,
         mood: avatar::Mood::Idle,
+        lively: false,
     };
     let mut under = time::clock(at);
     if let Some(state) = sent {

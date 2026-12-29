@@ -55,19 +55,50 @@ fn profile(s: &State, bot: &Bot, theme: &Theme) -> El {
         .selected_model
         .as_deref()
         .map(|id| crate::model::overview::text::model_name(id, models));
-    let mut picture = avatar::tile(
-        sidebar::face(bot),
-        96.0,
-        (1.0, theme.border.alpha(0.6)),
-        theme,
-    )
-    .key("overview-avatar");
+    let outer_radius = (96.0_f32 * 0.23).round();
+    let running_managed = s
+        .overview
+        .store
+        .managed(&bot.session_id)
+        .iter()
+        .filter(|x| x.running())
+        .count();
+    let mut picture = if !bot.compacting && !bot.summarizing && bot.running() {
+        avatar::snake(
+            theme,
+            avatar::Snake::Working,
+            "overview-avatar",
+            outer_radius,
+            avatar::tile(sidebar::face(bot), 92.0, (0.0, Color::TRANSPARENT), theme),
+        )
+    } else if !bot.compacting
+        && !bot.summarizing
+        && bot.attention.is_none()
+        && bot.details.access_waiting == 0
+        && running_managed > 0
+    {
+        avatar::snake(
+            theme,
+            avatar::Snake::Waiting,
+            "overview-avatar",
+            outer_radius,
+            avatar::tile(sidebar::face(bot), 92.0, (0.0, Color::TRANSPARENT), theme),
+        )
+    } else {
+        avatar::tile(
+            sidebar::face(bot),
+            96.0,
+            (1.0, theme.border.alpha(0.6)),
+            theme,
+        )
+        .key("overview-avatar")
+    };
     if bot.compacting || bot.summarizing {
         picture = avatar::ring(
             theme,
             avatar::Ring::Compacting,
             "overview-avatar-ring",
-            (96.0_f32 * 0.23).round(),
+            outer_radius,
             picture,
         );
     }

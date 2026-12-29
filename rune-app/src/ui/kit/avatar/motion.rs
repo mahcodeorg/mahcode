@@ -17,7 +17,7 @@ const CANONICAL: f32 = 100.0;
 const STAGGER_SECS: f64 = 0.47;
 const STEP_END: Easing = Easing::Steps(1, StepPosition::End);
 const EASE_IN_OUT: Easing = Easing::EASE_IN_OUT;
-const MOTION_FPS: f32 = 15.0;
+const MOTION_FPS: f32 = 30.0;
 const BLINK_FPS: f32 = 15.0;
 const GLANCE_FPS: f32 = 5.0;
 
@@ -274,6 +274,91 @@ pub fn ring(theme: &Theme, kind: Ring, key: impl Into<String>, radius: f32, inne
     wrap
 }
 
+/// Rotating conic-gradient border around a working or waiting bot avatar (`.bot-border-active`,
+/// `.bot-border-waiting` in `frontend/src/index.css`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Snake {
+    Working,
+    Waiting,
+}
+
+const SNAKE_WORKING_SECS: f64 = 2.2;
+const SNAKE_WAITING_SECS: f64 = 4.2;
+
+/// Wraps `inner` with a 2 px rotating conic light border (`outer_radius` outer, `outer_radius - 2`
+/// inner with an opaque fill). Uses `conic_gradient` directly with no `clip_rounded` layer.
+pub fn snake(
+    theme: &Theme,
+    kind: Snake,
+    key: impl Into<String>,
+    outer_radius: f32,
+    inner: El,
+) -> El {
+    let accent = theme.accent;
+    let inner_radius = (outer_radius - 2.0).max(0.0);
+    let inner_wrap = el().radius(inner_radius).fill(sprite_bg()).child(inner);
+    if !theme.avatar_motion {
+        let still = match kind {
+            Snake::Working => accent.alpha(0.65),
+            Snake::Waiting => accent.alpha(0.40),
+        };
+        return el()
+            .key(key.into())
+            .padding(2.0)
+            .shrink_by(0.0)
+            .radius(outer_radius)
+            .fill(still)
+            .child(inner_wrap);
+    }
+    let (stops, secs, glow): (&[(f32, Color)], f64, Shadow) = match kind {
+        Snake::Working => (
+            &[
+                (0.0, accent.alpha(0.14)),
+                (220.0 / 360.0, accent.alpha(0.14)),
+                (285.0 / 360.0, accent.alpha(0.60)),
+                (342.0 / 360.0, accent),
+                (1.0, accent.alpha(0.14)),
+            ],
+            SNAKE_WORKING_SECS,
+            Shadow {
+                x: 0.0,
+                y: 0.0,
+                blur: 14.0,
+                spread: -4.0,
+                color: accent.alpha(0.50),
+                inset: false,
+            },
+        ),
+        Snake::Waiting => (
+            &[
+                (0.0, accent.alpha(0.10)),
+                (145.0 / 360.0, accent.alpha(0.10)),
+                (210.0 / 360.0, accent.alpha(0.50)),
+                (275.0 / 360.0, accent.alpha(0.10)),
+                (330.0 / 360.0, accent.alpha(0.50)),
+                (1.0, accent.alpha(0.10)),
+            ],
+            SNAKE_WAITING_SECS,
+            Shadow {
+                x: 0.0,
+                y: 0.0,
+                blur: 10.0,
+                spread: -5.0,
+                color: accent.alpha(0.35),
+                inset: false,
+            },
+        ),
+    };
+    el().key(key.into())
+        .padding(2.0)
+        .shrink_by(0.0)
+        .radius(outer_radius)
+        .conic_gradient([0.5, 0.5], 0.0, stops)
+        .looping(LoopSpec::conic_angle(secs))
+        .box_shadow(glow)
+        .child(inner_wrap)
+}
+
 fn stagger_delay(index: usize, period: f64) -> f64 {
     if period <= 0.0 {
         return 0.0;
@@ -328,11 +413,14 @@ fn sprite_stage(size: f32, radius: f32, children: Vec<El>) -> El {
         .shrink_by(0.0)
         .radius(radius)
         .fill(sprite_bg())
+        .clip_x()
         .child(
-            el().absolute(offset, offset)
-                .size(CANONICAL, CANONICAL)
-                .scale(scale)
-                .children(children),
+            el().size(size, size).clip_y().child(
+                el().absolute(offset, offset)
+                    .size(CANONICAL, CANONICAL)
+                    .scale(scale)
+                    .children(children),
+            ),
         )
 }
 
@@ -340,10 +428,13 @@ fn motion_layer(
     key: &'static str,
     beats: &'static [Beat],
     delay: f64,
-    fps: f32,
+    fps: Option<f32>,
     children: Vec<El>,
 ) -> El {
-    let seq = Sequence::new(beats).repeating().delay(delay).fps(fps);
+    let mut seq = Sequence::new(beats).repeating().delay(delay);
+    if let Some(fps) = fps {
+        seq = seq.fps(fps);
+    }
     el().key(key)
         .absolute(0.0, 0.0)
         .size(CANONICAL, CANONICAL)
@@ -364,6 +455,7 @@ pub fn living(
     theme: &Theme,
     animate: bool,
     hover_happy: bool,
+    lively: bool,
 ) -> El {
     let active = animate && theme.avatar_motion;
     if !active {
@@ -408,7 +500,7 @@ pub fn living(
                 "av-idle",
                 IDLE_BREATHE,
                 stagger_delay(index, IDLE_BREATHE_SECS),
-                MOTION_FPS,
+                Some(MOTION_FPS),
                 idle_children,
             );
             layers.push(idle_layer);
@@ -440,7 +532,7 @@ pub fn living(
                 "av-thinking",
                 THINKING_SWAY,
                 stagger_delay(index, THINKING_SWAY_SECS),
-                MOTION_FPS,
+                None,
                 children,
             ));
         }
@@ -450,18 +542,23 @@ pub fn living(
                     "av-asking",
                     ASKING_HOP,
                     stagger_delay(index, ASKING_HOP_SECS),
-                    MOTION_FPS,
+                    None,
                     vec![base],
                 ));
             }
         }
         Mood::Happy => {
             if let Some(base) = frame_el("av-base", slug, bytes, Mood::Happy as usize) {
+                let (delay, fps) = if lively {
+                    (0.0, None)
+                } else {
+                    (stagger_delay(index, HAPPY_BOUNCE_SECS), Some(MOTION_FPS))
+                };
                 layers.push(motion_layer(
                     "av-happy",
                     HAPPY_BOUNCE,
-                    stagger_delay(index, HAPPY_BOUNCE_SECS),
-                    MOTION_FPS,
+                    delay,
+                    fps,
                     vec![base],
                 ));
             }
@@ -486,7 +583,7 @@ pub fn living(
                 "av-sleepy",
                 SLEEPY_DRIFT,
                 stagger_delay(index, SLEEPY_DRIFT_SECS),
-                MOTION_FPS,
+                None,
                 children,
             ));
         }
@@ -516,6 +613,7 @@ pub fn picker(
             theme,
             true,
             true,
+            false,
         );
     }
     if !theme.avatar_motion {
@@ -527,6 +625,7 @@ pub fn picker(
             size,
             radius,
             theme,
+            false,
             false,
             false,
         );

@@ -56,7 +56,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
             |s: &mut State, tx: &mut rune::Tx| s.send_and_follow(tx),
         )
     };
-    let panel = kit::panel(
+    let mut panel = kit::panel(
         theme,
         s.composer_focused,
         |s: &mut State, focused, _| s.composer_focused = focused,
@@ -65,6 +65,9 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
         action,
     )
     .key(BOX);
+    if running {
+        panel = kit::running_glow(theme, panel, s.composer_focused);
+    }
     col()
         .w_full()
         .items_center()

@@ -260,6 +260,7 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
             icon,
             color,
             mood,
+            lively: false,
         };
         avatar::view(face, 40.0, theme)
     })

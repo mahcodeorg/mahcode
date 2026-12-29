@@ -43,7 +43,9 @@ pub use basics::{
 pub use calendar::{Calendar, calendar, days_in_month, first_weekday_monday};
 pub use card::{Card, card_title, clamped, footer, stamp};
 pub use choice::{Choice, Choices, choice_card};
-pub use composer::{Field, branch_label, field, model_label, panel, send_button, stop_button};
+pub use composer::{
+    Field, branch_label, field, model_label, panel, running_glow, send_button, stop_button,
+};
 pub use controls::{
     Select, SelectOption, TextArea, TextField, TextFieldCb, checkbox_row, select, select_menu,
     switch, text_area, text_field, text_field_cb,

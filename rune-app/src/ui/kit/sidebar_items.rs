@@ -374,12 +374,31 @@ pub fn bot_row<M>(
     data: BotRowData<'_>,
     on_press: impl IntoPressHandler<M>,
 ) -> El {
-    let ring_color = ring_color(theme, data.notice);
-    let border = match ring_color {
-        Some(c) => (2.0, c),
-        None => (1.0, theme.border.alpha(0.6)),
+    let outer_radius = (52.0_f32 * 0.23).round();
+    let mut avatar_box = match data.notice {
+        BotNotice::Working => avatar::snake(
+            theme,
+            avatar::Snake::Working,
+            format!("{key}-avatar"),
+            outer_radius,
+            avatar::tile(data.face, 48.0, (0.0, Color::TRANSPARENT), theme),
+        ),
+        BotNotice::Waiting => avatar::snake(
+            theme,
+            avatar::Snake::Waiting,
+            format!("{key}-avatar"),
+            outer_radius,
+            avatar::tile(data.face, 48.0, (0.0, Color::TRANSPARENT), theme),
+        ),
+        _ => {
+            let ring_color = ring_color(theme, data.notice);
+            let border = match ring_color {
+                Some(c) => (2.0, c),
+                None => (1.0, theme.border.alpha(0.6)),
+            };
+            avatar::tile(data.face, 52.0, border, theme).key(format!("{key}-avatar"))
+        }
     };
-    let mut avatar_box = avatar::tile(data.face, 52.0, border, theme).key(format!("{key}-avatar"));
     if let Some(kind) = match data.notice {
         BotNotice::Compacting => Some(avatar::Ring::Compacting),
         BotNotice::Attention => Some(avatar::Ring::Attention),
@@ -390,7 +409,7 @@ pub fn bot_row<M>(
             theme,
             kind,
             format!("{key}-avatar-ring"),
-            (52.0_f32 * 0.23).round(),
+            outer_radius,
             avatar_box,
         );
     }

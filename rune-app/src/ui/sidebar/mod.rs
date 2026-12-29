@@ -207,6 +207,7 @@ pub fn face(bot: &Bot) -> avatar::Face<'_> {
         icon: &bot.icon,
         color: &bot.color,
         mood,
+        lively: false,
     }
 }
 

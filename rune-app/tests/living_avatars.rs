@@ -25,6 +25,7 @@ fn idle_thinking_sleepy_blink_timing_and_staggered_start() {
                 icon: st.icon,
                 color: "purple",
                 mood: st.mood,
+                lively: false,
             },
             56.0,
             &theme,
@@ -118,6 +119,7 @@ fn reduced_motion_and_static_kinds_do_not_animate() {
                 icon: st.icon,
                 color: "emerald",
                 mood: st.mood,
+                lively: false,
             },
             56.0,
             &theme,
@@ -183,6 +185,7 @@ fn layout_rects_identical_with_motion_on_and_off_and_no_state_updates() {
                     icon: "avatar:201",
                     color: "purple",
                     mood: avatar::Mood::Asking,
+                    lively: false,
                 },
                 56.0,
                 &theme,
@@ -279,6 +282,7 @@ fn idle_avatars_avoid_layers_whole_window_damage_and_cap_fps() {
                     icon,
                     color: "purple",
                     mood: avatar::Mood::Idle,
+                    lively: false,
                 },
                 28.0,
                 &theme,
@@ -348,8 +352,245 @@ fn idle_avatars_avoid_layers_whole_window_damage_and_cap_fps() {
         }
         let fps = drawn_frames as f64 / secs;
         assert!(
-            fps <= 15.0 + 1e-6,
-            "requested fps at rest must be <= 15.0, got {fps:.2} ({drawn_frames} frames in {secs}s)"
+            fps <= 30.0 + 1e-6,
+            "requested fps at rest must be <= 30.0, got {fps:.2} ({drawn_frames} frames in {secs}s)"
         );
     });
+}
+
+#[test]
+fn active_moods_animate_at_display_rate_not_15_fps() {
+    #[derive(Clone, Copy)]
+    struct St {
+        mood: avatar::Mood,
+    }
+    fn view(st: &St, _: &mut Cx<St>) -> El {
+        let theme = Theme::new(true);
+        col().w(120.0).h(120.0).child(avatar::view(
+            avatar::Face {
+                name: "Bot",
+                icon: "avatar:200",
+                color: "purple",
+                mood: st.mood,
+                lively: st.mood == avatar::Mood::Happy,
+            },
+            56.0,
+            &theme,
+        ))
+    }
+
+    // At 60 Hz display rate, a display-rate mood wakes every vsync (~60 fps), not every 67 ms (15 fps).
+    for mood in [
+        avatar::Mood::Thinking,
+        avatar::Mood::Asking,
+        avatar::Mood::Happy,
+        avatar::Mood::Sleepy,
+    ] {
+        let mut rt = App::new(AppSpec::without_init("rate", (120.0, 120.0), view))
+            .init(move || St { mood })
+            .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let mut drawn_frames = 0usize;
+        let secs = 0.5;
+        let vsyncs = (secs * 60.0) as usize;
+        for tick_idx in 1..=vsyncs {
+            let t_vsync = tick_idx as f64 / 60.0;
+            let due = rt.animating() || rt.wake_deadline().is_some_and(|d| d <= t_vsync + 1e-9);
+            if !due {
+                continue;
+            }
+            rt.frame(t_vsync - rt.clock());
+            drawn_frames += 1;
+        }
+        assert!(
+            rt.animating(),
+            "{mood:?} should request display-rate frames (animating == true)"
+        );
+        assert!(
+            drawn_frames >= 25,
+            "{mood:?} should animate at display rate (>=25 frames in 0.5s), got {drawn_frames}"
+        );
+    }
+}
+
+#[test]
+fn ring_animates_at_30_fps_without_layers() {
+    #[derive(Clone, Copy)]
+    struct St;
+    fn view(_: &St, _: &mut Cx<St>) -> El {
+        let theme = Theme::new(true);
+        col().w(120.0).h(120.0).child(avatar::ring(
+            &theme,
+            avatar::Ring::Compacting,
+            "ring-fps",
+            16.0,
+            el().size(56.0, 56.0),
+        ))
+    }
+
+    let mut rt = App::new(AppSpec::without_init("ring30", (120.0, 120.0), view))
+        .init(|| St)
+        .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let mut drawn_frames = 0usize;
+    let secs = 1.0;
+    let vsyncs = (secs * 60.0) as usize;
+    for tick_idx in 1..=vsyncs {
+        let t_vsync = tick_idx as f64 / 60.0;
+        let Some(deadline) = rt.wake_deadline() else {
+            continue;
+        };
+        if deadline > t_vsync + 1e-9 {
+            continue;
+        }
+        rt.frame(t_vsync - rt.clock());
+        drawn_frames += 1;
+        assert!(
+            !rt.has_layer_effects_in_chunks(),
+            "ring must not create layer effects"
+        );
+    }
+    assert!(
+        (25..=31).contains(&drawn_frames),
+        "ring should wake at ~30 fps, got {drawn_frames} frames in 1s"
+    );
+}
+
+#[test]
+fn snake_border_animates_without_layers_keeps_outer_size_and_stops_when_paused() {
+    #[derive(Clone, Copy)]
+    struct St {
+        kind: avatar::Snake,
+        motion: bool,
+    }
+    fn view(st: &St, _: &mut Cx<St>) -> El {
+        let mut theme = Theme::new(true);
+        theme.avatar_motion = st.motion;
+        col().w(120.0).h(120.0).items_start().child(avatar::snake(
+            &theme,
+            st.kind,
+            "snake-test",
+            12.0,
+            el().size(48.0, 48.0),
+        ))
+    }
+
+    for kind in [avatar::Snake::Working, avatar::Snake::Waiting] {
+        let mut rt_on = App::new(AppSpec::without_init("snake-on", (120.0, 120.0), view))
+            .init(move || St { kind, motion: true })
+            .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+        rt_on.frame(0.0);
+        let (r_on, _) = rt_on.presented("snake-test").expect("snake rect");
+        assert_eq!([r_on[2], r_on[3]], [52.0, 52.0], "{kind:?} outer size");
+        assert!(rt_on.animating(), "{kind:?} should animate at display rate");
+        assert!(
+            !rt_on.has_layer_effects_in_chunks(),
+            "{kind:?} must not use layer effects"
+        );
+        tick(&mut rt_on, 0.5, 1.0 / 60.0);
+        assert!(
+            !rt_on.has_layer_effects_in_chunks(),
+            "{kind:?} must not use layer effects while spinning"
+        );
+
+        let mut rt_off = App::new(AppSpec::without_init("snake-off", (120.0, 120.0), view))
+            .init(move || St {
+                kind,
+                motion: false,
+            })
+            .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+        rt_off.frame(0.0);
+        let (r_off, _) = rt_off.presented("snake-test").expect("paused snake rect");
+        assert_eq!(r_off, r_on, "{kind:?} size must match when paused");
+        assert!(
+            !rt_off.animating() && rt_off.wake_deadline().is_none(),
+            "{kind:?} must stay still when avatar_motion is false"
+        );
+    }
+}
+
+#[test]
+fn seventeen_idle_and_two_unread_bots_stay_at_30_fps() {
+    #[derive(Clone, Copy)]
+    struct St {
+        hovered: bool,
+    }
+    fn view(st: &St, _: &mut Cx<St>) -> El {
+        let theme = Theme::new(true);
+        let mut rows = col().w(320.0).gap(4.0);
+        for i in 0..19 {
+            let icon: &'static str = Box::leak(format!("avatar:{}", 200 + i).into_boxed_str());
+            let (mood, lively) = if i == 0 && st.hovered {
+                (avatar::Mood::Happy, true)
+            } else if i >= 17 {
+                (avatar::Mood::Happy, false)
+            } else {
+                (avatar::Mood::Idle, false)
+            };
+            rows = rows.child(row().key(format!("bot-row-{i}")).w_full().h(34.0).child(
+                avatar::view(
+                    avatar::Face {
+                        name: "Bot",
+                        icon,
+                        color: "purple",
+                        mood,
+                        lively,
+                    },
+                    28.0,
+                    &theme,
+                ),
+            ));
+        }
+        col()
+            .w(320.0)
+            .h(900.0)
+            .scroll(rune::ScrollSpec::default())
+            .child(rows)
+    }
+
+    let mut rt = App::new(AppSpec::without_init(
+        "idle17_unread2",
+        (320.0, 900.0),
+        view,
+    ))
+    .init(|| St { hovered: false })
+    .headless_runtime((320.0, 900.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    let mut drawn_frames = 0usize;
+    let secs = 10.0;
+    let vsyncs = (secs * 60.0) as usize;
+    for tick_idx in 1..=vsyncs {
+        let t_vsync = tick_idx as f64 / 60.0;
+        let due = rt.animating() || rt.wake_deadline().is_some_and(|d| d <= t_vsync + 1e-9);
+        if !due {
+            continue;
+        }
+        rt.frame(t_vsync - rt.clock());
+        drawn_frames += 1;
+        assert!(
+            !rt.has_layer_effects_in_chunks(),
+            "idle+unread avatars must not draw layers (t={:.3})",
+            rt.clock()
+        );
+        assert!(
+            !rt.animating(),
+            "idle+unread avatars must not keep animating at display rate: {:?}",
+            rt.animating_reasons()
+        );
+    }
+    let fps = drawn_frames as f64 / secs;
+    assert!(
+        fps <= 30.0 + 1e-6,
+        "requested fps for 17 idle + 2 unread must be <= 30.0, got {fps:.2} ({drawn_frames} frames in {secs}s)"
+    );
+
+    // Hovering one bot switches it to display rate (lively: true) without adding layers.
+    rt.update(|s, _| s.hovered = true);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.animating(), "hovered bot should animate at display rate");
+    assert!(
+        !rt.has_layer_effects_in_chunks(),
+        "hovered bot must not draw layers"
+    );
 }
