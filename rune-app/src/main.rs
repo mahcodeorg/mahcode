@@ -76,6 +76,12 @@ fn spec<S: 'static>(title: &'static str, view: fn(&S, &mut Cx<S>) -> El) -> AppS
 }
 
 fn main() {
+    // Scrolled content moves by whole pixels, as in a browser: between two pixels, thin card borders
+    // flicker on an ordinary screen. Macs have fine enough screens to glide.
+    if cfg!(not(target_os = "macos")) && std::env::var_os("RUNE_SCROLL_PIXEL_SNAP").is_none() {
+        // SAFETY: nothing else runs yet; Rune reads the variable later.
+        unsafe { std::env::set_var("RUNE_SCROLL_PIXEL_SNAP", "1") };
+    }
     let args = rune::extra_args();
     if args.iter().any(|a| a == "--gallery") {
         App::new(spec("mahcode gallery", gallery::view))

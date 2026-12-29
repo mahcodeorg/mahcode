@@ -5,6 +5,9 @@ use rune::{Color, El, LoopSpec, TextStyle, el, row, text};
 use super::super::Theme;
 use super::{EASE_LINEAR, SHIMMER_SECS, should_animate};
 
+/// Width of the highlight's soft edges.
+const EDGE: f32 = 40.0;
+
 /// Plain-data specification for [`shimmer`].
 #[derive(Clone, Debug)]
 pub struct Shimmer {
@@ -42,8 +45,9 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
         return base;
     }
     let hi_color = spec.highlight.unwrap_or(theme.accent);
-    // The clipped highlight window is half the text's width with a 0.5 fade on both sides,
-    // creating a soft peak (0 → 1 → 0) with no flat middle.
+    // The clipped highlight window is half the text's width with soft edges of `EDGE` points.
+    // `mask_fade_x` or `clip_rounded` here would draw a layer, and one layer makes Rune redraw
+    // the whole window on every frame.
     // Because the window is 0.5×W wide, its slide fractions are 2× the text's path:
     //   window:     [+2.0, 0.0] → [-3.0, 0.0]  (= +1.0×W → -1.5×W)
     //   upper_text: [-1.0, 0.0] → [+1.5, 0.0]  (= -1.0×W → +1.5×W)
@@ -62,14 +66,13 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .clip_rounded(0.0)
-        .mask_fade_x(0.5, 0.5)
+        .clip_fade_x(EDGE)
         .a11y_hidden()
         .looping(LoopSpec::slide(SHIMMER_SECS, [2.0, 0.0], [-3.0, 0.0]).easing(EASE_LINEAR))
         .child(upper_text);
     let overlay = row()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .clip_rounded(0.0)
+        .clip_fade_x(0.0)
         .a11y_hidden()
         .child(window)
         .child(el().grow(1.0).min_w(0.0));
@@ -79,7 +82,7 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
         .min_w(0.0)
         .max_w_full()
         .shrink_by(1.0)
-        .clip_rounded(0.0)
+        .clip_fade_x(0.0)
         .child(base)
         .child(overlay)
 }
