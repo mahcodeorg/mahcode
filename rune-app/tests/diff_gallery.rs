@@ -147,3 +147,133 @@ fn narrow_360px_layout_builds_without_panicking() {
     rt.frame(1.0 / 60.0);
     assert!(rt.find("d-edit-head").is_some());
 }
+
+#[test]
+fn closed_cards_build_no_diff_rows_and_opening_one_builds_only_that_one() {
+    use mahcode_app::model::diff::{DiffVerb, tool_diff_for};
+    use mahcode_app::ui::kit::Theme;
+    use mahcode_app::ui::kit::diff::{
+        DiffCardData, DiffCardStatus, DiffCardView, PreparedFileDiff, diff_card,
+    };
+    use rune::{Cx, El, col};
+    use serde_json::json;
+
+    struct State {
+        cards: Vec<DiffCardData>,
+        open: Vec<bool>,
+    }
+
+    let make = |i: usize| {
+        let content: String = (1..=60)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let diff = tool_diff_for(
+            "write",
+            &json!({ "path": format!("f{i}.txt"), "content": content }),
+        )
+        .unwrap();
+        DiffCardData {
+            key: format!("cc-{i}"),
+            verb: DiffVerb::Write,
+            status: DiffCardStatus::Done,
+            replace_all: false,
+            stats: diff.stats,
+            files: diff
+                .files
+                .iter()
+                .map(PreparedFileDiff::from_model)
+                .collect(),
+            output: None,
+            raw_args: "{}".to_owned(),
+        }
+    };
+
+    fn view(s: &State, cx: &mut Cx<State>) -> El {
+        let theme = Theme::new(cx.env().system_dark);
+        let mut c = col().w(800.0);
+        for (i, card) in s.cards.iter().enumerate() {
+            c = c.child(diff_card(
+                &theme,
+                DiffCardView {
+                    data: card,
+                    open: s.open[i],
+                    animating: false,
+                    raw_open: false,
+                    show_all_files: &[false],
+                    touch: false,
+                    show_all_badge: true,
+                    placeholder_rows: None,
+                },
+                move |st: &mut State| st.open[i] = !st.open[i],
+                |_: &mut State| {},
+                |_: &mut State, _| {},
+            ));
+        }
+        c
+    }
+
+    let cards: Vec<_> = (0..20).map(make).collect();
+    let mut rt = Runtime::new(
+        State {
+            cards,
+            open: vec![false; 20],
+        },
+        view,
+        (900.0, 900.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(1.0 / 60.0);
+    for i in 0..20 {
+        assert!(
+            rt.find(&format!("cc-{i}-f0")).is_none(),
+            "closed card {i} built diff rows"
+        );
+    }
+
+    rt.click("cc-0-head");
+    rt.frame(1.0 / 60.0);
+    assert!(
+        rt.find("cc-0-f0").is_some(),
+        "opened card 0 should build its diff"
+    );
+    for i in 1..20 {
+        assert!(
+            rt.find(&format!("cc-{i}-f0")).is_none(),
+            "closed card {i} built diff rows"
+        );
+    }
+}
+
+#[test]
+fn short_diff_renders_cleanly_at_360_700_and_1100_without_sideways_scroll() {
+    for w in [360.0, 700.0, 1100.0] {
+        let mut rt = make_rt(true, (w, 900.0));
+        let (x, y) = rt.find("d-edit-f0-xscroll").expect("edit xscroll");
+        let before_x = rt.find("d-edit-f0-scroll-area").unwrap().0;
+        rt.wheel_xy(x, y, -200.0, 0.0);
+        rt.frame(1.0 / 60.0);
+        let after_x = rt.find("d-edit-f0-scroll-area").unwrap().0;
+        assert_eq!(before_x, after_x, "width {w}: short diff must not shift");
+    }
+}
+
+#[test]
+fn long_line_with_cyrillic_cjk_and_emoji_is_not_truncated() {
+    use mahcode_app::model::diff::tool_diff_for;
+    use mahcode_app::ui::kit::diff::PreparedFileDiff;
+    use serde_json::json;
+
+    let old = "привет 世界 🚀 alpha beta gamma delta";
+    let new = "привет 世界 🎉 alpha beta gamma delta 日本語 тест";
+    let diff = tool_diff_for(
+        "edit",
+        &json!({ "path": "i18n.txt", "old_string": old, "new_string": new }),
+    )
+    .unwrap();
+    let prep = PreparedFileDiff::from_model(&diff.files[0]);
+    assert!(prep.rows.iter().any(|r| match r {
+        mahcode_app::ui::kit::diff::PreparedRow::Line { display_text, .. } => display_text == new,
+        _ => false,
+    }));
+}

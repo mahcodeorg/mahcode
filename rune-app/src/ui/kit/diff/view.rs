@@ -1,23 +1,24 @@
 //! Unified git-style diff view for one file: fixed line-number & marker gutter,
-//! horizontally scrollable code column, syntax colours, word marks, and 60-row preview.
+//! horizontally scrollable code column, full-width row tints, sticky separator labels,
+//! syntax colours, word marks, and 60-row preview.
 
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{Color, El, IntoPressHandler, TextStyle, col, el, rich, row, text};
+use rune::{Color, El, IntoPressHandler, TextStyle, col, el, rich_shared, row, text};
 
 use crate::model::diff::DiffKind;
 
 use super::super::theme::{size, space};
 use super::super::{Theme, focusable};
 use super::palette::DiffPalette;
-use super::prepare::{PreparedFileDiff, PreparedRow, build_line_spans};
+use super::prepare::{PreparedFileDiff, PreparedRow};
 
 /// Rows shown before the "Show N more lines" button.
 pub const DIFF_PREVIEW_ROWS: usize = 60;
 /// Exact row height: 12px mono * 1.6 line height = 19.2px.
 pub const ROW_HEIGHT: f32 = 19.2;
-/// Approximate advance width of one JetBrains Mono 12px character in points.
+/// Advance width estimate for JetBrains Mono 12px used only for gutter column widths.
 const CHAR_W: f32 = 7.22;
 const VIEW_RADIUS: f32 = 8.0;
 const MARKER_W: f32 = 2.5 * CHAR_W;
@@ -55,8 +56,6 @@ pub struct DiffViewProps<'a> {
     pub file: &'a Rc<PreparedFileDiff>,
     pub show_all: bool,
     pub dimmed: bool,
-    /// Minimum pixel width allocated for the code column scroll content (for full-width row fills).
-    pub min_code_width: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -64,13 +63,28 @@ struct RowMetrics {
     gutter_w: f32,
     old_w: f32,
     new_w: f32,
-    code_w: f32,
+    dark: bool,
     panel: Color,
     canvas: Color,
     fg: Color,
     faint: Color,
     muted: Color,
     palette: DiffPalette,
+}
+
+fn build_bg_row(idx: usize, row_data: &PreparedRow, m: &RowMetrics) -> El {
+    let fill = match row_data {
+        PreparedRow::Sep { .. } => m.panel,
+        PreparedRow::Line { kind, .. } => match kind {
+            DiffKind::Add => m.palette.add_bg,
+            DiffKind::Del => m.palette.del_bg,
+            DiffKind::Context => Color::TRANSPARENT,
+        },
+    };
+    el().key(format!("b-{idx}"))
+        .w_full()
+        .h(ROW_HEIGHT)
+        .fill(fill)
 }
 
 fn build_gutter_row(idx: usize, row_data: &PreparedRow, m: &RowMetrics, mono: &TextStyle) -> El {
@@ -138,51 +152,47 @@ fn build_code_row(
     m: &RowMetrics,
     mono: &TextStyle,
     sep_font: &TextStyle,
-    include_sep_label: bool,
+    inline_sep: bool,
 ) -> El {
     let key = format!("c-{idx}");
     match row_data {
         PreparedRow::Sep { label } => {
-            let mut r = row()
-                .key(key)
-                .w(m.code_w)
-                .h(ROW_HEIGHT)
-                .fill(m.panel)
-                .center_y();
-            if include_sep_label {
-                r = r.px(space::M).child(
-                    text(label.clone())
-                        .font(*sep_font)
-                        .color(m.muted)
-                        .truncate(),
-                );
+            let mut r = row().key(key).h(ROW_HEIGHT).fill(m.panel).center_y();
+            if inline_sep {
+                r = r
+                    .px(space::M)
+                    .child(text(label.clone()).font(*sep_font).color(m.muted).nowrap());
             }
             r
         }
         PreparedRow::Line {
             kind,
             display_text,
-            word_ranges,
-            tokens,
+            spans_dark,
+            spans_light,
             ..
         } => {
-            let (line_bg, word_bg) = match kind {
-                DiffKind::Add => (m.palette.add_bg, Some(m.palette.add_word)),
-                DiffKind::Del => (m.palette.del_bg, Some(m.palette.del_word)),
-                DiffKind::Context => (Color::TRANSPARENT, None),
+            let line_bg = match kind {
+                DiffKind::Add => m.palette.add_bg,
+                DiffKind::Del => m.palette.del_bg,
+                DiffKind::Context => Color::TRANSPARENT,
             };
-            let spans = build_line_spans(display_text, tokens, word_ranges, word_bg, &m.palette);
+            let spans = if m.dark {
+                Rc::clone(spans_dark)
+            } else {
+                Rc::clone(spans_light)
+            };
             let code_el = if display_text.is_empty() {
                 text("\u{200b}").font(*mono).color(m.fg)
             } else {
-                rich(display_text.clone(), spans)
+                rich_shared(display_text.clone(), spans)
                     .font(*mono)
                     .color(m.fg)
                     .nowrap()
+                    .selectable(true)
             };
             row()
                 .key(key)
-                .w(m.code_w)
                 .h(ROW_HEIGHT)
                 .pr(space::L)
                 .fill(line_bg)
@@ -236,13 +246,12 @@ where
         0.0
     };
     let gutter_w = old_w + new_w + MARKER_W;
-    let code_w = ((file.max_cols as f32 * CHAR_W) + space::L).max(props.min_code_width);
 
     let metrics = RowMetrics {
         gutter_w,
         old_w,
         new_w,
-        code_w,
+        dark: theme.dark,
         panel: theme.panel,
         canvas: theme.canvas,
         fg: theme.fg,
@@ -254,10 +263,20 @@ where
     let sep_font = sep_style();
     let virtualize = visible_len > 120;
 
+    // Background layer fills the full width at any viewport size without inflating scroll width.
+    let mut bg_col = col().w_full().py(2.0);
     let mut gutter_col = col().w(gutter_w).shrink_by(0.0).py(2.0);
-    let mut code_col = col().w(code_w).py(2.0);
+    let mut code_col = col().py(2.0).items_start();
+    let mut sticky_seps: Vec<(usize, String)> = Vec::new();
 
     if virtualize {
+        let fb_file = Rc::clone(file);
+        bg_col = bg_col.virtual_rows::<S>(
+            visible_len,
+            ROW_HEIGHT,
+            |_, i| Cow::Owned(format!("b-{i}")),
+            move |_, i| build_bg_row(i, &fb_file.rows[i], &metrics),
+        );
         let fg_file = Rc::clone(file);
         gutter_col = gutter_col.virtual_rows::<S>(
             visible_len,
@@ -274,9 +293,13 @@ where
         );
     } else {
         for (idx, row_data) in file.rows[..visible_len].iter().enumerate() {
+            if let PreparedRow::Sep { label } = row_data {
+                sticky_seps.push((idx, label.clone()));
+            }
+            bg_col = bg_col.child(build_bg_row(idx, row_data, &metrics));
             gutter_col = gutter_col.child(build_gutter_row(idx, row_data, &metrics, &mono));
             code_col = code_col.child(build_code_row(
-                idx, row_data, &metrics, &mono, &sep_font, true,
+                idx, row_data, &metrics, &mono, &sep_font, false,
             ));
         }
     }
@@ -286,6 +309,7 @@ where
         .w_full()
         .min_w(0.0)
         .items_start()
+        .child(bg_col.pin(Some(0.0), Some(0.0), Some(0.0), None).inert())
         .child(gutter_col)
         .child(
             col()
@@ -295,6 +319,21 @@ where
                 .scroll_x()
                 .child(code_col),
         );
+
+    // Sticky separator labels sit outside the sideways scroller (pin: left, top, right, bottom).
+    for (idx, label) in sticky_seps {
+        let top = 2.0 + idx as f32 * ROW_HEIGHT;
+        body = body.child(
+            row()
+                .pin(Some(0.0), Some(top), Some(0.0), None)
+                .h(ROW_HEIGHT)
+                .px(space::M)
+                .fill(theme.panel)
+                .center_y()
+                .inert()
+                .child(text(label).font(sep_font).color(theme.muted).truncate()),
+        );
+    }
 
     if props.dimmed {
         body = body.opacity(0.55);

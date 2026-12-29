@@ -12,6 +12,7 @@ use crate::model::diff::{
     word_diff,
 };
 
+use super::super::Theme;
 use super::palette::DiffPalette;
 
 /// Above this character count on one side, syntax highlighting is skipped.
@@ -40,6 +41,9 @@ pub enum PreparedRow {
         word_ranges: Vec<(usize, usize)>,
         /// Byte ranges in `display_text` with syntax token kinds.
         tokens: Vec<TokenRun>,
+        /// Pre-resolved Rune spans for dark and light themes (zero per-frame allocation).
+        spans_dark: Rc<[Span]>,
+        spans_light: Rc<[Span]>,
     },
 }
 
@@ -90,6 +94,8 @@ impl PreparedFileDiff {
             apply_side_highlights(lang, &new_texts, &new_indices, &mut per_line_tokens);
         }
 
+        let dark_palette = DiffPalette::for_theme(&Theme::new(true));
+        let light_palette = DiffPalette::for_theme(&Theme::new(false));
         let mut rows = Vec::new();
         let mut flat_idx = 0usize;
         let mut max_old = 0usize;
@@ -122,11 +128,11 @@ impl PreparedFileDiff {
                 }
                 let (display_text, map) = expand_tabs_with_map(&line.text);
                 max_cols = max_cols.max(display_cols(&display_text));
-                let word_ranges = raw_word_ranges
+                let word_ranges: Vec<(usize, usize)> = raw_word_ranges
                     .into_iter()
                     .filter_map(|(a, b)| map_range(&map, a, b))
                     .collect();
-                let tokens = std::mem::take(&mut per_line_tokens[flat_idx])
+                let tokens: Vec<TokenRun> = std::mem::take(&mut per_line_tokens[flat_idx])
                     .into_iter()
                     .filter_map(|tr| {
                         map_range(&map, tr.range.start, tr.range.end).map(|(s, e)| TokenRun {
@@ -136,6 +142,27 @@ impl PreparedFileDiff {
                     })
                     .collect();
 
+                let (dark_word_bg, light_word_bg) = match line.kind {
+                    DiffKind::Add => (Some(dark_palette.add_word), Some(light_palette.add_word)),
+                    DiffKind::Del => (Some(dark_palette.del_word), Some(light_palette.del_word)),
+                    DiffKind::Context => (None, None),
+                };
+                let spans_dark: Rc<[Span]> = build_line_spans(
+                    &display_text,
+                    &tokens,
+                    &word_ranges,
+                    dark_word_bg,
+                    &dark_palette,
+                )
+                .into();
+                let spans_light: Rc<[Span]> = build_line_spans(
+                    &display_text,
+                    &tokens,
+                    &word_ranges,
+                    light_word_bg,
+                    &light_palette,
+                )
+                .into();
                 rows.push(PreparedRow::Line {
                     kind: line.kind,
                     old_no: line.old_no,
@@ -143,6 +170,8 @@ impl PreparedFileDiff {
                     display_text,
                     word_ranges,
                     tokens,
+                    spans_dark,
+                    spans_light,
                 });
                 flat_idx += 1;
             }

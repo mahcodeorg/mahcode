@@ -53,10 +53,12 @@ fn bench_view(state: &BenchState, cx: &mut Cx<BenchState>) -> El {
             DiffCardView {
                 data: card,
                 open: true,
+                animating: false,
                 raw_open: false,
                 show_all_files: &show,
                 touch: false,
-                min_code_width: 640.0,
+                show_all_badge: true,
+                placeholder_rows: None,
             },
             |_: &mut BenchState| {},
             |_: &mut BenchState| {},

@@ -3,15 +3,14 @@
 use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
-use rune::{El, IntoPressHandler, Spring, col, row, text};
-use rune_kit::Spinner;
+use rune::{El, IntoPressHandler, Spring, col, el, row, text};
 
 use crate::model::diff::{DiffStats, DiffVerb, FileStatus, short_path};
 
 use super::super::theme::{radius, size, space};
-use super::super::{Theme, focusable, icons};
+use super::super::{Theme, dot, focusable, icons};
 use super::prepare::PreparedFileDiff;
-use super::view::{DiffViewProps, diff_view};
+use super::view::{DiffViewProps, ROW_HEIGHT, diff_view};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffCardStatus {
@@ -79,11 +78,7 @@ fn status_badge_label(status: FileStatus) -> Option<&'static str> {
 
 fn status_icon(theme: &Theme, status: DiffCardStatus) -> El {
     match status {
-        DiffCardStatus::Running => Spinner::new()
-            .size(14.0)
-            .color(theme.working)
-            .essential(true)
-            .build(&theme.kit),
+        DiffCardStatus::Running => dot(theme.working, 6.0).label("Running"),
         DiffCardStatus::Done => icons::view(&icons::TICK, 14.0, theme.success),
         DiffCardStatus::Failed => icons::view(&icons::CLOSE, 14.0, theme.danger),
     }
@@ -92,10 +87,17 @@ fn status_icon(theme: &Theme, status: DiffCardStatus) -> El {
 pub struct DiffCardView<'a> {
     pub data: &'a DiffCardData,
     pub open: bool,
+    /// True while a fold/unfold animation is in flight so content stays mounted during close
+    /// and the chevron rotates. When false at rest, closed cards build only the header and
+    /// open/closed chevrons draw untransformed icons for fast scroll-only frames.
+    pub animating: bool,
     pub raw_open: bool,
     pub show_all_files: &'a [bool],
     pub touch: bool,
-    pub min_code_width: f32,
+    /// When false (below 640 px), the `"all"` badge for `replace_all` is hidden.
+    pub show_all_badge: bool,
+    /// If set, displays a placeholder of this estimated row height while a large diff prepares.
+    pub placeholder_rows: Option<usize>,
 }
 
 /// Renders a collapsible diff card with animated height and rotating chevron.
@@ -168,7 +170,7 @@ where
                 .truncate_head(),
         );
 
-    if data.replace_all {
+    if data.replace_all && view.show_all_badge {
         header = header.child(
             row()
                 .shrink_by(0.0)
@@ -184,13 +186,34 @@ where
         );
     }
 
-    let chevron = icons::view(&icons::CHEVRON_RIGHT, 16.0, theme.faint)
-        .rotate(if view.open { FRAC_PI_2 } else { 0.0 })
-        .rotate_motion(Spring::SMOOTH);
+    let chevron = if view.animating {
+        icons::view(&icons::CHEVRON_RIGHT, 16.0, theme.faint)
+            .rotate(if view.open { FRAC_PI_2 } else { 0.0 })
+            .rotate_motion(Spring::SMOOTH)
+    } else if view.open {
+        icons::view(&icons::CHEVRON_DOWN, 16.0, theme.faint)
+    } else {
+        icons::view(&icons::CHEVRON_RIGHT, 16.0, theme.faint)
+    };
 
     header = header
         .child(diff_stats_badge(theme, data.stats))
         .child(chevron);
+
+    let frame = col()
+        .key(data.key.clone())
+        .w_full()
+        .min_w(0.0)
+        .radius(radius::M)
+        .clip_rounded(radius::M)
+        .fill(theme.panel)
+        .border(1.0, border_color)
+        .child(header);
+
+    // Closed and settled: build only the header.
+    if !view.open && !view.animating {
+        return frame;
+    }
 
     let mut body = col()
         .w_full()
@@ -229,47 +252,57 @@ where
         );
     }
 
-    for (i, file) in data.files.iter().enumerate() {
-        let show_all = view.show_all_files.get(i).copied().unwrap_or(false);
-        let mut block = col().w_full().min_w(0.0).gap(space::XS);
-        if multi {
-            let name = if file.path.is_empty() {
-                "(unknown file)".to_owned()
-            } else {
-                file.path.clone()
-            };
-            let mut fh = row().w_full().min_w(0.0).gap(space::S).center_y().child(
-                text(name)
-                    .font(theme.mono(size::SMALL))
-                    .color(theme.fg)
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .truncate_head(),
-            );
-            if let Some(badge) = status_badge_label(file.status) {
-                fh = fh.child(
-                    text(badge)
-                        .font(theme.mono(size::TINY))
-                        .color(theme.faint)
-                        .shrink_by(0.0),
+    if let Some(rows_est) = view.placeholder_rows {
+        let est_h = (rows_est as f32 * ROW_HEIGHT + 4.0).max(36.0);
+        body = body.child(
+            el().w_full()
+                .h(est_h)
+                .radius(8.0)
+                .fill(theme.canvas)
+                .border(1.0, theme.border.alpha(0.65)),
+        );
+    } else {
+        for (i, file) in data.files.iter().enumerate() {
+            let show_all = view.show_all_files.get(i).copied().unwrap_or(false);
+            let mut block = col().w_full().min_w(0.0).gap(space::XS);
+            if multi {
+                let name = if file.path.is_empty() {
+                    "(unknown file)".to_owned()
+                } else {
+                    file.path.clone()
+                };
+                let mut fh = row().w_full().min_w(0.0).gap(space::S).center_y().child(
+                    text(name)
+                        .font(theme.mono(size::SMALL))
+                        .color(theme.fg)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate_head(),
                 );
+                if let Some(badge) = status_badge_label(file.status) {
+                    fh = fh.child(
+                        text(badge)
+                            .font(theme.mono(size::TINY))
+                            .color(theme.faint)
+                            .shrink_by(0.0),
+                    );
+                }
+                fh = fh.child(diff_stats_badge(theme, file.stats));
+                block = block.child(fh);
             }
-            fh = fh.child(diff_stats_badge(theme, file.stats));
-            block = block.child(fh);
+            let cb = on_show_more.clone();
+            block = block.child(diff_view::<S, _>(
+                theme,
+                DiffViewProps {
+                    key: &format!("{}-f{i}", data.key),
+                    file,
+                    show_all,
+                    dimmed: is_error,
+                },
+                move |state: &mut S| cb(state, i),
+            ));
+            body = body.child(block);
         }
-        let cb = on_show_more.clone();
-        block = block.child(diff_view::<S, _>(
-            theme,
-            DiffViewProps {
-                key: &format!("{}-f{i}", data.key),
-                file,
-                show_all,
-                dimmed: is_error,
-                min_code_width: view.min_code_width,
-            },
-            move |state: &mut S| cb(state, i),
-        ));
-        body = body.child(block);
     }
 
     let mut footer = row().w_full().min_w(0.0).gap(space::M).center_y();
@@ -344,21 +377,12 @@ where
         body = body.inert();
     }
 
-    col()
-        .key(data.key.clone())
-        .w_full()
-        .min_w(0.0)
-        .radius(radius::M)
-        .clip_rounded(radius::M)
-        .fill(theme.panel)
-        .border(1.0, border_color)
-        .child(header)
-        .child(
-            col()
-                .key(format!("{}-body", data.key))
-                .w_full()
-                .min_w(0.0)
-                .animated_height_auto(view.open, Spring::SMOOTH)
-                .child(body),
-        )
+    frame.child(
+        col()
+            .key(format!("{}-body", data.key))
+            .w_full()
+            .min_w(0.0)
+            .animated_height_auto(view.open, Spring::SMOOTH)
+            .child(body),
+    )
 }

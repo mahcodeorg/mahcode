@@ -8,6 +8,7 @@ use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, row, text};
 use super::kit::{self, Card, Disclosure, Prose, Theme, Tone, avatar, icons, size, space};
 
 pub mod diffs;
+mod diffs_samples;
 mod panels;
 mod picks;
 mod settings;
