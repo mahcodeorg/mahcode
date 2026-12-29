@@ -198,20 +198,25 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
     if !can_inspect && (busy || bot.running()) {
         compact = compact.disabled(true).opacity(0.45);
     }
-    let mut meter = col().key("section-context").w_full().px(4.0).gap(6.0).child(
-        row()
-            .w_full()
-            .gap(space::S)
-            .center_y()
-            .child(
-                rune::text(format!("Context: {figure}"))
-                    .font(theme.text(size::TINY, 500.0))
-                    .color(theme.muted)
-                    .grow(1.0)
-                    .truncate(),
-            )
-            .child(compact),
-    );
+    let mut meter = col()
+        .key("section-context")
+        .w_full()
+        .px(4.0)
+        .gap(6.0)
+        .child(
+            row()
+                .w_full()
+                .gap(space::S)
+                .center_y()
+                .child(
+                    rune::text(format!("Context: {figure}"))
+                        .font(theme.text(size::TINY, 500.0))
+                        .color(theme.muted)
+                        .grow(1.0)
+                        .truncate(),
+                )
+                .child(compact),
+        );
     if let Some(ratio) = ratio {
         let fill = context_bar_color(theme, ratio);
         meter = meter.child(
@@ -397,7 +402,9 @@ pub fn bot_context(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
     let failure = if updating {
         data.error
     } else {
-        data.data.and_then(|c| c.last_error.as_deref()).or(data.error)
+        data.data
+            .and_then(|c| c.last_error.as_deref())
+            .or(data.error)
     };
     let mut header = row()
         .w_full()
@@ -418,9 +425,11 @@ pub fn bot_context(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
                 .shrink_by(0.0),
         );
     }
-    header = header
-        .child(rune::el().grow(1.0))
-        .child(icons::view(&icons::CHEVRON_RIGHT, 13.0, theme.faint));
+    header = header.child(rune::el().grow(1.0)).child(icons::view(
+        &icons::CHEVRON_RIGHT,
+        13.0,
+        theme.faint,
+    ));
     let summary = if let Some(context) = data.data {
         let active = context
             .items
@@ -440,17 +449,13 @@ pub fn bot_context(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
     } else {
         ("Loading…".to_owned(), theme.faint)
     };
-    let mut inner = col()
-        .w_full()
-        .gap(2.0)
-        .child(header)
-        .child(
-            rune::text(summary.0)
-                .font(theme.text(size::SMALL, 400.0))
-                .color(summary.1)
-                .truncate()
-                .w_full(),
-        );
+    let mut inner = col().w_full().gap(2.0).child(header).child(
+        rune::text(summary.0)
+            .font(theme.text(size::SMALL, 400.0))
+            .color(summary.1)
+            .truncate()
+            .w_full(),
+    );
     if let Some(context) = data.data {
         if context.building {
             let mut words =
@@ -576,10 +581,14 @@ pub fn schedules(s: &State, bot: &Bot, theme: &Theme) -> El {
                 .color(theme.accent)
                 .shrink_by(0.0),
         );
-    let mut block = col()
-        .w_full()
-        .gap(2.0)
-        .child(row().w_full().gap(4.0).center_y().child(main_btn).child(add_btn));
+    let mut block = col().w_full().gap(2.0).child(
+        row()
+            .w_full()
+            .gap(4.0)
+            .center_y()
+            .child(main_btn)
+            .child(add_btn),
+    );
     if let Some(error) = data.error {
         let retry = Want::Schedules(bot.id.clone());
         block = block.child(kit::error(

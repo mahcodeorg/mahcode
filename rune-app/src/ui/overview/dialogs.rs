@@ -79,7 +79,14 @@ fn list(s: &State, theme: &Theme, reduced_motion: bool) -> Option<El> {
         rows = rows.child(kit::note(theme, message, theme.faint).padding(space::L));
     }
     for session in found {
-        rows = rows.child(session_entry(s, theme, session, "all-", reduced_motion, false));
+        rows = rows.child(session_entry(
+            s,
+            theme,
+            session,
+            "all-",
+            reduced_motion,
+            false,
+        ));
     }
     let body = col()
         .w_full()

@@ -180,7 +180,14 @@ pub fn sessions(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Op
         }
         body
     });
-    Some(col().key("section-sessions").w_full().gap(2.0).child(header).child(body))
+    Some(
+        col()
+            .key("section-sessions")
+            .w_full()
+            .gap(2.0)
+            .child(header)
+            .child(body),
+    )
 }
 
 struct Server<'a> {
@@ -541,5 +548,12 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
         );
     }
     header = header.child(refresh);
-    Some(col().key("section-quota").w_full().gap(2.0).child(header).child(body))
+    Some(
+        col()
+            .key("section-quota")
+            .w_full()
+            .gap(2.0)
+            .child(header)
+            .child(body),
+    )
 }
