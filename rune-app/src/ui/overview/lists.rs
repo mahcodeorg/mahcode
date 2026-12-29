@@ -336,7 +336,7 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
     };
     let body = loaded(theme, "mcp", &data, retry, |_| {
         if rows.is_empty() {
-            return kit::note(theme, "No servers configured", theme.faint);
+            return kit::note(theme, "No servers configured", theme.faint).px(4.0);
         }
         let mut ordered: Vec<&Server<'_>> = rows.iter().collect();
         ordered.sort_by_key(|r| r.kind == McpKind::Disabled);
@@ -415,7 +415,8 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             &icons::REFRESH,
             &format!("Refresh {}", provider.title()),
             move |s: &mut State| s.request(want.clone()),
-        );
+        )
+        .size(24.0, 24.0);
         if data.loading {
             button = button.disabled(true).opacity(0.4);
         }
@@ -528,7 +529,7 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
     let mut header = row()
         .w_full()
         .h(28.0)
-        .px(4.0)
+        .pl(4.0)
         .gap(space::S)
         .center_y()
         .child(icons::view(&icons::GAUGE, 14.0, theme.muted))

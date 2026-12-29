@@ -120,7 +120,7 @@ fn fixtures(name: &str, long_names: bool, many_sessions: bool) -> Source {
     write("sessions.json", Value::Array(sessions));
     write(
         "automations_b1.json",
-        json!([
+        json!({"automations": [
             {
                 "id": "a1",
                 "name": "Morning check",
@@ -142,7 +142,7 @@ fn fixtures(name: &str, long_names: bool, many_sessions: bool) -> Source {
                 "next_run_at": "2026-12-30T20:00:00Z",
                 "target_bot_id": "b1"
             }
-        ]),
+        ]}),
     );
     write(
         "context_b1.json",
@@ -298,6 +298,9 @@ impl Harness {
 #[test]
 fn overview_content_height_is_compact_with_quota_loaded() {
     let h = Harness::new("oc-height", WIDE, false, false);
+    let schedules = h.rt.state.overview.store.schedules("b1");
+    assert_eq!(schedules.data.map(|list| list.len()), Some(2));
+    assert!(schedules.error.is_none());
     let content = h
         .rect("overview-content")
         .expect("overview-content present");
