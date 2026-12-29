@@ -15,6 +15,15 @@ Order: P1 first, then P2, P3, P4. Inside a group any order; items that touch dif
 - [ ] **5. Copy** a whole message and a code block. Web: `ui/CopyButton.tsx`, `Transcript.tsx`, `Markdown.tsx`.
 - [ ] **6. Live thinking** in the chat: "Thinking" with its last line while it runs, "Thought for 8s" after, unfolds. Web: `ThinkingBlock.tsx`, `tools/QuietToolGroup.tsx`.
 
+## Window layout, first (nchanged, 2026-12-30): right after item 1, before the rest of P1
+
+The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `shell/AppShell`. Hand it over with pictures of web and app side by side, wide and 390, with the same invented data.
+
+- [ ] **L1. Frame:** item 7 (rail with Auto, Memory, Settings), the header bar (`HeaderBar`: title, buttons for the left menu and the right side) and the phone drawer (item 31). Settings can be reached with one click from every screen. Controls whose target does not exist yet stay out.
+- [ ] **L2. Left menu:** compare every row, header and space with `WorkspaceSidebarPane.tsx` and `sidebar/*`; footer (`SidebarFooter.tsx`), width by dragging (part of item 22), pinned strip (part of item 23).
+- [ ] **L3. Status bar** (item 17).
+- [ ] **L4. Tabs and split view, right panel** (items 28 and 29): moved up from P4, a short plan first.
+
 ## P2: the left side and the daily tools
 
 - [ ] **7. Rail at the far left** (wide windows): Auto, Memory, Settings as coloured tiles with labels, as in web commit `172f7770`. Narrow windows: in the menu's footer (`layout/SidebarFooter.tsx`).
