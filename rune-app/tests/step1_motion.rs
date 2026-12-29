@@ -217,7 +217,8 @@ fn shimmer_counter_slide_keeps_texts_aligned() {
 
 #[test]
 fn shimmer_truncated_and_short_match_base_edge_and_width() {
-    fn view(words: &String, _: &mut Cx<String>) -> El {
+    struct ShimmerText(String);
+    fn view(words: &ShimmerText, _: &mut Cx<ShimmerText>) -> El {
         let theme = Theme::new(true);
         col().w(400.0).h(60.0).child(shimmer(
             &theme,
@@ -229,19 +230,16 @@ fn shimmer_truncated_and_short_match_base_edge_and_width() {
                 active: true,
                 reduced_motion: false,
             },
-            words,
+            &words.0,
         ))
     }
 
     let long_text = "Reading very long path segments across the workspace directory ".repeat(5);
     assert!(long_text.len() >= 300);
 
-    for (label, words) in [
-        ("long", long_text),
-        ("short", "Aligned letters".to_owned()),
-    ] {
+    for (label, words) in [("long", long_text), ("short", "Aligned letters".to_owned())] {
         let mut rt = App::new(AppSpec::without_init("shim_w", (400.0, 60.0), view))
-            .init(move || words.clone())
+            .init(move || ShimmerText(words.clone()))
             .headless_runtime((400.0, 60.0), Env::new(true, 1.0));
         rt.frame(0.0);
         for step in 0..5 {

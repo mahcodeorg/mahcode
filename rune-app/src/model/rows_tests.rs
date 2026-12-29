@@ -347,7 +347,11 @@ fn running_turn_keeps_text_and_commands_in_order() {
     b.tool_calls = vec![call("b1", Some("ok"), false)];
     let c = msg("c", Role::Assistant, "All done.");
 
-    let before_c = build(&[msg("u", Role::User, "go"), a.clone(), b.clone()], true, &[]);
+    let before_c = build(
+        &[msg("u", Role::User, "go"), a.clone(), b.clone()],
+        true,
+        &[],
+    );
     assert_eq!(
         keys(&before_c),
         ["day-u", "u", "turn:u", "a", "group:a:a1", "b", "b:b1"]

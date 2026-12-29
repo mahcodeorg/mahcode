@@ -1,7 +1,9 @@
 //! The message box: a panel that glows while it has the keyboard, a growing text field and a
 //! toolbar with what to the left and the action button to the right.
 
-use rune::{Color, El, IntoPressHandler, Shadow, TextEdit, TextStyle, Tx, col, row, text, text_input};
+use rune::{
+    Color, El, IntoPressHandler, Shadow, TextEdit, TextStyle, Tx, col, row, text, text_input,
+};
 
 use super::theme::{radius, size, space};
 use super::{Theme, focusable, icons, placeholder};
