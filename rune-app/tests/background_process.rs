@@ -348,6 +348,7 @@ fn finished_ok_failed_live_events_and_stale_running_reply() {
             tool_call_id: Some("c_kill".into()),
             detached: false,
             exit_code: None,
+            ..Default::default()
         },
     });
     assert!(h.rt.state.chats["s1"].revision > rev_before);
@@ -369,6 +370,7 @@ fn finished_ok_failed_live_events_and_stale_running_reply() {
             tool_call_id: Some("c_kill".into()),
             detached: false,
             exit_code: None,
+            ..Default::default()
         },
     });
     assert!(h.rt.state.chats["s1"].revision > rev_mid);
@@ -389,6 +391,7 @@ fn finished_ok_failed_live_events_and_stale_running_reply() {
                 tool_call_id: Some("c_kill".into()),
                 detached: false,
                 exit_code: None,
+                ..Default::default()
             }]),
         });
     });

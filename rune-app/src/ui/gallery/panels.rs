@@ -27,6 +27,7 @@ fn head<'a>(icon: &'static rune::Icon, title: &'a str) -> Head<'a> {
         icon,
         title,
         count: None,
+        extra: None,
         note: None,
         summary: None,
     }

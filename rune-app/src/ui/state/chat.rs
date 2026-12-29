@@ -53,6 +53,10 @@ pub struct Chat {
     pub background_subagents: Vec<crate::model::activity::BackgroundSubagent>,
     /// Running background processes reported via `process_started` / `process_finished`.
     pub background_processes: Vec<crate::model::activity::BackgroundProcess>,
+    /// All known background processes and their latest live output tails.
+    pub processes: crate::model::processes::Processes,
+    /// When the in-flight `GET /api/sessions/{id}/processes` request started (minus clock margin).
+    pub processes_requested_at_ms: Option<i64>,
     /// Status and exit code for every known process (running or finished), keyed by `tool_call_id`.
     pub process_by_call: HashMap<String, (String, Option<i64>)>,
     /// True while a `GET /api/sessions/{id}/processes` request is in flight for this chat.
@@ -110,6 +114,8 @@ impl Default for Chat {
             running_tools: Vec::new(),
             background_subagents: Vec::new(),
             background_processes: Vec::new(),
+            processes: crate::model::processes::Processes::default(),
+            processes_requested_at_ms: None,
             process_by_call: HashMap::new(),
             loading_processes: false,
             processes_stale: false,

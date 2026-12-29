@@ -12,6 +12,8 @@ pub struct Head<'a> {
     pub title: &'a str,
     /// A small counter beside the title.
     pub count: Option<(String, Tone)>,
+    /// Extra badges or dots placed right after the count pill.
+    pub extra: Option<El>,
     /// A few words at the right, shown folded or not.
     pub note: Option<(String, Color)>,
     /// A line under the header, for a note too long to sit beside the title.
@@ -105,6 +107,9 @@ fn section_inner<M>(
     }
     if let Some((count, tone)) = head.count {
         title = title.child(count_pill(theme, tone, &count));
+    }
+    if let Some(extra) = head.extra {
+        title = title.child(extra);
     }
     let (inline_summary, below_summary) = if compact {
         (head.summary, None)

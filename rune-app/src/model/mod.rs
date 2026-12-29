@@ -29,6 +29,7 @@ pub mod picker;
 mod picker_tests;
 pub mod pictures;
 pub mod probes;
+pub mod processes;
 pub mod rail;
 pub mod relay;
 pub mod rows;

@@ -4,7 +4,7 @@ use rune::{Color, El, ScrollSpec, Shadow, Span, Tx, col, row, text};
 
 use super::super::kit::{self, Look, Theme, Tone, avatar, icons, radius, size, space};
 use super::super::{State, sidebar};
-use super::{Place, WIDTH, compaction, context_state, context_view, lists, sections};
+use super::{Place, WIDTH, compaction, context_state, context_view, lists, processes, sections};
 use crate::model::types::Bot;
 
 /// What the bot is doing, in the web's words.
@@ -255,6 +255,9 @@ pub fn view(
     }
     if let Some(part) = lists::sessions(s, bot, theme, reduced_motion) {
         parts.push(("sessions", part));
+    }
+    if let Some(part) = processes::view(s, bot, theme, reduced_motion) {
+        parts.push(("processes", part));
     }
     if let Some(part) = lists::mcp(s, bot, theme, reduced_motion) {
         parts.push(("mcp", part));

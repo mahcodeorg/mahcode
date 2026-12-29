@@ -28,23 +28,46 @@ use crate::ui::{self, Request, State};
 
 /// Queues a mutation onto the UI state (backed by [`AppHandle`] in the app, or a channel in tests).
 type UpdateFn = Box<dyn FnOnce(&mut State, Option<&mut Tx>) + Send>;
+type UpdateIfFn = Box<dyn FnOnce(&mut State, Option<&mut Tx>) -> bool + Send>;
 
 #[derive(Clone)]
-pub struct Updater(Arc<dyn Fn(UpdateFn) + Send + Sync>);
+pub struct Updater {
+    apply: Arc<dyn Fn(UpdateFn) + Send + Sync>,
+    apply_if: Arc<dyn Fn(UpdateIfFn) + Send + Sync>,
+}
 
 impl Updater {
     pub fn from_handle(handle: AppHandle<State>) -> Self {
-        Self(Arc::new(move |f| {
-            handle.update(move |state: &mut State, tx| f(state, Some(tx)));
-        }))
+        let h_if = handle.clone();
+        Self {
+            apply: Arc::new(move |f| {
+                handle.update(move |state: &mut State, tx| f(state, Some(tx)));
+            }),
+            apply_if: Arc::new(move |f| {
+                h_if.update_if(move |state: &mut State, tx| f(state, Some(tx)));
+            }),
+        }
     }
 
     pub fn from_fn(f: impl Fn(UpdateFn) + Send + Sync + 'static) -> Self {
-        Self(Arc::new(f))
+        let apply = Arc::new(f);
+        let apply_if_inner = Arc::clone(&apply);
+        Self {
+            apply,
+            apply_if: Arc::new(move |cond| {
+                apply_if_inner(Box::new(move |state, tx| {
+                    let _ = cond(state, tx);
+                }));
+            }),
+        }
     }
 
     pub fn update(&self, f: impl FnOnce(&mut State, Option<&mut Tx>) + Send + 'static) {
-        (self.0)(Box::new(f));
+        (self.apply)(Box::new(f));
+    }
+
+    pub fn update_if(&self, f: impl FnOnce(&mut State, Option<&mut Tx>) -> bool + Send + 'static) {
+        (self.apply_if)(Box::new(f));
     }
 }
 
@@ -210,10 +233,8 @@ pub fn start_with_updater(
                 Arc::clone(ch),
                 Arc::clone(gate),
                 move |incoming| {
-                    ws_updater.update(move |state: &mut State, _| {
-                        if state.generation == generation {
-                            state.live(incoming);
-                        }
+                    ws_updater.update_if(move |state: &mut State, _| {
+                        state.generation == generation && state.live_changed(incoming)
                     });
                 },
             )),
@@ -224,10 +245,8 @@ pub fn start_with_updater(
                 token.clone(),
                 Arc::clone(gate),
                 move |incoming| {
-                    ws_updater.update(move |state: &mut State, _| {
-                        if state.generation == generation {
-                            state.live(incoming);
-                        }
+                    ws_updater.update_if(move |state: &mut State, _| {
+                        state.generation == generation && state.live_changed(incoming)
                     });
                 },
             )),

@@ -257,6 +257,8 @@ pub struct State {
     pub pictures: super::transcript::pictures::PictureStore,
     /// The picture opened large, if any.
     pub viewer: Option<super::viewer::Viewer>,
+    /// Background process whose log viewer is requested (upgraded to full state in Part B).
+    pub process_log_open: Option<(String, String, Option<String>)>,
     /// Per-chat composer file/picture attachments.
     pub attachments: HashMap<String, ChatAttachments>,
     /// Decoded 48x48 thumbnails for composer pictures.
@@ -366,6 +368,7 @@ impl State {
             rail: super::transcript::rail::RailState::default(),
             pictures: super::transcript::pictures::PictureStore::default(),
             viewer: None,
+            process_log_open: None,
             attachments: HashMap::new(),
             composer_thumbs: ComposerThumbStore::default(),
             composer_dragging: false,
@@ -693,9 +696,15 @@ impl State {
             return;
         }
         chat.loading_processes = true;
+        chat.processes_requested_at_ms = Some(chrono::Utc::now().timestamp_millis() - 5_000);
         self.ask(Request::Processes {
             session_id: session_id.to_owned(),
         });
+    }
+
+    /// Opens the background process log viewer for `(session_id, process_id)`.
+    pub fn open_process_log(&mut self, session_id: &str, process_id: &str, opener: Option<String>) {
+        self.process_log_open = Some((session_id.to_owned(), process_id.to_owned(), opener));
     }
 
     /// Reads a chat's latest page again.

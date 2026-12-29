@@ -228,6 +228,7 @@ impl State {
                             crate::model::activity::BackgroundProcess::from_wire(&process),
                         );
                     }
+                    crate::model::processes::upsert(&mut chat.processes, process);
                 }
             }
             Event::ProcessFinished {
@@ -244,6 +245,38 @@ impl State {
                         process.exit_code,
                     );
                     chat.background_processes.retain(|p| p.id != process.id);
+                    crate::model::processes::upsert(&mut chat.processes, process);
+                }
+            }
+            Event::ProcessOutput {
+                session_id,
+                process_id,
+                tail,
+            } => {
+                let stored = if let Some(chat) = self.chats.get_mut(&session_id) {
+                    if chat.processes.tails.get(&process_id) == Some(&tail) {
+                        false
+                    } else {
+                        chat.processes.tails.insert(process_id.clone(), tail);
+                        true
+                    }
+                } else {
+                    false
+                };
+                if stored {
+                    let section_visible = self.overview.is_open("processes")
+                        && self
+                            .overview
+                            .watching_bot()
+                            .and_then(|id| self.bots.iter().find(|b| b.id == id))
+                            .is_some_and(|b| b.session_id == session_id);
+                    let viewer_visible = self
+                        .process_log_open
+                        .as_ref()
+                        .is_some_and(|(sid, pid, _)| sid == &session_id && pid == &process_id);
+                    if section_visible || viewer_visible {
+                        after.changed = true;
+                    }
                 }
             }
             _ => {}

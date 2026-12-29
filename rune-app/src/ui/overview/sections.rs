@@ -385,6 +385,7 @@ pub fn personal(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             icon: &icons::SHIELD,
             title: "Personal bot",
             count: None,
+            extra: None,
             note: (!locked).then(|| ("Unlocked".to_owned(), warn)),
             summary: None,
         },

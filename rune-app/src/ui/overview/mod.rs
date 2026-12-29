@@ -14,6 +14,7 @@ pub mod context_view;
 mod dialogs;
 mod lists;
 mod panel;
+mod processes;
 mod sections;
 pub mod session_view;
 
@@ -84,6 +85,8 @@ pub struct Overview {
     folded: HashSet<&'static str>,
     /// Every MCP server is listed, not only the first few.
     pub mcp_all: bool,
+    /// Every background process is listed, not only the first 5.
+    pub processes_all: bool,
     /// The MCP server whose detail is shown.
     pub mcp_open: Option<String>,
     /// The full list of managed sessions.
@@ -131,8 +134,9 @@ impl Default for Overview {
             commands: None,
             beside_open: true,
             over_open: false,
-            folded: HashSet::new(),
+            folded: HashSet::from(["processes"]),
             mcp_all: false,
+            processes_all: false,
             mcp_open: None,
             list_open: false,
             query: TextEdit::default(),
