@@ -1,6 +1,7 @@
 //! One transcript row: which view a row kind gets.
 
 mod cards;
+pub mod diff;
 mod tool;
 
 use chrono::NaiveDate;
@@ -104,7 +105,9 @@ pub fn view(
         RowKind::Quota(limit) => cards::quota(theme, key, limit, open),
         RowKind::Reply { text } => kit::markdown::<State>(theme, key, text, Prose::default()),
         RowKind::Thinking { text } => thinking(theme, key, text, open),
-        RowKind::Tool { call, running } => tool::view(theme, key, call, *running, open),
+        RowKind::Tool { call, running } => {
+            tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
+        }
         RowKind::Turn {
             fold,
             status,

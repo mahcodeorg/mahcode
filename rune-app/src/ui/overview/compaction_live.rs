@@ -176,8 +176,9 @@ fn loaded_body(
     ));
 
     let content = match ses.tab {
-        CompactionTab::Live => live_tab(ses, live, theme, width, height, reduced_motion)
-            .key("compaction-tab-live"),
+        CompactionTab::Live => {
+            live_tab(ses, live, theme, width, height, reduced_motion).key("compaction-tab-live")
+        }
         CompactionTab::Reading => reading_tab(
             live.input.as_ref(),
             live.model.as_deref(),

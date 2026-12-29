@@ -237,6 +237,20 @@ impl State {
                 } else {
                     let had_live = !chat.transcript.messages.is_empty();
                     if chat.loaded || had_live {
+                        for msg in &page.messages {
+                            for call in &msg.tool_calls {
+                                let changed = chat.transcript.messages.iter().any(|held| {
+                                    held.tool_calls.iter().any(|hc| {
+                                        hc.id == call.id
+                                            && (hc.tool_name != call.tool_name
+                                                || hc.arguments != call.arguments)
+                                    })
+                                });
+                                if changed {
+                                    self.diff_ui.note_args_changed(&call.id);
+                                }
+                            }
+                        }
                         if !chat.loaded {
                             chat.transcript.has_more = page.has_more;
                         }

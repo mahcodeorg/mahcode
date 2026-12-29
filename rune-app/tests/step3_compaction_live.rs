@@ -792,8 +792,9 @@ fn runtime_128kb_streaming_perf() {
     let mut h = Harness::new("s3_perf_stream", WIDE, false);
     h.open_bot("b1");
     h.open_modal("s1");
-    let initial = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron\n"
-        .repeat(1600);
+    let initial =
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron\n"
+            .repeat(1600);
     assert!(initial.len() > 120 * 1024);
     let mut snap = base_live();
     snap.stage = CompactionLiveStage::Writing;
@@ -985,7 +986,11 @@ fn fix1_sync_text_caches_detects_same_length_200_byte_change() {
     snap2.output_text = text_b.clone();
     snap2.input.as_mut().unwrap().previous_checkpoint_preview = Some(text_b.clone());
     ses.apply_snapshot(Some(snap2), 2_000);
-    assert_eq!(ses.thinking_rc.as_ref(), text_b, "thinking cache stayed stale");
+    assert_eq!(
+        ses.thinking_rc.as_ref(),
+        text_b,
+        "thinking cache stayed stale"
+    );
     assert_eq!(ses.output_rc.as_ref(), text_b, "output cache stayed stale");
     assert_eq!(
         ses.prev_checkpoint_rc.as_ref(),
@@ -1010,7 +1015,11 @@ fn fix2_chunk_join_invariant_random_deltas_cyrillic_emoji_newlines() {
 
     let oneshot = split_output_chunks(&sample);
     assert_eq!(
-        oneshot.iter().map(|s| s.as_ref()).collect::<Vec<_>>().join("\n"),
+        oneshot
+            .iter()
+            .map(|s| s.as_ref())
+            .collect::<Vec<_>>()
+            .join("\n"),
         sample,
         "one-shot chunks.join('\\n') must equal original text"
     );
@@ -1026,7 +1035,9 @@ fn fix2_chunk_join_invariant_random_deltas_cyrillic_emoji_newlines() {
     let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
     let mut inc = Vec::new();
     while idx < chars.len() {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let step = ((seed >> 33) % 40 + 1) as usize;
         let end = (idx + step).min(chars.len());
         let delta: String = chars[idx..end].iter().collect();
@@ -1034,7 +1045,10 @@ fn fix2_chunk_join_invariant_random_deltas_cyrillic_emoji_newlines() {
         idx = end;
     }
     assert_eq!(
-        inc.iter().map(|s| s.as_ref()).collect::<Vec<_>>().join("\n"),
+        inc.iter()
+            .map(|s| s.as_ref())
+            .collect::<Vec<_>>()
+            .join("\n"),
         sample,
         "incremental chunks.join('\\n') must equal original text"
     );
@@ -1056,7 +1070,10 @@ fn fix2_headless_20kb_chunked_height_and_select_all_copy() {
     assert!(content.len() > 20 * 1024);
     let content_no_trailing = content.trim_end_matches('\n').to_owned();
     let chunks = split_output_chunks(&content_no_trailing);
-    assert!(chunks.len() >= 4, "20 KB text should produce multiple chunks");
+    assert!(
+        chunks.len() >= 4,
+        "20 KB text should produce multiple chunks"
+    );
 
     struct ChunkCmpState {
         single: String,
@@ -1159,7 +1176,10 @@ fn fix3_error_clears_on_reconnect_refresh_success() {
         ..base_live()
     }));
     let txt = h.rt.a11y_json();
-    assert!(!txt.contains("temporary network error"), "error must clear on Ok");
+    assert!(
+        !txt.contains("temporary network error"),
+        "error must clear on Ok"
+    );
     assert!(txt.contains("Recovered summary"), "live content must show");
 }
 
@@ -1312,5 +1332,8 @@ fn fix7_phone_360px_summary_header_single_line_with_large_words_and_copy_failed(
     );
     let txt = h.rt.a11y_json();
     assert!(txt.contains("12,345 words"));
-    assert!(!txt.contains("180 chars"), "phone header must omit char count");
+    assert!(
+        !txt.contains("180 chars"),
+        "phone header must omit char count"
+    );
 }

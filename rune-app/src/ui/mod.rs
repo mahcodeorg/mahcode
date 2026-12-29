@@ -13,7 +13,7 @@ mod send;
 pub mod sidebar;
 mod state;
 pub mod time;
-mod transcript;
+pub mod transcript;
 
 use std::rc::Rc;
 
@@ -35,6 +35,7 @@ const COMPACTION_HIDE_WAKE: rune::WakeKey = rune::WakeKey::new(0x636d_7068_6964_
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.expire_toast(clock, tx);
+    dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
@@ -238,7 +239,7 @@ fn main_pane(
     let Some(id) = &s.managed else {
         return pane.children(chat);
     };
-    let session = overview::session_view::view(s, bot, id, theme, narrow, place)
+    let session = overview::session_view::view(s, bot, id, theme, narrow, place, reduced_motion)
         .w_full()
         .h_full()
         .fill(theme.canvas);

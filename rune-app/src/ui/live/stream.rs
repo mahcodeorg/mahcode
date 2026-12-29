@@ -97,7 +97,10 @@ impl State {
                             subagent_name,
                         });
                     let step = chat.transcript.step_mut(&message_id, &now());
-                    tool_started(step, call_id, tool_name, args);
+                    let updated = tool_started(step, call_id, tool_name, args);
+                    if let Some(cid) = updated {
+                        self.diff_ui.note_args_changed(&cid);
+                    }
                 }
             }
             Event::ToolCompleted {
@@ -151,11 +154,16 @@ impl State {
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     // The partial answer is thrown away and asked for again.
+                    let mut cleared = Vec::new();
                     if chat.transcript.contains(&message_id) {
                         let step = chat.transcript.step_mut(&message_id, "");
+                        cleared.extend(step.tool_calls.iter().map(|c| c.id.clone()));
                         step.content.clear();
                         step.thinking = None;
                         step.tool_calls.clear();
+                    }
+                    for cid in cleared {
+                        self.diff_ui.note_args_changed(&cid);
                     }
                     chat.streaming_message_id = None;
                     chat.streaming_thinking_len = 0;
@@ -246,13 +254,14 @@ fn tool_started(
     call_id: String,
     tool_name: String,
     arguments: serde_json::Value,
-) {
+) -> Option<String> {
     // A second report of the same call carries fuller arguments.
     if let Some(call) = step.tool_calls.iter_mut().find(|c| c.id == call_id) {
-        if !arguments.is_null() {
+        if !arguments.is_null() && call.arguments != arguments {
             call.arguments = arguments;
+            return Some(call_id);
         }
-        return;
+        return None;
     }
     step.tool_calls.push(ToolCall {
         id: call_id,
@@ -260,4 +269,5 @@ fn tool_started(
         arguments,
         ..ToolCall::default()
     });
+    None
 }

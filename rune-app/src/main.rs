@@ -58,6 +58,13 @@ fn main() {
             .run();
         return;
     }
+    if args.iter().any(|a| a == "--diffs") {
+        App::new(spec("mahcode diffs", gallery::diffs::standalone_view))
+            .init(gallery::diffs::DiffsSamples::new)
+            .app_id("mahcode-app-diffs")
+            .run();
+        return;
+    }
     let Options { source, bot } = options(args, std::env::var("MAHCODE_URL").ok());
     // Without a window nobody is looking: nothing is marked read and nothing is kept.
     // Not from `args`: Rune takes its own flags out of them.
@@ -81,6 +88,12 @@ fn main() {
     let mut app_spec = spec("mahcode", ui::view);
     app_spec.poll = Some(ui::poll);
     let app = App::new(app_spec);
+    let diff_handle = app.handle();
+    state.diff_ui.connect_wake(move || {
+        diff_handle.update(|state: &mut State, _| {
+            state.diff_ui.cache.borrow_mut().drain();
+        });
+    });
     if let Some(url) = &daemon {
         let handle = app.handle();
         let socket = Socket::start(url, move |incoming| {
