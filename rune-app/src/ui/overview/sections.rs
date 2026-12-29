@@ -60,7 +60,7 @@ pub(super) fn section(
     action: Option<El>,
     body: El,
 ) -> El {
-    kit::section(
+    kit::section_compact(
         theme,
         &format!("section-{id}"),
         head,
@@ -198,7 +198,7 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
     if !can_inspect && (busy || bot.running()) {
         compact = compact.disabled(true).opacity(0.45);
     }
-    let mut meter = col().key("section-context").w_full().gap(6.0).child(
+    let mut meter = col().key("section-context").w_full().px(4.0).gap(6.0).child(
         row()
             .w_full()
             .gap(space::S)
@@ -240,6 +240,7 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
     let settings = row()
         .key("context-settings")
         .w_full()
+        .px(4.0)
         .gap(8.0)
         .center_y()
         .child(

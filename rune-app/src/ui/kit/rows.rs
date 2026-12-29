@@ -62,7 +62,31 @@ pub fn entry<M>(
     on_press: Option<impl IntoPressHandler<M>>,
     action: Option<El>,
 ) -> El {
-    let title_font = theme.text(size::UI, 500.0);
+    entry_inner(theme, key, entry, on_press, action, false, None)
+}
+
+/// Compact single-line 28 px entry for the overview, with dot aligned under 14 px icons.
+pub fn entry_compact<M>(
+    theme: &Theme,
+    key: &str,
+    entry: Entry<'_>,
+    on_press: Option<impl IntoPressHandler<M>>,
+    action: Option<El>,
+    help: Option<String>,
+) -> El {
+    entry_inner(theme, key, entry, on_press, action, true, help)
+}
+
+fn entry_inner<M>(
+    theme: &Theme,
+    key: &str,
+    entry: Entry<'_>,
+    on_press: Option<impl IntoPressHandler<M>>,
+    action: Option<El>,
+    compact: bool,
+    help: Option<String>,
+) -> El {
+    let title_font = theme.text(if compact { size::SMALL } else { size::UI }, 500.0);
     let title_el = if entry.live.title {
         super::shimmer(
             theme,
@@ -83,7 +107,7 @@ pub fn entry<M>(
             .truncate()
     };
     let mut words = col().grow(1.0).min_w(0.0).child(title_el);
-    if let Some(detail) = entry.detail {
+    if !compact && let Some(detail) = entry.detail {
         words = words.child(
             text(detail)
                 .font(theme.text(size::TINY, 450.0))
@@ -91,9 +115,10 @@ pub fn entry<M>(
                 .truncate(),
         );
     }
+    let dot_box = if compact { 14.0 } else { 16.0 };
     let dot_el = row()
-        .w(16.0)
-        .h(16.0)
+        .w(dot_box)
+        .h(dot_box)
         .shrink_by(0.0)
         .center()
         .child(if entry.live.dot {
@@ -111,23 +136,37 @@ pub fn entry<M>(
         .key(key.to_owned())
         .grow(1.0)
         .min_w(0.0)
-        .py(space::XS)
-        .px(space::S)
         .gap(space::S)
         .center_y()
-        .radius(radius::M)
+        .radius(if compact { radius::S } else { radius::M })
         .child(dot_el)
         .child(words)
         .children(entry.trailing);
+    line = if compact {
+        line.h(28.0).px(space::XS)
+    } else {
+        line.py(space::XS).px(space::S)
+    };
+    if let Some(help) = help {
+        line = line.help(help);
+    }
     if let Some(on_press) = on_press {
         line = focusable(line, theme)
             .role("button")
             .label(entry.title.to_owned())
-            .hover_fill(theme.raised)
+            .hover_fill(if compact {
+                theme.fg.alpha(0.05)
+            } else {
+                theme.raised
+            })
             .on_press(on_press);
     }
     if entry.selected {
-        line = line.fill(theme.raised);
+        line = line.fill(if compact {
+            theme.fg.alpha(0.06)
+        } else {
+            theme.raised
+        });
     }
     row()
         .w_full()
@@ -139,14 +178,19 @@ pub fn entry<M>(
 
 /// A thin bar filled to `fraction`.
 pub fn bar(theme: &Theme, fraction: f32, color: Color) -> El {
+    bar_sized(theme, fraction, color, 5.0)
+}
+
+/// A thin bar filled to `fraction` with an explicit height.
+pub fn bar_sized(theme: &Theme, fraction: f32, color: Color, height: f32) -> El {
     row()
         .w_full()
-        .h(5.0)
+        .h(height)
         .shrink_by(0.0)
         .radius(radius::PILL)
         .fill(theme.border.alpha(0.7))
         .child(
-            el().h(5.0)
+            el().h(height)
                 .w_frac(fraction.clamp(0.0, 1.0))
                 .radius(radius::PILL)
                 .fill(color),

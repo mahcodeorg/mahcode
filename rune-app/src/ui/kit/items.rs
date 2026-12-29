@@ -4,7 +4,7 @@
 use rune::{Color, El, col, row, text};
 
 use super::theme::{radius, size, space};
-use super::{Theme, Tone, bar, status, switch_mark};
+use super::{Theme, Tone, status, switch_mark};
 
 /// A bar across the top of a pane: what comes first (a back button), the words, the actions.
 pub fn title_bar(
@@ -97,9 +97,20 @@ pub struct Meter<'a> {
 }
 
 pub fn meter(theme: &Theme, meter: Meter<'_>) -> El {
+    meter_inner(theme, meter, false)
+}
+
+/// Compact meter for the overview: 2 px gap between label and bar, 4 px bar height.
+pub fn meter_compact(theme: &Theme, meter: Meter<'_>) -> El {
+    meter_inner(theme, meter, true)
+}
+
+fn meter_inner(theme: &Theme, meter: Meter<'_>, compact: bool) -> El {
+    let label_size = if compact { size::TINY } else { size::SMALL };
+    let aside_size = if compact { size::MICRO } else { size::TINY };
     let mut name = row().grow(1.0).min_w(0.0).gap(space::S).center_y().child(
         text(meter.label.to_owned())
-            .font(theme.text(size::SMALL, 500.0))
+            .font(theme.text(label_size, 500.0))
             .color(theme.muted)
             .truncate(),
     );
@@ -110,18 +121,24 @@ pub fn meter(theme: &Theme, meter: Meter<'_>) -> El {
     if let Some(aside) = meter.aside {
         line = line.child(
             text(aside)
-                .font(theme.text(size::TINY, 450.0))
+                .font(theme.text(aside_size, 450.0))
                 .color(theme.faint),
         );
     }
     line = line.child(
         text(meter.figure.to_owned())
-            .font(theme.text(size::SMALL, 600.0))
+            .font(theme.text(label_size, 600.0))
             .color(meter.figure_color),
     );
-    let mut block = col().w_full().gap(space::XS).py(space::HAIR).child(line);
+    let mut block = col().w_full().child(line);
+    block = if compact {
+        block.gap(2.0)
+    } else {
+        block.gap(space::XS).py(space::HAIR)
+    };
     if let Some(fraction) = meter.fraction {
-        block = block.child(bar(theme, fraction, meter.color));
+        let bar_h = if compact { 4.0 } else { 5.0 };
+        block = block.child(super::rows::bar_sized(theme, fraction, meter.color, bar_h));
     }
     block
 }

@@ -141,6 +141,7 @@ fn profile(s: &State, bot: &Bot, theme: &Theme) -> El {
     row()
         .key("overview-profile")
         .w_full()
+        .px(4.0)
         .gap(12.0)
         .center_y()
         .child(picture)
@@ -264,19 +265,19 @@ pub fn view(
     let mut content = col()
         .key("overview-content")
         .w_full()
-        .px(14.0)
+        .px(10.0)
         .pt(content_pad)
-        .pb(space::M)
+        .pb(space::S)
         .gap(0.0);
     if let Some(failed) = failed {
-        content = content.child(col().w_full().py(6.0).child(failed));
+        content = content.child(col().w_full().py(4.0).px(4.0).child(failed));
     }
     for (i, (name, part)) in parts.into_iter().enumerate() {
         let mut wrap = col().key(format!("overview-part-{name}")).w_full();
         if i > 0 {
-            wrap = wrap.child(kit::rule(theme));
+            wrap = wrap.child(row().w_full().px(4.0).child(kit::rule(theme)));
         }
-        content = content.child(wrap.child(col().w_full().py(6.0).child(part)));
+        content = content.child(wrap.child(col().w_full().py(4.0).child(part)));
     }
 
     let shown = bot.id.clone();
