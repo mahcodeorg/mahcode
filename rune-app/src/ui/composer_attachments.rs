@@ -25,7 +25,10 @@ mod actions;
 pub use actions::PendingSend;
 
 const THUMB_SIZE: f32 = 48.0;
+const THUMB_RADIUS: f32 = 8.0;
 const CHIP_WIDTH: f32 = 224.0;
+const BAR_H: f32 = 4.0;
+const BAR_INSET_Y: f32 = 4.0;
 
 /// Off-UI-thread decoded thumbnail cache for composer pictures.
 #[derive(Default)]
@@ -84,7 +87,10 @@ impl ComposerThumbStore {
 
 /// 1 px border drawn as an overlay child so `.pixels_fit(...)` is not tinted white.
 fn edge(color: Color) -> El {
-    el().w_full().h_full().radius(8.0).border(1.0, color)
+    el().w_full()
+        .h_full()
+        .radius(THUMB_RADIUS)
+        .border(1.0, color)
 }
 
 fn middle_truncate(name: &str) -> (String, String) {
@@ -98,14 +104,18 @@ fn middle_truncate(name: &str) -> (String, String) {
     (head, tail)
 }
 
-fn progress_bar(theme: &Theme, width: f32, top: f32, progress: f32) -> El {
+fn progress_bar(theme: &Theme, id: &str, left: f32, width: f32, progress: f32) -> El {
     let fill_w = (width * progress.clamp(0.0, 1.0)).round();
+    let r = BAR_H / 2.0;
+    let top = THUMB_SIZE - BAR_INSET_Y - BAR_H;
     row()
-        .absolute(0.0, top)
+        .key(format!("att-progress-{id}"))
+        .absolute(left, top)
         .w(width)
-        .h(4.0)
+        .h(BAR_H)
+        .radius(r)
         .fill(theme.fg.alpha(0.15))
-        .child(el().h_full().w(fill_w).fill(theme.accent))
+        .child(el().h_full().w(fill_w).radius(r).fill(theme.accent))
 }
 
 fn preparing_chip(a: &ComposerAttachment, theme: &Theme) -> El {
@@ -173,13 +183,13 @@ fn thumbnail(s: &State, a: &ComposerAttachment, theme: &Theme) -> El {
 
     let mut pic = if img.is_ready() && img.error().is_none() {
         el().size(THUMB_SIZE, THUMB_SIZE)
-            .radius(8.0)
+            .radius(THUMB_RADIUS)
             .fill(theme.raised)
             .pixels_fit(img.pixels(), SurfaceFit::Fill)
             .child(edge(border_color))
     } else {
         el().size(THUMB_SIZE, THUMB_SIZE)
-            .radius(8.0)
+            .radius(THUMB_RADIUS)
             .fill(theme.raised)
             .border(1.0, border_color)
     };
@@ -187,8 +197,9 @@ fn thumbnail(s: &State, a: &ComposerAttachment, theme: &Theme) -> El {
     if uploading {
         pic = pic.child(progress_bar(
             theme,
-            THUMB_SIZE,
-            THUMB_SIZE - 4.0,
+            &a.id,
+            THUMB_RADIUS,
+            THUMB_SIZE - THUMB_RADIUS * 2.0,
             a.progress,
         ));
     }
@@ -200,7 +211,7 @@ fn thumbnail(s: &State, a: &ComposerAttachment, theme: &Theme) -> El {
                 .key(format!("retry-att-{}", a.id))
                 .absolute(0.0, 0.0)
                 .size(THUMB_SIZE, THUMB_SIZE)
-                .radius(8.0)
+                .radius(THUMB_RADIUS)
                 .fill(Color::BLACK.alpha(0.55))
                 .center()
                 .role("button")
@@ -315,10 +326,12 @@ fn file_chip(a: &ComposerAttachment, theme: &Theme) -> El {
     ));
 
     if uploading {
+        let inset_x = space::M;
         chip = chip.child(progress_bar(
             theme,
-            CHIP_WIDTH,
-            THUMB_SIZE - 4.0,
+            &a.id,
+            inset_x,
+            CHIP_WIDTH - inset_x * 2.0,
             a.progress,
         ));
     }
@@ -355,11 +368,15 @@ pub fn strip_view(s: &State, session_id: &str, theme: &Theme) -> Option<El> {
 
     if !entry.errors.is_empty() {
         let list = col()
+            .key("attachment-error-list")
             .grow(1.0)
             .min_w(0.0)
+            .min_h(28.0)
+            .justify_center()
             .gap(2.0)
-            .children(entry.errors.iter().map(|err| {
+            .children(entry.errors.iter().enumerate().map(|(i, err)| {
                 text(err.clone())
+                    .key(format!("attachment-error-{i}"))
                     .font(theme.text(size::SMALL, 400.0))
                     .color(theme.danger)
                     .wrap()

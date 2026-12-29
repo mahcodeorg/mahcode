@@ -629,3 +629,120 @@ fn headless_drop_plus_button_paste_and_no_layers_or_frames_at_rest() {
         "must ask for no frames at rest"
     );
 }
+
+fn rect_eq(a: [f32; 4], b: [f32; 4]) -> bool {
+    (0..4).all(|i| (a[i] - b[i]).abs() < 0.5)
+}
+
+#[test]
+fn headless_progress_bar_inset_rounded_and_error_centered() {
+    let (state, _cmd_rx, dir) = open_state_with_bots("headless_polish", None);
+    let mut spec = AppSpec::without_init("test", (1200.0, 900.0), ui::view);
+    spec.poll = Some(ui::poll);
+    let mut rt = App::new(spec)
+        .init(move || state)
+        .headless_runtime((1200.0, 900.0), Env::new(true, 1.0));
+    rt.set_paint_keep_copies(true);
+
+    let pic = dir.join("snap.png");
+    let doc = dir.join("notes.txt");
+    std::fs::write(&pic, sample_png(24, 24)).unwrap();
+    std::fs::write(&doc, b"hello world").unwrap();
+    rt.state.attach_paths(&[pic, doc]);
+
+    let thumb_id;
+    let file_id;
+    {
+        let entry = rt.state.attachments.get_mut(SID_A).unwrap();
+        assert_eq!(entry.items.len(), 2);
+        entry.items[0].phase = UploadPhase::Uploading;
+        entry.items[0].progress = 0.5;
+        thumb_id = entry.items[0].id.clone();
+        entry.items[1].phase = UploadPhase::Uploading;
+        entry.items[1].progress = 0.5;
+        file_id = entry.items[1].id.clone();
+        entry.errors = vec!["File too large (max 30 MB).".to_owned()];
+    }
+
+    rt.frame(1.0 / 60.0);
+    rt.state.composer_thumbs.wait_all();
+    rt.frame(1.0 / 60.0);
+
+    // 1. Thumbnail progress bar lies inside thumbnail rect inset by 8px corner radius.
+    let thumb_rect = rt.presented(&format!("att-thumb-{thumb_id}")).unwrap().0;
+    let thumb_bar = rt.presented(&format!("att-progress-{thumb_id}")).unwrap().0;
+    assert!(
+        thumb_bar[0] >= thumb_rect[0] + 8.0 - 0.5
+            && thumb_bar[0] + thumb_bar[2] <= thumb_rect[0] + thumb_rect[2] - 8.0 + 0.5
+            && thumb_bar[1] >= thumb_rect[1]
+            && thumb_bar[1] + thumb_bar[3] <= thumb_rect[1] + thumb_rect[3],
+        "thumbnail bar {thumb_bar:?} must lie inside thumb {thumb_rect:?} inset by 8px radius"
+    );
+
+    // 2. File chip progress bar lies inside chip rect inset by 9px corner radius (radius::M).
+    let chip_rect = rt.presented(&format!("att-file-{file_id}")).unwrap().0;
+    let chip_bar = rt.presented(&format!("att-progress-{file_id}")).unwrap().0;
+    assert!(
+        chip_bar[0] >= chip_rect[0] + 9.0 - 0.5
+            && chip_bar[0] + chip_bar[2] <= chip_rect[0] + chip_rect[2] - 9.0 + 0.5
+            && chip_bar[1] >= chip_rect[1]
+            && chip_bar[1] + chip_bar[3] <= chip_rect[1] + chip_rect[3],
+        "chip bar {chip_bar:?} must lie inside chip {chip_rect:?} inset by 9px radius"
+    );
+
+    // 3. Both track and fill bars have rounded ends (radius >= 1.5, no square ends).
+    let instances = rt.instances();
+    for (label, bar) in [("thumb", thumb_bar), ("chip", chip_bar)] {
+        let track = instances
+            .iter()
+            .find(|i| rect_eq(i.rect, bar))
+            .unwrap_or_else(|| panic!("{label} track instance missing for {bar:?}"));
+        assert!(
+            track.radii.iter().all(|&r| r >= 1.5),
+            "{label} track must have rounded ends, got {:?}",
+            track.radii
+        );
+        let fill_expected = [bar[0], bar[1], (bar[2] * 0.5).round(), bar[3]];
+        let fill = instances
+            .iter()
+            .find(|i| rect_eq(i.rect, fill_expected))
+            .unwrap_or_else(|| panic!("{label} fill instance missing for {fill_expected:?}"));
+        assert!(
+            fill.radii.iter().all(|&r| r >= 1.5),
+            "{label} fill must have rounded ends, got {:?}",
+            fill.radii
+        );
+    }
+
+    // 4. Single-line error text centre y ≈ close button centre y.
+    let err_rect = rt.presented("attachment-error-0").unwrap().0;
+    let close_rect = rt.presented("dismiss-attachment-errors").unwrap().0;
+    let err_cy = err_rect[1] + err_rect[3] * 0.5;
+    let close_cy = close_rect[1] + close_rect[3] * 0.5;
+    assert!(
+        (err_cy - close_cy).abs() <= 1.5,
+        "single-line error centre y ({err_cy}) must match close button centre y ({close_cy})"
+    );
+
+    // 5. Multi-line errors stay top-aligned with the close button at the top.
+    {
+        let entry = rt.state.attachments.get_mut(SID_A).unwrap();
+        entry.errors = vec![
+            "First error line.".to_owned(),
+            "Second error line.".to_owned(),
+        ];
+    }
+    click_key(&mut rt, "overview-toggle");
+    click_key(&mut rt, "overview-toggle");
+    let err0_rect = rt.presented("attachment-error-0").unwrap().0;
+    let err1_rect = rt.presented("attachment-error-1").unwrap().0;
+    let list_rect = rt.presented("attachment-error-list").unwrap().0;
+    let close_rect_multi = rt.presented("dismiss-attachment-errors").unwrap().0;
+    assert!(err1_rect[1] > err0_rect[1]);
+    assert!(
+        (list_rect[1] - close_rect_multi[1]).abs() <= 0.5,
+        "multi-line error list top ({}) must stay aligned with close button top ({})",
+        list_rect[1],
+        close_rect_multi[1]
+    );
+}
