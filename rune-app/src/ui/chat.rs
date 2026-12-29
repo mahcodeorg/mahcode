@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::{El, MaintainVisibleContentPosition, ScrollSpec, Tx, col, row, text};
 
 use super::kit::{self, Tone, avatar, icons, size, space};
-use super::{Attention, State, Theme, composer, overview, sidebar, time, transcript};
+use super::{Attention, State, Theme, composer, models, overview, sidebar, time, transcript};
 use crate::model::types::Bot;
 
 /// The widest the reading column gets.
@@ -152,6 +152,9 @@ fn notices(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
             answer_elsewhere,
         )),
         None => {}
+    }
+    if let Some(switch) = chat.and_then(|c| c.switch.as_ref()) {
+        cards.push(models::switch_card(switch, theme));
     }
     let mut strips: Vec<El> = Vec::new();
     if let Some(retrying) = chat.and_then(|c| c.retrying.as_deref()) {

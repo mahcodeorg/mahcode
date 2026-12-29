@@ -17,6 +17,32 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
         Request::Bots => Reply::Bots(source.bots()),
         Request::BotOrder => Reply::BotOrder(source.bot_order()),
         Request::Models => Reply::Models(source.models()),
+        Request::Favorites => Reply::Favorites(source.favorites()),
+        Request::Engines => Reply::Engines(source.engines()),
+        Request::SetFavorites { ids, previous } => Reply::FavoritesSet {
+            result: source.set_favorites(&ids),
+            previous,
+        },
+        Request::SetModel {
+            session_id,
+            model,
+            previous,
+            strategy,
+        } => Reply::ModelSet {
+            result: source.set_model(&session_id, &model, strategy),
+            session_id,
+            previous,
+            strategy,
+        },
+        Request::Preview {
+            session_id,
+            message_id,
+            model,
+        } => Reply::Preview {
+            preview: source.switch_preview(&session_id, &model),
+            session_id,
+            message_id,
+        },
         Request::Branch { session_id } => Reply::Branch {
             branch: source.branch(&session_id),
             session_id,

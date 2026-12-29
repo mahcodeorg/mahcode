@@ -33,6 +33,9 @@ matching `GET`. The projects sidebar additionally reads `projects.json`,
 `<name>.error` holds the message of a failed read.
 Actions are refused on saved responses.
 
+The model picker reads `models.json`, `favorites.json` (`GET /api/models/favorites`) and
+`engines.json` (`GET /api/models/engines`).
+
 Keep real chats out of the repository.
 
 `demo/` is made-up data with every card (`--bot Cards`) and every Markdown element
@@ -49,6 +52,19 @@ Without a window (Rune's headless renderer, debug builds):
 cargo run -- --fixtures <dir> --bot "Name" --snap shot.png --settle --size 1200x800 --theme dark
 ```
 
+## The model picker
+
+The model button under the message box opens it: search across every provider, favorites,
+providers with their models, older versions folded away, and the effort of the model in use. A
+phone-width window gets a sheet from the bottom. Keys: up and down move, left and right change
+provider, Shift with left or right sets the effort, Enter chooses, Escape clears the search and
+then closes.
+
+A choice is saved to the bot at once, and a star to the daemon's favorites. Before the first
+message on a new model the app asks the daemon whether the history has to be handed over; if so,
+a card above the message box offers a summary or the chat as it is, and the message waits. A
+session a bot manages cannot change the model.
+
 ## Layout of the code
 
 - `src/model/` — types, the HTTP client, paging, the card parsers (`cards.rs`, `mail.rs`) and row
@@ -57,7 +73,13 @@ cargo run -- --fixtures <dir> --bot "Name" --snap shot.png --settle --size 1200x
   disk. No UI code.
 - `src/loader.rs` — runs the reads off the UI thread.
 - `src/ui/state.rs` — the app state; `live.rs` applies what the daemon pushes and `send.rs` sends,
-  retries and stops. All of it is keyed by session id.
+  retries and stops. All of it is keyed by session id. `models.rs` is the chat's side of the model
+  picker.
+- `src/model/picker.rs` — what the picker lists, searches and does with a key. It knows nothing of
+  chats.
+- `src/ui/kit/picker.rs` — the picker itself. A screen gives it a `Host` (its state, the data, what
+  to do with a choice or a star) and a `Frame` (what to hang from, how wide), so a bot's
+  preferences can use it for the utility model.
 - `src/model/overview/` — what the overview reads and does. `store.rs` holds it, and
   `Store::apply` is the one way fresh data gets in. Live events ask for the sessions early;
   the open panel also polls (`ui/overview/actions.rs`).

@@ -18,7 +18,11 @@ pub struct Gallery {
     filled: TextEdit,
     focused: bool,
     filter: TextEdit,
+    picks: Picks,
 }
+
+mod picks;
+use picks::Picks;
 
 impl Gallery {
     pub fn new() -> Gallery {
@@ -328,6 +332,7 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
         .child(section(theme, "Avatars", vec![line(faces)]))
         .child(section(theme, "Composer", composers(g, theme)))
         .child(section(theme, "Live chat", live(theme)))
+        .child(section(theme, "Model picker", picks::parts(g, theme)))
         .child(section(theme, "Quiet lines and progress", quiet))
         .child(section(theme, "Disclosure rows", tools))
         .child(section(theme, "Cards", cards))
@@ -342,7 +347,7 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
         ))
         .child(panels::view(g, theme))
         .child(sidebar::view(g, theme));
-    col()
+    let root = col()
         .w_full()
         .h_full()
         .fill(theme.canvas)
@@ -358,5 +363,6 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 .items_center()
                 .child(page),
         )
-        .children(panels::dialogs(g, theme))
+        .children(panels::dialogs(g, theme));
+    picks::overlay(g, theme, root, cx)
 }

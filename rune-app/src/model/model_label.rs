@@ -28,7 +28,7 @@ pub fn split_effort(id: &str) -> (&str, Option<&'static str>) {
 }
 
 /// A model name without the effort the catalog repeats in it: `(High)` or `-high`.
-fn clean(name: &str) -> &str {
+pub(super) fn clean(name: &str) -> &str {
     let name = name.trim();
     if let Some(open) = name.rfind('(')
         && let Some(inside) = name[open + 1..].strip_suffix(')')

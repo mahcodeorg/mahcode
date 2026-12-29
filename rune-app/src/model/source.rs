@@ -1,14 +1,14 @@
 //! Where the app reads from: the daemon, or a folder of saved responses (`--fixtures`), which
 //! keeps development and screenshots off the live daemon.
 //!
-//! A fixtures folder holds `bots.json` (optionally `models.json`, `ui-state.json` and
+//! A fixtures folder holds `bots.json` (optionally `models.json`, `favorites.json`, `engines.json`, `ui-state.json` and
 //! `git_<session id>.json`), and per chat `m_<session id>.json` (the whole page, or
 //! several pages' worth, oldest first) with an optional `m_<session id>.more` holding `true`.
 
 use std::path::{Path, PathBuf};
 
 use super::api::{self, Client, PAGE_SIZE};
-use super::types::{AccessRequest, Bot, Model, Page};
+use super::types::{AccessRequest, Bot, Engine, Model, Page, SwitchPreview};
 
 #[derive(Clone)]
 pub enum Source {
@@ -56,6 +56,47 @@ impl Source {
         match self {
             Source::Daemon(client) => client.models(),
             Source::Fixtures(dir) => saved(dir, "models.json", api::parse_models),
+        }
+    }
+
+    pub fn favorites(&self) -> Result<Vec<String>, String> {
+        match self {
+            Source::Daemon(client) => client.favorites(),
+            Source::Fixtures(dir) => saved(dir, "favorites.json", api::parse_favorites),
+        }
+    }
+
+    pub fn engines(&self) -> Result<Vec<Engine>, String> {
+        match self {
+            Source::Daemon(client) => client.engines(),
+            Source::Fixtures(dir) => saved(dir, "engines.json", api::parse_engines),
+        }
+    }
+
+    /// Fixtures are never written to.
+    pub fn set_favorites(&self, ids: &[String]) -> Result<(), String> {
+        match self {
+            Source::Daemon(client) => client.set_favorites(ids),
+            Source::Fixtures(_) => Ok(()),
+        }
+    }
+
+    pub fn set_model(
+        &self,
+        session_id: &str,
+        model: &str,
+        strategy: Option<&str>,
+    ) -> Result<(), String> {
+        match self {
+            Source::Daemon(client) => client.set_model(session_id, model, strategy),
+            Source::Fixtures(_) => Ok(()),
+        }
+    }
+
+    pub fn switch_preview(&self, session_id: &str, model: &str) -> Result<SwitchPreview, String> {
+        match self {
+            Source::Daemon(client) => client.switch_preview(session_id, model),
+            Source::Fixtures(_) => Ok(SwitchPreview::default()),
         }
     }
 

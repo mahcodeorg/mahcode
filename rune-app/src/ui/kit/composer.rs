@@ -4,7 +4,7 @@
 use rune::{Color, El, IntoPressHandler, Shadow, TextEdit, Tx, col, row, text, text_input};
 
 use super::theme::{radius, size, space};
-use super::{Theme, focusable, icons};
+use super::{Theme, focusable, icons, placeholder};
 
 /// The tallest the field grows before it scrolls.
 const FIELD_MAX: f32 = 240.0;
@@ -25,7 +25,7 @@ pub struct Field<'a, S> {
 pub fn field<S: 'static>(theme: &Theme, field: Field<'_, S>) -> El {
     text_input(field.value, theme.text(size::BODY, 400.0))
         .key(field.key.to_owned())
-        .placeholder(field.placeholder.to_owned(), theme.faint)
+        .placeholder(placeholder(field.placeholder), theme.faint)
         .color(theme.fg)
         .caret_color(theme.accent)
         .label("Message")

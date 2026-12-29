@@ -84,10 +84,14 @@ fn list(s: &State, theme: &Theme) -> Option<El> {
                 .pb(space::S)
                 .child(kit::search_field(
                     theme,
-                    "session-filter",
-                    &s.overview.query,
-                    "Filter sessions by title, agent, or status…",
+                    kit::Search {
+                        key: "session-filter",
+                        value: &s.overview.query,
+                        placeholder: "Filter sessions by title, agent, or status…",
+                        autofocus: false,
+                    },
                     |s: &mut State| &mut s.overview.query,
+                    |_, _| {},
                 )),
         )
         .child(

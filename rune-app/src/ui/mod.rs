@@ -5,6 +5,7 @@ mod composer;
 pub mod gallery;
 pub mod kit;
 mod live;
+mod models;
 pub mod overview;
 mod send;
 mod sidebar;
@@ -19,7 +20,7 @@ use rune::{Align, Color, Cx, El, Transition, col, el, row, text};
 use crate::model::types::Bot;
 
 pub use kit::Theme;
-pub use state::{Attention, Chat, Reply, Request, State};
+pub use state::{Attention, Chat, Reply, Request, State, Switch};
 
 /// Below this window width the list and the chat take turns.
 pub const NARROW: f32 = 700.0;
@@ -27,7 +28,7 @@ pub const NARROW: f32 = 700.0;
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
     let theme = Rc::new(Theme::new(dark));
-    let (width, _) = cx.window_size();
+    let (width, height) = cx.window_size();
     let narrow = width < NARROW;
     let root = col()
         .w_full()
@@ -88,7 +89,35 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(sidebar::view(s, &theme, false))
             .child(centre)
     };
-    root.child(body).children(overview::dialogs(s, &theme))
+    let mut root = root.child(body).children(overview::dialogs(s, &theme));
+    if let Some(bot) = s.bot().filter(|_| s.picker.open) {
+        // The picker is as wide as the message box it hangs from.
+        let mut chat_width = width;
+        if !narrow {
+            chat_width -= sidebar::WIDTH;
+            if place == overview::Place::Beside && s.overview.open_in(place) {
+                chat_width -= overview::WIDTH;
+            }
+        }
+        let margin = if narrow {
+            kit::space::M
+        } else {
+            kit::space::XL
+        };
+        root = root.child(kit::picker::view(
+            &theme,
+            &s.picker,
+            models::picker_data(s, bot),
+            models::picker_host(),
+            kit::picker::Frame {
+                anchor: composer::BOX,
+                width: chat_width.min(chat::COLUMN) - 2.0 * margin,
+                window_height: height,
+                sheet: narrow,
+            },
+        ));
+    }
+    root
 }
 
 /// The bot's chat, with an open session in front of it; a session can also be open with no bot.

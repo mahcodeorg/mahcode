@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::types::{AccessRequest, Bot, Message, Model, Page};
+use super::types::{AccessRequest, Bot, Engine, Message, Model, Page, SwitchPreview};
 
 /// How many messages one page asks for.
 pub const PAGE_SIZE: usize = 60;
@@ -47,6 +47,39 @@ pub fn parse_branch(body: &str) -> Result<Option<String>, String> {
     serde_json::from_str::<Git>(body)
         .map(|g| g.current_branch)
         .map_err(|e| format!("unexpected git response: {e}"))
+}
+
+pub fn parse_favorites(body: &str) -> Result<Vec<String>, String> {
+    #[derive(serde::Deserialize)]
+    struct Favorites {
+        #[serde(default)]
+        models: Vec<String>,
+    }
+    serde_json::from_str::<Favorites>(body)
+        .map(|f| f.models)
+        .map_err(|e| format!("unexpected favorites response: {e}"))
+}
+
+pub fn parse_engines(body: &str) -> Result<Vec<Engine>, String> {
+    #[derive(serde::Deserialize)]
+    struct Engines {
+        #[serde(default)]
+        engines: Vec<Engine>,
+    }
+    serde_json::from_str::<Engines>(body)
+        .map(|e| e.engines)
+        .map_err(|e| format!("unexpected engines response: {e}"))
+}
+
+/// `value` as one query parameter.
+fn query(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 pub fn parse_models(body: &str) -> Result<Vec<Model>, String> {
@@ -126,6 +159,53 @@ impl Client {
     /// The models' names, by id.
     pub fn models(&self) -> Result<Vec<Model>, String> {
         parse_models(&self.get("/api/models")?.0)
+    }
+
+    pub fn favorites(&self) -> Result<Vec<String>, String> {
+        parse_favorites(&self.get("/api/models/favorites")?.0)
+    }
+
+    pub fn engines(&self) -> Result<Vec<Engine>, String> {
+        parse_engines(&self.get("/api/models/engines")?.0)
+    }
+
+    pub fn set_favorites(&self, ids: &[String]) -> Result<(), String> {
+        let url = format!("{}/api/models/favorites", self.base);
+        self.agent
+            .put(&url)
+            .header("content-type", "application/json")
+            .send(serde_json::json!({ "models": ids }).to_string())
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Makes `model` the chat's model, saying how to hand the history over if that was asked.
+    pub fn set_model(
+        &self,
+        session_id: &str,
+        model: &str,
+        strategy: Option<&str>,
+    ) -> Result<(), String> {
+        let url = format!("{}/api/sessions/{session_id}", self.base);
+        let mut body = serde_json::json!({ "selected_model": model });
+        if let Some(strategy) = strategy {
+            body["migration_strategy"] = strategy.into();
+        }
+        self.agent
+            .patch(&url)
+            .header("content-type", "application/json")
+            .send(body.to_string())
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn switch_preview(&self, session_id: &str, model: &str) -> Result<SwitchPreview, String> {
+        let path = format!(
+            "/api/sessions/{session_id}/migration-preview?model={}",
+            query(model)
+        );
+        serde_json::from_str(&self.get(&path)?.0)
+            .map_err(|e| format!("unexpected preview response: {e}"))
     }
 
     pub fn bots(&self) -> Result<Vec<Bot>, String> {
