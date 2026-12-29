@@ -181,6 +181,12 @@ fn a_phone_shows_the_panel_as_a_page_with_a_way_back() {
 #[test]
 fn a_section_folds_and_stays_folded_without_moving_the_chat() {
     let mut h = Harness::new("o-fold", WIDE);
+    for id in ["mcp", "sessions", "schedules", "context"] {
+        assert!(
+            h.rt.state.overview.is_open(id),
+            "overview section {id} starts open"
+        );
+    }
     let chat = h.rect("chat-s1").unwrap();
     let open = h.rect("section-sessions").unwrap()[3];
     h.click("section-sessions-head");
