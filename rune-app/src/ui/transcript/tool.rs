@@ -95,7 +95,17 @@ pub fn view(
     {
         return card;
     }
-    let base = quiet_row(theme, key, call, running, open, reduced_motion);
+    let process = s.chat().and_then(|c| c.process_by_call.get(&call.id));
+    let base = quiet_row(
+        theme,
+        key,
+        call,
+        running,
+        open,
+        narrow,
+        reduced_motion,
+        process,
+    );
     if let Some(path) =
         crate::model::attachments::tool_preview_path(&call.tool_name, call.result.as_deref())
         && let Some(session_id) = s.chat_id()
@@ -119,13 +129,16 @@ pub fn view(
 }
 
 /// Renders one non-diff tool call as a quiet line (shared with `tool_group`).
+#[allow(clippy::too_many_arguments)]
 pub fn quiet_row(
     theme: &Theme,
     key: &str,
     call: &ToolCall,
     running: bool,
     open: bool,
+    narrow: bool,
     reduced_motion: bool,
+    process: Option<&(String, Option<i64>)>,
 ) -> El {
     let is_running = running && call.result.is_none() && !call.is_error;
     let status_label = if call.is_error {
@@ -159,6 +172,11 @@ pub fn quiet_row(
         })
     });
     let row_key = key.to_owned();
+    // Spoken in full even where the chip itself is short.
+    let trailing_label = process.map(|(status, _)| super::process_chip::label(status, false));
+    let trailing = process.map(|(status, exit_code)| {
+        super::process_chip::view(theme, key, status, *exit_code, narrow, reduced_motion)
+    });
     QuietLine {
         key,
         icon: tool_icon(line.icon),
@@ -170,6 +188,8 @@ pub fn quiet_row(
         status_label,
         open,
         reduced_motion,
+        trailing,
+        trailing_label: trailing_label.as_deref(),
     }
     .build(
         theme,

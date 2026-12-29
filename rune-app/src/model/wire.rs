@@ -12,6 +12,9 @@ pub struct BackgroundProcessWire {
     pub command: String,
     pub status: String,
     pub started_at: String,
+    pub tool_call_id: Option<String>,
+    pub detached: bool,
+    pub exit_code: Option<i64>,
 }
 
 /// What the app sends on `/api/ws`.

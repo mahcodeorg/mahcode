@@ -363,9 +363,10 @@ fn point9_background_subagent_and_process_events_show_in_line() {
             command: "cargo watch -x check".into(),
             status: "running".into(),
             started_at: "2026-03-01T10:00:00Z".into(),
+            ..Default::default()
         },
     });
-    assert!(h.a11y_text().contains("1 background process running"));
+    assert!(h.a11y_text().contains("Waiting on 1 background process"));
     h.emit(Event::ProcessFinished {
         session_id: "s1".into(),
         process: BackgroundProcessWire {
@@ -373,6 +374,7 @@ fn point9_background_subagent_and_process_events_show_in_line() {
             command: "cargo watch -x check".into(),
             status: "exited".into(),
             started_at: "2026-03-01T10:00:00Z".into(),
+            ..Default::default()
         },
     });
     assert!(!h.a11y_text().contains("background process"));
@@ -694,7 +696,7 @@ fn section_a2_loads_background_processes_on_open_and_reconnect_without_duplicate
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.chats["s1"].background_processes.len(), 1);
     assert_eq!(rt.state.chats["s1"].background_processes[0].id, "bp1");
-    assert!(rt.a11y_json().contains("1 background process running"));
+    assert!(rt.a11y_json().contains("Waiting on 1 background process"));
 
     // After reply finishes, reconnect issues a fresh Processes request.
     rt.update(|s, _| {
@@ -725,6 +727,7 @@ fn section_a3_idle_bot_with_background_process_advances_clock_over_3_seconds() {
             command: "cargo watch -x check".into(),
             status: "running".into(),
             started_at: started.to_rfc3339(),
+            ..Default::default()
         },
     });
     assert!(
@@ -733,7 +736,7 @@ fn section_a3_idle_bot_with_background_process_advances_clock_over_3_seconds() {
     );
     let t0 = h.a11y_text();
     assert!(
-        t0.contains("1 background process running") && t0.contains("0s"),
+        t0.contains("Waiting on 1 background process") && t0.contains("0s"),
         "expected initial 0s, saw: {t0}"
     );
 
@@ -745,7 +748,44 @@ fn section_a3_idle_bot_with_background_process_advances_clock_over_3_seconds() {
     h.tick(3.2);
     let t3 = h.a11y_text();
     assert!(
-        t3.contains("1 background process running") && t3.contains("3s"),
+        t3.contains("Waiting on 1 background process") && t3.contains("3s"),
         "expected 3s after 3s tick, saw: {t3}"
+    );
+}
+
+#[test]
+fn running_turn_switches_from_working_to_waiting_after_3_seconds() {
+    let mut h = Harness::new("s2c_a4_wait_switch", simple_msgs(2), "idle");
+    h.open_bot();
+    let started = chrono::Utc::now();
+    h.emit(Event::SessionStatusChanged {
+        session_id: "s1".into(),
+        status: "running".into(),
+    });
+    h.emit(Event::ProcessStarted {
+        session_id: "s1".into(),
+        process: BackgroundProcessWire {
+            id: "bp1".into(),
+            command: "cargo watch -x check".into(),
+            status: "running".into(),
+            started_at: started.to_rfc3339(),
+            ..Default::default()
+        },
+    });
+    let t0 = h.a11y_text();
+    assert!(
+        t0.contains("Working…"),
+        "expected Working immediately while quiet_for < 3s, saw: {t0}"
+    );
+
+    h.rt.update(|s, _| {
+        let c = s.chats.get_mut("s1").unwrap();
+        c.last_event_at_ms = c.last_event_at_ms.map(|ms| ms - 3_100);
+    });
+    h.tick(1.2);
+    let t3 = h.a11y_text();
+    assert!(
+        t3.contains("Waiting on 1 background process"),
+        "expected Waiting on 1 background process after 3s via clock, saw: {t3}"
     );
 }

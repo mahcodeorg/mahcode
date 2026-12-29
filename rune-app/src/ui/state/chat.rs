@@ -50,6 +50,8 @@ pub struct Chat {
     pub background_subagents: Vec<crate::model::activity::BackgroundSubagent>,
     /// Running background processes reported via `process_started` / `process_finished`.
     pub background_processes: Vec<crate::model::activity::BackgroundProcess>,
+    /// Status and exit code for every known process (running or finished), keyed by `tool_call_id`.
+    pub process_by_call: HashMap<String, (String, Option<i64>)>,
     /// True while a `GET /api/sessions/{id}/processes` request is in flight for this chat.
     pub loading_processes: bool,
     /// A `process_started`/`process_finished` event arrived while loading processes; refetch once.
@@ -104,6 +106,7 @@ impl Default for Chat {
             running_tools: Vec::new(),
             background_subagents: Vec::new(),
             background_processes: Vec::new(),
+            process_by_call: HashMap::new(),
             loading_processes: false,
             processes_stale: false,
             activity_retry: None,
@@ -123,6 +126,30 @@ impl Default for Chat {
 }
 
 impl Chat {
+    /// Records a process's status for its starting tool call; a finished process never
+    /// reverts to `"running"`. Bumps `revision` when the entry changes so virtualized rows redraw.
+    pub fn record_process(
+        &mut self,
+        tool_call_id: Option<&str>,
+        status: &str,
+        exit_code: Option<i64>,
+    ) {
+        let Some(call_id) = tool_call_id.filter(|id| !id.is_empty()) else {
+            return;
+        };
+        if let Some((prev_status, _)) = self.process_by_call.get(call_id)
+            && prev_status != "running"
+            && status == "running"
+        {
+            return;
+        }
+        let next = (status.to_owned(), exit_code);
+        if self.process_by_call.get(call_id) != Some(&next) {
+            self.process_by_call.insert(call_id.to_owned(), next);
+            self.revision += 1;
+        }
+    }
+
     pub(in crate::ui) fn rebuild(
         &mut self,
         session_id: &str,

@@ -13,9 +13,19 @@ pub fn view(
     key: &str,
     calls: &[GroupedCall],
     folded: bool,
+    narrow: bool,
     reduced_motion: bool,
 ) -> El {
     let open = !folded;
+    let proc_map = s.chat().map(|c| &c.process_by_call);
+    let head_running_proc = (!open)
+        .then(|| {
+            calls
+                .iter()
+                .filter_map(|c| proc_map.and_then(|m| m.get(&c.call.id)))
+                .find(|(status, _)| status == "running")
+        })
+        .flatten();
     let running = calls
         .iter()
         .any(|c| c.running && c.call.result.is_none() && !c.call.is_error);
@@ -89,11 +99,18 @@ pub fn view(
     let head_key = format!("line-{key}");
     let kept = head_key.clone();
     let toggle_key = key.to_owned();
-    let a11y_label = format!(
-        "{sentence}, {chip_label}, {}",
-        if open { "expanded" } else { "collapsed" }
-    );
-    let head = kit::focusable(row(), theme)
+    let proc_label = head_running_proc.map(|(status, _)| super::process_chip::label(status, false));
+    let a11y_label = match &proc_label {
+        Some(lbl) => format!(
+            "{sentence}, {lbl}, {chip_label}, {}",
+            if open { "expanded" } else { "collapsed" }
+        ),
+        None => format!(
+            "{sentence}, {chip_label}, {}",
+            if open { "expanded" } else { "collapsed" }
+        ),
+    };
+    let mut head = kit::focusable(row(), theme)
         .key(head_key)
         .w_full()
         .min_h(36.0)
@@ -120,7 +137,18 @@ pub fn view(
                 .min_w(0.0)
                 .truncate()
                 .grow(1.0),
-        )
+        );
+    if let Some((status, exit_code)) = head_running_proc {
+        head = head.child(super::process_chip::view(
+            theme,
+            key,
+            status,
+            *exit_code,
+            narrow,
+            reduced_motion,
+        ));
+    }
+    let head = head
         .child(chip)
         .child(icons::view(chevron, 14.0, theme.faint));
 
@@ -157,7 +185,9 @@ pub fn view(
                     &gc.call,
                     gc.running,
                     call_open,
+                    narrow,
                     reduced_motion,
+                    proc_map.and_then(|m| m.get(&gc.call.id)),
                 )),
         );
     }
