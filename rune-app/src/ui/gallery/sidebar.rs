@@ -235,6 +235,7 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                             ago: "7m ago",
                             notice,
                             selected: id == "waiting",
+                            sessions_room: false,
                         },
                         |_: &mut Gallery| {},
                     )
@@ -254,6 +255,7 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                 ago: "2m",
                 pinned: selected,
                 selected,
+                reduced_motion: false,
             },
             |_: &mut Gallery| {},
         )

@@ -9,7 +9,7 @@ use super::lists::session_entry;
 /// What lies over the window, in the order it is drawn.
 pub fn view(s: &State, theme: &Theme, width: f32, height: f32, reduced_motion: bool) -> Vec<El> {
     let mut over = Vec::new();
-    over.extend(list(s, theme));
+    over.extend(list(s, theme, reduced_motion));
     over.extend(super::compaction::dialog(
         s,
         theme,
@@ -39,7 +39,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32, reduced_motion: b
     over
 }
 
-fn list(s: &State, theme: &Theme) -> Option<El> {
+fn list(s: &State, theme: &Theme, reduced_motion: bool) -> Option<El> {
     if !s.overview.list_open {
         return None;
     }
@@ -79,7 +79,7 @@ fn list(s: &State, theme: &Theme) -> Option<El> {
         rows = rows.child(kit::note(theme, message, theme.faint).padding(space::L));
     }
     for session in found {
-        rows = rows.child(session_entry(s, theme, session, "all-"));
+        rows = rows.child(session_entry(s, theme, session, "all-", reduced_motion));
     }
     let body = col()
         .w_full()

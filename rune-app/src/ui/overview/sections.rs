@@ -206,6 +206,22 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
             .child(compact),
     );
     if let Some(ratio) = ratio {
+        let filled = kit::sweep(
+            theme,
+            kit::Sweep {
+                seconds: 1.8,
+                alpha: 0.35,
+                is_bar: true,
+                active: bot.running() && !reduced_motion,
+                reduced_motion,
+            },
+            Some(rune::Color::srgb(0xFF_FF_FF)),
+            rune::el()
+                .w_full()
+                .h(6.0)
+                .radius(kit::radius::PILL)
+                .fill(fill),
+        );
         meter = meter.child(
             row()
                 .w_full()
@@ -218,7 +234,8 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
                         .h(6.0)
                         .w_frac(ratio.clamp(0.0, 1.0))
                         .radius(kit::radius::PILL)
-                        .fill(fill),
+                        .clip_rounded(kit::radius::PILL)
+                        .child(filled),
                 ),
         );
     }

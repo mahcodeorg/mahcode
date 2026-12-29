@@ -229,6 +229,7 @@ pub struct SidebarMaps<'a> {
     pub personal: Vec<&'a Bot>,
     pub by_project: HashMap<String, Vec<&'a Bot>>,
     pub sessions_by_id: HashMap<&'a str, &'a Session>,
+    pub managed_by_owner: HashMap<&'a str, Vec<&'a Session>>,
     pub running_by_owner: HashMap<&'a str, usize>,
     pub bot_session_ids: HashSet<&'a str>,
 }
@@ -237,21 +238,38 @@ pub fn build_maps(s: &State) -> SidebarMaps<'_> {
     let (personal, by_project) = partition_bots(&s.bots);
     let sessions = s.overview.store.sessions().data.unwrap_or_default();
     let mut sessions_by_id = HashMap::with_capacity(sessions.len());
+    let mut managed_by_owner: HashMap<&str, Vec<&Session>> = HashMap::new();
     let mut running_by_owner: HashMap<&str, usize> = HashMap::new();
     for session in sessions {
         sessions_by_id.insert(session.id.as_str(), session);
         if session.archived_at.is_none()
-            && session.status == "running"
             && let Some(owner) = session.owner_session_id.as_deref()
         {
-            *running_by_owner.entry(owner).or_default() += 1;
+            managed_by_owner.entry(owner).or_default().push(session);
+            if session.status == "running" {
+                *running_by_owner.entry(owner).or_default() += 1;
+            }
         }
+    }
+    for list in managed_by_owner.values_mut() {
+        list.sort_by_cached_key(|sess| {
+            let stamp = if sess.updated_at.is_empty() {
+                sess.created_at.as_str()
+            } else {
+                sess.updated_at.as_str()
+            };
+            std::cmp::Reverse((
+                sess.running(),
+                crate::model::sidebar::time::parse_timestamp_ms(Some(stamp)),
+            ))
+        });
     }
     let bot_session_ids: HashSet<&str> = s.bots.iter().map(|b| b.session_id.as_str()).collect();
     SidebarMaps {
         personal,
         by_project,
         sessions_by_id,
+        managed_by_owner,
         running_by_owner,
         bot_session_ids,
     }

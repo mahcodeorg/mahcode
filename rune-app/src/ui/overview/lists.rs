@@ -19,7 +19,13 @@ const SESSIONS_SHOWN: usize = 5;
 const SERVERS_SHOWN: usize = 4;
 
 /// One session's line. `prefix` keeps the keys of the panel and the full list apart.
-pub(super) fn session_entry(s: &State, theme: &Theme, session: &Session, prefix: &str) -> El {
+pub(super) fn session_entry(
+    s: &State,
+    theme: &Theme,
+    session: &Session,
+    prefix: &str,
+    reduced_motion: bool,
+) -> El {
     let attention = session.attention();
     let dot = if attention.is_some() {
         theme.shades(Tone::Warn).ink
@@ -78,6 +84,7 @@ pub(super) fn session_entry(s: &State, theme: &Theme, session: &Session, prefix:
         stop
     });
     let id = session.id.clone();
+    let is_live = session.running() && session.status != "faulted";
     kit::entry(
         theme,
         &format!("{prefix}session-{}", session.id),
@@ -88,13 +95,18 @@ pub(super) fn session_entry(s: &State, theme: &Theme, session: &Session, prefix:
             detail: Some(detail.join(" · ")),
             trailing: Some(trailing),
             selected: s.managed.as_deref() == Some(session.id.as_str()),
+            live: kit::EntryLive {
+                dot: is_live && attention.is_none(),
+                title: is_live,
+                reduced_motion,
+            },
         },
         Some(move |s: &mut State| s.open_managed(&id)),
         stop,
     )
 }
 
-pub fn sessions(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
+pub fn sessions(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<El> {
     let data = s.overview.store.sessions();
     let managed = s.overview.store.managed(&bot.session_id);
     // A personal bot without the switch has none to speak of.
@@ -114,7 +126,7 @@ pub fn sessions(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             body = body.child(kit::note(theme, said, theme.danger).key("sessions-said"));
         }
         for session in managed.iter().take(SESSIONS_SHOWN) {
-            let entry = session_entry(s, theme, session, "");
+            let entry = session_entry(s, theme, session, "", reduced_motion);
             body = body.child(entry.key(format!("entry-{}", session.id)));
         }
         if managed.len() > SESSIONS_SHOWN {
@@ -156,7 +168,7 @@ struct Server<'a> {
     meta: String,
 }
 
-fn server_row(s: &State, theme: &Theme, row_of: &Server<'_>) -> El {
+fn server_row(s: &State, theme: &Theme, row_of: &Server<'_>, reduced_motion: bool) -> El {
     let Server { server, kind, meta } = row_of;
     let color = match kind {
         McpKind::Connected => theme.success,
@@ -191,6 +203,11 @@ fn server_row(s: &State, theme: &Theme, row_of: &Server<'_>) -> El {
                     .color(meta_color),
             ),
             selected: open,
+            live: kit::EntryLive {
+                dot: *kind == McpKind::Connecting,
+                title: false,
+                reduced_motion,
+            },
         },
         Some(move |s: &mut State| {
             s.overview.mcp_open =
@@ -229,7 +246,7 @@ fn server_row(s: &State, theme: &Theme, row_of: &Server<'_>) -> El {
     )
 }
 
-pub fn mcp(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
+pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<El> {
     if !shows_mcp(bot) {
         return None;
     }
@@ -305,7 +322,7 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             body = body.child(kit::note(theme, "All servers disabled", theme.faint));
         }
         for server in &ordered[..shown] {
-            body = body.child(server_row(s, theme, server));
+            body = body.child(server_row(s, theme, server, reduced_motion));
         }
         if all || shown < rows.len() {
             let label = if all {

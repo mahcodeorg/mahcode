@@ -372,6 +372,7 @@ fn a_long_bot_name_truncates_and_the_project_chip_stays_inside_the_row() {
                 notice: BotNotice::None,
                 selected: false,
                 menu_room: false,
+                sessions_room: false,
             },
             |_: &mut ()| {},
         ))

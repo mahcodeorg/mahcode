@@ -134,7 +134,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 let max_h = height - overview::HEADER - 2.0 * overview::MARGIN;
                 overview::panel(s, bot, &theme, place, reduced_motion, max_h)
             }
-            None if s.managed.is_none() => sidebar::view(s, &theme, true, cx.hover_none()),
+            None if s.managed.is_none() => {
+                sidebar::view(s, &theme, true, cx.hover_none(), reduced_motion)
+            }
             bot => main_pane(s, bot, &theme, true, place, reduced_motion),
         }
     } else {
@@ -181,7 +183,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         row()
             .w_full()
             .h_full()
-            .child(sidebar::view(s, &theme, false, cx.hover_none()))
+            .child(sidebar::view(
+                s,
+                &theme,
+                false,
+                cx.hover_none(),
+                reduced_motion,
+            ))
             .child(centre)
     };
     let mut root = root

@@ -1,6 +1,7 @@
 //! Data, API requests, store, worker and pure logic for the projects sidebar. No UI code.
 
 pub mod api;
+pub mod bot_sessions;
 pub mod model_info;
 pub mod order;
 pub mod status;
@@ -12,6 +13,8 @@ pub mod worker;
 
 #[cfg(test)]
 mod api_tests;
+#[cfg(test)]
+mod bot_sessions_tests;
 #[cfg(test)]
 mod model_info_tests;
 #[cfg(test)]
