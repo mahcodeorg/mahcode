@@ -71,6 +71,25 @@ const SELECT_OPTS: &[SelectOption<'static>] = &[
     },
 ];
 
+/// The open list of the sample select, for the window's root.
+pub fn select_menu(g: &Gallery, theme: &Theme) -> Option<El> {
+    let s = &g.settings;
+    s.select_open.then(|| {
+        kit::select_menu(
+            theme,
+            "gs-sel",
+            SELECT_OPTS,
+            SELECT_OPTS[s.select_val.min(SELECT_OPTS.len() - 1)].value,
+            200.0,
+            |g: &mut Gallery, idx| {
+                g.settings.select_val = idx;
+                g.settings.select_open = false;
+            },
+            |g: &mut Gallery| g.settings.select_open = false,
+        )
+    })
+}
+
 pub fn view(g: &Gallery, theme: &Theme) -> El {
     let s = &g.settings;
     let selected_val = SELECT_OPTS[s.select_val.min(SELECT_OPTS.len() - 1)].value;
@@ -283,10 +302,6 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                         error: false,
                     },
                     |g: &mut Gallery| g.settings.select_open = !g.settings.select_open,
-                    |g: &mut Gallery, idx| {
-                        g.settings.select_val = idx;
-                        g.settings.select_open = false;
-                    },
                 )),
             ),
             kit::setting_row(
@@ -305,7 +320,6 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                         error: false,
                     },
                     |_: &mut Gallery| {},
-                    |_: &mut Gallery, _| {},
                 )),
             ),
             kit::setting_row(
@@ -324,7 +338,6 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                         error: true,
                     },
                     |_: &mut Gallery| {},
-                    |_: &mut Gallery, _| {},
                 )),
             ),
         ],

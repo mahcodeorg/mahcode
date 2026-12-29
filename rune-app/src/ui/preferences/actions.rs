@@ -303,8 +303,7 @@ impl State {
                                     ses.page = SettingsPage::Mailbox;
                                 } else if let Some(patch) = queued {
                                     ses.saving = true;
-                                    self.preferences
-                                        .send(Command::PatchBot { bot_id, patch });
+                                    self.preferences.send(Command::PatchBot { bot_id, patch });
                                 } else {
                                     self.preferences.session = None;
                                 }
@@ -357,11 +356,12 @@ impl State {
                         if ses.bot_id != bot_id {
                             return;
                         }
-                        if let Some(ed) = ses.schedules.editor.as_mut() {
-                            ed.saving = false;
-                        }
+                        let saving = ses.schedules.editor.as_mut().filter(|ed| ed.saving);
                         match result {
                             Ok(saved) => {
+                                if saving.is_some() {
+                                    ses.schedules.editor = None;
+                                }
                                 if is_edit {
                                     if let Some(slot) =
                                         ses.schedules.items.iter_mut().find(|a| a.id == saved.id)
@@ -371,21 +371,21 @@ impl State {
                                 } else {
                                     ses.schedules.items.push(saved);
                                 }
-                                ses.schedules.editor = None;
                                 ses.schedules.error = None;
                             }
                             Err(err) => {
-                                if let Some(ed) = ses.schedules.editor.as_mut() {
+                                if let Some(ed) = saving {
+                                    ed.saving = false;
                                     ed.error = Some(err.message);
                                 }
                             }
                         }
                     }
-                    Reply::ScheduleToggled { bot_id, result, .. } => {
+                    Reply::ScheduleToggled { bot_id, id, result } => {
                         if ses.bot_id != bot_id {
                             return;
                         }
-                        ses.schedules.busy_id = None;
+                        ses.schedules.busy.retain(|busy| *busy != id);
                         match result {
                             Ok(updated) => {
                                 if let Some(slot) =
@@ -402,8 +402,10 @@ impl State {
                         if ses.bot_id != bot_id {
                             return;
                         }
-                        ses.schedules.busy_id = None;
-                        ses.schedules.deleting_id = None;
+                        ses.schedules.busy.retain(|busy| *busy != id);
+                        if ses.schedules.deleting_id.as_ref() == Some(&id) {
+                            ses.schedules.deleting_id = None;
+                        }
                         match result {
                             Ok(()) => {
                                 ses.schedules.items.retain(|a| a.id != id);
@@ -412,11 +414,11 @@ impl State {
                             Err(err) => ses.schedules.error = Some(err.message),
                         }
                     }
-                    Reply::ScheduleRan { bot_id, result, .. } => {
+                    Reply::ScheduleRan { bot_id, id, result } => {
                         if ses.bot_id != bot_id {
                             return;
                         }
-                        ses.schedules.busy_id = None;
+                        ses.schedules.busy.retain(|busy| *busy != id);
                         match result {
                             Ok(()) => {
                                 self.preferences.send(Command::LoadSchedules { bot_id });
@@ -436,9 +438,11 @@ impl State {
                             Ok(preview) => {
                                 ed.preview = Some(preview);
                                 ed.preview_error = None;
+                                ed.preview_refused = false;
                             }
                             Err(err) => {
                                 ed.preview = None;
+                                ed.preview_refused = err.status == 400;
                                 ed.preview_error = Some(err.message);
                             }
                         }

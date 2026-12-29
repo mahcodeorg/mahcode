@@ -6,13 +6,14 @@ mod editor;
 use rune::{El, col, row, text};
 
 use super::OpenSession;
-use crate::model::settings::schedule::schedule_detail;
+use crate::model::settings::schedule::{readable_description, schedule_detail};
 use crate::model::settings::types::{AutomationPatch, Command};
 use crate::model::types::Bot;
 use crate::ui::State;
 use crate::ui::kit::{self, Confirm, Look, Theme, Tone, icons, radius, size, space};
+use crate::ui::time;
 
-pub use editor::overlays;
+pub use editor::{ScheduleEditor, ScheduleMenu, overlays};
 
 pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
     let sc = &ses.schedules;
@@ -23,10 +24,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
         "Add schedule",
         Look::Accent,
         |s: &mut State| {
-            if let Some(ses) = s.preferences.session.as_mut() {
-                ses.schedules.editor = Some(editor::new_editor(None));
-            }
-            editor::sync_and_preview(s);
+            editor::open(s, None);
         },
     )
     .h(32.0);
@@ -89,7 +87,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
 
     let mut list = col().w_full().gap(space::M);
     for item in &sc.items {
-        let busy = sc.busy_id.as_deref() == Some(item.id.as_str());
+        let busy = sc.busy.contains(&item.id);
         let bot_id = bot.id.clone();
         let toggle_id = item.id.clone();
         let edit_item = item.clone();
@@ -109,17 +107,15 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                 item.enabled,
                 busy,
                 move |s: &mut State| {
-                    if let Some(ses) = s.preferences.session.as_mut() {
-                        ses.schedules.busy_id = Some(toggle_id.clone());
-                    }
-                    s.preferences.send(Command::UpdateSchedule {
+                    let command = Command::UpdateSchedule {
                         bot_id: bot_id.clone(),
                         id: toggle_id.clone(),
                         patch: AutomationPatch {
                             enabled: Some(next_enabled),
                             ..Default::default()
                         },
-                    });
+                    };
+                    start(s, &toggle_id, command);
                 },
             ))
             .child(
@@ -137,10 +133,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                     &icons::PENCIL,
                     "Edit schedule",
                     move |s: &mut State| {
-                        if let Some(ses) = s.preferences.session.as_mut() {
-                            ses.schedules.editor = Some(editor::new_editor(Some(&edit_item)));
-                        }
-                        editor::sync_and_preview(s);
+                        editor::open(s, Some(&edit_item));
                     },
                 )
                 .disabled(busy),
@@ -152,13 +145,11 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                     &icons::PLAY,
                     "Run now",
                     move |s: &mut State| {
-                        if let Some(ses) = s.preferences.session.as_mut() {
-                            ses.schedules.busy_id = Some(run_id.clone());
-                        }
-                        s.preferences.send(Command::RunSchedule {
+                        let command = Command::RunSchedule {
                             bot_id: run_bot.clone(),
                             id: run_id.clone(),
-                        });
+                        };
+                        start(s, &run_id, command);
                     },
                 )
                 .disabled(busy),
@@ -181,19 +172,28 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
         let mut meta = row().w_full().gap(space::S).flex_wrap().center_y();
         if !item.schedule_description.is_empty() {
             meta = meta.child(
-                text(item.schedule_description.clone())
-                    .font(theme.text(size::SMALL, 500.0))
-                    .color(theme.fg),
+                text(readable_description(
+                    &item.schedule_description,
+                    time::date_time,
+                ))
+                .font(theme.text(size::SMALL, 500.0))
+                .color(theme.fg)
+                .wrap(),
             );
         }
-        meta = meta.child(kit::chip(theme, &schedule_detail(&item.schedule)));
-        if let Some(next) = &item.next_run_at {
-            meta = meta.child(
-                text(format!("Next: {next}"))
-                    .font(theme.text(size::SMALL - 0.5, 400.0))
-                    .color(theme.faint),
-            );
-        }
+        meta = meta.child(kit::chip(
+            theme,
+            &schedule_detail(&item.schedule, time::date_time),
+        ));
+        let next = item
+            .next_run_at
+            .as_deref()
+            .map_or_else(|| "unscheduled".to_owned(), time::date_time);
+        meta = meta.child(
+            text(format!("Next: {next}"))
+                .font(theme.text(size::SMALL - 0.5, 400.0))
+                .color(theme.faint),
+        );
         if let Some(run) = &item.last_run {
             let tone = match run.status.as_str() {
                 "succeeded" => Tone::Success,
@@ -238,6 +238,18 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
     out.child(list)
 }
 
+/// One request per schedule at a time.
+fn start(s: &mut State, id: &str, command: Command) {
+    let Some(ses) = s.preferences.session.as_mut() else {
+        return;
+    };
+    if ses.schedules.busy.iter().any(|busy| busy == id) {
+        return;
+    }
+    ses.schedules.busy.push(id.to_owned());
+    s.preferences.send(command);
+}
+
 pub fn delete_confirm(ses: &OpenSession, del_id: &str, theme: &Theme) -> El {
     let name = ses
         .schedules
@@ -255,7 +267,7 @@ pub fn delete_confirm(ses: &OpenSession, del_id: &str, theme: &Theme) -> El {
             title: "Delete schedule",
             message: format!("Permanently delete \"{name}\"? This cannot be undone."),
             confirm: "Delete",
-            busy: ses.schedules.busy_id.is_some(),
+            busy: ses.schedules.busy.iter().any(|busy| busy == del_id),
             error: None,
         },
         |s: &mut State| {
@@ -264,13 +276,11 @@ pub fn delete_confirm(ses: &OpenSession, del_id: &str, theme: &Theme) -> El {
             }
         },
         move |s: &mut State| {
-            if let Some(ses) = s.preferences.session.as_mut() {
-                ses.schedules.busy_id = Some(id.clone());
-            }
-            s.preferences.send(Command::DeleteSchedule {
+            let command = Command::DeleteSchedule {
                 bot_id: bot_id.clone(),
                 id: id.clone(),
-            });
+            };
+            start(s, &id, command);
         },
     )
 }

@@ -59,7 +59,7 @@ fn request_json(
     method: &str,
     path: &str,
     body: Option<&Value>,
-    timeout_secs: u64
+    timeout_secs: u64,
 ) -> Result<(u16, String), Refusal> {
     let url = format!("{}{path}", client.base);
     let timeout = Some(Duration::from_secs(timeout_secs));
@@ -140,7 +140,7 @@ fn call_json<T: DeserializeOwned>(
     path: &str,
     body: Option<&Value>,
     timeout_secs: u64,
-    what: &str
+    what: &str,
 ) -> Result<T, Refusal> {
     let (status, text) = request_json(client, method, path, body, timeout_secs)?;
     if !(200..300).contains(&status) {
@@ -343,7 +343,8 @@ pub fn create_schedule(source: &Source, input: &AutomationInput) -> Result<Autom
         "/api/automations",
         Some(&body),
         30,
-        "schedule")
+        "schedule",
+    )
 }
 
 pub fn update_schedule(
@@ -386,7 +387,8 @@ pub fn preview_schedule(source: &Source, schedule: &Value) -> Result<SchedulePre
         "/api/automations/preview",
         Some(&body),
         30,
-        "schedule preview")
+        "schedule preview",
+    )
 }
 
 pub fn telegram_status(source: &Source) -> Result<PersonalTelegramStatus, Refusal> {
@@ -398,7 +400,8 @@ pub fn telegram_status(source: &Source) -> Result<PersonalTelegramStatus, Refusa
             "/api/v1/telegram/personal/status",
             None,
             30,
-            "telegram status"),
+            "telegram status",
+        ),
     }
 }
 

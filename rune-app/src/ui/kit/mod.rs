@@ -10,6 +10,7 @@ mod composer;
 mod controls;
 mod dialog;
 mod disclosure;
+mod dropdown;
 mod fold;
 pub mod icons;
 mod items;
@@ -34,11 +35,12 @@ pub use card::{Card, card_title, clamped, footer, stamp};
 pub use choice::{Choice, Choices, choice_card};
 pub use composer::{Field, branch_label, field, model_label, panel, send_button, stop_button};
 pub use controls::{
-    Select, SelectOption, TextArea, TextField, TextFieldCb, checkbox_row, select, switch,
-    text_area, text_field, text_field_cb,
+    Select, SelectOption, TextArea, TextField, TextFieldCb, checkbox_row, select, select_menu,
+    switch, text_area, text_field, text_field_cb,
 };
 pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use disclosure::{Disclosure, code_block};
+pub use dropdown::dropdown;
 pub use fold::{divider, fold_line, meta_line, progress};
 pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
 pub use list::{Row, key_hint, list_row, section_title};

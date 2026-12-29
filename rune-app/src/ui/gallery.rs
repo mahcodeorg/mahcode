@@ -367,6 +367,7 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 .child(page),
         )
         .children(panels::dialogs(g, theme))
-        .children(settings::dialog(g, theme, width));
+        .children(settings::dialog(g, theme, width))
+        .children(settings::select_menu(g, theme));
     picks::overlay(g, theme, root, cx)
 }

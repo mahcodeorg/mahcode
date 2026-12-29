@@ -155,6 +155,9 @@ pub struct Schedule {
     pub every_seconds: u64,
     pub start_at: Option<String>,
     pub at: Option<String>,
+    /// Bounds of a repeating schedule; `active_until` is not included.
+    pub active_from: Option<String>,
+    pub active_until: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

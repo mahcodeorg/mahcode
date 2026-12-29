@@ -2,12 +2,12 @@
 //! checkbox row, and select dropdown. Plain data and callbacks only.
 
 use rune::{
-    Color, Cursor, El, IntoPressHandler, Key, KeyEvent, Shadow, TextEdit, Tx, col, el, row, text,
-    text_input,
+    Color, Cursor, El, IntoPressHandler, Key, KeyEvent, ScrollSpec, Shadow, TextEdit, Tx, col, el,
+    row, text, text_input,
 };
 
 use super::theme::{radius, size, space};
-use super::{Theme, focusable, icons, placeholder};
+use super::{Theme, dropdown, focusable, icons, placeholder};
 
 fn glow(spread: f32, blur: f32, color: Color) -> Shadow {
     Shadow {
@@ -377,13 +377,11 @@ pub struct Select<'a> {
     pub error: bool,
 }
 
-/// A compact dropdown selector. `open` controls whether the option menu is expanded inline below
-/// the button so it works cleanly inside scrolling settings forms without clipping issues.
+/// The closed control of a choice from a list; [`select_menu`] is the open list.
 pub fn select<S: 'static>(
     theme: &Theme,
     spec: Select<'_>,
     on_toggle: impl Fn(&mut S) + 'static,
-    on_pick: impl Fn(&mut S, usize) + Clone + 'static,
 ) -> El {
     let selected_label = spec
         .options
@@ -401,7 +399,7 @@ pub fn select<S: 'static>(
     let trigger = row()
         .key(spec.key.to_owned())
         .h(36.0)
-        .min_w(140.0)
+        .min_w(110.0)
         .px(space::M)
         .gap(space::S)
         .center_y()
@@ -427,58 +425,69 @@ pub fn select<S: 'static>(
             13.0,
             theme.muted,
         ));
-    let trigger = if spec.disabled {
+    if spec.disabled {
         trigger.disabled(true).opacity(0.5)
     } else {
         focusable(trigger, theme)
             .cursor(Cursor::Pointer)
             .hover_fill(theme.fg.alpha(0.07))
             .on_press(on_toggle)
-    };
-    let mut wrap = col().min_w(140.0).gap(space::XS).child(trigger);
-    if spec.open && !spec.disabled {
-        let mut menu = col()
-            .key(format!("{}-menu", spec.key))
-            .w_full()
-            .padding(space::XS)
-            .gap(space::HAIR)
-            .radius(radius::L)
-            .fill(theme.canvas)
-            .border(1.0, theme.border);
-        for (i, option) in spec.options.iter().enumerate() {
-            let active = option.value == spec.current;
-            let pick = on_pick.clone();
-            let mut item = focusable(row(), theme)
-                .key(format!("{}-opt-{i}", spec.key))
-                .w_full()
-                .h(32.0)
-                .px(space::S)
-                .gap(space::S)
-                .center_y()
-                .radius(radius::S)
-                .role("option")
-                .label(option.label.to_owned())
-                .on_press(move |s: &mut S| pick(s, i))
-                .child(
-                    text(option.label.to_owned())
-                        .font(theme.text(size::UI, if active { 600.0 } else { 400.0 }))
-                        .color(if active { theme.fg } else { theme.muted })
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .truncate(),
-                );
-            if active {
-                item = item.fill(theme.accent.alpha(0.12)).child(icons::view(
-                    &icons::TICK,
-                    12.0,
-                    theme.accent,
-                ));
-            } else {
-                item = item.hover_fill(theme.fg.alpha(0.05));
-            }
-            menu = menu.child(item);
-        }
-        wrap = wrap.child(menu);
     }
-    wrap
+}
+
+/// The options of an open [`select`], floating under it. Put it last in the window's root.
+pub fn select_menu<S: 'static>(
+    theme: &Theme,
+    key: &str,
+    options: &[SelectOption<'_>],
+    current: &str,
+    width: f32,
+    on_pick: impl Fn(&mut S, usize) + Clone + 'static,
+    dismiss: impl Fn(&mut S) + 'static,
+) -> El {
+    let mut list = col()
+        .key(format!("{key}-list"))
+        .w_full()
+        .padding(space::XS)
+        .gap(space::HAIR)
+        .max_h(264.0)
+        .min_h(0.0)
+        .shrink_by(1.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
+    for (i, option) in options.iter().enumerate() {
+        let active = option.value == current;
+        let pick = on_pick.clone();
+        let mut item = focusable(row(), theme)
+            .key(format!("{key}-opt-{i}"))
+            .w_full()
+            .h(32.0)
+            .shrink_by(0.0)
+            .px(space::S)
+            .gap(space::S)
+            .center_y()
+            .radius(radius::S)
+            .role("option")
+            .label(option.label.to_owned())
+            .on_press(move |s: &mut S| pick(s, i))
+            .child(
+                text(option.label.to_owned())
+                    .font(theme.text(size::UI, if active { 600.0 } else { 400.0 }))
+                    .color(if active { theme.fg } else { theme.muted })
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .truncate(),
+            );
+        if active {
+            item = item
+                .autofocus()
+                .fill(theme.accent.alpha(0.12))
+                .child(icons::view(&icons::TICK, 12.0, theme.accent));
+        } else {
+            item = item.hover_fill(theme.fg.alpha(0.05));
+        }
+        list = list.child(item);
+    }
+    dropdown(theme, &format!("{key}-menu"), key, width, dismiss, list)
 }

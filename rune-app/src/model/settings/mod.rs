@@ -6,6 +6,7 @@ pub mod draft;
 pub mod schedule;
 pub mod types;
 pub mod worker;
+pub mod zoned;
 
 #[cfg(test)]
 mod api_tests;

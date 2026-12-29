@@ -5,7 +5,7 @@ mod avatar;
 mod general;
 mod mailbox;
 mod permissions;
-mod schedules;
+pub mod schedules;
 mod telegram;
 mod utility;
 
@@ -20,16 +20,16 @@ use super::kit::{
 use super::state::State;
 use crate::model::overview::types::{Automation, MailboxInfo};
 use crate::model::settings::draft::BotDraft;
-use crate::model::settings::schedule::BuilderState;
 use crate::model::settings::types::{
-    BotAccess, Command, PermissionInfo, PersonalTelegramStatus, SchedulePreview, SettingsPage,
-    StampedCommand, StampedReply,
+    BotAccess, Command, PermissionInfo, PersonalTelegramStatus, SettingsPage, StampedCommand,
+    StampedReply,
 };
 use crate::model::settings::worker;
 use crate::model::source::Source;
 use crate::model::types::Bot;
 
 pub use actions::serve_pending;
+pub use schedules::{ScheduleEditor, ScheduleMenu};
 
 /// Editable text-field buffers mirrored into `BotDraft`.
 #[derive(Default)]
@@ -109,36 +109,6 @@ impl MailboxState {
     }
 }
 
-/// Schedule editor modal state.
-pub struct ScheduleEditor {
-    pub editing_id: Option<String>,
-    pub name: TextEdit,
-    pub prompt: TextEdit,
-    pub enabled: bool,
-    pub builder: BuilderState,
-    pub every: TextEdit,
-    pub time: TextEdit,
-    pub month_day: TextEdit,
-    pub once_at: TextEdit,
-    pub cron_expr: TextEdit,
-    pub timezone: TextEdit,
-    pub tz_query: TextEdit,
-    pub mode_open: bool,
-    pub unit_open: bool,
-    pub weekday_open: bool,
-    pub tz_open: bool,
-    pub cal_open: bool,
-    pub cal_year: i32,
-    pub cal_month: u32,
-    pub submitted: bool,
-    pub saving: bool,
-    pub error: Option<String>,
-    pub preview_seq: u64,
-    pub preview_loading: bool,
-    pub preview: Option<SchedulePreview>,
-    pub preview_error: Option<String>,
-}
-
 /// Schedules page state.
 #[derive(Default)]
 pub struct SchedulesState {
@@ -146,7 +116,8 @@ pub struct SchedulesState {
     pub loaded: bool,
     pub loading: bool,
     pub error: Option<String>,
-    pub busy_id: Option<String>,
+    /// Schedules with a request under way.
+    pub busy: Vec<String>,
     pub deleting_id: Option<String>,
     pub editor: Option<ScheduleEditor>,
 }
@@ -323,9 +294,11 @@ impl Preferences {
 
     pub fn sync_from_bots(&mut self, bots: &[Bot]) {
         // A bot deleted elsewhere takes its dialog with it.
-        if self.session.as_ref().is_some_and(|ses| {
-            !ses.busy() && !bots.iter().any(|bot| bot.id == ses.bot_id)
-        }) {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|ses| !ses.busy() && !bots.iter().any(|bot| bot.id == ses.bot_id))
+        {
             self.session = None;
         }
         if let Some(ses) = self.session.as_mut() {
@@ -523,9 +496,7 @@ pub fn overlays(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    if let Some(ov) = schedules::overlays(ses, theme) {
-        out.push(ov);
-    }
+    out.extend(schedules::overlays(ses, theme));
     if let Some(ov) = telegram::overlay(s, ses, theme) {
         out.push(ov);
     }

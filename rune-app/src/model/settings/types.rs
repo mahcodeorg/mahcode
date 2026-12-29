@@ -233,7 +233,7 @@ pub struct TelegramError {
     pub message: String,
 }
 
-/// `GET /api/v1/telegram/personal/status` and mutation replies. 
+/// `GET /api/v1/telegram/personal/status` and mutation replies.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct PersonalTelegramStatus {

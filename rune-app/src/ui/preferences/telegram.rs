@@ -109,7 +109,12 @@ fn personal_view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
         Some("Let one person chat with this bot from Telegram. You can read the chat here in the app."),
     ));
     if let Some(err) = &tg.error {
-        out = out.child(kit::notice(theme, "prefs-tg-err", Tone::Danger, err.clone()));
+        out = out.child(kit::notice(
+            theme,
+            "prefs-tg-err",
+            Tone::Danger,
+            err.clone(),
+        ));
     }
     let Some(status) = &tg.status else {
         if tg.error.is_none() {

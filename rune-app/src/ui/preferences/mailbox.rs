@@ -169,7 +169,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                                 .min_h(64.0)
                                 .max_h(160.0)
                                 .on_edit(|s: &mut State| &mut s.preferences.session.as_mut().unwrap().mailbox.instructions)
-                                
+
                         ),
                 )
                 .child(

@@ -73,7 +73,10 @@ fn a_failed_mailbox_save_leaves_the_bot_unsaved_until_a_retry() {
         },
     );
     h.serve();
-    assert!(patches(&h).is_empty(), "a failed mailbox must not save the bot");
+    assert!(
+        patches(&h).is_empty(),
+        "a failed mailbox must not save the bot"
+    );
     let ses = h.rt.state.preferences.session.as_ref().unwrap();
     assert_eq!(ses.page, SettingsPage::Mailbox);
     assert_eq!(ses.mailbox.error.as_deref(), Some("Git remote unreachable"));
@@ -108,7 +111,16 @@ fn switching_the_mailbox_back_sends_nothing() {
     );
     h.click("prefs-mb-enabled");
     h.click("prefs-mb-enabled");
-    assert!(!h.rt.state.preferences.session.as_ref().unwrap().mailbox.dirty());
+    assert!(
+        !h.rt
+            .state
+            .preferences
+            .session
+            .as_ref()
+            .unwrap()
+            .mailbox
+            .dirty()
+    );
 }
 
 #[test]
@@ -117,7 +129,16 @@ fn a_bot_without_a_mailbox_is_only_changed_by_switching_it_on() {
     h.click("prefs-mb-file");
     h.rt.ime(rune::Ime::Commit("x".into()));
     h.serve();
-    assert!(!h.rt.state.preferences.session.as_ref().unwrap().mailbox.dirty());
+    assert!(
+        !h.rt
+            .state
+            .preferences
+            .session
+            .as_ref()
+            .unwrap()
+            .mailbox
+            .dirty()
+    );
 }
 
 #[test]

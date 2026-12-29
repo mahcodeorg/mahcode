@@ -73,9 +73,7 @@ pub fn date_time(stamp: &str) -> String {
 /// The same for milliseconds since the epoch.
 pub fn date_time_ms(millis: i64) -> String {
     DateTime::from_timestamp_millis(millis).map_or_else(String::new, |t| {
-        t.with_timezone(&Local)
-            .format("%-d %b, %H:%M")
-            .to_string()
+        t.with_timezone(&Local).format("%-d %b, %H:%M").to_string()
     })
 }
 
