@@ -1,6 +1,6 @@
 //! Unified git-style diff view for one file: fixed line-number & marker gutter,
 //! horizontally scrollable code column, full-width row tints, sticky separator labels,
-//! syntax colours, word marks, and 60-row preview.
+//! syntax colours, word marks, and compact 12-row preview.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
-use rune::{Color, El, IntoPressHandler, Span, TextStyle, col, el, rich_shared, row, text};
+use rune::{Color, El, IntoPressHandler, Span, Spring, TextStyle, col, el, rich_shared, row, text};
 
 use crate::model::diff::DiffKind;
 
@@ -18,12 +18,100 @@ use super::palette::DiffPalette;
 use super::prepare::{PreparedFileDiff, PreparedRow};
 
 /// Rows shown before the "Show N more lines" button.
-pub const DIFF_PREVIEW_ROWS: usize = 60;
+pub const DIFF_PREVIEW_ROWS: usize = 12;
+/// Files with up to this many rows are shown whole so a button never hides 1-3 lines.
+pub const DIFF_WHOLE_MAX_ROWS: usize = 15;
+/// When the first changed row is strictly after this index, start the preview near it.
+pub const DIFF_PREVIEW_SKIP_THRESHOLD: usize = 8;
+/// Context rows kept immediately above the first changed row when skipping leading context.
+pub const DIFF_PREVIEW_LEAD_CONTEXT: usize = 3;
+/// Exact height of the "Show N more lines" / "Show less" button.
+pub const SHOW_MORE_HEIGHT: f32 = 36.0;
 /// Exact row height: 12px mono * 1.6 line height = 19.2px.
 pub const ROW_HEIGHT: f32 = 19.2;
 /// Advance width estimate for JetBrains Mono 12px used only for gutter column widths.
 const CHAR_W: f32 = 7.22;
 const VIEW_RADIUS: f32 = 8.0;
+
+/// Slice of `file.rows` currently visible in the diff view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreviewWindow {
+    /// First row index (inclusive) into `file.rows`.
+    pub start: usize,
+    /// Last row index (exclusive) into `file.rows`.
+    pub end: usize,
+    /// When `> 0`, a `"⋯ N lines above"` separator is shown as the first row.
+    pub skipped_above: usize,
+    /// Total rows hidden (above + below).
+    pub hidden: usize,
+    /// Whether the file has more than `DIFF_WHOLE_MAX_ROWS` rows and can fold/unfold.
+    pub can_collapse: bool,
+}
+
+impl PreviewWindow {
+    /// Number of rendered rows including the optional `"⋯ N lines above"` separator.
+    pub fn visual_rows(self) -> usize {
+        usize::from(self.skipped_above > 0) + (self.end - self.start)
+    }
+
+    /// Index of the last visible row in `file.rows`, if any.
+    pub fn last_row_idx(self) -> Option<usize> {
+        (self.end > self.start).then_some(self.end - 1)
+    }
+}
+
+/// Computes the preview or full window for `rows`.
+pub fn preview_window(rows: &[PreparedRow], show_all: bool) -> PreviewWindow {
+    let total = rows.len();
+    let can_collapse = total > DIFF_WHOLE_MAX_ROWS;
+    if show_all || !can_collapse {
+        return PreviewWindow {
+            start: 0,
+            end: total,
+            skipped_above: 0,
+            hidden: 0,
+            can_collapse,
+        };
+    }
+    let first_change = rows.iter().position(|r| {
+        matches!(
+            r,
+            PreparedRow::Line {
+                kind: DiffKind::Add | DiffKind::Del,
+                ..
+            }
+        )
+    });
+    if let Some(fc) = first_change
+        && fc > DIFF_PREVIEW_SKIP_THRESHOLD
+    {
+        let start = fc.saturating_sub(DIFF_PREVIEW_LEAD_CONTEXT);
+        // Reserve one row for the `"⋯ N lines above"` separator so the preview stays 12 rows.
+        let content_budget = DIFF_PREVIEW_ROWS.saturating_sub(1);
+        let end = (start + content_budget).min(total);
+        let hidden = start + (total - end);
+        return PreviewWindow {
+            start,
+            end,
+            skipped_above: start,
+            hidden,
+            can_collapse,
+        };
+    }
+    let end = total.min(DIFF_PREVIEW_ROWS);
+    PreviewWindow {
+        start: 0,
+        end,
+        skipped_above: 0,
+        hidden: total - end,
+        can_collapse,
+    }
+}
+
+fn sep_above_label(n: usize) -> String {
+    let word = if n == 1 { "line" } else { "lines" };
+    format!("⋯ {} {word} above", format_thousands(n))
+}
 
 fn code_style() -> TextStyle {
     TextStyle::new(size::SMALL, 400.0)
@@ -58,6 +146,7 @@ pub struct DiffViewProps<'a> {
     pub file: &'a Arc<PreparedFileDiff>,
     pub show_all: bool,
     pub dimmed: bool,
+    pub reduced_motion: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -282,12 +371,8 @@ where
             );
     }
 
-    let visible_len = if props.show_all {
-        file.rows.len()
-    } else {
-        file.rows.len().min(DIFF_PREVIEW_ROWS)
-    };
-    let hidden = file.rows.len().saturating_sub(visible_len);
+    let win = preview_window(&file.rows, props.show_all);
+    let visual_len = win.visual_rows();
 
     let old_chars = if file.old_digits > 0 {
         file.old_digits + 1
@@ -312,7 +397,7 @@ where
     };
     let mono = code_style();
     let sep_font = sep_style();
-    let virtualize = visible_len > 120;
+    let virtualize = win.start == 0 && win.skipped_above == 0 && visual_len > 120;
     let shared_rows = shared_rows_for(file, theme.dark);
 
     // Background layer fills the full width at any viewport size without inflating scroll width.
@@ -324,7 +409,7 @@ where
     if virtualize {
         let fb_file = Arc::clone(file);
         bg_col = bg_col.virtual_rows::<S>(
-            visible_len,
+            visual_len,
             ROW_HEIGHT,
             |_, i| Cow::Owned(format!("b-{i}")),
             move |_, i| build_bg_row(i, &fb_file.rows[i], &metrics),
@@ -332,7 +417,7 @@ where
         let fg_file = Arc::clone(file);
         let (od, nd) = (file.old_digits, file.new_digits);
         gutter_col = gutter_col.virtual_rows::<S>(
-            visible_len,
+            visual_len,
             ROW_HEIGHT,
             |_, i| Cow::Owned(format!("g-{i}")),
             move |_, i| build_gutter_row(i, &fg_file.rows[i], &metrics, &mono, od, nd),
@@ -342,7 +427,7 @@ where
         let fc_prefix = props.key.to_owned();
         let fc_key_prefix = props.key.to_owned();
         code_col = code_col.virtual_rows::<S>(
-            visible_len,
+            visual_len,
             ROW_HEIGHT,
             move |_, i| Cow::Owned(format!("{fc_key_prefix}-c-{i}")),
             move |_, i| {
@@ -358,8 +443,33 @@ where
             },
         );
     } else {
+        let mut visual_row = 0usize;
+        if win.skipped_above > 0 {
+            let label = sep_above_label(win.skipped_above);
+            bg_col = bg_col.child(
+                el().key("br-above")
+                    .w_full()
+                    .h(ROW_HEIGHT)
+                    .fill(metrics.panel),
+            );
+            gutter_col = gutter_col.child(
+                el().key("gr-above")
+                    .w(gutter_w)
+                    .h(ROW_HEIGHT)
+                    .fill(metrics.panel),
+            );
+            code_col = code_col.child(
+                row()
+                    .key(format!("{}-sep-above", props.key))
+                    .h(ROW_HEIGHT)
+                    .fill(metrics.panel)
+                    .center_y(),
+            );
+            sticky_seps.push((0, label));
+            visual_row = 1;
+        }
         // Merge contiguous rows of the same kind into single bg & gutter elements for speed.
-        let slice = &file.rows[..visible_len];
+        let slice = &file.rows[win.start..win.end];
         let mut run_start = 0usize;
         while run_start < slice.len() {
             let kind = gutter_band_kind(&slice[run_start]);
@@ -383,14 +493,14 @@ where
                 _ => (Color::TRANSPARENT, metrics.canvas, metrics.faint),
             };
             bg_col = bg_col.child(
-                el().key(format!("br-{run_start}"))
+                el().key(format!("br-{}", win.start + run_start))
                     .w_full()
                     .h(run_h)
                     .fill(bg_fill),
             );
             if kind == 0 {
                 gutter_col = gutter_col.child(
-                    el().key(format!("gr-{run_start}"))
+                    el().key(format!("gr-{}", win.start + run_start))
                         .w(gutter_w)
                         .h(run_h)
                         .fill(g_fill),
@@ -407,7 +517,7 @@ where
                 }
                 gutter_col = gutter_col.child(
                     text(block)
-                        .key(format!("gr-{run_start}"))
+                        .key(format!("gr-{}", win.start + run_start))
                         .w(gutter_w)
                         .h(run_h)
                         .fill(g_fill)
@@ -418,9 +528,10 @@ where
             }
             run_start = run_end;
         }
-        for (idx, row_data) in slice.iter().enumerate() {
+        for (offset, row_data) in slice.iter().enumerate() {
+            let idx = win.start + offset;
             if let PreparedRow::Sep { label } = row_data {
-                sticky_seps.push((idx, label.clone()));
+                sticky_seps.push((visual_row + offset, label.clone()));
             }
             code_col = code_col.child(build_code_row(
                 format!("{}-c-{idx}", props.key),
@@ -434,6 +545,7 @@ where
         }
     }
 
+    let body_h = visual_len as f32 * ROW_HEIGHT + 4.0;
     let mut body = row()
         .key(format!("{}-scroll-area", props.key))
         .w_full()
@@ -468,6 +580,11 @@ where
     if props.dimmed {
         body = body.opacity(0.55);
     }
+    if win.can_collapse && !props.reduced_motion {
+        body = body.clip_rounded(0.0).animated_height(body_h, Spring::SMOOTH);
+    } else {
+        body = body.h(body_h);
+    }
 
     let mut frame = col()
         .key(props.key.to_owned())
@@ -479,14 +596,20 @@ where
         .border(1.0, theme.border.alpha(0.65))
         .child(body);
 
-    if hidden > 0 {
-        let word = if hidden == 1 { "line" } else { "lines" };
-        let label = format!("Show {} more {word}", format_thousands(hidden));
+    let button_label = if win.hidden > 0 {
+        let word = if win.hidden == 1 { "line" } else { "lines" };
+        Some(format!("Show {} more {word}", format_thousands(win.hidden)))
+    } else if props.show_all && win.can_collapse {
+        Some("Show less".to_owned())
+    } else {
+        None
+    };
+    if let Some(label) = button_label {
         frame = frame.child(
             focusable(row(), theme)
                 .key(format!("{}-more", props.key))
                 .w_full()
-                .min_h(36.0)
+                .h(SHOW_MORE_HEIGHT)
                 .center()
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.border)
                 .hover_fill(theme.raised)

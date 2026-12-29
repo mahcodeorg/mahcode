@@ -163,14 +163,14 @@ fn live_message_replaced_by_stored_keeps_closed_raw_and_show_all() {
     // Open raw (at bottom), scroll up to header, expand show-all, then close.
     let (sx, sy) = h.rt.find("chat-s1").expect("chat scroller");
     h.rt.click("diff-live-s-f0-more");
-    h.rt.frame(1.0 / 60.0);
+    h.settle_frames();
     for _ in 0..40 {
         if h.rect("diff-live-s-raw")
-            .is_some_and(|r| r[1] >= 80.0 && r[1] <= 1200.0)
+            .is_some_and(|r| r[1] >= 80.0 && r[1] + r[3] <= 1200.0)
         {
             break;
         }
-        h.rt.wheel(sx, sy, -300.0);
+        h.rt.wheel(sx - 200.0, sy, -300.0);
         h.rt.frame(1.0 / 60.0);
     }
     h.rt.click("diff-live-s-raw");

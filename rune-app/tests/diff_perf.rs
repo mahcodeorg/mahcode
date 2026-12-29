@@ -59,6 +59,7 @@ fn bench_view(state: &BenchState, cx: &mut Cx<BenchState>) -> El {
                 reduced_motion: false,
                 raw_open: false,
                 show_all_files: &show,
+                show_all_patch_files: false,
                 touch: false,
                 show_all_badge: true,
                 placeholder_rows: None,
@@ -67,6 +68,7 @@ fn bench_view(state: &BenchState, cx: &mut Cx<BenchState>) -> El {
             |_: &mut BenchState| {},
             |_: &mut BenchState| {},
             |_: &mut BenchState, _, _| {},
+            |_: &mut BenchState| {},
         ));
     }
     let out = col().w_full().h_full().fill(theme.canvas).child(

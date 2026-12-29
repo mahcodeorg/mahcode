@@ -14,6 +14,7 @@ pub struct DiffsSamples {
     pub closed: HashSet<usize>,
     pub raw_open: HashSet<usize>,
     pub show_all: HashSet<(usize, usize)>,
+    pub show_all_patch_files: HashSet<usize>,
 }
 
 impl Default for DiffsSamples {
@@ -31,6 +32,7 @@ impl DiffsSamples {
             closed: HashSet::new(),
             raw_open,
             show_all: HashSet::new(),
+            show_all_patch_files: HashSet::new(),
         }
     }
 
@@ -47,7 +49,16 @@ impl DiffsSamples {
     }
 
     pub fn expand_file(&mut self, card_idx: usize, file_idx: usize) {
-        self.show_all.insert((card_idx, file_idx));
+        let key = (card_idx, file_idx);
+        if !self.show_all.remove(&key) {
+            self.show_all.insert(key);
+        }
+    }
+
+    pub fn toggle_show_more_files(&mut self, card_idx: usize) {
+        if !self.show_all_patch_files.remove(&card_idx) {
+            self.show_all_patch_files.insert(card_idx);
+        }
     }
 
     fn render_card<M: 'static>(
@@ -62,6 +73,7 @@ impl DiffsSamples {
         let show_all_files: Vec<bool> = (0..data.files.len())
             .map(|fi| self.show_all.contains(&(idx, fi)))
             .collect();
+        let show_all_patch_files = self.show_all_patch_files.contains(&idx);
         let is_narrow = idx == 11;
         diff_card(
             theme,
@@ -72,6 +84,7 @@ impl DiffsSamples {
                 reduced_motion: false,
                 raw_open,
                 show_all_files: &show_all_files,
+                show_all_patch_files,
                 touch: false,
                 show_all_badge: !is_narrow,
                 placeholder_rows: None,
@@ -80,6 +93,7 @@ impl DiffsSamples {
             move |state: &mut M| map_mut(state).toggle_open(idx),
             move |state: &mut M| map_mut(state).toggle_raw(idx),
             move |state: &mut M, file_idx, _| map_mut(state).expand_file(idx, file_idx),
+            move |state: &mut M| map_mut(state).toggle_show_more_files(idx),
         )
     }
 

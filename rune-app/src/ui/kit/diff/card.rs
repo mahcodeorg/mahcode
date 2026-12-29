@@ -10,7 +10,37 @@ use crate::model::diff::{DiffStats, DiffVerb, FileStatus, short_path};
 use super::super::theme::{radius, size, space};
 use super::super::{Theme, dot, focusable, icons};
 use super::prepare::PreparedFileDiff;
-use super::view::{DIFF_PREVIEW_ROWS, DiffViewProps, ROW_HEIGHT, diff_view};
+use super::view::{
+    DIFF_PREVIEW_ROWS, DIFF_WHOLE_MAX_ROWS, DiffViewProps, ROW_HEIGHT, SHOW_MORE_HEIGHT, diff_view,
+};
+
+/// Files shown before the "Show N more files" button in a multi-file patch.
+pub const DIFF_PREVIEW_FILES: usize = 3;
+/// Maximum characters shown on the single footer output line before shaping.
+pub const FOOTER_OUTPUT_MAX_CHARS: usize = 200;
+
+/// Returns the first line of `s`, truncated to at most `max_chars` characters.
+pub fn first_line_preview(s: &str, max_chars: usize) -> String {
+    let first = s.lines().next().unwrap_or("");
+    if let Some((idx, _)) = first.char_indices().nth(max_chars) {
+        format!("{}…", &first[..idx])
+    } else {
+        first.to_owned()
+    }
+}
+
+/// Height of the placeholder box matching the finished preview height for `est_lines`.
+pub fn preview_placeholder_height(est_lines: usize) -> f32 {
+    let can_collapse = est_lines > DIFF_WHOLE_MAX_ROWS;
+    let shown = if can_collapse {
+        DIFF_PREVIEW_ROWS
+    } else {
+        est_lines
+    };
+    let more_h = if can_collapse { SHOW_MORE_HEIGHT } else { 0.0 };
+    // +4.0 inner py(2.0) top+bottom, +2.0 for 1px top+bottom border.
+    (shown as f32 * ROW_HEIGHT + 4.0 + more_h + 2.0).max(SHOW_MORE_HEIGHT)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffCardStatus {
@@ -97,6 +127,8 @@ pub struct DiffCardView<'a> {
     pub reduced_motion: bool,
     pub raw_open: bool,
     pub show_all_files: &'a [bool],
+    /// When true, all files of a multi-file patch are rendered instead of the first 3.
+    pub show_all_patch_files: bool,
     pub touch: bool,
     /// When false (below 640 px), the `"all"` badge for `replace_all` is hidden.
     pub show_all_badge: bool,
@@ -107,12 +139,13 @@ pub struct DiffCardView<'a> {
 }
 
 /// Renders a collapsible diff card with animated height and rotating chevron.
-pub fn diff_card<S, M, N>(
+pub fn diff_card<S, M, N, P>(
     theme: &Theme,
     view: DiffCardView<'_>,
     on_toggle: impl IntoPressHandler<M>,
     on_toggle_raw: impl IntoPressHandler<N>,
     on_show_more: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
+    on_show_more_files: impl IntoPressHandler<P>,
 ) -> El
 where
     S: 'static,
@@ -131,7 +164,7 @@ where
             .unwrap_or_default()
     };
     let min_h = 44.0;
-    let button_min_h = if view.touch { 44.0 } else { 32.0 };
+    let footer_h = if view.touch { 44.0 } else { 28.0 };
     let border_color = if is_error {
         theme.danger.alpha(0.40)
     } else {
@@ -226,8 +259,9 @@ where
         .w_full()
         .min_w(0.0)
         .px(space::M)
-        .py(space::M)
-        .gap(10.0)
+        .pt(space::M)
+        .pb(space::S)
+        .gap(space::S)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.border);
 
     if is_error && let Some(err) = data.output.as_deref() {
@@ -252,13 +286,7 @@ where
     }
 
     if let Some(rows_est) = view.placeholder_rows {
-        let shown = rows_est.min(DIFF_PREVIEW_ROWS);
-        let more_h = if rows_est > DIFF_PREVIEW_ROWS {
-            36.0
-        } else {
-            0.0
-        };
-        let est_h = (shown as f32 * ROW_HEIGHT + 4.0 + more_h).max(36.0);
+        let est_h = preview_placeholder_height(rows_est);
         body = body.child(
             el().key(format!("{}-pending", data.key))
                 .w_full()
@@ -268,7 +296,14 @@ where
                 .border(1.0, theme.border.alpha(0.65)),
         );
     } else {
-        for (i, file) in data.files.iter().enumerate() {
+        let visible_files = if !view.show_all_patch_files && data.files.len() > DIFF_PREVIEW_FILES {
+            DIFF_PREVIEW_FILES
+        } else {
+            data.files.len()
+        };
+        let hidden_files = data.files.len().saturating_sub(visible_files);
+        let mut files_col = col().w_full().min_w(0.0).gap(10.0);
+        for (i, file) in data.files[..visible_files].iter().enumerate() {
             let show_all = view.show_all_files.get(i).copied().unwrap_or(false);
             let mut block = col().w_full().min_w(0.0).gap(space::XS);
             if multi {
@@ -304,17 +339,43 @@ where
                     file,
                     show_all,
                     dimmed: is_error,
+                    reduced_motion: view.reduced_motion,
                 },
                 move |state: &mut S, tx: &mut Tx| cb(state, i, tx),
             ));
-            body = body.child(block);
+            files_col = files_col.child(block);
         }
+        if hidden_files > 0 {
+            let word = if hidden_files == 1 { "file" } else { "files" };
+            let label = format!("Show {hidden_files} more {word}");
+            files_col = files_col.child(
+                focusable(row(), theme)
+                    .key(format!("{}-more-files", data.key))
+                    .w_full()
+                    .h(SHOW_MORE_HEIGHT)
+                    .radius(8.0)
+                    .border(1.0, theme.border.alpha(0.65))
+                    .fill(theme.canvas)
+                    .center()
+                    .hover_fill(theme.raised)
+                    .role("button")
+                    .label(label.clone())
+                    .on_press(on_show_more_files)
+                    .child(
+                        text(label)
+                            .font(theme.text(size::SMALL, 500.0))
+                            .color(theme.accent),
+                    ),
+            );
+        }
+        body = body.child(files_col);
     }
 
-    let mut footer = row().w_full().min_w(0.0).gap(space::M).center_y();
+    let mut footer = row().w_full().min_w(0.0).h(footer_h).gap(space::M).center_y();
     if !is_error && let Some(out) = data.output.as_deref() {
+        let preview = first_line_preview(out, FOOTER_OUTPUT_MAX_CHARS);
         footer = footer.child(
-            text(out.to_owned())
+            text(preview)
                 .font(theme.text(size::SMALL, 400.0))
                 .color(theme.faint)
                 .grow(1.0)
@@ -328,7 +389,7 @@ where
     footer = footer.child(
         focusable(row(), theme)
             .key(format!("{}-raw", data.key))
-            .min_h(button_min_h)
+            .min_h(footer_h)
             .px(space::S)
             .gap(space::XS)
             .radius(radius::S)

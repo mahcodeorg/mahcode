@@ -69,7 +69,28 @@ fn show_more_expands_200_row_card() {
     rt.click("d-200-f0-more");
     rt.frame(1.0 / 60.0);
     assert!(rt.state.show_all.contains(&(9, 0)));
-    assert!(rt.find("d-200-f0-more").is_none());
+    let label = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("d-200-f0-more"))
+        .and_then(|e| e.label);
+    assert_eq!(label.as_deref(), Some("Show less"));
+    for _ in 0..40 {
+        rt.frame(1.0 / 60.0);
+    }
+    for _ in 0..40 {
+        if let Some((_, y)) = rt.find("d-200-f0-more")
+            && y > 40.0
+            && y < 860.0
+        {
+            break;
+        }
+        rt.wheel(sx, sy, -300.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.click("d-200-f0-more");
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.state.show_all.contains(&(9, 0)));
 }
 
 #[test]
@@ -203,6 +224,7 @@ fn closed_cards_build_no_diff_rows_and_opening_one_builds_only_that_one() {
                     reduced_motion: false,
                     raw_open: false,
                     show_all_files: &[false],
+                    show_all_patch_files: false,
                     touch: false,
                     show_all_badge: true,
                     placeholder_rows: None,
@@ -211,6 +233,7 @@ fn closed_cards_build_no_diff_rows_and_opening_one_builds_only_that_one() {
                 move |st: &mut State| st.open[i] = !st.open[i],
                 |_: &mut State| {},
                 |_: &mut State, _, _| {},
+                |_: &mut State| {},
             ));
         }
         c

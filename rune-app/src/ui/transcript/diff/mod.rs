@@ -12,7 +12,7 @@ use crate::model::types::ToolCall;
 use crate::ui::State;
 use crate::ui::kit::Theme;
 use crate::ui::kit::diff::{
-    DIFF_PREVIEW_ROWS, DiffCardData, DiffCardStatus, DiffCardView, diff_card,
+    DiffCardData, DiffCardStatus, DiffCardView, diff_card, preview_window,
 };
 
 pub mod cache;
@@ -45,6 +45,7 @@ pub struct DiffUiState {
     pub closed: HashSet<String>,
     pub raw_open: HashSet<String>,
     pub show_all: HashSet<(String, usize)>,
+    pub show_all_patch_files: HashSet<String>,
     /// Cards currently animating open/close.
     pub animating: HashMap<String, AnimState>,
     pub clock: f64,
@@ -62,6 +63,7 @@ impl DiffUiState {
         self.closed.clear();
         self.raw_open.clear();
         self.show_all.clear();
+        self.show_all_patch_files.clear();
         self.animating.clear();
         self.cache.borrow_mut().clear();
     }
@@ -95,6 +97,19 @@ impl DiffUiState {
 
     pub fn expand_file(&mut self, call_id: &str, file_idx: usize) {
         self.show_all.insert((call_id.to_owned(), file_idx));
+    }
+
+    pub fn toggle_show_all(&mut self, call_id: &str, file_idx: usize) {
+        let key = (call_id.to_owned(), file_idx);
+        if !self.show_all.remove(&key) {
+            self.show_all.insert(key);
+        }
+    }
+
+    pub fn toggle_show_more_files(&mut self, call_id: &str) {
+        if !self.show_all_patch_files.remove(call_id) {
+            self.show_all_patch_files.insert(call_id.to_owned());
+        }
     }
 
     /// Advances the animation clock and drains completed background diffs.
@@ -213,9 +228,25 @@ pub fn try_view(
     let show_all_files: Vec<bool> = (0..data.files.len())
         .map(|i| s.diff_ui.show_all.contains(&(call_id.to_owned(), i)))
         .collect();
+    let show_all_patch_files = s.diff_ui.show_all_patch_files.contains(call_id);
+    let anchor_rows: Vec<Option<usize>> = data
+        .files
+        .iter()
+        .map(|f| preview_window(&f.rows, false).last_row_idx())
+        .collect();
     let card_key = data.key.clone();
-    let (id_toggle, id_raw, id_more) = (call_id.to_owned(), call_id.to_owned(), call_id.to_owned());
-    let (k_toggle, k_raw, k_more) = (card_key.clone(), card_key.clone(), card_key);
+    let (id_toggle, id_raw, id_more, id_files) = (
+        call_id.to_owned(),
+        call_id.to_owned(),
+        call_id.to_owned(),
+        call_id.to_owned(),
+    );
+    let (k_toggle, k_raw, k_more, k_files) = (
+        card_key.clone(),
+        card_key.clone(),
+        card_key.clone(),
+        card_key,
+    );
 
     Some(diff_card(
         theme,
@@ -226,6 +257,7 @@ pub fn try_view(
             reduced_motion,
             raw_open,
             show_all_files: &show_all_files,
+            show_all_patch_files,
             touch: narrow,
             show_all_badge: !narrow,
             placeholder_rows,
@@ -240,10 +272,17 @@ pub fn try_view(
             st.diff_ui.toggle_raw(&id_raw);
         },
         move |st: &mut State, file_idx, tx: &mut Tx| {
-            // Anchor the last visible preview row (already mounted) so the first newly shown
-            // line appears right where the "Show more" button was.
-            tx.keep_on_screen(format!("{k_more}-f{file_idx}-c-{}", DIFF_PREVIEW_ROWS - 1));
-            st.diff_ui.expand_file(&id_more, file_idx);
+            let is_open = st.diff_ui.show_all.contains(&(id_more.clone(), file_idx));
+            if is_open {
+                tx.keep_on_screen(format!("{k_more}-head"));
+            } else if let Some(last_idx) = anchor_rows.get(file_idx).copied().flatten() {
+                tx.keep_on_screen(format!("{k_more}-f{file_idx}-c-{last_idx}"));
+            }
+            st.diff_ui.toggle_show_all(&id_more, file_idx);
+        },
+        move |st: &mut State, tx: &mut Tx| {
+            tx.keep_on_screen(format!("{k_files}-more-files"));
+            st.diff_ui.toggle_show_more_files(&id_files);
         },
     ))
 }
