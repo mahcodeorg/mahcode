@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod cards;
+pub mod diff;
 pub mod mail;
 pub mod model_label;
 pub mod outbox;
