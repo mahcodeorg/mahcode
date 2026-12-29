@@ -3,7 +3,7 @@
 use rune::{El, col, row};
 
 use super::kit::{self, space};
-use super::{State, Theme, chat};
+use super::{State, Theme, chat, composer_attachments};
 use crate::model::model_label;
 use crate::model::types::Bot;
 
@@ -16,7 +16,9 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     let running = s.running(&bot.session_id);
     let chat = s.chats.get(&bot.session_id);
     let stopping = chat.is_some_and(|c| c.stopping);
-    let empty = s.draft.text.trim().is_empty();
+    let has_attachments = !s.attachments_of(&bot.session_id).is_empty();
+    let empty = s.draft.text.trim().is_empty() && !has_attachments;
+    let uploading = s.has_pending_send(&bot.session_id);
     let placeholder = if summarizing {
         "Message sends after the summary".to_owned()
     } else if compacting {
@@ -36,12 +38,21 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
             submit: |s: &mut State, tx| s.send_and_follow(tx),
             changed: |s: &mut State, _| s.save(),
         },
-    );
+    )
+    .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx));
+    let strip = composer_attachments::strip_view(s, &bot.session_id, theme);
+    let body = match strip {
+        Some(strip) => col().w_full().child(strip).child(field),
+        None => field,
+    };
     let (name, effort) = model_label::label(bot.selected_model.as_deref(), &s.models);
     // Without a catalog, or while compacting/summarizing, the model picker is disabled.
     let choose = (!s.choices.is_empty() && !bot.private && !compacting && !summarizing)
         .then_some(State::open_picker);
-    let mut leading = vec![kit::model_label(theme, &name, effort, choose)];
+    let mut leading = vec![
+        composer_attachments::attach_button(theme, !bot.private),
+        kit::model_label(theme, &name, effort, choose),
+    ];
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
         leading.push(kit::branch_label(theme, branch));
     }
@@ -52,7 +63,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     } else {
         kit::send_button(
             theme,
-            !empty && !bot.private,
+            !empty && !bot.private && !uploading,
             |s: &mut State, tx: &mut rune::Tx| s.send_and_follow(tx),
         )
     };
@@ -60,13 +71,16 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
         theme,
         s.composer_focused,
         |s: &mut State, focused, _| s.composer_focused = focused,
-        field,
+        body,
         leading,
         action,
     )
     .key(BOX);
     if running {
         panel = kit::running_glow(theme, panel, s.composer_focused);
+    }
+    if s.composer_dragging && s.can_attach() {
+        panel = panel.child(composer_attachments::drop_overlay(theme));
     }
     col()
         .w_full()

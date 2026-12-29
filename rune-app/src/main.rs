@@ -138,6 +138,10 @@ fn main() {
     state.pictures.connect_wake(move || {
         pic_handle.update(|_: &mut State, _| {});
     });
+    let thumb_handle = app.handle();
+    state.composer_thumbs.connect_wake(move || {
+        thumb_handle.update(|_: &mut State, _| {});
+    });
     let (pic_tx, pic_rx) = mpsc::channel();
     state.pictures.connect(pic_tx.clone());
     if matches!(source, Source::Fixtures(_)) {
@@ -238,6 +242,19 @@ fn main() {
             });
         });
     });
+    if let Source::Daemon(client) = &source {
+        let (up_tx, up_rx) = mpsc::channel();
+        state.connect_uploads(up_tx);
+        let up_client = client.clone();
+        let up_handle = app.handle();
+        std::thread::spawn(move || {
+            mahcode_app::model::uploads::run(up_client, up_rx, move |ev| {
+                up_handle.update(move |state: &mut State, _| {
+                    state.apply_upload(ev);
+                });
+            });
+        });
+    }
     let (sidebar_send, sidebar_commands) = mpsc::channel();
     state.sidebar.connect(sidebar_send.clone());
     let _ = sidebar_send.send(sidebar_worker::Command::RefreshAll);

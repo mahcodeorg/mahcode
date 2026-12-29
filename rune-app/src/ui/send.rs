@@ -18,22 +18,36 @@ impl State {
             return;
         };
         let asking = self.chat().is_some_and(|c| c.switch.is_some());
-        if text.is_empty() || bot.private || asking {
+        let session_id = bot.session_id.clone();
+        let has_attachments = !self.attachments_of(&session_id).is_empty();
+        if (text.is_empty() && !has_attachments) || bot.private || asking {
             return;
         }
-        let session_id = bot.session_id.clone();
+        let steer = self.running(&session_id);
+        if has_attachments {
+            self.start_send_with_attachments(&session_id, text, steer);
+            return;
+        }
+        self.dispatch_message(&session_id, text, steer);
+    }
+
+    pub(crate) fn dispatch_message(&mut self, session_id: &str, text: String, steer: bool) {
         let message = Outgoing {
             id: uuid::Uuid::new_v4().to_string(),
-            steer: self.running(&session_id),
-            session_id: session_id.clone(),
+            steer,
+            session_id: session_id.to_owned(),
             text,
             created_at: chrono::Utc::now().to_rfc3339(),
             state: SendState::Sending,
         };
         let id = message.id.clone();
         self.outbox.items.push(message);
-        self.draft.clear();
-        if let Some(chat) = self.chats.get_mut(&session_id) {
+        if self.own_session_id().as_deref() == Some(session_id) {
+            self.draft.clear();
+        } else {
+            self.drafts.remove(session_id);
+        }
+        if let Some(chat) = self.chats.get_mut(session_id) {
             chat.failure = None;
             chat.attention = None;
         }

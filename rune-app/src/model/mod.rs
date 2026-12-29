@@ -13,6 +13,7 @@ pub mod cards;
 pub mod compaction;
 #[cfg(test)]
 mod compaction_tests;
+pub mod composer_attachments;
 pub mod context;
 #[cfg(test)]
 mod context_tests;
@@ -36,6 +37,7 @@ pub mod tool_label;
 mod tool_label_tests;
 pub mod transcript;
 pub mod types;
+pub mod uploads;
 pub mod wire;
 
 #[cfg(test)]
