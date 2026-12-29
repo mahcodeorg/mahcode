@@ -1,0 +1,32 @@
+[
+ {
+  "id": "cards",
+  "session_id": "s-cards",
+  "name": "Cards",
+  "icon": "avatar:201",
+  "status": "idle",
+  "kind": "personal",
+  "belongs_to": "",
+  "description": "Every kind of card"
+ },
+ {
+  "id": "markdown",
+  "session_id": "s-markdown",
+  "name": "Markdown",
+  "icon": "avatar:216",
+  "status": "idle",
+  "kind": "personal",
+  "belongs_to": "",
+  "description": "Every element"
+ },
+ {
+  "id": "nova",
+  "session_id": "s-nova",
+  "name": "Nova",
+  "icon": "avatar:228",
+  "status": "idle",
+  "kind": "personal",
+  "belongs_to": "Robin",
+  "description": "Another bot"
+ }
+]

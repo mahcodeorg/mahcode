@@ -1,0 +1,68 @@
+//! What must survive a restart of the app: drafts and unconfirmed messages, one small file per
+//! daemon.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::outbox::{Outgoing, SendState};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Saved {
+    /// By bot id.
+    pub drafts: BTreeMap<String, String>,
+    pub outbox: Vec<Outgoing>,
+}
+
+/// The file for the daemon at `url`, under the XDG state folder.
+pub fn path(url: &str) -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")))?;
+    let name: String = url
+        .trim_start_matches("http://")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    Some(base.join("mahcode-app").join(format!("{name}.json")))
+}
+
+/// What was saved. Messages that were on their way are offered again instead: nothing confirmed
+/// them.
+pub fn load(path: &Path) -> Saved {
+    let mut saved: Saved = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|body| serde_json::from_str(&body).ok())
+        .unwrap_or_default();
+    for m in &mut saved.outbox {
+        if !matches!(m.state, SendState::Failed(_)) {
+            m.state = SendState::Failed("The app closed before it was confirmed".into());
+        }
+    }
+    saved
+}
+
+/// Writes through a temporary file, readable by this user only.
+pub fn save(path: &Path, saved: &Saved) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    if let Some(dir) = path.parent() {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+    }
+    let part = path.with_extension("part");
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&part)?;
+    file.write_all(&serde_json::to_vec(saved)?)?;
+    std::fs::rename(part, path)
+}

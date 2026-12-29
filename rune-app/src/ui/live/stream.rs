@@ -1,0 +1,273 @@
+//! Streaming token/thinking, tool call, retry, subagent, and background process event handlers.
+
+use super::super::state::State;
+use super::{After, now};
+use crate::model::types::{Message, ToolCall};
+use crate::model::wire::Event;
+
+impl State {
+    pub(super) fn stream_event(&mut self, event: Event, after: &mut After) {
+        match event {
+            Event::TokenDelta {
+                session_id,
+                message_id,
+                delta,
+            } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                if let Some(chat) = self.streaming(&session_id, after) {
+                    chat.last_event_at_ms = Some(now_ms);
+                    chat.activity_retry = None;
+                    if chat.streaming_message_id.as_deref() != Some(&message_id) {
+                        chat.streaming_message_id = Some(message_id.clone());
+                        chat.streaming_thinking_len = 0;
+                        chat.streaming_content_len = 0;
+                    }
+                    chat.streaming_content_len += delta.encode_utf16().count();
+                    if !delta.is_empty()
+                        && !matches!(
+                            chat.phase,
+                            Some(crate::model::activity::StreamPhase::Writing { .. })
+                        )
+                    {
+                        chat.phase =
+                            Some(crate::model::activity::StreamPhase::Writing { since_ms: now_ms });
+                    }
+                    chat.transcript
+                        .step_mut(&message_id, &now())
+                        .content
+                        .push_str(&delta);
+                }
+            }
+            Event::ThinkingDelta {
+                session_id,
+                message_id,
+                delta,
+            } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                if let Some(chat) = self.streaming(&session_id, after) {
+                    chat.last_event_at_ms = Some(now_ms);
+                    chat.activity_retry = None;
+                    if chat.streaming_message_id.as_deref() != Some(&message_id) {
+                        chat.streaming_message_id = Some(message_id.clone());
+                        chat.streaming_thinking_len = 0;
+                        chat.streaming_content_len = 0;
+                    }
+                    chat.streaming_thinking_len += delta.encode_utf16().count();
+                    if !matches!(
+                        chat.phase,
+                        Some(crate::model::activity::StreamPhase::Thinking { .. })
+                    ) {
+                        chat.phase = Some(crate::model::activity::StreamPhase::Thinking {
+                            since_ms: now_ms,
+                        });
+                    }
+                    chat.transcript
+                        .step_mut(&message_id, &now())
+                        .thinking
+                        .get_or_insert_default()
+                        .push_str(&delta);
+                }
+            }
+            Event::ToolStarted {
+                session_id,
+                message_id,
+                call_id,
+                tool_name,
+                arguments,
+            } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                if let Some(chat) = self.streaming(&session_id, after) {
+                    let args = arguments.unwrap_or_default();
+                    chat.last_event_at_ms = Some(now_ms);
+                    chat.activity_retry = None;
+                    chat.phase = None;
+                    chat.streaming_message_id = None;
+                    chat.streaming_thinking_len = 0;
+                    chat.streaming_content_len = 0;
+                    let is_subagent = crate::model::activity::is_subagent_tool(&tool_name);
+                    let subagent_name = crate::model::activity::subagent_name_of(&args);
+                    chat.running_tools.retain(|t| t.call_id != call_id);
+                    chat.running_tools
+                        .push(crate::model::activity::RunningTool {
+                            call_id: call_id.clone(),
+                            name: tool_name.clone(),
+                            args: args.clone(),
+                            started_at_ms: Some(now_ms),
+                            is_subagent,
+                            subagent_name,
+                        });
+                    let step = chat.transcript.step_mut(&message_id, &now());
+                    let updated = tool_started(step, call_id, tool_name, args);
+                    if let Some(cid) = updated {
+                        self.diff_ui.note_args_changed(&cid);
+                    }
+                }
+            }
+            Event::ToolCompleted {
+                session_id,
+                call_id,
+                is_error,
+                output,
+                ..
+            } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.last_event_at_ms = Some(now_ms);
+                    chat.streaming_message_id = None;
+                    chat.streaming_thinking_len = 0;
+                    chat.streaming_content_len = 0;
+                    chat.running_tools.retain(|t| t.call_id != call_id);
+                    if !chat
+                        .running_tools
+                        .iter()
+                        .any(|t| chat.activity_details_open_for.contains(&t.call_id))
+                    {
+                        chat.activity_details_open_for.clear();
+                    }
+                    if chat.running_tools.is_empty() {
+                        chat.phase =
+                            Some(crate::model::activity::StreamPhase::Model { since_ms: now_ms });
+                    }
+                    if chat
+                        .attention
+                        .as_ref()
+                        .is_some_and(|a| a.call_id() == call_id)
+                    {
+                        chat.attention = None;
+                    }
+                    if chat
+                        .transcript
+                        .complete_tool(&call_id, is_error, output.as_deref())
+                    {
+                        after.rebuild.insert(session_id);
+                    }
+                }
+            }
+            Event::ProviderRetry {
+                session_id,
+                message_id,
+                attempt,
+                max_retries,
+                error,
+                retry_in_seconds,
+            } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    // The partial answer is thrown away and asked for again.
+                    let mut cleared = Vec::new();
+                    if chat.transcript.contains(&message_id) {
+                        let step = chat.transcript.step_mut(&message_id, "");
+                        cleared.extend(step.tool_calls.iter().map(|c| c.id.clone()));
+                        step.content.clear();
+                        step.thinking = None;
+                        step.tool_calls.clear();
+                    }
+                    for cid in cleared {
+                        self.diff_ui.note_args_changed(&cid);
+                    }
+                    chat.streaming_message_id = None;
+                    chat.streaming_thinking_len = 0;
+                    chat.streaming_content_len = 0;
+                    chat.activity_retry = Some((
+                        attempt,
+                        max_retries,
+                        retry_in_seconds,
+                        error.clone(),
+                        now_ms,
+                    ));
+                    chat.retrying = Some(format!(
+                        "Retry {attempt} of {max_retries} in {retry_in_seconds} s: {error}"
+                    ));
+                    after.rebuild.insert(session_id);
+                }
+            }
+            Event::SubagentSpawned {
+                parent_session_id,
+                child_session_id,
+                agent,
+                ..
+            } => {
+                if let Some(chat) = self.chats.get_mut(&parent_session_id) {
+                    chat.background_subagents
+                        .retain(|s| s.child_session_id != child_session_id);
+                    chat.background_subagents
+                        .push(crate::model::activity::BackgroundSubagent {
+                            child_session_id,
+                            agent,
+                            started_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+                        });
+                }
+            }
+            Event::SubagentCompleted {
+                parent_session_id,
+                child_session_id,
+                ..
+            } => {
+                if let Some(chat) = self.chats.get_mut(&parent_session_id) {
+                    chat.background_subagents
+                        .retain(|s| s.child_session_id != child_session_id);
+                }
+            }
+            Event::ProcessStarted {
+                session_id,
+                process,
+            } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    if chat.loading_processes {
+                        chat.processes_stale = true;
+                    }
+                    chat.background_processes.retain(|p| p.id != process.id);
+                    if process.status == "running" {
+                        let started_at_ms =
+                            chrono::DateTime::parse_from_rfc3339(&process.started_at)
+                                .ok()
+                                .map(|dt| dt.timestamp_millis());
+                        chat.background_processes.insert(
+                            0,
+                            crate::model::activity::BackgroundProcess {
+                                id: process.id,
+                                command: process.command,
+                                started_at_ms,
+                            },
+                        );
+                    }
+                }
+            }
+            Event::ProcessFinished {
+                session_id,
+                process,
+            } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    if chat.loading_processes {
+                        chat.processes_stale = true;
+                    }
+                    chat.background_processes.retain(|p| p.id != process.id);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn tool_started(
+    step: &mut Message,
+    call_id: String,
+    tool_name: String,
+    arguments: serde_json::Value,
+) -> Option<String> {
+    // A second report of the same call carries fuller arguments.
+    if let Some(call) = step.tool_calls.iter_mut().find(|c| c.id == call_id) {
+        if !arguments.is_null() && call.arguments != arguments {
+            call.arguments = arguments;
+            return Some(call_id);
+        }
+        return None;
+    }
+    step.tool_calls.push(ToolCall {
+        id: call_id,
+        tool_name,
+        arguments,
+        ..ToolCall::default()
+    });
+    None
+}

@@ -1,0 +1,143 @@
+//! Reads what the view asks for, off the UI thread.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+use crate::model::source::Source;
+use crate::model::store;
+use crate::ui::{Reply, Request, State};
+
+/// How often the bots list is read again in case an event was missed.
+const REFRESH: Duration = Duration::from_secs(15);
+
+/// `None` for a request that has no answer.
+pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
+    Some(match request {
+        Request::Bots => Reply::Bots(source.bots()),
+        Request::BotOrder => Reply::BotOrder(source.ui_state()),
+        Request::SaveBotOrder {
+            base_revision,
+            base_order,
+            batch,
+        } => Reply::BotOrderSaved {
+            batch_len: batch.len(),
+            result: source.write_bot_order(base_revision, &base_order, &batch),
+        },
+        Request::Permissions { model } => Reply::Permissions {
+            result: source.permissions(&model),
+            model,
+        },
+        Request::ForkBot { bot_id, request } => Reply::BotForked {
+            result: source.fork_bot(&bot_id, &request).map(Box::new),
+            bot_id,
+        },
+        Request::Models => Reply::Models(source.models()),
+        Request::Favorites => Reply::Favorites(source.favorites()),
+        Request::Engines => Reply::Engines(source.engines()),
+        Request::SetFavorites { ids, previous } => Reply::FavoritesSet {
+            result: source.set_favorites(&ids),
+            previous,
+        },
+        Request::SetModel {
+            session_id,
+            model,
+            previous,
+            strategy,
+        } => Reply::ModelSet {
+            result: source.set_model(&session_id, &model, strategy),
+            session_id,
+            previous,
+            strategy,
+        },
+        Request::Preview {
+            session_id,
+            message_id,
+            model,
+        } => Reply::Preview {
+            preview: source.switch_preview(&session_id, &model),
+            session_id,
+            message_id,
+        },
+        Request::Branch { session_id } => Reply::Branch {
+            branch: source.branch(&session_id),
+            session_id,
+        },
+        Request::Access { bot_id, session_id } => Reply::Access {
+            requests: source.access(&bot_id),
+            session_id,
+        },
+        Request::Processes { session_id } => Reply::Processes {
+            processes: source.processes(&session_id),
+            session_id,
+        },
+        Request::Messages { session_id, before } => {
+            let page = source.messages(&session_id, before.as_deref());
+            Reply::Messages {
+                session_id,
+                before,
+                page,
+            }
+        }
+        Request::MarkRead { session_id } => {
+            // Lost on failure: the next look at the chat marks it again.
+            let _ = source.mark_read(&session_id);
+            return None;
+        }
+        Request::Save(_) => return None,
+    })
+}
+
+/// Answers everything asked so far on this thread: for fixtures and tests.
+pub fn serve_pending(state: &mut State, requests: &Receiver<Request>, source: &Source) {
+    while let Ok(request) = requests.try_recv() {
+        if let Some(reply) = fetch(source, request) {
+            state.apply(reply);
+        }
+    }
+}
+
+/// Serves requests until the window is gone, refreshing the bots list in between. `deliver`
+/// hands a reply to the UI thread; drafts are written to `saved`.
+pub fn run(
+    source: Source,
+    requests: Receiver<Request>,
+    saved: Option<PathBuf>,
+    deliver: impl Fn(Reply),
+) {
+    let mut shown = None;
+    let mut due = Instant::now() + REFRESH;
+    loop {
+        let reply = match requests.recv_timeout(due.saturating_duration_since(Instant::now())) {
+            Ok(Request::Save(data)) => {
+                if let Some(path) = &saved
+                    && let Err(error) = store::save(path, &data)
+                {
+                    eprintln!("could not save drafts to {}: {error}", path.display());
+                }
+                continue;
+            }
+            Ok(request) => {
+                if request == Request::Bots {
+                    shown = None;
+                }
+                match fetch(&source, request) {
+                    Some(reply) => reply,
+                    None => continue,
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {
+                due = Instant::now() + REFRESH;
+                let bots = source.bots();
+                // An unchanged answer must not redraw the window.
+                if shown.as_ref() == Some(&bots) {
+                    continue;
+                }
+                shown = Some(bots.clone());
+                Reply::Bots(bots)
+            }
+        };
+        deliver(reply);
+    }
+}

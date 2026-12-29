@@ -1,0 +1,14 @@
+[
+ {
+  "id": "q",
+  "role": "user",
+  "content": "Show me **every** Markdown element:\n- quotes\n- tables\nand a line after a single break.",
+  "created_at": "2026-03-02T09:00:00Z"
+ },
+ {
+  "id": "r",
+  "role": "assistant",
+  "content": "# Heading one\nA paragraph with **bold**, *italic*, ~~struck~~, `inline code` and a [link](https://example.com). It runs long enough to wrap onto a second line so the line height shows.\n\nA second paragraph.\n\n## Heading two\n\n> A quote with a left bar and softer text.\n>\n> Its second paragraph, with `code` inside.\n>\n> > A nested quote.\n>\n> - A list inside the quote\n> - Another item\n>\n> ```rust\n> let quoted = true;\n> ```\n\n### Heading three\n\n- First level\n  - Second level\n    - Third level\n- Back to the first, with a long item that has to wrap so the hanging indent of the wrapped line is visible here\n\n1. Numbered\n2. Lists\n   1. Nested numbers\n   2. Again\n\n- [x] A finished task\n- [ ] An open one\n\n| Measure | Value |\n|---|---:|\n| Startup | 120 ms |\n| Memory | 96 MB |\n\nA wide table:\n\n| One | Two | Three | Four | Five | Six | Seven | Eight | Nine |\n|---|---|---|---|---|---|---|---|---|\n| a longer cell value | another one here | and a third | fourth column | fifth column | sixth column | seventh | eighth | ninth |\n\n---\n\n```rust\n/// A long line that has to scroll sideways inside its block rather than clip or push the page wider than the column.\nfn main() {\n    let values = vec![1, 2, 3];\n    for value in &values {\n        println!(\"{value}\");\n    }\n}\n```\n\n![A chart of startup times](chart.png)\n\nThe last paragraph sits clear of the composer.",
+  "created_at": "2026-03-02T09:01:00Z"
+ }
+]

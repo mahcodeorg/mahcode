@@ -1,0 +1,73 @@
+//! The open chat's message box, and what floats above it.
+
+use rune::{El, col, row};
+
+use super::kit::{self, space};
+use super::{State, Theme, chat};
+use crate::model::model_label;
+use crate::model::types::Bot;
+
+/// Key of the message box, which the model picker hangs from.
+pub(super) const BOX: &str = "composer-box";
+
+pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
+    let compacting = bot.compacting && !bot.summarizing;
+    let summarizing = bot.summarizing;
+    let running = s.running(&bot.session_id);
+    let chat = s.chats.get(&bot.session_id);
+    let stopping = chat.is_some_and(|c| c.stopping);
+    let empty = s.draft.text.trim().is_empty();
+    let placeholder = if summarizing {
+        "Message sends after the summary".to_owned()
+    } else if compacting {
+        "Message sends after compaction".to_owned()
+    } else if running {
+        format!("Add to what {} is doing", bot.name)
+    } else {
+        format!("Message {}", bot.name)
+    };
+    let field = kit::field(
+        theme,
+        kit::Field {
+            key: "draft",
+            value: &s.draft,
+            placeholder: &placeholder,
+            edit: |s: &mut State| &mut s.draft,
+            submit: |s: &mut State, tx| s.send_and_follow(tx),
+            changed: |s: &mut State, _| s.save(),
+        },
+    );
+    let (name, effort) = model_label::label(bot.selected_model.as_deref(), &s.models);
+    // Without a catalog, or while compacting/summarizing, the model picker is disabled.
+    let choose = (!s.choices.is_empty() && !bot.private && !compacting && !summarizing)
+        .then_some(State::open_picker);
+    let mut leading = vec![kit::model_label(theme, &name, effort, choose)];
+    if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
+        leading.push(kit::branch_label(theme, branch));
+    }
+    // Matches Composer.tsx (`showStopPrimary = running && !hasContent`):
+    // while a turn is running (including mid-turn compaction) and the draft is empty, show Stop.
+    let action = if running && empty {
+        kit::stop_button(theme, stopping, State::stop)
+    } else {
+        kit::send_button(
+            theme,
+            !empty && !bot.private,
+            |s: &mut State, tx: &mut rune::Tx| s.send_and_follow(tx),
+        )
+    };
+    let panel = kit::panel(
+        theme,
+        s.composer_focused,
+        |s: &mut State, focused, _| s.composer_focused = focused,
+        field,
+        leading,
+        action,
+    )
+    .key(BOX);
+    col()
+        .w_full()
+        .items_center()
+        .pb(space::M)
+        .child(chat::column(narrow).child(row().w_full().child(panel)))
+}

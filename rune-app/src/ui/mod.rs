@@ -1,0 +1,305 @@
+//! The view: app state, what it asks the loader for, and the window's layout.
+
+mod activity;
+mod chat;
+mod composer;
+pub mod gallery;
+pub mod kit;
+mod live;
+mod models;
+pub mod overview;
+pub mod preferences;
+mod send;
+pub mod sidebar;
+mod state;
+pub mod time;
+pub mod transcript;
+
+use std::rc::Rc;
+
+use rune::{Align, Color, Cx, El, Tx, col, el, row, text};
+
+use crate::model::types::Bot;
+
+pub use kit::Theme;
+pub use state::{Attention, Chat, Reply, Request, State, Switch};
+
+/// Below this window width the list and the chat take turns.
+pub const NARROW: f32 = 700.0;
+
+/// Key for the shared 1-second elapsed-time timer.
+pub const CLOCK_WAKE: rune::WakeKey = rune::WakeKey::new(0x636c_6f63_6b31_u64);
+/// Key for removing closed compaction card slots after `slide_in` settles.
+const COMPACTION_HIDE_WAKE: rune::WakeKey = rune::WakeKey::new(0x636d_7068_6964_u64);
+
+/// The frame hook: what happens with time alone.
+pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let mut dirty = s.expire_toast(clock, tx);
+    dirty |= s.diff_ui.poll(clock);
+    dirty |= s.poll_compaction_live(clock, tx);
+    if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
+        && s.overview.update_card.hide_at.is_none()
+    {
+        s.overview.update_card.hide_at = Some(clock + overview::context_state::DONE_SECS);
+    }
+    dirty |= s.overview.update_card.tick(clock);
+
+    // Clean up closed compaction card slots once `slide_in` has finished collapsing.
+    let active_compacting: Vec<String> = s
+        .bots
+        .iter()
+        .filter(|b| b.compacting && !b.summarizing)
+        .map(|b| b.session_id.clone())
+        .collect();
+    s.overview
+        .compaction_hide_at
+        .retain(|sid, _| !active_compacting.contains(sid));
+    let mut next_hide: Option<f64> = None;
+    let mut remove_sids = Vec::new();
+    for sid in s.overview.compaction_was_running.iter() {
+        if active_compacting.contains(sid) {
+            continue;
+        }
+        let due = *s
+            .overview
+            .compaction_hide_at
+            .entry(sid.clone())
+            .or_insert_with(|| clock + f64::from(kit::SLIDE_SECS) + 0.05);
+        if clock >= due {
+            remove_sids.push(sid.clone());
+        } else {
+            next_hide = Some(next_hide.map_or(due, |n| n.min(due)));
+        }
+    }
+    if !remove_sids.is_empty() {
+        for sid in remove_sids {
+            s.overview.compaction_was_running.remove(&sid);
+            s.overview.compaction_last.remove(&sid);
+            s.overview.compaction_hide_at.remove(&sid);
+        }
+        dirty = true;
+    }
+    if let Some(due) = next_hide {
+        tx.wake_at_key(COMPACTION_HIDE_WAKE, due);
+    }
+
+    // One 1-second timer runs only while a running elapsed clock is on screen.
+    if s.has_running_clock() {
+        match s.next_clock_at {
+            Some(due) if clock >= due => {
+                s.clock_tick = s.clock_tick.wrapping_add(1);
+                let next = due + 1.0;
+                let next = if next <= clock { clock + 1.0 } else { next };
+                s.next_clock_at = Some(next);
+                tx.wake_at_key(CLOCK_WAKE, next);
+                dirty = true;
+            }
+            Some(due) => {
+                tx.wake_at_key(CLOCK_WAKE, due);
+            }
+            None => {
+                let next = clock + 1.0;
+                s.next_clock_at = Some(next);
+                tx.wake_at_key(CLOCK_WAKE, next);
+            }
+        }
+    } else {
+        s.next_clock_at = None;
+    }
+    dirty
+}
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
+    let reduced_motion = cx.is_reduced_motion();
+    let theme = Rc::new(Theme::new(dark));
+    let (width, height) = cx.window_size();
+    let narrow = width < NARROW;
+    let root = col()
+        .w_full()
+        .h_full()
+        .fill(theme.canvas)
+        .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused));
+
+    if !s.bots_loaded {
+        return root.child(match &s.bots_error {
+            Some(error) => unreachable(&theme, &s.source_name, error),
+            None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
+        });
+    }
+    let place = overview::place(width, narrow);
+    let body = if narrow {
+        match s.bot() {
+            Some(bot) if s.overview.open_in(place) => {
+                let max_h = height - overview::HEADER - 2.0 * overview::MARGIN;
+                overview::panel(s, bot, &theme, place, reduced_motion, max_h)
+            }
+            None if s.managed.is_none() => sidebar::view(s, &theme, true, cx.hover_none()),
+            bot => main_pane(s, bot, &theme, true, place, reduced_motion),
+        }
+    } else {
+        let bot = s.bot();
+        let main = if bot.is_some() || s.managed.is_some() {
+            main_pane(s, bot, &theme, false, place, reduced_motion)
+        } else {
+            kit::centered_note(
+                &theme,
+                if s.bots.is_empty() {
+                    "No bots yet"
+                } else {
+                    "Pick a bot"
+                },
+                if s.bots.is_empty() {
+                    "Create one in the mahcode web app and it shows up here."
+                } else {
+                    "Its chat opens here."
+                },
+            )
+        };
+        let mut centre = row()
+            .key("main")
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .child(col().grow(1.0).min_w(0.0).h_full().child(main));
+        if let Some(bot) = s.bot()
+            && s.overview.open_in(place)
+        {
+            let max_h = height - overview::HEADER - 2.0 * overview::MARGIN;
+            // The card floats over the centre, at the top right; it takes no width from the chat.
+            let card = overview::panel(s, bot, &theme, place, reduced_motion, max_h).pin(
+                None,
+                Some(overview::HEADER + overview::MARGIN),
+                Some(overview::MARGIN),
+                None,
+            );
+            centre = centre.child(match place {
+                overview::Place::Over => over_chat(card),
+                _ => card,
+            });
+        }
+        row()
+            .w_full()
+            .h_full()
+            .child(sidebar::view(s, &theme, false, cx.hover_none()))
+            .child(centre)
+    };
+    let mut root = root
+        .child(body)
+        .children(overview::dialogs(s, &theme, width, height, reduced_motion))
+        .children(preferences::view(s, &theme, width, height))
+        .children(preferences::overlays(s, &theme, width, height));
+    if let Some(dialog) = sidebar::fork::dialog(s, &theme) {
+        root = root.child(dialog);
+        root = root.children(sidebar::fork::picker(s, &theme, width, height, narrow));
+    }
+    if let Some(menu) = sidebar::menu::overlay(s, &theme) {
+        root = root.child(menu);
+    }
+    if let Some(toast) = &s.toast {
+        root = root.child(kit::toast_layer(&theme, toast, |st: &mut State| {
+            st.dismiss_toast();
+        }));
+    }
+    if let Some(bot) = s.bot().filter(|_| s.picker.open) {
+        // The picker is as wide as the message box it hangs from.
+        let mut chat_width = width;
+        if !narrow {
+            chat_width -= sidebar::WIDTH;
+            chat_width -= s.overview.inset(place);
+        }
+        let margin = if narrow {
+            kit::space::M
+        } else {
+            kit::space::XL
+        };
+        root = root.child(kit::picker::view(
+            &theme,
+            &s.picker,
+            models::picker_data(s, bot),
+            models::picker_host(),
+            kit::picker::Frame {
+                anchor: composer::BOX,
+                width: chat_width.min(chat::COLUMN) - 2.0 * margin,
+                window_height: height,
+                sheet: narrow,
+            },
+        ));
+    }
+    root
+}
+
+/// The bot's chat, with an open session in front of it; a session can also be open with no bot.
+/// The chat stays laid out underneath, out of reach, so it is where it was left on the way back.
+fn main_pane(
+    s: &State,
+    bot: Option<&Bot>,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    place: overview::Place,
+    reduced_motion: bool,
+) -> El {
+    let chat =
+        bot.map(|bot| chat::view(s, bot, theme, narrow, place, reduced_motion).key("bot-chat"));
+    let mut pane = col().w_full().h_full().min_h(0.0);
+    let Some(id) = &s.managed else {
+        return pane.children(chat);
+    };
+    let session = overview::session_view::view(s, bot, id, theme, narrow, place, reduced_motion)
+        .w_full()
+        .h_full()
+        .fill(theme.canvas);
+    match chat {
+        Some(chat) => {
+            pane = pane.child(chat.inert());
+            pane.child(session.absolute(0.0, 0.0))
+        }
+        None => pane.child(session),
+    }
+}
+
+/// The panel over the chat's right edge; a press beside the card closes it.
+fn over_chat(panel: El) -> El {
+    row()
+        .key("overview-over")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .child(panel.modal(true, |s: &mut State| {
+            s.overview.set_open(overview::Place::Over, false);
+        }))
+}
+
+/// The daemon did not answer; the loader keeps trying.
+fn unreachable(theme: &Theme, source: &str, error: &str) -> El {
+    let line = |s: String, size: f32, color: Color| {
+        text(s)
+            .font(theme.text(size, 400.0))
+            .color(color)
+            .wrap()
+            .w_full()
+            .max_w(440.0)
+            .align(Align::Center)
+    };
+    col()
+        .key("unreachable")
+        .w_full()
+        .h_full()
+        .center()
+        .gap(kit::space::M)
+        .padding(kit::space::XL)
+        .child(kit::dot(theme.danger, 10.0))
+        .child(
+            text("Cannot reach mahcode")
+                .font(theme.text(kit::size::TITLE, 600.0))
+                .color(theme.fg),
+        )
+        .child(line(
+            format!("Nothing answered at {source}. Trying again every few seconds."),
+            kit::size::CARD,
+            theme.muted,
+        ))
+        .child(line(error.to_owned(), kit::size::SMALL, theme.faint))
+        .child(el().h(kit::space::XS))
+        .child(kit::button(theme, "retry", "Try now", State::retry))
+}

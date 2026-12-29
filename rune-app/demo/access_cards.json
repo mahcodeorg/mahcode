@@ -1,0 +1,11 @@
+{
+ "requests": [
+  {
+   "path": "/home/sam/photos",
+   "write": true,
+   "reason": "To sort the holiday pictures you asked about.",
+   "status": "pending",
+   "notice_id": null
+  }
+ ]
+}

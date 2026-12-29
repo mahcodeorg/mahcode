@@ -1,0 +1,183 @@
+//! The message box: a panel that glows while it has the keyboard, a growing text field and a
+//! toolbar with what to the left and the action button to the right.
+
+use rune::{Color, El, IntoPressHandler, Shadow, TextEdit, Tx, col, row, text, text_input};
+
+use super::theme::{radius, size, space};
+use super::{Theme, focusable, icons, placeholder};
+
+/// The tallest the field grows before it scrolls.
+const FIELD_MAX: f32 = 240.0;
+
+/// What the field shows and reports.
+pub struct Field<'a, S> {
+    pub key: &'a str,
+    pub value: &'a TextEdit,
+    pub placeholder: &'a str,
+    /// The text behind `value`, for typing.
+    pub edit: fn(&mut S) -> &mut TextEdit,
+    /// Return without Shift; Shift+Return makes a new line.
+    pub submit: fn(&mut S, &mut Tx),
+    pub changed: fn(&mut S, &mut Tx),
+}
+
+/// The multi-line text field of a [`panel`].
+pub fn field<S: 'static>(theme: &Theme, field: Field<'_, S>) -> El {
+    text_input(field.value, theme.text(size::BODY, 400.0))
+        .key(field.key.to_owned())
+        .placeholder(placeholder(field.placeholder), theme.faint)
+        .color(theme.fg)
+        .caret_color(theme.accent)
+        .label("Message")
+        .w_full()
+        .min_h(24.0)
+        .max_h(FIELD_MAX)
+        .on_edit(field.edit)
+        .on_submit(field.submit)
+        .on_input_change(field.changed)
+}
+
+/// The box around the field and the toolbar. `focused` is whether the keyboard is in it, which
+/// `on_focus` reports.
+pub fn panel<S: 'static>(
+    theme: &Theme,
+    focused: bool,
+    on_focus: fn(&mut S, bool, &mut Tx),
+    field: El,
+    leading: Vec<El>,
+    action: El,
+) -> El {
+    let border = if focused {
+        theme.accent.alpha(0.7)
+    } else {
+        theme.border
+    };
+    let glow = |spread: f32, blur: f32, color: Color| Shadow {
+        x: 0.0,
+        y: 0.0,
+        blur,
+        spread,
+        color,
+        inset: false,
+    };
+    let toolbar = row()
+        .w_full()
+        .gap(space::XS)
+        .center_y()
+        .children(leading)
+        .child(row().grow(1.0))
+        .child(action);
+    let mut panel = col()
+        .w_full()
+        .gap(space::S)
+        .padding(space::S)
+        .radius(radius::XL)
+        .fill(theme.panel)
+        .border(1.0, border)
+        .on_focus_within_change(on_focus)
+        .child(col().w_full().px(space::S).pt(space::XS).child(field))
+        .child(toolbar);
+    if focused {
+        panel = panel.box_shadow(glow(3.0, 6.0, theme.accent.alpha(0.16)));
+    }
+    panel
+}
+
+/// The round button at the right of the toolbar.
+fn round<M>(theme: &Theme, key: &str, label: &str, on_press: impl IntoPressHandler<M>) -> El {
+    focusable(row(), theme)
+        .key(key.to_owned())
+        .size(32.0, 32.0)
+        .shrink_by(0.0)
+        .radius(radius::PILL)
+        .center()
+        .role("button")
+        .label(label.to_owned())
+        .help(label.to_owned())
+        .on_press(on_press)
+}
+
+/// Sends; dimmed and inert while there is nothing to send.
+pub fn send_button<M>(theme: &Theme, ready: bool, on_press: impl IntoPressHandler<M>) -> El {
+    let (fill, ink) = if ready {
+        (theme.accent, theme.accent_fg)
+    } else {
+        (theme.raised, theme.faint)
+    };
+    round(theme, "send", "Send", on_press)
+        .fill(fill)
+        .disabled(!ready)
+        .child(icons::view(&icons::SEND_UP, 15.0, ink))
+}
+
+/// Stops the running work; inert once pressed.
+pub fn stop_button<M>(theme: &Theme, stopping: bool, on_press: impl IntoPressHandler<M>) -> El {
+    round(theme, "stop", "Stop", on_press)
+        .fill(if stopping { theme.raised } else { theme.fg })
+        .disabled(stopping)
+        .child(row().size(11.0, 11.0).radius(2.5).fill(if stopping {
+            theme.faint
+        } else {
+            theme.canvas
+        }))
+}
+
+/// Which model answers and how hard it thinks. Without `on_press` it only says so.
+pub fn model_label<M>(
+    theme: &Theme,
+    name: &str,
+    effort: Option<&str>,
+    on_press: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let mut chip = row()
+        .key("model")
+        .h(32.0)
+        .min_w(0.0)
+        .px(space::S)
+        .gap(space::S)
+        .radius(radius::M)
+        .center_y()
+        .child(icons::view(&icons::SPARK, 15.0, theme.attention))
+        .child(
+            text(name.to_owned())
+                .font(theme.text(size::UI, 500.0))
+                .color(theme.fg)
+                .truncate(),
+        );
+    if let Some(effort) = effort {
+        chip = chip.child(
+            text(format!("· {effort}"))
+                .font(theme.text(size::UI, 400.0))
+                .color(theme.faint)
+                .shrink_by(0.0),
+        );
+    }
+    let Some(on_press) = on_press else {
+        return chip;
+    };
+    focusable(chip, theme)
+        .role("button")
+        .label(format!("Model: {name}"))
+        .hover_fill(theme.raised)
+        .on_press(on_press)
+        .child(icons::view(&icons::CHEVRON_DOWN, 13.0, theme.muted))
+}
+
+/// The git branch the chat works on.
+pub fn branch_label(theme: &Theme, name: &str) -> El {
+    row()
+        .key("branch")
+        .h(32.0)
+        .min_w(0.0)
+        .px(space::S)
+        .gap(space::XS)
+        .center_y()
+        .label(format!("Branch {name}"))
+        .child(icons::view(&icons::BRANCH, 14.0, theme.muted))
+        .child(
+            text(name.to_owned())
+                .font(theme.mono(size::SMALL))
+                .color(theme.muted)
+                .truncate(),
+        )
+}

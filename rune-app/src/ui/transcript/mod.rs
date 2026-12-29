@@ -1,0 +1,363 @@
+//! One transcript row: which view a row kind gets.
+
+mod cards;
+pub mod diff;
+mod tool;
+
+use chrono::NaiveDate;
+use rune::{El, Tx, col, row, text};
+
+use super::kit::{self, Prose, Theme, Tone, radius, size, space};
+use super::{State, chat, time};
+use crate::model::rows::{Delivery, Gap, Row, RowKind, TurnStatus};
+
+use tool::fold;
+
+fn above(gap: Gap) -> f32 {
+    match gap {
+        Gap::Turn => space::XXL,
+        Gap::Block => space::L,
+        Gap::Tight => space::XS,
+    }
+}
+
+pub fn view(
+    s: &State,
+    r: &Row,
+    theme: &Theme,
+    narrow: bool,
+    today: NaiveDate,
+    reduced_motion: bool,
+) -> El {
+    // Running turns report their phase in the single `activity_line` at the bottom and must
+    // take zero vertical space (no gap above an empty box).
+    if matches!(
+        r.kind,
+        RowKind::Turn {
+            status: TurnStatus::Running,
+            ..
+        }
+    ) {
+        return col().w_full().h(0.0);
+    }
+    let open = s.expanded.contains(&r.key);
+    let key = r.key.as_str();
+    let body = match &r.kind {
+        RowKind::Day(stamp) => day(theme, &time::day_label(stamp, today)),
+        RowKind::User {
+            text,
+            at,
+            telegram,
+            delivery,
+        } => {
+            let bot = s.bot();
+            let compacting = bot.is_some_and(|b| b.compacting && !b.summarizing);
+            let since_ms = compacting
+                .then(|| s.chat().and_then(|c| c.summary_started_at_ms))
+                .flatten();
+            user(
+                theme,
+                key,
+                text,
+                at,
+                *telegram,
+                delivery.as_ref(),
+                (compacting, since_ms, reduced_motion),
+            )
+        }
+        RowKind::Worker(report, at) => cards::worker(s, theme, key, report, at, open),
+        RowKind::Ping { name, body, at } => cards::ping(theme, key, name, body, at, open),
+        RowKind::Mailbox(mail, at) => cards::mailbox(theme, key, mail, at, open),
+        RowKind::Mail {
+            peer,
+            body,
+            keep_breaks,
+            at,
+            sent,
+        } => cards::mail(
+            s,
+            theme,
+            key,
+            peer,
+            (body, *keep_breaks),
+            at,
+            sent.as_ref(),
+            open,
+        ),
+        RowKind::Origin {
+            badge,
+            title,
+            session_id,
+            task,
+            body,
+            at,
+        } => cards::origin(
+            s,
+            theme,
+            key,
+            (badge, title, *task),
+            session_id.as_deref(),
+            body,
+            at,
+            open,
+        ),
+        RowKind::Access(request) => cards::access(s, theme, request),
+        RowKind::Quota(limit) => cards::quota(theme, key, limit, open),
+        RowKind::Reply { text } => kit::markdown::<State>(theme, key, text, Prose::default()),
+        RowKind::Thinking { text } => thinking(theme, key, text, open),
+        RowKind::Tool { call, running } => {
+            tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
+        }
+        RowKind::Turn {
+            fold,
+            status,
+            open,
+            can_toggle,
+        } => turn(theme, key, fold, *status, *open, *can_toggle),
+        RowKind::Compaction { summary } => compaction(theme, key, summary, open),
+        RowKind::Note {
+            title,
+            text,
+            failed,
+        } => cards::note(theme, key, title, text, *failed, open),
+    };
+    col()
+        .w_full()
+        .items_center()
+        .pt(above(r.gap))
+        .child(chat::column(narrow).child(body))
+}
+
+fn day(theme: &Theme, label: &str) -> El {
+    row().w_full().justify_center().child(
+        text(label.to_owned())
+            .font(theme.text(size::SMALL, 600.0))
+            .color(theme.faint),
+    )
+}
+
+/// What the person wrote: a bubble at the right.
+fn user(
+    theme: &Theme,
+    key: &str,
+    message: &str,
+    at: &str,
+    telegram: bool,
+    delivery: Option<&(String, Delivery)>,
+    (compacting, compacting_since_ms, reduced_motion): (bool, Option<i64>, bool),
+) -> El {
+    let prose = Prose {
+        breaks: true,
+        ..Prose::default()
+    };
+    let bubble = col()
+        .max_w_full()
+        .px(space::L)
+        .py(space::M)
+        .radius(radius::L)
+        .fill(theme.user_surface)
+        .border(1.0, theme.user_border)
+        .child(kit::markdown::<State>(theme, key, message, prose));
+    let mut foot = row().gap(space::S).center_y();
+    if telegram {
+        foot = foot.child(kit::meta_line(
+            theme,
+            &kit::icons::PLANE,
+            "via Telegram",
+            theme.faint,
+        ));
+    }
+    let below = match delivery {
+        Some((id, delivery)) => delivery_line(
+            theme,
+            id,
+            delivery,
+            (compacting, compacting_since_ms, reduced_motion),
+        ),
+        None => foot.child(kit::stamp(theme, &time::clock(at))),
+    };
+    let bubble = match delivery {
+        // Not in the chat yet: drawn fainter.
+        Some(_) => bubble.opacity(0.72),
+        None => bubble,
+    };
+    col()
+        .w_full()
+        .items_end()
+        .gap(space::XS)
+        .pl(space::XXL + space::XXL)
+        .child(bubble)
+        .child(below)
+}
+
+/// What an unconfirmed message says about itself, and what can be done about it.
+fn delivery_line(
+    theme: &Theme,
+    id: &str,
+    delivery: &Delivery,
+    (compacting, compacting_since_ms, reduced_motion): (bool, Option<i64>, bool),
+) -> El {
+    let action = |name: &str, label: &str, run: fn(&mut State, &str)| {
+        let id = id.to_owned();
+        kit::link_button(
+            theme,
+            &format!("{name}-{id}"),
+            label,
+            move |s: &mut State| run(s, &id),
+        )
+    };
+    match delivery {
+        Delivery::Sending => kit::delivery_line(theme, Tone::Neutral, "Sending…", Vec::new()),
+        Delivery::Held => kit::delivery_line(theme, Tone::Neutral, "Not sent yet", Vec::new()),
+        Delivery::Queued => {
+            kit::delivery_line(theme, Tone::Neutral, "Sends when the turn ends", Vec::new())
+        }
+        Delivery::Waiting {
+            can_force,
+            forcing,
+            held,
+        } => {
+            if compacting && *held {
+                let elapsed = compacting_since_ms.map(|ms| {
+                    let now = chrono::Utc::now().timestamp_millis();
+                    kit::format_duration((now - ms).max(0))
+                });
+                let mut status = row()
+                    .gap(space::XS)
+                    .center_y()
+                    .child(kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion))
+                    .child(
+                        text("Sending after compaction")
+                            .font(theme.text(size::SMALL - 1.0, 400.0))
+                            .color(theme.faint),
+                    );
+                if let Some(el_txt) = elapsed {
+                    status = status.child(
+                        text(el_txt)
+                            .font(theme.text(size::SMALL - 1.0, 400.0))
+                            .font_features([(*b"tnum", 1)])
+                            .color(theme.faint),
+                    );
+                }
+                return row()
+                    .w_full()
+                    .justify_end()
+                    .gap(space::S)
+                    .center_y()
+                    .child(status)
+                    .child(action("edit", "Edit", State::take_back))
+                    .child(action("remove", "Remove", State::remove_waiting));
+            }
+            let label = match (held, forcing) {
+                (true, _) => "Held until the bot is free",
+                (_, true) => "Interrupting to deliver…",
+                _ => "Waiting for the bot to take it",
+            };
+            let mut actions = Vec::new();
+            if *can_force && !forcing && !compacting {
+                actions.push(action("force", "Send now", State::force_send));
+            }
+            if *held {
+                actions.push(action("edit", "Take back", State::take_back));
+            }
+            kit::delivery_line(theme, Tone::Neutral, label, actions)
+        }
+        Delivery::Failed(why) => kit::delivery_line(
+            theme,
+            Tone::Danger,
+            &format!("Not sent. {why}."),
+            vec![
+                action("resend", "Retry", State::resend),
+                action("edit", "Edit", State::take_back),
+            ],
+        ),
+    }
+}
+
+/// The line a turn's steps fold into.
+fn turn(
+    theme: &Theme,
+    key: &str,
+    fold_key: &str,
+    status: TurnStatus,
+    open: bool,
+    can_toggle: bool,
+) -> El {
+    let (label, color) = match status {
+        // Running turns report their phase in the single `activity_line` at the bottom.
+        TurnStatus::Running => return col(),
+        TurnStatus::Done => ("Worked", theme.faint),
+        TurnStatus::Interrupted => ("Interrupted", theme.muted),
+        TurnStatus::Failed => ("Failed", theme.danger),
+    };
+    let fold_key = fold_key.to_owned();
+    // Not the row's own key: a click aimed at it has to reach the line, not the row.
+    let element = format!("fold-{key}");
+    let held = element.clone();
+    let press = can_toggle.then_some({
+        move |s: &mut State, tx: &mut Tx| {
+            tx.keep_on_screen(held.clone());
+            s.toggle_turn(&fold_key);
+        }
+    });
+    kit::fold_line(theme, &element, label, color, open, press)
+}
+
+fn thinking(theme: &Theme, key: &str, body: &str, open: bool) -> El {
+    let element = format!("think-{key}");
+    let row_key = key.to_owned();
+    let held = element.clone();
+    let press = move |s: &mut State, tx: &mut Tx| {
+        tx.keep_on_screen(held.clone());
+        s.toggle(&row_key);
+    };
+    let head = kit::fold_line(theme, &element, "Thought", theme.faint, open, Some(press));
+    if !open {
+        return head;
+    }
+    let (shown, _) = fold(body, 40, 4000);
+    col().w_full().gap(space::S).child(head).child(
+        col().w_full().pl(space::L).child(
+            text(shown)
+                .font(theme.text(size::UI, 400.0))
+                .color(theme.muted)
+                .wrap()
+                .selectable(true)
+                .selection_color(theme.selection),
+        ),
+    )
+}
+
+fn compaction(theme: &Theme, key: &str, summary: &str, open: bool) -> El {
+    let element = format!("line-{key}");
+    let row_key = key.to_owned();
+    let held = element.clone();
+    let press = (!summary.is_empty()).then_some({
+        move |s: &mut State, tx: &mut Tx| {
+            tx.keep_on_screen(held.clone());
+            s.toggle(&row_key);
+        }
+    });
+    let divider = kit::divider(theme, &element, "Context compacted", open, press);
+    if !open || summary.is_empty() {
+        return divider;
+    }
+    col().w_full().gap(space::M).child(divider).child(
+        col()
+            .w_full()
+            .px(space::L)
+            .py(space::M)
+            .radius(radius::L)
+            .fill(theme.panel)
+            .border(1.0, theme.hairline)
+            .child(kit::markdown::<State>(
+                theme,
+                key,
+                summary,
+                Prose {
+                    card: true,
+                    breaks: false,
+                },
+            )),
+    )
+}

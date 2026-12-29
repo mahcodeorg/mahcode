@@ -1,0 +1,42 @@
+//! Data model and daemon access. Nothing here may depend on the UI framework.
+
+pub mod activity;
+pub mod activity_args;
+#[cfg(test)]
+mod activity_args_tests;
+#[cfg(test)]
+mod activity_tests;
+pub mod api;
+pub mod cards;
+pub mod compaction;
+#[cfg(test)]
+mod compaction_tests;
+pub mod context;
+#[cfg(test)]
+mod context_tests;
+pub mod diff;
+pub mod mail;
+pub mod model_label;
+pub mod outbox;
+pub mod overview;
+pub mod picker;
+#[cfg(test)]
+mod picker_tests;
+pub mod rows;
+pub mod settings;
+pub mod sidebar;
+pub mod socket;
+pub mod source;
+pub mod store;
+pub mod transcript;
+pub mod types;
+pub mod wire;
+
+#[cfg(test)]
+mod api_tests;
+#[cfg(test)]
+mod cards_tests;
+#[cfg(test)]
+mod rows_tests;
+#[cfg(test)]
+mod transcript_tests;
