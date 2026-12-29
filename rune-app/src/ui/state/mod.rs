@@ -23,7 +23,7 @@ pub use switch::SwitchOutcome;
 
 use super::composer_attachments::{ComposerThumbStore, PendingSend};
 use super::kit::picker::PickerState;
-use super::{app_settings, overview, preferences, servers as servers_ui, sidebar};
+use super::{app_settings, automations, overview, preferences, servers as servers_ui, sidebar};
 use crate::model::api::UtilityModelsPatch;
 use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
 use crate::model::auth::AuthState;
@@ -258,6 +258,7 @@ pub struct State {
     pub preferences: preferences::Preferences,
     pub app_prefs: AppPrefs,
     pub app_settings: app_settings::AppSettingsState,
+    pub automations: automations::AutomationsPageState,
     pub health: Option<HealthInfo>,
     pub sidebar: sidebar::SidebarUi,
     /// Server bar, menu, and dialog state (persists across `reset_for_server`).
@@ -376,6 +377,7 @@ impl State {
             preferences: preferences::Preferences::default(),
             app_prefs: AppPrefs::default(),
             app_settings: app_settings::AppSettingsState::default(),
+            automations: automations::AutomationsPageState::default(),
             health: None,
             sidebar: sidebar::SidebarUi::default(),
             servers_ui: servers_ui::ServersUi::default(),

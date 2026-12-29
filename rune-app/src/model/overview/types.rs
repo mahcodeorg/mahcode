@@ -163,11 +163,31 @@ pub struct Schedule {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Run {
+    pub id: String,
+    pub automation_id: String,
+    pub session_id: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    pub trigger: String,
+    #[serde(deserialize_with = "nullable")]
+    pub scheduled_for: String,
     #[serde(deserialize_with = "nullable")]
     pub status: String,
     #[serde(deserialize_with = "nullable")]
     pub started_at: String,
+    pub finished_at: Option<String>,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ProjectRecord {
+    pub id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub path: String,
+    #[serde(deserialize_with = "nullable")]
+    pub name: String,
+    #[serde(deserialize_with = "nullable")]
+    pub created_at: i64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -177,6 +197,10 @@ pub struct Automation {
     #[serde(deserialize_with = "nullable")]
     pub name: String,
     #[serde(deserialize_with = "nullable")]
+    pub project_id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub project_name: String,
+    #[serde(deserialize_with = "nullable")]
     pub prompt: String,
     #[serde(deserialize_with = "nullable")]
     pub schedule: Schedule,
@@ -184,9 +208,20 @@ pub struct Automation {
     pub schedule_description: String,
     #[serde(deserialize_with = "nullable")]
     pub enabled: bool,
+    pub model: Option<String>,
+    pub agent: Option<String>,
+    pub session_ttl_seconds: Option<u64>,
+    #[serde(deserialize_with = "nullable")]
+    pub overlap: String,
+    #[serde(deserialize_with = "nullable")]
+    pub catch_up: String,
     pub next_run_at: Option<String>,
     pub last_run: Option<Run>,
     pub target_bot_id: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    pub created_at: String,
+    #[serde(deserialize_with = "nullable")]
+    pub updated_at: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

@@ -7,11 +7,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::types::{
-    AutomationInput, AutomationPatch, BotAccess, MailboxInput, ModelCatalogItem, PermissionInfo,
-    PersonalTelegramStatus, QuotaWarmupSettings, Refusal, SchedulePreview, UsageOverview,
+    AutomationInput, AutomationPatch, BotAccess, FullAutomationInput, MailboxInput,
+    ModelCatalogItem, PermissionInfo, PersonalTelegramStatus, QuotaWarmupSettings, Refusal,
+    SchedulePreview, UsageOverview,
 };
 use crate::model::api::{self, Client};
-use crate::model::overview::types::{Automation, MailboxInfo, McpServer};
+use crate::model::overview::types::{Automation, MailboxInfo, McpServer, ProjectRecord, Run};
 use crate::model::sidebar::types::UiState;
 use crate::model::source::Source;
 use crate::model::types::Bot;
@@ -390,6 +391,82 @@ pub fn preview_schedule(source: &Source, schedule: &Value) -> Result<SchedulePre
         30,
         "schedule preview",
     )
+}
+
+pub fn list_all_automations(source: &Source) -> Result<Vec<Automation>, Refusal> {
+    #[derive(serde::Deserialize)]
+    struct List {
+        #[serde(default)]
+        automations: Vec<Automation>,
+    }
+    let list: List = match source {
+        Source::Fixtures(dir) => fixture_read(dir, "automations", "{}")?,
+        Source::Daemon(client) => {
+            call_json(client, "GET", "/api/automations", None, 30, "automations")?
+        }
+    };
+    Ok(list.automations)
+}
+
+pub fn list_projects(source: &Source) -> Result<Vec<ProjectRecord>, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, "projects", "[]"),
+        Source::Daemon(client) => call_json(client, "GET", "/api/projects", None, 30, "projects"),
+    }
+}
+
+pub fn create_full_automation(
+    source: &Source,
+    input: &FullAutomationInput,
+) -> Result<Automation, Refusal> {
+    let client = daemon(source)?;
+    let body = serde_json::to_value(input).map_err(|e| Refusal::unreached(e.to_string()))?;
+    call_json(
+        client,
+        "POST",
+        "/api/automations",
+        Some(&body),
+        30,
+        "automation",
+    )
+}
+
+pub fn update_full_automation(
+    source: &Source,
+    id: &str,
+    input: &FullAutomationInput,
+) -> Result<Automation, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/automations/{}", encode(id));
+    let body = serde_json::to_value(input).map_err(|e| Refusal::unreached(e.to_string()))?;
+    call_json(client, "PATCH", &path, Some(&body), 30, "automation")
+}
+
+pub fn run_automation(source: &Source, id: &str) -> Result<Run, Refusal> {
+    #[derive(serde::Deserialize)]
+    struct Resp {
+        run: Run,
+    }
+    let client = daemon(source)?;
+    let path = format!("/api/automations/{}/run", encode(id));
+    let resp: Resp = call_json(client, "POST", &path, None, 30, "automation run")?;
+    Ok(resp.run)
+}
+
+pub fn list_automation_runs(source: &Source, id: &str, limit: usize) -> Result<Vec<Run>, Refusal> {
+    #[derive(serde::Deserialize)]
+    struct List {
+        #[serde(default)]
+        runs: Vec<Run>,
+    }
+    let list: List = match source {
+        Source::Fixtures(dir) => fixture_read(dir, &format!("automation_runs_{id}"), "{}")?,
+        Source::Daemon(client) => {
+            let path = format!("/api/automations/{}/runs?limit={limit}", encode(id));
+            call_json(client, "GET", &path, None, 30, "automation runs")?
+        }
+    };
+    Ok(list.runs)
 }
 
 pub fn telegram_status(source: &Source) -> Result<PersonalTelegramStatus, Refusal> {

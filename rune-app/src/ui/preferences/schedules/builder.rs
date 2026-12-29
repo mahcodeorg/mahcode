@@ -1,22 +1,150 @@
 //! The fields that say when a schedule runs, as the web's `ScheduleBuilder.tsx`, with the
-//! daemon's preview of the next runs.
+//! daemon's preview of the next runs. Shared by the bot Schedules page and the Automations page.
 
-use rune::{El, col, row, text};
+use chrono::Local;
+use rune::{El, TextEdit, col, row, text};
 
-use super::editor::{
-    ScheduleEditor, ScheduleMenu, editor_mut, parse_ymd, sync_and_preview, with_editor,
-};
+use crate::model::overview::types::Schedule;
 use crate::model::settings::schedule::{
-    BuilderState, DAY_ORDER, DAY_SHORT, IntervalUnit, MAX_TIMES, ScheduleMode, next_time,
+    BuilderState, DAY_ORDER, DAY_SHORT, MAX_TIMES, ScheduleMode, next_time, parse_time,
 };
+use crate::model::settings::types::SchedulePreview;
 use crate::model::settings::zoned;
 use crate::ui::State;
 use crate::ui::kit::{
-    self, Calendar, Look, Select, SelectOption, TextFieldCb, Theme, Tone, focusable, icons, radius,
-    size, space,
+    self, Look, Select, SelectOption, TextFieldCb, Theme, Tone, focusable, icons, radius, size,
+    space,
 };
 
-const UNIT_OPTS: &[SelectOption<'static>] = &[
+/// The open menu of the schedule builder. One at a time, floating over the page/dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScheduleMenu {
+    Unit,
+    Weekday,
+    WindowStart,
+    WindowEnd,
+    Zone,
+    Calendar,
+}
+
+/// Connects [`builder_box`] and [`menu`] to whichever editor currently owns the [`ScheduleFields`].
+#[derive(Clone, Copy)]
+pub struct ScheduleTarget {
+    pub fields_mut: fn(&mut State) -> Option<&mut ScheduleFields>,
+    pub sync_and_preview: fn(&mut State),
+}
+
+/// State for the shared schedule builder (fields, dropdowns, and live preview).
+pub struct ScheduleFields {
+    /// Everything not typed; [`ScheduleFields::current`] adds what is.
+    pub builder: BuilderState,
+    /// The schedule as it was opened, to leave an untouched one alone.
+    pub original: Option<BuilderState>,
+    pub every: TextEdit,
+    pub times: Vec<TextEdit>,
+    pub time: TextEdit,
+    pub month_day: TextEdit,
+    pub once_time: TextEdit,
+    /// `YYYY-MM-DD`, picked from the calendar.
+    pub once_date: String,
+    pub cron_expr: TextEdit,
+    pub tz_query: TextEdit,
+    pub menu: Option<ScheduleMenu>,
+    pub cal_year: i32,
+    pub cal_month: u32,
+    pub saving: bool,
+    pub preview_seq: u64,
+    pub preview_loading: bool,
+    pub preview: Option<SchedulePreview>,
+    pub preview_error: Option<String>,
+    /// The daemon rejected the schedule itself.
+    pub preview_refused: bool,
+}
+
+pub fn parse_ymd(s: &str) -> Option<(i32, u32, u32)> {
+    let mut parts = s.split('-');
+    let y = parts.next()?.parse().ok()?;
+    let m = parts.next()?.parse().ok()?;
+    let d = parts.next()?.parse().ok()?;
+    Some((y, m, d))
+}
+
+impl ScheduleFields {
+    pub fn new(schedule: Option<&Schedule>, zone: &str) -> Self {
+        let now = Local::now();
+        let builder = match schedule {
+            Some(s) => BuilderState::from_schedule(s, zone, now),
+            None => BuilderState::new(zone, now),
+        };
+        let (date, time) = builder
+            .once_at
+            .split_once('T')
+            .unwrap_or((&builder.once_at, "09:00"));
+        let (cal_year, cal_month, _) = parse_ymd(date).unwrap_or((2027, 1, 1));
+        Self {
+            original: schedule.map(|_| builder.clone()),
+            every: TextEdit::new(builder.every.clone()),
+            times: builder
+                .times
+                .iter()
+                .map(|t| TextEdit::new(t.clone()))
+                .collect(),
+            time: TextEdit::new(builder.time.clone()),
+            month_day: TextEdit::new(builder.month_day.clone()),
+            once_time: TextEdit::new(time.to_owned()),
+            once_date: date.to_owned(),
+            cron_expr: TextEdit::new(builder.cron_expr.clone()),
+            tz_query: TextEdit::default(),
+            menu: None,
+            cal_year,
+            cal_month,
+            saving: false,
+            preview_seq: 0,
+            preview_loading: false,
+            preview: None,
+            preview_error: None,
+            preview_refused: false,
+            builder,
+        }
+    }
+
+    /// The builder with what is typed in the fields.
+    pub fn current(&self) -> BuilderState {
+        let mut out = self.builder.clone();
+        out.every = self.every.text.clone();
+        out.times = self.times.iter().map(|t| t.text.clone()).collect();
+        out.time = self.time.text.clone();
+        out.month_day = self.month_day.text.clone();
+        let time = match parse_time(&self.once_time.text) {
+            Some((h, m)) => format!("{h:02}:{m:02}"),
+            None => self.once_time.text.clone(),
+        };
+        out.once_at = format!("{}T{time}", self.once_date);
+        out.cron_expr = self.cron_expr.text.clone();
+        out
+    }
+
+    /// True when the daemon says the schedule cannot be saved.
+    pub fn refused(&self) -> bool {
+        self.preview_refused || self.preview.as_ref().is_some_and(|p| !p.valid)
+    }
+}
+
+pub(super) fn with_fields(
+    s: &mut State,
+    target: ScheduleTarget,
+    change: impl FnOnce(&mut ScheduleFields),
+) {
+    if let Some(fields) = (target.fields_mut)(s) {
+        change(fields);
+    }
+}
+
+pub(super) fn fields_mut(s: &mut State, target: ScheduleTarget) -> &mut ScheduleFields {
+    (target.fields_mut)(s).expect("schedule fields only exist while the editor is open")
+}
+
+pub(super) const UNIT_OPTS: &[SelectOption<'static>] = &[
     SelectOption {
         value: "minutes",
         label: "minutes",
@@ -32,7 +160,7 @@ const UNIT_OPTS: &[SelectOption<'static>] = &[
 ];
 
 /// Weekdays in the web's order, Monday first.
-const WEEKDAY_OPTS: &[SelectOption<'static>] = &[
+pub(super) const WEEKDAY_OPTS: &[SelectOption<'static>] = &[
     SelectOption {
         value: "1",
         label: "Monday",
@@ -63,13 +191,13 @@ const WEEKDAY_OPTS: &[SelectOption<'static>] = &[
     },
 ];
 
-const HOURS: [&str; 25] = [
+pub(super) const HOURS: [&str; 25] = [
     "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00", "09:00",
     "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00",
     "20:00", "21:00", "22:00", "23:00", "24:00",
 ];
 
-fn hour_options(from: usize, to: usize) -> Vec<SelectOption<'static>> {
+pub(super) fn hour_options(from: usize, to: usize) -> Vec<SelectOption<'static>> {
     HOURS[from..=to]
         .iter()
         .map(|h| SelectOption { value: h, label: h })
@@ -82,7 +210,7 @@ fn label(theme: &Theme, words: &str) -> El {
         .color(theme.fg)
 }
 
-fn hint(theme: &Theme, words: impl Into<String>) -> El {
+pub(super) fn hint(theme: &Theme, words: impl Into<String>) -> El {
     text(words.into())
         .font(theme.text(size::TINY, 400.0))
         .color(theme.muted)
@@ -133,21 +261,23 @@ fn chip(theme: &Theme, key: String, words: &str, role: &'static str, on: bool) -
         )
 }
 
-fn toggle_menu(s: &mut State, menu: ScheduleMenu) {
-    with_editor(s, |ed| {
+fn toggle_menu(s: &mut State, target: ScheduleTarget, menu: ScheduleMenu) {
+    with_fields(s, target, |ed| {
         ed.menu = (ed.menu != Some(menu)).then_some(menu);
         ed.tz_query.clear();
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn select(
-    ed: &ScheduleEditor,
+    ed: &ScheduleFields,
     theme: &Theme,
     key: &str,
     words: &str,
     options: &[SelectOption<'_>],
     current: &str,
     menu: ScheduleMenu,
+    target: ScheduleTarget,
 ) -> El {
     kit::select(
         theme,
@@ -160,20 +290,21 @@ fn select(
             disabled: ed.saving,
             error: false,
         },
-        move |s: &mut State| toggle_menu(s, menu),
+        move |s: &mut State| toggle_menu(s, target, menu),
     )
 }
 
 #[allow(clippy::too_many_arguments)]
 fn input(
-    ed: &ScheduleEditor,
+    ed: &ScheduleFields,
     theme: &Theme,
     key: &str,
     words: &str,
     value: &rune::TextEdit,
     placeholder: &str,
     width: f32,
-    edit: impl for<'a> Fn(&'a mut State) -> &'a mut rune::TextEdit + 'static,
+    target: ScheduleTarget,
+    edit: impl for<'a> Fn(&'a mut ScheduleFields) -> &'a mut rune::TextEdit + 'static,
 ) -> El {
     col().w(width).child(kit::text_field_cb(
         theme,
@@ -187,12 +318,18 @@ fn input(
             error: false,
             max_len: None,
         },
-        edit,
-        |s, _| sync_and_preview(s),
+        move |s: &mut State| edit(fields_mut(s, target)),
+        move |s, _| (target.sync_and_preview)(s),
     ))
 }
 
-fn day_chips(theme: &Theme, key: &'static str, days: [bool; 7], interval: bool) -> El {
+fn day_chips(
+    theme: &Theme,
+    key: &'static str,
+    days: [bool; 7],
+    interval: bool,
+    target: ScheduleTarget,
+) -> El {
     let mut out = row().w_full().gap(space::XS).flex_wrap();
     for day in DAY_ORDER {
         out = out.child(
@@ -204,7 +341,7 @@ fn day_chips(theme: &Theme, key: &'static str, days: [bool; 7], interval: bool) 
                 days[day],
             )
             .on_press(move |s: &mut State| {
-                with_editor(s, |ed| {
+                with_fields(s, target, |ed| {
                     let days = if interval {
                         &mut ed.builder.interval_days
                     } else {
@@ -212,14 +349,19 @@ fn day_chips(theme: &Theme, key: &'static str, days: [bool; 7], interval: bool) 
                     };
                     days[day] = !days[day];
                 });
-                sync_and_preview(s);
+                (target.sync_and_preview)(s);
             }),
         );
     }
     out
 }
 
-fn interval_fields(ed: &ScheduleEditor, current: &BuilderState, theme: &Theme) -> El {
+fn interval_fields(
+    ed: &ScheduleFields,
+    current: &BuilderState,
+    theme: &Theme,
+    target: ScheduleTarget,
+) -> El {
     let every = field(
         theme,
         "Every",
@@ -233,7 +375,8 @@ fn interval_fields(ed: &ScheduleEditor, current: &BuilderState, theme: &Theme) -
                 &ed.every,
                 "30",
                 90.0,
-                |s| &mut editor_mut(s).every,
+                target,
+                |f| &mut f.every,
             ))
             .child(select(
                 ed,
@@ -243,6 +386,7 @@ fn interval_fields(ed: &ScheduleEditor, current: &BuilderState, theme: &Theme) -
                 UNIT_OPTS,
                 ed.builder.unit.label(),
                 ScheduleMenu::Unit,
+                target,
             )),
     )
     .child(hint(theme, "Minimum 5 minutes"));
@@ -258,11 +402,11 @@ fn interval_fields(ed: &ScheduleEditor, current: &BuilderState, theme: &Theme) -
                 None,
                 ed.builder.window_enabled,
                 ed.saving,
-                |s: &mut State| {
-                    with_editor(s, |ed| {
+                move |s: &mut State| {
+                    with_fields(s, target, |ed| {
                         ed.builder.window_enabled = !ed.builder.window_enabled;
                     });
-                    sync_and_preview(s);
+                    (target.sync_and_preview)(s);
                 },
             )
             .px(0.0),
@@ -281,6 +425,7 @@ fn interval_fields(ed: &ScheduleEditor, current: &BuilderState, theme: &Theme) -
                     &hour_options(0, 23),
                     HOURS[(ed.builder.window_start as usize).min(23)],
                     ScheduleMenu::WindowStart,
+                    target,
                 ))
                 .child(label(theme, "to"))
                 .child(select(
@@ -291,6 +436,7 @@ fn interval_fields(ed: &ScheduleEditor, current: &BuilderState, theme: &Theme) -
                     &hour_options(1, 24),
                     HOURS[(ed.builder.window_end as usize).min(24)],
                     ScheduleMenu::WindowEnd,
+                    target,
                 )),
         );
     }
@@ -305,11 +451,17 @@ fn interval_fields(ed: &ScheduleEditor, current: &BuilderState, theme: &Theme) -
         .child(field(
             theme,
             "On days",
-            day_chips(theme, "sched-ed-iday", ed.builder.interval_days, true),
+            day_chips(
+                theme,
+                "sched-ed-iday",
+                ed.builder.interval_days,
+                true,
+                target,
+            ),
         ))
 }
 
-fn daily_fields(ed: &ScheduleEditor, theme: &Theme) -> El {
+fn daily_fields(ed: &ScheduleFields, theme: &Theme, target: ScheduleTarget) -> El {
     let mut times = row().w_full().gap(space::S).flex_wrap().center_y();
     for (i, value) in ed.times.iter().enumerate() {
         let mut one = row()
@@ -324,7 +476,8 @@ fn daily_fields(ed: &ScheduleEditor, theme: &Theme) -> El {
                 value,
                 "09:00",
                 86.0,
-                move |s| &mut editor_mut(s).times[i],
+                target,
+                move |f| &mut f.times[i],
             ));
         if ed.times.len() > 1 {
             one = one.child(kit::icon_button(
@@ -333,12 +486,12 @@ fn daily_fields(ed: &ScheduleEditor, theme: &Theme) -> El {
                 &icons::CLOSE,
                 "Remove time",
                 move |s: &mut State| {
-                    with_editor(s, |ed| {
+                    with_fields(s, target, |ed| {
                         if ed.times.len() > 1 && i < ed.times.len() {
                             ed.times.remove(i);
                         }
                     });
-                    sync_and_preview(s);
+                    (target.sync_and_preview)(s);
                 },
             ));
         }
@@ -351,12 +504,12 @@ fn daily_fields(ed: &ScheduleEditor, theme: &Theme) -> El {
             Some(&icons::PLUS),
             "Add time",
             Look::Quiet,
-            |s: &mut State| {
-                with_editor(s, |ed| {
+            move |s: &mut State| {
+                with_fields(s, target, |ed| {
                     let now: Vec<String> = ed.times.iter().map(|t| t.text.clone()).collect();
                     ed.times.push(rune::TextEdit::new(next_time(&now)));
                 });
-                sync_and_preview(s);
+                (target.sync_and_preview)(s);
             },
         ));
     }
@@ -370,11 +523,11 @@ fn daily_fields(ed: &ScheduleEditor, theme: &Theme) -> El {
         .child(field(
             theme,
             "On days",
-            day_chips(theme, "sched-ed-day", ed.builder.days, false),
+            day_chips(theme, "sched-ed-day", ed.builder.days, false, target),
         ))
 }
 
-fn time_field(ed: &ScheduleEditor, theme: &Theme) -> El {
+fn time_field(ed: &ScheduleFields, theme: &Theme, target: ScheduleTarget) -> El {
     field(
         theme,
         "At",
@@ -386,12 +539,13 @@ fn time_field(ed: &ScheduleEditor, theme: &Theme) -> El {
             &ed.time,
             "09:00",
             100.0,
-            |s| &mut editor_mut(s).time,
+            target,
+            |f| &mut f.time,
         ),
     )
 }
 
-fn once_fields(ed: &ScheduleEditor, theme: &Theme) -> El {
+fn once_fields(ed: &ScheduleFields, theme: &Theme, target: ScheduleTarget) -> El {
     let date = parse_ymd(&ed.once_date)
         .and_then(|(y, m, d)| chrono::NaiveDate::from_ymd_opt(y, m, d))
         .map_or_else(
@@ -417,7 +571,7 @@ fn once_fields(ed: &ScheduleEditor, theme: &Theme) -> El {
         .hover_fill(theme.fg.alpha(0.07))
         .role("button")
         .label(format!("Date: {date}"))
-        .on_press(|s: &mut State| toggle_menu(s, ScheduleMenu::Calendar))
+        .on_press(move |s: &mut State| toggle_menu(s, target, ScheduleMenu::Calendar))
         .child(icons::view(&icons::CALENDAR, 14.0, theme.muted))
         .child(text(date).font(theme.text(size::UI, 450.0)).color(theme.fg));
     col()
@@ -441,7 +595,8 @@ fn once_fields(ed: &ScheduleEditor, theme: &Theme) -> El {
                         &ed.once_time,
                         "09:00",
                         100.0,
-                        |s| &mut editor_mut(s).once_time,
+                        target,
+                        |f| &mut f.once_time,
                     ),
                 )),
         )
@@ -451,7 +606,7 @@ fn once_fields(ed: &ScheduleEditor, theme: &Theme) -> El {
         ))
 }
 
-fn zone_field(ed: &ScheduleEditor, theme: &Theme) -> El {
+fn zone_field(ed: &ScheduleFields, theme: &Theme, target: ScheduleTarget) -> El {
     let open = ed.menu == Some(ScheduleMenu::Zone);
     field(
         theme,
@@ -477,7 +632,7 @@ fn zone_field(ed: &ScheduleEditor, theme: &Theme) -> El {
             .hover_fill(theme.fg.alpha(0.07))
             .role("combobox")
             .label(format!("Time zone: {}", ed.builder.timezone))
-            .on_press(|s: &mut State| toggle_menu(s, ScheduleMenu::Zone))
+            .on_press(move |s: &mut State| toggle_menu(s, target, ScheduleMenu::Zone))
             .child(
                 text(ed.builder.timezone.replace('_', " "))
                     .font(theme.text(size::UI, 450.0))
@@ -491,7 +646,7 @@ fn zone_field(ed: &ScheduleEditor, theme: &Theme) -> El {
     .w_full()
 }
 
-fn preview(ed: &ScheduleEditor, theme: &Theme) -> Option<El> {
+fn preview(ed: &ScheduleFields, theme: &Theme) -> Option<El> {
     let card = col()
         .key("sched-ed-preview")
         .w_full()
@@ -578,7 +733,12 @@ fn preview(ed: &ScheduleEditor, theme: &Theme) -> Option<El> {
     Some(card)
 }
 
-pub(super) fn builder_box(ed: &ScheduleEditor, current: &BuilderState, theme: &Theme) -> El {
+pub fn builder_box(
+    ed: &ScheduleFields,
+    current: &BuilderState,
+    theme: &Theme,
+    target: ScheduleTarget,
+) -> El {
     let mut modes = row().w_full().gap(space::XS).flex_wrap();
     for (i, &mode) in ScheduleMode::ALL.iter().enumerate() {
         modes = modes.child(
@@ -590,14 +750,14 @@ pub(super) fn builder_box(ed: &ScheduleEditor, current: &BuilderState, theme: &T
                 ed.builder.mode == mode,
             )
             .on_press(move |s: &mut State| {
-                with_editor(s, |ed| ed.builder.mode = mode);
-                sync_and_preview(s);
+                with_fields(s, target, |ed| ed.builder.mode = mode);
+                (target.sync_and_preview)(s);
             }),
         );
     }
     let fields = match ed.builder.mode {
-        ScheduleMode::Interval => interval_fields(ed, current, theme),
-        ScheduleMode::Daily => daily_fields(ed, theme),
+        ScheduleMode::Interval => interval_fields(ed, current, theme, target),
+        ScheduleMode::Daily => daily_fields(ed, theme, target),
         ScheduleMode::Weekly => row()
             .w_full()
             .gap(space::M)
@@ -613,9 +773,10 @@ pub(super) fn builder_box(ed: &ScheduleEditor, current: &BuilderState, theme: &T
                     WEEKDAY_OPTS,
                     &ed.builder.weekday.to_string(),
                     ScheduleMenu::Weekday,
+                    target,
                 ),
             ))
-            .child(time_field(ed, theme)),
+            .child(time_field(ed, theme, target)),
         ScheduleMode::Monthly => row()
             .w_full()
             .gap(space::M)
@@ -631,11 +792,12 @@ pub(super) fn builder_box(ed: &ScheduleEditor, current: &BuilderState, theme: &T
                     &ed.month_day,
                     "1",
                     100.0,
-                    |s| &mut editor_mut(s).month_day,
+                    target,
+                    |f| &mut f.month_day,
                 ),
             ))
-            .child(time_field(ed, theme)),
-        ScheduleMode::Once => once_fields(ed, theme),
+            .child(time_field(ed, theme, target)),
+        ScheduleMode::Once => once_fields(ed, theme, target),
         ScheduleMode::Cron => col()
             .w_full()
             .gap(space::XS)
@@ -648,7 +810,8 @@ pub(super) fn builder_box(ed: &ScheduleEditor, current: &BuilderState, theme: &T
                 &ed.cron_expr,
                 "0 9 * * 1-5",
                 280.0,
-                |s| &mut editor_mut(s).cron_expr,
+                target,
+                |f| &mut f.cron_expr,
             ))
             .child(hint(
                 theme,
@@ -665,7 +828,7 @@ pub(super) fn builder_box(ed: &ScheduleEditor, current: &BuilderState, theme: &T
         .border(1.0, theme.hairline)
         .child(modes.key("sched-ed-modes"))
         .child(fields.key(format!("sched-ed-fields-{}", ed.builder.mode.label())))
-        .child(zone_field(ed, theme).key("sched-ed-zone"));
+        .child(zone_field(ed, theme, target).key("sched-ed-zone"));
     if let Err(error) = current.build() {
         out = out.child(
             text(error)
@@ -710,188 +873,12 @@ pub(super) fn builder_box(ed: &ScheduleEditor, current: &BuilderState, theme: &T
                     None,
                     "Clear anchor",
                     Look::Quiet,
-                    |s: &mut State| {
-                        with_editor(s, |ed| ed.builder.start_at = None);
-                        sync_and_preview(s);
+                    move |s: &mut State| {
+                        with_fields(s, target, |ed| ed.builder.start_at = None);
+                        (target.sync_and_preview)(s);
                     },
                 )),
         );
     }
     out
-}
-
-fn close_menu(s: &mut State) {
-    with_editor(s, |ed| ed.menu = None);
-}
-
-fn pick(s: &mut State, change: impl FnOnce(&mut ScheduleEditor)) {
-    with_editor(s, |ed| {
-        change(ed);
-        ed.menu = None;
-    });
-    sync_and_preview(s);
-}
-
-fn zone_menu(ed: &ScheduleEditor, theme: &Theme) -> El {
-    let search = kit::text_field_cb(
-        theme,
-        TextFieldCb {
-            key: "sched-ed-tz-search",
-            value: &ed.tz_query,
-            placeholder: "Search timezone…",
-            label: "Search timezone",
-            mono: false,
-            disabled: false,
-            error: false,
-            max_len: None,
-        },
-        |s: &mut State| &mut editor_mut(s).tz_query,
-        |_, _| {},
-    );
-    let mut list = col()
-        .key("sched-ed-tz-list")
-        .w_full()
-        .gap(space::HAIR)
-        .max_h(240.0)
-        .min_h(0.0)
-        .shrink_by(1.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        });
-    let found = zoned::search(&ed.tz_query.text);
-    if found.is_empty() {
-        list = list.child(hint(theme, "No time zone matches.").padding(space::S));
-    }
-    for zone in found.into_iter().take(80) {
-        let active = zone == ed.builder.timezone;
-        list = list.child(
-            focusable(row(), theme)
-                .key(format!("sched-ed-tz-opt-{zone}"))
-                .w_full()
-                .h(28.0)
-                .shrink_by(0.0)
-                .px(space::S)
-                .center_y()
-                .radius(radius::S)
-                .fill(if active {
-                    theme.accent.alpha(0.12)
-                } else {
-                    theme.fg.alpha(0.0)
-                })
-                .hover_fill(theme.fg.alpha(0.05))
-                .role("option")
-                .label(zone.to_owned())
-                .on_press(move |s: &mut State| {
-                    pick(s, |ed| ed.builder.timezone = zone.to_owned());
-                })
-                .child(
-                    text(zone.replace('_', " "))
-                        .font(theme.text(size::SMALL, if active { 600.0 } else { 400.0 }))
-                        .color(if active { theme.fg } else { theme.muted })
-                        .truncate(),
-                ),
-        );
-    }
-    col()
-        .w_full()
-        .min_h(0.0)
-        .shrink_by(1.0)
-        .padding(space::XS)
-        .gap(space::XS)
-        .child(search)
-        .child(list)
-}
-
-fn calendar_menu(ed: &ScheduleEditor, theme: &Theme) -> El {
-    kit::calendar(
-        theme,
-        Calendar {
-            key: "sched-ed-cal",
-            year: ed.cal_year,
-            month: ed.cal_month,
-            selected: parse_ymd(&ed.once_date),
-        },
-        |s: &mut State| {
-            with_editor(s, |ed| {
-                if ed.cal_month == 1 {
-                    (ed.cal_month, ed.cal_year) = (12, ed.cal_year - 1);
-                } else {
-                    ed.cal_month -= 1;
-                }
-            });
-        },
-        |s: &mut State| {
-            with_editor(s, |ed| {
-                if ed.cal_month == 12 {
-                    (ed.cal_month, ed.cal_year) = (1, ed.cal_year + 1);
-                } else {
-                    ed.cal_month += 1;
-                }
-            });
-        },
-        |s: &mut State, y, m, d| {
-            pick(s, |ed| ed.once_date = format!("{y:04}-{m:02}-{d:02}"));
-        },
-    )
-}
-
-/// The open menu, floating under the control it belongs to.
-pub(super) fn menu(ed: &ScheduleEditor, theme: &Theme) -> Option<El> {
-    let out = match ed.menu? {
-        ScheduleMenu::Unit => kit::select_menu(
-            theme,
-            "sched-ed-unit",
-            UNIT_OPTS,
-            ed.builder.unit.label(),
-            140.0,
-            |s: &mut State, i| {
-                pick(s, |ed| ed.builder.unit = IntervalUnit::ALL[i.min(2)]);
-            },
-            close_menu,
-        ),
-        ScheduleMenu::Weekday => kit::select_menu(
-            theme,
-            "sched-ed-weekday",
-            WEEKDAY_OPTS,
-            &ed.builder.weekday.to_string(),
-            160.0,
-            |s: &mut State, i| pick(s, |ed| ed.builder.weekday = DAY_ORDER[i.min(6)]),
-            close_menu,
-        ),
-        ScheduleMenu::WindowStart => kit::select_menu(
-            theme,
-            "sched-ed-from",
-            &hour_options(0, 23),
-            HOURS[(ed.builder.window_start as usize).min(23)],
-            130.0,
-            |s: &mut State, i| pick(s, |ed| ed.builder.window_start = i as u32),
-            close_menu,
-        ),
-        ScheduleMenu::WindowEnd => kit::select_menu(
-            theme,
-            "sched-ed-to",
-            &hour_options(1, 24),
-            HOURS[(ed.builder.window_end as usize).min(24)],
-            130.0,
-            |s: &mut State, i| pick(s, |ed| ed.builder.window_end = i as u32 + 1),
-            close_menu,
-        ),
-        ScheduleMenu::Zone => kit::dropdown(
-            theme,
-            "sched-ed-tz-menu",
-            "sched-ed-tz-btn",
-            300.0,
-            close_menu,
-            zone_menu(ed, theme),
-        ),
-        ScheduleMenu::Calendar => kit::dropdown(
-            theme,
-            "sched-ed-cal-menu",
-            "sched-ed-date-btn",
-            254.0,
-            close_menu,
-            calendar_menu(ed, theme),
-        ),
-    };
-    Some(out)
 }

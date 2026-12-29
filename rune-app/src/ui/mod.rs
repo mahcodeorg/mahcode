@@ -2,6 +2,7 @@
 
 mod activity;
 pub mod app_settings;
+pub mod automations;
 mod chat;
 mod composer;
 pub mod composer_attachments;
@@ -209,15 +210,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let place = overview::place(width, narrow);
     let content_h = height - strip_h;
     let body = if narrow {
-        let inner = match s.bot() {
-            Some(bot) if s.overview.open_in(place) => {
-                let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
-                overview::panel(s, bot, &theme, place, reduced_motion, max_h)
+        let inner = if s.automations.open {
+            automations::view(s, &theme, width, true)
+        } else {
+            match s.bot() {
+                Some(bot) if s.overview.open_in(place) => {
+                    let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
+                    overview::panel(s, bot, &theme, place, reduced_motion, max_h)
+                }
+                None if s.managed.is_none() => {
+                    sidebar::view(s, &theme, true, cx.hover_none(), reduced_motion)
+                }
+                bot => main_pane(s, bot, &theme, true, place, reduced_motion),
             }
-            None if s.managed.is_none() => {
-                sidebar::view(s, &theme, true, cx.hover_none(), reduced_motion)
-            }
-            bot => main_pane(s, bot, &theme, true, place, reduced_motion),
         };
         col()
             .w_full()
@@ -226,7 +231,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(col().w_full().grow(1.0).min_h(0.0).child(inner))
     } else {
         let bot = s.bot();
-        let main = if bot.is_some() || s.managed.is_some() {
+        let main = if s.automations.open {
+            automations::view(s, &theme, width, false)
+        } else if bot.is_some() || s.managed.is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
             kit::centered_note(
@@ -251,7 +258,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h_full()
                 .child(main),
         );
-        if let Some(bot) = s.bot()
+        if !s.automations.open
+            && let Some(bot) = s.bot()
             && s.overview.open_in(place)
         {
             let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
@@ -295,6 +303,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(overview::dialogs(s, &theme, width, height, reduced_motion))
         .children(preferences::view(s, &theme, width, height))
         .children(preferences::overlays(s, &theme, width, height))
+        .children(automations::overlays(s, &theme, width, height, narrow))
         .children(app_settings::view(s, &theme, width, height));
     if let Some(dialog) = sidebar::fork::dialog(s, &theme) {
         root = root.child(dialog);

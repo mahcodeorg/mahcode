@@ -5,7 +5,6 @@ use std::sync::mpsc::{self, Receiver};
 
 use mahcode_app::loader;
 use mahcode_app::model::app_prefs::{FontSizePref, SettingsSection};
-use mahcode_app::model::settings::SettingsPage;
 use mahcode_app::model::settings::types::StampedCommand;
 use mahcode_app::model::source::Source;
 use mahcode_app::ui::preferences;
@@ -115,29 +114,25 @@ fn automations_page_renders_across_sizes_and_font_scales() {
 }
 
 #[test]
-fn automations_button_disabled_without_selected_bot() {
+fn automations_button_opens_automations_page_even_without_selected_bot() {
     let source = fixtures("auto_no_bot");
     let mut h = Harness::new(source, WIDE, true, None, FontSizePref::Default);
     assert!(h.rt.presented("app-settings-automations-open").is_some());
     h.rt.click("app-settings-automations-open");
     h.serve();
-    assert!(h.rt.state.app_settings.open);
+    assert!(!h.rt.state.app_settings.open);
+    assert!(h.rt.state.automations.open);
     assert!(h.rt.state.preferences.session.is_none());
 }
 
 #[test]
-fn automations_button_opens_schedules_preferences_for_selected_bot() {
-    let source = fixtures("auto_open_schedules");
+fn automations_button_opens_automations_page_for_selected_bot() {
+    let source = fixtures("auto_open_page");
     let mut h = Harness::new(source, WIDE, true, Some("b1"), FontSizePref::Default);
     h.rt.click("app-settings-automations-open");
     h.serve();
     let st = &h.rt.state;
     assert!(!st.app_settings.open);
-    let ses = st
-        .preferences
-        .session
-        .as_ref()
-        .expect("schedules dialog should open");
-    assert_eq!(ses.bot_id, "b1");
-    assert_eq!(ses.page, SettingsPage::Schedules);
+    assert!(st.automations.open);
+    assert!(st.preferences.session.is_none());
 }

@@ -14,6 +14,7 @@ mod app_id_tests;
 pub mod app_prefs;
 pub mod attachments;
 pub mod auth;
+pub mod automations;
 pub mod cards;
 pub mod compaction;
 #[cfg(test)]

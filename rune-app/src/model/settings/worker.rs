@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use super::api;
-use super::types::{Command, Reply, StampedCommand, StampedReply};
+use super::types::{AutomationPatch, Command, Reply, StampedCommand, StampedReply};
 use crate::model::source::Source;
 
 pub fn execute(source: &Source, cmd: Command) -> Reply {
@@ -147,6 +147,44 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             result: api::list_session_mcp(source, &session_id, refresh),
             session_id,
         },
+        Command::LoadAutomations => Reply::AutomationsLoaded(api::list_all_automations(source)),
+        Command::LoadProjects => Reply::ProjectsLoaded(api::list_projects(source)),
+        Command::CreateAutomation { input } => Reply::AutomationSaved {
+            is_edit: false,
+            result: api::create_full_automation(source, &input),
+        },
+        Command::UpdateAutomation { id, input } => Reply::AutomationSaved {
+            is_edit: true,
+            result: api::update_full_automation(source, &id, &input),
+        },
+        Command::ToggleAutomation { id, enabled } => {
+            let patch = AutomationPatch {
+                enabled: Some(enabled),
+                ..Default::default()
+            };
+            Reply::AutomationToggled {
+                result: api::update_schedule(source, &id, &patch),
+                id,
+            }
+        }
+        Command::DeleteAutomation { id } => Reply::AutomationDeleted {
+            result: api::delete_schedule(source, &id),
+            id,
+        },
+        Command::RunAutomation { id } => Reply::AutomationRan {
+            result: api::run_automation(source, &id),
+            id,
+        },
+        Command::LoadAutomationRuns { id, limit } => Reply::AutomationRunsLoaded {
+            result: api::list_automation_runs(source, &id, limit),
+            id,
+        },
+        Command::PreviewAutomationSchedule { seq, schedule } => {
+            Reply::AutomationSchedulePreviewed {
+                seq,
+                result: api::preview_schedule(source, &schedule),
+            }
+        }
     }
 }
 

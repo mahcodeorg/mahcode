@@ -1,7 +1,9 @@
 //! The Schedules page: list, toggle, run now, delete with confirmation, and editor overlays.
 
-mod builder;
+pub mod builder;
 mod editor;
+pub mod menus;
+pub mod ttl;
 
 use rune::{El, col, row, text};
 
@@ -13,8 +15,11 @@ use crate::ui::State;
 use crate::ui::kit::{self, Confirm, Look, Theme, Tone, icons, radius, size, space};
 use crate::ui::time;
 
+pub use builder::{ScheduleFields, ScheduleMenu, ScheduleTarget, builder_box};
 pub(in crate::ui) use editor::open as open_editor;
-pub use editor::{ScheduleEditor, ScheduleMenu, overlays};
+pub use editor::{ScheduleEditor, overlays};
+pub use menus::menu as builder_menu;
+pub use ttl::{TtlFieldState, ttl_field, ttl_menu};
 
 pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
     let sc = &ses.schedules;
