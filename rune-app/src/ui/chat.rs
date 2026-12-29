@@ -106,26 +106,62 @@ fn header(s: &State, bot: &Bot, theme: &Theme, narrow: bool, place: overview::Pl
 }
 
 /// A long job that holds the chat: a summary for a model switch, or a compaction.
-fn working_card(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
-    let (title, detail) = if bot.summarizing {
+fn working_card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<El> {
+    let (key, headline, hint) = if bot.summarizing {
         (
+            "working-summarizing",
             "Summarizing the chat for the new model",
             "Messages wait until it is done.",
         )
     } else if bot.compacting {
-        ("Compacting the context", "Messages wait until it is done.")
+        (
+            "working-compacting",
+            "Compacting the context",
+            "Messages wait until it is done.",
+        )
     } else {
         return None;
     };
-    let words = s.chats.get(&bot.session_id).map_or(0, |c| c.summary_words);
-    Some(kit::progress(theme, title, detail, 2, words as usize).key("working"))
+    let chat = s.chats.get(&bot.session_id);
+    let stage = chat.map_or(kit::SummaryStage::Reading, |c| {
+        overview::compaction::to_kit_stage(c.summary_progress.stage())
+    });
+    let elapsed_ms = chat
+        .and_then(|c| c.summary_started_at_ms)
+        .map(|ms| (chrono::Utc::now().timestamp_millis() - ms).max(0));
+    let words = chat.map_or(0, |c| c.summary_progress.words.max(c.summary_words));
+    let retry = chat
+        .and_then(|c| c.summary_progress.retry.as_ref())
+        .map(|r| kit::RetryInfo {
+            attempt: r.attempt,
+            max_retries: r.max_retries,
+            retry_in_seconds: r.retry_in_seconds,
+            error: &r.error,
+        });
+    Some(kit::summary_progress_card(
+        theme,
+        kit::SummaryProgressProps {
+            key,
+            headline,
+            stage,
+            elapsed_ms,
+            words,
+            retry,
+            steps: kit::SUMMARY_STEPS,
+            hint,
+            footnote: "The chat is locked until this finishes.",
+            error: None,
+            reduced_motion,
+        },
+        None::<(&str, fn(&mut State))>,
+    ))
 }
 
 /// What sits between the transcript and the composer.
-fn notices(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
+fn notices(s: &State, bot: &Bot, theme: &Theme, narrow: bool, reduced_motion: bool) -> Option<El> {
     let chat = s.chats.get(&bot.session_id);
     let mut cards: Vec<El> = Vec::new();
-    cards.extend(working_card(s, bot, theme));
+    cards.extend(working_card(s, bot, theme, reduced_motion));
     let answer_elsewhere = "Answer it in the mahcode web app for now.";
     match chat.and_then(|c| c.attention.as_ref()) {
         Some(Attention::Question {
@@ -188,7 +224,14 @@ fn notices(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
     )
 }
 
-pub fn view(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool, place: overview::Place) -> El {
+pub fn view(
+    s: &State,
+    bot: &Bot,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    place: overview::Place,
+    reduced_motion: bool,
+) -> El {
     let mut transcript = col()
         .key("chat-body")
         .w_full()
@@ -227,7 +270,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool, place: overvi
         .min_h(0.0)
         .child(header(s, bot, theme, narrow, place).key("chat-head"))
         .child(transcript)
-        .children(notices(s, bot, theme, narrow))
+        .children(notices(s, bot, theme, narrow, reduced_motion))
         .child(composer::view(s, bot, theme, narrow).key("composer"))
 }
 

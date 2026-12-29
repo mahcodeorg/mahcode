@@ -181,6 +181,10 @@ pub struct Chat {
     pub failure: Option<String>,
     /// Words a summary has produced so far.
     pub summary_words: u64,
+    /// Structured summary progress (stage, words, retry, queued) from live events.
+    pub summary_progress: crate::model::compaction::SummaryProgress,
+    /// When the running summary/compaction started (epoch ms), if known.
+    pub summary_started_at_ms: Option<i64>,
     pub branch: Option<String>,
     /// The question a model switch puts before a message.
     pub switch: Option<Switch>,
@@ -211,6 +215,8 @@ impl Default for Chat {
             retrying: None,
             failure: None,
             summary_words: 0,
+            summary_progress: crate::model::compaction::SummaryProgress::default(),
+            summary_started_at_ms: None,
             branch: None,
             switch: None,
             stopping: false,

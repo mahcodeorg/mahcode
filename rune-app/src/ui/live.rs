@@ -430,22 +430,104 @@ impl State {
                     after.rebuild.insert(session_id);
                 }
             }
-            Event::SessionSummaryProgress { session_id, words } => {
-                if let (Some(chat), Some(words)) = (self.chats.get_mut(&session_id), words) {
-                    chat.summary_words = words;
+            Event::SessionSummaryProgress {
+                session_id,
+                delta,
+                thinking,
+                words,
+            } => {
+                let ev = Event::SessionSummaryProgress {
+                    session_id: session_id.clone(),
+                    delta: delta.clone(),
+                    thinking,
+                    words,
+                };
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.summary_progress.add_output(&delta, thinking, words);
+                    if let Some(w) = words {
+                        chat.summary_words = w;
+                    } else {
+                        chat.summary_words = chat.summary_progress.words;
+                    }
                 }
+                self.forward_compaction_event(&ev);
+            }
+            Event::UtilityRetry {
+                session_id,
+                discard_preview,
+                attempt,
+                max_retries,
+                retry_in_seconds,
+                error,
+            } => {
+                let ev = Event::UtilityRetry {
+                    session_id: session_id.clone(),
+                    discard_preview,
+                    attempt,
+                    max_retries,
+                    retry_in_seconds,
+                    error: error.clone(),
+                };
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.summary_progress.queued = false;
+                    chat.summary_progress.retry = Some(crate::model::compaction::ModelRetry {
+                        attempt,
+                        max_retries,
+                        retry_in_seconds,
+                        error,
+                    });
+                    if discard_preview {
+                        chat.summary_progress.words = 0;
+                        chat.summary_progress.writing = false;
+                        chat.summary_progress.thinking = false;
+                        chat.summary_words = 0;
+                    }
+                }
+                self.forward_compaction_event(&ev);
+            }
+            Event::UtilityQueued {
+                session_id,
+                waiting,
+            } => {
+                let ev = Event::UtilityQueued {
+                    session_id: session_id.clone(),
+                    waiting,
+                };
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.summary_progress.queued = waiting;
+                }
+                self.forward_compaction_event(&ev);
             }
             Event::CompactionStarted { session_id } => {
                 after.sessions = true;
+                self.overview.compaction_was_running = true;
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.summary_words = 0;
+                    chat.summary_progress = crate::model::compaction::SummaryProgress::default();
+                    chat.summary_started_at_ms = Some(chrono::Utc::now().timestamp_millis());
                 }
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.compacting = true;
                 }
             }
-            Event::CompactionCompleted { session_id } => {
+            Event::CompactionCompleted {
+                session_id,
+                summary,
+                tokens_after,
+                compacted_message_count,
+            } => {
+                let ev = Event::CompactionCompleted {
+                    session_id: session_id.clone(),
+                    summary,
+                    tokens_after,
+                    compacted_message_count,
+                };
+                self.forward_compaction_event(&ev);
                 after.sessions = true;
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.summary_progress = crate::model::compaction::SummaryProgress::default();
+                    chat.summary_started_at_ms = None;
+                }
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.compacting = false;
                     after.bots = true;
@@ -457,18 +539,115 @@ impl State {
             Event::SessionMigrationStarted { session_id } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.summary_words = 0;
+                    chat.summary_progress = crate::model::compaction::SummaryProgress::default();
+                    chat.summary_started_at_ms = Some(chrono::Utc::now().timestamp_millis());
                 }
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.summarizing = true;
                 }
             }
             Event::SessionMigrationFinished { session_id } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.summary_progress = crate::model::compaction::SummaryProgress::default();
+                    chat.summary_started_at_ms = None;
+                }
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.summarizing = false;
                     after.bots = true;
                 }
                 if self.chats.contains_key(&session_id) {
                     after.reload.insert(session_id);
+                }
+            }
+            Event::BotContextUpdateStarted { bot_id, .. } => {
+                let clock = self.overview.update_card.hide_at.unwrap_or(0.0);
+                self.overview.update_card.bot_id = bot_id.clone();
+                self.overview.update_card.was_updating = true;
+                self.overview.update_card.phase =
+                    super::overview::context_state::UpdatePhase::Running;
+                self.overview.update_card.furthest = 0.0;
+                self.overview.update_card.progress = None;
+                self.overview.update_card.error = None;
+                self.overview.update_card.hide_at = None;
+                if let Some(ses) = self.overview.context_session.as_mut()
+                    && ses.bot_id == bot_id
+                    && let Some(d) = ses.data.as_mut()
+                {
+                    d.updating = true;
+                }
+                let _ = clock;
+                self.request(crate::model::overview::api::Want::Context(bot_id));
+            }
+            Event::BotContextProgress {
+                bot_id,
+                stage,
+                chunk,
+                chunks,
+                retry,
+                queued,
+                ..
+            } => {
+                let prog = crate::model::context::BotContextProgress {
+                    stage,
+                    chunk,
+                    chunks,
+                    retry,
+                    queued,
+                };
+                if self.overview.update_card.bot_id == bot_id {
+                    let frac = crate::model::context::progress_fraction(Some(&prog));
+                    if frac > self.overview.update_card.furthest {
+                        self.overview.update_card.furthest = frac;
+                    }
+                    self.overview.update_card.progress = Some(prog.clone());
+                    self.overview.update_card.phase =
+                        super::overview::context_state::UpdatePhase::Running;
+                    self.overview.update_card.was_updating = true;
+                }
+                if let Some(ses) = self.overview.context_session.as_mut()
+                    && ses.bot_id == bot_id
+                    && let Some(d) = ses.data.as_mut()
+                {
+                    d.updating = true;
+                    d.progress = Some(prog);
+                }
+            }
+            Event::BotContextUpdateFinished {
+                bot_id, ok, error, ..
+            } => {
+                if self.overview.update_card.bot_id == bot_id {
+                    self.overview.update_card.was_updating = false;
+                    if ok {
+                        self.overview.update_card.phase =
+                            super::overview::context_state::UpdatePhase::Done;
+                        self.overview.update_card.error = None;
+                        self.overview.update_card.hide_at = None;
+                    } else {
+                        self.overview.update_card.phase =
+                            super::overview::context_state::UpdatePhase::Failed;
+                        self.overview.update_card.error = error.clone();
+                    }
+                }
+                if let Some(ses) = self.overview.context_session.as_mut()
+                    && ses.bot_id == bot_id
+                    && let Some(d) = ses.data.as_mut()
+                {
+                    d.updating = false;
+                    if !ok {
+                        d.last_error = error;
+                    }
+                }
+                self.request(crate::model::overview::api::Want::Context(bot_id));
+            }
+            Event::BotContextChanged { bot_id, .. } => {
+                self.request(crate::model::overview::api::Want::Context(bot_id.clone()));
+                if self
+                    .overview
+                    .context_session
+                    .as_ref()
+                    .is_some_and(|ses| ses.bot_id == bot_id)
+                {
+                    self.refresh_bot_context();
                 }
             }
             Event::SessionHistoryChanged { session_id } => {
