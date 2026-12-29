@@ -22,6 +22,10 @@ pub(super) struct After {
     bots: bool,
     /// The overview's list of sessions changed.
     sessions: bool,
+    /// The open overview's bot whose schedules changed.
+    schedules: Option<String>,
+    /// The open overview's bot whose mailbox changed.
+    mailbox: Option<String>,
     save: bool,
 }
 
@@ -42,6 +46,19 @@ impl State {
                 self.finish(after);
             }
         }
+    }
+
+    /// The bot whose overview is open, when one is.
+    fn watching_bot(&self) -> Option<String> {
+        self.overview.watching_bot()
+    }
+
+    /// A personal bot has no agent mailbox row.
+    fn is_personal(&self, bot_id: &str) -> bool {
+        self.bots
+            .iter()
+            .find(|b| b.id == bot_id)
+            .is_some_and(|b| b.personal())
     }
 
     /// The chats on screen that may be read: the bot's, and a managed one in front of it.
@@ -90,6 +107,10 @@ impl State {
         if self.overview.compaction_live.is_some() {
             self.refresh_compaction_live();
         }
+        // The open overview may have missed changes: read it all again once.
+        if let Some(bot_id) = self.watching_bot() {
+            self.overview_shown(&bot_id);
+        }
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
     }
 
@@ -124,6 +145,12 @@ impl State {
         }
         if after.sessions {
             self.overview_sessions_changed();
+        }
+        if let Some(bot_id) = after.schedules {
+            self.request(crate::model::overview::api::Want::Schedules(bot_id));
+        }
+        if let Some(bot_id) = after.mailbox {
+            self.request(crate::model::overview::api::Want::Mailbox(bot_id));
         }
         for session_id in &after.rebuild {
             if let Some(chat) = self.chats.get_mut(session_id) {
@@ -614,6 +641,17 @@ impl State {
                 } else {
                     self.ask(Request::BotOrder);
                     self.read_sidebar(sidebar_api::Want::UiState);
+                }
+            }
+            Event::AutomationUpdated {} | Event::AutomationRun {} => {
+                after.bots = true;
+                after.schedules = self.watching_bot();
+            }
+            Event::MailboxChanged {} => {
+                if let Some(bot_id) = self.watching_bot()
+                    && !self.is_personal(&bot_id)
+                {
+                    after.mailbox = Some(bot_id);
                 }
             }
             Event::Other => {}
