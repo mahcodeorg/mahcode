@@ -7,8 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::api::{self, Client, ForkBotRequest, PAGE_SIZE};
+use super::api::{self, Client, ForkBotRequest, PAGE_SIZE, UtilityModelsPatch};
 use super::app_prefs::HealthInfo;
+use super::overview::types::UtilityModels;
 use super::sidebar::order::PendingMove;
 use super::sidebar::types::UiState;
 use super::types::{AccessRequest, Bot, Engine, Model, Page, PermissionInfo, SwitchPreview};
@@ -48,6 +49,44 @@ impl Source {
                 Ok(body) => api::parse_health(&body).map(Some),
                 Err(_) => Ok(None),
             },
+        }
+    }
+
+    pub fn utility_models(&self) -> Result<UtilityModels, String> {
+        match self {
+            Source::Daemon(client) => client.utility_models(),
+            Source::Fixtures(dir) => {
+                if let Ok(message) = std::fs::read_to_string(dir.join("utility.error")) {
+                    return Err(message.trim().to_owned());
+                }
+                saved(dir, "utility.json", api::parse_utility_models)
+            }
+        }
+    }
+
+    pub fn put_utility_models(&self, patch: &UtilityModelsPatch) -> Result<UtilityModels, String> {
+        match self {
+            Source::Daemon(client) => client.put_utility_models(patch),
+            Source::Fixtures(_) => Err("Saved responses are read only".to_owned()),
+        }
+    }
+
+    pub fn utility_concurrency(&self) -> Result<Option<u32>, String> {
+        match self {
+            Source::Daemon(client) => client.utility_concurrency(),
+            Source::Fixtures(dir) => {
+                match std::fs::read_to_string(dir.join("utility_concurrency.json")) {
+                    Ok(body) => api::parse_utility_concurrency(&body).map(Some),
+                    Err(_) => Ok(None),
+                }
+            }
+        }
+    }
+
+    pub fn set_utility_concurrency(&self, limit: u32) -> Result<u32, String> {
+        match self {
+            Source::Daemon(client) => client.set_utility_concurrency(limit),
+            Source::Fixtures(_) => Err("Saved responses are read only".to_owned()),
         }
     }
 

@@ -16,6 +16,15 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
     Some(match request {
         Request::Bots => Reply::Bots(source.bots()),
         Request::Health => Reply::Health(source.health()),
+        Request::UtilityModels => Reply::UtilityModels(source.utility_models()),
+        Request::PutUtilityModels { area, patch } => Reply::UtilityModelsSaved {
+            area,
+            result: source.put_utility_models(&patch),
+        },
+        Request::UtilityConcurrency => Reply::UtilityConcurrency(source.utility_concurrency()),
+        Request::SetUtilityConcurrency { limit } => {
+            Reply::UtilityConcurrencySaved(source.set_utility_concurrency(limit))
+        }
         Request::BotOrder => Reply::BotOrder(source.ui_state()),
         Request::SaveBotOrder {
             base_revision,
