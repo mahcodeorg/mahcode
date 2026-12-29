@@ -81,8 +81,10 @@ pub fn view(
     running: bool,
     open: bool,
     narrow: bool,
+    reduced_motion: bool,
 ) -> El {
-    if let Some(card) = super::diff::try_view(s, theme, key, call, running, narrow) {
+    if let Some(card) = super::diff::try_view(s, theme, key, call, running, narrow, reduced_motion)
+    {
         return card;
     }
     let mark = if call.is_error {

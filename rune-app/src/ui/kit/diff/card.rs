@@ -91,10 +91,10 @@ fn status_icon(theme: &Theme, status: DiffCardStatus) -> El {
 pub struct DiffCardView<'a> {
     pub data: &'a DiffCardData,
     pub open: bool,
-    /// True while a fold/unfold animation is in flight so content stays mounted during close
-    /// and the chevron rotates. When false at rest, closed cards build only the header and
-    /// open/closed chevrons draw untransformed icons for fast scroll-only frames.
+    /// True while a fold/unfold animation is in flight so content stays mounted during close.
     pub animating: bool,
+    /// When true, body open/close and chevron changes happen immediately with no motion.
+    pub reduced_motion: bool,
     pub raw_open: bool,
     pub show_all_files: &'a [bool],
     pub touch: bool,
@@ -179,6 +179,9 @@ where
         );
 
     if data.replace_all && view.show_all_badge {
+        let badge = text("all")
+            .font(theme.text(size::TINY, 500.0))
+            .color(theme.muted);
         header = header.child(
             row()
                 .shrink_by(0.0)
@@ -186,15 +189,11 @@ where
                 .py(2.0)
                 .radius(radius::S)
                 .fill(theme.raised)
-                .child(
-                    text("all")
-                        .font(theme.text(size::TINY, 500.0))
-                        .color(theme.muted),
-                ),
+                .child(badge),
         );
     }
 
-    let chevron = if view.animating {
+    let chevron = if view.animating && !view.reduced_motion {
         icons::view(&icons::CHEVRON_RIGHT, 16.0, theme.faint)
             .rotate(if view.open { FRAC_PI_2 } else { 0.0 })
             .rotate_motion(Spring::SMOOTH)
@@ -219,8 +218,7 @@ where
         .border(1.0, border_color)
         .child(header);
 
-    // Closed and settled: build only the header.
-    if !view.open && !view.animating {
+    if !view.open && (!view.animating || view.reduced_motion) {
         return frame;
     }
 
@@ -233,32 +231,22 @@ where
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.border);
 
     if is_error && let Some(err) = data.output.as_deref() {
-        body = body.child(
-            col()
-                .w_full()
-                .gap(space::XS)
-                .child(
-                    text("Failed")
-                        .font(theme.text(size::TINY, 600.0))
-                        .color(theme.danger),
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .px(space::M)
-                        .py(space::S)
-                        .radius(radius::S)
-                        .fill(theme.danger.alpha(0.08))
-                        .border(1.0, theme.danger.alpha(0.25))
-                        .child(
-                            text(err.to_owned())
-                                .font(theme.mono(size::SMALL))
-                                .color(theme.danger)
-                                .wrap()
-                                .min_w(0.0),
-                        ),
-                ),
-        );
+        let err_box = row()
+            .w_full()
+            .px(space::M)
+            .py(space::S)
+            .radius(radius::S)
+            .fill(theme.danger.alpha(0.08))
+            .border(1.0, theme.danger.alpha(0.25))
+            .child(
+                text(err.to_owned())
+                    .font(theme.mono(size::SMALL))
+                    .color(theme.danger)
+                    .wrap()
+                    .min_w(0.0),
+            );
+        let label = text("Failed").font(theme.text(size::TINY, 600.0)).color(theme.danger);
+        body = body.child(col().w_full().gap(space::XS).child(label).child(err_box));
     }
 
     if let Some(rows_est) = view.placeholder_rows {
@@ -358,47 +346,35 @@ where
     body = body.child(footer);
 
     if view.raw_open {
-        body = body.child(
-            col()
-                .w_full()
-                .min_w(0.0)
-                .gap(space::XS)
-                .child(
-                    text("Arguments")
-                        .font(theme.text(size::TINY, 600.0))
-                        .color(theme.faint),
-                )
-                .child(
-                    col()
-                        .w_full()
-                        .min_w(0.0)
-                        .px(space::S)
-                        .py(space::S)
-                        .radius(radius::S)
-                        .fill(theme.canvas)
-                        .border(1.0, theme.border)
-                        .scroll_x()
-                        .child(
-                            text(data.raw_args.clone())
-                                .font(theme.mono(size::SMALL))
-                                .color(theme.muted)
-                                .nowrap()
-                                .selectable(true),
-                        ),
-                ),
-        );
+        let args_box = col()
+            .w_full()
+            .min_w(0.0)
+            .px(space::S)
+            .py(space::S)
+            .radius(radius::S)
+            .fill(theme.canvas)
+            .border(1.0, theme.border)
+            .scroll_x()
+            .child(
+                text(data.raw_args.clone())
+                    .font(theme.mono(size::SMALL))
+                    .color(theme.muted)
+                    .nowrap()
+                    .selectable(true),
+            );
+        let label = text("Arguments").font(theme.text(size::TINY, 600.0)).color(theme.faint);
+        body = body.child(col().w_full().min_w(0.0).gap(space::XS).child(label).child(args_box));
     }
 
     if !view.open {
         body = body.inert();
     }
 
-    frame.child(
-        col()
-            .key(format!("{}-body", data.key))
-            .w_full()
-            .min_w(0.0)
-            .animated_height_auto(view.open, Spring::SMOOTH)
-            .child(body),
-    )
+    let body_wrap = col().key(format!("{}-body", data.key)).w_full().min_w(0.0);
+    let body_wrap = if view.reduced_motion {
+        body_wrap
+    } else {
+        body_wrap.animated_height_auto(view.open, Spring::SMOOTH)
+    };
+    frame.child(body_wrap.child(body))
 }

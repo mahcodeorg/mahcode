@@ -55,6 +55,7 @@ fn bench_view(state: &BenchState, cx: &mut Cx<BenchState>) -> El {
                 data: card,
                 open: true,
                 animating: false,
+                reduced_motion: false,
                 raw_open: false,
                 show_all_files: &show,
                 touch: false,

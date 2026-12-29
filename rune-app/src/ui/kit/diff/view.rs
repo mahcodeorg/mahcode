@@ -3,9 +3,12 @@
 //! syntax colours, word marks, and 60-row preview.
 
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
-use rune::{Color, El, IntoPressHandler, TextStyle, col, el, rich, row, text};
+use rune::{Color, El, IntoPressHandler, Span, TextStyle, col, el, rich_shared, row, text};
 
 use crate::model::diff::DiffKind;
 
@@ -63,7 +66,6 @@ struct RowMetrics {
     gutter_w: f32,
     old_w: f32,
     new_w: f32,
-    dark: bool,
     panel: Color,
     canvas: Color,
     fg: Color,
@@ -146,9 +148,57 @@ fn build_gutter_row(idx: usize, row_data: &PreparedRow, m: &RowMetrics, mono: &T
     }
 }
 
+type SharedRowSpans = Rc<Vec<Option<(Rc<str>, Rc<[Span]>)>>>;
+type SharedCacheEntry = (Weak<PreparedFileDiff>, SharedRowSpans);
+
+thread_local! {
+    /// Converts `Arc<[Span]>` / `String` rows to window-thread `Rc<[Span]>` / `Rc<str>` once per
+    /// prepared file and theme polarity so `build_code_row` never copies spans on redraw.
+    static SHARED_ROWS: RefCell<HashMap<(usize, bool), SharedCacheEntry>> =
+        RefCell::new(HashMap::new());
+}
+
+fn shared_rows_for(file: &Arc<PreparedFileDiff>, dark: bool) -> SharedRowSpans {
+    let key = (Arc::as_ptr(file) as usize, dark);
+    SHARED_ROWS.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if let Some((weak, rows)) = map.get(&key)
+            && weak.strong_count() > 0
+            && weak.as_ptr() == Arc::as_ptr(file)
+        {
+            return Rc::clone(rows);
+        }
+        if map.len() > 128 {
+            map.retain(|_, (weak, _)| weak.strong_count() > 0);
+        }
+        let built: SharedRowSpans = Rc::new(
+            file.rows
+                .iter()
+                .map(|r| match r {
+                    PreparedRow::Sep { .. } => None,
+                    PreparedRow::Line {
+                        display_text,
+                        spans_dark,
+                        spans_light,
+                        ..
+                    } => {
+                        let spans = if dark { spans_dark } else { spans_light };
+                        let rc_text: Rc<str> = Rc::from(display_text.as_str());
+                        let rc_spans: Rc<[Span]> = spans.iter().cloned().collect();
+                        Some((rc_text, rc_spans))
+                    }
+                })
+                .collect(),
+        );
+        map.insert(key, (Arc::downgrade(file), Rc::clone(&built)));
+        built
+    })
+}
+
 fn build_code_row(
     idx: usize,
     row_data: &PreparedRow,
+    shared_row: Option<&(Rc<str>, Rc<[Span]>)>,
     m: &RowMetrics,
     mono: &TextStyle,
     sep_font: &TextStyle,
@@ -168,8 +218,6 @@ fn build_code_row(
         PreparedRow::Line {
             kind,
             display_text,
-            spans_dark,
-            spans_light,
             ..
         } => {
             let line_bg = match kind {
@@ -177,19 +225,16 @@ fn build_code_row(
                 DiffKind::Del => m.palette.del_bg,
                 DiffKind::Context => Color::TRANSPARENT,
             };
-            let spans = if m.dark {
-                spans_dark.to_vec()
-            } else {
-                spans_light.to_vec()
-            };
             let code_el = if display_text.is_empty() {
                 text("\u{200b}").font(*mono).color(m.fg)
-            } else {
-                rich(display_text.clone(), spans)
+            } else if let Some((rc_text, rc_spans)) = shared_row {
+                rich_shared(Rc::clone(rc_text), Rc::clone(rc_spans))
                     .font(*mono)
                     .color(m.fg)
                     .nowrap()
                     .selectable(true)
+            } else {
+                text("\u{200b}").font(*mono).color(m.fg)
             };
             row()
                 .key(key)
@@ -251,7 +296,6 @@ where
         gutter_w,
         old_w,
         new_w,
-        dark: theme.dark,
         panel: theme.panel,
         canvas: theme.canvas,
         fg: theme.fg,
@@ -262,6 +306,7 @@ where
     let mono = code_style();
     let sep_font = sep_style();
     let virtualize = visible_len > 120;
+    let shared_rows = shared_rows_for(file, theme.dark);
 
     // Background layer fills the full width at any viewport size without inflating scroll width.
     let mut bg_col = col().w_full().py(2.0);
@@ -285,11 +330,22 @@ where
             move |_, i| build_gutter_row(i, &fg_file.rows[i], &metrics, &mono),
         );
         let fc_file = Arc::clone(file);
+        let fc_shared = Rc::clone(&shared_rows);
         code_col = code_col.virtual_rows::<S>(
             visible_len,
             ROW_HEIGHT,
             |_, i| Cow::Owned(format!("c-{i}")),
-            move |_, i| build_code_row(i, &fc_file.rows[i], &metrics, &mono, &sep_font, true),
+            move |_, i| {
+                build_code_row(
+                    i,
+                    &fc_file.rows[i],
+                    fc_shared[i].as_ref(),
+                    &metrics,
+                    &mono,
+                    &sep_font,
+                    true,
+                )
+            },
         );
     } else {
         for (idx, row_data) in file.rows[..visible_len].iter().enumerate() {
@@ -299,7 +355,13 @@ where
             bg_col = bg_col.child(build_bg_row(idx, row_data, &metrics));
             gutter_col = gutter_col.child(build_gutter_row(idx, row_data, &metrics, &mono));
             code_col = code_col.child(build_code_row(
-                idx, row_data, &metrics, &mono, &sep_font, false,
+                idx,
+                row_data,
+                shared_rows[idx].as_ref(),
+                &metrics,
+                &mono,
+                &sep_font,
+                false,
             ));
         }
     }

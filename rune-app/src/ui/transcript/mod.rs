@@ -21,7 +21,14 @@ fn above(gap: Gap) -> f32 {
     }
 }
 
-pub fn view(s: &State, r: &Row, theme: &Theme, narrow: bool, today: NaiveDate) -> El {
+pub fn view(
+    s: &State,
+    r: &Row,
+    theme: &Theme,
+    narrow: bool,
+    reduced_motion: bool,
+    today: NaiveDate,
+) -> El {
     let open = s.expanded.contains(&r.key);
     let key = r.key.as_str();
     let body = match &r.kind {
@@ -72,7 +79,9 @@ pub fn view(s: &State, r: &Row, theme: &Theme, narrow: bool, today: NaiveDate) -
         RowKind::Quota(limit) => cards::quota(theme, key, limit, open),
         RowKind::Reply { text } => kit::markdown::<State>(theme, key, text, Prose::default()),
         RowKind::Thinking { text } => thinking(theme, key, text, open),
-        RowKind::Tool { call, running } => tool::view(s, theme, key, call, *running, open, narrow),
+        RowKind::Tool { call, running } => {
+            tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
+        }
         RowKind::Turn {
             fold,
             status,

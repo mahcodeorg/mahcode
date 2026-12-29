@@ -838,6 +838,27 @@ impl State {
                 } else {
                     let had_live = !chat.transcript.messages.is_empty();
                     if chat.loaded || had_live {
+                        // Invalidate diff arg signatures when a stored page updates any call.
+                        for m in &page.messages {
+                            if !chat.transcript.contains(&m.id) {
+                                continue;
+                            }
+                            let held = chat.transcript.messages.iter().rev().find(|h| h.id == m.id);
+                            for call in &m.tool_calls {
+                                let changed = held.is_none_or(|h| {
+                                    h.tool_calls
+                                        .iter()
+                                        .find(|hc| hc.id == call.id)
+                                        .is_none_or(|hc| {
+                                            hc.tool_name != call.tool_name
+                                                || hc.arguments != call.arguments
+                                        })
+                                });
+                                if changed {
+                                    self.diff_ui.note_args_changed(&call.id);
+                                }
+                            }
+                        }
                         if !chat.loaded {
                             chat.transcript.has_more = page.has_more;
                         }

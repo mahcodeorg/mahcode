@@ -18,6 +18,7 @@ pub fn view(
     theme: &Rc<Theme>,
     narrow: bool,
     place: Place,
+    reduced_motion: bool,
 ) -> El {
     let session = s.overview.store.session(id);
     let title = session.map_or_else(|| "Session".to_owned(), |x| x.label());
@@ -136,6 +137,7 @@ pub fn view(
                 },
                 theme,
                 narrow,
+                reduced_motion,
             )),
     )
     .child(

@@ -44,7 +44,8 @@ impl Harness {
         loader::serve_pending(&mut state, &requests, &source);
         state.select("b1");
         loader::serve_pending(&mut state, &requests, &source);
-        let spec = AppSpec::without_init("test", size, ui::view);
+        let mut spec = AppSpec::without_init("test", size, ui::view);
+        spec.poll = Some(ui::poll);
         let rt = App::new(spec)
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
@@ -94,6 +95,13 @@ impl Harness {
         let msg = ServerMessage::Event(event);
         self.rt.update(|s, _| s.live(Incoming::Messages(vec![msg])));
         self.rt.frame(1.0 / 60.0);
+    }
+
+    fn rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.rt
+            .presented(key)
+            .map(|(r, _)| [r[0], r[1], r[2], r[3]])
+            .filter(|r| r[2] > 0.0)
     }
 
     fn wait_bg_diffs(&mut self) -> Duration {
@@ -169,9 +177,13 @@ fn renders_edit_write_patch_failed_prefixed_json_string_and_fallback_rows() {
     assert!(h.rt.state.diff_ui.animating.contains_key("c-edit"));
     assert!(h.rt.find("diff-c-edit-body").is_some());
 
-    // After settle time, poll stops requesting frames and body is unmounted.
+    // After settle time, poll settles on the first call after deadline and stops on the next.
     let mut keep_going = true;
-    h.rt.update(|s, _| keep_going = s.diff_ui.poll(1.0));
+    h.rt.update(|s, _| {
+        s.diff_ui.poll(1.0); // starts deadline at 1.42
+        s.diff_ui.poll(2.0); // settles & clears animating (returns true so view unmounts)
+        keep_going = s.diff_ui.poll(2.1); // idle now
+    });
     assert!(
         !keep_going,
         "poll should stop requesting frames after settle"
@@ -335,6 +347,175 @@ fn large_5000_line_write_wakes_once_and_keeps_drain_fast() {
         max_frame.as_millis()
     );
     assert!(h.rt.find("diff-c-big-head").is_some());
+}
+
+#[test]
+fn stale_incomplete_and_changed_args_update_diff_card() {
+    let msgs = json!([msg("m1", "user", "Edit live", json!([]))]);
+    let mut h = Harness::open("diff_stale_args", msgs, (960.0, 900.0));
+
+    // Incomplete arguments: stays a plain row (no diff card).
+    h.send_event(Event::ToolStarted {
+        session_id: "s1".into(),
+        message_id: "m-live".into(),
+        call_id: "c-stale".into(),
+        tool_name: "edit".into(),
+        arguments: Some(json!({"path": "src/a.rs"})),
+    });
+    h.open_all_turns();
+    assert!(h.rt.find("diff-c-stale-head").is_none());
+
+    // Complete arguments arrive later on the same call_id: diff card appears.
+    h.send_event(Event::ToolStarted {
+        session_id: "s1".into(),
+        message_id: "m-live".into(),
+        call_id: "c-stale".into(),
+        tool_name: "edit".into(),
+        arguments: Some(json!({
+            "path": "src/a.rs",
+            "old_string": "let a = 1;",
+            "new_string": "let a = 2;"
+        })),
+    });
+    assert!(h.rt.find("diff-c-stale-head").is_some());
+    let preps_after_first = h.rt.state.diff_ui.prepared_count();
+    let stats_v1 = h.rt.state.diff_ui.cache.borrow().cached_stats("c-stale");
+    assert_eq!(stats_v1.map(|s| (s.added, s.removed)), Some((1, 1)));
+
+    // Changed arguments via stored replacement: new diff shows.
+    let stored = mahcode_app::model::types::Page {
+        messages: vec![
+            serde_json::from_value(msg("m1", "user", "Edit live", json!([]))).unwrap(),
+            serde_json::from_value(msg(
+                "m-live",
+                "assistant",
+                "",
+                json!([{
+                    "id": "c-stale",
+                    "tool_name": "edit",
+                    "arguments": {
+                        "path": "src/a.rs",
+                        "old_string": "let a = 1;",
+                        "new_string": "let a = 2;\nlet b = 3;\nlet c = 4;"
+                    },
+                    "result": "ok"
+                }]),
+            ))
+            .unwrap(),
+        ],
+        has_more: false,
+    };
+    h.rt.update(|s, _| {
+        s.apply(mahcode_app::ui::Reply::Messages {
+            session_id: "s1".into(),
+            before: None,
+            page: Ok(stored),
+        });
+    });
+    h.rt.frame(1.0 / 60.0);
+    assert!(h.rt.state.diff_ui.prepared_count() > preps_after_first);
+    let stats_v2 = h.rt.state.diff_ui.cache.borrow().cached_stats("c-stale");
+    assert_eq!(stats_v2.map(|s| (s.added, s.removed)), Some((3, 1)));
+}
+
+#[test]
+fn animation_clock_starts_on_first_poll_after_idle_gap() {
+    let body_text: String = (1..=20)
+        .map(|i| format!("pub fn line_{i}() -> usize {{ {i} }}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let msgs = json!([
+        msg("m1", "user", "Write file", json!([])),
+        msg(
+            "m2",
+            "assistant",
+            "",
+            json!([
+                {"id": "c-anim", "tool_name": "write", "arguments": {"path": "src/anim.rs", "content": body_text}, "result": "ok"}
+            ])
+        ),
+    ]);
+    let mut h = Harness::open("diff_anim_idle", msgs, (960.0, 900.0));
+    h.open_all_turns();
+    let full_h = h.rect("diff-c-anim-body").expect("open body rect")[3];
+    assert!(full_h > 100.0, "expected tall body, got {full_h}");
+
+    // Simulate a 30-second idle gap before clicking close.
+    h.rt.update(|s, _| {
+        s.diff_ui.poll(30.0);
+    });
+    h.rt.click("diff-c-anim-head");
+    let mut seen_mid_close = false;
+    for _ in 0..35 {
+        h.rt.frame(1.0 / 60.0);
+        if let Some(r) = h.rect("diff-c-anim-body")
+            && r[3] > 1.0
+            && r[3] < full_h - 1.0
+        {
+            seen_mid_close = true;
+        }
+    }
+    assert!(seen_mid_close, "closing should pass through intermediate heights");
+    assert!(
+        h.rt.find("diff-c-anim-body").is_none(),
+        "body should be unmounted after closing settles"
+    );
+    assert!(
+        h.rt.state.diff_ui.animating.is_empty(),
+        "no more animation frames should be requested after settle"
+    );
+
+    // Simulate another 30-second idle gap before reopening.
+    h.rt.update(|s, _| {
+        s.diff_ui.poll(60.0);
+    });
+    h.rt.click("diff-c-anim-head");
+    let mut seen_mid_open = false;
+    for _ in 0..35 {
+        h.rt.frame(1.0 / 60.0);
+        if let Some(r) = h.rect("diff-c-anim-body")
+            && r[3] > 1.0
+            && r[3] < full_h - 1.0
+        {
+            seen_mid_open = true;
+        }
+    }
+    assert!(seen_mid_open, "opening should pass through intermediate heights");
+    assert!(
+        h.rt.state.diff_ui.animating.is_empty(),
+        "no more animation frames should be requested after open settles"
+    );
+}
+
+#[test]
+fn reduced_motion_toggles_card_with_no_animation() {
+    let msgs = json!([
+        msg("m1", "user", "Edit file", json!([])),
+        msg(
+            "m2",
+            "assistant",
+            "",
+            json!([
+                {"id": "c-rm", "tool_name": "edit", "arguments": {"path": "src/rm.rs", "old_string": "a", "new_string": "b"}, "result": "ok"}
+            ])
+        ),
+    ]);
+    let mut h = Harness::open("diff_reduced_motion", msgs, (960.0, 900.0));
+    h.rt.set_system_reduced_motion(true);
+    h.open_all_turns();
+    assert!(h.rt.find("diff-c-rm-body").is_some());
+
+    h.rt.click("diff-c-rm-head");
+    h.rt.frame(1.0 / 60.0);
+    assert!(h.rt.state.diff_ui.closed.contains("c-rm"));
+    assert!(
+        h.rt.state.diff_ui.animating.is_empty(),
+        "reduced motion must not start animation"
+    );
+    assert!(
+        h.rt.find("diff-c-rm-body").is_none(),
+        "reduced motion must unmount body immediately on close"
+    );
 }
 
 #[test]

@@ -28,14 +28,25 @@ pub const DIFF_CARD_DEFAULT_OPEN: bool = true;
 /// Settle window matching `Spring::SMOOTH` for keeping closing bodies mounted while animating.
 const ANIM_SETTLE_SECS: f64 = 0.42;
 
+/// In-flight open/close animation state for one diff card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AnimState {
+    /// Just clicked open; advances to `OpenMounted` on the first `poll` before `view`.
+    OpenPending,
+    /// Rendered once at height 0 so Rune's spring animates up from 0 on the next frame.
+    OpenMounted,
+    /// Animation running; deadline starts at the first `poll` after toggling.
+    Settling(Option<f64>),
+}
+
 /// Per-chat UI choices and animation state for diff cards, keyed by tool call id.
 #[derive(Default)]
 pub struct DiffUiState {
     pub closed: HashSet<String>,
     pub raw_open: HashSet<String>,
     pub show_all: HashSet<(String, usize)>,
-    /// Cards currently animating open/close mapped to the clock time when they settle.
-    pub animating: HashMap<String, f64>,
+    /// Cards currently animating open/close.
+    pub animating: HashMap<String, AnimState>,
     pub clock: f64,
     pub cache: RefCell<DiffCache>,
 }
@@ -53,15 +64,24 @@ impl DiffUiState {
         self.cache.borrow_mut().clear();
     }
 
+    pub fn note_args_changed(&self, call_id: &str) {
+        self.cache.borrow_mut().note_args_changed(call_id);
+    }
+
     pub fn toggle_open(&mut self, call_id: &str, reduced_motion: bool) {
-        if !self.closed.remove(call_id) {
+        let opening = self.closed.remove(call_id);
+        if !opening {
             self.closed.insert(call_id.to_owned());
         }
         if reduced_motion {
             self.animating.remove(call_id);
-        } else {
+        } else if opening {
             self.animating
-                .insert(call_id.to_owned(), self.clock + ANIM_SETTLE_SECS);
+                .insert(call_id.to_owned(), AnimState::OpenPending);
+        } else {
+            // Defer start timestamp to the first `poll` after the toggle so idle gaps never snap.
+            self.animating
+                .insert(call_id.to_owned(), AnimState::Settling(None));
         }
     }
 
@@ -76,12 +96,27 @@ impl DiffUiState {
     }
 
     /// Advances the animation clock and drains completed background diffs.
-    /// Returns `true` while frames are still needed.
+    /// Returns `true` while frames are still needed (including the settle frame so
+    /// closing bodies unmount immediately).
     pub fn poll(&mut self, clock: f64) -> bool {
         self.clock = clock;
-        self.animating.retain(|_, settle_at| clock < *settle_at);
+        let had_anim = !self.animating.is_empty();
+        self.animating.retain(|_, state| match state {
+            AnimState::OpenPending => {
+                *state = AnimState::OpenMounted;
+                true
+            }
+            AnimState::OpenMounted => {
+                *state = AnimState::Settling(Some(clock + ANIM_SETTLE_SECS));
+                true
+            }
+            AnimState::Settling(settle_at) => {
+                let end = *settle_at.get_or_insert(clock + ANIM_SETTLE_SECS);
+                clock < end
+            }
+        });
         let diffed = self.cache.borrow_mut().drain();
-        diffed || !self.animating.is_empty()
+        diffed || had_anim
     }
 
     pub fn prepared_count(&self) -> usize {
@@ -101,6 +136,7 @@ pub fn try_view(
     call: &ToolCall,
     running: bool,
     narrow: bool,
+    reduced_motion: bool,
 ) -> Option<El> {
     if !is_diff_tool_name(&call.tool_name) {
         return None;
@@ -164,8 +200,13 @@ pub fn try_view(
             ),
         };
 
-    let open = DIFF_CARD_DEFAULT_OPEN && !s.diff_ui.closed.contains(call_id);
-    let animating = s.diff_ui.animating.contains_key(call_id);
+    let open = DIFF_CARD_DEFAULT_OPEN
+        && !s.diff_ui.closed.contains(call_id)
+        && !matches!(
+            s.diff_ui.animating.get(call_id),
+            Some(AnimState::OpenPending | AnimState::OpenMounted)
+        );
+    let animating = !reduced_motion && s.diff_ui.animating.contains_key(call_id);
     let raw_open = s.diff_ui.raw_open.contains(call_id);
     let show_all_files: Vec<bool> = (0..data.files.len())
         .map(|i| s.diff_ui.show_all.contains(&(call_id.to_owned(), i)))
@@ -180,6 +221,7 @@ pub fn try_view(
             data: &data,
             open,
             animating,
+            reduced_motion,
             raw_open,
             show_all_files: &show_all_files,
             touch: narrow,
@@ -189,7 +231,7 @@ pub fn try_view(
         },
         move |st: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(format!("{k_toggle}-head"));
-            st.diff_ui.toggle_open(&id_toggle, false);
+            st.diff_ui.toggle_open(&id_toggle, reduced_motion);
         },
         move |st: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(format!("{k_raw}-raw"));

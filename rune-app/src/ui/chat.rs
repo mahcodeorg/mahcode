@@ -188,7 +188,14 @@ fn notices(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> Option<El> {
     )
 }
 
-pub fn view(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool, place: overview::Place) -> El {
+pub fn view(
+    s: &State,
+    bot: &Bot,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    place: overview::Place,
+    reduced_motion: bool,
+) -> El {
     let mut transcript = col()
         .key("chat-body")
         .w_full()
@@ -203,6 +210,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool, place: overvi
             },
             theme,
             narrow,
+            reduced_motion,
         ));
     if s.chats
         .get(&bot.session_id)
@@ -239,7 +247,13 @@ pub(super) struct Target<'a> {
     pub name: &'a str,
 }
 
-pub(super) fn body(s: &State, target: Target<'_>, theme: &Rc<Theme>, narrow: bool) -> El {
+pub(super) fn body(
+    s: &State,
+    target: Target<'_>,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    reduced_motion: bool,
+) -> El {
     if target.private {
         return kit::centered_note(
             theme,
@@ -303,7 +317,7 @@ pub(super) fn body(s: &State, target: Target<'_>, theme: &Rc<Theme>, narrow: boo
                 Cow::Borrowed(row.map_or("", |r| r.key.as_str()))
             },
             move |s: &State, i| match s.chats.get(&row_session).and_then(|c| c.rows.get(i)) {
-                Some(r) => transcript::view(s, r, &row_theme, narrow, today),
+                Some(r) => transcript::view(s, r, &row_theme, narrow, reduced_motion, today),
                 None => col(),
             },
         )

@@ -38,6 +38,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let theme = Rc::new(Theme::new(dark));
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
+    let reduced_motion = cx.system_reduced_motion();
     let root = col()
         .w_full()
         .h_full()
@@ -55,12 +56,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         match s.bot() {
             Some(bot) if s.overview.open_in(place) => overview::panel(s, bot, &theme, place),
             None if s.managed.is_none() => sidebar::view(s, &theme, true, cx.hover_none()),
-            bot => main_pane(s, bot, &theme, true, place),
+            bot => main_pane(s, bot, &theme, true, place, reduced_motion),
         }
     } else {
         let bot = s.bot();
         let main = if bot.is_some() || s.managed.is_some() {
-            main_pane(s, bot, &theme, false, place)
+            main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
             kit::centered_note(
                 &theme,
@@ -152,13 +153,14 @@ fn main_pane(
     theme: &Rc<Theme>,
     narrow: bool,
     place: overview::Place,
+    reduced_motion: bool,
 ) -> El {
-    let chat = bot.map(|bot| chat::view(s, bot, theme, narrow, place).key("bot-chat"));
+    let chat = bot.map(|bot| chat::view(s, bot, theme, narrow, place, reduced_motion).key("bot-chat"));
     let mut pane = col().w_full().h_full().min_h(0.0);
     let Some(id) = &s.managed else {
         return pane.children(chat);
     };
-    let session = overview::session_view::view(s, bot, id, theme, narrow, place)
+    let session = overview::session_view::view(s, bot, id, theme, narrow, place, reduced_motion)
         .w_full()
         .h_full()
         .fill(theme.canvas);

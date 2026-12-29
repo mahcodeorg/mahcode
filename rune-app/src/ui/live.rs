@@ -254,9 +254,12 @@ impl State {
                 tool_name,
                 arguments,
             } => {
-                if let Some(chat) = self.streaming(&session_id, after) {
+                let updated = self.streaming(&session_id, after).and_then(|chat| {
                     let step = chat.transcript.step_mut(&message_id, &now());
-                    tool_started(step, call_id, tool_name, arguments.unwrap_or_default());
+                    tool_started(step, call_id, tool_name, arguments.unwrap_or_default())
+                });
+                if let Some(cid) = updated {
+                    self.diff_ui.note_args_changed(&cid);
                 }
             }
             Event::ToolCompleted {
@@ -292,16 +295,20 @@ impl State {
             } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     // The partial answer is thrown away and asked for again.
+                    let mut cleared = Vec::new();
                     if chat.transcript.contains(&message_id) {
                         let step = chat.transcript.step_mut(&message_id, "");
                         step.content.clear();
                         step.thinking = None;
-                        step.tool_calls.clear();
+                        cleared.extend(step.tool_calls.drain(..).map(|c| c.id));
                     }
                     chat.retrying = Some(format!(
                         "Retry {attempt} of {max_retries} in {retry_in_seconds} s: {error}"
                     ));
                     after.rebuild.insert(session_id);
+                    for cid in cleared {
+                        self.diff_ui.note_args_changed(&cid);
+                    }
                 }
             }
             Event::QuestionRequested {
@@ -543,18 +550,20 @@ fn tool_started(
     call_id: String,
     tool_name: String,
     arguments: serde_json::Value,
-) {
+) -> Option<String> {
     // A second report of the same call carries fuller arguments.
     if let Some(call) = step.tool_calls.iter_mut().find(|c| c.id == call_id) {
         if !arguments.is_null() {
             call.arguments = arguments;
+            return Some(call_id);
         }
-        return;
+        return None;
     }
     step.tool_calls.push(ToolCall {
-        id: call_id,
+        id: call_id.clone(),
         tool_name,
         arguments,
         ..ToolCall::default()
     });
+    Some(call_id)
 }

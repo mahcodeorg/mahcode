@@ -200,6 +200,7 @@ fn closed_cards_build_no_diff_rows_and_opening_one_builds_only_that_one() {
                     data: card,
                     open: s.open[i],
                     animating: false,
+                    reduced_motion: false,
                     raw_open: false,
                     show_all_files: &[false],
                     touch: false,

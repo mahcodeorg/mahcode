@@ -69,6 +69,7 @@ impl DiffsSamples {
                 data,
                 open,
                 animating: false,
+                reduced_motion: false,
                 raw_open,
                 show_all_files: &show_all_files,
                 touch: false,

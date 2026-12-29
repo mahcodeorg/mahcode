@@ -165,6 +165,7 @@ impl DiffCache {
         while self.order.len() > DIFF_CACHE_CAP {
             if let Some(oldest) = self.order.pop_front() {
                 self.slots.remove(&oldest);
+                self.sigs.remove(&oldest);
             }
         }
     }
@@ -172,6 +173,17 @@ impl DiffCache {
     /// Invalidates cached hash for a call id when its arguments change (e.g. row rebuild).
     pub fn note_args_changed(&mut self, call_id: &str) {
         self.sigs.remove(call_id);
+    }
+
+    pub fn cached_stats(&self, call_id: &str) -> Option<DiffStats> {
+        match self.slots.get(call_id)? {
+            CacheSlot::Ready(entry) => Some(entry.stats),
+            CacheSlot::BadArgs(_) => None,
+        }
+    }
+
+    pub fn sig_count(&self) -> usize {
+        self.sigs.len()
     }
 
     pub fn get_or_prepare(&mut self, call_id: &str, raw_name: &str, args: &Value) -> DiffLookup {
