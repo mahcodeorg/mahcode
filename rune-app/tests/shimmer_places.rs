@@ -100,3 +100,26 @@ fn truncated_running_session_shimmer_stays_aligned_in_sidebar_and_overview() {
         tick(&mut rt, 0.44);
     }
 }
+
+/// A running session's shimmer is on screen for hours: it must redraw only itself. Rune falls back to
+/// the whole window when anything on screen draws a layer.
+#[test]
+fn a_running_session_never_redraws_the_whole_window() {
+    let mut rt = open_with_running_session("shimmer_partial_redraw");
+    tick(&mut rt, 1.0);
+    for step in 0..60 {
+        rt.frame(1.0 / 60.0);
+        assert!(
+            !rt.has_layer_effects_in_chunks(),
+            "step {step}: something on screen draws a layer"
+        );
+        let kinds: Vec<String> = rt
+            .instances()
+            .iter()
+            .filter_map(|i| i.kind())
+            .map(|k| format!("{k:?}"))
+            .filter(|k| k.contains("Layer"))
+            .collect();
+        assert!(kinds.is_empty(), "step {step}: {kinds:?}");
+    }
+}
