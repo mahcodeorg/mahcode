@@ -116,14 +116,14 @@ pub fn view(s: &State, id: &str, theme: &Theme, narrow: bool) -> El {
         .child(detail_row(
             theme,
             "Project",
-            project_chip(
+            row().child(project_chip(
                 theme,
                 if automation.project_name.is_empty() {
                     &automation.project_id
                 } else {
                     &automation.project_name
                 },
-            ),
+            )),
             narrow,
         ))
         .child(detail_text_row(

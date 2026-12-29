@@ -131,9 +131,7 @@ pub(super) fn pane_header(
             "auto-nav-menu",
             &icons::PANEL,
             "Open sidebar",
-            |s: &mut State| {
-                s.automations.open = false;
-            },
+            State::close_automations_page,
         ));
     }
     if leading_back {
@@ -249,8 +247,6 @@ fn action_menu(automation: &Automation, theme: &Theme) -> El {
 }
 
 fn delete_dialog(automation: &Automation, theme: &Theme) -> El {
-    let busy = s_busy_dummy(automation);
-    let _ = busy;
     let project_name = if automation.project_name.is_empty() {
         "its project"
     } else {
@@ -308,10 +304,6 @@ fn delete_dialog(automation: &Automation, theme: &Theme) -> El {
         },
         actions::cancel_delete,
     )
-}
-
-fn s_busy_dummy(_: &Automation) -> bool {
-    false
 }
 
 pub(super) fn menu_button(theme: &Theme, automation: &Automation) -> El {

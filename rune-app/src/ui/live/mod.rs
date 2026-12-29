@@ -25,6 +25,8 @@ pub(super) struct After {
     sessions: bool,
     /// The open overview's bot whose schedules changed.
     schedules: Option<String>,
+    /// The Automations page, when open, is read again.
+    automations: bool,
     /// The open overview's bot whose mailbox changed.
     mailbox: Option<String>,
     save: bool,
@@ -142,6 +144,7 @@ impl State {
         if let Some(bot_id) = self.watching_bot() {
             self.overview_shown(&bot_id);
         }
+        self.automations_changed();
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
     }
 
@@ -179,6 +182,9 @@ impl State {
         }
         if let Some(bot_id) = after.schedules {
             self.request(crate::model::overview::api::Want::Schedules(bot_id));
+        }
+        if after.automations {
+            self.automations_changed();
         }
         if let Some(bot_id) = after.mailbox {
             self.request(crate::model::overview::api::Want::Mailbox(bot_id));
@@ -686,6 +692,7 @@ impl State {
             Event::AutomationUpdated {} | Event::AutomationRun {} => {
                 after.bots = true;
                 after.schedules = self.watching_bot();
+                after.automations = true;
             }
             Event::MailboxChanged {} => {
                 if let Some(bot_id) = self.watching_bot()

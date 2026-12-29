@@ -631,7 +631,9 @@ impl State {
         };
         let (session_id, private) = (bot.session_id.clone(), bot.private);
         let opened = self.selected.as_deref() != Some(bot_id);
-        let was_managed = self.managed.take().is_some();
+        // The Automations page covers the chat, like a managed session does.
+        let was_covered = std::mem::take(&mut self.automations.open);
+        let was_managed = self.managed.take().is_some() || was_covered;
         if opened {
             self.overview.list_open = false;
             self.overview.deleting = None;
@@ -683,6 +685,7 @@ impl State {
         let Some(private) = self.overview.store.session(session_id).map(|s| s.private) else {
             return;
         };
+        self.automations.open = false;
         self.overview.list_open = false;
         self.close_process_log();
         // A panel over the chat would hide what was asked for.

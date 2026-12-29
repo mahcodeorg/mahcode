@@ -258,7 +258,8 @@ impl State {
     }
 
     pub(super) fn mark_read(&mut self, session_id: &str) {
-        if !self.marks_read || !self.focused {
+        // Behind the Automations page nobody sees the chat.
+        if !self.marks_read || !self.focused || self.automations.open {
             return;
         }
         if let Some(bot) = self.bots.iter_mut().find(|b| b.session_id == session_id) {

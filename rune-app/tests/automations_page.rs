@@ -8,10 +8,13 @@ use std::thread;
 
 use mahcode_app::loader;
 use mahcode_app::model::api::Client;
+
 use mahcode_app::model::overview::types::Automation;
 use mahcode_app::model::settings::types::StampedCommand;
+use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
-use mahcode_app::ui::automations::open_automations_page;
+use mahcode_app::model::wire::{Event, ServerMessage};
+use mahcode_app::ui::automations::{AutomationRoute, actions, open_automations_page};
 use mahcode_app::ui::preferences;
 use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Ime, Key, Runtime};
@@ -464,4 +467,55 @@ fn error_and_unsupported_states() {
         ..Default::default()
     });
     assert!(h_unsup.rt.presented("auto-unsupported").is_some());
+}
+
+fn with_samples() -> Harness {
+    Harness::new(ServerState {
+        automations: sample_automations(),
+        projects: sample_projects(),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn picking_a_chat_leaves_the_page() {
+    let mut h = with_samples();
+    let bot = h.rt.state.bots[0].id.clone();
+    // Also when it is the bot that was open before.
+    for _ in 0..2 {
+        h.rt.update(|state, _| {
+            open_automations_page(state);
+            state.select(&bot);
+        });
+        h.serve();
+        assert!(!h.rt.state.automations.open);
+        assert!(h.rt.presented("auto-header").is_none());
+    }
+}
+
+#[test]
+fn a_change_on_the_daemon_shows_up() {
+    let mut h = with_samples();
+    h.server.state.lock().unwrap().automations.clear();
+    h.rt.update(|state, _| {
+        state.live(Incoming::Messages(vec![ServerMessage::Event(
+            Event::AutomationUpdated {},
+        )]));
+    });
+    h.serve();
+    assert!(h.rt.state.automations.items.is_empty());
+}
+
+#[test]
+fn deleting_one_automation_keeps_the_editor_of_another() {
+    let mut h = with_samples();
+    h.rt.update(|state, _| {
+        let a1 = state.automations.find("a1").cloned().unwrap();
+        actions::ask_delete(state, a1);
+        actions::confirm_delete(state);
+        actions::navigate(state, AutomationRoute::Edit { id: "a2".into() });
+    });
+    h.serve();
+    assert!(h.rt.state.automations.find("a1").is_none());
+    assert!(h.rt.state.automations.editor.is_some());
 }

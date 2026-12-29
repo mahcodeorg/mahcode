@@ -34,6 +34,19 @@ impl State {
         self.automations.open = false;
         self.automations.menu_open_id = None;
         self.automations.deleting = None;
+        self.mark_read_if_unread();
+    }
+
+    /// The daemon says something changed, or the connection is back.
+    pub(in crate::ui) fn automations_changed(&mut self) {
+        if !self.automations.open {
+            return;
+        }
+        self.preferences.send_global(Command::LoadAutomations);
+        if let AutomationRoute::Detail { id } = &self.automations.route {
+            let id = id.clone();
+            load_runs(self, &id);
+        }
     }
 }
 
@@ -118,7 +131,6 @@ pub fn confirm_delete(s: &mut State) {
 }
 
 pub fn open_session(s: &mut State, session_id: String) {
-    s.close_automations_page();
     if let Some(bot_id) = s
         .bots
         .iter()
@@ -131,6 +143,7 @@ pub fn open_session(s: &mut State, session_id: String) {
     if s.overview.store.session(&session_id).is_some() {
         s.open_managed(&session_id);
     } else {
+        s.automations.open = false;
         s.managed = Some(session_id);
     }
 }
@@ -160,20 +173,31 @@ pub(crate) fn apply_reply(s: &mut State, reply: Reply) {
         }
         Reply::ProjectsLoaded(Err(_)) => {}
         Reply::AutomationSaved { is_edit: _, result } => {
-            if let Some(ed) = s.automations.editor.as_mut() {
-                ed.schedule.saving = false;
-            }
+            // The person may have left the editor, or opened another one, in the meantime.
+            let waiting = s
+                .automations
+                .editor
+                .as_mut()
+                .is_some_and(|ed| std::mem::take(&mut ed.schedule.saving));
             match result {
                 Ok(saved) => {
                     let id = saved.id.clone();
                     upsert(&mut s.automations.items, saved);
+                    if !waiting {
+                        return;
+                    }
                     s.automations.editor = None;
                     s.automations.route = AutomationRoute::Detail { id: id.clone() };
                     load_runs(s, &id);
                 }
                 Err(err) => {
                     let msg = error_message(&err);
-                    if let Some(ed) = s.automations.editor.as_mut() {
+                    if !waiting {
+                        s.show_toast(
+                            format!("Could not save automation: {msg}"),
+                            ToastTone::Error,
+                        );
+                    } else if let Some(ed) = s.automations.editor.as_mut() {
                         if err.code.as_deref() == Some("invalid_schedule") {
                             ed.schedule_error = Some(msg);
                         } else {
@@ -208,7 +232,13 @@ pub(crate) fn apply_reply(s: &mut State, reply: Reply) {
                         .map(|a| a.name.clone())
                         .unwrap_or_default();
                     s.automations.items.retain(|a| a.id != id);
-                    if !matches!(s.automations.route, AutomationRoute::List) {
+                    let shown = match &s.automations.route {
+                        AutomationRoute::Detail { id: cur } | AutomationRoute::Edit { id: cur } => {
+                            *cur == id
+                        }
+                        _ => false,
+                    };
+                    if shown {
                         s.automations.route = AutomationRoute::List;
                         s.automations.editor = None;
                     }
