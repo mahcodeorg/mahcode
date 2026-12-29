@@ -5,6 +5,7 @@ use rune::{El, Tx};
 
 use super::super::State;
 use super::super::kit::{self, MenuAnchor, MenuEntry, MenuSpec, Theme, ToastTone, icons};
+use crate::model::settings::types::SettingsPage;
 use crate::model::sidebar::order::{OrderMove, step_move};
 use crate::model::sidebar::tree::{partition_bots, sort_by_order};
 use crate::model::types::Bot;
@@ -18,12 +19,6 @@ pub struct OpenBotMenu {
     pub bot_id: String,
     pub anchor: MenuAnchor,
     pub return_focus: Option<String>,
-}
-
-/// Placeholder until `State::open_preferences(bot_id, page)` is connected by the manager.
-/// Returning `None` omits the Preferences item while keeping the integration point in one place.
-fn preferences_not_available_yet() -> Option<fn(&mut State, &str)> {
-    None
 }
 
 /// Visible bot ids in the same section as `bot` (personal or its project), sorted by the
@@ -78,6 +73,22 @@ impl State {
             }
             tx.return_focus(key, tx.by_keys());
         }
+    }
+
+    /// Closes the menu as its pick opens a dialog. The dialog hands focus back to what opened the
+    /// menu, so a `...` button stays usable until then instead of hiding with its row unfocused.
+    fn leave_bot_menu_for_dialog(&mut self, tx: &mut Tx) {
+        self.sidebar.dialog_opener = self
+            .sidebar
+            .menu
+            .as_ref()
+            .filter(|m| {
+                m.return_focus
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("bot-menu-"))
+            })
+            .map(|m| m.bot_id.clone());
+        self.close_bot_menu(tx, false);
     }
 
     /// A menu does not outlive its bot.
@@ -144,18 +155,16 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
 
     let mut entries: Vec<MenuEntry<State>> = Vec::new();
 
-    if let Some(open_prefs) = preferences_not_available_yet() {
-        let id = bot.id.clone();
-        entries.push(MenuEntry::item(
-            "bot-menu-item-prefs",
-            "Preferences",
-            Some(&icons::SETTINGS),
-            move |st: &mut State, tx: &mut Tx| {
-                st.close_bot_menu(tx, false);
-                open_prefs(st, &id);
-            },
-        ));
-    }
+    let prefs_id = bot.id.clone();
+    entries.push(MenuEntry::item(
+        "bot-menu-item-prefs",
+        "Preferences",
+        Some(&icons::SETTINGS),
+        move |st: &mut State, tx: &mut Tx| {
+            st.leave_bot_menu_for_dialog(tx);
+            st.open_preferences(&prefs_id, SettingsPage::General);
+        },
+    ));
 
     let name_to_copy = bot.name.clone();
     entries.push(MenuEntry::item(
@@ -175,7 +184,7 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
         "Fork bot",
         Some(&icons::GIT_FORK),
         move |st: &mut State, tx: &mut Tx| {
-            st.close_bot_menu(tx, false);
+            st.leave_bot_menu_for_dialog(tx);
             st.open_fork_dialog(&fork_id);
         },
     ));

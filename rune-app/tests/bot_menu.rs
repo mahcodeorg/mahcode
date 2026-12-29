@@ -103,8 +103,7 @@ fn opens_from_more_button_and_copies_name_with_toast() {
     let mut rt = harness(WIDE);
     open_via_more(&mut rt, "b1");
     assert!(rt.presented("bot-action-menu").is_some());
-    // Preferences is omitted until connected by the manager.
-    assert!(rt.presented("bot-menu-item-prefs").is_none());
+    assert!(rt.presented("bot-menu-item-prefs").is_some());
     assert!(rt.presented("bot-menu-item-copy").is_some());
     assert!(rt.presented("bot-menu-item-fork").is_some());
     assert!(rt.presented("bot-menu-item-up").is_some());
@@ -138,7 +137,9 @@ fn opens_on_right_click_and_closes_on_outside_press() {
 fn keyboard_navigation_skips_disabled_and_escape_restores_focus() {
     let mut rt = harness(WIDE);
     open_via_more(&mut rt, "b1");
-    // First enabled item is Copy bot name.
+    assert_eq!(rt.presented_focus_key(), Some("bot-menu-item-prefs"));
+
+    key(&mut rt, Key::Down);
     assert_eq!(rt.presented_focus_key(), Some("bot-menu-item-copy"));
 
     key(&mut rt, Key::Down);
@@ -149,7 +150,7 @@ fn keyboard_navigation_skips_disabled_and_escape_restores_focus() {
     assert_eq!(rt.presented_focus_key(), Some("bot-menu-item-down"));
 
     key(&mut rt, Key::Home);
-    assert_eq!(rt.presented_focus_key(), Some("bot-menu-item-copy"));
+    assert_eq!(rt.presented_focus_key(), Some("bot-menu-item-prefs"));
 
     key(&mut rt, Key::End);
     assert_eq!(rt.presented_focus_key(), Some("bot-menu-item-down"));
@@ -317,4 +318,34 @@ fn a_face_in_the_folded_strip_has_the_menu_too() {
         rt.state.sidebar.menu.as_ref().expect("no menu").bot_id,
         "b2"
     );
+}
+
+#[test]
+fn preferences_opens_the_right_bot_and_escape_returns_to_its_button() {
+    let mut rt = harness(WIDE);
+    open_via_more(&mut rt, "b2");
+    rt.click("bot-menu-item-prefs");
+    settle(&mut rt);
+    assert!(rt.presented("bot-action-menu").is_none());
+    let open = rt.state.preferences.session.as_ref().expect("open dialog");
+    assert_eq!(open.bot_id, "b2");
+    // The chat on screen stays as it was.
+    assert_eq!(rt.state.selected, None);
+
+    key(&mut rt, Key::Escape);
+    assert!(rt.state.preferences.session.is_none());
+    assert_eq!(rt.presented_focus_key(), Some("bot-menu-b2"));
+}
+
+#[test]
+fn closing_the_fork_dialog_returns_to_the_menu_button() {
+    let mut rt = harness(WIDE);
+    open_via_more(&mut rt, "b2");
+    rt.click("bot-menu-item-fork");
+    settle(&mut rt);
+    assert!(rt.state.sidebar.fork.is_some());
+
+    key(&mut rt, Key::Escape);
+    assert!(rt.state.sidebar.fork.is_none());
+    assert_eq!(rt.presented_focus_key(), Some("bot-menu-b2"));
 }

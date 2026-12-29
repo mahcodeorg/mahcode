@@ -3,11 +3,14 @@
 
 pub mod avatar;
 mod basics;
+mod calendar;
 mod card;
 mod choice;
 mod composer;
+mod controls;
 mod dialog;
 mod disclosure;
+mod dropdown;
 mod fold;
 pub mod icons;
 mod items;
@@ -20,6 +23,7 @@ mod popover;
 mod rows;
 mod search;
 mod section;
+mod settings;
 mod sidebar_items;
 mod slider;
 mod theme;
@@ -28,21 +32,31 @@ mod toast;
 pub use basics::{
     Look, badge, button, centered_note, chip, dot, focusable, icon_button, small_button, status,
 };
+pub use calendar::{Calendar, calendar, days_in_month, first_weekday_monday};
 pub use card::{Card, card_title, clamped, footer, stamp};
 pub use choice::{Choice, Choices, choice_card};
 pub use composer::{Field, branch_label, field, model_label, panel, send_button, stop_button};
+pub use controls::{
+    Select, SelectOption, TextArea, TextField, TextFieldCb, checkbox_row, select, select_menu,
+    switch, text_area, text_field, text_field_cb,
+};
 pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use disclosure::{Disclosure, code_block};
+pub use dropdown::dropdown;
 pub use fold::{divider, fold_line, meta_line, progress};
 pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
 pub use list::{Row, key_hint, list_row, section_title};
 pub use markdown::{Prose, markdown};
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
-pub use notice::{ask_card, banner, delivery_line, jump_button, link_button};
+pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
 pub use search::{Search, search_field};
 pub use section::{Head, card, count_pill, section};
+pub use settings::{
+    NavGroup, NavItem, SETTINGS_PHONE_BREAK, SaveFooter, SettingsShell, save_footer,
+    section_header, section_header_opt, setting_row, settings_group, settings_shell,
+};
 pub use sidebar_items::{
     BotNotice, BotRowData, GaugeTone, ProjectCard, RingState, SessionRowData, bot_row,
     context_gauge, empty_line, face_button, face_strip, fold_heading, indented, model_pill,

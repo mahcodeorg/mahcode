@@ -47,6 +47,8 @@ pub struct SidebarUi {
     pub hovered_bot: Option<String>,
     /// Bot row that currently has keyboard focus within.
     pub focused_bot: Option<String>,
+    /// The bot whose `...` button led to an open dialog, until focus is back on its row.
+    pub dialog_opener: Option<String>,
     collapsed_seeded: bool,
     commands: Option<Sender<Command>>,
 }

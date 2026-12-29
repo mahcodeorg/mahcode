@@ -62,6 +62,13 @@ icons! {
     CHECK = r#"<circle cx="8" cy="8" r="5.800"/><path d="M5.500 8L7.300 9.800L10.700 6.300"/>"#;
     CHIP = r#"<rect x="4" y="4" width="8" height="8" rx="1.500"/><path d="M6.500 4V2M9.500 4V2M6.500 14V12M9.500 14V12M4 6.500H2M4 9.500H2M14 6.500H12M14 9.500H12"/>"#;
     EXTERNAL = r#"<path d="M9 3H13V7M13 3L7.500 8.500M11.500 9.500V12a1 1 0 01-1 1H4a1 1 0 01-1-1V5.500a1 1 0 011-1H6.500"/>"#;
+    SETTINGS = r#"<circle cx="8" cy="8" r="2.1"/><circle cx="8" cy="8" r="4.6"/><path stroke-width="2" d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/>"#;
+    FILE_TEXT = r#"<path d="M4 2.5h5.2L12.5 5.8V13a1 1 0 01-1 1h-7a1 1 0 01-1-1V3.5a1 1 0 011-1z"/><path d="M9 2.5V6h3.5M5.5 8.5h5M5.5 11h3.5"/>"#;
+    PALETTE = r#"<path d="M8 2a6 6 0 100 12c.9 0 1.4-.6 1.4-1.3 0-.4-.2-.8-.4-1.1-.2-.3-.1-.8.4-.8h1.4A3.2 3.2 0 0014 7.6C14 4.5 11.3 2 8 2z"/><circle cx="5.2" cy="7.2" r=".7" fill="currentColor"/><circle cx="7.4" cy="4.8" r=".7" fill="currentColor"/><circle cx="10.4" cy="5.4" r=".7" fill="currentColor"/>"#;
+    PENCIL = r#"<path d="M11 2.5l2.5 2.5L5.8 12.7H3.3v-2.5L11 2.5zM9.2 4.3l2.5 2.5"/>"#;
+    PLAY = r#"<path d="M4.5 3.2L12.8 8l-8.3 4.8V3.2z"/>"#;
+    PLUS = r#"<path d="M8 3v10M3 8h10"/>"#;
+    SHUFFLE = r#"<path d="M2.5 5h2.2c1.2 0 2 .6 2.8 1.8l1.2 2c.8 1.2 1.6 1.8 2.8 1.8h2M11.8 8.7l1.7 1.9-1.7 1.9M2.5 11h2.2c.8 0 1.4-.3 1.9-.8M9.5 5.8c.5-.5 1.1-.8 2-.8h2M11.8 3.1l1.7 1.9-1.7 1.9"/>"#;
     PIN = r#"<path d="M5.500 2.500H10.500L10 6.500L12 9H4L6 6.500ZM8 9V13.500"/>"#;
     GIT_BRANCH = r#"<circle cx="5" cy="3.500" r="1.500"/><circle cx="5" cy="12.500" r="1.500"/><circle cx="11.500" cy="5" r="1.500"/><path d="M5 5V11M11.500 6.500C11.500 9 5 8.500 5 11"/>"#;
     COPY = r#"<rect x="5.500" y="5.500" width="8" height="8" rx="1.500"/><path d="M10.500 5.500V4a1.500 1.500 0 00-1.500-1.500H4A1.500 1.500 0 002.500 4v5A1.500 1.500 0 004 10.500h1.500"/>"#;
@@ -69,5 +76,4 @@ icons! {
     ARROW_UP = r#"<path d="M8 13V3.500M4 7.500L8 3.500L12 7.500"/>"#;
     ARROW_DOWN = r#"<path d="M8 3v9.500M4 8.500L8 12.500L12 8.500"/>"#;
     MORE_HORIZONTAL = r#"<circle cx="3.500" cy="8" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="12.500" cy="8" r="1" fill="currentColor"/>"#;
-    SETTINGS = r#"<circle cx="8" cy="8" r="2.200"/><path d="M8 2.200V3.800M8 12.200V13.800M2.200 8H3.800M12.200 8H13.800M3.900 3.900L5 5M11 11L12.100 12.100M12.100 3.900L11 5M5 11L3.900 12.100"/>"#;
 }

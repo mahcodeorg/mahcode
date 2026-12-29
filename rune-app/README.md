@@ -92,14 +92,18 @@ session a bot manages cannot change the model.
   worktrees underneath, smooth animated folding and read-only fixture/offline states. A session
   opens in the chat view with or without a bot selected; nothing is sent to it. Bot rows also
   support a context menu (`menu.rs`: right-click, hover/focus `...` button, touch long press,
-  Menu / Shift+F10) with Copy bot name (toast), Fork bot (`fork/`, `POST /api/bots/{id}/fork`),
+  Menu / Shift+F10) with Preferences, Copy bot name (toast), Fork bot (`fork/`, `POST /api/bots/{id}/fork`),
   and Move up / Move down; dragging (`drag.rs`: mouse threshold or touch long-press drag, with a
   marked landing place and auto-scroll) reorders bots within Personal or the same project, saving `bot_order` only via `PUT /api/ui-state` with
-  revision-conflict replay and live `ui_state_changed` sync. The Preferences menu item is held
-  behind `preferences_not_available_yet()` in `ui/sidebar/menu.rs` until the preferences dialog
-  is connected.
+  revision-conflict replay and live `ui_state_changed` sync.
 - `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
   stays laid out under that view; hiding it moved its scroll place.
+- `src/model/settings/` — bot preferences draft, dirty tracking, validation, minimal PATCH body,
+  schedule builder (a port of the web's, with time zones in `zoned.rs`), and the background HTTP
+  worker: each request has its own thread, so a slow one does not hold up the rest.
+- `src/ui/preferences/` — the bot preferences dialog (General, Avatar, Utility model, Schedules,
+  Permissions, Agent mailbox, Telegram), opened from the overview header's gear button or via
+  `State::open_preferences(bot_id, page)`.
 - `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app
   state. Colours, spacing, radii and type sizes live in `kit/theme.rs`, which carries the colours of
   `frontend/src/index.css`.

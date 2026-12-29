@@ -7,6 +7,7 @@ pub mod kit;
 mod live;
 mod models;
 pub mod overview;
+pub mod preferences;
 mod send;
 pub mod sidebar;
 mod state;
@@ -94,7 +95,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(sidebar::view(s, &theme, false, cx.hover_none()))
             .child(centre)
     };
-    let mut root = root.child(body).children(overview::dialogs(s, &theme));
+    let mut root = root
+        .child(body)
+        .children(overview::dialogs(s, &theme))
+        .children(preferences::view(s, &theme, width, height))
+        .children(preferences::overlays(s, &theme, width, height));
     if let Some(dialog) = sidebar::fork::dialog(s, &theme) {
         root = root.child(dialog);
         root = root.children(sidebar::fork::picker(s, &theme, width, height, narrow));

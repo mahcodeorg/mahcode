@@ -18,6 +18,8 @@ where
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct BotDetails {
+    #[serde(deserialize_with = "nullable")]
+    pub project_id: String,
     pub context_tokens: Option<u64>,
     pub auto_compact_tokens: Option<u64>,
     #[serde(deserialize_with = "nullable")]
@@ -32,14 +34,22 @@ pub struct BotDetails {
     pub utility: Option<String>,
     pub folder: Option<String>,
     #[serde(deserialize_with = "nullable")]
+    pub folder_created: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub private_notice_pending: bool,
+    #[serde(deserialize_with = "nullable")]
     pub instructions: String,
     #[serde(deserialize_with = "nullable")]
     pub permissions: BTreeMap<String, bool>,
     #[serde(deserialize_with = "nullable")]
     pub access_waiting: u32,
     pub quota_blocked: Option<Value>,
+    pub telegram_enabled: Option<bool>,
+    pub telegram_important: Option<bool>,
     #[serde(deserialize_with = "nullable")]
-    pub project_id: String,
+    pub telegram_emoji: String,
+    #[serde(deserialize_with = "nullable")]
+    pub telegram_default_emoji: String,
     #[serde(deserialize_with = "nullable")]
     pub compacted_since_read: bool,
     #[serde(deserialize_with = "nullable")]
@@ -145,6 +155,9 @@ pub struct Schedule {
     pub every_seconds: u64,
     pub start_at: Option<String>,
     pub at: Option<String>,
+    /// Bounds of a repeating schedule; `active_until` is not included.
+    pub active_from: Option<String>,
+    pub active_until: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -273,6 +286,10 @@ pub struct Mailbox {
     pub enabled: bool,
     #[serde(deserialize_with = "nullable")]
     pub file: String,
+    #[serde(deserialize_with = "nullable")]
+    pub branch: String,
+    #[serde(deserialize_with = "nullable")]
+    pub instructions: String,
     pub last_checked_at: Option<i64>,
     pub last_error: Option<String>,
     pub last_change: Option<MailChange>,
@@ -286,6 +303,8 @@ pub struct Mailbox {
 #[serde(default)]
 pub struct MailboxInfo {
     pub mailbox: Option<Mailbox>,
+    pub email: Option<String>,
+    pub suggested_file: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

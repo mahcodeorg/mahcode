@@ -7,7 +7,7 @@ use std::sync::mpsc::Sender;
 use rune::TextEdit;
 
 use super::kit::picker::PickerState;
-use super::{overview, sidebar, time};
+use super::{overview, preferences, sidebar, time};
 use crate::model::outbox::{Outbox, Outgoing, SendState};
 use crate::model::overview::store::Store;
 use crate::model::picker;
@@ -336,6 +336,7 @@ pub struct State {
     /// A session the selected bot manages, open instead of the bot's own chat. It is read only.
     pub managed: Option<String>,
     pub overview: overview::Overview,
+    pub preferences: preferences::Preferences,
     pub sidebar: sidebar::SidebarUi,
     /// By session id.
     pub chats: HashMap<String, Chat>,
@@ -387,6 +388,7 @@ impl State {
             selected: None,
             managed: None,
             overview: overview::Overview::default(),
+            preferences: preferences::Preferences::default(),
             sidebar: sidebar::SidebarUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
@@ -724,6 +726,7 @@ impl State {
                 self.forget_gone_bot_menu();
                 self.bots_loaded = true;
                 self.bots_error = None;
+                self.preferences.sync_from_bots(&self.bots);
                 self.settle_running();
                 self.send_queued();
             }

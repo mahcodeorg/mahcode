@@ -10,6 +10,7 @@ pub mod picker;
 #[cfg(test)]
 mod picker_tests;
 pub mod rows;
+pub mod settings;
 pub mod sidebar;
 pub mod socket;
 pub mod source;

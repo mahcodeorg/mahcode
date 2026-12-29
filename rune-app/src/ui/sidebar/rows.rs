@@ -231,6 +231,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
     let show_menu_btn = cx.touch
         || s.sidebar.hovered_bot.as_deref() == Some(bot.id.as_str())
         || s.sidebar.focused_bot.as_deref() == Some(bot.id.as_str())
+        || s.sidebar.dialog_opener.as_deref() == Some(bot.id.as_str())
         || s.sidebar.menu.as_ref().is_some_and(|m| m.bot_id == bot.id);
 
     let mut inner = kit::bot_row(
@@ -322,6 +323,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
         .on_focus_within_change(move |st: &mut State, focused, _tx| {
             if focused {
                 st.sidebar.focused_bot = Some(focus_id.clone());
+                st.sidebar.dialog_opener = None;
             } else if st.sidebar.focused_bot.as_deref() == Some(focus_id.as_str()) {
                 st.sidebar.focused_bot = None;
             }

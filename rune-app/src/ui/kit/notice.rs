@@ -159,3 +159,59 @@ pub fn delivery_line(theme: &Theme, tone: Tone, label: &str, actions: Vec<El>) -
         )
         .children(actions)
 }
+
+/// A rounded tonal notice box for settings pages (muted, danger, warn, success).
+pub fn notice(theme: &Theme, key: &str, tone: Tone, content: impl Into<String>) -> El {
+    let message = content.into();
+    let (fill, border, ink) = match tone {
+        Tone::Neutral => (theme.fg.alpha(0.03), theme.hairline, theme.muted),
+        other => {
+            let shades = theme.shades(other);
+            (shades.wash, shades.wash_border, shades.ink)
+        }
+    };
+    let mut box_el = col()
+        .key(key.to_owned())
+        .w_full()
+        .px(space::L)
+        .py(space::M)
+        .radius(radius::L)
+        .fill(fill)
+        .border(1.0, border)
+        .child(
+            text(message)
+                .font(theme.text(size::SMALL, 450.0))
+                .color(ink)
+                .wrap()
+                .w_full(),
+        );
+    if tone == Tone::Danger {
+        box_el = box_el.role("alert");
+    }
+    box_el
+}
+
+/// A notice box with custom children (for example a message and an action button).
+pub fn notice_box(theme: &Theme, key: &str, tone: Tone, body: El) -> El {
+    let (fill, border) = match tone {
+        Tone::Neutral => (theme.fg.alpha(0.03), theme.hairline),
+        other => {
+            let shades = theme.shades(other);
+            (shades.wash, shades.wash_border)
+        }
+    };
+    let mut box_el = col()
+        .key(key.to_owned())
+        .w_full()
+        .px(space::L)
+        .py(space::M)
+        .gap(space::S)
+        .radius(radius::L)
+        .fill(fill)
+        .border(1.0, border)
+        .child(body);
+    if tone == Tone::Danger {
+        box_el = box_el.role("alert");
+    }
+    box_el
+}
