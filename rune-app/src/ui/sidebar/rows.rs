@@ -220,8 +220,20 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
         session.and_then(|x| x.context_window),
         model_id,
     );
+    let managed: &[&Session] = cx
+        .maps
+        .managed_by_owner
+        .get(bot.session_id.as_str())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let can_fold =
+        crate::model::sidebar::bot_sessions::can_fold_sessions(managed, s.managed.as_deref());
     let counts = bot_counts_text(
-        bot.details.managed_session_count,
+        if managed.is_empty() {
+            bot.details.managed_session_count
+        } else {
+            0
+        },
         bot.details.schedule_count,
     );
     let last_at = session.map(|x| x.last_message_at.as_deref().unwrap_or(&x.updated_at));
@@ -265,6 +277,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
             notice: bot_notice(bot, running),
             selected: selected(s, bot),
             menu_room: show_menu_btn,
+            sessions_room: can_fold,
         },
         move |state: &mut State| state.select(&bot_id),
     );
@@ -323,7 +336,51 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
     let sec_focus_key = format!("bot-{}", bot.id);
     let lp_focus_key = sec_focus_key.clone();
 
-    let mut wrap = el()
+    let mut row_host = el().w_full().min_w(0.0).child(inner).child(menu_btn);
+    if can_fold {
+        let expanded = s.sidebar.bot_sessions_open.contains(&bot.id);
+        let toggle_id = bot.id.clone();
+        let chevron = if expanded {
+            &icons::CHEVRON_DOWN
+        } else {
+            &icons::CHEVRON_RIGHT
+        };
+        let label = if expanded {
+            format!("Hide {bot_name}'s sessions")
+        } else {
+            format!("Show {bot_name}'s sessions")
+        };
+        let toggle = kit::focusable(row(), theme)
+            .key(format!("bot-sessions-toggle-{}", bot.id))
+            .pin(
+                None,
+                None,
+                Some(8.0),
+                Some(if has_role { 4.0 } else { 12.0 }),
+            )
+            .h(20.0)
+            .px(6.0)
+            .gap(1.0)
+            .center_y()
+            .radius(radius::S)
+            .fill(theme.raised.alpha(0.75))
+            .hover_fill(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(label)
+            .on_press(move |st: &mut State| st.sidebar.toggle_bot_sessions(&toggle_id))
+            .child(icons::view(chevron, 12.0, theme.muted))
+            .child(
+                rune::text(managed.len().to_string())
+                    .font(theme.text(11.0, 500.0))
+                    .font_features([(*b"tnum", 1)])
+                    .color(theme.muted)
+                    .shrink_by(0.0),
+            );
+        row_host = row_host.child(toggle);
+    }
+
+    let mut wrap = rune::col()
         .key(wrap_key(&bot.id))
         .w_full()
         .min_w(0.0)
@@ -360,7 +417,9 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
             st.open_bot_menu(lp_id.clone(), MenuAnchor::Point([p.x, p.y]), ret);
         });
     }
-    wrap = wrap.child(inner).child(menu_btn);
+    wrap = wrap
+        .child(row_host)
+        .children(super::bot_sessions::view(s, bot, cx, managed));
 
     match section {
         Some(section_key) => moving(s, bot, cx, section_key, wrap),

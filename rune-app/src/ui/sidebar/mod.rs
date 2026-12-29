@@ -1,5 +1,6 @@
 //! The left menu: Projects, Bots and Personal tabs over the sidebar's bots and sessions.
 
+pub mod bot_sessions;
 pub mod drag;
 pub mod fork;
 pub mod menu;
@@ -44,6 +45,10 @@ pub struct SidebarUi {
     pub tab: Tab,
     /// Keys folded (or `more:<ws>` expanded) while the app runs.
     pub collapsed: HashSet<String>,
+    /// Bots whose managed sessions list is expanded in memory.
+    pub bot_sessions_open: HashSet<String>,
+    /// Bots showing all managed sessions beyond the default limit.
+    pub bot_sessions_all: HashSet<String>,
     /// Currently open bot context menu, if any.
     pub menu: Option<menu::OpenBotMenu>,
     /// Currently open Fork bot dialog, if any.
@@ -114,6 +119,18 @@ impl SidebarUi {
     pub fn toggle_collapsed(&mut self, key: &str) {
         if !self.collapsed.remove(key) {
             self.collapsed.insert(key.to_owned());
+        }
+    }
+
+    pub fn toggle_bot_sessions(&mut self, bot_id: &str) {
+        if !self.bot_sessions_open.remove(bot_id) {
+            self.bot_sessions_open.insert(bot_id.to_owned());
+        }
+    }
+
+    pub fn toggle_bot_sessions_all(&mut self, bot_id: &str) {
+        if !self.bot_sessions_all.remove(bot_id) {
+            self.bot_sessions_all.insert(bot_id.to_owned());
         }
     }
 }

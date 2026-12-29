@@ -290,6 +290,8 @@ pub struct BotRowData<'a> {
     pub selected: bool,
     /// Keeps the end of the name line clear for the row's menu button.
     pub menu_room: bool,
+    /// Keeps the end of the last line clear for the managed sessions toggle button.
+    pub sessions_room: bool,
 }
 
 fn ring_color(theme: &Theme, notice: BotNotice) -> Option<Color> {
@@ -444,6 +446,9 @@ pub fn bot_row<M>(
                 .shrink_by(0.0),
         );
     }
+    if data.sessions_room && badge.is_none() {
+        line3 = line3.child(el().w(34.0).shrink_by(0.0));
+    }
 
     let mut bottom_left = col().w_full().min_w(0.0).gap(space::HAIR);
     if let Some(role) = data.role
@@ -479,8 +484,10 @@ pub fn bot_row<M>(
     // The badge is a column at the end of the whole row, over its full height.
     if let Some(badge) = badge {
         body = body.child(badge.key(format!("{key}-badge")));
-        // The menu button is pinned over the row's end, so the badge makes room for it.
-        if data.menu_room {
+        // The menu or sessions toggle button is pinned over the row's end, so the badge makes room.
+        if data.sessions_room {
+            body = body.child(el().w(34.0).shrink_by(0.0));
+        } else if data.menu_room {
             body = body.child(el().w(16.0).shrink_by(0.0));
         }
     }
