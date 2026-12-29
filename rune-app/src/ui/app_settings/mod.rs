@@ -4,15 +4,18 @@ mod about;
 mod appearance;
 mod general;
 mod keyboard;
+pub mod panels;
 mod utility;
 
 use rune::{El, TextEdit, col, row, text};
+use serde_json::{Value, json};
 
 use super::State;
 use super::kit::picker::PickerState;
 use super::kit::{self, NavGroup, NavItem, Search, SettingsShell, Theme, Tone, icons, size, space};
-use crate::model::app_prefs::{self, SectionMeta, SettingsSection};
+use crate::model::app_prefs::{self, FontSizePref, SectionMeta, SettingsSection};
 use crate::model::overview::types::UtilityModels;
+use crate::model::settings::types::Command;
 use crate::model::types::Model;
 
 /// Which utility model slot is being configured.
@@ -65,6 +68,95 @@ pub struct AppSettingsState {
     pub utility_picker: PickerState,
     pub utility_choices: Vec<Model>,
     pub utility_limit_open: bool,
+    pub ui_state_loading: bool,
+    pub ui_state_saving: bool,
+    pub ui_state_error: Option<String>,
+}
+
+impl State {
+    pub fn set_send_on_enter(&mut self, send_on_enter: bool) {
+        self.app_prefs.send_on_enter = send_on_enter;
+        self.save();
+    }
+
+    pub fn set_font_size_pref(&mut self, font_size: FontSizePref) {
+        self.app_prefs.font_size = font_size;
+        for chat in self.chats.values_mut() {
+            chat.revision = chat.revision.wrapping_add(1);
+        }
+        self.save();
+    }
+
+    pub fn retry_ui_state(&mut self) {
+        self.app_settings.ui_state_loading = true;
+        self.app_settings.ui_state_error = None;
+        self.preferences.send_global(Command::LoadUiState);
+    }
+
+    fn put_ui_state(&mut self, patch: Value) {
+        self.app_settings.ui_state_saving = true;
+        self.app_settings.ui_state_error = None;
+        self.preferences.send_global(Command::PutUiState {
+            base_revision: self.ui_state_revision,
+            patch,
+        });
+    }
+
+    pub fn set_sidebar_group_by(&mut self, group_by: &'static str) {
+        self.sidebar.store.ui_state.prefs.sidebar.group_by = group_by.to_owned();
+        self.put_ui_state(json!({ "prefs": { "sidebar": { "group_by": group_by } } }));
+    }
+
+    pub fn set_sidebar_sort(&mut self, sort: &'static str) {
+        self.sidebar.store.ui_state.prefs.sidebar.sort = sort.to_owned();
+        self.put_ui_state(json!({ "prefs": { "sidebar": { "sort": sort } } }));
+    }
+
+    pub fn toggle_sidebar_show_archived(&mut self) {
+        let next = !self.sidebar.store.ui_state.prefs.sidebar.show_archived;
+        self.sidebar.store.ui_state.prefs.sidebar.show_archived = next;
+        self.put_ui_state(json!({ "prefs": { "sidebar": { "show_archived": next } } }));
+    }
+
+    pub fn toggle_sidebar_show_external_worktrees(&mut self) {
+        let next = !self
+            .sidebar
+            .store
+            .ui_state
+            .prefs
+            .sidebar
+            .show_external_worktrees;
+        self.sidebar
+            .store
+            .ui_state
+            .prefs
+            .sidebar
+            .show_external_worktrees = next;
+        self.put_ui_state(json!({ "prefs": { "sidebar": { "show_external_worktrees": next } } }));
+    }
+
+    pub fn toggle_sidebar_show_empty_primary(&mut self) {
+        let next = !self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary;
+        self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary = next;
+        self.put_ui_state(json!({ "prefs": { "sidebar": { "show_empty_primary": next } } }));
+    }
+
+    pub fn toggle_sidebar_show_models(&mut self) {
+        let next = !self.sidebar.store.ui_state.prefs.sidebar.show_models;
+        self.sidebar.store.ui_state.prefs.sidebar.show_models = next;
+        self.put_ui_state(json!({ "prefs": { "sidebar": { "show_models": next } } }));
+    }
+
+    pub fn toggle_panel_sidebar_open(&mut self) {
+        self.app_prefs.sidebar_open = !self.app_prefs.sidebar_open;
+        self.save();
+    }
+
+    pub fn toggle_panel_right_panel_open(&mut self) {
+        self.app_prefs.right_panel_open = !self.app_prefs.right_panel_open;
+        panels::sync_right_panel(&self.app_prefs, &mut self.overview);
+        self.save();
+    }
 }
 
 fn nav_visual(id: SettingsSection) -> (&'static rune::Icon, Tone) {

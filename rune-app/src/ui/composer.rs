@@ -40,6 +40,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
             changed: |s: &mut State, _| s.save(),
         },
     )
+    .return_inserts_newline(!s.app_prefs.send_on_enter)
     .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx));
     let strip = composer_attachments::strip_view(s, &bot.session_id, theme);
     let body = match strip {

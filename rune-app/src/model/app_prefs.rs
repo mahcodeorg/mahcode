@@ -23,11 +23,54 @@ impl ThemePref {
     }
 }
 
+/// Text size choice for the app, matching `FontSizePreference` in the web app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FontSizePref {
+    Compact,
+    #[default]
+    Default,
+    Large,
+}
+
+impl FontSizePref {
+    /// Scale factor relative to the default 15 px body scale (`14`, `15`, `16` on the web).
+    pub fn scale(self) -> f32 {
+        match self {
+            FontSizePref::Compact => 14.0 / 15.0,
+            FontSizePref::Default => 1.0,
+            FontSizePref::Large => 16.0 / 15.0,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
 /// Persisted client-side preferences, stored alongside drafts/outbox in `Saved`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppPrefs {
     pub theme: ThemePref,
+    pub font_size: FontSizePref,
+    #[serde(default = "default_true")]
+    pub send_on_enter: bool,
+    #[serde(default = "default_true")]
+    pub sidebar_open: bool,
+    pub right_panel_open: bool,
+}
+
+impl Default for AppPrefs {
+    fn default() -> Self {
+        Self {
+            theme: ThemePref::default(),
+            font_size: FontSizePref::default(),
+            send_on_enter: true,
+            sidebar_open: true,
+            right_panel_open: false,
+        }
+    }
 }
 
 /// Response from `GET /api/health`.

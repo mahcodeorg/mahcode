@@ -165,11 +165,89 @@ impl Default for SidebarPrefs {
     }
 }
 
+fn default_sidebar_width() -> f32 {
+    336.0
+}
+
+fn nullable_sidebar_width<'de, D>(de: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<f32>::deserialize(de)?.unwrap_or_else(default_sidebar_width))
+}
+
+fn default_right_panel_tab() -> String {
+    "changes".to_owned()
+}
+
+fn nullable_right_panel_tab<'de, D>(de: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(de)?.unwrap_or_else(default_right_panel_tab))
+}
+
+fn default_right_panel_width() -> f32 {
+    420.0
+}
+
+fn nullable_right_panel_width<'de, D>(de: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<f32>::deserialize(de)?.unwrap_or_else(default_right_panel_width))
+}
+
+/// Panel preferences inside `GET /api/ui-state`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PanelPrefs {
+    #[serde(default = "default_true", deserialize_with = "nullable_true")]
+    pub sidebar_open: bool,
+    #[serde(
+        default = "default_sidebar_width",
+        deserialize_with = "nullable_sidebar_width"
+    )]
+    pub sidebar_width: f32,
+    #[serde(deserialize_with = "nullable")]
+    pub right_panel_open: bool,
+    #[serde(
+        default = "default_right_panel_tab",
+        deserialize_with = "nullable_right_panel_tab"
+    )]
+    pub right_panel_tab: String,
+    #[serde(
+        default = "default_right_panel_width",
+        deserialize_with = "nullable_right_panel_width"
+    )]
+    pub right_panel_width: f32,
+    #[serde(default = "default_true", deserialize_with = "nullable_true")]
+    pub status_bar_visible: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub status_bar_hidden: Vec<String>,
+}
+
+impl Default for PanelPrefs {
+    fn default() -> Self {
+        Self {
+            sidebar_open: true,
+            sidebar_width: default_sidebar_width(),
+            right_panel_open: false,
+            right_panel_tab: default_right_panel_tab(),
+            right_panel_width: default_right_panel_width(),
+            status_bar_visible: true,
+            status_bar_hidden: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct UiPrefs {
     #[serde(deserialize_with = "nullable")]
     pub sidebar: SidebarPrefs,
+    #[serde(deserialize_with = "nullable")]
+    pub panels: PanelPrefs,
 }
 
 /// `GET /api/ui-state`. Read-only; the native app never writes UI state yet.

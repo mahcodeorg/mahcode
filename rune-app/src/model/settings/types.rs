@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::model::overview::types::{Automation, MailboxInfo};
+use crate::model::sidebar::types::UiState;
 use crate::model::types::Bot;
 
 fn nullable<'de, D, T>(de: D) -> Result<T, D::Error>
@@ -333,6 +334,11 @@ pub enum Command {
     UnpairTelegram {
         bot_id: String,
     },
+    LoadUiState,
+    PutUiState {
+        base_revision: u64,
+        patch: Value,
+    },
 }
 
 /// A command tagged with the dialog opening generation that issued it.
@@ -414,4 +420,6 @@ pub enum Reply {
         /// must not overwrite what an action answered.
         poll: Option<u64>,
     },
+    UiStateLoaded(Result<UiState, Refusal>),
+    UiStateSaved(Result<UiState, Refusal>),
 }

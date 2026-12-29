@@ -4,6 +4,8 @@
 use rune::{Color, TextStyle};
 use rune_kit::{Kit, MarkdownStyle};
 
+use crate::model::app_prefs::FontSizePref;
+
 /// Spacing scale, in points.
 pub mod space {
     pub const HAIR: f32 = 2.0;
@@ -187,11 +189,18 @@ pub struct Theme {
     pub card_markdown: MarkdownStyle,
     /// Whether living avatar loops are active (false under Reduce Motion or unfocused window).
     pub avatar_motion: bool,
+    /// Scale multiplier from [`FontSizePref`] applied to `text()` and `mono()`.
+    pub font_scale: f32,
     tokens: &'static Tokens,
 }
 
 impl Theme {
     pub fn new(dark: bool) -> Theme {
+        Self::with_font_size(dark, FontSizePref::Default)
+    }
+
+    pub fn with_font_size(dark: bool, font_size: FontSizePref) -> Theme {
+        let scale = font_size.scale();
         let t: &'static Tokens = if dark { &DARK } else { &LIGHT };
         let raise = if dark { 0.06 } else { 0.04 };
         let hairline = mix(t.border, 0.6, t.canvas);
@@ -215,8 +224,10 @@ impl Theme {
         c.border_base = solid(t.border);
         c.border_muted = hairline;
         c.border_focus = solid(t.accent);
-        kit.ty.body = TextStyle::new(size::BODY, 400.0).lh(23.0);
-        kit.ty.mono = TextStyle::new(12.5, 400.0).mono().lh(19.0);
+        kit.ty.body = TextStyle::new(size::BODY * scale, 400.0).lh((23.0 * scale).round());
+        kit.ty.mono = TextStyle::new(12.5 * scale, 400.0)
+            .mono()
+            .lh((19.0 * scale).round());
 
         let prose = |body: f32, line: f32| {
             let heading = |size: f32| TextStyle::new(size, 600.0).lh((size * 1.35).round());
@@ -241,8 +252,8 @@ impl Theme {
                 .heading_margin(3, space::L, space::S)
                 .list(space::XL, space::XS)
         };
-        let card_markdown = prose(size::CARD, 21.0);
-        let markdown = prose(size::BODY, 23.0);
+        let card_markdown = prose(size::CARD * scale, (21.0 * scale).round());
+        let markdown = prose(size::BODY * scale, (23.0 * scale).round());
 
         Theme {
             dark,
@@ -281,6 +292,7 @@ impl Theme {
             markdown,
             card_markdown,
             avatar_motion: true,
+            font_scale: scale,
             kit,
             tokens: t,
         }
@@ -326,10 +338,14 @@ impl Theme {
     }
 
     pub fn text(&self, size: f32, weight: f32) -> TextStyle {
-        TextStyle::new(size, weight).lh((size * 1.45).round())
+        let scaled = size * self.font_scale;
+        TextStyle::new(scaled, weight).lh((scaled * 1.45).round())
     }
 
     pub fn mono(&self, size: f32) -> TextStyle {
-        TextStyle::new(size, 400.0).mono().lh((size * 1.5).round())
+        let scaled = size * self.font_scale;
+        TextStyle::new(scaled, 400.0)
+            .mono()
+            .lh((scaled * 1.5).round())
     }
 }
