@@ -8,7 +8,7 @@ use mahcode_app::loader;
 use mahcode_app::model::overview::api::{self, Act, Outcome, Refusal};
 use mahcode_app::model::overview::worker::{Command, Message};
 use mahcode_app::model::source::Source;
-use mahcode_app::ui::{self, Request, State};
+use mahcode_app::ui::{self, Request, State, overview};
 use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
@@ -288,7 +288,11 @@ fn the_floating_card_sits_at_the_top_right() {
         (card[0] + card[2] - (1400.0 - 16.0)).abs() < 0.5,
         "{card:?}"
     );
-    assert!((card[1] - 72.0).abs() < 0.5, "{card:?}");
+    let strip_h = h.rect("titlebar-strip").map_or(0.0, |r| r[3]);
+    assert!(
+        (card[1] - (strip_h + overview::HEADER + overview::MARGIN)).abs() < 0.5,
+        "{card:?}"
+    );
     // The chat keeps the whole centre underneath; only its content leaves room.
     let chat = h.rect("chat-s1").unwrap();
     assert!(chat[0] + chat[2] <= card[0] + 0.5, "{chat:?} {card:?}");
