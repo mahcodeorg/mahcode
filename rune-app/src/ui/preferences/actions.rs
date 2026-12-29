@@ -333,6 +333,16 @@ impl State {
                     }
                 }
             }
+            other @ (Reply::AutomationsLoaded(_)
+            | Reply::ProjectsLoaded(_)
+            | Reply::AutomationSaved { .. }
+            | Reply::AutomationToggled { .. }
+            | Reply::AutomationDeleted { .. }
+            | Reply::AutomationRan { .. }
+            | Reply::AutomationRunsLoaded { .. }
+            | Reply::AutomationSchedulePreviewed { .. }) => {
+                crate::ui::automations::actions::apply_reply(self, other);
+            }
             // All other replies belong strictly to the dialog opening that issued them.
             other => {
                 let Some(ses) = self.preferences.session.as_mut() else {
@@ -610,7 +620,15 @@ impl State {
                     | Reply::QuotaWarmupLoaded(_)
                     | Reply::QuotaWarmupSaved(_)
                     | Reply::ModelsCatalogLoaded(_)
-                    | Reply::SessionMcpLoaded { .. } => unreachable!(),
+                    | Reply::SessionMcpLoaded { .. }
+                    | Reply::AutomationsLoaded(_)
+                    | Reply::ProjectsLoaded(_)
+                    | Reply::AutomationSaved { .. }
+                    | Reply::AutomationToggled { .. }
+                    | Reply::AutomationDeleted { .. }
+                    | Reply::AutomationRan { .. }
+                    | Reply::AutomationRunsLoaded { .. }
+                    | Reply::AutomationSchedulePreviewed { .. } => unreachable!(),
                 }
             }
         }

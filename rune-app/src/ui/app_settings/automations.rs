@@ -2,34 +2,22 @@
 
 use rune::{El, col, text};
 
-use crate::model::settings::SettingsPage;
 use crate::ui::State;
+use crate::ui::automations::open_automations_page;
 use crate::ui::kit::{self, Look, Theme, icons, size, space};
 
-pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
-    let has_bot = s.bot().is_some();
-    let open_btn = if has_bot {
-        kit::small_button(
-            theme,
-            "app-settings-automations-open",
-            Some(&icons::CALENDAR),
-            "Open automations",
-            Look::Quiet,
-            |st: &mut State| {
-                if let Some(id) = st.bot().map(|b| b.id.clone()) {
-                    st.close_app_settings();
-                    st.open_preferences(&id, SettingsPage::Schedules);
-                }
-            },
-        )
-    } else {
-        super::disabled_small_button(
-            theme,
-            "app-settings-automations-open",
-            Some(&icons::CALENDAR),
-            "Open automations",
-        )
-    }
+pub fn view(_s: &State, theme: &Theme, phone: bool) -> El {
+    let open_btn = kit::small_button(
+        theme,
+        "app-settings-automations-open",
+        Some(&icons::CALENDAR),
+        "Open automations",
+        Look::Quiet,
+        |st: &mut State| {
+            st.close_app_settings();
+            open_automations_page(st);
+        },
+    )
     .h(34.0)
     .px(space::L);
 

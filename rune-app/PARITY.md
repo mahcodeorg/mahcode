@@ -18,7 +18,7 @@ Order: P1 first, then P2, P3, P4. Inside a group any order; items that touch dif
 ## P2: the left side and the daily tools
 
 - [ ] **7. Rail at the far left** (wide windows): Auto, Memory, Settings as coloured tiles with labels, as in web commit `172f7770`. Narrow windows: in the menu's footer (`layout/SidebarFooter.tsx`).
-- [ ] **8. Automations page:** list, detail with runs, create, edit, run now, on/off, delete. Reuse the schedule builder of the bot preferences. Web: `automations/*`.
+- [x] **8. Automations page:** list, detail with runs, create, edit, run now, on/off, delete. Reuse the schedule builder of the bot preferences. Web: `automations/*`.
 - [ ] **9. Memories page:** self-reflection settings and runs; search, create, edit, pin, reject, delete. Web: `memories/*`, `settings/memory/*`.
 - [ ] **10. Workspace and project menus:** Open, Rename, Edit note…, Pin, Copy path / branch, Archive, Delete…, Remove project. Web: `sidebar/SidebarMenus.tsx`, `RemoveProjectDialog.tsx`.
 - [ ] **11. Menu options:** grouping, sorting, show archived / models / empty primary / external worktrees, stored in the same UI state as the web. Web: `sidebar/SidebarOptionsMenu.tsx`.

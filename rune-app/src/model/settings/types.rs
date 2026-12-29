@@ -3,7 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::model::overview::types::{Automation, MailboxInfo, McpServer};
+use crate::model::overview::types::{Automation, MailboxInfo, McpServer, ProjectRecord, Run};
 use crate::model::sidebar::types::UiState;
 use crate::model::types::Bot;
 
@@ -104,7 +104,7 @@ pub struct SchedulePreview {
     pub next_runs: Vec<String>,
 }
 
-/// Body for `POST /api/automations`.
+/// Body for `POST /api/automations` from the bot Schedules page.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct AutomationInput {
     pub name: String,
@@ -113,6 +113,22 @@ pub struct AutomationInput {
     pub schedule: Value,
     pub enabled: bool,
     pub target_bot_id: String,
+}
+
+/// Body for `POST /api/automations` and `PATCH /api/automations/{id}` from the Automations page.
+/// `model`, `agent` and `session_ttl_seconds` serialize even when `None` so PATCH clears them.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct FullAutomationInput {
+    pub name: String,
+    pub project_id: String,
+    pub prompt: String,
+    pub schedule: Value,
+    pub enabled: bool,
+    pub model: Option<String>,
+    pub agent: Option<String>,
+    pub session_ttl_seconds: Option<u64>,
+    pub overlap: String,
+    pub catch_up: String,
 }
 
 /// Body for `PATCH /api/automations/{id}`.
@@ -396,6 +412,33 @@ pub enum Command {
         session_id: String,
         refresh: bool,
     },
+    LoadAutomations,
+    LoadProjects,
+    CreateAutomation {
+        input: FullAutomationInput,
+    },
+    UpdateAutomation {
+        id: String,
+        input: FullAutomationInput,
+    },
+    ToggleAutomation {
+        id: String,
+        enabled: bool,
+    },
+    DeleteAutomation {
+        id: String,
+    },
+    RunAutomation {
+        id: String,
+    },
+    LoadAutomationRuns {
+        id: String,
+        limit: usize,
+    },
+    PreviewAutomationSchedule {
+        seq: u64,
+        schedule: Value,
+    },
 }
 
 /// A command tagged with the dialog opening generation that issued it.
@@ -486,5 +529,31 @@ pub enum Reply {
     SessionMcpLoaded {
         session_id: String,
         result: Result<Vec<McpServer>, Refusal>,
+    },
+    AutomationsLoaded(Result<Vec<Automation>, Refusal>),
+    ProjectsLoaded(Result<Vec<ProjectRecord>, Refusal>),
+    AutomationSaved {
+        is_edit: bool,
+        result: Result<Automation, Refusal>,
+    },
+    AutomationToggled {
+        id: String,
+        result: Result<Automation, Refusal>,
+    },
+    AutomationDeleted {
+        id: String,
+        result: Result<(), Refusal>,
+    },
+    AutomationRan {
+        id: String,
+        result: Result<Run, Refusal>,
+    },
+    AutomationRunsLoaded {
+        id: String,
+        result: Result<Vec<Run>, Refusal>,
+    },
+    AutomationSchedulePreviewed {
+        seq: u64,
+        result: Result<SchedulePreview, Refusal>,
     },
 }

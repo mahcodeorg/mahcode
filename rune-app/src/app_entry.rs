@@ -242,5 +242,28 @@ pub fn run() {
         state.open_pairing(None);
     }
 
+    if let Some(pos) = args.iter().position(|a| a == "--font-size")
+        && args.get(pos + 1).is_some_and(|v| v == "large")
+    {
+        state.app_prefs.font_size = crate::model::app_prefs::FontSizePref::Large;
+    }
+    if args.iter().any(|a| a == "--automations") {
+        ui::automations::open_automations_page(&mut state);
+    } else if let Some(pos) = args.iter().position(|a| a == "--automations-detail")
+        && let Some(id) = args.get(pos + 1)
+    {
+        ui::automations::open_automations_page(&mut state);
+        ui::automations::actions::navigate(
+            &mut state,
+            ui::automations::AutomationRoute::Detail { id: id.clone() },
+        );
+    } else if args.iter().any(|a| a == "--automations-editor") {
+        ui::automations::open_automations_page(&mut state);
+        ui::automations::actions::navigate(
+            &mut state,
+            ui::automations::AutomationRoute::New { from: None },
+        );
+    }
+
     app.init(move || state).app_id(app_id::app_id()).run();
 }

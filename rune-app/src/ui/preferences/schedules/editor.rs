@@ -1,133 +1,62 @@
 //! The schedule editor, as the web's `BotScheduleModal.tsx`: its state, what it sends and the
 //! dialog with its floating menus.
 
-use chrono::Local;
 use rune::{El, TextEdit, col, row, text};
 
-use super::builder;
+use super::builder::{self, ScheduleFields, ScheduleTarget};
 use crate::model::overview::types::Automation;
-use crate::model::settings::schedule::{BuilderState, SCHEDULE_NAME_MAX, parse_time};
-use crate::model::settings::types::{AutomationInput, AutomationPatch, Command, SchedulePreview};
+use crate::model::settings::schedule::SCHEDULE_NAME_MAX;
+use crate::model::settings::types::{AutomationInput, AutomationPatch, Command};
 use crate::model::settings::zoned;
 use crate::ui::State;
 use crate::ui::kit::{self, Dialog, Look, TextFieldCb, Theme, Tone, radius, size, space};
 use crate::ui::preferences::OpenSession;
 
-/// The open menu of the editor. One at a time, floating over the dialog.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScheduleMenu {
-    Unit,
-    Weekday,
-    WindowStart,
-    WindowEnd,
-    Zone,
-    Calendar,
-}
+const TARGET: ScheduleTarget = ScheduleTarget {
+    fields_mut: |s| {
+        s.preferences
+            .session
+            .as_mut()
+            .and_then(|ses| ses.schedules.editor.as_mut())
+            .map(|ed| &mut ed.fields)
+    },
+    sync_and_preview,
+};
 
 pub struct ScheduleEditor {
     pub editing_id: Option<String>,
     pub name: TextEdit,
     pub prompt: TextEdit,
     pub enabled: bool,
-    /// Everything not typed; [`ScheduleEditor::current`] adds what is.
-    pub builder: BuilderState,
-    /// The schedule as it was opened, to leave an untouched one alone.
-    original: Option<BuilderState>,
-    pub every: TextEdit,
-    pub times: Vec<TextEdit>,
-    pub time: TextEdit,
-    pub month_day: TextEdit,
-    pub once_time: TextEdit,
-    /// `YYYY-MM-DD`, picked from the calendar.
-    pub once_date: String,
-    pub cron_expr: TextEdit,
-    pub tz_query: TextEdit,
-    pub menu: Option<ScheduleMenu>,
-    pub cal_year: i32,
-    pub cal_month: u32,
+    pub fields: ScheduleFields,
     pub submitted: bool,
-    pub saving: bool,
     pub error: Option<String>,
-    pub preview_seq: u64,
-    pub preview_loading: bool,
-    pub preview: Option<SchedulePreview>,
-    pub preview_error: Option<String>,
-    /// The daemon rejected the schedule itself.
-    pub preview_refused: bool,
 }
 
-pub(super) fn parse_ymd(s: &str) -> Option<(i32, u32, u32)> {
-    let mut parts = s.split('-');
-    let y = parts.next()?.parse().ok()?;
-    let m = parts.next()?.parse().ok()?;
-    let d = parts.next()?.parse().ok()?;
-    Some((y, m, d))
+impl std::ops::Deref for ScheduleEditor {
+    type Target = ScheduleFields;
+    fn deref(&self) -> &Self::Target {
+        &self.fields
+    }
+}
+
+impl std::ops::DerefMut for ScheduleEditor {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.fields
+    }
 }
 
 impl ScheduleEditor {
     fn new(editing: Option<&Automation>, zone: &str) -> ScheduleEditor {
-        let now = Local::now();
-        let builder = match editing {
-            Some(a) => BuilderState::from_schedule(&a.schedule, zone, now),
-            None => BuilderState::new(zone, now),
-        };
-        let (date, time) = builder
-            .once_at
-            .split_once('T')
-            .unwrap_or((&builder.once_at, "09:00"));
-        let (cal_year, cal_month, _) = parse_ymd(date).unwrap_or((2027, 1, 1));
         ScheduleEditor {
             editing_id: editing.map(|a| a.id.clone()),
             name: TextEdit::new(editing.map(|a| a.name.clone()).unwrap_or_default()),
             prompt: TextEdit::new(editing.map(|a| a.prompt.clone()).unwrap_or_default()),
             enabled: editing.is_none_or(|a| a.enabled),
-            original: editing.map(|_| builder.clone()),
-            every: TextEdit::new(builder.every.clone()),
-            times: builder
-                .times
-                .iter()
-                .map(|t| TextEdit::new(t.clone()))
-                .collect(),
-            time: TextEdit::new(builder.time.clone()),
-            month_day: TextEdit::new(builder.month_day.clone()),
-            once_time: TextEdit::new(time.to_owned()),
-            once_date: date.to_owned(),
-            cron_expr: TextEdit::new(builder.cron_expr.clone()),
-            tz_query: TextEdit::default(),
-            menu: None,
-            cal_year,
-            cal_month,
+            fields: ScheduleFields::new(editing.map(|a| &a.schedule), zone),
             submitted: false,
-            saving: false,
             error: None,
-            preview_seq: 0,
-            preview_loading: false,
-            preview: None,
-            preview_error: None,
-            preview_refused: false,
-            builder,
         }
-    }
-
-    /// The builder with what is typed in the fields.
-    pub fn current(&self) -> BuilderState {
-        let mut out = self.builder.clone();
-        out.every = self.every.text.clone();
-        out.times = self.times.iter().map(|t| t.text.clone()).collect();
-        out.time = self.time.text.clone();
-        out.month_day = self.month_day.text.clone();
-        let time = match parse_time(&self.once_time.text) {
-            Some((h, m)) => format!("{h:02}:{m:02}"),
-            None => self.once_time.text.clone(),
-        };
-        out.once_at = format!("{}T{time}", self.once_date);
-        out.cron_expr = self.cron_expr.text.clone();
-        out
-    }
-
-    /// True when the daemon says the schedule cannot be saved.
-    pub fn refused(&self) -> bool {
-        self.preview_refused || self.preview.as_ref().is_some_and(|p| !p.valid)
     }
 }
 
@@ -391,7 +320,7 @@ fn dialog(ed: &ScheduleEditor, theme: &Theme) -> El {
                 )
                 .child(enabled),
         )
-        .child(builder::builder_box(ed, &current, theme))
+        .child(builder::builder_box(ed, &current, theme, TARGET))
         .child(labelled(theme, "Prompt", prompt, prompt_error).shrink_by(0.0));
 
     let save_label = if ed.saving {
@@ -445,6 +374,6 @@ pub fn overlays(ses: &OpenSession, theme: &Theme) -> Vec<El> {
         return Vec::new();
     };
     let mut out = vec![dialog(ed, theme)];
-    out.extend(builder::menu(ed, theme));
+    out.extend(super::menus::menu(ed, theme, TARGET));
     out
 }
