@@ -52,7 +52,6 @@ fn profile(s: &State, bot: &Bot, theme: &Theme) -> El {
     let (words, tone) = status(s, bot);
     let models = s.overview.store.models().data.unwrap_or_default();
     let model = bot
-        .details
         .selected_model
         .as_deref()
         .map(|id| crate::model::overview::text::model_name(id, models));

@@ -2,8 +2,10 @@
 
 A first version of a native Linux app built with [Rune](https://github.com/anomalyco/rune), to
 judge how it looks and feels next to the web UI. It shows the bots list, each bot's chat and the
-bot overview beside it. From the overview a person can stop, delete, compact and check the mailbox;
-nothing else is written.
+bot overview beside it. In a chat there are live replies over `/api/ws`, sending, Stop and a
+composer; questions and permission requests are shown, and answered in the web app. From the
+overview a person can stop, delete, compact and check the mailbox. A session a bot manages is
+read only.
 
 ```sh
 cd rune-app
@@ -16,6 +18,13 @@ cargo run --release -- --bot "Name"        # open one chat at start
 A fixtures folder holds `bots.json` (`GET /api/bots`) and `m_<session id>.json`
 (`GET /api/sessions/{id}/messages`), optionally with `m_<session id>.more` containing `true`.
 `access_<bot id>.json` (`GET /api/bots/{id}/access`) is optional and only read for personal bots.
+Also optional: `ui-state.json` (bot order), `models.json` (model names) and `git_<session id>.json`
+(branch). With fixtures there is no live connection, so nothing can be sent.
+
+A window that talks to a daemon keeps drafts and unconfirmed messages in
+`~/.local/state/mahcode-app/<host>.json`, and marks the open chat read while it has the focus. A
+run without a window does neither.
+
 The overview reads `sessions.json`, `models.json`, `utility.json`, `telegram.json`,
 `automations_<bot id>.json`, `context_<bot id>.json`, `mailbox_<bot id>.json`,
 `blocked_<bot id>.json`, `mcp_<session id>.json` and `quota_<provider>.json`, each the body of the
@@ -43,11 +52,15 @@ cargo run -- --fixtures <dir> --bot "Name" --snap shot.png --settle --size 1200x
 ## Layout of the code
 
 - `src/model/` — types, the HTTP client, paging, the card parsers (`cards.rs`, `mail.rs`) and row
-  building with turn folding (`rows.rs`). No UI code.
+  building with turn folding (`rows.rs`). The live connection is `socket.rs` (its own thread) and
+  `wire.rs`; `outbox.rs` holds messages the daemon has not confirmed and `store.rs` writes them to
+  disk. No UI code.
 - `src/loader.rs` — runs the reads off the UI thread.
+- `src/ui/state.rs` — the app state; `live.rs` applies what the daemon pushes and `send.rs` sends,
+  retries and stops. All of it is keyed by session id.
 - `src/model/overview/` — what the overview reads and does. `store.rs` holds it, and
-  `Store::apply` is the one way fresh data gets in. There are no live events yet: the open panel
-  polls (`ui/overview/actions.rs`).
+  `Store::apply` is the one way fresh data gets in. Live events ask for the sessions early;
+  the open panel also polls (`ui/overview/actions.rs`).
 - `src/model/sidebar/` — types, read-only GET requests, store (`Store::apply`), background polling
   worker and pure grouping/status/model/time logic with unit tests.
 - `src/ui/sidebar/` — personal bots section and rounded project cards with bots, sessions and

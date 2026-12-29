@@ -18,9 +18,12 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "189d532bc9ddbf391
 rune-runtime = { git = "https://github.com/anomalyco/rune", rev = "189d532bc9ddbf391991b24d201961a9760e449e", default-features = false, features = ["test-helpers"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 image-webp = "0.2"
+polling = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
 ureq = { version = "3", default-features = false }
+uuid = { version = "1", features = ["v4"] }
 
 [profile.dev]
 opt-level = 1

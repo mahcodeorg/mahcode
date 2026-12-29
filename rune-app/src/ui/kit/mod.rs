@@ -4,12 +4,14 @@
 pub mod avatar;
 mod basics;
 mod card;
+mod composer;
 mod dialog;
 mod disclosure;
 mod fold;
 pub mod icons;
 mod items;
 mod markdown;
+mod notice;
 mod rows;
 mod search;
 mod section;
@@ -20,11 +22,13 @@ pub use basics::{
     Look, badge, button, centered_note, chip, dot, focusable, icon_button, small_button, status,
 };
 pub use card::{Card, card_title, clamped, footer, stamp};
+pub use composer::{Field, branch_label, field, model_label, panel, send_button, stop_button};
 pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use disclosure::{Disclosure, code_block};
 pub use fold::{divider, fold_line, meta_line, progress};
 pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
 pub use markdown::{Prose, markdown};
+pub use notice::{ask_card, banner, delivery_line, jump_button, link_button};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
 pub use search::search_field;
 pub use section::{Head, card, count_pill, section};

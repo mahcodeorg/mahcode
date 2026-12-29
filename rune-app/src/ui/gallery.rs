@@ -14,7 +14,106 @@ mod sidebar;
 #[derive(Default)]
 pub struct Gallery {
     open: HashSet<&'static str>,
+    draft: TextEdit,
+    filled: TextEdit,
+    focused: bool,
     filter: TextEdit,
+}
+
+impl Gallery {
+    pub fn new() -> Gallery {
+        Gallery {
+            filled: TextEdit::new(
+                "Water the ferns on Monday.\nThen repot the basil\nand tell me what is left.",
+            ),
+            ..Gallery::default()
+        }
+    }
+}
+
+/// The composer as it is at rest, with text in it and while the bot works.
+fn composers(g: &Gallery, theme: &Theme) -> Vec<El> {
+    let field = |key: &'static str, value: &TextEdit, edit: fn(&mut Gallery) -> &mut TextEdit| {
+        kit::field(
+            theme,
+            kit::Field {
+                key,
+                value,
+                placeholder: "Message Ada",
+                edit,
+                submit: |_, _| {},
+                changed: |_, _| {},
+            },
+        )
+    };
+    let leading = || {
+        vec![
+            kit::model_label(
+                theme,
+                "Nova Large",
+                Some("Medium"),
+                None::<fn(&mut Gallery)>,
+            ),
+            kit::branch_label(theme, "main"),
+        ]
+    };
+    let on_focus: fn(&mut Gallery, bool, &mut Tx) = |g, focused, _| g.focused = focused;
+    vec![
+        kit::panel(
+            theme,
+            g.focused,
+            on_focus,
+            field("g-field", &g.draft, |g| &mut g.draft),
+            leading(),
+            kit::send_button(theme, false, |_: &mut Gallery| {}),
+        ),
+        kit::panel(
+            theme,
+            true,
+            |_: &mut Gallery, _, _| {},
+            field("g-filled", &g.filled, |g| &mut g.filled),
+            vec![kit::model_label(
+                theme,
+                "Nova Small",
+                None,
+                Some(|_: &mut Gallery| {}),
+            )],
+            kit::send_button(theme, true, |_: &mut Gallery| {}),
+        ),
+        line(vec![
+            kit::stop_button(theme, false, |_: &mut Gallery| {}),
+            kit::stop_button(theme, true, |_: &mut Gallery| {}),
+        ]),
+    ]
+}
+
+/// What a live chat says about itself.
+fn live(theme: &Theme) -> Vec<El> {
+    let choices = ["The blue one".to_owned(), "The big one".to_owned()];
+    vec![
+        line(vec![
+            kit::banner(theme, "g-offline", Tone::Warn, "Offline, reconnecting."),
+            kit::banner(theme, "g-failed", Tone::Danger, "The turn failed."),
+            kit::jump_button(theme, "New messages", |_: &mut Gallery| {}),
+        ]),
+        kit::ask_card(
+            theme,
+            "Question",
+            "Which pot should the fern go in?",
+            &choices,
+            "Answer it in the web app for now.",
+        ),
+        kit::delivery_line(theme, Tone::Neutral, "Sending…", Vec::new()),
+        kit::delivery_line(
+            theme,
+            Tone::Danger,
+            "Not sent. The connection dropped.",
+            vec![
+                kit::link_button(theme, "g-retry", "Retry", |_: &mut Gallery| {}),
+                kit::link_button(theme, "g-edit", "Edit", |_: &mut Gallery| {}),
+            ],
+        ),
+    ]
 }
 
 fn toggle(key: &'static str) -> impl Fn(&mut Gallery, &mut Tx) + Clone + 'static {
@@ -227,6 +326,8 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
         .child(section(theme, "State words", vec![line(states)]))
         .child(section(theme, "Buttons, chips, dots", vec![line(buttons)]))
         .child(section(theme, "Avatars", vec![line(faces)]))
+        .child(section(theme, "Composer", composers(g, theme)))
+        .child(section(theme, "Live chat", live(theme)))
         .child(section(theme, "Quiet lines and progress", quiet))
         .child(section(theme, "Disclosure rows", tools))
         .child(section(theme, "Cards", cards))

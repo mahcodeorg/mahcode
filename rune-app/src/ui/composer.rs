@@ -1,52 +1,64 @@
-//! The message box. It takes text; sending arrives with live replies.
+//! The open chat's message box, and what floats above it.
 
-use rune::{El, col, row, text, text_input};
+use rune::{El, col, row};
 
-use super::kit::{icons, radius, size, space};
+use super::kit::{self, space};
 use super::{State, Theme, chat};
+use crate::model::model_label;
 use crate::model::types::Bot;
 
 pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
-    let field = text_input(&s.draft, theme.text(size::BODY, 400.0))
-        .key("draft")
-        .placeholder(format!("Message {}", bot.name), theme.faint)
-        .color(theme.fg)
-        .label("Message")
+    let running = s.running(&bot.session_id);
+    let chat = s.chats.get(&bot.session_id);
+    let stopping = chat.is_some_and(|c| c.stopping);
+    let empty = s.draft.text.trim().is_empty();
+    let placeholder = if running {
+        format!("Add to what {} is doing", bot.name)
+    } else {
+        format!("Message {}", bot.name)
+    };
+    let field = kit::field(
+        theme,
+        kit::Field {
+            key: "draft",
+            value: &s.draft,
+            placeholder: &placeholder,
+            edit: |s: &mut State| &mut s.draft,
+            submit: |s: &mut State, tx| s.send_and_follow(tx),
+            changed: |s: &mut State, _| s.save(),
+        },
+    );
+    let (name, effort) = model_label::label(bot.selected_model.as_deref(), &s.models);
+    let mut leading = vec![kit::model_label(
+        theme,
+        &name,
+        effort,
+        None::<fn(&mut State)>,
+    )];
+    if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
+        leading.push(kit::branch_label(theme, branch));
+    }
+    // While the bot works the button stops it, until there is something to add.
+    let action = if running && empty {
+        kit::stop_button(theme, stopping, State::stop)
+    } else {
+        kit::send_button(
+            theme,
+            !empty && !bot.private,
+            |s: &mut State, tx: &mut rune::Tx| s.send_and_follow(tx),
+        )
+    };
+    let panel = kit::panel(
+        theme,
+        s.composer_focused,
+        |s: &mut State, focused, _| s.composer_focused = focused,
+        field,
+        leading,
+        action,
+    );
+    col()
         .w_full()
-        .min_h(22.0)
-        .max_h(160.0)
-        .on_edit(|s: &mut State| &mut s.draft);
-    let send = row()
-        .key("send")
-        .size(32.0, 32.0)
-        .radius(radius::PILL)
-        .center()
-        .fill(theme.raised)
-        .role("button")
-        .label("Send")
-        .help("Sending comes with the next version")
-        .disabled(true)
-        .child(icons::view(&icons::SEND_UP, 15.0, theme.faint));
-    let surface = row()
-        .w_full()
-        .items_end()
-        .gap(space::M)
-        .py(space::S)
-        .pl(space::L)
-        .pr(space::S)
-        .radius(radius::XL)
-        .fill(theme.panel)
-        .border(1.0, theme.border)
-        .child(col().grow(1.0).min_w(0.0).py(space::XS).child(field))
-        .child(send);
-    let hint = text("Read-only preview: messages cannot be sent yet")
-        .font(theme.text(size::TINY, 400.0))
-        .color(theme.faint)
-        .truncate();
-    col().w_full().items_center().pb(space::M).child(
-        chat::column(narrow)
-            .gap(space::S)
-            .child(surface)
-            .child(row().w_full().justify_center().child(hint)),
-    )
+        .items_center()
+        .pb(space::M)
+        .child(chat::column(narrow).child(row().w_full().child(panel)))
 }

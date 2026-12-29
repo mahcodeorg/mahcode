@@ -1,11 +1,11 @@
 //! A chat's loaded messages, how pages merge into them, and the one line a tool call gets.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use super::types::{Message, Page, ToolCall};
+use super::types::{Message, Page, Role, ToolCall};
 
 /// The loaded part of one chat, oldest first.
 #[derive(Clone, Debug, Default)]
@@ -14,6 +14,8 @@ pub struct Transcript {
     /// Older messages exist on the daemon.
     pub has_more: bool,
     ids: HashSet<String>,
+    /// Steps known only from the live stream so far.
+    live: HashSet<String>,
 }
 
 impl Transcript {
@@ -48,13 +50,58 @@ impl Transcript {
 
     /// Takes a freshly read latest page. It is merged when it reaches what is already held;
     /// otherwise more arrived than one page carries, and it replaces the transcript so no hole
-    /// is left in the middle.
-    pub fn refresh(&mut self, page: Page) {
-        if page.has_more && !page.messages.iter().any(|m| self.ids.contains(&m.id)) {
+    /// is left in the middle. The page's order is the daemon's, so it wins over the order in
+    /// which messages were heard of here.
+    ///
+    /// While `running`, a stored copy of a step that is still streaming lags behind what was
+    /// received, so the longer text of the two is kept until the turn ends.
+    pub fn refresh(&mut self, mut page: Page, running: bool) {
+        let reaches = page.messages.iter().any(|m| self.ids.contains(&m.id));
+        if page.has_more && !reaches && self.live.is_empty() {
             *self = Transcript::from_page(page);
-        } else {
-            self.merge_latest(page.messages);
+            return;
         }
+        let stored: HashSet<&str> = page.messages.iter().map(|m| m.id.as_str()).collect();
+        let at = self
+            .messages
+            .iter()
+            .position(|m| stored.contains(m.id.as_str()) || self.live.contains(&m.id))
+            .unwrap_or(self.messages.len());
+        let tail = self.messages.split_off(at);
+        let mut held_tail = HashMap::new();
+        let mut rest = Vec::new();
+        for m in tail {
+            if stored.contains(m.id.as_str()) {
+                // Taken out, to be put back in the page's order.
+                self.ids.remove(&m.id);
+                held_tail.insert(m.id.clone(), m);
+            } else if running || !self.live.contains(&m.id) {
+                rest.push(m);
+            } else {
+                // A streamed step the daemon did not keep.
+                self.ids.remove(&m.id);
+                self.live.remove(&m.id);
+            }
+        }
+        if !reaches && page.has_more {
+            // Nothing older can be joined to this page without a hole.
+            self.messages.clear();
+            self.ids = rest.iter().map(|m| m.id.clone()).collect();
+            self.has_more = true;
+        } else if self.messages.is_empty() && !reaches {
+            self.has_more = page.has_more;
+        }
+        for m in &mut page.messages {
+            if running
+                && m.role == Role::Assistant
+                && let Some(held) = held_tail.get(&m.id)
+            {
+                keep_longer(m, held);
+            }
+            self.live.remove(&m.id);
+        }
+        self.merge_latest(std::mem::take(&mut page.messages));
+        self.messages.append(&mut rest);
     }
 
     /// Takes newer or changed messages: one already held is replaced in place, a new one is
@@ -66,6 +113,62 @@ impl Transcript {
             } else if let Some(held) = self.messages.iter_mut().rev().find(|m| m.id == message.id) {
                 *held = message;
             }
+        }
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+
+    /// The streaming step `id`, started at the end if this is the first thing heard of it.
+    pub fn step_mut(&mut self, id: &str, now: &str) -> &mut Message {
+        let at = self.messages.iter().rposition(|m| m.id == id);
+        let at = at.unwrap_or_else(|| {
+            self.ids.insert(id.to_owned());
+            self.live.insert(id.to_owned());
+            self.messages.push(Message {
+                id: id.to_owned(),
+                role: Role::Assistant,
+                created_at: now.to_owned(),
+                ..Message::default()
+            });
+            self.messages.len() - 1
+        });
+        &mut self.messages[at]
+    }
+
+    /// Records what a tool call returned; `false` when the call is not held.
+    pub fn complete_tool(&mut self, call_id: &str, is_error: bool, output: Option<&str>) -> bool {
+        let call = self
+            .messages
+            .iter_mut()
+            .rev()
+            .flat_map(|m| m.tool_calls.iter_mut())
+            .find(|c| c.id == call_id);
+        let Some(call) = call else {
+            return false;
+        };
+        call.is_error = is_error;
+        call.result = Some(output.unwrap_or("").to_owned());
+        true
+    }
+}
+
+/// Lets `stored` keep whatever `held` has more of.
+fn keep_longer(stored: &mut Message, held: &Message) {
+    if held.content.len() > stored.content.len() {
+        stored.content.clone_from(&held.content);
+    }
+    if held.thinking.as_ref().map_or(0, String::len)
+        > stored.thinking.as_ref().map_or(0, String::len)
+    {
+        stored.thinking.clone_from(&held.thinking);
+    }
+    for call in &held.tool_calls {
+        match stored.tool_calls.iter_mut().find(|c| c.id == call.id) {
+            Some(theirs) if theirs.result.is_none() => theirs.clone_from(call),
+            Some(_) => {}
+            None => stored.tool_calls.push(call.clone()),
         }
     }
 }

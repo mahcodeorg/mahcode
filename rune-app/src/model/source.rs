@@ -1,13 +1,14 @@
 //! Where the app reads from: the daemon, or a folder of saved responses (`--fixtures`), which
 //! keeps development and screenshots off the live daemon.
 //!
-//! A fixtures folder holds `bots.json`, and per chat `m_<session id>.json` (the whole page, or
+//! A fixtures folder holds `bots.json` (optionally `models.json`, `ui-state.json` and
+//! `git_<session id>.json`), and per chat `m_<session id>.json` (the whole page, or
 //! several pages' worth, oldest first) with an optional `m_<session id>.more` holding `true`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::api::{self, Client, PAGE_SIZE};
-use super::types::{AccessRequest, Bot, Page};
+use super::types::{AccessRequest, Bot, Model, Page};
 
 #[derive(Clone)]
 pub enum Source {
@@ -32,6 +33,37 @@ impl Source {
                 let body = std::fs::read_to_string(&path)
                     .map_err(|e| format!("{}: {e}", path.display()))?;
                 api::parse_bots(&body)
+            }
+        }
+    }
+
+    /// Only the daemon keeps what was read.
+    pub fn mark_read(&self, session_id: &str) -> Result<(), String> {
+        match self {
+            Source::Daemon(client) => client.mark_read(session_id),
+            Source::Fixtures(_) => Ok(()),
+        }
+    }
+
+    pub fn bot_order(&self) -> Result<Vec<String>, String> {
+        match self {
+            Source::Daemon(client) => client.bot_order(),
+            Source::Fixtures(dir) => saved(dir, "ui-state.json", api::parse_bot_order),
+        }
+    }
+
+    pub fn models(&self) -> Result<Vec<Model>, String> {
+        match self {
+            Source::Daemon(client) => client.models(),
+            Source::Fixtures(dir) => saved(dir, "models.json", api::parse_models),
+        }
+    }
+
+    pub fn branch(&self, session_id: &str) -> Result<Option<String>, String> {
+        match self {
+            Source::Daemon(client) => client.branch(session_id),
+            Source::Fixtures(dir) => {
+                saved(dir, &format!("git_{session_id}.json"), api::parse_branch)
             }
         }
     }
@@ -71,5 +103,17 @@ impl Source {
                 Ok(Page { messages, has_more })
             }
         }
+    }
+}
+
+/// An optional fixtures file: nothing saved reads as nothing.
+fn saved<T: Default>(
+    dir: &Path,
+    name: &str,
+    parse: impl Fn(&str) -> Result<T, String>,
+) -> Result<T, String> {
+    match std::fs::read_to_string(dir.join(name)) {
+        Ok(body) => parse(&body),
+        Err(_) => Ok(T::default()),
     }
 }

@@ -89,10 +89,10 @@ fn mcp_tools_show_the_tool_and_its_server() {
 #[test]
 fn a_refresh_merges_when_it_overlaps_and_replaces_when_it_would_leave_a_hole() {
     let mut t = Transcript::from_page(page(&["a", "b"], false));
-    t.refresh(page(&["b", "c"], true));
+    t.refresh(page(&["b", "c"], true), false);
     assert_eq!(ids(&t), ["a", "b", "c"]);
     assert!(!t.has_more, "what is known about older messages stays");
-    t.refresh(page(&["x", "y"], true));
+    t.refresh(page(&["x", "y"], true), false);
     assert_eq!(ids(&t), ["x", "y"]);
     assert!(t.has_more);
 }

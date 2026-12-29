@@ -7,8 +7,10 @@ use std::sync::mpsc;
 use mahcode_app::loader;
 use mahcode_app::model::api::Client;
 use mahcode_app::model::overview::worker;
+use mahcode_app::model::socket::Socket;
 use mahcode_app::model::source::Source;
-use mahcode_app::ui::{self, Request, State, gallery};
+use mahcode_app::model::store;
+use mahcode_app::ui::{self, State, gallery};
 use rune::{App, AppSpec, Cx, El};
 
 const DEFAULT_URL: &str = "http://127.0.0.1:4040";
@@ -50,21 +52,50 @@ fn main() {
     let args = rune::extra_args();
     if args.iter().any(|a| a == "--gallery") {
         App::new(spec("mahcode gallery", gallery::view))
-            .init(gallery::Gallery::default)
+            .init(gallery::Gallery::new)
             .app_id("mahcode-app-gallery")
             .run();
         return;
     }
     let Options { source, bot } = options(args, std::env::var("MAHCODE_URL").ok());
+    // Without a window nobody is looking: nothing is marked read and nothing is kept.
+    // Not from `args`: Rune takes its own flags out of them.
+    let headless = rune::is_headless();
 
     let (send, requests) = mpsc::channel();
     let mut state = State::new(source.name(), send);
+    let mut saved = None;
+    let daemon = match &source {
+        Source::Daemon(client) => Some(client.base().to_owned()),
+        Source::Fixtures(_) => None,
+    };
+    if let (Some(url), false) = (&daemon, headless) {
+        state.marks_read = true;
+        saved = store::path(url);
+        if let Some(path) = &saved {
+            state.restore(store::load(path));
+            state.persists = true;
+        }
+    }
+    let app = App::new(spec("mahcode", ui::view));
+    if let Some(url) = &daemon {
+        let handle = app.handle();
+        let socket = Socket::start(url, move |incoming| {
+            handle.update(move |state: &mut State, _| state.live(incoming));
+        });
+        match socket {
+            Ok(socket) => state.link = Some(Box::new(move |command| socket.send(command))),
+            Err(error) => eprintln!("no live connection: {error}"),
+        }
+    }
+
     let (command, commands) = mpsc::channel();
     state.overview.connect(command);
     // Saved responses and an asked-for chat are read before the first frame, so a headless
     // snapshot shows them.
-    if matches!(source, Source::Fixtures(_)) || bot.is_some() {
-        state.apply(loader::fetch(&source, Request::Bots));
+    if daemon.is_none() || bot.is_some() {
+        state.retry();
+        loader::serve_pending(&mut state, &requests, &source);
         if let Some(wanted) = &bot {
             let id = state
                 .bots
@@ -90,7 +121,6 @@ fn main() {
         state.retry();
     }
 
-    let app = App::new(spec("mahcode", ui::view));
     let handle = app.handle();
     let (panel, overview_source) = (app.handle(), source.clone());
     std::thread::spawn(move || {
@@ -119,7 +149,7 @@ fn main() {
         });
     });
     std::thread::spawn(move || {
-        loader::run(source, requests, move |reply| {
+        loader::run(source, requests, saved, move |reply| {
             handle.update(move |state: &mut State, _| state.apply(reply));
         });
     });

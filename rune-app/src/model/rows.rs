@@ -1,7 +1,7 @@
 //! What a transcript shows, row by row: which card a message gets, and how a turn's steps fold
 //! into one line. Follows the web app (`Transcript.tsx`, `session/turns.ts`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -24,6 +24,26 @@ pub struct Context<'a> {
     /// Turns the person opened, by their fold key.
     pub open: &'a HashSet<String>,
     pub access: &'a [AccessRequest],
+    /// How far each message the person sent from here got, by id.
+    pub delivery: &'a HashMap<String, Delivery>,
+    /// Messages sent into the running turn that it has not picked up: they close the
+    /// transcript without starting a turn.
+    pub waiting: &'a [Message],
+}
+
+/// Where a message stands until the daemon has it in the chat.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Delivery {
+    Sending,
+    /// Waits for the running turn to take it, or for a compaction or quota to end.
+    Waiting {
+        can_force: bool,
+        forcing: bool,
+        held: bool,
+    },
+    /// The turn ended first: it goes out once the bot is idle.
+    Queued,
+    Failed(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +74,8 @@ pub enum RowKind {
         text: String,
         at: String,
         telegram: bool,
+        /// The message's id and how far it got, while the daemon has not confirmed it.
+        delivery: Option<(String, Delivery)>,
     },
     Worker(WorkerReport, String),
     Ping {
@@ -161,6 +183,9 @@ pub fn rows(messages: &[Message], ctx: &Context, day: impl Fn(&str) -> String) -
             kind: RowKind::Access(request.clone()),
         });
     }
+    for m in ctx.waiting {
+        items.push(item(m, "", user_row(m, ctx, &mut first_origin)));
+    }
     spaced(items, day)
 }
 
@@ -257,6 +282,9 @@ fn turn(
         .as_ref()
         .map(|a| &a.key)
         .or(steps.last().map(|s| &s.key));
+    // While the turn runs the line must not change its key with every new step.
+    let started = messages.first().map(|m| m.id.clone());
+    let fold = if running { started.as_ref() } else { fold };
     if let Some(fold) = fold.filter(|_| running || !steps.is_empty()) {
         let fold = format!("turn:{fold}");
         let open = running || ctx.open.contains(&fold);
@@ -364,6 +392,7 @@ fn user_row(m: &Message, ctx: &Context, first_origin: &mut bool) -> RowKind {
         text: m.content.trim().to_owned(),
         at,
         telegram: m.via.as_deref() == Some("telegram"),
+        delivery: ctx.delivery.get(&m.id).map(|d| (m.id.clone(), d.clone())),
     }
 }
 

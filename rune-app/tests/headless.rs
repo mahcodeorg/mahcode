@@ -1,12 +1,16 @@
 //! The view in Rune's headless runtime, with made-up chats. No window is opened.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 
 use mahcode_app::loader;
+use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
+use mahcode_app::model::wire::{Command, Event, ServerMessage};
 use mahcode_app::ui::{self, Request, State};
-use rune::{App, AppSpec, Env, Runtime};
+use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 
 const WIDE: (f32, f32) = (1200.0, 800.0);
@@ -89,8 +93,9 @@ impl Harness {
     fn serve(&mut self) -> Vec<Request> {
         let asked: Vec<Request> = self.requests.try_iter().collect();
         for request in &asked {
-            let reply = loader::fetch(&self.source, request.clone());
-            self.rt.update(|state, _| state.apply(reply));
+            if let Some(reply) = loader::fetch(&self.source, request.clone()) {
+                self.rt.update(|state, _| state.apply(reply));
+            }
         }
         self.settle();
         asked
@@ -113,10 +118,15 @@ fn selecting_a_bot_opens_its_chat_at_the_bottom() {
     h.open("bot-b1");
     assert_eq!(
         h.serve(),
-        [Request::Messages {
-            session_id: "s1".into(),
-            before: None
-        }]
+        [
+            Request::Branch {
+                session_id: "s1".into()
+            },
+            Request::Messages {
+                session_id: "s1".into(),
+                before: None
+            }
+        ]
     );
 
     let viewport = h.span("chat-s1").expect("chat is shown");
@@ -165,7 +175,7 @@ fn loading_older_messages_keeps_the_visible_message_in_place() {
         .expect("a message is visible");
     let before = h.span(&anchor).unwrap().0;
 
-    let reply = loader::fetch(&h.source, older);
+    let reply = loader::fetch(&h.source, older).unwrap();
     h.rt.update(|state, _| state.apply(reply));
     h.settle();
 
@@ -269,4 +279,85 @@ fn an_unreachable_daemon_is_said_and_retried() {
     rt.click("retry");
     rt.frame(1.0 / 60.0);
     assert_eq!(requests.try_recv(), Ok(Request::Bots));
+}
+
+#[test]
+fn typing_and_return_send_and_the_follow_button_comes_back_to_the_end() {
+    let mut h = Harness::new("send", WIDE);
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let wire = sent.clone();
+    h.rt.update(|state, _| {
+        state.link = Some(Box::new(move |c| wire.borrow_mut().push(c)));
+        state.live(Incoming::Up);
+    });
+    h.open("bot-b1");
+    h.serve();
+    sent.borrow_mut().clear();
+
+    h.open("draft");
+    assert!(h.rt.state.composer_focused);
+    h.rt.ime(Ime::Commit("first".into()));
+    h.rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    h.rt.ime(Ime::Commit("second".into()));
+    h.settle();
+    assert_eq!(h.rt.state.draft.text, "first\nsecond");
+    assert!(sent.borrow().is_empty());
+
+    // Read further up, then send: the view comes to the new message.
+    let (x, y) = h.rt.find("chat-s1").unwrap();
+    for _ in 0..5 {
+        h.rt.wheel(x, y, 300.0);
+        h.settle();
+    }
+    h.open("draft");
+    h.rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    h.settle();
+    assert_eq!(h.rt.state.draft.text, "");
+    assert!(h.rt.state.composer_focused, "typing goes on after sending");
+    let id = match sent.borrow().last() {
+        Some(Command::SendMessage {
+            content,
+            message_id,
+            ..
+        }) => {
+            assert_eq!(content, "first\nsecond");
+            message_id.clone()
+        }
+        other => panic!("not sent: {other:?}"),
+    };
+    let viewport = h.span("chat-s1").unwrap();
+    let row = h.span(&id).expect("the sent message is mounted");
+    assert!(row.1 <= viewport.1 + 0.5, "{row:?} {viewport:?}");
+    assert!(h.rt.find("stop").is_some(), "an empty box offers Stop");
+
+    for _ in 0..5 {
+        h.rt.wheel(x, y, 300.0);
+        h.settle();
+    }
+    assert!(h.rt.find("jump").is_none(), "nothing new arrived yet");
+    h.rt.update(|state, _| {
+        state.live(Incoming::Messages(vec![ServerMessage::Event(
+            Event::TokenDelta {
+                session_id: "s1".into(),
+                message_id: "reply".into(),
+                delta: "An answer.".into(),
+            },
+        )]))
+    });
+    h.settle();
+    assert!(h.span("reply").is_none_or(|(top, _)| top > viewport.1));
+    h.open("jump");
+    let viewport = h.span("chat-s1").unwrap();
+    let reply = h.span("reply").expect("at the end");
+    assert!(reply.1 <= viewport.1 + 0.5, "{reply:?} {viewport:?}");
+    assert!(h.rt.find("jump").is_none());
 }

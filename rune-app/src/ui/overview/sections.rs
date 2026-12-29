@@ -169,7 +169,7 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme) -> El {
     {
         body = body.child(kit::note(theme, words, theme.muted));
     }
-    let model = details
+    let model = bot
         .selected_model
         .as_deref()
         .map_or_else(|| "Default".to_owned(), |id| text::model_name(id, models));

@@ -1,0 +1,529 @@
+//! What the live connection brings, applied to the state.
+
+use std::collections::HashSet;
+
+use super::state::{Attention, Chat, Request, State};
+use crate::model::outbox::SendState;
+use crate::model::socket::Incoming;
+use crate::model::types::{Message, Role, ToolCall};
+use crate::model::wire::{Command, Event, ServerMessage};
+
+/// What a batch of messages left to be done once.
+#[derive(Default)]
+struct After {
+    /// Chats whose rows changed.
+    rebuild: HashSet<String>,
+    /// Chats to read again.
+    reload: HashSet<String>,
+    bots: bool,
+    /// The overview's list of sessions changed.
+    sessions: bool,
+    save: bool,
+}
+
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+
+impl State {
+    pub fn live(&mut self, incoming: Incoming) {
+        match incoming {
+            Incoming::Up => self.connected(),
+            Incoming::Down => self.disconnected(),
+            Incoming::Messages(messages) => {
+                let mut after = After::default();
+                for message in messages {
+                    self.server(message, &mut after);
+                }
+                self.finish(after);
+            }
+        }
+    }
+
+    /// The chats on screen that may be read: the bot's, and a managed one in front of it.
+    fn watched(&self) -> Vec<String> {
+        let own = self.bot().filter(|b| !b.private);
+        let managed = self.managed.as_ref().filter(|id| {
+            let session = self.overview.store.session(id);
+            session.is_some_and(|s| !s.private)
+        });
+        own.map(|b| b.session_id.clone())
+            .into_iter()
+            .chain(managed.cloned())
+            .collect()
+    }
+
+    /// Tells the daemon which chats to stream.
+    pub(super) fn watch(&self) {
+        if let Some(link) = &self.link {
+            link(Command::Watch {
+                session_ids: self.watched(),
+            });
+        }
+    }
+
+    fn connected(&mut self) {
+        self.online = true;
+        let back = std::mem::take(&mut self.lost);
+        self.watch();
+        if !back {
+            return;
+        }
+        // Events were missed: read again what they would have said.
+        self.ask(Request::Bots);
+        self.ask(Request::BotOrder);
+        for chat in self.chats.values_mut() {
+            // The daemon sends what still waits again, for the chat it watches.
+            chat.waiting.clear();
+            chat.retrying = None;
+            chat.stopping = false;
+        }
+        for session_id in self.watched() {
+            self.rebuild(&session_id);
+            self.reload(&session_id);
+        }
+    }
+
+    fn disconnected(&mut self) {
+        self.online = false;
+        self.lost = true;
+        self.outbox.disconnected();
+        for (session_id, chat) in &mut self.chats {
+            chat.rebuild(session_id, &self.bots, &self.outbox, &self.overview.store);
+        }
+        self.save();
+    }
+
+    fn finish(&mut self, after: After) {
+        if after.bots {
+            self.ask(Request::Bots);
+        }
+        if after.sessions {
+            self.overview_sessions_changed();
+        }
+        for session_id in &after.rebuild {
+            if let Some(chat) = self.chats.get_mut(session_id) {
+                chat.unseen |= !chat.at_bottom;
+            }
+            self.rebuild(session_id);
+        }
+        self.settle_running();
+        for session_id in &after.reload {
+            self.reload(session_id);
+        }
+        self.send_queued();
+        if after.save {
+            self.save();
+        }
+    }
+
+    /// The daemon stored the message: it is part of the chat now.
+    fn accepted(&mut self, id: &str, after: &mut After) {
+        let Some(out) = self.outbox.take(id) else {
+            return;
+        };
+        let chat = self.chats.entry(out.session_id.clone()).or_default();
+        if !chat.transcript.contains(id) {
+            chat.transcript.merge_latest(vec![out.message()]);
+        }
+        after.rebuild.insert(out.session_id);
+        after.save = true;
+    }
+
+    fn server(&mut self, message: ServerMessage, after: &mut After) {
+        match message {
+            ServerMessage::MessageAccepted { message_id } => self.accepted(&message_id, after),
+            ServerMessage::SteerAccepted { steer_id } => {
+                if let Some(m) = self.outbox.get_mut(&steer_id) {
+                    m.state = SendState::Steering;
+                    after.rebuild.insert(m.session_id.clone());
+                }
+            }
+            ServerMessage::SteerRejected { steer_id, .. } => {
+                if let Some(m) = self.outbox.get_mut(&steer_id) {
+                    m.state = SendState::Queued;
+                    after.rebuild.insert(m.session_id.clone());
+                    after.save = true;
+                }
+            }
+            ServerMessage::Watching { session_ids } => {
+                // Anything that happened before this point has to be read.
+                after.reload.extend(session_ids);
+            }
+            ServerMessage::Error { message } => {
+                // It answers a command, and commands only name the bot's own session.
+                let Some(open) = self.own_session_id() else {
+                    return;
+                };
+                for m in &mut self.outbox.items {
+                    if m.session_id == open && m.state == SendState::Sending {
+                        m.state = SendState::Failed(message.clone());
+                        after.save = true;
+                    }
+                }
+                if let Some(chat) = self.chats.get_mut(&open) {
+                    chat.failure = Some(message);
+                    after.rebuild.insert(open);
+                }
+            }
+            ServerMessage::PermissionRequested {
+                session_id,
+                prompt_session_id,
+                call_id,
+                tool_name,
+                canonical_target,
+                detail,
+            } => {
+                let at = if self.chats.contains_key(&prompt_session_id) {
+                    prompt_session_id
+                } else {
+                    session_id
+                };
+                if let Some(chat) = self.chats.get_mut(&at) {
+                    chat.attention = Some(Attention::Permission {
+                        call_id,
+                        tool: tool_name,
+                        target: detail.unwrap_or(canonical_target),
+                    });
+                }
+            }
+            ServerMessage::Event(event) => self.event(event, after),
+            ServerMessage::Pong | ServerMessage::Other => {}
+        }
+    }
+
+    /// The loaded chat an event is about, with output expected to follow its end.
+    fn streaming(&mut self, session_id: &str, after: &mut After) -> Option<&mut Chat> {
+        // A message still unconfirmed is evidently stored once its turn produces output.
+        let pending: Vec<String> = self
+            .outbox
+            .of(session_id)
+            .filter(|m| !m.steer && m.state == SendState::Sending)
+            .map(|m| m.id.clone())
+            .collect();
+        for id in pending {
+            self.accepted(&id, after);
+        }
+        let chat = self.chats.get_mut(session_id)?;
+        chat.retrying = None;
+        after.rebuild.insert(session_id.to_owned());
+        Some(chat)
+    }
+
+    fn bot_of(&mut self, session_id: &str) -> Option<&mut crate::model::types::Bot> {
+        self.bots.iter_mut().find(|b| b.session_id == session_id)
+    }
+
+    fn event(&mut self, event: Event, after: &mut After) {
+        match event {
+            Event::TokenDelta {
+                session_id,
+                message_id,
+                delta,
+            } => {
+                if let Some(chat) = self.streaming(&session_id, after) {
+                    chat.transcript
+                        .step_mut(&message_id, &now())
+                        .content
+                        .push_str(&delta);
+                }
+            }
+            Event::ThinkingDelta {
+                session_id,
+                message_id,
+                delta,
+            } => {
+                if let Some(chat) = self.streaming(&session_id, after) {
+                    chat.transcript
+                        .step_mut(&message_id, &now())
+                        .thinking
+                        .get_or_insert_default()
+                        .push_str(&delta);
+                }
+            }
+            Event::ToolStarted {
+                session_id,
+                message_id,
+                call_id,
+                tool_name,
+                arguments,
+            } => {
+                if let Some(chat) = self.streaming(&session_id, after) {
+                    let step = chat.transcript.step_mut(&message_id, &now());
+                    tool_started(step, call_id, tool_name, arguments.unwrap_or_default());
+                }
+            }
+            Event::ToolCompleted {
+                session_id,
+                call_id,
+                is_error,
+                output,
+                ..
+            } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    if chat
+                        .attention
+                        .as_ref()
+                        .is_some_and(|a| a.call_id() == call_id)
+                    {
+                        chat.attention = None;
+                    }
+                    if chat
+                        .transcript
+                        .complete_tool(&call_id, is_error, output.as_deref())
+                    {
+                        after.rebuild.insert(session_id);
+                    }
+                }
+            }
+            Event::ProviderRetry {
+                session_id,
+                message_id,
+                attempt,
+                max_retries,
+                error,
+                retry_in_seconds,
+            } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    // The partial answer is thrown away and asked for again.
+                    if chat.transcript.contains(&message_id) {
+                        let step = chat.transcript.step_mut(&message_id, "");
+                        step.content.clear();
+                        step.thinking = None;
+                        step.tool_calls.clear();
+                    }
+                    chat.retrying = Some(format!(
+                        "Retry {attempt} of {max_retries} in {retry_in_seconds} s: {error}"
+                    ));
+                    after.rebuild.insert(session_id);
+                }
+            }
+            Event::QuestionRequested {
+                session_id,
+                call_id,
+                question,
+                options,
+            } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.attention = Some(Attention::Question {
+                        call_id,
+                        question,
+                        options: options.into_iter().map(|o| o.label).collect(),
+                    });
+                }
+                after.bots |= self.bot_of(&session_id).is_some();
+            }
+            Event::SessionStatusChanged { session_id, status } => {
+                after.sessions = true;
+                let running = status == "running";
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.stopping = false;
+                    chat.retrying = None;
+                    if running {
+                        chat.failure = None;
+                        chat.attention = None;
+                    } else {
+                        // Only messages held for a compaction or quota outlive a run.
+                        chat.waiting.retain(|m| m.held());
+                        after.rebuild.insert(session_id.clone());
+                        after.reload.insert(session_id.clone());
+                    }
+                }
+                if let Some(bot) = self.bot_of(&session_id) {
+                    bot.status = status;
+                    bot.compacting &= running;
+                    bot.summarizing &= running;
+                    after.bots = true;
+                }
+                if !running {
+                    self.mark_read_if_open(&session_id);
+                }
+            }
+            Event::TurnCompleted { session_id } => {
+                if self.chats.contains_key(&session_id) {
+                    after.reload.insert(session_id.clone());
+                }
+                self.mark_read_if_open(&session_id);
+            }
+            Event::ErrorOccurred {
+                session_id: Some(session_id),
+                message,
+            } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.failure = Some(message);
+                    after.rebuild.insert(session_id.clone());
+                    after.reload.insert(session_id.clone());
+                }
+                after.bots |= self.bot_of(&session_id).is_some();
+            }
+            Event::ErrorOccurred { .. } => {}
+            Event::MessageAdded {
+                session_id,
+                message_id,
+                role,
+                content,
+            } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    let step = chat.transcript.step_mut(&message_id, &now());
+                    step.role = match role.as_str() {
+                        "user" => Role::User,
+                        "system" => Role::System,
+                        _ => Role::Assistant,
+                    };
+                    step.content = content;
+                    after.rebuild.insert(session_id.clone());
+                }
+                self.mark_read_if_open(&session_id);
+            }
+            Event::UserMessageAdded {
+                session_id,
+                message_id,
+                content,
+                origin_session_id,
+                origin_title,
+                via,
+            } => {
+                self.accepted(&message_id, after);
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.waiting.retain(|m| m.id != message_id);
+                    if !chat.transcript.contains(&message_id) {
+                        chat.transcript.merge_latest(vec![Message {
+                            id: message_id,
+                            role: Role::User,
+                            content,
+                            created_at: now(),
+                            origin_session_id,
+                            origin_title,
+                            via,
+                            ..Message::default()
+                        }]);
+                    }
+                    after.rebuild.insert(session_id);
+                }
+            }
+            Event::WaitingMessagesChanged {
+                session_id,
+                messages,
+                taken,
+            } => {
+                for id in &taken {
+                    self.accepted(id, after);
+                }
+                // A managed session is read only: nothing of its queue is offered.
+                let own = self.bot_of(&session_id).is_some();
+                if let Some(chat) = self.chats.get_mut(&session_id).filter(|_| own) {
+                    for entry in chat.waiting.iter().filter(|m| taken.contains(&m.id)) {
+                        if !chat.transcript.contains(&entry.id) {
+                            let mut message =
+                                crate::model::outbox::Outgoing::waiting_message(entry);
+                            message.created_at = now();
+                            chat.transcript.merge_latest(vec![message]);
+                        }
+                    }
+                    chat.waiting = messages;
+                    after.rebuild.insert(session_id);
+                }
+            }
+            Event::SessionSummaryProgress { session_id, words } => {
+                if let (Some(chat), Some(words)) = (self.chats.get_mut(&session_id), words) {
+                    chat.summary_words = words;
+                }
+            }
+            Event::CompactionStarted { session_id } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.summary_words = 0;
+                }
+                if let Some(bot) = self.bot_of(&session_id) {
+                    bot.compacting = true;
+                }
+            }
+            Event::CompactionCompleted { session_id } => {
+                if let Some(bot) = self.bot_of(&session_id) {
+                    bot.compacting = false;
+                    after.bots = true;
+                }
+                if self.chats.contains_key(&session_id) {
+                    after.reload.insert(session_id);
+                }
+            }
+            Event::SessionMigrationStarted { session_id } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.summary_words = 0;
+                }
+                if let Some(bot) = self.bot_of(&session_id) {
+                    bot.summarizing = true;
+                }
+            }
+            Event::SessionMigrationFinished { session_id } => {
+                if let Some(bot) = self.bot_of(&session_id) {
+                    bot.summarizing = false;
+                    after.bots = true;
+                }
+                if self.chats.contains_key(&session_id) {
+                    after.reload.insert(session_id);
+                }
+            }
+            Event::SessionHistoryChanged { session_id } => {
+                if self.chats.contains_key(&session_id) {
+                    after.reload.insert(session_id);
+                }
+            }
+            Event::SessionReadChanged { session_id, unread } => {
+                if let Some(bot) = self.bot_of(&session_id) {
+                    bot.unread = unread;
+                }
+            }
+            Event::SessionModelChanged {
+                session_id,
+                selected_model,
+            } => {
+                if let Some(bot) = self.bot_of(&session_id) {
+                    bot.selected_model = selected_model;
+                }
+            }
+            Event::SessionRenamed { session_id }
+            | Event::SessionDeleted { session_id }
+            | Event::SessionAttentionChanged { session_id } => {
+                after.sessions = true;
+                after.bots |= self.bot_of(&session_id).is_some();
+            }
+            // A new bot comes with a new session.
+            Event::SessionCreated { .. } => {
+                after.bots = true;
+                after.sessions = true;
+            }
+            Event::BotAccessChanged { session_id } => {
+                after.bots = true;
+                if let Some(bot) = self.bots.iter().find(|b| b.session_id == session_id) {
+                    self.ask(Request::Access {
+                        bot_id: bot.id.clone(),
+                        session_id,
+                    });
+                }
+            }
+            Event::UiStateChanged {} => self.ask(Request::BotOrder),
+            Event::Other => {}
+        }
+    }
+}
+
+fn tool_started(
+    step: &mut Message,
+    call_id: String,
+    tool_name: String,
+    arguments: serde_json::Value,
+) {
+    // A second report of the same call carries fuller arguments.
+    if let Some(call) = step.tool_calls.iter_mut().find(|c| c.id == call_id) {
+        if !arguments.is_null() {
+            call.arguments = arguments;
+        }
+        return;
+    }
+    step.tool_calls.push(ToolCall {
+        id: call_id,
+        tool_name,
+        arguments,
+        ..ToolCall::default()
+    });
+}

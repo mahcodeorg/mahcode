@@ -39,7 +39,7 @@ fn synthetic_state(projects: usize, bots: usize, sessions: usize) -> State {
             ..Default::default()
         };
         bot.details.project_id = format!("proj-{:02}", i % projects);
-        bot.details.selected_model = Some(
+        bot.selected_model = Some(
             match i % 4 {
                 0 => "claude-code/opus#medium",
                 1 => "google/gemini-4-neon",

@@ -89,7 +89,6 @@ pub fn bot_row_el(
 
     let role = bot_role(bot);
     let model_id = bot
-        .details
         .selected_model
         .as_deref()
         .or_else(|| session.and_then(|x| x.selected_model.as_deref()));

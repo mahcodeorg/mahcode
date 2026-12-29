@@ -1,9 +1,9 @@
-//! Read-only HTTP access to the daemon's chats. Only `GET` requests are made here; the few
-//! actions of the bot overview are in [`super::overview::api`].
+//! HTTP access to the daemon's chats: reads, and marking a chat as read. The few actions of
+//! the bot overview are in [`super::overview::api`].
 
 use std::time::Duration;
 
-use super::types::{AccessRequest, Bot, Message, Page};
+use super::types::{AccessRequest, Bot, Message, Model, Page};
 
 /// How many messages one page asks for.
 pub const PAGE_SIZE: usize = 60;
@@ -25,6 +25,32 @@ pub fn parse_access(body: &str) -> Result<Vec<AccessRequest>, String> {
     serde_json::from_str::<Access>(body)
         .map(|a| a.requests)
         .map_err(|e| format!("unexpected access response: {e}"))
+}
+
+pub fn parse_bot_order(body: &str) -> Result<Vec<String>, String> {
+    #[derive(serde::Deserialize)]
+    struct UiState {
+        #[serde(default)]
+        bot_order: Vec<String>,
+    }
+    serde_json::from_str::<UiState>(body)
+        .map(|s| s.bot_order)
+        .map_err(|e| format!("unexpected UI state response: {e}"))
+}
+
+pub fn parse_branch(body: &str) -> Result<Option<String>, String> {
+    #[derive(serde::Deserialize)]
+    struct Git {
+        #[serde(default)]
+        current_branch: Option<String>,
+    }
+    serde_json::from_str::<Git>(body)
+        .map(|g| g.current_branch)
+        .map_err(|e| format!("unexpected git response: {e}"))
+}
+
+pub fn parse_models(body: &str) -> Result<Vec<Model>, String> {
+    serde_json::from_str(body).map_err(|e| format!("unexpected models response: {e}"))
 }
 
 /// Path and query of one history page; `before` is the oldest message already held.
@@ -75,6 +101,31 @@ impl Client {
             .read_to_string()
             .map_err(|e| e.to_string())?;
         Ok((body, has_more))
+    }
+
+    /// Tells the daemon the person has seen this chat.
+    pub fn mark_read(&self, session_id: &str) -> Result<(), String> {
+        let url = format!("{}/api/sessions/{session_id}/read", self.base);
+        self.agent
+            .post(&url)
+            .send_empty()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The order the person arranged the bots in, from the shared UI state.
+    pub fn bot_order(&self) -> Result<Vec<String>, String> {
+        parse_bot_order(&self.get("/api/ui-state")?.0)
+    }
+
+    /// The branch a chat's folder is on; `None` outside a repository.
+    pub fn branch(&self, session_id: &str) -> Result<Option<String>, String> {
+        parse_branch(&self.get(&format!("/api/sessions/{session_id}/git"))?.0)
+    }
+
+    /// The models' names, by id.
+    pub fn models(&self) -> Result<Vec<Model>, String> {
+        parse_models(&self.get("/api/models")?.0)
     }
 
     pub fn bots(&self) -> Result<Vec<Bot>, String> {

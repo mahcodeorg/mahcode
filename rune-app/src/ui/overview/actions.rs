@@ -9,7 +9,7 @@ use crate::model::overview::worker::{Command, Message};
 use crate::model::types::Bot;
 use crate::ui::State;
 
-/// The web hears of these as events; until the app does, the open panel reads them again.
+/// Live events ask for the sessions sooner; polling covers the rest and a lost connection.
 const SESSIONS_EVERY: Duration = Duration::from_secs(5);
 const EVENTS_EVERY: Duration = Duration::from_secs(30);
 /// The web's quota poll.
@@ -17,7 +17,7 @@ const QUOTA_EVERY: Duration = Duration::from_secs(120);
 
 /// The quota meter that applies to the bot's model.
 pub fn quota_want(bot: &Bot, force: bool) -> Option<Want> {
-    let model = bot.details.selected_model.as_deref()?;
+    let model = bot.selected_model.as_deref()?;
     let provider = Provider::of(model)?;
     Some(Want::Quota {
         provider,
@@ -185,6 +185,13 @@ impl State {
         {
             self.overview.said = None;
             self.overview.send(Command::Act(Act::CheckMailbox(id)));
+        }
+    }
+
+    /// The daemon said a session changed: read the list now instead of at the next poll.
+    pub(in crate::ui) fn overview_sessions_changed(&mut self) {
+        if self.overview.watching.is_some() || self.managed.is_some() {
+            self.request(Want::Sessions);
         }
     }
 

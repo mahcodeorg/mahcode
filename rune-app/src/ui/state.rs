@@ -1,0 +1,664 @@
+//! The app's state: what is loaded, what it asks the loader for, and how replies land. Chats,
+//! drafts, sending and streaming are keyed by session id, so any session can be the open chat.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::Sender;
+
+use rune::TextEdit;
+
+use super::{overview, sidebar, time};
+use crate::model::outbox::{Outbox, Outgoing, SendState};
+use crate::model::overview::store::Store;
+use crate::model::rows::{self, Delivery, Row};
+use crate::model::store::Saved;
+use crate::model::transcript::Transcript;
+use crate::model::types::{AccessRequest, Bot, Model, Page};
+use crate::model::wire::{Command, WaitingMessage};
+
+/// Something to read or keep, off the UI thread.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    Bots,
+    BotOrder,
+    Models,
+    /// The branch of a chat's folder.
+    Branch {
+        session_id: String,
+    },
+    /// A personal bot's folder requests.
+    Access {
+        bot_id: String,
+        session_id: String,
+    },
+    Messages {
+        session_id: String,
+        before: Option<String>,
+    },
+    MarkRead {
+        session_id: String,
+    },
+    Save(Saved),
+}
+
+/// What came back.
+#[derive(Debug)]
+pub enum Reply {
+    Bots(Result<Vec<Bot>, String>),
+    BotOrder(Result<Vec<String>, String>),
+    Models(Result<Vec<Model>, String>),
+    Branch {
+        session_id: String,
+        branch: Result<Option<String>, String>,
+    },
+    Access {
+        session_id: String,
+        requests: Result<Vec<AccessRequest>, String>,
+    },
+    Messages {
+        session_id: String,
+        before: Option<String>,
+        page: Result<Page, String>,
+    },
+}
+
+/// What the bot waits for the person to answer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Attention {
+    Question {
+        call_id: String,
+        question: String,
+        options: Vec<String>,
+    },
+    Permission {
+        call_id: String,
+        tool: String,
+        target: String,
+    },
+}
+
+impl Attention {
+    pub fn call_id(&self) -> &str {
+        match self {
+            Attention::Question { call_id, .. } | Attention::Permission { call_id, .. } => call_id,
+        }
+    }
+}
+
+/// One chat as far as it is loaded.
+pub struct Chat {
+    pub transcript: Transcript,
+    pub rows: Vec<Row>,
+    pub loaded: bool,
+    pub loading: bool,
+    /// Something changed while the latest page was being read: read it once more.
+    pub stale: bool,
+    pub error: Option<String>,
+    /// Bumped whenever rows are inserted or replaced, so the list rereads their keys.
+    pub revision: u64,
+    /// Turns the person opened.
+    pub open_turns: HashSet<String>,
+    pub access: Vec<AccessRequest>,
+    /// The daemon's list of messages the running turn has not taken.
+    pub waiting: Vec<WaitingMessage>,
+    pub attention: Option<Attention>,
+    /// What a failed model request says while it waits to be repeated.
+    pub retrying: Option<String>,
+    /// The last error the turn ended with.
+    pub failure: Option<String>,
+    /// Words a summary has produced so far.
+    pub summary_words: u64,
+    pub branch: Option<String>,
+    /// Stop was pressed and the daemon has not said it stopped yet.
+    pub stopping: bool,
+    /// The view shows the end of the chat.
+    pub at_bottom: bool,
+    /// Something arrived while the view was scrolled up.
+    pub unseen: bool,
+    /// The daemon was working on the last turn when the rows were built.
+    pub(super) running: bool,
+}
+
+impl Default for Chat {
+    fn default() -> Chat {
+        Chat {
+            transcript: Transcript::default(),
+            rows: Vec::new(),
+            loaded: false,
+            loading: false,
+            stale: false,
+            error: None,
+            revision: 0,
+            open_turns: HashSet::new(),
+            access: Vec::new(),
+            waiting: Vec::new(),
+            attention: None,
+            retrying: None,
+            failure: None,
+            summary_words: 0,
+            branch: None,
+            stopping: false,
+            at_bottom: true,
+            unseen: false,
+            running: false,
+        }
+    }
+}
+
+impl Chat {
+    pub(super) fn rebuild(
+        &mut self,
+        session_id: &str,
+        bots: &[Bot],
+        outbox: &Outbox,
+        store: &Store,
+    ) {
+        self.running = is_running(session_id, bots, outbox, store);
+        let mut delivery = HashMap::new();
+        let mut waiting = Vec::new();
+        let mut pending = 0;
+        let held = self.transcript.messages.len();
+        for m in outbox.of(session_id) {
+            if self.transcript.contains(&m.id) {
+                continue;
+            }
+            let state = match &m.state {
+                SendState::Sending => Delivery::Sending,
+                SendState::Steering => Delivery::Waiting {
+                    can_force: false,
+                    forcing: false,
+                    held: false,
+                },
+                SendState::Queued => Delivery::Queued,
+                SendState::Failed(why) => Delivery::Failed(why.clone()),
+            };
+            delivery.insert(m.id.clone(), state);
+            if m.steer || matches!(m.state, SendState::Queued | SendState::Steering) {
+                waiting.push(m.message());
+            } else {
+                self.transcript.messages.push(m.message());
+                pending += 1;
+            }
+        }
+        for entry in &self.waiting {
+            if self.transcript.contains(&entry.id) {
+                continue;
+            }
+            let failed = matches!(delivery.get(&entry.id), Some(Delivery::Failed(_)));
+            if !failed {
+                delivery.insert(
+                    entry.id.clone(),
+                    Delivery::Waiting {
+                        can_force: entry.can_force,
+                        forcing: entry.forcing,
+                        held: entry.held(),
+                    },
+                );
+            }
+            if !waiting.iter().any(|m| m.id == entry.id) {
+                waiting.push(Outgoing::waiting_message(entry));
+            }
+        }
+        let context = rows::Context {
+            bots,
+            session_id,
+            running: self.running,
+            open: &self.open_turns,
+            access: &self.access,
+            delivery: &delivery,
+            waiting: &waiting,
+        };
+        self.rows = rows::rows(&self.transcript.messages, &context, time::day_key);
+        debug_assert_eq!(self.transcript.messages.len(), held + pending);
+        self.transcript.messages.truncate(held);
+        self.revision += 1;
+    }
+}
+
+/// A turn is under way: the daemon says so, or a message that starts one is on its way.
+/// The bots list speaks for a bot's own chat, the overview for a session a bot manages.
+pub(super) fn is_running(session_id: &str, bots: &[Bot], outbox: &Outbox, store: &Store) -> bool {
+    let daemon = match bots.iter().find(|b| b.session_id == session_id) {
+        Some(bot) => bot.running(),
+        None => store.session(session_id).is_some_and(|s| s.running()),
+    };
+    daemon
+        || outbox
+            .of(session_id)
+            .any(|m| !m.steer && m.state == SendState::Sending)
+}
+
+pub struct State {
+    pub bots: Vec<Bot>,
+    pub bots_loaded: bool,
+    pub bots_error: Option<String>,
+    /// The bots' arranged order, by id.
+    pub bot_order: Vec<String>,
+    pub models: Vec<Model>,
+    /// The selected bot's id.
+    pub selected: Option<String>,
+    /// A session the selected bot manages, open instead of the bot's own chat. It is read only.
+    pub managed: Option<String>,
+    pub overview: overview::Overview,
+    pub sidebar: sidebar::SidebarUi,
+    /// By session id.
+    pub chats: HashMap<String, Chat>,
+    /// Rows the person opened.
+    pub expanded: HashSet<String>,
+    /// The open chat's unsent text.
+    pub draft: TextEdit,
+    pub composer_focused: bool,
+    /// Unsent text of the other chats, by session id.
+    pub drafts: HashMap<String, String>,
+    pub outbox: Outbox,
+    /// The live connection is up.
+    pub online: bool,
+    /// It was up and broke, or never came up.
+    pub lost: bool,
+    /// Commands for the live connection; none without a daemon.
+    pub link: Option<Box<dyn Fn(Command)>>,
+    /// Looking at a chat in a focused window marks it read.
+    pub marks_read: bool,
+    pub focused: bool,
+    /// Drafts and unconfirmed messages are written to disk.
+    pub persists: bool,
+    /// Named in the "cannot reach" screen.
+    pub source_name: String,
+    /// `None` follows the system.
+    pub dark: Option<bool>,
+    requests: Sender<Request>,
+}
+
+impl State {
+    pub fn new(source_name: String, requests: Sender<Request>) -> State {
+        State {
+            bots: Vec::new(),
+            bots_loaded: false,
+            bots_error: None,
+            bot_order: Vec::new(),
+            models: Vec::new(),
+            selected: None,
+            managed: None,
+            overview: overview::Overview::default(),
+            sidebar: sidebar::SidebarUi::default(),
+            chats: HashMap::new(),
+            expanded: HashSet::new(),
+            draft: TextEdit::default(),
+            composer_focused: false,
+            drafts: HashMap::new(),
+            outbox: Outbox::default(),
+            online: false,
+            lost: false,
+            link: None,
+            marks_read: false,
+            focused: false,
+            persists: false,
+            source_name,
+            dark: None,
+            requests,
+        }
+    }
+
+    pub(super) fn ask(&self, request: Request) {
+        // The loader outlives the window; a failed send only happens while quitting.
+        let _ = self.requests.send(request);
+    }
+
+    pub fn bot(&self) -> Option<&Bot> {
+        let id = self.selected.as_deref()?;
+        self.bots.iter().find(|b| b.id == id)
+    }
+
+    /// The selected bot's own session: where its draft, sending and Stop go.
+    pub fn own_session_id(&self) -> Option<String> {
+        self.bot().map(|b| b.session_id.clone())
+    }
+
+    /// The session whose transcript is in front.
+    pub fn chat_id(&self) -> Option<String> {
+        self.managed.clone().or_else(|| self.own_session_id())
+    }
+
+    pub fn running(&self, session_id: &str) -> bool {
+        is_running(session_id, &self.bots, &self.outbox, &self.overview.store)
+    }
+
+    pub fn chat(&self) -> Option<&Chat> {
+        self.chats.get(&self.chat_id()?)
+    }
+
+    pub fn retry(&mut self) {
+        self.bots_error = None;
+        self.ask(Request::Bots);
+        self.ask(Request::BotOrder);
+        self.ask(Request::Models);
+    }
+
+    pub fn restore(&mut self, saved: Saved) {
+        self.drafts = saved.drafts.into_iter().collect();
+        self.outbox.items = saved.outbox;
+    }
+
+    pub(super) fn save(&self) {
+        if !self.persists {
+            return;
+        }
+        let mut saved = Saved {
+            drafts: self.drafts.clone().into_iter().collect(),
+            outbox: self.outbox.items.clone(),
+        };
+        if let Some(session_id) = self.own_session_id() {
+            saved.drafts.insert(session_id, self.draft.text.clone());
+        }
+        saved.drafts.retain(|_, text| !text.is_empty());
+        self.ask(Request::Save(saved));
+    }
+
+    /// Parks the open chat's draft and takes up `session_id`'s.
+    fn swap_draft(&mut self, session_id: Option<&str>) {
+        if let Some(open) = self.own_session_id() {
+            self.drafts.insert(open, self.draft.text.clone());
+        }
+        let text = session_id.and_then(|id| self.drafts.remove(id));
+        self.draft = TextEdit::new(text.unwrap_or_default());
+    }
+
+    /// Opens a bot's chat and reads its latest page; an already loaded chat shows meanwhile.
+    pub fn select(&mut self, bot_id: &str) {
+        let Some(bot) = self.bots.iter().find(|b| b.id == bot_id) else {
+            return;
+        };
+        let (session_id, private) = (bot.session_id.clone(), bot.private);
+        let opened = self.selected.as_deref() != Some(bot_id);
+        let was_managed = self.managed.take().is_some();
+        if opened {
+            self.overview.list_open = false;
+            self.overview.deleting = None;
+            self.swap_draft(Some(&session_id));
+            self.selected = Some(bot_id.to_owned());
+        }
+        // A private chat is never asked for.
+        if private {
+            self.watch();
+            return;
+        }
+        if opened {
+            if self.bot().is_some_and(Bot::personal) {
+                self.ask(Request::Access {
+                    bot_id: bot_id.to_owned(),
+                    session_id: session_id.clone(),
+                });
+            }
+            self.ask(Request::Branch {
+                session_id: session_id.clone(),
+            });
+        }
+        let chat = self.chats.entry(session_id.clone()).or_default();
+        if opened {
+            chat.at_bottom = true;
+            chat.unseen = false;
+        }
+        if opened || !chat.loaded || chat.error.is_some() {
+            chat.error = None;
+            self.reload(&session_id);
+        }
+        if opened || was_managed {
+            self.watch();
+            self.mark_read_if_unread();
+        }
+    }
+
+    /// Opens a managed session over the bot's chat, which keeps its place underneath.
+    pub fn open_managed(&mut self, session_id: &str) {
+        let Some(private) = self
+            .overview
+            .store
+            .session(session_id)
+            .or_else(|| self.sidebar.store.session(session_id))
+            .map(|s| s.private)
+        else {
+            return;
+        };
+        self.overview.list_open = false;
+        // A panel over the chat would hide what was asked for.
+        self.overview.set_open(overview::Place::Over, false);
+        self.managed = Some(session_id.to_owned());
+        // A private chat is never asked for.
+        if !private {
+            self.read_chat(session_id);
+        }
+        self.watch();
+    }
+
+    /// Back to the bot.
+    pub fn close_managed(&mut self) {
+        self.managed = None;
+        self.watch();
+        self.mark_read_if_unread();
+    }
+
+    /// Reads a chat's latest page; what is loaded shows meanwhile.
+    pub(super) fn read_chat(&mut self, session_id: &str) {
+        let chat = self.chats.entry(session_id.to_owned()).or_default();
+        chat.error = None;
+        self.reload(session_id);
+    }
+
+    pub fn reload_chat(&mut self) {
+        if let Some(id) = self.chat_id() {
+            self.read_chat(&id);
+        }
+    }
+
+    /// Reads a chat's latest page again.
+    pub(super) fn reload(&mut self, session_id: &str) {
+        let Some(chat) = self.chats.get_mut(session_id) else {
+            return;
+        };
+        if chat.loading {
+            chat.stale = true;
+            return;
+        }
+        chat.loading = true;
+        self.ask(Request::Messages {
+            session_id: session_id.to_owned(),
+            before: None,
+        });
+    }
+
+    /// Back to the list, in the one-column layout.
+    pub fn deselect(&mut self) {
+        self.swap_draft(None);
+        self.selected = None;
+        self.managed = None;
+        self.watch();
+    }
+
+    /// Asks for the page before the oldest loaded message, once at a time.
+    pub fn load_older(&mut self) -> bool {
+        self.chat_id().is_some_and(|id| self.load_older_of(&id))
+    }
+
+    /// The same for one chat: the bot's stays laid out under a managed session.
+    pub(super) fn load_older_of(&mut self, session_id: &str) -> bool {
+        let Some(chat) = self.chats.get_mut(session_id) else {
+            return false;
+        };
+        if chat.loading || !chat.loaded || chat.error.is_some() || !chat.transcript.has_more {
+            return false;
+        }
+        let before = chat.transcript.oldest_id().map(str::to_owned);
+        chat.loading = true;
+        self.ask(Request::Messages {
+            session_id: session_id.to_owned(),
+            before,
+        });
+        true
+    }
+
+    /// Retries an older page that failed.
+    pub fn retry_older(&mut self) {
+        if let Some(chat) = self.chat_id().and_then(|id| self.chats.get_mut(&id)) {
+            chat.error = None;
+        }
+        self.load_older();
+    }
+
+    /// Opens the chat of the bot that owns `session_id`, as a card's arrow does.
+    pub fn open_session(&mut self, session_id: &str) {
+        if let Some(id) = self
+            .bots
+            .iter()
+            .find(|b| b.session_id == session_id)
+            .map(|b| b.id.clone())
+        {
+            self.select(&id);
+        } else {
+            self.open_managed(session_id);
+        }
+    }
+
+    pub(super) fn rebuild(&mut self, session_id: &str) {
+        if let Some(chat) = self.chats.get_mut(session_id) {
+            chat.rebuild(session_id, &self.bots, &self.outbox, &self.overview.store);
+        }
+    }
+
+    /// Rebuilds the chats whose running state is no longer what their rows were built from.
+    pub(super) fn settle_running(&mut self) {
+        for (session_id, chat) in &mut self.chats {
+            let store = &self.overview.store;
+            if chat.loaded
+                && chat.running != is_running(session_id, &self.bots, &self.outbox, store)
+            {
+                chat.rebuild(session_id, &self.bots, &self.outbox, store);
+            }
+        }
+    }
+
+    /// Opens or folds a turn's steps.
+    pub fn toggle_turn(&mut self, fold: &str) {
+        let Some(session_id) = self.chat_id() else {
+            return;
+        };
+        if let Some(chat) = self.chats.get_mut(&session_id)
+            && !chat.open_turns.remove(fold)
+        {
+            chat.open_turns.insert(fold.to_owned());
+        }
+        self.rebuild(&session_id);
+    }
+
+    pub fn toggle(&mut self, key: &str) {
+        if !self.expanded.remove(key) {
+            self.expanded.insert(key.to_owned());
+        }
+    }
+
+    /// Puts the bots in the daemon's order, then the person's.
+    fn sort_bots(&mut self) {
+        self.bots
+            .sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+        let rank: HashMap<&str, usize> = self
+            .bot_order
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        self.bots
+            .sort_by_key(|b| rank.get(b.id.as_str()).copied().unwrap_or(rank.len()));
+    }
+
+    pub fn apply(&mut self, reply: Reply) {
+        match reply {
+            Reply::Bots(Ok(bots)) => {
+                self.bots = bots;
+                self.sort_bots();
+                self.bots_loaded = true;
+                self.bots_error = None;
+                self.settle_running();
+                self.send_queued();
+            }
+            Reply::Bots(Err(error)) => self.bots_error = Some(error),
+            Reply::BotOrder(order) => {
+                if let Ok(order) = order {
+                    self.bot_order = order;
+                    self.sort_bots();
+                }
+            }
+            Reply::Models(models) => {
+                if let Ok(models) = models {
+                    self.models = models;
+                }
+            }
+            Reply::Branch { session_id, branch } => {
+                if let (Some(chat), Ok(branch)) = (self.chats.get_mut(&session_id), branch) {
+                    chat.branch = branch;
+                }
+            }
+            Reply::Access {
+                session_id,
+                requests,
+            } => {
+                if let (Some(chat), Ok(requests)) = (self.chats.get_mut(&session_id), requests) {
+                    chat.access = requests;
+                    self.rebuild(&session_id);
+                }
+            }
+            Reply::Messages {
+                session_id,
+                before,
+                page,
+            } => self.page(session_id, before, page),
+        }
+    }
+
+    fn page(&mut self, session_id: String, before: Option<String>, page: Result<Page, String>) {
+        let running = self.running(&session_id);
+        let own = self.bots.iter().any(|b| b.session_id == session_id);
+        let Some(chat) = self.chats.get_mut(&session_id) else {
+            return;
+        };
+        chat.loading = false;
+        let stale = std::mem::take(&mut chat.stale);
+        match page {
+            // A failed re-read leaves what is shown; the offline note says why.
+            Err(error) if before.is_none() && chat.loaded => {
+                // A managed session can be gone while the daemon is fine.
+                if own {
+                    self.bots_error = Some(error);
+                }
+                return;
+            }
+            Err(error) => chat.error = Some(error),
+            Ok(page) => {
+                if before.is_some() {
+                    chat.transcript.prepend_older(page);
+                } else {
+                    let had_live = !chat.transcript.messages.is_empty();
+                    if chat.loaded || had_live {
+                        if !chat.loaded {
+                            chat.transcript.has_more = page.has_more;
+                        }
+                        chat.transcript.refresh(page, running);
+                    } else {
+                        chat.transcript = Transcript::from_page(page);
+                    }
+                    chat.loaded = true;
+                }
+                // Whatever the chat now holds was stored: it needs no confirmation.
+                let stored = &chat.transcript;
+                let before_len = self.outbox.items.len();
+                self.outbox
+                    .items
+                    .retain(|m| m.session_id != session_id || !stored.contains(&m.id));
+                if before_len != self.outbox.items.len() {
+                    self.save();
+                }
+                self.rebuild(&session_id);
+            }
+        }
+        if stale {
+            self.reload(&session_id);
+        }
+    }
+}

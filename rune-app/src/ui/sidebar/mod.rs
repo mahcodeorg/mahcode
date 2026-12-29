@@ -59,6 +59,17 @@ impl SidebarUi {
     }
 }
 
+impl State {
+    pub fn toggle_sidebar_fold(&mut self, key: &str) {
+        self.sidebar.toggle_collapsed(key);
+    }
+
+    /// Single entry point for fresh sidebar data (HTTP poll or future live events).
+    pub fn apply_sidebar(&mut self, want: &Want, result: Result<Data, String>) {
+        self.sidebar.apply(want, result);
+    }
+}
+
 /// A bot's picture and the mood it shows.
 pub fn face(bot: &Bot) -> avatar::Face<'_> {
     let mood = if bot.compacting {
@@ -110,7 +121,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         );
 
     let mut pane = col().h_full().min_h(0.0).fill(theme.panel).child(header);
-    if s.bots_error.is_some() || s.sidebar.store.error().is_some() {
+    if s.lost || s.bots_error.is_some() || s.sidebar.store.error().is_some() {
         pane = pane.child(
             row()
                 .key("offline")

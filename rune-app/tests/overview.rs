@@ -9,7 +9,7 @@ use mahcode_app::model::overview::api::{self, Act, Outcome, Refusal};
 use mahcode_app::model::overview::worker::{Command, Message};
 use mahcode_app::model::source::Source;
 use mahcode_app::ui::{self, Request, State};
-use rune::{App, AppSpec, Env, Runtime};
+use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
 const WIDE: (f32, f32) = (1440.0, 900.0);
@@ -101,8 +101,9 @@ impl Harness {
         for _ in 0..5 {
             self.settle();
             for request in self.requests.try_iter().collect::<Vec<_>>() {
-                let reply = loader::fetch(&self.source, request);
-                self.rt.update(|state, _| state.apply(reply));
+                if let Some(reply) = loader::fetch(&self.source, request) {
+                    self.rt.update(|state, _| state.apply(reply));
+                }
             }
             for command in self.commands.try_iter().collect::<Vec<_>>() {
                 match command {
@@ -211,6 +212,22 @@ fn a_session_opens_and_back_returns_to_the_same_place() {
     assert!(h.rt.state.managed.is_none());
     let after = h.rect(&anchor).expect("still mounted");
     assert!((after[1] - before[1]).abs() < 1.0, "{before:?} {after:?}");
+}
+
+#[test]
+fn the_composer_under_a_managed_session_is_out_of_reach() {
+    let mut h = Harness::new("o-composer", WIDE);
+    h.click("session-done");
+    assert!(h.rect("draft").is_some(), "the bot's chat stays laid out");
+    h.rt.click("draft");
+    h.rt.ime(Ime::Commit("For whom?".into()));
+    h.rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    h.serve();
+    assert!(h.rt.state.draft.text.is_empty(), "nothing was typed");
+    assert!(h.rt.state.outbox.items.is_empty());
 }
 
 #[test]

@@ -1,17 +1,26 @@
 //! Reads what the view asks for, off the UI thread.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::model::source::Source;
+use crate::model::store;
 use crate::ui::{Reply, Request, State};
 
-/// How often the bots list is read again (running and unread state, and reconnecting).
-const REFRESH: Duration = Duration::from_secs(5);
+/// How often the bots list is read again in case an event was missed.
+const REFRESH: Duration = Duration::from_secs(15);
 
-pub fn fetch(source: &Source, request: Request) -> Reply {
-    match request {
+/// `None` for a request that has no answer.
+pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
+    Some(match request {
         Request::Bots => Reply::Bots(source.bots()),
+        Request::BotOrder => Reply::BotOrder(source.bot_order()),
+        Request::Models => Reply::Models(source.models()),
+        Request::Branch { session_id } => Reply::Branch {
+            branch: source.branch(&session_id),
+            session_id,
+        },
         Request::Access { bot_id, session_id } => Reply::Access {
             requests: source.access(&bot_id),
             session_id,
@@ -24,30 +33,52 @@ pub fn fetch(source: &Source, request: Request) -> Reply {
                 page,
             }
         }
-    }
+        Request::MarkRead { session_id } => {
+            // Lost on failure: the next look at the chat marks it again.
+            let _ = source.mark_read(&session_id);
+            return None;
+        }
+        Request::Save(_) => return None,
+    })
 }
 
 /// Answers everything asked so far on this thread: for fixtures and tests.
 pub fn serve_pending(state: &mut State, requests: &Receiver<Request>, source: &Source) {
     while let Ok(request) = requests.try_recv() {
-        state.apply(fetch(source, request));
+        if let Some(reply) = fetch(source, request) {
+            state.apply(reply);
+        }
     }
 }
 
 /// Serves requests until the window is gone, refreshing the bots list in between. `deliver`
-/// hands a reply to the UI thread.
-pub fn run(source: Source, requests: Receiver<Request>, deliver: impl Fn(Reply)) {
+/// hands a reply to the UI thread; drafts are written to `saved`.
+pub fn run(
+    source: Source,
+    requests: Receiver<Request>,
+    saved: Option<PathBuf>,
+    deliver: impl Fn(Reply),
+) {
     let mut shown = None;
     let mut due = Instant::now() + REFRESH;
     loop {
         let reply = match requests.recv_timeout(due.saturating_duration_since(Instant::now())) {
+            Ok(Request::Save(data)) => {
+                if let Some(path) = &saved
+                    && let Err(error) = store::save(path, &data)
+                {
+                    eprintln!("could not save drafts to {}: {error}", path.display());
+                }
+                continue;
+            }
             Ok(request) => {
-                let bots = request == Request::Bots;
-                let reply = fetch(&source, request);
-                if bots {
+                if request == Request::Bots {
                     shown = None;
                 }
-                reply
+                match fetch(&source, request) {
+                    Some(reply) => reply,
+                    None => continue,
+                }
             }
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {
