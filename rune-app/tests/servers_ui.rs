@@ -255,21 +255,33 @@ fn form_validation_and_token_edits_and_secret_redaction() {
 
 #[test]
 fn only_usable_server_has_no_delete_button() {
-    let h = Harness::new("only_usable_no_bin", WIDE, |s| {
+    // Relay servers count as usable now, so both entries are removable when two exist.
+    let both = Harness::new("both_usable_with_bin", WIDE, |s| {
         s.servers.servers = vec![
             server("s1", "Local", "http://127.0.0.1:4040", false, false),
             relay_server("s3", "Office Mac (via relay)"),
         ];
         s.open_manage_servers();
     });
-    assert!(h.has_key(manage::MANAGE_KEY));
+    assert!(both.has_key(manage::MANAGE_KEY));
     assert!(
-        !h.has_key("server-delete-s1"),
-        "only usable server must not have a delete button"
+        both.has_key("server-delete-s1"),
+        "both servers should be removable when a relay server is also present"
     );
     assert!(
-        h.has_key("server-delete-s3"),
-        "relay server should still be removable"
+        both.has_key("server-delete-s3"),
+        "relay server should be removable when another server exists"
+    );
+
+    // The last remaining server still cannot be removed.
+    let single = Harness::new("only_usable_no_bin", WIDE, |s| {
+        s.servers.servers = vec![relay_server("s3", "Office Mac (via relay)")];
+        s.open_manage_servers();
+    });
+    assert!(single.has_key(manage::MANAGE_KEY));
+    assert!(
+        !single.has_key("server-delete-s3"),
+        "last remaining server must not have a delete button"
     );
 }
 
@@ -411,4 +423,23 @@ fn the_notice_leaves_the_message_box_in_the_window() {
     let r = h.rt.presented("composer-box").expect("composer").0;
     assert!(h.rt.presented("auth-notice").is_some());
     assert!(r[1] + r[3] <= WIDE.1 + 0.5, "composer {r:?}");
+}
+
+#[test]
+fn enter_in_a_form_field_saves() {
+    let mut h = Harness::new("form-enter", (1200.0, 800.0), |s| {
+        s.open_add_server_form(false)
+    });
+    assert!(!h.tree_text().contains("Name is required."));
+    h.rt.click(form::NAME_KEY);
+    h.send_key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    h.settle();
+    assert!(
+        h.tree_text().contains("Name is required."),
+        "{}",
+        h.tree_text()
+    );
 }

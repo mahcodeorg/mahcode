@@ -6,14 +6,16 @@ use super::super::State;
 use super::super::kit::{self, Dialog, Look, Theme, focusable, icons, radius, size, space};
 use super::bar;
 use crate::model::server_rows::server_rows;
+use crate::model::servers;
 
 pub const MANAGE_KEY: &str = "servers-manage-dialog";
 pub const ADD_KEY: &str = "servers-manage-add";
+pub const PAIR_KEY: &str = "servers-manage-pair";
 pub const CONFIRM_REMOVE_KEY: &str = "servers-confirm-remove";
 
-fn address_line(base_url: &str, is_relay: bool, has_token: bool) -> String {
-    if is_relay {
-        return "via relay".to_owned();
+fn address_line(base_url: &str, relay_url: Option<&str>, has_token: bool) -> String {
+    if let Some(relay_url) = relay_url {
+        return servers::relay_display_address(relay_url);
     }
     if has_token {
         format!("{base_url} · token")
@@ -28,12 +30,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
         return None;
     }
     let rows = server_rows(s);
-    let usable_count = s
-        .servers
-        .servers
-        .iter()
-        .filter(|srv| !srv.is_relay())
-        .count();
+    let usable_count = s.servers.servers.len();
 
     let mut cards = col()
         .w_full()
@@ -47,8 +44,10 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
         let status = srv_row.map_or(crate::model::server_rows::RowStatus::Idle, |r| r.status);
         let status_label = srv_row.map(|r| r.status_text.as_str()).unwrap_or("");
         let is_connecting = s.connecting_to.as_deref() == Some(server.id.as_str());
+        let relay_url = server.relay_info().map(|r| r.relay_url);
+        let addr_line = address_line(&server.base_url, relay_url.as_deref(), server.has_token);
         let is_relay = server.is_relay();
-        let can_delete = s.servers.servers.len() > 1 && (is_relay || usable_count > 1);
+        let can_delete = usable_count > 1;
 
         let connect_id = server.id.clone();
         let main_btn = focusable(row(), theme)
@@ -101,7 +100,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
                             .child(bar::kind_badge(theme, is_relay)),
                     )
                     .child(
-                        text(address_line(&server.base_url, is_relay, server.has_token))
+                        text(addr_line)
                             .font(theme.mono(size::SMALL))
                             .color(theme.muted)
                             .truncate()
@@ -183,6 +182,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
         .w_full()
         .px(space::L)
         .py(space::M)
+        .gap(space::S)
         .justify_start()
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
         .child(kit::small_button(
@@ -192,6 +192,14 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
             "Add server",
             Look::Quiet,
             |st: &mut State| st.open_add_server_form(true),
+        ))
+        .child(kit::small_button(
+            theme,
+            PAIR_KEY,
+            Some(&icons::LINK),
+            "Pair via relay",
+            Look::Quiet,
+            |st: &mut State| st.open_pairing_from(None, true),
         ));
 
     Some(kit::sheet_dialog_tx(

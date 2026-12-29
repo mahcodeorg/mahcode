@@ -81,11 +81,43 @@ impl Server {
         self.extra.get("kind").and_then(Value::as_str) == Some("relay")
     }
 
+    /// Non-secret relay routing info stored under `extra["relay"]`, if this is a relay entry.
+    pub fn relay_info(&self) -> Option<super::relay::RelayInfo> {
+        if !self.is_relay() {
+            return None;
+        }
+        let val = self.extra.get("relay")?;
+        serde_json::from_value(val.clone()).ok()
+    }
+
     fn strip_secrets(&mut self) {
         for key in STRIPPED_KEYS {
             self.extra.remove(*key);
         }
     }
+}
+
+/// Display base URL of a relay entry: `<relayUrl>/v1/connect/<machineId>`.
+pub fn relay_base_url(relay_url: &str, machine_id: &str) -> String {
+    format!(
+        "{}/v1/connect/{machine_id}",
+        relay_url.trim_end_matches('/')
+    )
+}
+
+/// Human-readable relay address: `via relay · <relay host>`.
+pub fn relay_display_address(relay_url: &str) -> String {
+    let host = url::Url::parse(relay_url.trim())
+        .ok()
+        .and_then(|u| {
+            let h = u.host_str()?.to_owned();
+            Some(match u.port() {
+                Some(p) => format!("{h}:{p}"),
+                None => h,
+            })
+        })
+        .unwrap_or_else(|| relay_url.to_owned());
+    format!("via relay · {host}")
 }
 
 /// Editable fields for adding or updating a server. `Debug` redacts `token`.
@@ -191,6 +223,52 @@ impl ServerList {
             self.selected = self.servers.first().map(|s| s.id.clone());
         }
         removed
+    }
+
+    /// Adds a freshly paired relay server, or replaces the entry for the same machine on the same
+    /// relay (re-pairing keeps the id and list position). Returns the entry's server id.
+    pub fn upsert_relay(
+        &mut self,
+        machine_name: &str,
+        info: super::relay::RelayInfo,
+        id: String,
+    ) -> String {
+        let clean = machine_name.trim();
+        let display_name = if clean.is_empty() {
+            "mahcode machine (via relay)".to_owned()
+        } else {
+            format!("{clean} (via relay)")
+        };
+        let base_url = relay_base_url(&info.relay_url, &info.machine_id);
+        let mut extra = BTreeMap::new();
+        extra.insert("kind".to_owned(), Value::String("relay".to_owned()));
+        if let Ok(relay_val) = serde_json::to_value(&info) {
+            extra.insert("relay".to_owned(), relay_val);
+        }
+        let existing_idx = self.servers.iter().position(|s| {
+            s.relay_info()
+                .is_some_and(|r| r.machine_id == info.machine_id && r.relay_url == info.relay_url)
+        });
+        let final_id = existing_idx
+            .map(|i| self.servers[i].id.clone())
+            .unwrap_or(id);
+        let entry = Server {
+            id: final_id.clone(),
+            name: display_name,
+            base_url,
+            has_token: true,
+            remember_token: true,
+            extra,
+        };
+        if let Some(idx) = existing_idx {
+            self.servers[idx] = entry;
+        } else {
+            self.servers.push(entry);
+        }
+        if self.selected.is_none() {
+            self.selected = Some(final_id.clone());
+        }
+        final_id
     }
 
     fn strip_secrets(&mut self) {

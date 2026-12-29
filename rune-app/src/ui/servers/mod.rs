@@ -3,6 +3,7 @@
 pub mod bar;
 pub mod form;
 pub mod manage;
+pub mod pair;
 
 use std::fmt;
 
@@ -10,7 +11,9 @@ use rune::{El, Key, KeyEvent, TextEdit, Tx};
 
 use super::kit::{self, Theme, ToastTone, icons, size, space};
 use super::{State, TOKEN_NOT_REMEMBERED, TokenEdit};
-use crate::model::auth::{AuthState, TOKEN_REJECTED_MESSAGE, now_ms, throttled_message};
+use crate::model::auth::{
+    AuthState, RELAY_REVOKED_MESSAGE, TOKEN_REJECTED_MESSAGE, now_ms, throttled_message,
+};
 use crate::model::server_rows::server_rows;
 use crate::model::servers::{Server, ServerDraft, Token};
 
@@ -141,6 +144,7 @@ impl State {
         self.servers_ui.form.is_some()
             || self.servers_ui.manage_open
             || self.servers_ui.confirm_remove.is_some()
+            || self.pairing.is_some()
             || self.confirm_switch.is_some()
             || self.app_settings.open
             || self.preferences.session.is_some()
@@ -289,6 +293,11 @@ pub fn confirm_switch_dialog(s: &State, theme: &Theme) -> Option<El> {
 
 /// Strip shown above the chat and offline screens when a server rejects the token or throttles.
 pub fn auth_notice(s: &State, theme: &Theme) -> Option<El> {
+    let is_relay = s
+        .active_server_id
+        .as_deref()
+        .and_then(|id| s.servers.servers.iter().find(|srv| srv.id == id))
+        .is_some_and(crate::model::servers::Server::is_relay);
     let (fill, border, icon, icon_color, message, show_update) = match s.auth {
         AuthState::Ok => return None,
         AuthState::TokenRejected => (
@@ -296,8 +305,12 @@ pub fn auth_notice(s: &State, theme: &Theme) -> Option<El> {
             theme.danger.alpha(0.30),
             &icons::LOCK,
             theme.danger,
-            TOKEN_REJECTED_MESSAGE.to_owned(),
-            s.active_server_id.is_some(),
+            if is_relay {
+                RELAY_REVOKED_MESSAGE.to_owned()
+            } else {
+                TOKEN_REJECTED_MESSAGE.to_owned()
+            },
+            s.active_server_id.is_some() && !is_relay,
         ),
         AuthState::Throttled { until_ms } => (
             theme.warn.alpha(0.10),
@@ -333,6 +346,13 @@ pub fn auth_notice(s: &State, theme: &Theme) -> Option<El> {
             "Update token",
             move |st: &mut State| st.open_edit_server_form(&id, None, false),
         ));
+    } else if is_relay && s.auth == AuthState::TokenRejected {
+        strip = strip.child(kit::link_button(
+            theme,
+            "auth-pair-again",
+            "Pair again",
+            |st: &mut State| st.open_pairing_from(None, false),
+        ));
     }
     Some(strip)
 }
@@ -355,6 +375,9 @@ pub fn overlays(
     }
     if let Some(remove) = manage::confirm_remove_dialog(s, theme) {
         out.push(remove);
+    }
+    if let Some(pair) = pair::dialog(s, theme, narrow, reduced_motion) {
+        out.push(pair);
     }
     if let Some(menu) = bar::menu_overlay(s, theme, reduced_motion) {
         out.push(menu);

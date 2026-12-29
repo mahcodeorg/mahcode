@@ -9,13 +9,15 @@ use std::sync::mpsc::Sender;
 use rune::TextEdit;
 
 mod chat;
+mod pairing;
 mod replies;
 mod servers;
 mod switch;
 
+pub use pairing::{PairStep, PairingFlow, default_device_name, pairing_platform};
 pub use servers::{
-    AddServerOutcome, RELAY_NOT_YET, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
-    UpdateServerOutcome, token_read_error,
+    AddServerOutcome, RELAY_NOT_REMEMBERED, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED,
+    TokenEdit, UpdateServerOutcome, token_read_error,
 };
 pub use switch::SwitchOutcome;
 
@@ -319,6 +321,8 @@ pub struct State {
     pub(super) reopen: Option<String>,
     /// Server id whose remembered token is currently being loaded off the UI thread.
     pub connecting_to: Option<String>,
+    /// Active relay pairing flow (survives `reset_for_server` so `Success` stays visible).
+    pub pairing: Option<PairingFlow>,
     pub(super) connect_seq: u64,
     pub(super) vault_worker: Option<servers::VaultWorker>,
     /// Updater used by `switch_server` to spawn the new connection's workers.
@@ -395,6 +399,7 @@ impl State {
             confirm_switch: None,
             reopen: None,
             connecting_to: None,
+            pairing: None,
             connect_seq: 0,
             vault_worker: None,
             updater: None,

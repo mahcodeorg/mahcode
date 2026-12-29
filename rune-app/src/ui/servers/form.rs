@@ -1,8 +1,6 @@
 //! Add/Edit server dialog matching `frontend/src/components/servers/ServerForm.tsx`.
 
-use rune::{
-    Color, El, Key, KeyEvent, ScrollSpec, Shadow, TextEdit, Tx, col, row, text, text_input,
-};
+use rune::{Color, El, Key, ScrollSpec, Shadow, TextEdit, Tx, col, row, text, text_input};
 
 use super::super::State;
 use super::super::kit::{self, Dialog, Look, Theme, Tone, focusable, icons, radius, size, space};
@@ -32,7 +30,7 @@ fn glow(color: Color) -> Shadow {
     }
 }
 
-fn field_box(theme: &Theme, focused: bool, input: El) -> El {
+pub(super) fn field_box(theme: &Theme, focused: bool, input: El) -> El {
     let mut box_el = row()
         .w_full()
         .h(38.0)
@@ -55,7 +53,7 @@ fn field_box(theme: &Theme, focused: bool, input: El) -> El {
     box_el
 }
 
-fn labelled_field(
+pub(super) fn labelled_field(
     theme: &Theme,
     label: &str,
     control: El,
@@ -87,15 +85,6 @@ fn labelled_field(
         );
     }
     out
-}
-
-fn submit_on_enter(ev: &KeyEvent, st: &mut State, tx: &mut Tx) -> bool {
-    if matches!(ev.key, Key::Enter) {
-        st.submit_server_form(tx);
-        true
-    } else {
-        false
-    }
 }
 
 impl State {
@@ -203,7 +192,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El> {
                 f.error = None;
             }
         })
-        .on_key(|st: &mut State, ev, tx| submit_on_enter(ev, st, tx));
+        .on_submit(|st: &mut State, tx| st.submit_server_form(tx));
     if !focus_token_first {
         name_input = name_input.autofocus();
     }
@@ -231,7 +220,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El> {
                     f.error = None;
                 }
             })
-            .on_key(|st: &mut State, ev, tx| submit_on_enter(ev, st, tx));
+            .on_submit(|st: &mut State, tx| st.submit_server_form(tx));
         body_inner = body_inner.child(labelled_field(
             theme,
             "Base URL",
@@ -264,7 +253,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El> {
                     f.error = None;
                 }
             })
-            .on_key(|st: &mut State, ev, tx| submit_on_enter(ev, st, tx));
+            .on_submit(|st: &mut State, tx| st.submit_server_form(tx));
         if focus_token_first {
             token_input = token_input.autofocus();
         }
