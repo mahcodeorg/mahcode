@@ -38,6 +38,10 @@ impl State {
         match incoming {
             Incoming::Up => self.connected(),
             Incoming::Down => self.disconnected(),
+            Incoming::Refused { status } => {
+                self.auth_problem = Some(status);
+                self.disconnected();
+            }
             Incoming::Messages(messages) => {
                 let mut after = After::default();
                 for message in messages {
@@ -85,6 +89,7 @@ impl State {
 
     fn connected(&mut self) {
         self.online = true;
+        self.auth_problem = None;
         let back = std::mem::take(&mut self.lost);
         self.watch();
         if !back {

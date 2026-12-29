@@ -94,6 +94,17 @@ impl PictureStore {
         self.cache = Some(ImageCache::new(cache_wake));
     }
 
+    /// Clears all cached pictures and sender state for a server switch while keeping `wake`.
+    pub fn reset(&mut self) {
+        self.cache = self.wake.as_ref().map(|w| ImageCache::new(Arc::clone(w)));
+        self.entries.clear();
+        self.order.clear();
+        self.total_bytes = 0;
+        self.sender = None;
+        self.requested.borrow_mut().clear();
+        self.fixtures = None;
+    }
+
     fn cache(&self) -> Option<&ImageCache> {
         self.cache.as_ref()
     }

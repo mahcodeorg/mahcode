@@ -26,6 +26,8 @@ pub enum Command {
     RefreshAll,
     /// A read's thread finished. Only the worker sends this.
     Done(Want, Result<Data, String>),
+    /// Stop the worker loop immediately.
+    Stop,
 }
 
 #[derive(Debug)]
@@ -178,6 +180,7 @@ pub fn run(
                     deliver(message);
                 }
             }
+            Ok(Command::Stop) => return,
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
         }

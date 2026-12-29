@@ -9,8 +9,11 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use polling::{Event as Ready, Events, Poller};
-use tungstenite::{Message, WebSocket};
+use tungstenite::client::IntoClientRequest;
+use tungstenite::stream::MaybeTlsStream;
+use tungstenite::{Connector, Message, WebSocket};
 
+use super::servers::{self, Token};
 use super::wire::{self, Command, ServerMessage};
 
 /// How long incoming messages are collected before they are handed over.
@@ -20,6 +23,7 @@ const PING: Duration = Duration::from_secs(25);
 /// A connection that delivers nothing for this long, not even a pong, is dead.
 const STALE: Duration = Duration::from_secs(60);
 const BACKOFF_MS: [u64; 6] = [500, 1_000, 2_000, 4_000, 8_000, 15_000];
+const REFUSED_RETRY: Duration = Duration::from_secs(15);
 const KEY: usize = 1;
 
 /// What the thread reports.
@@ -27,7 +31,53 @@ const KEY: usize = 1;
 pub enum Incoming {
     Up,
     Down,
+    /// The server refused the WebSocket handshake with an auth or rate-limit status (401 or 429).
+    Refused {
+        status: u16,
+    },
     Messages(Vec<ServerMessage>),
+}
+
+/// Parsed WebSocket endpoint derived from an `http://` or `https://` base URL.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WsTarget {
+    pub url: String,
+    pub connect_addr: String,
+    pub use_tls: bool,
+}
+
+/// Converts a daemon base URL (`http://...` or `https://...`, optionally with a path prefix) into
+/// a WebSocket target ending in `/api/ws`.
+pub fn ws_url(base: &str) -> Result<WsTarget, String> {
+    let trimmed = base.trim().trim_end_matches('/');
+    let uri: ureq::http::Uri = trimmed
+        .parse()
+        .map_err(|_| "invalid server URL".to_owned())?;
+    let scheme = uri
+        .scheme_str()
+        .ok_or_else(|| "missing URL scheme".to_owned())?;
+    let (ws_scheme, default_port, use_tls) = match scheme.to_ascii_lowercase().as_str() {
+        "http" => ("ws", 80u16, false),
+        "https" => ("wss", 443u16, true),
+        other => return Err(format!("unsupported URL scheme: {other}")),
+    };
+    let host = uri
+        .host()
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| "missing host in server URL".to_owned())?;
+    let port = uri.port_u16().unwrap_or(default_port);
+    let authority = uri
+        .authority()
+        .map(|a| a.as_str())
+        .ok_or_else(|| "missing authority in server URL".to_owned())?;
+    let path = uri.path().trim_end_matches('/');
+    let url = format!("{ws_scheme}://{authority}{path}/api/ws");
+    let connect_addr = format!("{host}:{port}");
+    Ok(WsTarget {
+        url,
+        connect_addr,
+        use_tls,
+    })
 }
 
 /// The handle the app keeps. Dropping it ends the thread.
@@ -37,21 +87,41 @@ pub struct Socket {
 }
 
 impl Socket {
-    /// Connects to the daemon at `base` (`http://host:port`).
+    /// Connects to the daemon at `base` (`http://host:port` or `https://host/path`).
     pub fn start(
         base: &str,
         deliver: impl Fn(Incoming) + Send + 'static,
     ) -> std::io::Result<Socket> {
+        Self::start_with_token(base, None, deliver)
+    }
+
+    /// Connects to the daemon at `base`, attaching `token` on the handshake when transport policy
+    /// allows it.
+    pub fn start_with_token(
+        base: &str,
+        token: Option<Token>,
+        deliver: impl Fn(Incoming) + Send + 'static,
+    ) -> std::io::Result<Socket> {
+        Self::start_with_connector(base, token, None, deliver)
+    }
+
+    /// Connects using an optional caller-supplied TLS `Connector` (used by tests to trust a local
+    /// self-signed root certificate without ever disabling verification).
+    #[doc(hidden)]
+    pub fn start_with_connector(
+        base: &str,
+        token: Option<Token>,
+        connector: Option<Connector>,
+        deliver: impl Fn(Incoming) + Send + 'static,
+    ) -> std::io::Result<Socket> {
+        let target = ws_url(base)
+            .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg))?;
         let (commands, inbox) = channel();
         let poller = Arc::new(Poller::new()?);
         let waker = poller.clone();
-        let address = base
-            .trim_end_matches('/')
-            .trim_start_matches("http://")
-            .to_owned();
         std::thread::Builder::new()
             .name("mahcode-ws".into())
-            .spawn(move || run(&address, &inbox, &waker, &deliver))?;
+            .spawn(move || run(&target, token.as_ref(), connector, &inbox, &waker, &deliver))?;
         Ok(Socket { commands, poller })
     }
 
@@ -72,25 +142,84 @@ impl Drop for Socket {
     }
 }
 
-fn connect(address: &str) -> Option<WebSocket<TcpStream>> {
-    let target = address.split('/').next()?;
-    let resolved = if target.contains(':') {
-        target.to_socket_addrs()
-    } else {
-        format!("{target}:80").to_socket_addrs()
+enum ConnectResult {
+    Connected(Box<WebSocket<MaybeTlsStream<TcpStream>>>),
+    Refused(u16),
+    Failed,
+}
+
+fn raw_stream(socket: &WebSocket<MaybeTlsStream<TcpStream>>) -> &TcpStream {
+    match socket.get_ref() {
+        MaybeTlsStream::Plain(s) => s,
+        MaybeTlsStream::Rustls(s) => s.get_ref(),
+        _ => unreachable!("only Plain and Rustls streams are enabled"),
+    }
+}
+
+fn clone_connector(connector: &Connector) -> Connector {
+    match connector {
+        Connector::Plain => Connector::Plain,
+        Connector::Rustls(cfg) => Connector::Rustls(Arc::clone(cfg)),
+        _ => unreachable!("only Plain and Rustls connectors are enabled"),
+    }
+}
+
+fn connect(
+    target: &WsTarget,
+    token: Option<&Token>,
+    connector: Option<&Connector>,
+) -> ConnectResult {
+    let resolved = target.connect_addr.to_socket_addrs();
+    let Some(stream) = resolved.ok().and_then(|mut it| {
+        it.find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(4)).ok())
+    }) else {
+        return ConnectResult::Failed;
     };
-    let stream = resolved
-        .ok()?
-        .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(4)).ok())?;
-    stream.set_nodelay(true).ok()?;
-    // The handshake may not hang forever on a peer that accepts and says nothing.
-    stream.set_read_timeout(Some(Duration::from_secs(8))).ok()?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(8)))
-        .ok()?;
-    let (socket, _) = tungstenite::client(format!("ws://{address}/api/ws"), stream).ok()?;
-    socket.get_ref().set_nonblocking(true).ok()?;
-    Some(socket)
+    if stream.set_nodelay(true).is_err()
+        || stream
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .is_err()
+        || stream
+            .set_write_timeout(Some(Duration::from_secs(8)))
+            .is_err()
+    {
+        return ConnectResult::Failed;
+    }
+    let Ok(mut request) = target.url.as_str().into_client_request() else {
+        return ConnectResult::Failed;
+    };
+    if let Some(tok) = token {
+        let trimmed = tok.expose().trim();
+        if !trimmed.is_empty()
+            && servers::can_send_token(&target.url)
+            && let Ok(val) = tungstenite::http::HeaderValue::from_str(&format!("Bearer {trimmed}"))
+        {
+            request
+                .headers_mut()
+                .insert(tungstenite::http::header::AUTHORIZATION, val);
+        }
+    }
+    if target.use_tls {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    }
+    match tungstenite::client_tls_with_config(request, stream, None, connector.map(clone_connector))
+    {
+        Ok((socket, _)) => {
+            if raw_stream(&socket).set_nonblocking(true).is_err() {
+                return ConnectResult::Failed;
+            }
+            ConnectResult::Connected(Box::new(socket))
+        }
+        Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(resp))) => {
+            let status = resp.status().as_u16();
+            if status == 401 || status == 429 {
+                ConnectResult::Refused(status)
+            } else {
+                ConnectResult::Failed
+            }
+        }
+        Err(_) => ConnectResult::Failed,
+    }
 }
 
 /// Commands waiting in the channel; `None` once the handle is gone.
@@ -105,24 +234,48 @@ fn drain(inbox: &Receiver<Command>) -> Option<Vec<Command>> {
     }
 }
 
-fn run(address: &str, inbox: &Receiver<Command>, poller: &Poller, deliver: &dyn Fn(Incoming)) {
+fn run(
+    target: &WsTarget,
+    token: Option<&Token>,
+    connector: Option<Connector>,
+    inbox: &Receiver<Command>,
+    poller: &Poller,
+    deliver: &dyn Fn(Incoming),
+) {
     let mut watch: Option<Command> = None;
-    let mut failures = 0;
+    let mut failures = 0usize;
+    let mut last_refused: Option<u16> = None;
     loop {
-        match connect(address) {
-            Some(socket) => {
+        let wait = match connect(target, token, connector.as_ref()) {
+            ConnectResult::Connected(socket) => {
                 failures = 0;
+                last_refused = None;
                 deliver(Incoming::Up);
-                if session(socket, inbox, poller, deliver, &mut watch).is_none() {
+                if session(*socket, inbox, poller, deliver, &mut watch).is_none() {
                     return;
                 }
                 deliver(Incoming::Down);
+                let w = Duration::from_millis(BACKOFF_MS[failures.min(BACKOFF_MS.len() - 1)]);
+                failures += 1;
+                w
             }
-            None if failures == 0 => deliver(Incoming::Down),
-            None => {}
-        }
-        let wait = Duration::from_millis(BACKOFF_MS[failures.min(BACKOFF_MS.len() - 1)]);
-        failures += 1;
+            ConnectResult::Refused(status) => {
+                failures = 0;
+                if last_refused != Some(status) {
+                    last_refused = Some(status);
+                    deliver(Incoming::Refused { status });
+                }
+                REFUSED_RETRY
+            }
+            ConnectResult::Failed => {
+                if failures == 0 && last_refused.is_none() {
+                    deliver(Incoming::Down);
+                }
+                let w = Duration::from_millis(BACKOFF_MS[failures.min(BACKOFF_MS.len() - 1)]);
+                failures += 1;
+                w
+            }
+        };
         let until = Instant::now() + wait;
         // Sleeps out the backoff; only the chat to watch is kept from what arrives.
         while let Some(left) = until.checked_duration_since(Instant::now()) {
@@ -139,7 +292,7 @@ fn run(address: &str, inbox: &Receiver<Command>, poller: &Poller, deliver: &dyn 
     }
 }
 
-fn write(socket: &mut WebSocket<TcpStream>, command: &Command) -> Result<(), ()> {
+fn write(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>, command: &Command) -> Result<(), ()> {
     let text = serde_json::to_string(command).map_err(|_| ())?;
     match socket.send(Message::text(text)) {
         Ok(()) => Ok(()),
@@ -151,13 +304,13 @@ fn write(socket: &mut WebSocket<TcpStream>, command: &Command) -> Result<(), ()>
 
 /// Serves one connection. `Some` when it broke, `None` when the app is done.
 fn session(
-    mut socket: WebSocket<TcpStream>,
+    mut socket: WebSocket<MaybeTlsStream<TcpStream>>,
     inbox: &Receiver<Command>,
     poller: &Poller,
     deliver: &dyn Fn(Incoming),
     watch: &mut Option<Command>,
 ) -> Option<()> {
-    let stream = socket.get_ref().try_clone().ok();
+    let stream = raw_stream(&socket).try_clone().ok();
     let Some(stream) = stream else {
         return Some(());
     };
@@ -171,7 +324,7 @@ fn session(
 }
 
 fn serve(
-    socket: &mut WebSocket<TcpStream>,
+    socket: &mut WebSocket<MaybeTlsStream<TcpStream>>,
     stream: &TcpStream,
     inbox: &Receiver<Command>,
     poller: &Poller,
@@ -189,7 +342,7 @@ fn serve(
     let mut heard = Instant::now();
     let mut pinged = Instant::now();
     loop {
-        // Everything already received, including what the handshake buffered.
+        // Drain everything already received, including bytes buffered by the handshake or TLS.
         let broken = loop {
             match socket.read() {
                 Ok(Message::Text(text)) => {

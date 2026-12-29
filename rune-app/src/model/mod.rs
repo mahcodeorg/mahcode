@@ -28,6 +28,9 @@ pub mod picker;
 mod picker_tests;
 pub mod pictures;
 pub mod rows;
+pub mod servers;
+#[cfg(test)]
+mod servers_tests;
 pub mod settings;
 pub mod sidebar;
 pub mod socket;

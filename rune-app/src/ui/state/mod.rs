@@ -2,12 +2,17 @@
 //! drafts, sending and streaming are keyed by session id, so any session can be the open chat.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use rune::TextEdit;
 
 mod chat;
 mod replies;
+mod switch;
+
+pub use switch::SwitchOutcome;
 
 use super::composer_attachments::{ComposerThumbStore, PendingSend};
 use super::kit::picker::PickerState;
@@ -18,6 +23,7 @@ use crate::model::composer_attachments::ChatAttachments;
 use crate::model::composer_prepare::PrepareCommand;
 use crate::model::outbox::Outbox;
 use crate::model::overview::types::UtilityModels;
+use crate::model::servers::{MemoryVault, ServerList, Token, TokenVault};
 use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves};
 use crate::model::sidebar::types::UiState;
 use crate::model::store::Saved;
@@ -258,6 +264,8 @@ pub struct State {
     pub online: bool,
     /// It was up and broke, or never came up.
     pub lost: bool,
+    /// Non-recoverable auth or rate-limit refusal status (e.g. 401 or 429) from the socket.
+    pub auth_problem: Option<u16>,
     /// Commands for the live connection; none without a daemon.
     pub link: Option<Box<dyn Fn(Command)>>,
     /// Looking at a chat in a focused window marks it read.
@@ -273,6 +281,25 @@ pub struct State {
     pub source_name: String,
     /// `None` follows the system.
     pub dark: Option<bool>,
+    /// Monotonic counter bumped on every server switch so stale worker replies are ignored.
+    pub generation: u64,
+    /// Active per-server connection handle (socket + worker channel senders).
+    pub connection: Option<crate::connection::Connection>,
+    /// Saved server list and the path it came from (when persisting).
+    pub servers: ServerList,
+    pub servers_path: Option<PathBuf>,
+    /// Id of the currently connected server (`None` for `--url`, `MAHCODE_URL`, or fixtures).
+    pub active_server_id: Option<String>,
+    /// Path of the current daemon's drafts/outbox file.
+    pub saved_path: Option<PathBuf>,
+    /// Allows persistence in headless tests using an isolated `XDG_STATE_HOME`.
+    pub persist_in_headless: bool,
+    /// Per-server token vault (in-memory by default so tests never touch the keychain).
+    pub token_vault: Arc<dyn TokenVault>,
+    /// Session-only tokens for servers with `remember_token: false`.
+    pub session_tokens: HashMap<String, Token>,
+    /// Updater used by `switch_server` to spawn the new connection's workers.
+    pub updater: Option<crate::connection::Updater>,
     requests: Sender<Request>,
 }
 
@@ -320,6 +347,7 @@ impl State {
             outbox: Outbox::default(),
             online: false,
             lost: false,
+            auth_problem: None,
             link: None,
             marks_read: false,
             clock_tick: 0,
@@ -328,8 +356,28 @@ impl State {
             persists: false,
             source_name,
             dark: None,
+            generation: 0,
+            connection: None,
+            servers: ServerList::default(),
+            servers_path: None,
+            active_server_id: None,
+            saved_path: None,
+            persist_in_headless: false,
+            token_vault: Arc::new(MemoryVault::new()),
+            session_tokens: HashMap::new(),
+            updater: None,
             requests,
         }
+    }
+
+    /// Replaces the loader request sender when a new connection starts.
+    pub(crate) fn set_requests(&mut self, tx: Sender<Request>) {
+        self.requests = tx;
+    }
+
+    /// Drops the upload worker sender (e.g. when connected to fixtures).
+    pub(crate) fn clear_uploads(&mut self) {
+        self.upload_tx = None;
     }
 
     pub(super) fn ask(&self, request: Request) {
@@ -375,10 +423,7 @@ impl State {
         self.dark = self.app_prefs.theme.as_dark();
     }
 
-    pub(super) fn save(&self) {
-        if !self.persists {
-            return;
-        }
+    pub(super) fn saved_snapshot(&self) -> Saved {
         let mut saved = Saved {
             drafts: self.drafts.clone().into_iter().collect(),
             outbox: self.outbox.items.clone(),
@@ -388,7 +433,14 @@ impl State {
             saved.drafts.insert(session_id, self.draft.text.clone());
         }
         saved.drafts.retain(|_, text| !text.is_empty());
-        self.ask(Request::Save(saved));
+        saved
+    }
+
+    pub(super) fn save(&self) {
+        if !self.persists {
+            return;
+        }
+        self.ask(Request::Save(self.saved_snapshot()));
     }
 
     /// Opens the global Settings window/overlay, optionally jumping to `section`.

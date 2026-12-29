@@ -2,23 +2,25 @@
 //! (`--snap`, `--tree`, `--script`, `--size`, `--theme`); `--gallery` shows the components.
 
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
-use mahcode_app::loader;
+use mahcode_app::connection::{self, StartOptions};
 use mahcode_app::model::api::Client;
 use mahcode_app::model::app_prefs::SettingsSection;
-use mahcode_app::model::overview::worker;
-use mahcode_app::model::sidebar::worker as sidebar_worker;
-use mahcode_app::model::socket::Socket;
+use mahcode_app::model::servers::{
+    self, KeychainVault, MemoryVault, Server, ServerList, TokenVault,
+};
 use mahcode_app::model::source::Source;
-use mahcode_app::model::store;
 use mahcode_app::ui::{self, State, gallery};
 use rune::{App, AppSpec, Cx, El};
 
-const DEFAULT_URL: &str = "http://127.0.0.1:4040";
-
 struct Options {
     source: Source,
+    server: Option<Server>,
+    active_server_id: Option<String>,
+    servers: ServerList,
+    servers_path: Option<PathBuf>,
+    token_vault: Arc<dyn TokenVault>,
     bot: Option<String>,
     settings: bool,
     settings_section: Option<SettingsSection>,
@@ -44,25 +46,65 @@ fn parse_settings_section(name: &str) -> Option<SettingsSection> {
     }
 }
 
-fn options(args: &[String], env_url: Option<String>) -> Options {
+fn options(args: &[String], env_url: Option<String>, headless: bool) -> Options {
     let value = |name: &str| {
         args.iter()
             .position(|a| a == name)
             .and_then(|i| args.get(i + 1))
             .cloned()
     };
-    let source = match value("--fixtures") {
-        Some(dir) => Source::Fixtures(PathBuf::from(dir)),
+    let servers_path = if headless { None } else { servers::path() };
+    let server_list = servers_path
+        .as_deref()
+        .map(servers::load)
+        .unwrap_or_default();
+    let token_vault: Arc<dyn TokenVault> = if headless {
+        Arc::new(MemoryVault::new())
+    } else {
+        Arc::new(KeychainVault::system())
+    };
+    let url_override = value("--url").or(env_url);
+    let (source, server, active_server_id) = match value("--fixtures") {
+        Some(dir) => (Source::Fixtures(PathBuf::from(dir)), None, None),
         None => {
-            let url = value("--url")
-                .or(env_url)
-                .unwrap_or_else(|| DEFAULT_URL.into());
-            Source::Daemon(Client::new(&url))
+            if let Some(url) = url_override {
+                let normalized = servers::normalize_base_url(&url);
+                let ephemeral = Server {
+                    id: String::new(),
+                    name: servers::host_label(&normalized),
+                    base_url: normalized.clone(),
+                    has_token: false,
+                    remember_token: false,
+                    extra: Default::default(),
+                };
+                (
+                    Source::Daemon(Client::new(&normalized)),
+                    Some(ephemeral),
+                    None,
+                )
+            } else {
+                let selected = server_list
+                    .selected_server()
+                    .cloned()
+                    .unwrap_or_else(Server::local);
+                let token =
+                    servers::resolve_token(token_vault.as_ref(), &Default::default(), &selected)
+                        .ok()
+                        .flatten();
+                let id = selected.id.clone();
+                let client = Client::with_token(&selected.base_url, token);
+                (Source::Daemon(client), Some(selected), Some(id))
+            }
         }
     };
     let settings_section = value("--settings-section").and_then(|s| parse_settings_section(&s));
     Options {
         source,
+        server,
+        active_server_id,
+        servers: server_list,
+        servers_path,
+        token_vault,
         bot: value("--bot"),
         settings: settings_section.is_some() || args.iter().any(|a| a == "--settings"),
         settings_section,
@@ -97,37 +139,37 @@ fn main() {
             .run();
         return;
     }
-    let Options {
-        source,
-        bot,
-        settings,
-        settings_section,
-    } = options(args, std::env::var("MAHCODE_URL").ok());
     // Without a window nobody is looking: nothing is marked read and nothing is kept.
     // Not from `args`: Rune takes its own flags out of them.
     let headless = rune::is_headless();
+    let Options {
+        source,
+        server,
+        active_server_id,
+        servers,
+        servers_path,
+        token_vault,
+        bot,
+        settings,
+        settings_section,
+    } = options(args, std::env::var("MAHCODE_URL").ok(), headless);
 
-    let (send, requests) = mpsc::channel();
+    let (send, _unused_rx) = mpsc::channel();
     let mut state = State::new(source.name(), send);
-    let mut saved = None;
-    let daemon = match &source {
-        Source::Daemon(client) => Some(client.base().to_owned()),
-        Source::Fixtures(_) => None,
-    };
-    if let (Some(url), false) = (&daemon, headless) {
-        state.marks_read = true;
-        saved = store::path(url);
-        if let Some(path) = &saved {
-            state.restore(store::load(path));
-            state.persists = true;
-        }
-    }
+    state.servers = servers;
+    state.servers_path = servers_path;
+    state.active_server_id = active_server_id;
+    state.token_vault = token_vault;
+
     let mut app_spec = spec("mahcode", ui::view);
     app_spec.poll = Some(ui::poll);
     let app = App::new(app_spec).chrome(rune::Chrome {
         drag_regions: true,
         ..rune::Chrome::DEFAULT
     });
+    state.updater = Some(connection::Updater::from_handle(app.handle()));
+
+    // Local-only wake hooks and image preparation live for the whole app lifetime.
     let diff_handle = app.handle();
     state.diff_ui.connect_wake(move || {
         diff_handle.update(|state: &mut State, _| {
@@ -142,106 +184,6 @@ fn main() {
     state.composer_thumbs.connect_wake(move || {
         thumb_handle.update(|_: &mut State, _| {});
     });
-    let (pic_tx, pic_rx) = mpsc::channel();
-    state.pictures.connect(pic_tx.clone());
-    if matches!(source, Source::Fixtures(_)) {
-        state.pictures.connect_fixtures(source.clone());
-    }
-    if let Some(url) = &daemon {
-        if settings {
-            state.open_app_settings(settings_section);
-        }
-        let handle = app.handle();
-        let socket = Socket::start(url, move |incoming| {
-            handle.update(move |state: &mut State, _| state.live(incoming));
-        });
-        match socket {
-            Ok(socket) => state.link = Some(Box::new(move |command| socket.send(command))),
-            Err(error) => eprintln!("no live connection: {error}"),
-        }
-    }
-
-    let (command, commands) = mpsc::channel();
-    state.overview.connect(command);
-    let (ctx_tx, ctx_rx) = mpsc::channel();
-    state.overview.connect_context(ctx_tx);
-    let (pref_tx, pref_rx) = mpsc::channel();
-    state.preferences.connect(pref_tx);
-    // Saved responses and an asked-for chat are read before the first frame, so a headless
-    // snapshot shows them.
-    if daemon.is_none() || bot.is_some() {
-        state.retry();
-        loader::serve_pending(&mut state, &requests, &source);
-        if let Some(wanted) = &bot {
-            let id = state
-                .bots
-                .iter()
-                .find(|b| &b.name == wanted || &b.id == wanted)
-                .map(|b| b.id.clone());
-            if let Some(id) = id {
-                state.select(&id);
-            }
-        }
-        loader::serve_pending(&mut state, &requests, &source);
-        if matches!(source, Source::Fixtures(_)) {
-            sidebar_worker::fetch_all_sync(&source, |want, result| {
-                state.apply_sidebar(&want, result);
-            });
-        }
-        if matches!(source, Source::Fixtures(_))
-            && let Some(id) = state.selected.clone()
-        {
-            state.overview_shown(&id);
-            ui::overview::serve_pending(&mut state, &commands, &source);
-            if let Some(session_id) = state.chat_id() {
-                let messages = state
-                    .chats
-                    .get(&session_id)
-                    .map(|c| c.transcript.messages.clone())
-                    .unwrap_or_default();
-                state.pictures.preload_fixtures(&session_id, &messages);
-            }
-        }
-    } else {
-        state.retry();
-    }
-
-    if settings {
-        state.open_app_settings(settings_section);
-        if daemon.is_none() {
-            loader::serve_pending(&mut state, &requests, &source);
-        }
-    }
-    let handle = app.handle();
-    let (panel, overview_source) = (app.handle(), source.clone());
-    let (prefs_handle, prefs_source) = (app.handle(), source.clone());
-    let (ctx_handle, ctx_source) = (app.handle(), source.clone());
-    std::thread::spawn(move || {
-        mahcode_app::model::context::run(ctx_source, ctx_rx, move |stamped| {
-            ctx_handle.update(move |state: &mut State, _| {
-                state.apply_context_reply(stamped.generation, stamped.reply);
-            });
-        });
-    });
-    std::thread::spawn(move || {
-        mahcode_app::model::settings::worker::run(prefs_source, pref_rx, move |reply| {
-            prefs_handle.update(move |state: &mut State, _| state.apply_preferences(reply));
-        });
-    });
-    std::thread::spawn(move || {
-        worker::run(overview_source, commands, move |message| {
-            panel.update(move |state: &mut State, _| state.apply_overview(message));
-        });
-    });
-    let (sidebar_handle, sidebar_source) = (app.handle(), source.clone());
-    let (pic_worker_handle, pic_source) = (app.handle(), source.clone());
-    std::thread::spawn(move || {
-        mahcode_app::model::pictures::run(pic_source, pic_rx, pic_tx, move |batch| {
-            pic_worker_handle.update(move |state: &mut State, _| {
-                state.pictures.apply_batch(batch);
-            });
-        });
-    });
     let (prep_tx, prep_rx) = mpsc::channel();
     state.connect_prepare(prep_tx);
     let prep_handle = app.handle();
@@ -252,39 +194,21 @@ fn main() {
             });
         });
     });
-    if let Source::Daemon(client) = &source {
-        let (up_tx, up_rx) = mpsc::channel();
-        state.connect_uploads(up_tx);
-        let up_client = client.clone();
-        let up_handle = app.handle();
-        std::thread::spawn(move || {
-            mahcode_app::model::uploads::run(up_client, up_rx, move |ev| {
-                up_handle.update(move |state: &mut State, tx| {
-                    state.apply_upload_with_tx(ev, Some(tx));
-                });
-            });
-        });
-    }
-    let (sidebar_send, sidebar_commands) = mpsc::channel();
-    state.sidebar.connect(sidebar_send.clone());
-    let _ = sidebar_send.send(sidebar_worker::Command::RefreshAll);
-    std::thread::spawn(move || {
-        sidebar_worker::run(
-            sidebar_source,
-            sidebar_commands,
-            sidebar_send,
-            sidebar_worker::POLL,
-            move |message| {
-                sidebar_handle.update(move |state: &mut State, _| {
-                    state.apply_sidebar(&message.want, message.result);
-                });
-            },
-        );
-    });
-    std::thread::spawn(move || {
-        loader::run(source, requests, saved, move |reply| {
-            handle.update(move |state: &mut State, _| state.apply(reply));
-        });
-    });
+
+    let conn = connection::start_with_options(
+        app.handle(),
+        &mut state,
+        source,
+        server.as_ref(),
+        0,
+        StartOptions {
+            bot,
+            settings,
+            settings_section,
+            headless,
+        },
+    );
+    state.connection = Some(conn);
+
     app.init(move || state).app_id("mahcode-app").run();
 }
