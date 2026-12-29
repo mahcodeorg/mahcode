@@ -16,7 +16,7 @@ use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 
-const WIDE: (f32, f32) = (1200.0, 820.0);
+const WIDE: (f32, f32) = (1280.0, 820.0);
 
 fn write_fixtures(name: &str, msg_count: usize) -> Source {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
