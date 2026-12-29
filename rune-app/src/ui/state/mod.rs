@@ -204,6 +204,9 @@ pub struct State {
     pub chats: HashMap<String, Chat>,
     /// Rows the person opened.
     pub expanded: HashSet<String>,
+    /// Quiet tool line currently hovered or focused (so its right chevron shows).
+    pub hovered_line: Option<String>,
+    pub focused_line: Option<String>,
     /// Diff card choices (closed, raw open, show all) and bounded prepared-diff cache.
     pub diff_ui: super::transcript::diff::DiffUiState,
     /// The open chat's unsent text.
@@ -260,6 +263,8 @@ impl State {
             sidebar: sidebar::SidebarUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
+            hovered_line: None,
+            focused_line: None,
             diff_ui: super::transcript::diff::DiffUiState::default(),
             draft: TextEdit::default(),
             composer_focused: false,

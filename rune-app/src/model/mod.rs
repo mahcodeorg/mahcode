@@ -28,6 +28,9 @@ pub mod sidebar;
 pub mod socket;
 pub mod source;
 pub mod store;
+pub mod tool_label;
+#[cfg(test)]
+mod tool_label_tests;
 pub mod transcript;
 pub mod types;
 pub mod wire;

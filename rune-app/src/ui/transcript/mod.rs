@@ -311,21 +311,44 @@ fn thinking(theme: &Theme, key: &str, body: &str, open: bool) -> El {
         tx.keep_on_screen(held.clone());
         s.toggle(&row_key);
     };
-    let head = kit::fold_line(theme, &element, "Thought", theme.faint, open, Some(press));
+    let chevron = if open {
+        &kit::icons::CHEVRON_DOWN
+    } else {
+        &kit::icons::CHEVRON_RIGHT
+    };
+    let head = kit::focusable(row(), theme)
+        .key(element)
+        .self_start()
+        .min_h(36.0)
+        .py(space::XS)
+        .pr(space::S)
+        .gap(6.0)
+        .radius(radius::S)
+        .center_y()
+        .role("button")
+        .label("Thought")
+        .hover_fill(theme.raised.alpha(0.6))
+        .on_press(press)
+        .child(kit::icons::view(&kit::icons::BRAIN, 14.0, theme.muted))
+        .child(
+            text("Thought")
+                .font(theme.text(size::SMALL, 500.0))
+                .color(theme.muted),
+        )
+        .child(kit::icons::view(chevron, 14.0, theme.muted));
     if !open {
         return head;
     }
     let (shown, _) = fold(body, 40, 4000);
-    col().w_full().gap(space::S).child(head).child(
-        col().w_full().pl(space::L).child(
-            text(shown)
-                .font(theme.text(size::UI, 400.0))
-                .color(theme.muted)
-                .wrap()
-                .selectable(true)
-                .selection_color(theme.selection),
-        ),
-    )
+    col().w_full().child(head).child(kit::detail_rail(
+        theme,
+        text(shown)
+            .font(theme.text(size::UI, 400.0))
+            .color(theme.muted)
+            .wrap()
+            .selectable(true)
+            .selection_color(theme.selection),
+    ))
 }
 
 fn compaction(theme: &Theme, key: &str, summary: &str, open: bool) -> El {

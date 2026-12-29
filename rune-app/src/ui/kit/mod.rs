@@ -24,6 +24,7 @@ mod motion;
 mod notice;
 pub mod picker;
 mod popover;
+mod quiet_line;
 mod rows;
 mod search;
 mod section;
@@ -65,6 +66,7 @@ pub use motion::{
 };
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};
+pub use quiet_line::{QuietLine, detail_rail};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
 pub use search::{Search, search_field};
 pub use section::{Head, card, count_pill, rule, section};
