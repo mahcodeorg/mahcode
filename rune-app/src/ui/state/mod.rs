@@ -275,6 +275,10 @@ pub struct State {
     pub source_name: String,
     /// `None` follows the system.
     pub dark: Option<bool>,
+    /// Monotonic counter bumped on every server switch so stale worker replies are ignored.
+    pub generation: u64,
+    /// Active per-server connection handle (socket + worker channel senders).
+    pub connection: Option<crate::connection::Connection>,
     requests: Sender<Request>,
 }
 
@@ -331,8 +335,20 @@ impl State {
             persists: false,
             source_name,
             dark: None,
+            generation: 0,
+            connection: None,
             requests,
         }
+    }
+
+    /// Replaces the loader request sender when a new connection starts.
+    pub(crate) fn set_requests(&mut self, tx: Sender<Request>) {
+        self.requests = tx;
+    }
+
+    /// Drops the upload worker sender (e.g. when connected to fixtures).
+    pub(crate) fn clear_uploads(&mut self) {
+        self.upload_tx = None;
     }
 
     pub(super) fn ask(&self, request: Request) {
