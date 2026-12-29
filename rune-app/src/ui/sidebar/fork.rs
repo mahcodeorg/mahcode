@@ -774,14 +774,18 @@ pub fn dialog(s: &State, theme: &Theme) -> Option<El> {
         );
     }
 
-    let scroll_body = col()
-        .w_full()
-        .min_h(0.0)
-        .max_h(520.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(body_col);
+    let scroll_body = theme.kit.scroll_bar(
+        col()
+            .w_full()
+            .min_h(0.0)
+            .max_h(520.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], theme.border.alpha(0.5))
+            .pt(space::S)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(body_col),
+    );
 
     let mut cancel_btn = kit::small_button(
         theme,

@@ -270,9 +270,9 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, drag_spec: Option<(&str, &
     let menu_btn = kit::focusable(row(), theme)
         .key(menu_btn_key)
         .pin(
+            None,
             Some(if has_role { 6.0 } else { 14.0 }),
             Some(6.0),
-            None,
             None,
         )
         .size(20.0, 20.0)
@@ -353,7 +353,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, drag_spec: Option<(&str, &
             let pin_bottom = (place == DropPlace::After).then_some(-1.0);
             wrap = wrap.child(
                 el().key(format!("drop-line-{}", bot.id))
-                    .pin(pin_top, Some(4.0), pin_bottom, Some(4.0))
+                    .pin(Some(4.0), pin_top, Some(4.0), pin_bottom)
                     .h(2.0)
                     .radius(radius::PILL)
                     .fill(theme.accent),

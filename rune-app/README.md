@@ -89,7 +89,14 @@ session a bot manages cannot change the model.
   session list is one, in the overview's store.
 - `src/ui/sidebar/` — personal bots section and rounded project cards with bots, sessions and
   worktrees underneath, smooth animated folding and read-only fixture/offline states. A session
-  opens in the chat view with or without a bot selected; nothing is sent to it.
+  opens in the chat view with or without a bot selected; nothing is sent to it. Bot rows also
+  support a context menu (`menu.rs`: right-click, hover/focus `...` button, touch long press,
+  Menu / Shift+F10) with Copy bot name (toast), Fork bot (`fork.rs`, `POST /api/bots/{id}/fork`),
+  and Move up / Move down; dragging (`drag.rs`: mouse threshold or touch long-press drag) reorders
+  bots within Personal or the same project, saving `bot_order` only via `PUT /api/ui-state` with
+  revision-conflict replay and live `ui_state_changed` sync. The Preferences menu item is held
+  behind `preferences_not_available_yet()` in `ui/sidebar/menu.rs` until the preferences dialog
+  is connected.
 - `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
   stays laid out under that view; hiding it moved its scroll place.
 - `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app
