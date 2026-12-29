@@ -60,8 +60,8 @@ pub struct DiffCardData {
     pub files: Vec<Arc<PreparedFileDiff>>,
     /// Shown in the header while `files` is still being prepared in the background.
     pub hint_path: Option<String>,
-    pub output: Option<String>,
-    pub raw_args: String,
+    pub output: Option<Arc<str>>,
+    pub raw_args: Option<Arc<str>>,
 }
 
 /// `+12 −3` stats badge with green/red colours and screen-reader label.
@@ -136,6 +136,8 @@ pub struct DiffCardView<'a> {
     pub placeholder_rows: Option<usize>,
     /// Hide `+N −M` counts while the background diff is still being prepared.
     pub hide_stats: bool,
+    /// Optional borrowed output override to avoid cloning `String` into `Arc<str>` every frame.
+    pub output_override: Option<&'a str>,
 }
 
 /// Renders a collapsible diff card with animated height and rotating chevron.
@@ -264,7 +266,8 @@ where
         .gap(space::S)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.border);
 
-    if is_error && let Some(err) = data.output.as_deref() {
+    let output_text = view.output_override.or(data.output.as_deref());
+    if is_error && let Some(err) = output_text {
         let err_box = row()
             .w_full()
             .px(space::M)
@@ -372,7 +375,7 @@ where
     }
 
     let mut footer = row().w_full().min_w(0.0).h(footer_h).gap(space::M).center_y();
-    if !is_error && let Some(out) = data.output.as_deref() {
+    if !is_error && let Some(out) = output_text {
         let preview = first_line_preview(out, FOOTER_OUTPUT_MAX_CHARS);
         footer = footer.child(
             text(preview)
@@ -408,7 +411,7 @@ where
     );
     body = body.child(footer);
 
-    if view.raw_open {
+    if view.raw_open && let Some(raw_args) = data.raw_args.as_deref() {
         let args_box = col()
             .w_full()
             .min_w(0.0)
@@ -419,7 +422,7 @@ where
             .border(1.0, theme.border)
             .scroll_x()
             .child(
-                text(data.raw_args.clone())
+                text(raw_args.to_owned())
                     .font(theme.mono(size::SMALL))
                     .color(theme.muted)
                     .nowrap()

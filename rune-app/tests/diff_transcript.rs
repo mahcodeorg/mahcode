@@ -221,6 +221,8 @@ fn sixty_unchanged_frames_do_zero_hashing_and_zero_preparation() {
     ]);
     let mut h = Harness::open("diff_no_rehash", msgs, (960.0, 900.0));
     h.open_all_turns();
+    h.rt.state.diff_ui.cache.borrow_mut().flush_for_tests();
+    h.rt.frame(1.0 / 60.0);
     let hashes = h.rt.state.diff_ui.hash_count();
     let preps = h.rt.state.diff_ui.prepared_count();
     for _ in 0..60 {
@@ -383,6 +385,8 @@ fn stale_incomplete_and_changed_args_update_diff_card() {
             "new_string": "let a = 2;"
         })),
     });
+    h.rt.state.diff_ui.cache.borrow_mut().flush_for_tests();
+    h.rt.frame(1.0 / 60.0);
     assert!(h.rt.find("diff-c-stale-head").is_some());
     let preps_after_first = h.rt.state.diff_ui.prepared_count();
     let stats_v1 = h.rt.state.diff_ui.cache.borrow().cached_stats("c-stale");
@@ -418,6 +422,8 @@ fn stale_incomplete_and_changed_args_update_diff_card() {
             page: Ok(stored),
         });
     });
+    h.rt.frame(1.0 / 60.0);
+    h.rt.state.diff_ui.cache.borrow_mut().flush_for_tests();
     h.rt.frame(1.0 / 60.0);
     assert!(h.rt.state.diff_ui.prepared_count() > preps_after_first);
     let stats_v2 = h.rt.state.diff_ui.cache.borrow().cached_stats("c-stale");

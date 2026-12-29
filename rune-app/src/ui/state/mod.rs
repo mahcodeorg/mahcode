@@ -520,6 +520,48 @@ impl State {
         if let Some(chat) = self.chats.get_mut(session_id) {
             chat.rebuild(session_id, &self.bots, &self.outbox, &self.overview.store);
         }
+        if self.chat_id().as_deref() == Some(session_id) {
+            self.prefetch_diffs(session_id);
+        }
+    }
+
+    /// Queues all diff calls in `session_id`'s open turns that are not ready yet,
+    /// ordered nearest to the currently visible rows first.
+    pub(super) fn prefetch_diffs(&self, session_id: &str) {
+        if self.diff_ui.disabled {
+            return;
+        }
+        let Some(chat) = self.chats.get(session_id) else {
+            return;
+        };
+        let anchor = chat
+            .visible_rows
+            .as_ref()
+            .map(|r| r.start + r.end.saturating_sub(r.start) / 2)
+            .unwrap_or_else(|| chat.rows.len().saturating_sub(1));
+        let mut items: Vec<(usize, super::transcript::diff::PrefetchItem)> = Vec::new();
+        for (idx, row) in chat.rows.iter().enumerate() {
+            if let crate::model::rows::RowKind::Tool { call, .. } = &row.kind
+                && super::transcript::diff::is_diff_tool_name(&call.tool_name)
+            {
+                let call_id = if call.id.is_empty() {
+                    row.key.clone()
+                } else {
+                    call.id.clone()
+                };
+                items.push((
+                    idx.abs_diff(anchor),
+                    super::transcript::diff::PrefetchItem {
+                        call_id,
+                        tool_name: call.tool_name.clone(),
+                        args: call.arguments.clone(),
+                    },
+                ));
+            }
+        }
+        items.sort_by_key(|(dist, _)| *dist);
+        self.diff_ui
+            .prefetch(items.into_iter().map(|(_, item)| item).collect());
     }
 
     /// Rebuilds the chats whose running state is no longer what their rows were built from.

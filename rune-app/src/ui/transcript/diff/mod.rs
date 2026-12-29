@@ -20,7 +20,9 @@ pub mod canonical;
 #[cfg(test)]
 mod canonical_tests;
 
-pub use cache::{DiffCache, DiffLookup};
+pub use cache::{
+    DIFF_CACHE_CAP, DIFF_CACHE_MAX_BYTES, DiffCache, DiffLookup, PrefetchItem,
+};
 pub use canonical::is_diff_tool_name;
 
 /// Diff cards open by default in the transcript, matching `DIFF_CARD_DEFAULT_OPEN`.
@@ -70,6 +72,14 @@ impl DiffUiState {
 
     pub fn note_args_changed(&self, call_id: &str) {
         self.cache.borrow_mut().note_args_changed(call_id);
+    }
+
+    pub fn prefetch(&self, items: Vec<PrefetchItem>) {
+        self.cache.borrow_mut().prefetch(items);
+    }
+
+    pub fn view_work_count(&self) -> usize {
+        self.cache.borrow().view_work_count
     }
 
     pub fn toggle_open(&mut self, call_id: &str, reduced_motion: bool) {
@@ -173,12 +183,13 @@ pub fn try_view(
         DiffCardStatus::NoResult
     };
 
+    let raw_open = s.diff_ui.raw_open.contains(call_id);
     let (data, placeholder_rows, hide_stats) =
         match s
             .diff_ui
             .cache
             .borrow_mut()
-            .get_or_prepare(call_id, &call.tool_name, &call.arguments)
+            .lookup(call_id, &call.tool_name, &call.arguments)
         {
             DiffLookup::NotDiff => return None,
             DiffLookup::Pending {
@@ -194,8 +205,8 @@ pub fn try_view(
                     stats: DiffStats::default(),
                     files: Vec::new(),
                     hint_path,
-                    output: call.result.clone(),
-                    raw_args: String::new(),
+                    output: None,
+                    raw_args: None,
                 },
                 Some(est_lines),
                 true,
@@ -209,8 +220,8 @@ pub fn try_view(
                     stats: entry.stats,
                     files: entry.files.clone(),
                     hint_path: None,
-                    output: call.result.clone(),
-                    raw_args: entry.raw_args.clone(),
+                    output: None,
+                    raw_args: raw_open.then(|| entry.pretty_raw_args()),
                 },
                 None,
                 false,
@@ -224,7 +235,6 @@ pub fn try_view(
             Some(AnimState::OpenPending | AnimState::OpenMounted)
         );
     let animating = !reduced_motion && s.diff_ui.animating.contains_key(call_id);
-    let raw_open = s.diff_ui.raw_open.contains(call_id);
     let show_all_files: Vec<bool> = (0..data.files.len())
         .map(|i| s.diff_ui.show_all.contains(&(call_id.to_owned(), i)))
         .collect();
@@ -262,6 +272,7 @@ pub fn try_view(
             show_all_badge: !narrow,
             placeholder_rows,
             hide_stats,
+            output_override: call.result.as_deref(),
         },
         move |st: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(format!("{k_toggle}-head"));

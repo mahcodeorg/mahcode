@@ -1,5 +1,7 @@
 //! Invented sample cards for the "Diffs" gallery page.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use crate::model::diff::{DiffStats, DiffVerb, FileDiffModel, FileStatus, tool_diff_for};
@@ -42,8 +44,8 @@ fn make_card(
         stats: parsed.stats,
         files,
         hint_path: None,
-        output: output.map(str::to_owned),
-        raw_args,
+        output: output.map(Arc::from),
+        raw_args: Some(Arc::from(raw_args)),
     }
 }
 
@@ -211,13 +213,15 @@ pub fn build_samples() -> Vec<DiffCardData> {
             stats: DiffStats::default(),
             files: vec![empty_file],
             hint_path: None,
-            output: Some("No changes needed".to_owned()),
-            raw_args: serde_json::to_string_pretty(&json!({
-                "path": "src/empty.rs",
-                "old_string": "x",
-                "new_string": "x"
-            }))
-            .unwrap_or_default(),
+            output: Some(Arc::from("No changes needed")),
+            raw_args: Some(Arc::from(
+                serde_json::to_string_pretty(&json!({
+                    "path": "src/empty.rs",
+                    "old_string": "x",
+                    "new_string": "x"
+                }))
+                .unwrap_or_default(),
+            )),
         },
         make_card(
             "d-narrow",

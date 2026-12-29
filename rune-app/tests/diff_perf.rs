@@ -39,8 +39,8 @@ fn make_write_card(key: &str, lines: usize) -> DiffCardData {
             .map(PreparedFileDiff::from_model)
             .collect(),
         hint_path: None,
-        output: Some(format!("Wrote {lines} lines")),
-        raw_args: "{}".to_owned(),
+        output: Some(std::sync::Arc::from(format!("Wrote {lines} lines"))),
+        raw_args: Some(std::sync::Arc::from("{}")),
     }
 }
 
@@ -64,6 +64,7 @@ fn bench_view(state: &BenchState, cx: &mut Cx<BenchState>) -> El {
                 show_all_badge: true,
                 placeholder_rows: None,
                 hide_stats: false,
+                output_override: None,
             },
             |_: &mut BenchState| {},
             |_: &mut BenchState| {},

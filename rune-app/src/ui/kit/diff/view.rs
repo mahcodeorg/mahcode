@@ -56,7 +56,7 @@ impl PreviewWindow {
 
     /// Index of the last visible row in `file.rows`, if any.
     pub fn last_row_idx(self) -> Option<usize> {
-        (self.end > self.start).then_some(self.end - 1)
+        (self.end > self.start).then(|| self.end - 1)
     }
 }
 

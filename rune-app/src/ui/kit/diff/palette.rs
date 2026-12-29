@@ -1,6 +1,8 @@
 //! Exact diff and syntax-highlight colours for dark and light themes,
 //! taken from `frontend/src/components/session/tools/diff.css` and `frontend/src/index.css`.
 
+use std::sync::OnceLock;
+
 use rune::Color;
 use rune_kit::syntax::Syntax;
 
@@ -26,10 +28,14 @@ pub struct DiffPalette {
     pub hljs_comment: Color,
 }
 
+static DARK_PALETTE: OnceLock<DiffPalette> = OnceLock::new();
+static LIGHT_PALETTE: OnceLock<DiffPalette> = OnceLock::new();
+
 impl DiffPalette {
-    pub fn for_theme(theme: &Theme) -> DiffPalette {
-        if theme.dark {
-            DiffPalette {
+    /// Returns the shared static palette for dark or light mode without constructing a `Theme`.
+    pub fn for_dark(dark: bool) -> &'static DiffPalette {
+        if dark {
+            DARK_PALETTE.get_or_init(|| DiffPalette {
                 add_bg: Color::srgb_u8(74, 222, 128).alpha(0.12),
                 add_gutter: Color::srgb_u8(74, 222, 128).alpha(0.16),
                 add_word: Color::srgb_u8(74, 222, 128).alpha(0.24),
@@ -44,10 +50,10 @@ impl DiffPalette {
                 hljs_title: Color::srgb_u8(0x7f, 0xb3, 0xff),
                 hljs_attr: Color::srgb_u8(0xf5, 0x9e, 0x7a),
                 hljs_meta: Color::srgb_u8(0x67, 0xd4, 0xe8),
-                hljs_comment: theme.faint,
-            }
+                hljs_comment: Color::srgb_u8(128, 132, 142),
+            })
         } else {
-            DiffPalette {
+            LIGHT_PALETTE.get_or_init(|| DiffPalette {
                 add_bg: Color::srgb_u8(22, 163, 74).alpha(0.11),
                 add_gutter: Color::srgb_u8(22, 163, 74).alpha(0.16),
                 add_word: Color::srgb_u8(22, 163, 74).alpha(0.22),
@@ -62,9 +68,15 @@ impl DiffPalette {
                 hljs_title: Color::srgb_u8(0x2f, 0x6f, 0xdd),
                 hljs_attr: Color::srgb_u8(0xc2, 0x41, 0x0c),
                 hljs_meta: Color::srgb_u8(0x0e, 0x74, 0x90),
-                hljs_comment: theme.faint,
-            }
+                hljs_comment: Color::srgb_u8(110, 110, 110),
+            })
         }
+    }
+
+    pub fn for_theme(theme: &Theme) -> DiffPalette {
+        let mut p = *Self::for_dark(theme.dark);
+        p.hljs_comment = theme.faint;
+        p
     }
 
     /// Maps a `rune_kit::syntax::Syntax` token kind to the exact `--hljs-*` colour and italic flag.

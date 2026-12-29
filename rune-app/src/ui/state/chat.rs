@@ -75,6 +75,8 @@ pub struct Chat {
     pub unseen: bool,
     /// The daemon was working on the last turn when the rows were built.
     pub(in crate::ui) running: bool,
+    /// Last visible row range reported by Rune's virtual list (used to order diff prefetch).
+    pub visible_rows: Option<std::ops::Range<usize>>,
 }
 
 impl Default for Chat {
@@ -115,6 +117,7 @@ impl Default for Chat {
             at_bottom: true,
             unseen: false,
             running: false,
+            visible_rows: None,
         }
     }
 }

@@ -12,7 +12,6 @@ use crate::model::diff::{
     word_diff,
 };
 
-use super::super::Theme;
 use super::palette::DiffPalette;
 
 /// Above this character count on one side, syntax highlighting is skipped.
@@ -94,8 +93,19 @@ impl PreparedFileDiff {
             apply_side_highlights(lang, &new_texts, &new_indices, &mut per_line_tokens);
         }
 
-        let dark_palette = DiffPalette::for_theme(&Theme::new(true));
-        let light_palette = DiffPalette::for_theme(&Theme::new(false));
+        let mut word_ranges_per_line: Vec<Vec<(usize, usize)>> = vec![Vec::new(); all_lines.len()];
+        for (i, line) in all_lines.iter().enumerate() {
+            if line.kind == DiffKind::Del
+                && let Some(partner_idx) = pairs[i]
+                && let Some(wd) = word_diff(&line.text, &all_lines[partner_idx].text)
+            {
+                word_ranges_per_line[i] = wd.old;
+                word_ranges_per_line[partner_idx] = wd.new;
+            }
+        }
+
+        let dark_palette = DiffPalette::for_dark(true);
+        let light_palette = DiffPalette::for_dark(false);
         let mut rows = Vec::new();
         let mut flat_idx = 0usize;
         let mut max_old = 0usize;
@@ -113,19 +123,7 @@ impl PreparedFileDiff {
                 if let Some(n) = line.new_no {
                     max_new = max_new.max(n);
                 }
-                let mut raw_word_ranges = Vec::new();
-                if line.kind != DiffKind::Context
-                    && let Some(partner_idx) = pairs[flat_idx]
-                {
-                    let partner = &all_lines[partner_idx];
-                    if line.kind == DiffKind::Del {
-                        if let Some(wd) = word_diff(&line.text, &partner.text) {
-                            raw_word_ranges = wd.old;
-                        }
-                    } else if let Some(wd) = word_diff(&partner.text, &line.text) {
-                        raw_word_ranges = wd.new;
-                    }
-                }
+                let raw_word_ranges = std::mem::take(&mut word_ranges_per_line[flat_idx]);
                 let (display_text, map) = expand_tabs_with_map(&line.text);
                 max_cols = max_cols.max(display_cols(&display_text));
                 let word_ranges: Vec<(usize, usize)> = raw_word_ranges
@@ -152,7 +150,7 @@ impl PreparedFileDiff {
                     &tokens,
                     &word_ranges,
                     dark_word_bg,
-                    &dark_palette,
+                    dark_palette,
                 )
                 .into();
                 let spans_light: Arc<[Span]> = build_line_spans(
@@ -160,7 +158,7 @@ impl PreparedFileDiff {
                     &tokens,
                     &word_ranges,
                     light_word_bg,
-                    &light_palette,
+                    light_palette,
                 )
                 .into();
                 rows.push(PreparedRow::Line {
@@ -204,6 +202,30 @@ impl PreparedFileDiff {
             new_digits,
             max_cols,
         })
+    }
+
+    /// Approximate heap bytes held by row text, ranges, tokens, and precomputed spans.
+    pub fn byte_size(&self) -> usize {
+        let mut total = self.path.len();
+        for row in &self.rows {
+            total += match row {
+                PreparedRow::Sep { label } => label.len(),
+                PreparedRow::Line {
+                    display_text,
+                    word_ranges,
+                    tokens,
+                    spans_dark,
+                    spans_light,
+                    ..
+                } => {
+                    display_text.len()
+                        + word_ranges.len() * std::mem::size_of::<(usize, usize)>()
+                        + tokens.len() * std::mem::size_of::<TokenRun>()
+                        + (spans_dark.len() + spans_light.len()) * std::mem::size_of::<Span>()
+                }
+            };
+        }
+        total
     }
 }
 

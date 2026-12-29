@@ -365,6 +365,9 @@ pub(super) fn body(
         )
         .virtual_rows_version(chat.revision)
         .on_visible_rows(move |s: &mut State, range| {
+            if let Some(chat) = s.chats.get_mut(&older_session) {
+                chat.visible_rows = Some(range.clone());
+            }
             range.start < PREFETCH_ROWS && s.load_older_of(&older_session)
         });
 

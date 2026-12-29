@@ -89,6 +89,7 @@ impl DiffsSamples {
                 show_all_badge: !is_narrow,
                 placeholder_rows: None,
                 hide_stats: false,
+                output_override: None,
             },
             move |state: &mut M| map_mut(state).toggle_open(idx),
             move |state: &mut M| map_mut(state).toggle_raw(idx),

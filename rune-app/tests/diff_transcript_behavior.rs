@@ -158,6 +158,8 @@ fn live_message_replaced_by_stored_keeps_closed_raw_and_show_all() {
         arguments: Some(json!({"path": "src/big.rs", "content": content})),
     });
     h.open_all_turns();
+    h.rt.update(|s, _| s.diff_ui.cache.borrow_mut().flush_for_tests());
+    h.rt.frame(1.0 / 60.0);
     assert!(h.rt.find("diff-live-s-f0-more").is_some());
 
     // Open raw (at bottom), scroll up to header, expand show-all, then close.
