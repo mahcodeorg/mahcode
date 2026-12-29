@@ -216,6 +216,7 @@ pub struct Client {
     pub(crate) agent: ureq::Agent,
     token: Option<Token>,
     auth_gate: Arc<AuthGate>,
+    relay_channel: Option<Arc<super::relay::RelayChannel>>,
 }
 
 #[derive(Debug)]
@@ -365,7 +366,42 @@ impl Client {
             agent,
             token,
             auth_gate,
+            relay_channel: None,
         }
+    }
+
+    /// Creates a client whose every request travels through `channel`.
+    /// Never attaches `Authorization` or `AuthGateMiddleware`.
+    pub fn through_relay(
+        base: &str,
+        channel: Arc<super::relay::RelayChannel>,
+        auth_gate: Arc<AuthGate>,
+    ) -> Client {
+        let base = base.trim_end_matches('/').to_owned();
+        let transport = super::relay::RelayTransport::new(
+            base.clone(),
+            Arc::clone(&channel),
+            Arc::clone(&auth_gate),
+        );
+        let agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(4)))
+            .timeout_global(Some(Duration::from_secs(135)))
+            .http_status_as_error(false)
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
+            .middleware(transport)
+            .build()
+            .into();
+        Client {
+            base,
+            agent,
+            token: None,
+            auth_gate,
+            relay_channel: Some(channel),
+        }
+    }
+
+    pub fn relay_channel(&self) -> Option<&Arc<super::relay::RelayChannel>> {
+        self.relay_channel.as_ref()
     }
 
     pub fn auth_gate(&self) -> &Arc<AuthGate> {
@@ -678,6 +714,22 @@ impl Client {
     }
 
     pub fn messages(&self, session_id: &str, before: Option<&str>) -> Result<Page, String> {
+        if self.relay_channel.is_some() {
+            // The relay only forwards a small allow-list of response headers, so `x-has-more`
+            // never arrives. Ask for one extra message and drop the oldest surplus if present.
+            let mut path = format!("/api/sessions/{session_id}/messages?limit={}", PAGE_SIZE + 1);
+            if let Some(before) = before {
+                path.push_str("&before=");
+                path.push_str(before);
+            }
+            let (body, _) = self.get(&path)?;
+            let mut messages = parse_messages(&body)?;
+            let has_more = messages.len() > PAGE_SIZE;
+            if has_more {
+                messages.drain(..messages.len() - PAGE_SIZE);
+            }
+            return Ok(Page { messages, has_more });
+        }
         let (body, has_more) = self.get(&messages_path(session_id, before))?;
         Ok(Page {
             messages: parse_messages(&body)?,

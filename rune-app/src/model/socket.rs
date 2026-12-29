@@ -5,6 +5,7 @@
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,7 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Connector, Message, WebSocket};
 
 use super::auth::{AuthGate, AuthState};
+use super::relay::{RelayChannel, VirtualSocketEvent};
 use super::servers::{self, Token};
 use super::wire::{self, Command, ServerMessage};
 
@@ -84,6 +86,7 @@ pub fn ws_url(base: &str) -> Result<WsTarget, String> {
 pub struct Socket {
     commands: Sender<Command>,
     poller: Arc<Poller>,
+    stopped: Option<Arc<AtomicBool>>,
 }
 
 impl Socket {
@@ -160,11 +163,38 @@ impl Socket {
                     &deliver,
                 )
             })?;
-        Ok(Socket { commands, poller })
+        Ok(Socket {
+            commands,
+            poller,
+            stopped: None,
+        })
     }
 
     /// Queues a command. While the connection is down it is dropped: the app keeps what has to
     /// survive and offers it again.
+
+    /// Connects to `/api/ws` as a virtual WebSocket over a [`RelayChannel`].
+    /// Uses the same handle type, `Incoming` events, 24 ms batching, remembered `Watch`, backoff,
+    /// and 401/429 refusal semantics as direct connections. The channel handles keepalive pings.
+    pub fn start_through_relay(
+        channel: Arc<RelayChannel>,
+        gate: Arc<AuthGate>,
+        deliver: impl Fn(Incoming) + Send + Sync + 'static,
+    ) -> std::io::Result<Socket> {
+        let (commands, inbox) = mpsc_pair();
+        let poller = Arc::new(Poller::new()?);
+        let waker = poller.clone();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let stop_flag = Arc::clone(&stopped);
+        std::thread::Builder::new()
+            .name("mahcode-ws-relay".into())
+            .spawn(move || run_relay(channel, &gate, &inbox, &waker, &stop_flag, &deliver))?;
+        Ok(Socket {
+            commands,
+            poller,
+            stopped: Some(stopped),
+        })
+    }
     pub fn send(&self, command: Command) {
         let _ = self.commands.send(command);
         let _ = self.poller.notify();
@@ -173,6 +203,9 @@ impl Socket {
 
 impl Drop for Socket {
     fn drop(&mut self) {
+        if let Some(stopped) = &self.stopped {
+            stopped.store(true, Ordering::Release);
+        }
         // Closes the channel first, so the woken thread sees it is over.
         let (closed, _) = channel();
         self.commands = closed;
@@ -283,6 +316,258 @@ fn drain(inbox: &Receiver<Command>) -> Option<Vec<Command>> {
     }
 }
 
+fn mpsc_pair<T>() -> (Sender<T>, Receiver<T>) {
+    channel()
+}
+
+fn backoff_wait(failures: &mut usize) -> Duration {
+    let w = Duration::from_millis(BACKOFF_MS[(*failures).min(BACKOFF_MS.len() - 1)]);
+    *failures += 1;
+    w
+}
+
+/// Sleeps until `until`, waking on `poller`, keeping only the latest `Watch` command.
+/// Returns `None` once the `Socket` handle is dropped.
+fn sleep_collecting_watch(
+    until: Instant,
+    watch: &mut Option<Command>,
+    inbox: &Receiver<Command>,
+    poller: &Poller,
+) -> Option<()> {
+    let mut events = Events::new();
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        events.clear();
+        let _ = poller.wait(&mut events, Some(left));
+        let commands = drain(inbox)?;
+        for command in commands {
+            if matches!(command, Command::Watch { .. }) {
+                *watch = Some(command);
+            }
+        }
+    }
+    Some(())
+}
+
+/// Blocks without retrying until the `Socket` handle is dropped.
+fn wait_until_dropped(inbox: &Receiver<Command>, poller: &Poller) {
+    let mut events = Events::new();
+    loop {
+        events.clear();
+        let _ = poller.wait(&mut events, None);
+        if drain(inbox).is_none() {
+            return;
+        }
+    }
+}
+
+#[derive(Default)]
+struct Batcher {
+    batch: Vec<ServerMessage>,
+    due: Option<Instant>,
+}
+
+impl Batcher {
+    fn push_text(&mut self, text: &str) {
+        match wire::parse(text) {
+            Some(ServerMessage::Pong | ServerMessage::Other) | None => {}
+            Some(message) => self.batch.push(message),
+        }
+    }
+
+    fn flush_if_due(&mut self, force: bool, deliver: &dyn Fn(Incoming)) {
+        if self.batch.is_empty() {
+            return;
+        }
+        let due = *self.due.get_or_insert_with(|| Instant::now() + BATCH);
+        if force || Instant::now() >= due {
+            deliver(Incoming::Messages(std::mem::take(&mut self.batch)));
+            self.due = None;
+        }
+    }
+
+    fn timeout(&self, default: Duration) -> Duration {
+        match self.due {
+            Some(due) => due.saturating_duration_since(Instant::now()),
+            None => default,
+        }
+    }
+}
+
+fn run_relay(
+    channel: Arc<RelayChannel>,
+    gate: &AuthGate,
+    inbox: &Receiver<Command>,
+    poller: &Arc<Poller>,
+    stopped: &AtomicBool,
+    deliver: &dyn Fn(Incoming),
+) {
+    let emit = |msg: Incoming| {
+        if !stopped.load(Ordering::Acquire) {
+            deliver(msg);
+        }
+    };
+    let mut watch: Option<Command> = None;
+    let mut failures = 0usize;
+    let mut last_refused: Option<u16> = None;
+
+    loop {
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(pending) = drain(inbox) else {
+            return;
+        };
+        for cmd in pending {
+            if matches!(cmd, Command::Watch { .. }) {
+                watch = Some(cmd);
+            }
+        }
+        match gate.state() {
+            AuthState::TokenRejected => {
+                if last_refused != Some(401) {
+                    emit(Incoming::Refused { status: 401 });
+                }
+                wait_until_dropped(inbox, poller);
+                return;
+            }
+            AuthState::Throttled { .. } => {
+                if last_refused != Some(429) {
+                    last_refused = Some(429);
+                    emit(Incoming::Refused { status: 429 });
+                }
+                let wait = gate.retry_wait().unwrap_or(Duration::from_millis(50));
+                if sleep_collecting_watch(Instant::now() + wait, &mut watch, inbox, poller)
+                    .is_none()
+                {
+                    return;
+                }
+                continue;
+            }
+            AuthState::Ok => {}
+        }
+
+        let (ev_tx, ev_rx) = mpsc_pair::<VirtualSocketEvent>();
+        let ev_waker = Arc::clone(poller);
+        let vs = channel.open_socket("/api/ws", Vec::new(), move |ev| {
+            let _ = ev_tx.send(ev);
+            let _ = ev_waker.notify();
+        });
+
+        let mut opened = false;
+        let mut batcher = Batcher::default();
+        let mut events = Events::new();
+        let mut close_code: Option<u16> = None;
+
+        'session: loop {
+            if stopped.load(Ordering::Acquire) {
+                drop(vs);
+                return;
+            }
+            let mut broke = false;
+            loop {
+                match ev_rx.try_recv() {
+                    Ok(VirtualSocketEvent::Opened) => {
+                        opened = true;
+                        failures = 0;
+                        last_refused = None;
+                        emit(Incoming::Up);
+                        if let Some(cmd) = watch.as_ref()
+                            && let Ok(text) = serde_json::to_string(cmd)
+                        {
+                            let _ = vs.send_text(text);
+                        }
+                    }
+                    Ok(VirtualSocketEvent::Message(text)) => {
+                        batcher.push_text(&text);
+                    }
+                    Ok(VirtualSocketEvent::Closed { code, .. }) => {
+                        close_code = Some(code);
+                        broke = true;
+                        break;
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        broke = true;
+                        break;
+                    }
+                }
+            }
+            if stopped.load(Ordering::Acquire) {
+                drop(vs);
+                return;
+            }
+            batcher.flush_if_due(broke, &emit);
+            if broke {
+                break 'session;
+            }
+
+            match drain(inbox) {
+                None => {
+                    drop(vs);
+                    return;
+                }
+                Some(cmds) => {
+                    for cmd in cmds {
+                        if matches!(cmd, Command::Watch { .. }) {
+                            watch = Some(cmd.clone());
+                        }
+                        if opened
+                            && let Ok(text) = serde_json::to_string(&cmd)
+                        {
+                            let _ = vs.send_text(text);
+                        }
+                    }
+                }
+            }
+
+            let timeout = batcher.timeout(Duration::from_millis(200));
+            events.clear();
+            let _ = poller.wait(&mut events, Some(timeout));
+        }
+
+        drop(vs);
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(pending) = drain(inbox) else {
+            return;
+        };
+        for cmd in pending {
+            if matches!(cmd, Command::Watch { .. }) {
+                watch = Some(cmd);
+            }
+        }
+
+        if matches!(close_code, Some(4401 | 4403)) || gate.state() == AuthState::TokenRejected {
+            gate.reject();
+            if last_refused != Some(401) {
+                emit(Incoming::Refused { status: 401 });
+            }
+            wait_until_dropped(inbox, poller);
+            return;
+        }
+        if matches!(gate.state(), AuthState::Throttled { .. }) {
+            if last_refused != Some(429) {
+                last_refused = Some(429);
+                emit(Incoming::Refused { status: 429 });
+            }
+            let wait = gate.retry_wait().unwrap_or(Duration::from_millis(50));
+            if sleep_collecting_watch(Instant::now() + wait, &mut watch, inbox, poller).is_none() {
+                return;
+            }
+            continue;
+        }
+
+        if opened || (failures == 0 && last_refused.is_none()) {
+            emit(Incoming::Down);
+        }
+        let wait = backoff_wait(&mut failures);
+        if sleep_collecting_watch(Instant::now() + wait, &mut watch, inbox, poller).is_none() {
+            return;
+        }
+    }
+}
+
 fn run(
     target: &WsTarget,
     token: Option<&Token>,
@@ -318,30 +603,24 @@ fn run(
                             deliver(Incoming::Refused { status: 429 });
                         }
                         let wait = gate.retry_wait().unwrap_or(Duration::from_millis(50));
-                        let until = Instant::now() + wait;
-                        while let Some(left) = until.checked_duration_since(Instant::now()) {
-                            let _ = poller.wait(&mut Events::new(), Some(left));
-                            let Some(commands) = drain(inbox) else {
-                                return;
-                            };
-                            for command in commands {
-                                if matches!(command, Command::Watch { .. }) {
-                                    watch = Some(command);
-                                }
-                            }
+                        if sleep_collecting_watch(Instant::now() + wait, &mut watch, inbox, poller)
+                            .is_none()
+                        {
+                            return;
                         }
                         continue;
                     }
                     // The gate was closed, or a lockout ended just now.
                     AuthState::Ok => {
-                        let _ = poller.wait(&mut Events::new(), Some(Duration::from_millis(20)));
-                        let Some(commands) = drain(inbox) else {
+                        if sleep_collecting_watch(
+                            Instant::now() + Duration::from_millis(20),
+                            &mut watch,
+                            inbox,
+                            poller,
+                        )
+                        .is_none()
+                        {
                             return;
-                        };
-                        for command in commands {
-                            if matches!(command, Command::Watch { .. }) {
-                                watch = Some(command);
-                            }
                         }
                         continue;
                     }
@@ -358,9 +637,7 @@ fn run(
                     return;
                 }
                 deliver(Incoming::Down);
-                let w = Duration::from_millis(BACKOFF_MS[failures.min(BACKOFF_MS.len() - 1)]);
-                failures += 1;
-                w
+                backoff_wait(&mut failures)
             }
             ConnectResult::Refused {
                 status,
@@ -374,12 +651,8 @@ fn run(
                 }
                 if status == 401 {
                     // Never retry a rejected token automatically; wait until dropped.
-                    loop {
-                        let _ = poller.wait(&mut Events::new(), None);
-                        if drain(inbox).is_none() {
-                            return;
-                        }
-                    }
+                    wait_until_dropped(inbox, poller);
+                    return;
                 }
                 gate.retry_wait().unwrap_or(Duration::from_millis(50))
             }
@@ -388,23 +661,11 @@ fn run(
                 if failures == 0 && last_refused.is_none() {
                     deliver(Incoming::Down);
                 }
-                let w = Duration::from_millis(BACKOFF_MS[failures.min(BACKOFF_MS.len() - 1)]);
-                failures += 1;
-                w
+                backoff_wait(&mut failures)
             }
         };
-        let until = Instant::now() + wait;
-        // Sleeps out the backoff; only the chat to watch is kept from what arrives.
-        while let Some(left) = until.checked_duration_since(Instant::now()) {
-            let _ = poller.wait(&mut Events::new(), Some(left));
-            let Some(commands) = drain(inbox) else {
-                return;
-            };
-            for command in commands {
-                if matches!(command, Command::Watch { .. }) {
-                    watch = Some(command);
-                }
-            }
+        if sleep_collecting_watch(Instant::now() + wait, &mut watch, inbox, poller).is_none() {
+            return;
         }
     }
 }
@@ -454,8 +715,7 @@ fn serve(
         return Some(());
     }
     let mut events = Events::new();
-    let mut batch: Vec<ServerMessage> = Vec::new();
-    let mut batch_due: Option<Instant> = None;
+    let mut batcher = Batcher::default();
     let mut heard = Instant::now();
     let mut pinged = Instant::now();
     loop {
@@ -464,10 +724,7 @@ fn serve(
             match socket.read() {
                 Ok(Message::Text(text)) => {
                     heard = Instant::now();
-                    match wire::parse(&text) {
-                        Some(ServerMessage::Pong | ServerMessage::Other) | None => {}
-                        Some(message) => batch.push(message),
-                    }
+                    batcher.push_text(&text);
                 }
                 Ok(Message::Close(_)) => break true,
                 Ok(_) => heard = Instant::now(),
@@ -475,13 +732,7 @@ fn serve(
                 Err(_) => break true,
             }
         };
-        if !batch.is_empty() {
-            let due = *batch_due.get_or_insert_with(|| Instant::now() + BATCH);
-            if broken || Instant::now() >= due {
-                deliver(Incoming::Messages(std::mem::take(&mut batch)));
-                batch_due = None;
-            }
-        }
+        batcher.flush_if_due(broken, deliver);
         if broken || heard.elapsed() > STALE {
             return Some(());
         }
@@ -496,10 +747,7 @@ fn serve(
             Err(tungstenite::Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => false,
             Err(_) => return Some(()),
         };
-        let timeout = match batch_due {
-            Some(due) => due.saturating_duration_since(Instant::now()),
-            None => PING.saturating_sub(pinged.elapsed()),
-        };
+        let timeout = batcher.timeout(PING.saturating_sub(pinged.elapsed()));
         let interest = if flushed {
             Ready::readable(KEY)
         } else {

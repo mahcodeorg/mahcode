@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -26,6 +26,7 @@ use crate::model::servers;
 pub const PING_INTERVAL: Duration = Duration::from_secs(25);
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(75);
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 const BASE_BACKOFF_MS: u64 = 500;
 const MAX_BACKOFF_MS: u64 = 15_000;
@@ -119,6 +120,7 @@ struct SharedState {
 
 enum Cmd {
     Wake,
+    Cancel { id: u32 },
     WsSend { id: u32, text: String },
     WsClose { id: u32, code: u16, reason: String },
 }
@@ -201,13 +203,27 @@ impl RelayChannel {
         Arc::new(Self { core })
     }
 
-    /// Sends one HTTP request through the relay, blocking until the response arrives.
+    /// Sends one HTTP request through the relay, blocking until the response arrives
+    /// (up to [`DEFAULT_REQUEST_TIMEOUT`]).
     pub fn request(
         &self,
         method: &str,
         path: &str,
         headers: &[(String, String)],
         body: Option<Vec<u8>>,
+    ) -> Result<RelayResponse, String> {
+        self.request_timeout(method, path, headers, body, DEFAULT_REQUEST_TIMEOUT)
+    }
+
+    /// Sends one HTTP request through the relay with a caller-specified timeout.
+    /// On timeout, forgets the request, sends `Cancel { id }`, and returns `"Request timed out"`.
+    pub fn request_timeout(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(String, String)],
+        body: Option<Vec<u8>>,
+        timeout: Duration,
     ) -> Result<RelayResponse, String> {
         if self.core.closed.load(Ordering::Acquire) {
             return Err("Disconnected".to_owned());
@@ -241,7 +257,21 @@ impl RelayChannel {
             return Err("Disconnected".to_owned());
         }
         let _ = self.core.poller.notify();
-        rx.recv().unwrap_or_else(|_| Err("Disconnected".to_owned()))
+        match rx.recv_timeout(timeout) {
+            Ok(res) => res,
+            Err(RecvTimeoutError::Timeout) => {
+                let was_sent = lock(&self.core.shared)
+                    .requests
+                    .remove(&id)
+                    .is_some_and(|r| r.sent);
+                if was_sent {
+                    let _ = self.core.commands.send(Cmd::Cancel { id });
+                    let _ = self.core.poller.notify();
+                }
+                Err("Request timed out".to_owned())
+            }
+            Err(RecvTimeoutError::Disconnected) => Err("Disconnected".to_owned()),
+        }
     }
 
     /// Opens a virtual WebSocket (for `/api/ws`) over this channel.
@@ -764,6 +794,11 @@ fn serve_session(
         for cmd in cmds {
             match cmd {
                 Cmd::Wake => {}
+                Cmd::Cancel { id } => {
+                    if ready {
+                        link.queue_json(&Inner::Cancel { id }.to_bytes());
+                    }
+                }
                 Cmd::WsSend { id, text } => {
                     if ready {
                         let msg = Inner::WsMessage {

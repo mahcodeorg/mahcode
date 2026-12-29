@@ -158,6 +158,12 @@ impl AuthGate {
         self.report_status(429, Some(&header), false);
     }
 
+    /// Reports a daemon HTTP response status without holding a single-flight permit.
+    /// Used by the relay HTTP transport so it never deadlocks with the channel worker's `enter()`.
+    pub fn report_response(&self, status: u16, retry_after: Option<&str>) {
+        self.report_status(status, retry_after, false);
+    }
+
     /// Lets go of every request that waits here; none goes out any more.
     pub fn close(&self) {
         self.lock().phase = GatePhase::Closed;
