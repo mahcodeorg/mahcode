@@ -23,6 +23,7 @@ pub mod overview;
 pub mod picker;
 #[cfg(test)]
 mod picker_tests;
+pub mod pictures;
 pub mod rows;
 pub mod settings;
 pub mod sidebar;

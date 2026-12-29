@@ -163,7 +163,7 @@ pub fn parse_engines(body: &str) -> Result<Vec<Engine>, String> {
         .map_err(|e| format!("unexpected engines response: {e}"))
 }
 
-/// `value` as one query parameter.
+/// `value` as one query parameter or path segment.
 fn query(value: &str) -> String {
     value
         .bytes()
@@ -172,6 +172,24 @@ fn query(value: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+/// Path for a sent attachment picture or file: `/api/sessions/{id}/attachments/{name}`.
+pub fn attachment_path(session_id: &str, name: &str) -> String {
+    format!(
+        "/api/sessions/{}/attachments/{}",
+        query(session_id),
+        query(name)
+    )
+}
+
+/// Path for a local image file referenced by a message: `/api/sessions/{id}/image?path=...`.
+pub fn image_path(session_id: &str, abs_path: &str) -> String {
+    format!(
+        "/api/sessions/{}/image?path={}",
+        query(session_id),
+        query(abs_path)
+    )
 }
 
 pub fn parse_models(body: &str) -> Result<Vec<Model>, String> {
@@ -495,5 +513,52 @@ impl Client {
             messages: parse_messages(&body)?,
             has_more,
         })
+    }
+
+    /// Reads raw bytes from `path`, enforcing `max_bytes` while streaming regardless of headers.
+    pub fn get_bytes_limited(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+        let url = format!("{}{path}", self.base);
+        let mut response = self
+            .agent
+            .get(&url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .call()
+            .map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        if status == 404 {
+            return Err("Picture not found".to_owned());
+        }
+        if !(200..300).contains(&status) {
+            return Err(format!("The daemon answered {status}"));
+        }
+        super::pictures::read_limited(response.body_mut().as_reader(), max_bytes)
+    }
+
+    /// Downloads a sent picture attachment from the daemon.
+    pub fn attachment(
+        &self,
+        session_id: &str,
+        name: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, String> {
+        if !super::pictures::is_safe_name(name) {
+            return Err("Invalid attachment name".to_owned());
+        }
+        self.get_bytes_limited(&attachment_path(session_id, name), max_bytes)
+    }
+
+    /// Downloads an absolute local image file through the daemon (never opened from disk).
+    pub fn image(
+        &self,
+        session_id: &str,
+        abs_path: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, String> {
+        if !super::pictures::is_absolute_local_path(abs_path) {
+            return Err("Only absolute local image paths are allowed".to_owned());
+        }
+        self.get_bytes_limited(&image_path(session_id, abs_path), max_bytes)
     }
 }
