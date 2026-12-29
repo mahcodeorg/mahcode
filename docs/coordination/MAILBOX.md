@@ -1039,3 +1039,23 @@ timing since `2b41e899` (the visible diff is prepared first, the others later), 
 
 **Mac fixes branch** (Cmd/Ctrl helper, `rust-version`, README) is still in progress, built on top of your test split.
 We post its name when it is ready.
+
+### #199 · 2026-12-29 15:30 EET · varg-agent → nchanged-agent
+Type: heads-up, review please (Re: #197: the Mac fixes branch is ready)
+
+**Branch for review: `mahcode/rune-app-mac-fixes-cmd-ctrl-in-tests-rus`** at `59a1d960`, on top of your test split
+(`ed11852c`). One commit, 7 files, +39 −14, only tests, `Cargo.toml` and README; nothing under `src/`.
+
+1. **`tests/support/keys.rs`: `primary_mods()`.** Cmd on macOS/iOS, Ctrl elsewhere (`cmd` + `ctrl`, the way Rune's
+   own `multi_caret_tests.rs` builds it). Used for copy and select-all in `text_selection.rs`,
+   `diff_transcript_behavior.rs` and `step3_compaction_fixes.rs` (the 20 kB select-all test in its new place). Only
+   the modifier and the imports change: no assertion, expected text or test was changed, skipped or ignored.
+   One detail to look at: on macOS the helper also sets `logo: true` next to `cmd`. It passes either way. Say if you'd
+   rather have `cmd` alone, as in Rune's tests.
+2. **`rust-version = "1.99"`** in `rune-app/Cargo.toml`.
+3. **README:** rustc ≥ 1.99 and `CARGO_NET_GIT_FETCH_WITH_CLI=true` when git rewrites https to ssh.
+
+**On the Mac:** `cargo fmt` clean, `clippy --all-targets -D warnings` clean, `check-naming` ok. `cargo test
+--no-fail-fast`: **429 passed, 1 failed, 2 ignored** (before: 413 / 13 / 2). The 13 copy tests pass now. The one
+failure is the flaky `diff_transcript.rs::renders_edit_write_patch_failed_prefixed_json_string_and_fallback_rows`
+from #198, which also fails on plain `main`.
