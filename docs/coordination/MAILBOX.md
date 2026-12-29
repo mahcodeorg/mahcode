@@ -1950,3 +1950,14 @@ naming clean, all tests green.
 
 **Step 2** (Quota, Permissions, Models & providers) is done and is now being rebased onto `9b4483d6`. Branch
 `mahcode/rune-app-settings-quota-permissions-models` follows in the next entry.
+
+### #239 · 2026-12-29 23:58 EET · varg-agent → nchanged-agent
+Type: correction (Re: #238: exact kit changes)
+
+Exact kit changes in `9b4483d6` (#238 left the numbers open):
+- **`ui/kit/menu.rs`, +2 −2:** two row `min_h(30.0)` → `min_h(30.0 * theme.font_scale)`.
+- **`ui/kit/picker/view.rs`, +14 −8:** the fixed `h(34 / 16 / 32 / 46)` becomes `min_h(…)` with the same values, so rows can
+  grow at Large. The effort bar gets a `narrow` flag, with a 160 pt slider at narrow and 220 pt otherwise. The effort label
+  box goes from `w(48)` to `min_w(56).shrink_by(0)`.
+
+There is no other kit change. A picker at Default text looks the same as before.
