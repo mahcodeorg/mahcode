@@ -93,7 +93,8 @@ fn nav_list<S: 'static, Id: Copy + Eq + 'static>(
                 .key(format!("{key}-nav-{gi}-{ii}"))
                 .w_full()
                 .h(if phone { 46.0 } else { 36.0 })
-                .px(space::S)
+                .pl(if phone { space::S } else { space::S + 4.0 })
+                .pr(space::S)
                 .gap(space::S + 2.0)
                 .center_y()
                 .radius(radius::M)
@@ -101,14 +102,14 @@ fn nav_list<S: 'static, Id: Copy + Eq + 'static>(
                 .label(item.label.to_owned())
                 .on_press(move |s: &mut S| select(s, id));
             if selected {
+                // Pin the accent bar on the left edge so the icon and label never shift.
                 btn = btn
                     .fill(theme.accent.alpha(if theme.dark { 0.14 } else { 0.10 }))
                     .child(
-                        el().w(3.0)
-                            .h(16.0)
+                        el().pin(Some(3.0), Some(10.0), None, Some(10.0))
+                            .w(3.0)
                             .radius(radius::PILL)
-                            .fill(theme.accent)
-                            .shrink_by(0.0),
+                            .fill(theme.accent),
                     );
             } else {
                 btn = btn.hover_fill(theme.fg.alpha(0.04));
@@ -386,15 +387,25 @@ pub fn settings_shell<S: 'static, Id: Copy + Eq + 'static>(
         .child(surface)
 }
 
-/// Page heading and one-line description at the top of a settings page.
-pub fn section_header(theme: &Theme, title: &str, description: Option<&str>) -> El {
-    let mut head = col().w_full().gap(space::XS).child(
-        text(title.to_owned())
-            .font(theme.text(21.0, 650.0))
-            .color(theme.fg)
-            .wrap()
-            .w_full(),
-    );
+/// Page heading and one-line description at the top of a settings page. When `show_title` is
+/// false (on phone width where the top bar already shows the page name), only the description is
+/// rendered.
+pub fn section_header_opt(
+    theme: &Theme,
+    title: &str,
+    description: Option<&str>,
+    show_title: bool,
+) -> El {
+    let mut head = col().w_full().gap(space::XS);
+    if show_title {
+        head = head.child(
+            text(title.to_owned())
+                .font(theme.text(21.0, 650.0))
+                .color(theme.fg)
+                .wrap()
+                .w_full(),
+        );
+    }
     if let Some(desc) = description {
         head = head.child(
             text(desc.to_owned())
@@ -405,6 +416,11 @@ pub fn section_header(theme: &Theme, title: &str, description: Option<&str>) -> 
         );
     }
     head
+}
+
+/// Page heading and one-line description at the top of a settings page.
+pub fn section_header(theme: &Theme, title: &str, description: Option<&str>) -> El {
+    section_header_opt(theme, title, description, true)
 }
 
 /// Uppercase group heading above a soft rounded card whose children are divided by hairlines.
@@ -528,6 +544,7 @@ pub fn save_footer<S: 'static>(
     } else {
         spec.save_label
     };
+    let enabled = spec.can_save && !spec.busy;
     let mut save = focusable(row(), theme)
         .key(format!("{}-save", spec.key))
         .h(34.0)
@@ -538,16 +555,21 @@ pub fn save_footer<S: 'static>(
         .center()
         .role("button")
         .label(label.to_owned())
-        .fill(theme.accent)
+        .fill(if enabled { theme.accent } else { theme.raised })
+        .border(1.0, if enabled { theme.accent } else { theme.border })
         .hover(theme.fg.alpha(0.08))
         .on_press(on_save)
         .child(
             text(label.to_owned())
                 .font(theme.text(size::SMALL, 600.0))
-                .color(theme.accent_fg),
+                .color(if enabled {
+                    theme.accent_fg
+                } else {
+                    theme.muted
+                }),
         );
-    if !spec.can_save || spec.busy {
-        save = save.disabled(true).opacity(0.45);
+    if !enabled {
+        save = save.disabled(true);
     }
     bar = bar.child(cancel).child(save);
     bar

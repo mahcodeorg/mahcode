@@ -424,6 +424,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
         items: &items,
     }];
 
+    let phone = width < kit::SETTINGS_PHONE_BREAK;
     let mut content = col().w_full().gap(kit::space::L);
     if let Some(err) = &ses.error {
         content = content.child(kit::notice(theme, "prefs-error", Tone::Danger, err.clone()));
@@ -433,7 +434,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
             .key(format!("prefs-page-{:?}", ses.page))
             .w_full()
             .child(match ses.page {
-                SettingsPage::General => general::view(ses, bot, draft, theme),
+                SettingsPage::General => general::view(ses, bot, draft, theme, phone),
                 SettingsPage::Avatar => avatar::view(ses, bot, draft, theme),
                 SettingsPage::Utility => utility::view(s, ses, draft, theme),
                 SettingsPage::Schedules => schedules::view(ses, bot, theme),
@@ -460,7 +461,6 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
         State::save_preferences,
     );
 
-    let phone = width < kit::SETTINGS_PHONE_BREAK;
     Some(kit::settings_shell(
         theme,
         SettingsShell {

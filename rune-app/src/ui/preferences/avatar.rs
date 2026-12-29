@@ -195,8 +195,9 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
         let pick_id = item.id.clone();
         let tile = focusable(col(), theme)
             .key(format!("prefs-avatar-{}", item.id))
-            .size(86.0, 90.0)
-            .shrink_by(0.0)
+            .min_w(88.0)
+            .grow(1.0)
+            .h(92.0)
             .padding(space::XS + 2.0)
             .gap(space::XS)
             .center()
@@ -236,7 +237,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
                 text(item.label)
                     .font(theme.text(size::TINY - 0.5, if selected { 600.0 } else { 450.0 }))
                     .color(if selected { theme.fg } else { theme.muted })
-                    .max_w(76.0)
+                    .max_w(82.0)
                     .truncate(),
             );
         grid = grid.child(tile);

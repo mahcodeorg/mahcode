@@ -13,7 +13,7 @@ use crate::ui::kit::{self, Look, TextArea, TextField, Theme, Tone, icons, radius
 const CONTEXT_TITLE: &str = "Keep Bot Context";
 const CONTEXT_HELP: &str = "Keeps a short page of lasting facts for this bot. It is updated in the background once the chat has been quiet for 40 minutes, or shortly before a busy chat is compacted for its size.";
 
-pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
+pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme, phone: bool) -> El {
     let p = ses;
     let busy = p.busy();
     let name_error = draft
@@ -151,10 +151,11 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
     col()
         .w_full()
         .gap(space::XL)
-        .child(kit::section_header(
+        .child(kit::section_header_opt(
             theme,
             "General",
             Some("Name and permanent context instructions."),
+            !phone,
         ))
         .child(identity)
         .children(privacy)

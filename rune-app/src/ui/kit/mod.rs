@@ -47,7 +47,7 @@ pub use search::{Search, search_field};
 pub use section::{Head, card, count_pill, section};
 pub use settings::{
     NavGroup, NavItem, SETTINGS_PHONE_BREAK, SaveFooter, SettingsShell, save_footer,
-    section_header, setting_row, settings_group, settings_shell,
+    section_header, section_header_opt, setting_row, settings_group, settings_shell,
 };
 pub use slider::step_slider;
 pub use theme::{Shades, Theme, Tone, radius, size, space};
