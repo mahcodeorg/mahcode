@@ -24,7 +24,6 @@ pub const ROW_HEIGHT: f32 = 19.2;
 /// Advance width estimate for JetBrains Mono 12px used only for gutter column widths.
 const CHAR_W: f32 = 7.22;
 const VIEW_RADIUS: f32 = 8.0;
-const MARKER_W: f32 = 2.5 * CHAR_W;
 
 fn code_style() -> TextStyle {
     TextStyle::new(size::SMALL, 400.0)
@@ -64,8 +63,6 @@ pub struct DiffViewProps<'a> {
 #[derive(Clone, Copy)]
 struct RowMetrics {
     gutter_w: f32,
-    old_w: f32,
-    new_w: f32,
     panel: Color,
     canvas: Color,
     fg: Color,
@@ -89,61 +86,82 @@ fn build_bg_row(idx: usize, row_data: &PreparedRow, m: &RowMetrics) -> El {
         .fill(fill)
 }
 
-fn build_gutter_row(idx: usize, row_data: &PreparedRow, m: &RowMetrics, mono: &TextStyle) -> El {
-    let key = format!("g-{idx}");
+fn format_gutter_line(
+    row_data: &PreparedRow,
+    old_digits: usize,
+    new_digits: usize,
+    out: &mut String,
+) {
+    use std::fmt::Write;
     match row_data {
-        PreparedRow::Sep { .. } => el().key(key).w(m.gutter_w).h(ROW_HEIGHT).fill(m.panel),
+        PreparedRow::Sep { .. } => {}
         PreparedRow::Line {
             kind,
             old_no,
             new_no,
             ..
         } => {
-            let (gutter_bg, gutter_fg, marker) = match kind {
-                DiffKind::Add => (m.palette.add_gutter, m.palette.add_fg, "+"),
-                DiffKind::Del => (m.palette.del_gutter, m.palette.del_fg, "−"),
-                DiffKind::Context => (m.canvas, m.faint, " "),
+            if old_digits > 0 {
+                if let Some(n) = old_no {
+                    let _ = write!(out, " {n:>old_digits$}");
+                } else {
+                    let _ = write!(out, " {:>old_digits$}", "");
+                }
+            }
+            if new_digits > 0 {
+                if let Some(n) = new_no {
+                    let _ = write!(out, " {n:>new_digits$}");
+                } else {
+                    let _ = write!(out, " {:>new_digits$}", "");
+                }
+            }
+            out.push_str(match kind {
+                DiffKind::Add => " + ",
+                DiffKind::Del => " − ",
+                DiffKind::Context => "   ",
+            });
+        }
+    }
+}
+
+fn gutter_band_kind(row_data: &PreparedRow) -> u8 {
+    match row_data {
+        PreparedRow::Sep { .. } => 0,
+        PreparedRow::Line { kind, .. } => match kind {
+            DiffKind::Context => 1,
+            DiffKind::Add => 2,
+            DiffKind::Del => 3,
+        },
+    }
+}
+
+fn build_gutter_row(
+    idx: usize,
+    row_data: &PreparedRow,
+    m: &RowMetrics,
+    mono: &TextStyle,
+    old_digits: usize,
+    new_digits: usize,
+) -> El {
+    let key = format!("g-{idx}");
+    match row_data {
+        PreparedRow::Sep { .. } => el().key(key).w(m.gutter_w).h(ROW_HEIGHT).fill(m.panel),
+        PreparedRow::Line { kind, .. } => {
+            let (gutter_bg, gutter_fg) = match kind {
+                DiffKind::Add => (m.palette.add_gutter, m.palette.add_fg),
+                DiffKind::Del => (m.palette.del_gutter, m.palette.del_fg),
+                DiffKind::Context => (m.canvas, m.faint),
             };
-            let mut g = row()
+            let mut line = String::with_capacity(old_digits + new_digits + 8);
+            format_gutter_line(row_data, old_digits, new_digits, &mut line);
+            text(line)
                 .key(key)
                 .w(m.gutter_w)
                 .h(ROW_HEIGHT)
                 .fill(gutter_bg)
-                .center_y();
-            if m.old_w > 0.0 {
-                let s = old_no.map_or_else(|| " ".to_owned(), |n| n.to_string());
-                g = g.child(
-                    row()
-                        .w(m.old_w)
-                        .shrink_by(0.0)
-                        .h(ROW_HEIGHT)
-                        .pr(CHAR_W * 0.5)
-                        .justify_end()
-                        .center_y()
-                        .child(text(s).font(*mono).color(gutter_fg)),
-                );
-            }
-            if m.new_w > 0.0 {
-                let s = new_no.map_or_else(|| " ".to_owned(), |n| n.to_string());
-                g = g.child(
-                    row()
-                        .w(m.new_w)
-                        .shrink_by(0.0)
-                        .h(ROW_HEIGHT)
-                        .pr(CHAR_W * 0.5)
-                        .justify_end()
-                        .center_y()
-                        .child(text(s).font(*mono).color(gutter_fg)),
-                );
-            }
-            g.child(
-                row()
-                    .w(MARKER_W)
-                    .shrink_by(0.0)
-                    .h(ROW_HEIGHT)
-                    .center()
-                    .child(text(marker).font(*mono).color(gutter_fg)),
-            )
+                .font(*mono)
+                .color(gutter_fg)
+                .nowrap()
         }
     }
 }
@@ -280,22 +298,20 @@ where
     };
     let hidden = file.rows.len().saturating_sub(visible_len);
 
-    let old_w = if file.old_digits > 0 {
-        (file.old_digits + 1) as f32 * CHAR_W + CHAR_W * 0.5
+    let old_chars = if file.old_digits > 0 {
+        file.old_digits + 1
     } else {
-        0.0
+        0
     };
-    let new_w = if file.new_digits > 0 {
-        (file.new_digits + 1) as f32 * CHAR_W + CHAR_W * 0.5
+    let new_chars = if file.new_digits > 0 {
+        file.new_digits + 1
     } else {
-        0.0
+        0
     };
-    let gutter_w = old_w + new_w + MARKER_W;
+    let gutter_w = (old_chars + new_chars + 3) as f32 * CHAR_W;
 
     let metrics = RowMetrics {
         gutter_w,
-        old_w,
-        new_w,
         panel: theme.panel,
         canvas: theme.canvas,
         fg: theme.fg,
@@ -323,11 +339,12 @@ where
             move |_, i| build_bg_row(i, &fb_file.rows[i], &metrics),
         );
         let fg_file = Arc::clone(file);
+        let (od, nd) = (file.old_digits, file.new_digits);
         gutter_col = gutter_col.virtual_rows::<S>(
             visible_len,
             ROW_HEIGHT,
             |_, i| Cow::Owned(format!("g-{i}")),
-            move |_, i| build_gutter_row(i, &fg_file.rows[i], &metrics, &mono),
+            move |_, i| build_gutter_row(i, &fg_file.rows[i], &metrics, &mono, od, nd),
         );
         let fc_file = Arc::clone(file);
         let fc_shared = Rc::clone(&shared_rows);
@@ -348,12 +365,62 @@ where
             },
         );
     } else {
-        for (idx, row_data) in file.rows[..visible_len].iter().enumerate() {
+        // Merge contiguous rows of the same kind into single bg & gutter elements for speed.
+        let slice = &file.rows[..visible_len];
+        let mut run_start = 0usize;
+        while run_start < slice.len() {
+            let kind = gutter_band_kind(&slice[run_start]);
+            let mut run_end = run_start + 1;
+            while run_end < slice.len() && gutter_band_kind(&slice[run_end]) == kind {
+                run_end += 1;
+            }
+            let run_h = (run_end - run_start) as f32 * ROW_HEIGHT;
+            let (bg_fill, g_fill, g_fg) = match kind {
+                0 => (metrics.panel, metrics.panel, metrics.faint),
+                2 => (metrics.palette.add_bg, metrics.palette.add_gutter, metrics.palette.add_fg),
+                3 => (metrics.palette.del_bg, metrics.palette.del_gutter, metrics.palette.del_fg),
+                _ => (Color::TRANSPARENT, metrics.canvas, metrics.faint),
+            };
+            bg_col = bg_col.child(
+                el().key(format!("br-{run_start}"))
+                    .w_full()
+                    .h(run_h)
+                    .fill(bg_fill),
+            );
+            if kind == 0 {
+                gutter_col = gutter_col.child(
+                    el().key(format!("gr-{run_start}"))
+                        .w(gutter_w)
+                        .h(run_h)
+                        .fill(g_fill),
+                );
+            } else {
+                let mut block = String::with_capacity(
+                    (run_end - run_start) * (file.old_digits + file.new_digits + 8),
+                );
+                for (offset, row_data) in slice[run_start..run_end].iter().enumerate() {
+                    if offset > 0 {
+                        block.push('\n');
+                    }
+                    format_gutter_line(row_data, file.old_digits, file.new_digits, &mut block);
+                }
+                gutter_col = gutter_col.child(
+                    text(block)
+                        .key(format!("gr-{run_start}"))
+                        .w(gutter_w)
+                        .h(run_h)
+                        .fill(g_fill)
+                        .font(mono)
+                        .color(g_fg)
+                        .nowrap(),
+                );
+            }
+            run_start = run_end;
+        }
+        for (idx, row_data) in slice.iter().enumerate() {
             if let PreparedRow::Sep { label } = row_data {
                 sticky_seps.push((idx, label.clone()));
             }
-            bg_col = bg_col.child(build_bg_row(idx, row_data, &metrics));
-            gutter_col = gutter_col.child(build_gutter_row(idx, row_data, &metrics, &mono));
             code_col = code_col.child(build_code_row(
                 idx,
                 row_data,

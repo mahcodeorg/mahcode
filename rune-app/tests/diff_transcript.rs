@@ -68,8 +68,9 @@ impl Harness {
         self.rt.frame(1.0 / 60.0);
     }
 
-    /// Single shared helper to expand every folded turn in chat `s1`.
+    /// Single shared helper to expand every folded turn in chat `s1` (idempotent).
     fn open_all_turns(&mut self) {
+        let mut changed = false;
         self.rt.update(|s, _| {
             let folds: Vec<String> = s
                 .chats
@@ -78,7 +79,7 @@ impl Harness {
                     c.rows
                         .iter()
                         .filter_map(|r| match &r.kind {
-                            RowKind::Turn { fold, .. } => Some(fold.clone()),
+                            RowKind::Turn { fold, open: false, .. } => Some(fold.clone()),
                             _ => None,
                         })
                         .collect()
@@ -86,9 +87,12 @@ impl Harness {
                 .unwrap_or_default();
             for f in folds {
                 s.toggle_turn(&f);
+                changed = true;
             }
         });
-        self.rt.frame(1.0 / 60.0);
+        if changed {
+            self.rt.frame(1.0 / 60.0);
+        }
     }
 
     fn send_event(&mut self, event: Event) {
@@ -342,9 +346,9 @@ fn large_5000_line_write_wakes_once_and_keeps_drain_fast() {
         "wake must fire exactly once"
     );
     assert!(
-        max_frame.as_millis() < 20,
-        "drain+frame took {}ms",
-        max_frame.as_millis()
+        max_frame.as_secs_f64() * 1000.0 < 8.0,
+        "drain+frame took {:.2}ms (limit 8ms)",
+        max_frame.as_secs_f64() * 1000.0
     );
     assert!(h.rt.find("diff-c-big-head").is_some());
 }
@@ -537,8 +541,20 @@ fn failed_call_under_folded_turn_shows_as_failed_diff_card() {
     assert!(h.rt.find("diff-c-err-head").is_some());
 }
 
-#[test]
-fn bench_500_messages_with_100_diff_cards_full_scroll() {
+fn vm_rss_kb() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmRSS:"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse().ok())
+        })
+        .unwrap_or(0)
+}
+
+fn run_500_bench(name: &str, disabled: bool) {
+    use std::collections::HashSet;
     let mut items = Vec::with_capacity(500);
     for i in 0..500 {
         if i % 5 == 0 {
@@ -571,30 +587,99 @@ fn bench_500_messages_with_100_diff_cards_full_scroll() {
             ));
         }
     }
+    let rss_before = vm_rss_kb();
     let t0 = Instant::now();
-    let mut h = Harness::open("diff_500_bench", json!(items), (1200.0, 820.0));
+    let mut h = Harness::open(name, json!(items), (1200.0, 820.0));
+    h.rt.update(|s, _| s.diff_ui.disabled = disabled);
     h.open_all_turns();
     let first_draw = t0.elapsed();
 
     let (sx, sy) = h.rt.find("chat-s1").expect("chat scroller");
-    let mut times = Vec::with_capacity(400);
-    for i in 0..400 {
-        let dy = if i < 200 { 400.0 } else { -400.0 };
-        h.rt.wheel(sx, sy, dy);
+    let mut times = Vec::new();
+    let mut seen: HashSet<usize> = HashSet::new();
+    let record_seen = |rt: &mut Runtime<State>, seen: &mut HashSet<usize>| {
+        for i in (0..500).step_by(5) {
+            if seen.contains(&i) {
+                continue;
+            }
+            let found = if disabled {
+                rt.find(&format!("line-m{i:04}:bench-c-{i}")).is_some()
+            } else {
+                rt.find(&format!("diff-bench-c-{i}-head")).is_some()
+            };
+            if found {
+                seen.insert(i);
+            }
+        }
+    };
+
+    // Scroll up until the oldest message is loaded and on screen (or max steps).
+    let mut reached_top = false;
+    for _ in 0..800 {
+        h.serve();
+        h.open_all_turns();
+        record_seen(&mut h.rt, &mut seen);
+        let has_m0 = h
+            .rt
+            .state
+            .chats
+            .get("s1")
+            .is_some_and(|c| c.transcript.messages.first().is_some_and(|m| m.id == "m0000"));
+        if has_m0 && seen.contains(&0) {
+            reached_top = true;
+            break;
+        }
+        h.rt.wheel(sx, sy, 300.0);
         let tf = Instant::now();
         h.rt.frame(1.0 / 60.0);
         times.push(tf.elapsed());
     }
+    record_seen(&mut h.rt, &mut seen);
+    // Scroll back down to the bottom.
+    for _ in 0..400 {
+        h.serve();
+        record_seen(&mut h.rt, &mut seen);
+        let at_bottom = h
+            .rt
+            .state
+            .chats
+            .get("s1")
+            .is_some_and(|c| c.at_bottom);
+        if at_bottom && seen.len() == 100 {
+            break;
+        }
+        h.rt.wheel(sx, sy, -500.0);
+        let tf = Instant::now();
+        h.rt.frame(1.0 / 60.0);
+        times.push(tf.elapsed());
+    }
+    record_seen(&mut h.rt, &mut seen);
+    let rss_after = vm_rss_kb();
     times.sort_unstable();
-    let avg = times.iter().sum::<Duration>() / (times.len() as u32);
-    let p95 = times[((times.len() as f64) * 0.95) as usize];
-    let max = *times.last().unwrap();
+    let avg = times.iter().sum::<Duration>() / (times.len().max(1) as u32);
+    let p95 = times[((times.len() as f64) * 0.95).min((times.len().saturating_sub(1)) as f64) as usize];
+    let max = *times.last().unwrap_or(&Duration::ZERO);
+    let mode = if disabled { "plain rows" } else { "diff cards" };
     println!(
-        "500 msgs / 100 diffs (full scroll): first_draw={:.2}ms avg={:.3}ms p95={:.3}ms max={:.3}ms prepared_count={}",
+        "500 msgs / 100 diffs [{mode}]: first_draw={:.2}ms avg={:.3}ms p95={:.3}ms max={:.3}ms frames={} seen={}/100 top={reached_top} prepared={} rss={}KB->{}KB (+{}KB)",
         first_draw.as_secs_f64() * 1000.0,
         avg.as_secs_f64() * 1000.0,
         p95.as_secs_f64() * 1000.0,
         max.as_secs_f64() * 1000.0,
-        h.rt.state.diff_ui.prepared_count()
+        times.len(),
+        seen.len(),
+        h.rt.state.diff_ui.prepared_count(),
+        rss_before,
+        rss_after,
+        rss_after.saturating_sub(rss_before),
     );
+    if !disabled {
+        assert_eq!(seen.len(), 100, "all 100 diff call ids must appear on screen");
+    }
+}
+
+#[test]
+fn bench_500_messages_with_100_diff_cards_full_scroll() {
+    run_500_bench("diff_500_bench_cards", false);
+    run_500_bench("diff_500_bench_plain", true);
 }

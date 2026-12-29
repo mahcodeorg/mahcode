@@ -48,6 +48,8 @@ pub struct DiffUiState {
     /// Cards currently animating open/close.
     pub animating: HashMap<String, AnimState>,
     pub clock: f64,
+    /// Test-only switch to disable diff cards and fall back to plain tool rows.
+    pub disabled: bool,
     pub cache: RefCell<DiffCache>,
 }
 
@@ -138,7 +140,7 @@ pub fn try_view(
     narrow: bool,
     reduced_motion: bool,
 ) -> Option<El> {
-    if !is_diff_tool_name(&call.tool_name) {
+    if s.diff_ui.disabled || !is_diff_tool_name(&call.tool_name) {
         return None;
     }
     let call_id = if call.id.is_empty() {
