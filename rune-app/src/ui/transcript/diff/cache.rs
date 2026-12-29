@@ -517,6 +517,16 @@ impl DiffCache {
             && !self.stale_ids.contains(call_id)
     }
 
+    /// Returns `true` when `call_id` is neither cached (up-to-date) nor already queued/in flight.
+    pub fn needs_prepare(&self, call_id: &str) -> bool {
+        let stale = self.stale_ids.contains(call_id);
+        if !stale && self.lru.get(call_id).is_some() {
+            return false;
+        }
+        let rev = self.call_revs.get(call_id).copied().unwrap_or(0);
+        self.in_flight.get(call_id).copied() != Some(rev)
+    }
+
     pub fn sig_count(&self) -> usize {
         self.lru.len()
     }
@@ -524,6 +534,17 @@ impl DiffCache {
     fn enqueue_urgent(&mut self, call_id: &str, raw_name: &str, args: &Value) {
         let rev = self.call_revs.get(call_id).copied().unwrap_or(0);
         if self.in_flight.get(call_id).copied() == Some(rev) {
+            let (lock, cv) = &*self.queue;
+            let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = state
+                .prefetch
+                .iter()
+                .position(|j| j.call_id == call_id && j.args_rev == rev)
+                && let Some(job) = state.prefetch.remove(pos)
+            {
+                state.urgent.push_back(job);
+                cv.notify_one();
+            }
             return;
         }
         self.in_flight.insert(call_id.to_owned(), rev);
@@ -632,6 +653,39 @@ impl DiffCache {
     /// Synchronous test/helper alias that waits until `call_id` is ready if needed.
     pub fn get_or_prepare(&mut self, call_id: &str, raw_name: &str, args: &Value) -> DiffLookup {
         self.lookup(call_id, raw_name, args)
+    }
+
+    #[cfg(test)]
+    pub(super) fn stop_worker_for_tests(&mut self) {
+        {
+            let (lock, cv) = &*self.queue;
+            let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+            state.shutdown = true;
+            cv.notify_all();
+        }
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn queue_ids_for_tests(&self) -> (Vec<String>, Vec<String>) {
+        let (lock, _) = &*self.queue;
+        let state = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let urgent = state.urgent.iter().map(|j| j.call_id.clone()).collect();
+        let prefetch = state.prefetch.iter().map(|j| j.call_id.clone()).collect();
+        (urgent, prefetch)
+    }
+
+    #[cfg(test)]
+    pub(super) fn mark_finished_for_tests(&mut self, call_id: &str) {
+        let (lock, _) = &*self.queue;
+        lock.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .prefetch
+            .retain(|j| j.call_id != call_id);
+        self.in_flight.remove(call_id);
+        self.lru.insert(call_id.to_owned(), CacheSlot::BadArgs);
     }
 
     /// Waits for all queued/in-flight background diffs to finish and drains them.
