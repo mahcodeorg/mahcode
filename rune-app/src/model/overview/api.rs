@@ -240,8 +240,8 @@ impl Act {
     pub fn request(&self) -> (&'static str, String) {
         match self {
             Act::Stop(id) => ("POST", format!("/api/sessions/{}/cancel", encode(id))),
-            // The route that refuses a session with work in it, rather than stopping it first.
-            Act::Delete(id) => ("DELETE", format!("/api/v1/sessions/{}", encode(id))),
+            // The web's route; it also removes the session's worktree.
+            Act::Delete(id) => ("DELETE", format!("/api/sessions/{}", encode(id))),
             Act::Compact(bot) => ("POST", format!("/api/bots/{}/compact", encode(bot))),
             Act::CheckMailbox(bot) => ("POST", format!("/api/bots/{}/mailbox/check", encode(bot))),
         }
@@ -254,6 +254,9 @@ pub fn run(source: &Source, act: &Act) -> Result<Outcome, Refusal> {
             "Saved responses are read only".to_owned(),
         ));
     };
+    if let Act::Delete(id) = act {
+        refuse_running(client, id)?;
+    }
     let (method, path) = act.request();
     let (status, body) = send(client, method, &path).map_err(Refusal::unreached)?;
     // Already gone is what a delete wanted.
@@ -266,12 +269,7 @@ pub fn run(source: &Source, act: &Act) -> Result<Outcome, Refusal> {
             .iter()
             .find_map(|k| value.get(*k).and_then(Value::as_str))
             .map(str::to_owned);
-        let message = match (act, status) {
-            (Act::Delete(_), 409) => {
-                "The session is still running. Stop it first, then delete it.".to_owned()
-            }
-            _ => said.unwrap_or_else(|| format!("The daemon answered {status}")),
-        };
+        let message = said.unwrap_or_else(|| format!("The daemon answered {status}"));
         return Err(Refusal { status, message });
     }
     let number = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
@@ -300,6 +298,26 @@ pub fn run(source: &Source, act: &Act) -> Result<Outcome, Refusal> {
         },
         Act::Stop(_) | Act::Delete(_) => Outcome::default(),
     })
+}
+
+/// What a delete of a running session is told.
+pub const STILL_RUNNING: &str = "The session is still running. Stop it first, then delete it.";
+
+/// The delete route stops whatever is running, so look once more right before it: the list on
+/// screen may be a few seconds old.
+fn refuse_running(client: &Client, id: &str) -> Result<(), Refusal> {
+    let body = client
+        .get(&Want::Sessions.path())
+        .map_err(Refusal::unreached)?
+        .0;
+    let sessions: Vec<Session> = json(&body).map_err(Refusal::unreached)?;
+    if sessions.iter().any(|s| s.id == id && s.running()) {
+        return Err(Refusal {
+            status: 409,
+            message: STILL_RUNNING.to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// The status and body of one action request. Compacting waits for a model, so it gets longer.

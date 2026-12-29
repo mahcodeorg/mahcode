@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use super::Deleting;
-use crate::model::overview::api::{Act, Data, McpMode, Outcome, Refusal, Want};
+use crate::model::overview::api::{Act, Data, McpMode, Outcome, Refusal, STILL_RUNNING, Want};
 use crate::model::overview::quota::Provider;
 use crate::model::overview::worker::{Command, Message};
 use crate::model::types::Bot;
@@ -162,8 +162,7 @@ impl State {
             .session(&deleting.session_id)
             .is_some_and(|s| s.running());
         if running {
-            deleting.error =
-                Some("The session is still running. Stop it first, then delete it.".to_owned());
+            deleting.error = Some(STILL_RUNNING.to_owned());
             return;
         }
         deleting.busy = true;
