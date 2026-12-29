@@ -15,7 +15,8 @@ use mahcode_app::model::compaction::{
     CompactionLiveStatus,
 };
 use mahcode_app::model::context::{
-    self, BotContext, BotContextProgress, ContextReply, StampedContextCommand,
+    self, BotContext, BotContextItem, BotContextProgress, ContextCommand, ContextReply,
+    StampedContextCommand,
 };
 use mahcode_app::model::overview::api::{Data, Want};
 use mahcode_app::model::overview::worker::Message as OvMsg;
@@ -23,7 +24,7 @@ use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::wire::{Event, ServerMessage};
 use mahcode_app::ui::overview::compaction_state::CompactionTab;
-use mahcode_app::ui::overview::context_state::{ContextTab, UpdatePhase};
+use mahcode_app::ui::overview::context_state::{ContextTab, UpdateCardState, UpdatePhase};
 use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
@@ -513,6 +514,155 @@ fn bot_context_failed_save_keeps_text_and_shows_error() {
             .text
             .text,
         "Keep me on error"
+    );
+}
+
+#[test]
+fn bot_context_edit_survives_patching_another_item() {
+    let mut h = Harness::new("ctx-edit-survives-patch", WIDE, true, false);
+    h.open_bot("b1");
+    h.rt.click("bot-context-open");
+    h.settle(4);
+    h.serve_context();
+    assert!(h.rt.find("ctx-item-b1-i1").is_some());
+
+    // Open an edit of item A and type into it.
+    h.rt.click("ctx-item-b1-i1");
+    h.settle(4);
+    h.rt.click("ctx-edit-b1-i1");
+    h.settle(4);
+    h.rt.click("ctx-editor-text");
+    h.settle(2);
+    h.rt.ime(Ime::Commit(" and more".into()));
+    h.settle(4);
+
+    // Pin item B: this sends a PatchItem for B only. Collapse A's card first, then
+    // wheel the body so B's card is in view.
+    h.rt.click("ctx-item-b1-i1");
+    h.settle(4);
+    let body = h.rt.presented("bot-context-body").expect("context body").0;
+    for _ in 0..10 {
+        h.rt.wheel(body[0] + body[2] * 0.5, body[1] + body[3] * 0.5, -300.0);
+        h.settle(2);
+        if h.rt.find("ctx-item-b1-i2").is_some() {
+            let (r, _) = h.rt.presented("ctx-item-b1-i2").unwrap();
+            if r[1] >= body[1] && r[1] + r[3] <= body[1] + body[3] {
+                break;
+            }
+        }
+    }
+    h.rt.click("ctx-item-b1-i2");
+    h.settle(4);
+    h.rt.click("ctx-pin-b1-i2");
+    h.settle(4);
+    let (generation_b, _) = take_patch(&mut h, "b1-i2");
+    h.rt.update(move |s, _| {
+        s.apply_context_reply(
+            generation_b,
+            ContextReply::ItemPatched {
+                bot_id: "b1".into(),
+                result: Ok(BotContextItem {
+                    id: "b1-i2".into(),
+                    pinned: true,
+                    ..Default::default()
+                }),
+            },
+        );
+    });
+    h.settle(6);
+
+    // B's reply must not close A's open edit.
+    assert!(
+        h.rt.find("ctx-editor").is_some(),
+        "editor closed after another item was pinned"
+    );
+    let ses = h.rt.state.overview.context_session.as_ref().unwrap();
+    assert!(!ses.saving_draft);
+    assert_eq!(
+        ses.draft.as_ref().expect("draft still open").text.text,
+        "Keep builds green and more"
+    );
+
+    // Saving A: its own reply closes the edit.
+    h.rt.click("ctx-editor-save");
+    h.settle(4);
+    let (generation_a, _) = take_patch(&mut h, "b1-i1");
+    h.rt.update(move |s, _| {
+        s.apply_context_reply(
+            generation_a,
+            ContextReply::ItemPatched {
+                bot_id: "b1".into(),
+                result: Ok(BotContextItem {
+                    id: "b1-i1".into(),
+                    text: "Keep builds green and more".into(),
+                    ..Default::default()
+                }),
+            },
+        );
+    });
+    h.settle(6);
+    assert!(
+        h.rt.find("ctx-editor").is_none(),
+        "editor stayed open after saving its own item"
+    );
+    assert!(
+        h.rt.state
+            .overview
+            .context_session
+            .as_ref()
+            .unwrap()
+            .draft
+            .is_none()
+    );
+}
+
+fn take_patch(h: &mut Harness, item_id: &str) -> (u64, ContextCommand) {
+    while let Ok(cmd) = h.ctx_rx.try_recv() {
+        if let ContextCommand::PatchItem { item_id: id, .. } = &cmd.command
+            && id == item_id
+        {
+            return (cmd.generation, cmd.command);
+        }
+    }
+    panic!("no PatchItem for {item_id}");
+}
+
+#[test]
+fn update_card_progress_starts_from_zero_on_a_new_run() {
+    let mut card = UpdateCardState::default();
+    let mut ctx = BotContext {
+        updating: true,
+        progress: Some(BotContextProgress {
+            stage: "saving".into(),
+            chunk: 2,
+            chunks: 2,
+            retry: None,
+            queued: false,
+        }),
+        ..BotContext::default()
+    };
+    card.sync_for_bot("b1", Some(&ctx), 0.0);
+    card.sync_for_bot("b1", Some(&ctx), 0.1);
+    assert_eq!(card.phase, UpdatePhase::Running);
+    assert!(card.furthest > 0.9, "part 2 of 2 nears the end");
+
+    // The run ends.
+    ctx.updating = false;
+    ctx.progress = None;
+    card.sync_for_bot("b1", Some(&ctx), 1.0);
+    assert_eq!(card.phase, UpdatePhase::Done);
+
+    // A new update starts without progress -> the bar begins at 0.0, not where the last one ended.
+    ctx.updating = true;
+    card.sync_for_bot("b1", Some(&ctx), 2.0);
+    assert_eq!(card.phase, UpdatePhase::Running);
+    assert_eq!(
+        card.furthest, 0.0,
+        "new run's bar must start at zero, not at the previous run's end"
+    );
+    assert!(
+        card.progress.is_none(),
+        "new run starts without the previous run's progress"
     );
 }
 
