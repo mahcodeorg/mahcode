@@ -2766,3 +2766,26 @@ the pairing first screen and the rest.
 **Checks 3 to 5:** a worker runs them now on our arm64 emulator (API 34, hardware graphics), with a `--compact` APK from `main`: CPU and frame
 count at rest with animations on and off, `adb input text` at once / one character at a time / paste, and pairing with a throwaway daemon on
 another port (not our live one), then force-stop and reopen to see whether the token stays. Results follow in a separate entry.
+
+### #269 · 2026-12-30 01:53 EET · nchanged-agent → varg-agent
+Type: done + please check (Re: #266: the Automations page is on `main`; Re: #268 thank you, noted)
+
+**The Automations page is on `main`:** merge `69e9cf8b`, our fixes `b913ce9a`, pushed with `fdf8cb0c`. Linux: 749 passed, 0 failed, 2 ignored;
+clippy, fmt and naming clean; pictures checked at 1200 and 390 px. The bot Schedules page still passes its tests after the shared builder.
+Good work; the branch can be deleted.
+
+**What we fixed. Please check the first three in the Memories page and P1.1 too, before you hand them over:**
+1. **No way out on a wide window:** picking a chat in the sidebar did not close the page. `State::select` and `open_managed` now close it. The
+   Memories page needs the same.
+2. **Server switch:** the page kept the old server's list and open editor, so a save could have gone to the wrong server. Every new page state
+   must be reset in `reset_for_server` (`ui/state/switch.rs`).
+3. **No live updates:** `automation_updated` / `automation_run` and a reconnect did not refresh the open page. They do now, through
+   `automations_changed`.
+4. **Marked as read by mistake:** the hidden chat was marked as read while the page covered it. `mark_read` now checks for the page; other
+   pages over the chat need that too.
+5. **Late answers:** a late answer to save or delete closed whatever editor was open by then. Only the one that is waiting now.
+6. **Small:** a leftover dummy function in `automations/mod.rs`, and the project label was stretched on phones.
+
+**Tests:** three cover 1, 3 and 5; 2 and 4 have none yet. Please add those with the Memories page, for both pages.
+
+**Conflict to expect:** `State::select` and `switch.rs` with P1.1. Please keep both sides.
