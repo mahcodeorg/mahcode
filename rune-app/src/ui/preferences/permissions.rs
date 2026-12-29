@@ -239,16 +239,152 @@ fn folder_access(
 ) -> El {
     let ps = &ses.permissions;
     let bot_id = bot.id.clone();
-    let mut section = col()
-        .w_full()
-        .px(space::L)
-        .pb(space::M)
-        .gap(space::M)
-        .child(
-            text("FOLDERS IT CAN USE")
+    let mut section = col().w_full().px(space::L).pb(space::M).gap(space::M);
+
+    // Pending folder access requests with Allow / Read only / Deny actions.
+    let pending: Vec<_> = access
+        .requests
+        .iter()
+        .filter(|r| r.status == "pending")
+        .collect();
+    if !pending.is_empty() {
+        section = section.child(
+            text("WAITING FOR APPROVAL")
                 .font(theme.text(size::TINY, 650.0))
-                .color(theme.faint),
+                .color(theme.shades(Tone::Warn).ink),
         );
+        for req in pending {
+            let req_id_allow = req.id.clone();
+            let req_id_ro = req.id.clone();
+            let req_id_deny = req.id.clone();
+            let b_allow = bot_id.clone();
+            let b_ro = bot_id.clone();
+            let b_deny = bot_id.clone();
+            let mut card = col()
+                .key(format!("prefs-access-req-{}", req.id))
+                .w_full()
+                .padding(space::M)
+                .gap(space::S)
+                .radius(radius::L)
+                .fill(theme.shades(Tone::Warn).wash)
+                .border(1.0, theme.shades(Tone::Warn).wash_border)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(space::S)
+                        .center_y()
+                        .child(icons::view(
+                            &icons::FOLDER,
+                            14.0,
+                            theme.shades(Tone::Warn).ink,
+                        ))
+                        .child(
+                            text(req.path.clone())
+                                .font(theme.mono(size::SMALL))
+                                .color(theme.fg)
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .truncate(),
+                        )
+                        .child(kit::chip(
+                            theme,
+                            if req.write {
+                                "Read and change"
+                            } else {
+                                "Read only"
+                            },
+                        )),
+                );
+            if !req.reason.is_empty() {
+                card = card.child(
+                    text(req.reason.clone())
+                        .font(theme.text(size::SMALL, 400.0))
+                        .color(theme.muted)
+                        .wrap()
+                        .w_full(),
+                );
+            }
+            let mut actions = row().gap(space::S).flex_wrap();
+            actions = actions.child(
+                kit::small_button(
+                    theme,
+                    &format!("prefs-access-allow-{}", req.id),
+                    None,
+                    "Allow",
+                    Look::Accent,
+                    move |s: &mut State| {
+                        s.preferences
+                            .session
+                            .as_mut()
+                            .unwrap()
+                            .permissions
+                            .access_busy = true;
+                        s.preferences.send(Command::AnswerAccessRequest {
+                            bot_id: b_allow.clone(),
+                            request_id: req_id_allow.clone(),
+                            answer: "allow",
+                        });
+                    },
+                )
+                .disabled(ps.access_busy),
+            );
+            if req.write {
+                actions = actions.child(
+                    kit::small_button(
+                        theme,
+                        &format!("prefs-access-ro-{}", req.id),
+                        None,
+                        "Read only",
+                        Look::Quiet,
+                        move |s: &mut State| {
+                            s.preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .permissions
+                                .access_busy = true;
+                            s.preferences.send(Command::AnswerAccessRequest {
+                                bot_id: b_ro.clone(),
+                                request_id: req_id_ro.clone(),
+                                answer: "read_only",
+                            });
+                        },
+                    )
+                    .disabled(ps.access_busy),
+                );
+            }
+            actions = actions.child(
+                kit::small_button(
+                    theme,
+                    &format!("prefs-access-deny-{}", req.id),
+                    None,
+                    "Deny",
+                    Look::Danger,
+                    move |s: &mut State| {
+                        s.preferences
+                            .session
+                            .as_mut()
+                            .unwrap()
+                            .permissions
+                            .access_busy = true;
+                        s.preferences.send(Command::AnswerAccessRequest {
+                            bot_id: b_deny.clone(),
+                            request_id: req_id_deny.clone(),
+                            answer: "deny",
+                        });
+                    },
+                )
+                .disabled(ps.access_busy),
+            );
+            section = section.child(card.child(actions));
+        }
+    }
+
+    section = section.child(
+        text("FOLDERS IT CAN USE")
+            .font(theme.text(size::TINY, 650.0))
+            .color(theme.faint),
+    );
 
     let mut folder_list = col()
         .w_full()
@@ -474,5 +610,147 @@ fn folder_access(
             err.clone(),
         ));
     }
+
+    // "Send access requests to" selector.
+    let mut sender_grid = row().w_full().gap(space::S).flex_wrap();
+    let default_selected = access.send_to.is_none();
+    let b_def = bot_id.clone();
+    sender_grid = sender_grid.child(sender_choice(
+        theme,
+        "prefs-sender-default",
+        "System Telegram bot",
+        "Default",
+        default_selected,
+        ps.access_busy,
+        move |s: &mut State| {
+            s.preferences
+                .session
+                .as_mut()
+                .unwrap()
+                .permissions
+                .access_busy = true;
+            s.preferences.send(Command::SetAccessSendTo {
+                bot_id: b_def.clone(),
+                via_bot_id: None,
+            });
+        },
+    ));
+    for opt in &access.send_options {
+        let selected = access.send_to.as_deref() == Some(opt.bot_id.as_str());
+        let b_opt = bot_id.clone();
+        let via = opt.bot_id.clone();
+        let kind_label = if opt.kind == "personal" {
+            "Personal bot"
+        } else {
+            "Project bot"
+        };
+        sender_grid = sender_grid.child(sender_choice(
+            theme,
+            &format!("prefs-sender-{}", opt.bot_id),
+            &opt.name,
+            kind_label,
+            selected,
+            ps.access_busy,
+            move |s: &mut State| {
+                s.preferences
+                    .session
+                    .as_mut()
+                    .unwrap()
+                    .permissions
+                    .access_busy = true;
+                s.preferences.send(Command::SetAccessSendTo {
+                    bot_id: b_opt.clone(),
+                    via_bot_id: Some(via.clone()),
+                });
+            },
+        ));
+    }
+    section = section
+        .child(
+            text("SEND ACCESS REQUESTS TO")
+                .font(theme.text(size::TINY, 650.0))
+                .color(theme.faint),
+        )
+        .child(sender_grid)
+        .child(
+            text("Whoever is paired with the bot you choose can allow or deny.")
+                .font(theme.text(size::TINY, 400.0))
+                .color(theme.muted)
+                .wrap()
+                .w_full(),
+        );
+    if !access.telegram && access.send_to.is_none() {
+        section = section.child(
+            text("The system Telegram bot isn't connected, so requests show in this app only.")
+                .font(theme.text(size::TINY, 450.0))
+                .color(theme.shades(Tone::Warn).ink)
+                .wrap()
+                .w_full(),
+        );
+    }
+
     section
+}
+
+fn sender_choice(
+    theme: &Theme,
+    key: &str,
+    title: &str,
+    subtitle: &str,
+    selected: bool,
+    disabled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let radio_dot = row().size(14.0, 14.0).shrink_by(0.0).radius(7.0).border(
+        if selected { 4.0 } else { 1.5 },
+        if selected { theme.accent } else { theme.border },
+    );
+    let btn = kit::focusable(row(), theme)
+        .key(key.to_owned())
+        .min_w(190.0)
+        .grow(1.0)
+        .px(space::M)
+        .py(space::S)
+        .gap(space::S)
+        .center_y()
+        .radius(radius::L)
+        .fill(if selected {
+            theme.accent.alpha(0.08)
+        } else {
+            theme.canvas
+        })
+        .border(
+            1.0,
+            if selected {
+                theme.accent.alpha(0.6)
+            } else {
+                theme.hairline
+            },
+        )
+        .hover_fill(theme.fg.alpha(0.04))
+        .role("radio")
+        .label(title.to_owned())
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(title.to_owned())
+                        .font(theme.text(size::SMALL, 550.0))
+                        .color(theme.fg)
+                        .truncate(),
+                )
+                .child(
+                    text(subtitle.to_owned())
+                        .font(theme.text(size::TINY, 400.0))
+                        .color(theme.faint)
+                        .truncate(),
+                ),
+        )
+        .child(radio_dot);
+    if disabled {
+        btn.disabled(true).opacity(0.5)
+    } else {
+        btn.on_press(on_press)
+    }
 }

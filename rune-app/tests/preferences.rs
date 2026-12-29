@@ -38,7 +38,8 @@ fn single_bot(personal: bool) -> Value {
         json!([{
             "id": "b1", "session_id": "s1", "name": "Gardener", "icon": "avatar:201",
             "status": "idle", "kind": "personal", "folder": "/tmp/fake-gardener",
-            "folder_created": true, "auto_compact_tokens": null, "keep_recent_turns": 3
+            "folder_created": true, "auto_compact_tokens": null, "keep_recent_turns": 3,
+            "permissions": { "files": true, "files_elsewhere": false }
         }])
     } else {
         json!([{
@@ -549,4 +550,96 @@ fn saving_bot_and_mailbox_waits_for_both_and_keeps_error_on_partial_failure() {
         !ses.draft.is_dirty(),
         "already-saved bot patch must not be resent"
     );
+}
+
+#[test]
+fn permissions_answers_pending_request_and_picks_sender() {
+    use mahcode_app::model::settings::types::{FolderAccessRequest, PermissionInfo, SendOption};
+    let mut h = Harness::new("prefs_perm_access", WIDE, single_bot(true), "bot-b1");
+    h.click("overview-settings");
+    let opening = h.rt.state.preferences.session.as_ref().unwrap().generation;
+    h.deliver(
+        opening,
+        PrefReply::Permissions(Ok(vec![
+            PermissionInfo {
+                key: "files".into(),
+                label: "Files".into(),
+                default: true,
+                ..Default::default()
+            },
+            PermissionInfo {
+                key: "files_elsewhere".into(),
+                label: "Files elsewhere".into(),
+                requires: Some("files".into()),
+                ..Default::default()
+            },
+        ])),
+    );
+    h.deliver(
+        opening,
+        PrefReply::Access {
+            bot_id: "b1".into(),
+            result: Ok(BotAccess {
+                folder: Some("/tmp/fake-gardener".into()),
+                folders: Vec::new(),
+                requests: vec![FolderAccessRequest {
+                    id: "req-1".into(),
+                    bot_id: "b1".into(),
+                    path: "/tmp/shared-notes".into(),
+                    write: true,
+                    reason: "Need to save meeting notes".into(),
+                    status: "pending".into(),
+                }],
+                send_to: None,
+                send_options: vec![SendOption {
+                    bot_id: "helper".into(),
+                    name: "Helper".into(),
+                    icon: "avatar:204".into(),
+                    color: "blue".into(),
+                    kind: "personal".into(),
+                }],
+                telegram: false,
+            }),
+        },
+    );
+    h.click("prefs-nav-0-4"); // Permissions
+    h.pref_cmds.clear();
+    h.click("prefs-access-allow-req-1");
+    assert!(h.pref_cmds.iter().any(|c| matches!(
+        &c.command,
+        PrefCommand::AnswerAccessRequest {
+            bot_id,
+            request_id,
+            answer: "allow",
+        } if bot_id == "b1" && request_id == "req-1"
+    )));
+    // Daemon responds, clearing access_busy.
+    h.deliver(
+        opening,
+        PrefReply::Access {
+            bot_id: "b1".into(),
+            result: Ok(BotAccess {
+                folder: Some("/tmp/fake-gardener".into()),
+                folders: Vec::new(),
+                requests: Vec::new(),
+                send_to: None,
+                send_options: vec![SendOption {
+                    bot_id: "helper".into(),
+                    name: "Helper".into(),
+                    icon: "avatar:204".into(),
+                    color: "blue".into(),
+                    kind: "personal".into(),
+                }],
+                telegram: false,
+            }),
+        },
+    );
+    h.click("prefs-sender-helper");
+    assert!(h.pref_cmds.iter().any(|c| matches!(
+        &c.command,
+        PrefCommand::SetAccessSendTo {
+            bot_id,
+            via_bot_id: Some(via),
+        } if bot_id == "b1" && via == "helper"
+    )));
 }

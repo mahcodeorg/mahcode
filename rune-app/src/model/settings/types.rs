@@ -155,6 +155,23 @@ pub struct SendOption {
     pub kind: String,
 }
 
+/// One pending or answered folder access request inside `BotAccess`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FolderAccessRequest {
+    pub id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub bot_id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub path: String,
+    #[serde(deserialize_with = "nullable")]
+    pub write: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub reason: String,
+    #[serde(deserialize_with = "nullable")]
+    pub status: String,
+}
+
 /// Response of `GET /api/bots/{id}/access`.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -162,6 +179,8 @@ pub struct BotAccess {
     pub folder: Option<String>,
     #[serde(deserialize_with = "nullable")]
     pub folders: Vec<SharedFolder>,
+    #[serde(deserialize_with = "nullable")]
+    pub requests: Vec<FolderAccessRequest>,
     pub send_to: Option<String>,
     #[serde(deserialize_with = "nullable")]
     pub send_options: Vec<SendOption>,
@@ -257,6 +276,11 @@ pub enum Command {
     SetAccessSendTo {
         bot_id: String,
         via_bot_id: Option<String>,
+    },
+    AnswerAccessRequest {
+        bot_id: String,
+        request_id: String,
+        answer: &'static str,
     },
     LoadMailbox {
         bot_id: String,

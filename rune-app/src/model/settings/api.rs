@@ -272,6 +272,22 @@ pub fn set_access_send_to(
     call_json(client, "PUT", &path, Some(&body), 30, "access", None)
 }
 
+pub fn answer_access_request(
+    source: &Source,
+    bot_id: &str,
+    request_id: &str,
+    answer: &str,
+) -> Result<BotAccess, Refusal> {
+    let client = daemon(source)?;
+    let path = format!(
+        "/api/bots/{}/access/requests/{}",
+        encode(bot_id),
+        encode(request_id)
+    );
+    let body = json!({ "answer": answer });
+    call_json(client, "POST", &path, Some(&body), 30, "access", None)
+}
+
 pub fn get_mailbox(source: &Source, bot_id: &str) -> Result<MailboxInfo, Refusal> {
     match source {
         Source::Fixtures(dir) => fixture_read(dir, &format!("mailbox_{bot_id}"), "{}"),

@@ -50,6 +50,14 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             result: api::set_access_send_to(source, &bot_id, via_bot_id.as_deref()),
             bot_id,
         },
+        Command::AnswerAccessRequest {
+            bot_id,
+            request_id,
+            answer,
+        } => Reply::Access {
+            result: api::answer_access_request(source, &bot_id, &request_id, answer),
+            bot_id,
+        },
         Command::LoadMailbox { bot_id } => Reply::MailboxLoaded {
             result: api::get_mailbox(source, &bot_id),
             bot_id,
