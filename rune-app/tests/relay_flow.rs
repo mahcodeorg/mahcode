@@ -565,3 +565,85 @@ fn pairing_reports_keychain_save_failure_and_reverts_on_servers_file_error() {
     });
     assert_eq!(state2.servers.servers.len(), 1);
 }
+
+struct BlockingReadVault {
+    started: mpsc::Sender<()>,
+    release: Mutex<mpsc::Receiver<()>>,
+}
+
+impl TokenVault for BlockingReadVault {
+    fn read(&self, _: &str) -> Result<Option<Token>, String> {
+        let _ = self.started.send(());
+        let _ = self.release.lock().unwrap().recv_timeout(PATIENCE);
+        Ok(Some(Token::new("tok-other")))
+    }
+    fn write(&self, _: &str, _: &Token) -> Result<(), String> {
+        Ok(())
+    }
+    fn delete(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn pairing_cancels_inflight_server_switch() {
+    let outcome = Arc::new(Mutex::new(PairOutcome::Approve {
+        device_id: "dev-win".into(),
+        token: "tok-win".into(),
+        name: "Winner Mac".into(),
+    }));
+    let relay = DualRelay::start(outcome, "[]");
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+
+    let (mut state, upd_rx) = make_state();
+    state.set_token_vault(Arc::new(BlockingReadVault {
+        started: started_tx,
+        release: Mutex::new(release_rx),
+    }));
+    let other_id = "other-server".to_owned();
+    state.servers.servers.push(servers::Server {
+        id: other_id.clone(),
+        name: "Other".into(),
+        base_url: "https://other.example".into(),
+        has_token: true,
+        remember_token: true,
+        extra: Default::default(),
+    });
+
+    // Start switching to `other-server`; its keychain read blocks.
+    state.connect_to(&other_id);
+    assert_eq!(state.connecting_to.as_deref(), Some(other_id.as_str()));
+    started_rx.recv_timeout(PATIENCE).unwrap();
+
+    // Complete pairing while that keychain read is still in flight.
+    state.open_pairing(Some(relay.pairing_link(300)));
+    state.begin_pairing();
+    drain_until(&upd_rx, &mut state, |s| {
+        matches!(
+            s.pairing.as_ref().map(|p| &p.step),
+            Some(PairStep::Success { .. })
+        )
+    });
+    let paired_id = state
+        .servers
+        .servers
+        .iter()
+        .find(|s| s.is_relay())
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(state.active_server_id.as_deref(), Some(paired_id.as_str()));
+    assert!(state.connecting_to.is_none());
+
+    // Now let the stale keychain read finish and drain its queued callback.
+    release_tx.send(()).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    while let Ok(f) = upd_rx.try_recv() {
+        f(&mut state, None);
+    }
+    assert_eq!(state.active_server_id.as_deref(), Some(paired_id.as_str()));
+    assert!(state.connecting_to.is_none());
+
+    state.connection.take();
+}

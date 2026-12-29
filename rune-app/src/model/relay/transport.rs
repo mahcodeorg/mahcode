@@ -12,9 +12,9 @@ use std::time::Duration;
 use super::channel::RelayChannel;
 use crate::model::auth::AuthGate;
 
-const NORMAL_TIMEOUT: Duration = Duration::from_secs(30);
-const FORK_TIMEOUT: Duration = Duration::from_secs(60);
-const UPLOAD_TIMEOUT: Duration = Duration::from_secs(130);
+const NORMAL_TIMEOUT: Duration = Duration::from_secs(130);
+const WAIT_TIMEOUT: Duration = Duration::from_secs(610);
+const MODEL_ACTION_TIMEOUT: Duration = Duration::from_secs(1210);
 
 #[derive(Debug)]
 struct RelayBlocked(String);
@@ -31,14 +31,20 @@ fn blocked(message: impl Into<String>) -> ureq::Error {
     ureq::Error::Other(Box::new(RelayBlocked(message.into())))
 }
 
-fn timeout_for(method: &str, path_and_query: &str) -> Duration {
+/// Client-side request timeout matching the daemon's own limits plus 10 s of slack.
+pub fn timeout_for(path_and_query: &str) -> Duration {
+    const MODEL_ACTIONS: [&str; 5] = [
+        "/compact",
+        "/git/commit-message",
+        "/git/pr",
+        "/handoff",
+        "/handoff/stream",
+    ];
     let path = path_and_query.split('?').next().unwrap_or(path_and_query);
-    if matches!(method, "POST" | "PUT")
-        && (path.contains("/uploads") || path.contains("/attachments"))
-    {
-        UPLOAD_TIMEOUT
-    } else if method == "POST" && path.ends_with("/fork") {
-        FORK_TIMEOUT
+    if MODEL_ACTIONS.iter().any(|action| path.ends_with(action)) {
+        MODEL_ACTION_TIMEOUT
+    } else if path.ends_with("/wait") || path.ends_with("/wait_idle") {
+        WAIT_TIMEOUT
     } else {
         NORMAL_TIMEOUT
     }
@@ -98,7 +104,7 @@ impl ureq::middleware::Middleware for RelayTransport {
             Some(body_bytes)
         };
 
-        let timeout = timeout_for(&method, rest);
+        let timeout = timeout_for(rest);
         let resp = self
             .channel
             .request_timeout(&method, rest, &headers, body, timeout)

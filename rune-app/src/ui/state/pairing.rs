@@ -326,6 +326,10 @@ impl State {
             };
         }
 
+        // Invalidate any in-flight keychain read from an earlier server switch.
+        self.connect_seq = self.connect_seq.wrapping_add(1);
+        self.connecting_to = None;
+
         if self.active_server_id.as_deref() == Some(server_id.as_str()) {
             self.reconnect();
         } else {

@@ -518,7 +518,8 @@ fn run_relay(
                 }
             }
 
-            let timeout = batcher.timeout(Duration::from_millis(200));
+            // Every event source notifies `poller`; wait indefinitely (capped at 60 s).
+            let timeout = batcher.timeout(Duration::from_secs(60));
             events.clear();
             let _ = poller.wait(&mut events, Some(timeout));
         }

@@ -387,7 +387,6 @@ impl Client {
         );
         let agent = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(4)))
-            .timeout_global(Some(Duration::from_secs(135)))
             .http_status_as_error(false)
             .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
             .middleware(transport)

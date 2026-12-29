@@ -494,3 +494,39 @@ fn tampered_bytes_close_connection() {
     assert_eq!(err, "Connection lost");
     closed_rx.recv_timeout(PATIENCE).unwrap();
 }
+
+#[test]
+fn timeout_for_matches_daemon_limits_plus_slack() {
+    use mahcode_app::model::relay::transport::timeout_for;
+
+    assert_eq!(timeout_for("/api/bots"), Duration::from_secs(130));
+    assert_eq!(
+        timeout_for("/api/sessions/abc/context?limit=10"),
+        Duration::from_secs(130)
+    );
+    assert_eq!(
+        timeout_for("/api/sessions/abc/wait"),
+        Duration::from_secs(610)
+    );
+    assert_eq!(
+        timeout_for("/api/sessions/abc/wait_idle?timeout=30"),
+        Duration::from_secs(610)
+    );
+    assert_eq!(
+        timeout_for("/api/sessions/abc/compact"),
+        Duration::from_secs(1210)
+    );
+    assert_eq!(
+        timeout_for("/api/git/commit-message"),
+        Duration::from_secs(1210)
+    );
+    assert_eq!(timeout_for("/api/git/pr"), Duration::from_secs(1210));
+    assert_eq!(
+        timeout_for("/api/sessions/abc/handoff"),
+        Duration::from_secs(1210)
+    );
+    assert_eq!(
+        timeout_for("/api/sessions/abc/handoff/stream?x=1"),
+        Duration::from_secs(1210)
+    );
+}
