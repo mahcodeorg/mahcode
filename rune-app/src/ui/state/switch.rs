@@ -192,6 +192,7 @@ impl State {
         self.chats.clear();
         self.expanded.clear();
         self.diff_ui.clear();
+        self.rail.reset();
         self.pictures.reset();
         self.viewer = None;
         for item in self.attachments.values().flat_map(|a| &a.items) {
