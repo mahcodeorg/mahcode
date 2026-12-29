@@ -76,6 +76,7 @@ pub struct PairingFlow {
     pub link_input: TextEdit,
     pub device_name: TextEdit,
     pub error: Option<String>,
+    pub from_manage: bool,
     attempt: u64,
     handle: Option<PairingHandle>,
 }
@@ -103,6 +104,11 @@ impl PairingFlow {
         };
         let secs = ((expires_at - now_ms) as f64 / 1000.0).ceil().max(0.0) as i64;
         Some(format!("{}:{:02}", secs / 60, secs % 60))
+    }
+
+    #[doc(hidden)]
+    pub fn set_step_for_test(&mut self, step: PairStep) {
+        self.step = step;
     }
 
     fn cancel_handle(&mut self) {
@@ -153,6 +159,16 @@ impl State {
     /// Opens the pairing flow. An `initial` link only fills in the `Confirm` step and never
     /// starts connecting automatically.
     pub fn open_pairing(&mut self, initial: Option<String>) {
+        self.open_pairing_from(initial, false);
+    }
+
+    /// Opens the pairing flow, closing the server menu (and the Manage dialog when `from_manage`
+    /// is true so closing before success returns to it).
+    pub fn open_pairing_from(&mut self, initial: Option<String>, from_manage: bool) {
+        self.servers_ui.menu_open = false;
+        if from_manage {
+            self.servers_ui.manage_open = false;
+        }
         if let Some(mut old) = self.pairing.take() {
             old.cancel_handle();
         }
@@ -161,6 +177,7 @@ impl State {
             link_input: TextEdit::new(initial.clone().unwrap_or_default()),
             device_name: TextEdit::new(default_device_name().to_owned()),
             error: None,
+            from_manage,
             attempt: 0,
             handle: None,
         };
@@ -249,8 +266,13 @@ impl State {
 
     /// Cancels any in-flight pairing attempt and closes the pairing flow.
     pub fn close_pairing(&mut self) {
-        if let Some(mut flow) = self.pairing.take() {
+        let reopen_manage = self.pairing.take().is_some_and(|mut flow| {
+            let succeeded = matches!(flow.step, PairStep::Success { .. });
             flow.cancel_handle();
+            flow.from_manage && !succeeded
+        });
+        if reopen_manage {
+            self.servers_ui.manage_open = true;
         }
     }
 

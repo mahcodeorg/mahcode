@@ -10,6 +10,7 @@ use crate::model::servers;
 
 pub const MANAGE_KEY: &str = "servers-manage-dialog";
 pub const ADD_KEY: &str = "servers-manage-add";
+pub const PAIR_KEY: &str = "servers-manage-pair";
 pub const CONFIRM_REMOVE_KEY: &str = "servers-confirm-remove";
 
 fn address_line(base_url: &str, relay_url: Option<&str>, has_token: bool) -> String {
@@ -181,6 +182,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
         .w_full()
         .px(space::L)
         .py(space::M)
+        .gap(space::S)
         .justify_start()
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
         .child(kit::small_button(
@@ -190,6 +192,14 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
             "Add server",
             Look::Quiet,
             |st: &mut State| st.open_add_server_form(true),
+        ))
+        .child(kit::small_button(
+            theme,
+            PAIR_KEY,
+            Some(&icons::LINK),
+            "Pair via relay",
+            Look::Quiet,
+            |st: &mut State| st.open_pairing_from(None, true),
         ));
 
     Some(kit::sheet_dialog_tx(

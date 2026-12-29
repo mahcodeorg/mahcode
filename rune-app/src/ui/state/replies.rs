@@ -55,6 +55,12 @@ impl State {
                 return true;
             }
         }
+        if self
+            .pairing_seconds_left(crate::model::auth::now_ms())
+            .is_some()
+        {
+            return true;
+        }
         self.overview
             .compaction_live
             .as_ref()

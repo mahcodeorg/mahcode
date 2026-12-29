@@ -3,6 +3,7 @@
 pub mod bar;
 pub mod form;
 pub mod manage;
+pub mod pair;
 
 use std::fmt;
 
@@ -143,6 +144,7 @@ impl State {
         self.servers_ui.form.is_some()
             || self.servers_ui.manage_open
             || self.servers_ui.confirm_remove.is_some()
+            || self.pairing.is_some()
             || self.confirm_switch.is_some()
             || self.app_settings.open
             || self.preferences.session.is_some()
@@ -344,6 +346,13 @@ pub fn auth_notice(s: &State, theme: &Theme) -> Option<El> {
             "Update token",
             move |st: &mut State| st.open_edit_server_form(&id, None, false),
         ));
+    } else if is_relay && s.auth == AuthState::TokenRejected {
+        strip = strip.child(kit::link_button(
+            theme,
+            "auth-pair-again",
+            "Pair again",
+            |st: &mut State| st.open_pairing_from(None, false),
+        ));
     }
     Some(strip)
 }
@@ -366,6 +375,9 @@ pub fn overlays(
     }
     if let Some(remove) = manage::confirm_remove_dialog(s, theme) {
         out.push(remove);
+    }
+    if let Some(pair) = pair::dialog(s, theme, narrow, reduced_motion) {
+        out.push(pair);
     }
     if let Some(menu) = bar::menu_overlay(s, theme, reduced_motion) {
         out.push(menu);

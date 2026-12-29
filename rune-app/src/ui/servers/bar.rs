@@ -196,6 +196,15 @@ pub fn menu_overlay(s: &State, theme: &Theme, reduced_motion: bool) -> Option<El
         },
     ));
     entries.push(MenuEntry::item(
+        "server-menu-pair",
+        "Pair via relay…",
+        Some(&icons::LINK),
+        |st: &mut State, tx: &mut Tx| {
+            st.close_server_menu(tx, false);
+            st.open_pairing_from(None, false);
+        },
+    ));
+    entries.push(MenuEntry::item(
         "server-menu-manage",
         "Manage servers…",
         Some(&icons::SETTINGS),

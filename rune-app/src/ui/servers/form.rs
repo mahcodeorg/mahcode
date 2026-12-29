@@ -32,7 +32,7 @@ fn glow(color: Color) -> Shadow {
     }
 }
 
-fn field_box(theme: &Theme, focused: bool, input: El) -> El {
+pub(super) fn field_box(theme: &Theme, focused: bool, input: El) -> El {
     let mut box_el = row()
         .w_full()
         .h(38.0)
@@ -55,7 +55,7 @@ fn field_box(theme: &Theme, focused: bool, input: El) -> El {
     box_el
 }
 
-fn labelled_field(
+pub(super) fn labelled_field(
     theme: &Theme,
     label: &str,
     control: El,
