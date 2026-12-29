@@ -163,13 +163,14 @@ pub fn face(bot: &Bot) -> avatar::Face<'_> {
     }
 }
 
-pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
+pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool) -> El {
     let maps = projects::build_maps(s);
     let groups = projects::build_view_groups(s, &maps);
     let cx = rows::Ctx {
         maps: &maps,
         now_ms: now_ms(),
         theme,
+        touch,
     };
 
     let count_label = if !groups.is_empty() {

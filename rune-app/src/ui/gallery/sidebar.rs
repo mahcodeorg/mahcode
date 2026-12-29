@@ -213,6 +213,7 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                         theme,
                         &format!("g-bot-{id}"),
                         BotRowData {
+                            menu_room: false,
                             face: face(name, icon, mood),
                             name,
                             status,

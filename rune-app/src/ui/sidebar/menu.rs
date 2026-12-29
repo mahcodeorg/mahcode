@@ -11,6 +11,7 @@ use crate::model::types::Bot;
 
 pub const MENU_KEY: &str = "bot-action-menu";
 pub const MENU_WIDTH: f32 = 196.0;
+const TOAST_SECONDS: f64 = 3.5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenBotMenu {
@@ -79,6 +80,15 @@ impl State {
         }
     }
 
+    /// A menu does not outlive its bot.
+    pub(in crate::ui) fn forget_gone_bot_menu(&mut self) {
+        if let Some(menu) = &self.sidebar.menu
+            && !self.bots.iter().any(|b| b.id == menu.bot_id)
+        {
+            self.sidebar.menu = None;
+        }
+    }
+
     pub fn show_toast(&mut self, message: impl Into<String>, tone: ToastTone) {
         self.toast_seq = self.toast_seq.wrapping_add(1);
         self.toast = Some(kit::Toast {
@@ -90,6 +100,29 @@ impl State {
 
     pub fn dismiss_toast(&mut self) {
         self.toast = None;
+    }
+
+    /// Takes a toast down once it has stood for [`TOAST_SECONDS`], as the web does.
+    pub fn expire_toast(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let Some(id) = self.toast.as_ref().map(|t| t.id) else {
+            self.toast_due = None;
+            return false;
+        };
+        match self.toast_due {
+            Some((timed, due)) if timed == id => {
+                if clock >= due {
+                    self.dismiss_toast();
+                    self.toast_due = None;
+                    return true;
+                }
+                false
+            }
+            _ => {
+                self.toast_due = Some((id, clock + TOAST_SECONDS));
+                tx.wake_at(clock + TOAST_SECONDS);
+                false
+            }
+        }
     }
 
     pub fn apply_bot_step(&mut self, mv: OrderMove, known: Vec<String>, tx: &mut Tx) {

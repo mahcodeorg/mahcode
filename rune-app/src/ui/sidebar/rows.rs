@@ -30,6 +30,8 @@ pub struct Ctx<'a> {
     pub maps: &'a SidebarMaps<'a>,
     pub now_ms: i64,
     pub theme: &'a Theme,
+    /// No pointer can hover, so what hover would show is always there.
+    pub touch: bool,
 }
 
 pub fn ring_state(state: SessionUiState) -> RingState {
@@ -159,14 +161,32 @@ fn selected(s: &State, bot: &Bot) -> bool {
 /// A bot in the folded strip.
 pub fn bot_face_el(s: &State, bot: &Bot, cx: &Ctx<'_>) -> El {
     let bot_id = bot.id.clone();
+    let key = format!("bot-{}", bot.id);
+    let (menu_id, menu_key) = (bot.id.clone(), key.clone());
+    let (held_id, held_key) = (bot.id.clone(), key.clone());
     kit::face_button(
         cx.theme,
-        &format!("bot-{}", bot.id),
+        &key,
         face(bot),
         bot_notice(bot, running_managed(cx, bot)),
         selected(s, bot),
         move |state: &mut State| state.select(&bot_id),
     )
+    .on_secondary_press(move |st: &mut State, p, tx| {
+        let ret = tx
+            .focused()
+            .map(str::to_owned)
+            .unwrap_or_else(|| menu_key.clone());
+        st.open_bot_menu(menu_id.clone(), MenuAnchor::Point([p.x, p.y]), Some(ret));
+    })
+    .long_press_pointer_kinds([PointerKind::Touch])
+    .on_long_press(move |st: &mut State, p, tx| {
+        let ret = tx
+            .focused()
+            .map(str::to_owned)
+            .unwrap_or_else(|| held_key.clone());
+        st.open_bot_menu(held_id.clone(), MenuAnchor::Point([p.x, p.y]), Some(ret));
+    })
 }
 
 /// `section` names the list the row can be dragged within; `None` for a list of one.
@@ -208,7 +228,8 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
     let bot_name = bot.name.clone();
     let has_role = role.as_deref().is_some_and(|r| !r.is_empty());
     let menu_btn_key = format!("bot-menu-{}", bot.id);
-    let show_menu_btn = s.sidebar.hovered_bot.as_deref() == Some(bot.id.as_str())
+    let show_menu_btn = cx.touch
+        || s.sidebar.hovered_bot.as_deref() == Some(bot.id.as_str())
         || s.sidebar.focused_bot.as_deref() == Some(bot.id.as_str())
         || s.sidebar.menu.as_ref().is_some_and(|m| m.bot_id == bot.id);
 
@@ -228,6 +249,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
             ago: &ago,
             notice: bot_notice(bot, running),
             selected: selected(s, bot),
+            menu_room: show_menu_btn,
         },
         move |state: &mut State| state.select(&bot_id),
     );
@@ -254,7 +276,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
     let btn_anchor_key = menu_btn_key.clone();
     let btn_return_key = menu_btn_key.clone();
 
-    let menu_btn = kit::focusable(row(), theme)
+    let mut menu_btn = kit::focusable(row(), theme)
         .key(menu_btn_key)
         .pin(
             None,
@@ -278,6 +300,10 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
             );
         })
         .child(icons::view(&icons::MORE_HORIZONTAL, 13.0, theme.muted));
+    // What cannot be seen takes no press; the row under it does.
+    if !show_menu_btn {
+        menu_btn = menu_btn.inert();
+    }
 
     let sec_focus_key = format!("bot-{}", bot.id);
     let lp_focus_key = sec_focus_key.clone();

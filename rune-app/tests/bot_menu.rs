@@ -48,7 +48,8 @@ fn harness(size: (f32, f32)) -> Runtime<State> {
         bot("b2", "Beta", "p1", 2),
         bot("b3", "Gamma", "p1", 3),
     ])));
-    let spec = AppSpec::without_init("test", size, ui::view);
+    let mut spec = AppSpec::without_init("test", size, ui::view);
+    spec.poll = Some(ui::poll);
     let mut rt = App::new(spec)
         .init(move || state)
         .headless_runtime(size, Env::new(true, 1.0));
@@ -187,5 +188,133 @@ fn menu_stays_inside_window_edges() {
     assert!(
         rect[1] + rect[3] <= 480.0 + 0.5,
         "bottom edge clipped: {rect:?}"
+    );
+}
+
+/// Runs frames for `secs` of the app's clock.
+fn pass(rt: &mut Runtime<State>, secs: f64) {
+    for _ in 0..(secs / 0.1).round() as usize {
+        rt.frame(0.1);
+    }
+}
+
+#[test]
+fn a_toast_leaves_by_itself() {
+    let mut rt = harness(WIDE);
+    open_via_more(&mut rt, "b1");
+    rt.click("bot-menu-item-copy");
+    settle(&mut rt);
+    assert!(rt.presented("toast-layer").is_some());
+
+    pass(&mut rt, 3.0);
+    assert!(rt.presented("toast-layer").is_some(), "gone too soon");
+    pass(&mut rt, 1.0);
+    settle(&mut rt);
+    assert!(rt.presented("toast-layer").is_none(), "still there");
+}
+
+#[test]
+fn a_hidden_menu_button_takes_no_tap_and_touch_screens_always_show_it() {
+    let mut rt = harness(WIDE);
+    let (row, _) = rt.presented("bot-b2").unwrap();
+    // Where the button stands while it cannot be seen: the tap selects the bot.
+    let (x, y) = (row[0] + row[2] - 16.0, row[1] + 20.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(rt.presented("bot-action-menu").is_none());
+
+    for id in ["b1", "b2", "b3"] {
+        // A simulated mouse click puts the runtime back on a mouse, so say touch again.
+        rt.set_touch_controls(true);
+        settle(&mut rt);
+        rt.click(&format!("bot-menu-{id}"));
+        assert!(rt.state.sidebar.menu.is_some(), "{id}");
+        settle(&mut rt);
+        key(&mut rt, Key::Escape);
+        // Let the closing menu leave.
+        pass(&mut rt, 0.5);
+    }
+}
+
+fn disabled(rt: &Runtime<State>, key: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}"))
+        .disabled
+}
+
+#[test]
+fn the_menu_key_and_shift_f10_open_the_menu_and_focus_comes_back() {
+    let mut rt = harness(WIDE);
+    let shift_f10 = KeyEvent {
+        key: Key::Function(10),
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    };
+    let menu_key = KeyEvent {
+        key: Key::ContextMenu,
+        mods: Mods::default(),
+    };
+    for opener in [menu_key, shift_f10] {
+        rt.update(|_, tx| tx.focus("bot-b2", true));
+        settle(&mut rt);
+        rt.key(opener);
+        settle(&mut rt);
+        let open = rt.state.sidebar.menu.as_ref().expect("no menu");
+        assert_eq!(open.bot_id, "b2");
+        key(&mut rt, Key::Escape);
+        assert!(rt.state.sidebar.menu.is_none());
+        assert_eq!(rt.presented_focus_key(), Some("bot-b2"));
+    }
+}
+
+#[test]
+fn the_ends_of_a_list_and_a_lone_bot_cannot_move() {
+    let mut rt = harness(WIDE);
+    open_via_more(&mut rt, "b3");
+    assert!(!disabled(&rt, "bot-menu-item-up"));
+    assert!(disabled(&rt, "bot-menu-item-down"));
+    key(&mut rt, Key::Escape);
+
+    rt.update(|st, _| st.apply(Reply::Bots(Ok(vec![bot("b1", "Alpha", "p1", 1)]))));
+    settle(&mut rt);
+    open_via_more(&mut rt, "b1");
+    assert!(disabled(&rt, "bot-menu-item-up"));
+    assert!(disabled(&rt, "bot-menu-item-down"));
+}
+
+#[test]
+fn a_menu_leaves_with_its_bot() {
+    let mut rt = harness(WIDE);
+    open_via_more(&mut rt, "b2");
+    rt.update(|st, _| {
+        st.apply(Reply::Bots(Ok(vec![
+            bot("b1", "Alpha", "p1", 1),
+            bot("b3", "Gamma", "p1", 3),
+        ])));
+    });
+    settle(&mut rt);
+    assert!(rt.state.sidebar.menu.is_none());
+    assert!(rt.presented("bot-action-menu").is_none());
+}
+
+#[test]
+fn a_face_in_the_folded_strip_has_the_menu_too() {
+    let mut rt = harness(WIDE);
+    rt.click("bots:p1-head");
+    settle(&mut rt);
+    let (rect, _) = rt.presented("bot-b2").unwrap();
+    let (x, y) = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.sidebar.menu.as_ref().expect("no menu").bot_id,
+        "b2"
     );
 }

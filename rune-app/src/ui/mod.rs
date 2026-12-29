@@ -15,7 +15,7 @@ mod transcript;
 
 use std::rc::Rc;
 
-use rune::{Align, Color, Cx, El, Transition, col, el, row, text};
+use rune::{Align, Color, Cx, El, Transition, Tx, col, el, row, text};
 
 use crate::model::types::Bot;
 
@@ -24,6 +24,11 @@ pub use state::{Attention, Chat, Reply, Request, State, Switch};
 
 /// Below this window width the list and the chat take turns.
 pub const NARROW: f32 = 700.0;
+
+/// The frame hook: what happens with time alone.
+pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    s.expire_toast(clock, tx)
+}
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
@@ -46,7 +51,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let body = if narrow {
         match s.bot() {
             Some(bot) if s.overview.open_in(place) => overview::panel(s, bot, &theme, place),
-            None if s.managed.is_none() => sidebar::view(s, &theme, true),
+            None if s.managed.is_none() => sidebar::view(s, &theme, true, cx.hover_none()),
             bot => main_pane(s, bot, &theme, true, place),
         }
     } else {
@@ -86,7 +91,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         row()
             .w_full()
             .h_full()
-            .child(sidebar::view(s, &theme, false))
+            .child(sidebar::view(s, &theme, false, cx.hover_none()))
             .child(centre)
     };
     let mut root = root.child(body).children(overview::dialogs(s, &theme));

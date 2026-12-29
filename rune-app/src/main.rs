@@ -78,7 +78,9 @@ fn main() {
             state.persists = true;
         }
     }
-    let app = App::new(spec("mahcode", ui::view));
+    let mut app_spec = spec("mahcode", ui::view);
+    app_spec.poll = Some(ui::poll);
+    let app = App::new(app_spec);
     if let Some(url) = &daemon {
         let handle = app.handle();
         let socket = Socket::start(url, move |incoming| {

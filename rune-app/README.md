@@ -19,7 +19,8 @@ A fixtures folder holds `bots.json` (`GET /api/bots`) and `m_<session id>.json`
 (`GET /api/sessions/{id}/messages`), optionally with `m_<session id>.more` containing `true`.
 `access_<bot id>.json` (`GET /api/bots/{id}/access`) is optional and only read for personal bots.
 Also optional: `ui-state.json` (bot order), `models.json` (model names) and `git_<session id>.json`
-(branch). With fixtures there is no live connection, so nothing can be sent.
+(branch), and `bot-permissions.json` (`GET /api/bot-permissions`, the Fork dialog's switches). With
+fixtures there is no live connection, so nothing can be sent.
 
 A window that talks to a daemon keeps drafts and unconfirmed messages in
 `~/.local/state/mahcode-app/<host>.json`, and marks the open chat read while it has the focus. A
@@ -91,9 +92,9 @@ session a bot manages cannot change the model.
   worktrees underneath, smooth animated folding and read-only fixture/offline states. A session
   opens in the chat view with or without a bot selected; nothing is sent to it. Bot rows also
   support a context menu (`menu.rs`: right-click, hover/focus `...` button, touch long press,
-  Menu / Shift+F10) with Copy bot name (toast), Fork bot (`fork.rs`, `POST /api/bots/{id}/fork`),
-  and Move up / Move down; dragging (`drag.rs`: mouse threshold or touch long-press drag) reorders
-  bots within Personal or the same project, saving `bot_order` only via `PUT /api/ui-state` with
+  Menu / Shift+F10) with Copy bot name (toast), Fork bot (`fork/`, `POST /api/bots/{id}/fork`),
+  and Move up / Move down; dragging (`drag.rs`: mouse threshold or touch long-press drag, with a
+  marked landing place and auto-scroll) reorders bots within Personal or the same project, saving `bot_order` only via `PUT /api/ui-state` with
   revision-conflict replay and live `ui_state_changed` sync. The Preferences menu item is held
   behind `preferences_not_available_yet()` in `ui/sidebar/menu.rs` until the preferences dialog
   is connected.

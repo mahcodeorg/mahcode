@@ -322,6 +322,8 @@ pub struct State {
     /// Transient toast notification shown at the bottom of the window.
     pub toast: Option<super::kit::Toast>,
     pub(super) toast_seq: u64,
+    /// The toast on the clock and when it leaves, in the frame clock's seconds.
+    pub(super) toast_due: Option<(u64, f64)>,
     pub models: Vec<Model>,
     /// The same, one per model: what the picker lists.
     pub choices: Vec<Model>,
@@ -376,6 +378,7 @@ impl State {
             order_error: None,
             toast: None,
             toast_seq: 0,
+            toast_due: None,
             models: Vec::new(),
             choices: Vec::new(),
             favorites: None,
@@ -718,6 +721,7 @@ impl State {
             Reply::Bots(Ok(bots)) => {
                 self.bots = bots;
                 self.sort_bots();
+                self.forget_gone_bot_menu();
                 self.bots_loaded = true;
                 self.bots_error = None;
                 self.settle_running();

@@ -284,6 +284,8 @@ pub struct BotRowData<'a> {
     pub ago: &'a str,
     pub notice: BotNotice,
     pub selected: bool,
+    /// Keeps the end of the name line clear for the row's menu button.
+    pub menu_room: bool,
 }
 
 fn ring_color(theme: &Theme, notice: BotNotice) -> Option<Color> {
@@ -377,6 +379,9 @@ pub fn bot_row<M>(
                 .color(status_color)
                 .shrink_by(0.0),
         );
+    }
+    if data.menu_room {
+        line1 = line1.child(el().w(16.0).shrink_by(0.0));
     }
 
     // What does not fit wraps onto a clipped second line, so it goes whole rather than cut.
