@@ -89,8 +89,19 @@ fn empty(want: &Want) -> Result<Data, String> {
 }
 
 pub fn fetch(source: &Source, want: &Want) -> Result<Data, String> {
+    fetch_with(source, want, "")
+}
+
+/// `workspaces_query` is what the workspaces read adds to its path.
+pub fn fetch_with(source: &Source, want: &Want, workspaces_query: &str) -> Result<Data, String> {
     match source {
-        Source::Daemon(client) => parse(want, &client.get(&want.path())?.0),
+        Source::Daemon(client) => {
+            let mut path = want.path();
+            if matches!(want, Want::Workspaces(_)) {
+                path.push_str(workspaces_query);
+            }
+            parse(want, &client.get(&path)?.0)
+        }
         Source::Fixtures(dir) => saved(dir, want),
     }
 }

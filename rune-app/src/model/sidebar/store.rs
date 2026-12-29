@@ -1,11 +1,11 @@
 //! Holds the sidebar's last good data, errors and loading flags.
-//! [`Store::apply`] is the one way fresh data gets in, so live events can call it later.
+//! [`Store::apply`] is the one way fresh data gets in. The sessions are not here: the app has one
+//! list of them, in the overview's store.
 
 use std::collections::HashMap;
 
 use super::api::{Data, Want};
 use super::types::{Project, UiState, Workspace};
-use crate::model::overview::types::Session;
 
 #[derive(Clone, Debug, Default)]
 pub struct Store {
@@ -14,9 +14,6 @@ pub struct Store {
     pub projects_error: Option<String>,
     pub workspaces: HashMap<String, Vec<Workspace>>,
     pub workspace_errors: HashMap<String, String>,
-    pub sessions: Vec<Session>,
-    pub sessions_loaded: bool,
-    pub sessions_error: Option<String>,
     pub ui_state: UiState,
     pub ui_state_loaded: bool,
     pub ui_state_error: Option<String>,
@@ -55,19 +52,6 @@ impl Store {
                 self.workspace_errors.insert(project_id.clone(), err);
                 diff
             }
-            (Want::Sessions, Ok(Data::Sessions(next))) => {
-                let diff =
-                    !self.sessions_loaded || self.sessions != next || self.sessions_error.is_some();
-                self.sessions = next;
-                self.sessions_loaded = true;
-                self.sessions_error = None;
-                diff
-            }
-            (Want::Sessions, Err(err)) => {
-                let diff = self.sessions_error.as_deref() != Some(err.as_str());
-                self.sessions_error = Some(err);
-                diff
-            }
             (Want::UiState, Ok(Data::UiState(next))) => {
                 let next = *next;
                 let diff =
@@ -90,10 +74,6 @@ impl Store {
         changed
     }
 
-    pub fn session(&self, id: &str) -> Option<&Session> {
-        self.sessions.iter().find(|s| s.id == id)
-    }
-
     pub fn workspaces_for(&self, project_id: &str) -> &[Workspace] {
         self.workspaces
             .get(project_id)
@@ -104,7 +84,6 @@ impl Store {
     pub fn error(&self) -> Option<&str> {
         self.projects_error
             .as_deref()
-            .or(self.sessions_error.as_deref())
             .or(self.ui_state_error.as_deref())
     }
 }

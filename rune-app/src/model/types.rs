@@ -143,4 +143,6 @@ pub struct Model {
     pub id: String,
     #[serde(deserialize_with = "nullable")]
     pub name: String,
+    #[serde(rename = "contextWindowTokens")]
+    pub context_window: Option<u64>,
 }

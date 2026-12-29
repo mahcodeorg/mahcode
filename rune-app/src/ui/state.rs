@@ -409,13 +409,7 @@ impl State {
 
     /// Opens a managed session over the bot's chat, which keeps its place underneath.
     pub fn open_managed(&mut self, session_id: &str) {
-        let Some(private) = self
-            .overview
-            .store
-            .session(session_id)
-            .or_else(|| self.sidebar.store.session(session_id))
-            .map(|s| s.private)
-        else {
+        let Some(private) = self.overview.store.session(session_id).map(|s| s.private) else {
             return;
         };
         self.overview.list_open = false;

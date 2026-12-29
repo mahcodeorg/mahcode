@@ -45,13 +45,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let body = if narrow {
         match s.bot() {
             Some(bot) if s.overview.open_in(place) => overview::panel(s, bot, &theme, place),
-            Some(bot) => main_pane(s, bot, &theme, true, place),
-            None => sidebar::view(s, &theme, true),
+            None if s.managed.is_none() => sidebar::view(s, &theme, true),
+            bot => main_pane(s, bot, &theme, true, place),
         }
     } else {
-        let main = match s.bot() {
-            Some(bot) => main_pane(s, bot, &theme, false, place),
-            None => kit::centered_note(
+        let bot = s.bot();
+        let main = if bot.is_some() || s.managed.is_some() {
+            main_pane(s, bot, &theme, false, place)
+        } else {
+            kit::centered_note(
                 &theme,
                 if s.bots.is_empty() {
                     "No bots yet"
@@ -63,7 +65,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 } else {
                     "Its chat opens here."
                 },
-            ),
+            )
         };
         let mut centre = row()
             .key("main")
@@ -89,23 +91,31 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.child(body).children(overview::dialogs(s, &theme))
 }
 
-/// The bot's chat, with an open managed session in front of it. The chat stays laid out
-/// underneath, out of reach, so it is where it was left on the way back.
-fn main_pane(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool, place: overview::Place) -> El {
-    let chat = chat::view(s, bot, theme, narrow, place).key("bot-chat");
+/// The bot's chat, with an open session in front of it; a session can also be open with no bot.
+/// The chat stays laid out underneath, out of reach, so it is where it was left on the way back.
+fn main_pane(
+    s: &State,
+    bot: Option<&Bot>,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    place: overview::Place,
+) -> El {
+    let chat = bot.map(|bot| chat::view(s, bot, theme, narrow, place).key("bot-chat"));
     let mut pane = col().w_full().h_full().min_h(0.0);
     let Some(id) = &s.managed else {
-        return pane.child(chat);
+        return pane.children(chat);
     };
-    let session = overview::session_view::view(s, bot, id, theme, narrow, place);
-    pane = pane.child(chat.inert());
-    pane.child(
-        session
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(theme.canvas),
-    )
+    let session = overview::session_view::view(s, bot, id, theme, narrow, place)
+        .w_full()
+        .h_full()
+        .fill(theme.canvas);
+    match chat {
+        Some(chat) => {
+            pane = pane.child(chat.inert());
+            pane.child(session.absolute(0.0, 0.0))
+        }
+        None => pane.child(session),
+    }
 }
 
 /// The panel over the chat's right edge; a press beside it closes it.

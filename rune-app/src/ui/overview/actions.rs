@@ -6,6 +6,7 @@ use super::Deleting;
 use crate::model::overview::api::{Act, Data, McpMode, Outcome, Refusal, STILL_RUNNING, Want};
 use crate::model::overview::quota::Provider;
 use crate::model::overview::worker::{Command, Message};
+use crate::model::sidebar::{api as sidebar_api, worker as sidebar_worker};
 use crate::model::types::Bot;
 use crate::ui::State;
 
@@ -64,6 +65,12 @@ pub fn shows_mcp(bot: &Bot) -> bool {
 impl State {
     pub(super) fn request(&mut self, want: Want) {
         self.overview.store.loading(&want);
+        // The sidebar's worker reads the sessions for the whole app.
+        if want == Want::Sessions && self.sidebar.connected() {
+            let command = sidebar_worker::Command::Fetch(sidebar_api::Want::Sessions);
+            self.sidebar.ask(command);
+            return;
+        }
         self.overview.send(Command::Fetch(want));
     }
 
@@ -77,7 +84,10 @@ impl State {
             return;
         };
         let wants = wants(bot, McpMode::Cached, false);
-        let mut watch = vec![(Want::Sessions, SESSIONS_EVERY)];
+        let mut watch = Vec::new();
+        if !self.sidebar.connected() {
+            watch.push((Want::Sessions, SESSIONS_EVERY));
+        }
         for want in &wants {
             match want {
                 Want::Context(_) | Want::Mailbox(_) => watch.push((want.clone(), EVENTS_EVERY)),
@@ -190,7 +200,8 @@ impl State {
 
     /// The daemon said a session changed: read the list now instead of at the next poll.
     pub(in crate::ui) fn overview_sessions_changed(&mut self) {
-        if self.overview.watching.is_some() || self.managed.is_some() {
+        // The sidebar lists sessions whether or not the panel is open.
+        if self.sidebar.connected() || self.overview.watching.is_some() || self.managed.is_some() {
             self.request(Want::Sessions);
         }
     }

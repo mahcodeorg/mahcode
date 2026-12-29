@@ -1,50 +1,54 @@
-//! Assembles the personal bots section and the project cards.
+//! Assembles the personal bots section and the project cards, following
+//! `ProjectGroupSection.tsx`, `WorkspaceCard.tsx` and `BotSection.tsx`.
 
 use std::collections::{HashMap, HashSet};
 
 use rune::{El, col};
 
 use super::super::State;
-use super::super::kit::{self, Theme, space};
-use super::rows::{bot_row_el, session_row_el, worktree_row_el};
+use super::super::kit::{self, space};
+use super::rows::{Ctx, bot_face_el, bot_row_el, ring_state, session_row_el, worktree_row_el};
 use crate::model::overview::types::Session;
+use crate::model::sidebar::status::{SessionUiState, session_ui_state};
 use crate::model::sidebar::tree::{
-    DEFAULT_VISIBLE_SESSIONS, SidebarGroup, build_sidebar_tree, expanded_key, inline_workspace,
-    partition_bots, pinned_first, sort_by_order,
+    DEFAULT_VISIBLE_SESSIONS, SidebarGroup, WorkspaceNode, bots_collapsed_key, build_sidebar_tree,
+    expanded_key, inline_workspace, partition_bots, pinned_first, split_visible,
 };
+use crate::model::sidebar::types::WorkspaceKind;
 use crate::model::types::Bot;
 
-pub fn build_view_groups<'a>(
-    s: &'a State,
-    by_project: &HashMap<String, Vec<&'a Bot>>,
-    bot_session_ids: &HashSet<&str>,
-) -> Vec<SidebarGroup> {
+pub fn build_view_groups(s: &State, maps: &SidebarMaps<'_>) -> Vec<SidebarGroup> {
     let store = &s.sidebar.store;
     let all_workspaces: Vec<_> = store
         .workspaces
         .values()
         .flat_map(|list| list.iter().cloned())
         .collect();
+    let prefs = &store.ui_state.prefs.sidebar;
     let mut groups = build_sidebar_tree(
         &store.projects,
         &all_workspaces,
-        &store.sessions,
-        &store.ui_state.prefs.sidebar,
-        bot_session_ids,
+        s.overview.store.sessions().data.unwrap_or_default(),
+        prefs,
+        &maps.bot_session_ids,
     );
-    // Include projects that have bots even if they have no visible workspaces yet.
+    if prefs.group_by == "status" || prefs.group_by == "none" {
+        return groups;
+    }
+    // A project's bots show while its workspaces are still being read.
     let present: HashSet<String> = groups
         .iter()
+        .flat_map(|g| std::iter::once(g).chain(&g.children))
         .filter_map(|g| g.project.as_ref().map(|p| p.id.clone()))
         .collect();
     for project in &store.projects {
-        if project.hidden_at.is_some() || present.contains(&project.id) {
+        if project.hidden_at.is_some()
+            || present.contains(&project.id)
+            || !store.workspaces_for(&project.id).is_empty()
+        {
             continue;
         }
-        if by_project
-            .get(&project.id)
-            .is_some_and(|list| !list.is_empty())
-        {
+        if maps.by_project.contains_key(&project.id) {
             groups.push(SidebarGroup {
                 key: format!("project:{}", project.id),
                 label: project.name.clone(),
@@ -58,150 +62,162 @@ pub fn build_view_groups<'a>(
     groups
 }
 
-pub fn personal_section(
-    s: &State,
-    personal_bots: &[&Bot],
-    sessions_by_id: &HashMap<&str, &Session>,
-    running_by_owner: &HashMap<&str, usize>,
-    now_ms: i64,
-    theme: &Theme,
-) -> Option<El> {
-    if personal_bots.is_empty() {
+pub fn personal_section(s: &State, cx: &Ctx<'_>) -> Option<El> {
+    let bots = &cx.maps.personal;
+    if bots.is_empty() {
         return None;
     }
     let key = "section:personal";
     let open = !s.sidebar.collapsed.contains(key);
-    let ordered = sort_by_order(personal_bots, &s.sidebar.store.ui_state.bot_order, |b| {
-        b.id.as_str()
-    });
     let mut body = col().w_full().min_w(0.0).gap(space::HAIR);
-    for bot in ordered {
-        let session = sessions_by_id.get(bot.session_id.as_str()).copied();
-        let running = running_by_owner
-            .get(bot.session_id.as_str())
-            .copied()
-            .unwrap_or(0);
-        body = body.child(bot_row_el(s, bot, session, running, now_ms, theme));
+    for bot in bots {
+        body = body.child(bot_row_el(s, bot, cx));
     }
-    let key_owned = key.to_owned();
     Some(kit::project_card(
-        theme,
-        key,
-        "Personal",
-        personal_bots.len(),
-        None,
-        false,
-        open,
-        move |st: &mut State| st.toggle_sidebar_fold(&key_owned),
+        cx.theme,
+        kit::ProjectCard {
+            key,
+            title: "Personal",
+            count: bots.len(),
+            branch: None,
+            mark: None,
+            open,
+        },
+        move |st: &mut State| st.toggle_sidebar_fold(key),
         body,
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn project_card_el(
-    s: &State,
-    group: &SidebarGroup,
-    project_bots: &[&Bot],
-    sessions_by_id: &HashMap<&str, &Session>,
-    running_by_owner: &HashMap<&str, usize>,
-    now_ms: i64,
-    theme: &Theme,
-) -> El {
+/// A project's bots: a row each, or a strip of faces once the heading is folded.
+fn bots_block(s: &State, mut body: El, project_id: &str, bots: &[&Bot], cx: &Ctx<'_>) -> El {
+    let key = bots_collapsed_key(project_id);
+    let open = !s.sidebar.collapsed.contains(&key);
+    let toggle = key.clone();
+    body = body.child(kit::fold_heading(
+        cx.theme,
+        &format!("{key}-head"),
+        "Bots",
+        open,
+        move |st: &mut State| st.toggle_sidebar_fold(&toggle),
+    ));
+    if open {
+        for bot in bots {
+            body = body.child(bot_row_el(s, bot, cx));
+        }
+        return body;
+    }
+    let faces = bots.iter().map(|bot| bot_face_el(s, bot, cx));
+    body.child(kit::face_strip(&key, faces))
+}
+
+/// One workspace's sessions: the first few, what needs a look, and "Show more".
+fn session_list(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> Vec<El> {
+    let ordered: Vec<Session> = pinned_first(&node.sessions).into_iter().cloned().collect();
+    let key = expanded_key(&node.workspace.id);
+    let expanded = s.sidebar.collapsed.contains(&key);
+    let (visible, hidden, can_collapse) =
+        split_visible(&ordered, expanded, DEFAULT_VISIBLE_SESSIONS, |x| {
+            s.managed.as_deref() == Some(x.id.as_str())
+                || !matches!(
+                    session_ui_state(x, false),
+                    SessionUiState::Idle | SessionUiState::Done
+                )
+        });
+    let mut rows: Vec<El> = visible
+        .into_iter()
+        .map(|session| session_row_el(s, session, cx))
+        .collect();
+    if hidden > 0 || can_collapse {
+        let label = if can_collapse {
+            "Show less".to_owned()
+        } else {
+            format!("Show {hidden} more")
+        };
+        let toggle = key.clone();
+        rows.push(kit::more_row(
+            cx.theme,
+            &format!("more-{}", node.workspace.id),
+            &label,
+            move |st: &mut State| st.toggle_sidebar_fold(&toggle),
+        ));
+    }
+    rows
+}
+
+pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
+    let theme = cx.theme;
     let open = !s.sidebar.collapsed.contains(&group.key);
     let inline = inline_workspace(group);
     let branch = inline
         .and_then(|node| node.workspace.git.as_ref())
-        .and_then(|g| g.branch.as_deref());
-    let session_count: usize = group.workspaces.iter().map(|w| w.sessions.len()).sum();
-    let empty = project_bots.is_empty()
-        && session_count == 0
-        && group.workspaces.iter().all(|w| w.children.is_empty());
+        .map(|g| g.branch.as_deref().unwrap_or("detached"));
+    let count: usize = group.workspaces.iter().map(|w| w.sessions.len()).sum();
+    // A folded card still says that something inside wants a look.
+    let mark = inline
+        .filter(|node| !open && !matches!(node.state, SessionUiState::Idle | SessionUiState::Done))
+        .map(|node| ring_state(node.state));
 
     let mut body = col().w_full().min_w(0.0).gap(space::HAIR);
 
-    if !project_bots.is_empty() {
-        body = body.child(kit::section_heading(theme, "Bots"));
-        let ordered = sort_by_order(project_bots, &s.sidebar.store.ui_state.bot_order, |b| {
-            b.id.as_str()
-        });
-        for bot in ordered {
-            let session = sessions_by_id.get(bot.session_id.as_str()).copied();
-            let running = running_by_owner
-                .get(bot.session_id.as_str())
-                .copied()
-                .unwrap_or(0);
-            body = body.child(bot_row_el(s, bot, session, running, now_ms, theme));
-        }
+    if let Some(project) = &group.project
+        && let Some(bots) = cx.maps.by_project.get(&project.id)
+    {
+        body = bots_block(s, body, &project.id, bots, cx);
     }
 
-    let mut all_sessions = Vec::new();
-    let mut worktrees = Vec::new();
-    for node in &group.workspaces {
-        all_sessions.extend(node.sessions.iter());
-        for child in &node.children {
-            worktrees.push(child);
-        }
-    }
-
-    if !all_sessions.is_empty() {
+    // The project's own checkout lists its sessions; every other workspace gets a row.
+    let (primary, others): (Vec<&WorkspaceNode>, Vec<&WorkspaceNode>) = group
+        .workspaces
+        .iter()
+        .partition(|n| n.workspace.kind == WorkspaceKind::Primary);
+    if primary.iter().any(|n| !n.sessions.is_empty()) {
         body = body.child(kit::section_heading(theme, "Sessions"));
-        let raw_sessions: Vec<Session> = all_sessions.into_iter().cloned().collect();
-        let ordered = pinned_first(&raw_sessions);
-        let more_key = group
-            .workspaces
-            .first()
-            .map(|w| expanded_key(&w.workspace.id))
-            .unwrap_or_default();
-        let expanded = s.sidebar.collapsed.contains(&more_key);
-        let visible_limit = if expanded {
-            ordered.len()
-        } else {
-            DEFAULT_VISIBLE_SESSIONS
-        };
-        for session in ordered.iter().take(visible_limit) {
-            body = body.child(session_row_el(s, session, now_ms, theme));
-        }
-        let hidden = ordered.len().saturating_sub(visible_limit);
-        if hidden > 0 || (expanded && ordered.len() > DEFAULT_VISIBLE_SESSIONS) {
-            let label = if expanded {
-                "Show less".to_owned()
-            } else {
-                format!("Show {hidden} more")
-            };
-            let key_toggle = more_key.clone();
-            body = body.child(kit::fold_line(
-                theme,
-                &format!("more-{}", group.key),
-                &label,
-                theme.faint,
-                expanded,
-                Some(move |st: &mut State| st.toggle_sidebar_fold(&key_toggle)),
-            ));
+        for node in &primary {
+            body = body.children(session_list(s, node, cx));
         }
     }
-
-    if !worktrees.is_empty() {
+    let nested = group.workspaces.iter().flat_map(|n| n.children.iter());
+    if !others.is_empty() || nested.clone().next().is_some() {
         body = body.child(kit::section_heading(theme, "Worktrees"));
-        for wt in worktrees {
-            body = body.child(worktree_row_el(s, wt, theme));
+        for node in others {
+            body = body.child(worktree_row_el(s, node, cx));
+            let sessions = session_list(s, node, cx);
+            if !sessions.is_empty() {
+                body = body.child(kit::indented(sessions));
+            }
+            for child in &node.children {
+                body = body.child(kit::indented([worktree_row_el(s, child, cx)]));
+            }
+        }
+        for node in &primary {
+            for child in &node.children {
+                body = body.child(worktree_row_el(s, child, cx));
+            }
         }
     }
 
-    let key_owned = group.key.clone();
+    for sub in &group.children {
+        body = body.child(project_card_el(s, sub, cx));
+    }
+
+    let key = group.key.clone();
     kit::project_card(
         theme,
-        &group.key,
-        &group.label,
-        session_count,
-        branch,
-        empty,
-        open,
-        move |st: &mut State| st.toggle_sidebar_fold(&key_owned),
+        kit::ProjectCard {
+            key: &group.key,
+            title: &group.label,
+            count,
+            branch,
+            mark,
+            open,
+        },
+        move |st: &mut State| st.toggle_sidebar_fold(&key),
         body,
     )
 }
 
 pub struct SidebarMaps<'a> {
+    /// Both in the order of `State::bots`: creation, then the person's arrangement.
     pub personal: Vec<&'a Bot>,
     pub by_project: HashMap<String, Vec<&'a Bot>>,
     pub sessions_by_id: HashMap<&'a str, &'a Session>,
@@ -211,9 +227,10 @@ pub struct SidebarMaps<'a> {
 
 pub fn build_maps(s: &State) -> SidebarMaps<'_> {
     let (personal, by_project) = partition_bots(&s.bots);
-    let mut sessions_by_id = HashMap::with_capacity(s.sidebar.store.sessions.len());
+    let sessions = s.overview.store.sessions().data.unwrap_or_default();
+    let mut sessions_by_id = HashMap::with_capacity(sessions.len());
     let mut running_by_owner: HashMap<&str, usize> = HashMap::new();
-    for session in &s.sidebar.store.sessions {
+    for session in sessions {
         sessions_by_id.insert(session.id.as_str(), session);
         if session.archived_at.is_none()
             && session.status == "running"

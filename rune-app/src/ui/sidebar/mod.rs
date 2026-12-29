@@ -5,14 +5,18 @@ mod projects;
 mod rows;
 
 use std::collections::HashSet;
+use std::sync::mpsc::Sender;
 
 use rune::{El, ScrollSpec, col, row, text};
 
 use super::State;
 use super::kit::{self, Theme, avatar, radius, size, space};
+use crate::model::overview::api as overview_api;
+use crate::model::overview::worker::Message;
 use crate::model::sidebar::api::{Data, Want};
 use crate::model::sidebar::store::Store;
 use crate::model::sidebar::time::now_ms;
+use crate::model::sidebar::worker::Command;
 use crate::model::types::Bot;
 
 pub const WIDTH: f32 = 340.0;
@@ -24,6 +28,7 @@ pub struct SidebarUi {
     /// Keys folded (or `more:<ws>` expanded) while the app runs.
     pub collapsed: HashSet<String>,
     collapsed_seeded: bool,
+    commands: Option<Sender<Command>>,
 }
 
 impl SidebarUi {
@@ -43,7 +48,23 @@ impl SidebarUi {
         }
     }
 
-    /// Single entry point for fresh sidebar data (HTTP poll or future live events).
+    /// Where reads are asked for; without it the sidebar shows what it was given.
+    pub fn connect(&mut self, commands: Sender<Command>) {
+        self.commands = Some(commands);
+    }
+
+    pub fn connected(&self) -> bool {
+        self.commands.is_some()
+    }
+
+    pub(super) fn ask(&self, command: Command) {
+        // The worker outlives the window; a failed send only happens while quitting.
+        if let Some(commands) = &self.commands {
+            let _ = commands.send(command);
+        }
+    }
+
+    /// Single entry point for fresh sidebar data; [`State::apply_sidebar`] calls it.
     pub fn apply(&mut self, want: &Want, result: Result<Data, String>) -> bool {
         let changed = self.store.apply(want, result);
         if matches!(want, Want::UiState) {
@@ -64,15 +85,38 @@ impl State {
         self.sidebar.toggle_collapsed(key);
     }
 
-    /// Single entry point for fresh sidebar data (HTTP poll or future live events).
+    /// The one way the sidebar's fresh data gets in. The sessions go to the overview's store,
+    /// which holds the app's only list of them.
     pub fn apply_sidebar(&mut self, want: &Want, result: Result<Data, String>) {
-        self.sidebar.apply(want, result);
+        if *want != Want::Sessions {
+            self.sidebar.apply(want, result);
+            return;
+        }
+        let result = result.map(|data| match data {
+            Data::Sessions(list) => overview_api::Data::Sessions(list),
+            _ => overview_api::Data::Sessions(Vec::new()),
+        });
+        self.apply_overview(Message::Fetched(overview_api::Want::Sessions, result));
+    }
+
+    /// Opens what was pressed in the sidebar. A session the selected bot does not run has nothing
+    /// to do with that bot's chat, so the bot is let go.
+    pub fn open_listed(&mut self, session_id: &str) {
+        let owner = self
+            .overview
+            .store
+            .session(session_id)
+            .and_then(|s| s.owner_session_id.clone());
+        if self.own_session_id().is_some_and(|own| owner != Some(own)) {
+            self.deselect();
+        }
+        self.open_session(session_id);
     }
 }
 
 /// A bot's picture and the mood it shows.
 pub fn face(bot: &Bot) -> avatar::Face<'_> {
-    let mood = if bot.compacting {
+    let mood = if bot.compacting || bot.summarizing {
         avatar::Mood::Sleepy
     } else if bot.attention.is_some() {
         avatar::Mood::Asking
@@ -93,8 +137,12 @@ pub fn face(bot: &Bot) -> avatar::Face<'_> {
 
 pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
     let maps = projects::build_maps(s);
-    let groups = projects::build_view_groups(s, &maps.by_project, &maps.bot_session_ids);
-    let now = now_ms();
+    let groups = projects::build_view_groups(s, &maps);
+    let cx = rows::Ctx {
+        maps: &maps,
+        now_ms: now_ms(),
+        theme,
+    };
 
     let count_label = if !groups.is_empty() {
         groups.len().to_string()
@@ -121,7 +169,8 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         );
 
     let mut pane = col().h_full().min_h(0.0).fill(theme.panel).child(header);
-    if s.lost || s.bots_error.is_some() || s.sidebar.store.error().is_some() {
+    let sessions_failed = s.overview.store.sessions().error.is_some();
+    if s.lost || s.bots_error.is_some() || s.sidebar.store.error().is_some() || sessions_failed {
         pane = pane.child(
             row()
                 .key("offline")
@@ -149,46 +198,16 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         .pb(space::M)
         .gap(space::S);
 
-    if let Some(personal_card) = projects::personal_section(
-        s,
-        &maps.personal,
-        &maps.sessions_by_id,
-        &maps.running_by_owner,
-        now,
-        theme,
-    ) {
-        list = list.child(personal_card);
-    }
-
+    list = list.children(projects::personal_section(s, &cx));
     for group in &groups {
-        let project_bots = group
-            .project
-            .as_ref()
-            .and_then(|p| maps.by_project.get(&p.id))
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        list = list.child(projects::project_card_el(
-            s,
-            group,
-            project_bots,
-            &maps.sessions_by_id,
-            &maps.running_by_owner,
-            now,
-            theme,
-        ));
+        list = list.child(projects::project_card_el(s, group, &cx));
     }
 
-    // Fallback: if projects haven't loaded yet, show bots directly instead of a blank screen.
+    // Until the projects arrive, the bots show on their own instead of a blank column.
     if groups.is_empty() && maps.personal.is_empty() && !s.bots.is_empty() {
         let mut fallback = col().w_full().min_w(0.0).gap(space::HAIR);
         for bot in &s.bots {
-            let session = maps.sessions_by_id.get(bot.session_id.as_str()).copied();
-            let running = maps
-                .running_by_owner
-                .get(bot.session_id.as_str())
-                .copied()
-                .unwrap_or(0);
-            fallback = fallback.child(rows::bot_row_el(s, bot, session, running, now, theme));
+            fallback = fallback.child(rows::bot_row_el(s, bot, &cx));
         }
         list = list.child(fallback);
     }

@@ -7,6 +7,7 @@ use std::sync::mpsc;
 use mahcode_app::loader;
 use mahcode_app::model::api::Client;
 use mahcode_app::model::overview::worker;
+use mahcode_app::model::sidebar::worker as sidebar_worker;
 use mahcode_app::model::socket::Socket;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::store;
@@ -108,8 +109,9 @@ fn main() {
         }
         loader::serve_pending(&mut state, &requests, &source);
         if matches!(source, Source::Fixtures(_)) {
-            mahcode_app::model::sidebar::worker::fetch_all_sync(&source, &mut state.sidebar.store);
-            state.sidebar.seed_collapsed();
+            sidebar_worker::fetch_all_sync(&source, |want, result| {
+                state.apply_sidebar(&want, result);
+            });
         }
         if matches!(source, Source::Fixtures(_))
             && let Some(id) = state.selected.clone()
@@ -128,25 +130,22 @@ fn main() {
             panel.update(move |state: &mut State, _| state.apply_overview(message));
         });
     });
-    let (sb_handle, sb_source) = (app.handle(), source.clone());
-    let (sb_send, sb_rx) = mpsc::channel();
-    let _ = sb_send.send(mahcode_app::model::sidebar::worker::Command::RefreshAll(
-        state
-            .sidebar
-            .store
-            .projects
-            .iter()
-            .map(|p| p.id.clone())
-            .collect(),
-    ));
-    let _ = sb_send.send(mahcode_app::model::sidebar::worker::Command::Watch(
-        std::time::Duration::from_secs(5),
-    ));
+    let (sidebar_handle, sidebar_source) = (app.handle(), source.clone());
+    let (sidebar_send, sidebar_commands) = mpsc::channel();
+    state.sidebar.connect(sidebar_send.clone());
+    let _ = sidebar_send.send(sidebar_worker::Command::RefreshAll);
     std::thread::spawn(move || {
-        mahcode_app::model::sidebar::worker::run(sb_source, sb_rx, move |msg| {
-            sb_handle
-                .update(move |state: &mut State, _| state.apply_sidebar(&msg.want, msg.result));
-        });
+        sidebar_worker::run(
+            sidebar_source,
+            sidebar_commands,
+            sidebar_send,
+            sidebar_worker::POLL,
+            move |message| {
+                sidebar_handle.update(move |state: &mut State, _| {
+                    state.apply_sidebar(&message.want, message.result);
+                });
+            },
+        );
     });
     std::thread::spawn(move || {
         loader::run(source, requests, saved, move |reply| {
