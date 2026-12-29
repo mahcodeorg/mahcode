@@ -186,13 +186,77 @@ pub enum Event {
     SessionSummaryProgress {
         session_id: String,
         #[serde(default)]
+        delta: String,
+        #[serde(default)]
+        thinking: bool,
+        #[serde(default)]
         words: Option<u64>,
+    },
+    UtilityRetry {
+        session_id: String,
+        #[serde(default)]
+        discard_preview: bool,
+        attempt: u32,
+        max_retries: u32,
+        #[serde(default)]
+        retry_in_seconds: u64,
+        #[serde(default)]
+        error: String,
+    },
+    UtilityQueued {
+        session_id: String,
+        #[serde(default)]
+        waiting: bool,
     },
     CompactionStarted {
         session_id: String,
     },
     CompactionCompleted {
         session_id: String,
+        #[serde(default)]
+        summary: Option<String>,
+        #[serde(default)]
+        tokens_after: Option<u64>,
+        #[serde(default)]
+        compacted_message_count: Option<u64>,
+    },
+    BotContextUpdateStarted {
+        session_id: String,
+        bot_id: String,
+        #[serde(default)]
+        trigger: String,
+    },
+    BotContextProgress {
+        session_id: String,
+        bot_id: String,
+        #[serde(default)]
+        trigger: String,
+        #[serde(default)]
+        stage: String,
+        #[serde(default)]
+        chunk: u32,
+        #[serde(default)]
+        chunks: u32,
+        #[serde(default)]
+        retry: Option<crate::model::compaction::ModelRetry>,
+        #[serde(default)]
+        queued: bool,
+    },
+    BotContextUpdateFinished {
+        session_id: String,
+        bot_id: String,
+        #[serde(default)]
+        trigger: String,
+        #[serde(default)]
+        ok: bool,
+        #[serde(default)]
+        error: Option<String>,
+    },
+    BotContextChanged {
+        session_id: String,
+        bot_id: String,
+        #[serde(default)]
+        version: u64,
     },
     TurnCompleted {
         session_id: String,

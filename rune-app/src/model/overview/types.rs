@@ -246,30 +246,7 @@ pub struct Quota {
     pub notes: Vec<QuotaNote>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct ContextItem {
-    #[serde(deserialize_with = "nullable")]
-    pub status: String,
-}
-
-/// `GET /api/bots/{id}/context`; times are epoch milliseconds.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct BotContext {
-    #[serde(deserialize_with = "nullable")]
-    pub building: bool,
-    #[serde(deserialize_with = "nullable")]
-    pub updating: bool,
-    pub updated_at: Option<i64>,
-    pub last_error: Option<String>,
-    pub read_messages: Option<u64>,
-    pub total_messages: Option<u64>,
-    #[serde(deserialize_with = "nullable")]
-    pub pending_messages: u64,
-    #[serde(deserialize_with = "nullable")]
-    pub items: Vec<ContextItem>,
-}
+pub use crate::model::context::{BotContext, BotContextItem as ContextItem};
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]

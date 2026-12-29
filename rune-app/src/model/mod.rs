@@ -2,6 +2,12 @@
 
 pub mod api;
 pub mod cards;
+pub mod compaction;
+#[cfg(test)]
+mod compaction_tests;
+pub mod context;
+#[cfg(test)]
+mod context_tests;
 pub mod mail;
 pub mod model_label;
 pub mod outbox;
