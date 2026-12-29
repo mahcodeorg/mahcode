@@ -17,7 +17,7 @@ const CANONICAL: f32 = 100.0;
 const STAGGER_SECS: f64 = 0.47;
 const STEP_END: Easing = Easing::Steps(1, StepPosition::End);
 const EASE_IN_OUT: Easing = Easing::EASE_IN_OUT;
-const MOTION_FPS: f32 = 15.0;
+const MOTION_FPS: f32 = 30.0;
 const BLINK_FPS: f32 = 15.0;
 const GLANCE_FPS: f32 = 5.0;
 
@@ -340,10 +340,13 @@ fn motion_layer(
     key: &'static str,
     beats: &'static [Beat],
     delay: f64,
-    fps: f32,
+    fps: Option<f32>,
     children: Vec<El>,
 ) -> El {
-    let seq = Sequence::new(beats).repeating().delay(delay).fps(fps);
+    let mut seq = Sequence::new(beats).repeating().delay(delay);
+    if let Some(fps) = fps {
+        seq = seq.fps(fps);
+    }
     el().key(key)
         .absolute(0.0, 0.0)
         .size(CANONICAL, CANONICAL)
@@ -408,7 +411,7 @@ pub fn living(
                 "av-idle",
                 IDLE_BREATHE,
                 stagger_delay(index, IDLE_BREATHE_SECS),
-                MOTION_FPS,
+                Some(MOTION_FPS),
                 idle_children,
             );
             layers.push(idle_layer);
@@ -440,7 +443,7 @@ pub fn living(
                 "av-thinking",
                 THINKING_SWAY,
                 stagger_delay(index, THINKING_SWAY_SECS),
-                MOTION_FPS,
+                None,
                 children,
             ));
         }
@@ -450,7 +453,7 @@ pub fn living(
                     "av-asking",
                     ASKING_HOP,
                     stagger_delay(index, ASKING_HOP_SECS),
-                    MOTION_FPS,
+                    None,
                     vec![base],
                 ));
             }
@@ -460,8 +463,8 @@ pub fn living(
                 layers.push(motion_layer(
                     "av-happy",
                     HAPPY_BOUNCE,
-                    stagger_delay(index, HAPPY_BOUNCE_SECS),
-                    MOTION_FPS,
+                    0.0,
+                    None,
                     vec![base],
                 ));
             }
@@ -486,7 +489,7 @@ pub fn living(
                 "av-sleepy",
                 SLEEPY_DRIFT,
                 stagger_delay(index, SLEEPY_DRIFT_SECS),
-                MOTION_FPS,
+                None,
                 children,
             ));
         }

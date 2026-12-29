@@ -348,8 +348,105 @@ fn idle_avatars_avoid_layers_whole_window_damage_and_cap_fps() {
         }
         let fps = drawn_frames as f64 / secs;
         assert!(
-            fps <= 15.0 + 1e-6,
-            "requested fps at rest must be <= 15.0, got {fps:.2} ({drawn_frames} frames in {secs}s)"
+            fps <= 30.0 + 1e-6,
+            "requested fps at rest must be <= 30.0, got {fps:.2} ({drawn_frames} frames in {secs}s)"
         );
     });
+}
+
+#[test]
+fn active_moods_animate_at_display_rate_not_15_fps() {
+    #[derive(Clone, Copy)]
+    struct St {
+        mood: avatar::Mood,
+    }
+    fn view(st: &St, _: &mut Cx<St>) -> El {
+        let theme = Theme::new(true);
+        col().w(120.0).h(120.0).child(avatar::view(
+            avatar::Face {
+                name: "Bot",
+                icon: "avatar:200",
+                color: "purple",
+                mood: st.mood,
+            },
+            56.0,
+            &theme,
+        ))
+    }
+
+    // At 60 Hz display rate, a display-rate mood wakes every vsync (~60 fps), not every 67 ms (15 fps).
+    for mood in [
+        avatar::Mood::Thinking,
+        avatar::Mood::Asking,
+        avatar::Mood::Happy,
+        avatar::Mood::Sleepy,
+    ] {
+        let mut rt = App::new(AppSpec::without_init("rate", (120.0, 120.0), view))
+            .init(move || St { mood })
+            .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let mut drawn_frames = 0usize;
+        let secs = 0.5;
+        let vsyncs = (secs * 60.0) as usize;
+        for tick_idx in 1..=vsyncs {
+            let t_vsync = tick_idx as f64 / 60.0;
+            let due = rt.animating() || rt.wake_deadline().is_some_and(|d| d <= t_vsync + 1e-9);
+            if !due {
+                continue;
+            }
+            rt.frame(t_vsync - rt.clock());
+            drawn_frames += 1;
+        }
+        assert!(
+            rt.animating(),
+            "{mood:?} should request display-rate frames (animating == true)"
+        );
+        assert!(
+            drawn_frames >= 25,
+            "{mood:?} should animate at display rate (>=25 frames in 0.5s), got {drawn_frames}"
+        );
+    }
+}
+
+#[test]
+fn ring_animates_at_30_fps_without_layers() {
+    #[derive(Clone, Copy)]
+    struct St;
+    fn view(_: &St, _: &mut Cx<St>) -> El {
+        let theme = Theme::new(true);
+        col().w(120.0).h(120.0).child(avatar::ring(
+            &theme,
+            avatar::Ring::Compacting,
+            "ring-fps",
+            16.0,
+            el().size(56.0, 56.0),
+        ))
+    }
+
+    let mut rt = App::new(AppSpec::without_init("ring30", (120.0, 120.0), view))
+        .init(|| St)
+        .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let mut drawn_frames = 0usize;
+    let secs = 1.0;
+    let vsyncs = (secs * 60.0) as usize;
+    for tick_idx in 1..=vsyncs {
+        let t_vsync = tick_idx as f64 / 60.0;
+        let Some(deadline) = rt.wake_deadline() else {
+            continue;
+        };
+        if deadline > t_vsync + 1e-9 {
+            continue;
+        }
+        rt.frame(t_vsync - rt.clock());
+        drawn_frames += 1;
+        assert!(
+            !rt.has_layer_effects_in_chunks(),
+            "ring must not create layer effects"
+        );
+    }
+    assert!(
+        (25..=31).contains(&drawn_frames),
+        "ring should wake at ~30 fps, got {drawn_frames} frames in 1s"
+    );
 }
