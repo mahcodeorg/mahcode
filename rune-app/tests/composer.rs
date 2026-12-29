@@ -1,0 +1,92 @@
+//! Headless Runtime tests for the message box height and hit area.
+
+use std::path::PathBuf;
+use std::sync::mpsc;
+
+use mahcode_app::loader;
+use mahcode_app::model::source::Source;
+use mahcode_app::ui::{self, State};
+use rune::{App, AppSpec, Env, Ime, Runtime};
+use serde_json::json;
+
+fn open_chat(name: &str) -> Runtime<State> {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bots = json!([
+        {"id": "b1", "session_id": "s1", "name": "Builder", "description": "Writes code",
+         "icon": "avatar:201", "status": "idle"}
+    ]);
+    std::fs::write(dir.join("bots.json"), bots.to_string()).unwrap();
+    std::fs::write(dir.join("m_s1.json"), "[]").unwrap();
+    let source = Source::Fixtures(dir);
+    let (tx, requests) = mpsc::channel();
+    let mut state = State::new(source.name(), tx);
+    state.retry();
+    loader::serve_pending(&mut state, &requests, &source);
+    state.select("b1");
+    loader::serve_pending(&mut state, &requests, &source);
+    let mut spec = AppSpec::without_init("test", (1200.0, 900.0), ui::view);
+    spec.poll = Some(ui::poll);
+    let mut rt = App::new(spec)
+        .init(move || state)
+        .headless_runtime((1200.0, 900.0), Env::new(true, 1.0));
+    rt.frame(1.0 / 60.0);
+    rt
+}
+
+fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+    rt.presented(key).expect(key).0
+}
+
+#[test]
+fn composer_box_matches_web_heights_for_empty_3_and_30_lines() {
+    let mut rt = open_chat("composer_heights");
+
+    // Empty draft: 6+6 box pad + (8+4+36) field area + (32+4) toolbar = 96 px.
+    // (Rune draws the 1 px border inside the box bounds, unlike CSS content-box + border.)
+    let empty_h = rect(&rt, "composer-box")[3];
+    assert!(
+        (empty_h - 96.0).abs() <= 1.0,
+        "expected ~96 px empty composer-box height, got {empty_h}"
+    );
+
+    // 3 lines: 3 * 24 = 72 px field + 12 field pad + 12 box pad + 36 toolbar = 132 px.
+    let three = "line one\nline two\nline three";
+    rt.update(|s, _| s.draft.text = three.to_owned());
+    rt.frame(1.0 / 60.0);
+    let three_h = rect(&rt, "composer-box")[3];
+    assert!(
+        (three_h - 132.0).abs() <= 1.0,
+        "expected ~132 px 3-line composer-box height, got {three_h}"
+    );
+
+    // 30 lines: caps at 12 lines (12 * 24 = 288 px field) -> 348 px total.
+    let thirty = (1..=30)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    rt.update(|s, _| s.draft.text = thirty);
+    rt.frame(1.0 / 60.0);
+    let thirty_h = rect(&rt, "composer-box")[3];
+    assert!(
+        (thirty_h - 348.0).abs() <= 1.0,
+        "expected ~348 px max composer-box height for 30 lines, got {thirty_h}"
+    );
+    assert!(thirty_h > three_h, "30-line box should be taller than 3");
+}
+
+#[test]
+fn clicking_field_padding_focuses_the_composer() {
+    let mut rt = open_chat("composer_padding_click");
+    let box_r = rect(&rt, "composer-box");
+    // 1 px border + 6 px box pad + 2 px into the 8 px top padding of the 48 px field area.
+    let click_x = box_r[0] + 40.0;
+    let click_y = box_r[1] + 9.0;
+    rt.pointer_move(click_x, click_y);
+    rt.pointer_down(click_x, click_y);
+    rt.pointer_up(click_x, click_y);
+    rt.frame(1.0 / 60.0);
+    rt.ime(Ime::Commit("Hello".into()));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.draft.text, "Hello");
+}
