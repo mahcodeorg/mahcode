@@ -1,8 +1,7 @@
 //! Relay pairing dialog matching `frontend/src/components/servers/PairScreen.tsx`.
 
 use rune::{
-    Align, Beat, Color, El, Key, KeyEvent, ScrollSpec, Sequence, Shadow, Transition, col, row,
-    text, text_input,
+    Align, Beat, Color, El, ScrollSpec, Sequence, Shadow, Transition, col, row, text, text_input,
 };
 
 use super::super::kit::{
@@ -164,23 +163,23 @@ fn enter_body(s: &State, theme: &Theme, narrow: bool) -> El {
                 .font(theme.mono(size::SMALL))
                 .color(theme.fg),
         );
+    let intro_word = |word: &str| {
+        text(word.to_owned())
+            .font(theme.text(size::UI, 400.0))
+            .color(theme.muted)
+    };
+    // Word by word, so the sentence breaks at the edge and not after the command.
     let intro = row()
         .w_full()
         .gap(space::XS)
         .center_y()
         .flex_wrap()
-        .child(
-            text("Run")
-                .font(theme.text(size::UI, 400.0))
-                .color(theme.muted),
-        )
+        .child(intro_word("Run"))
         .child(command_chip)
-        .child(
-            text("on the computer, then paste the pairing link it shows.")
-                .font(theme.text(size::UI, 400.0))
-                .color(theme.muted)
-                .wrap()
-                .min_w(0.0),
+        .children(
+            "on the computer, then paste the pairing link it shows."
+                .split(' ')
+                .map(intro_word),
         );
 
     let mut link_input = text_input(&flow.link_input, theme.mono(size::SMALL))
@@ -206,14 +205,7 @@ fn enter_body(s: &State, theme: &Theme, narrow: bool) -> El {
                 st.review_pairing_link();
             }
         })
-        .on_key(|st: &mut State, ev: &KeyEvent, _| {
-            if matches!(ev.key, Key::Enter) {
-                st.review_pairing_link();
-                true
-            } else {
-                false
-            }
-        });
+        .on_submit(|st: &mut State, _| st.review_pairing_link());
     if !narrow {
         link_input = link_input.autofocus();
     }
@@ -288,18 +280,13 @@ fn confirm_body(s: &State, theme: &Theme, link: &crate::model::relay::PairingLin
         .min_w(0.0)
         .autofocus()
         .on_edit(|st: &mut State| &mut st.pairing.as_mut().expect("pairing open").device_name)
-        .on_key(|st: &mut State, ev: &KeyEvent, _| {
-            if matches!(ev.key, Key::Enter) {
-                let non_empty = st
-                    .pairing
-                    .as_ref()
-                    .is_some_and(|f| !f.device_name.text.trim().is_empty());
-                if non_empty {
-                    st.begin_pairing();
-                }
-                true
-            } else {
-                false
+        .on_submit(|st: &mut State, _| {
+            let non_empty = st
+                .pairing
+                .as_ref()
+                .is_some_and(|f| !f.device_name.text.trim().is_empty());
+            if non_empty {
+                st.begin_pairing();
             }
         });
 

@@ -96,7 +96,9 @@ impl Harness {
         setup(&mut state);
         let mut spec = AppSpec::without_init("relay-pair-ui-test", size, ui::view);
         spec.poll = Some(ui::poll);
-        let rt = App::new(spec)
+        let app = App::new(spec);
+        state.updater = Some(mahcode_app::connection::Updater::from_handle(app.handle()));
+        let rt = app
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
         let mut h = Harness {
@@ -126,6 +128,14 @@ impl Harness {
         self.rt.click(key);
         self.settle();
         existed
+    }
+
+    fn enter(&mut self) {
+        self.rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        self.settle();
     }
 
     fn escape(&mut self) {
@@ -251,6 +261,31 @@ fn bad_link_shows_error_good_paste_goes_to_confirm_back_and_empty_name() {
             .text
             .is_empty()
     );
+}
+
+#[test]
+fn enter_in_the_fields_goes_on() {
+    let mut h = Harness::new("enter", WIDE, |s| s.open_pairing(None));
+    h.rt.click(pair::LINK_KEY);
+    h.rt.update(|s, _| s.pairing.as_mut().unwrap().link_input.text = "not-a-link".into());
+    h.enter();
+    assert!(h.has_key("pair-error"), "{}", h.tree_text());
+
+    // An expired link, so that nothing connects: Enter in the name field must reach the start.
+    h.rt.update(|s, _| {
+        let mut link = sample_link("Office Mac");
+        link.expires_at = 0;
+        let flow = s.pairing.as_mut().unwrap();
+        flow.set_step_for_test(PairStep::Confirm(link));
+        flow.device_name.text = "Linux computer".into();
+    });
+    h.settle();
+    h.rt.click(pair::NAME_KEY);
+    h.enter();
+    assert!(matches!(
+        h.rt.state.pairing.as_ref().map(|f| &f.step),
+        Some(PairStep::Failed { .. })
+    ));
 }
 
 #[test]

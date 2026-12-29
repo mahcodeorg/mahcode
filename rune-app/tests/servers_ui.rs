@@ -424,3 +424,22 @@ fn the_notice_leaves_the_message_box_in_the_window() {
     assert!(h.rt.presented("auth-notice").is_some());
     assert!(r[1] + r[3] <= WIDE.1 + 0.5, "composer {r:?}");
 }
+
+#[test]
+fn enter_in_a_form_field_saves() {
+    let mut h = Harness::new("form-enter", (1200.0, 800.0), |s| {
+        s.open_add_server_form(false)
+    });
+    assert!(!h.tree_text().contains("Name is required."));
+    h.rt.click(form::NAME_KEY);
+    h.send_key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    h.settle();
+    assert!(
+        h.tree_text().contains("Name is required."),
+        "{}",
+        h.tree_text()
+    );
+}
