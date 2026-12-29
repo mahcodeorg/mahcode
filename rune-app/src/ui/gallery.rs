@@ -8,6 +8,9 @@ use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, row, text};
 use super::kit::{self, Card, Disclosure, Prose, Theme, Tone, avatar, icons, size, space};
 
 mod panels;
+mod picks;
+mod settings;
+use picks::Picks;
 
 /// Which of the openable samples are open.
 #[derive(Default)]
@@ -18,10 +21,8 @@ pub struct Gallery {
     focused: bool,
     filter: TextEdit,
     picks: Picks,
+    settings: settings::SettingsSamples,
 }
-
-mod picks;
-use picks::Picks;
 
 impl Gallery {
     pub fn new() -> Gallery {
@@ -344,7 +345,9 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 "Whatever you say shows up here.",
             ))],
         ))
-        .child(panels::view(g, theme));
+        .child(panels::view(g, theme))
+        .child(settings::view(g, theme));
+    let (width, _) = cx.window_size();
     let root = col()
         .w_full()
         .h_full()
@@ -361,6 +364,7 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 .items_center()
                 .child(page),
         )
-        .children(panels::dialogs(g, theme));
+        .children(panels::dialogs(g, theme))
+        .children(settings::dialog(g, theme, width));
     picks::overlay(g, theme, root, cx)
 }

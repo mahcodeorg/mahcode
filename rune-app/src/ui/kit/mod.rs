@@ -6,6 +6,7 @@ mod basics;
 mod card;
 mod choice;
 mod composer;
+mod controls;
 mod dialog;
 mod disclosure;
 mod fold;
@@ -19,6 +20,7 @@ mod popover;
 mod rows;
 mod search;
 mod section;
+mod settings;
 mod slider;
 mod theme;
 
@@ -28,17 +30,25 @@ pub use basics::{
 pub use card::{Card, card_title, clamped, footer, stamp};
 pub use choice::{Choice, Choices, choice_card};
 pub use composer::{Field, branch_label, field, model_label, panel, send_button, stop_button};
+pub use controls::{
+    Select, SelectOption, TextArea, TextField, TextFieldCb, checkbox_row, select, switch,
+    text_area, text_field, text_field_cb,
+};
 pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use disclosure::{Disclosure, code_block};
 pub use fold::{divider, fold_line, meta_line, progress};
 pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
 pub use list::{Row, key_hint, list_row, section_title};
 pub use markdown::{Prose, markdown};
-pub use notice::{ask_card, banner, delivery_line, jump_button, link_button};
+pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
 pub use search::{Search, search_field};
 pub use section::{Head, card, count_pill, section};
+pub use settings::{
+    NavGroup, NavItem, SETTINGS_PHONE_BREAK, SaveFooter, SettingsShell, save_footer,
+    section_header, setting_row, settings_group, settings_shell,
+};
 pub use slider::step_slider;
 pub use theme::{Shades, Theme, Tone, radius, size, space};
 
