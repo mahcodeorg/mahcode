@@ -441,7 +441,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
             .child(match ses.page {
                 SettingsPage::General => general::view(ses, bot, draft, theme, phone),
                 SettingsPage::Avatar => avatar::view(ses, bot, draft, theme),
-                SettingsPage::Utility => utility::view(s, ses, draft, theme),
+                SettingsPage::Utility => utility::view(s, ses, draft, theme, width),
                 SettingsPage::Schedules => schedules::view(ses, bot, theme),
                 SettingsPage::Permissions => permissions::view(ses, bot, draft, theme),
                 SettingsPage::Mailbox => mailbox::view(ses, bot, theme),

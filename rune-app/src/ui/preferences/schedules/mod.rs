@@ -178,7 +178,9 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                 ))
                 .font(theme.text(size::SMALL, 500.0))
                 .color(theme.fg)
-                .wrap(),
+                .wrap()
+                .w_full()
+                .min_w(0.0),
             );
         }
         meta = meta.child(kit::chip(

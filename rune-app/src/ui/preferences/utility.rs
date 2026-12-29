@@ -313,7 +313,13 @@ fn section_card(
     card
 }
 
-pub fn view(s: &State, ses: &OpenSession, draft: &BotDraft, theme: &Theme) -> El {
+/// `width` is the window's: on a phone the slider takes what the card leaves.
+pub fn view(s: &State, ses: &OpenSession, draft: &BotDraft, theme: &Theme, width: f32) -> El {
+    let slider = if width < kit::SETTINGS_PHONE_BREAK {
+        (width - 2.0 * (22.0 + space::L)).min(360.0)
+    } else {
+        360.0
+    };
     let p = ses;
     let snapped = snap_auto_compact_tokens(Some(draft.auto_compact_tokens));
     let stop_idx = ((snapped - AUTO_COMPACT_MIN) / AUTO_COMPACT_STEP) as usize;
@@ -382,7 +388,7 @@ pub fn view(s: &State, ses: &OpenSession, draft: &BotDraft, theme: &Theme) -> El
         .child(kit::step_slider(
             theme,
             "prefs-auto-compact-slider",
-            360.0,
+            slider,
             SLIDER_STOPS,
             Some(stop_idx),
             "Auto-compact threshold",
@@ -396,7 +402,7 @@ pub fn view(s: &State, ses: &OpenSession, draft: &BotDraft, theme: &Theme) -> El
         .child(
             row()
                 .w_full()
-                .max_w(360.0)
+                .max_w(slider)
                 .child(
                     text(format_tokens(AUTO_COMPACT_MIN))
                         .font(theme.text(size::TINY, 400.0))

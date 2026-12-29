@@ -30,7 +30,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
             text(format!("Its folder: {folder}"))
                 .font(theme.mono(size::SMALL))
                 .color(theme.muted)
-                .wrap()
+                .wrap_anywhere()
                 .w_full(),
         );
     }
@@ -100,7 +100,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
                 )),
             ));
             if !locked {
-                lock_col = lock_col.child(col().px(space::L).pb(space::S).child(kit::notice(
+                lock_col = lock_col.child(col().key("lock-active").px(space::L).pb(space::S).child(kit::notice(
                     theme,
                     "prefs-perm-unlock-active",
                     Tone::Warn,
@@ -110,7 +110,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
             if ps.unlock_asking && locked {
                 let items_for_unlock = items_snapshot.clone();
                 lock_col = lock_col.child(
-                    col().px(space::L).pb(space::M).child(kit::notice_box(
+                    col().key("lock-ask").px(space::L).pb(space::M).child(kit::notice_box(
                         theme,
                         "prefs-perm-unlock-ask",
                         Tone::Warn,
@@ -178,7 +178,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
                 && !blocked
                 && let Some(access) = &ps.access
             {
-                lock_col = lock_col.child(folder_access(ses, bot, access, theme));
+                lock_col = lock_col.child(folder_access(ses, bot, access, theme).key("lock-folders"));
             }
             rows.push(lock_col);
             continue;
