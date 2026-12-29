@@ -230,6 +230,7 @@ impl State {
                 match result {
                     Ok(doc) => {
                         self.app_settings.ui_state_error = None;
+                        self.app_settings.ui_state_saved_usage = Some(doc.prefs.usage.clone());
                         self.apply_ui_state_doc(doc, false);
                     }
                     Err(err) => {
@@ -243,13 +244,92 @@ impl State {
                 match result {
                     Ok(doc) => {
                         self.app_settings.ui_state_error = None;
+                        self.app_settings.ui_state_saved_usage = Some(doc.prefs.usage.clone());
                         self.apply_ui_state_doc(doc, false);
                     }
                     Err(err) => {
                         if let Some(confirmed) = self.app_settings.confirmed_sidebar_prefs.clone() {
                             self.sidebar.store.ui_state.prefs.sidebar = confirmed;
                         }
+                        if let Some(saved) = self.app_settings.ui_state_saved_usage.clone() {
+                            self.sidebar.store.ui_state.prefs.usage = saved;
+                        }
                         self.app_settings.ui_state_error = Some(err.message);
+                    }
+                }
+            }
+            Reply::UsageOverviewLoaded(result) => {
+                self.app_settings.usage_loading = false;
+                match result {
+                    Ok(overview) => {
+                        self.app_settings.usage_overview = Some(overview);
+                        self.app_settings.usage_error = None;
+                    }
+                    Err(err) => {
+                        self.app_settings.usage_error = Some(err.message);
+                    }
+                }
+            }
+            Reply::QuotaWarmupLoaded(result) => {
+                self.app_settings.warmup_loading = false;
+                match result {
+                    Ok(settings) => {
+                        self.app_settings.warmup_saved = settings.clone();
+                        self.app_settings.warmup_draft = settings;
+                        self.app_settings.warmup_loaded = true;
+                        self.app_settings.warmup_error = None;
+                    }
+                    Err(err) => {
+                        self.app_settings.warmup_error = Some(err.message);
+                    }
+                }
+            }
+            Reply::QuotaWarmupSaved(result) => {
+                self.app_settings.warmup_saving = false;
+                match result {
+                    Ok(settings) => {
+                        self.app_settings.warmup_saved = settings.clone();
+                        self.app_settings.warmup_draft = settings;
+                        self.app_settings.warmup_loaded = true;
+                        self.app_settings.warmup_error = None;
+                        self.show_toast(
+                            "Quota warm-up settings saved",
+                            crate::ui::kit::ToastTone::Info,
+                        );
+                    }
+                    Err(err) => {
+                        self.app_settings.warmup_error = Some(err.message);
+                    }
+                }
+            }
+            Reply::ModelsCatalogLoaded(result) => {
+                self.app_settings.models_loading = false;
+                match result {
+                    Ok(items) => {
+                        self.app_settings.models_catalog = items;
+                        self.app_settings.models_catalog_rev =
+                            self.app_settings.models_catalog_rev.wrapping_add(1);
+                        self.app_settings.models_loaded = true;
+                        self.app_settings.models_error = None;
+                    }
+                    Err(err) => {
+                        self.app_settings.models_error = Some(err.message);
+                    }
+                }
+            }
+            Reply::SessionMcpLoaded { session_id, result } => {
+                if self.app_settings.mcp_session_id.as_deref() != Some(session_id.as_str()) {
+                    return;
+                }
+                self.app_settings.mcp_loading = false;
+                match result {
+                    Ok(servers) => {
+                        self.app_settings.mcp_servers = servers;
+                        self.app_settings.mcp_loaded = true;
+                        self.app_settings.mcp_error = None;
+                    }
+                    Err(err) => {
+                        self.app_settings.mcp_error = Some(err.message);
                     }
                 }
             }
@@ -525,7 +605,12 @@ impl State {
                     | Reply::BotDeleted { .. }
                     | Reply::PrivateSet { .. }
                     | Reply::UiStateLoaded(_)
-                    | Reply::UiStateSaved(_) => unreachable!(),
+                    | Reply::UiStateSaved(_)
+                    | Reply::UsageOverviewLoaded(_)
+                    | Reply::QuotaWarmupLoaded(_)
+                    | Reply::QuotaWarmupSaved(_)
+                    | Reply::ModelsCatalogLoaded(_)
+                    | Reply::SessionMcpLoaded { .. } => unreachable!(),
                 }
             }
         }

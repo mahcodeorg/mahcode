@@ -192,13 +192,18 @@ fn navigation_between_pages_and_placeholders() {
     assert_eq!(h.rt.state.app_settings.section, SettingsSection::Keyboard);
     assert!(h.rt.find("app-settings-page-Keyboard").is_some());
 
-    // Models & providers (group 1, item 0) -> placeholder
+    // Models & providers (group 1, item 0) -> real page
     h.click("app-settings-nav-1-0");
     assert_eq!(h.rt.state.app_settings.section, SettingsSection::Models);
+    assert!(h.rt.find("app-settings-page-Models").is_some());
+
+    // Speech recognition (group 1, item 2) -> placeholder
+    h.click("app-settings-nav-1-2");
+    assert_eq!(h.rt.state.app_settings.section, SettingsSection::Speech);
     assert!(h.rt.find("app-settings-placeholder").is_some());
     assert!(
         h.dump_text()
-            .contains("Models & providers is not yet in this app.")
+            .contains("Speech recognition is not yet in this app.")
     );
 
     // About (group 4, item 0) — scroll nav list so it is within view

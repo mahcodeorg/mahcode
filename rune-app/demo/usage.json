@@ -1,0 +1,24 @@
+{
+  "providers": [
+    {
+      "id": "claude",
+      "label": "Claude",
+      "status": "ok"
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "status": "ok"
+    },
+    {
+      "id": "antigravity",
+      "label": "Antigravity",
+      "status": "ok"
+    },
+    {
+      "id": "opencode-go",
+      "label": "OpenCode Go",
+      "status": "not_configured"
+    }
+  ]
+}
