@@ -232,16 +232,7 @@ fn build_code_row(
             }
             r
         }
-        PreparedRow::Line {
-            kind,
-            display_text,
-            ..
-        } => {
-            let line_bg = match kind {
-                DiffKind::Add => m.palette.add_bg,
-                DiffKind::Del => m.palette.del_bg,
-                DiffKind::Context => Color::TRANSPARENT,
-            };
+        PreparedRow::Line { display_text, .. } => {
             let code_el = if display_text.is_empty() {
                 text("\u{200b}").font(*mono).color(m.fg)
             } else if let Some((rc_text, rc_spans)) = shared_row {
@@ -253,11 +244,12 @@ fn build_code_row(
             } else {
                 text("\u{200b}").font(*mono).color(m.fg)
             };
+            // Row tint is drawn once by the full-width `bg_col` layer underneath to avoid
+            // double-alpha seams where text ends before the right edge.
             row()
                 .key(key)
                 .h(ROW_HEIGHT)
                 .pr(space::L)
-                .fill(line_bg)
                 .center_y()
                 .child(code_el)
         }
@@ -378,8 +370,16 @@ where
             let run_h = (run_end - run_start) as f32 * ROW_HEIGHT;
             let (bg_fill, g_fill, g_fg) = match kind {
                 0 => (metrics.panel, metrics.panel, metrics.faint),
-                2 => (metrics.palette.add_bg, metrics.palette.add_gutter, metrics.palette.add_fg),
-                3 => (metrics.palette.del_bg, metrics.palette.del_gutter, metrics.palette.del_fg),
+                2 => (
+                    metrics.palette.add_bg,
+                    metrics.palette.add_gutter,
+                    metrics.palette.add_fg,
+                ),
+                3 => (
+                    metrics.palette.del_bg,
+                    metrics.palette.del_gutter,
+                    metrics.palette.del_fg,
+                ),
                 _ => (Color::TRANSPARENT, metrics.canvas, metrics.faint),
             };
             bg_col = bg_col.child(

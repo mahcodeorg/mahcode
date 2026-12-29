@@ -79,7 +79,9 @@ impl Harness {
                     c.rows
                         .iter()
                         .filter_map(|r| match &r.kind {
-                            RowKind::Turn { fold, open: false, .. } => Some(fold.clone()),
+                            RowKind::Turn {
+                                fold, open: false, ..
+                            } => Some(fold.clone()),
                             _ => None,
                         })
                         .collect()
@@ -459,7 +461,10 @@ fn animation_clock_starts_on_first_poll_after_idle_gap() {
             seen_mid_close = true;
         }
     }
-    assert!(seen_mid_close, "closing should pass through intermediate heights");
+    assert!(
+        seen_mid_close,
+        "closing should pass through intermediate heights"
+    );
     assert!(
         h.rt.find("diff-c-anim-body").is_none(),
         "body should be unmounted after closing settles"
@@ -484,7 +489,10 @@ fn animation_clock_starts_on_first_poll_after_idle_gap() {
             seen_mid_open = true;
         }
     }
-    assert!(seen_mid_open, "opening should pass through intermediate heights");
+    assert!(
+        seen_mid_open,
+        "opening should pass through intermediate heights"
+    );
     assert!(
         h.rt.state.diff_ui.animating.is_empty(),
         "no more animation frames should be requested after open settles"
@@ -619,12 +627,12 @@ fn run_500_bench(name: &str, disabled: bool) {
         h.serve();
         h.open_all_turns();
         record_seen(&mut h.rt, &mut seen);
-        let has_m0 = h
-            .rt
-            .state
-            .chats
-            .get("s1")
-            .is_some_and(|c| c.transcript.messages.first().is_some_and(|m| m.id == "m0000"));
+        let has_m0 = h.rt.state.chats.get("s1").is_some_and(|c| {
+            c.transcript
+                .messages
+                .first()
+                .is_some_and(|m| m.id == "m0000")
+        });
         if has_m0 && seen.contains(&0) {
             reached_top = true;
             break;
@@ -639,12 +647,7 @@ fn run_500_bench(name: &str, disabled: bool) {
     for _ in 0..400 {
         h.serve();
         record_seen(&mut h.rt, &mut seen);
-        let at_bottom = h
-            .rt
-            .state
-            .chats
-            .get("s1")
-            .is_some_and(|c| c.at_bottom);
+        let at_bottom = h.rt.state.chats.get("s1").is_some_and(|c| c.at_bottom);
         if at_bottom && seen.len() == 100 {
             break;
         }
@@ -657,7 +660,8 @@ fn run_500_bench(name: &str, disabled: bool) {
     let rss_after = vm_rss_kb();
     times.sort_unstable();
     let avg = times.iter().sum::<Duration>() / (times.len().max(1) as u32);
-    let p95 = times[((times.len() as f64) * 0.95).min((times.len().saturating_sub(1)) as f64) as usize];
+    let p95 =
+        times[((times.len() as f64) * 0.95).min((times.len().saturating_sub(1)) as f64) as usize];
     let max = *times.last().unwrap_or(&Duration::ZERO);
     let mode = if disabled { "plain rows" } else { "diff cards" };
     println!(
@@ -674,7 +678,11 @@ fn run_500_bench(name: &str, disabled: bool) {
         rss_after.saturating_sub(rss_before),
     );
     if !disabled {
-        assert_eq!(seen.len(), 100, "all 100 diff call ids must appear on screen");
+        assert_eq!(
+            seen.len(),
+            100,
+            "all 100 diff call ids must appear on screen"
+        );
     }
 }
 

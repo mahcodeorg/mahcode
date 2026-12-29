@@ -73,6 +73,7 @@ fn block(theme: &Theme, label: &str, body: &str, color: rune::Color) -> El {
     kit::code_block(theme, &label, &shown, color)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn view(
     s: &State,
     theme: &Theme,

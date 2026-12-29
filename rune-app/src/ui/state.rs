@@ -846,13 +846,12 @@ impl State {
                             let held = chat.transcript.messages.iter().rev().find(|h| h.id == m.id);
                             for call in &m.tool_calls {
                                 let changed = held.is_none_or(|h| {
-                                    h.tool_calls
-                                        .iter()
-                                        .find(|hc| hc.id == call.id)
-                                        .is_none_or(|hc| {
+                                    h.tool_calls.iter().find(|hc| hc.id == call.id).is_none_or(
+                                        |hc| {
                                             hc.tool_name != call.tool_name
                                                 || hc.arguments != call.arguments
-                                        })
+                                        },
+                                    )
                                 });
                                 if changed {
                                     self.diff_ui.note_args_changed(&call.id);

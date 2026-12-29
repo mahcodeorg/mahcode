@@ -408,7 +408,12 @@ fn sideways_scroll_keeps_chat_still_and_vertical_wheel_scrolls_chat() {
         ),
     ];
     for i in 2..30 {
-        items.push(msg(&format!("m{i}"), "assistant", &format!("Line {i}"), json!([])));
+        items.push(msg(
+            &format!("m{i}"),
+            "assistant",
+            &format!("Line {i}"),
+            json!([]),
+        ));
     }
     let mut h = Harness::open("diff_xscroll_chat", json!(items), (780.0, 620.0));
     h.open_all_turns();
@@ -430,7 +435,10 @@ fn sideways_scroll_keeps_chat_still_and_vertical_wheel_scrolls_chat() {
     h.rt.wheel_xy(xx, xy, -150.0, 0.0);
     h.rt.frame(1.0 / 60.0);
     let after_h = h.rect("diff-c-x-head").expect("card head after hwheel");
-    assert_eq!(after_h[1], before[1], "horizontal scroll must not move chat");
+    assert_eq!(
+        after_h[1], before[1],
+        "horizontal scroll must not move chat"
+    );
 
     // Vertical wheel over code scrolls the chat.
     h.rt.wheel_xy(xx, xy, 0.0, -200.0);
@@ -450,7 +458,12 @@ fn sideways_scroll_keeps_chat_still_and_vertical_wheel_scrolls_chat() {
 fn new_card_follows_bottom_and_show_more_anchors_first_new_line() {
     let mut items = Vec::new();
     for i in 0..20 {
-        items.push(msg(&format!("m{i:02}"), "assistant", &format!("Note {i}"), json!([])));
+        items.push(msg(
+            &format!("m{i:02}"),
+            "assistant",
+            &format!("Note {i}"),
+            json!([]),
+        ));
     }
     let mut h = Harness::open("diff_bottom_follow", json!(items), (960.0, 720.0));
     assert!(h.rt.state.chats.get("s1").unwrap().at_bottom);

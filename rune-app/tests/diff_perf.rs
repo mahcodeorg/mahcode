@@ -123,7 +123,11 @@ fn measure_scroll(label: &str, state: BenchState) -> (Duration, Duration) {
             .filter(|(_, d)| d.as_secs_f64() * 1000.0 > 8.0)
             .map(|(i, d)| format!("{i}:{:.1}ms", d.as_secs_f64() * 1000.0))
             .collect();
-        println!("  spikes (>8ms, count={}): {}", spikes.len(), spikes.join(", "));
+        println!(
+            "  spikes (>8ms, count={}): {}",
+            spikes.len(),
+            spikes.join(", ")
+        );
     }
     (avg, p95)
 }

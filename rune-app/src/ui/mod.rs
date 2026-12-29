@@ -155,7 +155,8 @@ fn main_pane(
     place: overview::Place,
     reduced_motion: bool,
 ) -> El {
-    let chat = bot.map(|bot| chat::view(s, bot, theme, narrow, place, reduced_motion).key("bot-chat"));
+    let chat =
+        bot.map(|bot| chat::view(s, bot, theme, narrow, place, reduced_motion).key("bot-chat"));
     let mut pane = col().w_full().h_full().min_h(0.0);
     let Some(id) = &s.managed else {
         return pane.children(chat);

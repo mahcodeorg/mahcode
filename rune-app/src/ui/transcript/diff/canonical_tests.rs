@@ -113,12 +113,17 @@ fn extract_header_hint_returns_verb_and_path() {
 #[test]
 fn native_passthrough_unknown_rejection_and_idempotency() {
     let args = json!({ "path": "a", "old_string": "x", "new_string": "y" });
-    assert_eq!(canonical_diff_tool("edit", &args), Some(("edit", args.clone())));
+    assert_eq!(
+        canonical_diff_tool("edit", &args),
+        Some(("edit", args.clone()))
+    );
     assert_eq!(canonical_diff_tool("mystery", &json!({ "a": 1 })), None);
 
-    let (name1, args1) =
-        canonical_diff_tool("edit_file", &json!({ "Path": "a.rs", "Target": "x", "Replacement": "y" }))
-            .expect("first canonical");
+    let (name1, args1) = canonical_diff_tool(
+        "edit_file",
+        &json!({ "Path": "a.rs", "Target": "x", "Replacement": "y" }),
+    )
+    .expect("first canonical");
     let (name2, args2) = canonical_diff_tool(name1, &args1).expect("second canonical");
     assert_eq!((name1, args1), (name2, args2));
 }
@@ -132,9 +137,11 @@ fn claude_code_multiedit_and_write_and_mcp_prefixes() {
     .expect("MultiEdit");
     assert_eq!(tool_diff_for(name, &args).unwrap().verb, DiffVerb::Edit);
 
-    let (name, args) =
-        canonical_diff_tool("Write", &json!({ "file_path": "/r/new.rs", "content": "x\ny\n" }))
-            .expect("Write");
+    let (name, args) = canonical_diff_tool(
+        "Write",
+        &json!({ "file_path": "/r/new.rs", "content": "x\ny\n" }),
+    )
+    .expect("Write");
     let diff = tool_diff_for(name, &args).unwrap();
     assert_eq!(diff.verb, DiffVerb::Write);
     assert_eq!(diff.files[0].status, crate::model::diff::FileStatus::Added);
@@ -151,7 +158,10 @@ fn claude_code_multiedit_and_write_and_mcp_prefixes() {
         &json!({ "notebook_path": "nb.ipynb", "new_source": "x = 1" }),
     )
     .expect("prefixed NotebookEdit");
-    assert_eq!(tool_diff_for(name, &args).unwrap().files[0].path, "nb.ipynb");
+    assert_eq!(
+        tool_diff_for(name, &args).unwrap().files[0].path,
+        "nb.ipynb"
+    );
 }
 
 #[test]

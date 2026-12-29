@@ -245,7 +245,9 @@ where
                     .wrap()
                     .min_w(0.0),
             );
-        let label = text("Failed").font(theme.text(size::TINY, 600.0)).color(theme.danger);
+        let label = text("Failed")
+            .font(theme.text(size::TINY, 600.0))
+            .color(theme.danger);
         body = body.child(col().w_full().gap(space::XS).child(label).child(err_box));
     }
 
@@ -362,8 +364,17 @@ where
                     .nowrap()
                     .selectable(true),
             );
-        let label = text("Arguments").font(theme.text(size::TINY, 600.0)).color(theme.faint);
-        body = body.child(col().w_full().min_w(0.0).gap(space::XS).child(label).child(args_box));
+        let label = text("Arguments")
+            .font(theme.text(size::TINY, 600.0))
+            .color(theme.faint);
+        body = body.child(
+            col()
+                .w_full()
+                .min_w(0.0)
+                .gap(space::XS)
+                .child(label)
+                .child(args_box),
+        );
     }
 
     if !view.open {
