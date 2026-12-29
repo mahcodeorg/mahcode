@@ -1,11 +1,10 @@
 //! Composer file and picture attachments: validation, limits, and per-chat state.
 //! Mirrors `frontend/src/lib/attachments.ts`.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::pictures;
+use super::composer_prepare::{prepare_pasted, prepare_path};
 
 /// Maximum attachments allowed on one message.
 pub const MAX_ATTACHMENTS: usize = 20;
@@ -19,6 +18,7 @@ pub const MAX_UPLOAD_BYTES: usize = 2_883_584;
 /// Upload lifecycle of one composer attachment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UploadPhase {
+    Preparing,
     Ready,
     Uploading,
     Done,
@@ -33,9 +33,10 @@ pub struct StoredUpload {
     pub lines: Vec<String>,
 }
 
-/// Picture bytes (for thumbnail + upload) or ordinary file reference.
+/// Picture bytes (for thumbnail + upload), ordinary file reference, or preparing placeholder.
 #[derive(Clone, Debug)]
 pub enum AttachmentKind {
+    Preparing,
     Picture {
         bytes: Arc<[u8]>,
         mime: String,
@@ -149,7 +150,7 @@ pub fn is_accepted_image_ext(path: &Path) -> bool {
         })
 }
 
-fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -163,18 +164,6 @@ fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-fn read_picture_bytes(path: &Path, size: u64) -> Result<(Vec<u8>, String, [u32; 2]), String> {
-    let mut file = std::fs::File::open(path).map_err(|e| format!("could not be read: {e}"))?;
-    let mut buf = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
-    file.by_ref()
-        .take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("could not be read: {e}"))?;
-    let dims = pictures::probe_header(&buf)?;
-    let mime = sniff_image_mime(&buf).unwrap_or("image/png").to_owned();
-    Ok((buf, mime, dims))
-}
-
 /// Validates and prepares local file `paths` to append onto `current`.
 pub fn add_paths(current: &[ComposerAttachment], paths: &[PathBuf]) -> AddResult {
     let mut attachments = current.to_vec();
@@ -182,69 +171,26 @@ pub fn add_paths(current: &[ComposerAttachment], paths: &[PathBuf]) -> AddResult
     let mut skipped = 0usize;
 
     for path in paths {
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file")
-            .to_owned();
-        let meta = match std::fs::metadata(path) {
-            Ok(m) => m,
-            Err(e) => {
-                errors.push(format!("{name}: {e}"));
-                continue;
-            }
-        };
-        if meta.is_dir() {
-            errors.push(folder_reason(&name));
-            continue;
-        }
-        let size = meta.len();
-        if let Some(reason) = reject_reason(&name, size) {
-            errors.push(reason);
-            continue;
-        }
         if attachments.len() >= MAX_ATTACHMENTS {
+            // Still validate folder / empty / > 30 MB first? Match web: rejectReason before limit.
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+            if let Ok(meta) = std::fs::metadata(path) {
+                if meta.is_dir() {
+                    errors.push(folder_reason(name));
+                    continue;
+                }
+                if let Some(reason) = reject_reason(name, meta.len()) {
+                    errors.push(reason);
+                    continue;
+                }
+            }
             skipped += 1;
             continue;
         }
         let id = uuid::Uuid::new_v4().to_string();
-        if is_accepted_image_ext(path) {
-            match read_picture_bytes(path, size) {
-                Ok((bytes, mime, dims)) => {
-                    attachments.push(ComposerAttachment {
-                        id,
-                        name,
-                        size: bytes.len() as u64,
-                        kind: AttachmentKind::Picture {
-                            bytes: Arc::from(bytes),
-                            mime,
-                            dims,
-                        },
-                        phase: UploadPhase::Ready,
-                        progress: 0.0,
-                        stored: None,
-                        upload_id: None,
-                    });
-                }
-                Err(err) => {
-                    errors.push(format!("{name}: {err}"));
-                }
-            }
-        } else {
-            attachments.push(ComposerAttachment {
-                id,
-                name,
-                size,
-                kind: AttachmentKind::File {
-                    path: Some(path.clone()),
-                    bytes: None,
-                    mime: "application/octet-stream".to_owned(),
-                },
-                phase: UploadPhase::Ready,
-                progress: 0.0,
-                stored: None,
-                upload_id: None,
-            });
+        match prepare_path(id, path) {
+            Ok(att) => attachments.push(att),
+            Err(err) => errors.push(err),
         }
     }
 
@@ -265,27 +211,19 @@ pub fn add_pasted_image(
 ) -> AddResult {
     let mut attachments = current.to_vec();
     let mut errors = Vec::new();
-    let name = "pasted-image.png".to_owned();
-    let size = png_bytes.len() as u64;
-    if let Some(reason) = reject_reason(&name, size) {
-        errors.push(reason);
-    } else if attachments.len() >= MAX_ATTACHMENTS {
-        errors.push(too_many_reason(1));
+    if attachments.len() >= MAX_ATTACHMENTS {
+        let name = "pasted-image.png";
+        if let Some(reason) = reject_reason(name, png_bytes.len() as u64) {
+            errors.push(reason);
+        } else {
+            errors.push(too_many_reason(1));
+        }
     } else {
-        attachments.push(ComposerAttachment {
-            id: uuid::Uuid::new_v4().to_string(),
-            name,
-            size,
-            kind: AttachmentKind::Picture {
-                bytes: Arc::from(png_bytes),
-                mime: "image/png".to_owned(),
-                dims,
-            },
-            phase: UploadPhase::Ready,
-            progress: 0.0,
-            stored: None,
-            upload_id: None,
-        });
+        let id = uuid::Uuid::new_v4().to_string();
+        match prepare_pasted(id, png_bytes, dims) {
+            Ok(att) => attachments.push(att),
+            Err(err) => errors.push(err),
+        }
     }
     AddResult {
         attachments,

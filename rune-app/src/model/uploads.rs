@@ -1,12 +1,12 @@
 //! Off-UI-thread chunked attachment uploads (`/api/sessions/{id}/uploads`) matching
 //! `frontend/src/session/sendAttachments.ts` and `crates/mahcode-server/src/routes_uploads.rs`.
 
-use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
@@ -46,7 +46,8 @@ impl UploadBytes {
                 bytes: Arc::clone(bytes),
                 mime: Some(mime.clone()),
             },
-            AttachmentKind::File {
+            AttachmentKind::Preparing
+            | AttachmentKind::File {
                 path: None,
                 bytes: None,
                 ..
@@ -226,16 +227,61 @@ fn delete_req(client: &Client, path: &str) {
         .call();
 }
 
-fn read_all_bytes(source: &UploadBytes) -> Result<Vec<u8>, String> {
-    match source {
-        UploadBytes::Bytes { bytes, .. } => Ok(bytes.to_vec()),
-        UploadBytes::Path(path) => {
-            let mut f =
-                std::fs::File::open(path).map_err(|e| format!("could not read file: {e}"))?;
-            let mut out = Vec::new();
-            f.read_to_end(&mut out)
-                .map_err(|e| format!("could not read file: {e}"))?;
-            Ok(out)
+enum ChunkSource {
+    Bytes(Arc<[u8]>),
+    File { file: std::fs::File, size: u64 },
+}
+
+impl ChunkSource {
+    fn open(source: &UploadBytes) -> Result<(Self, u64), String> {
+        match source {
+            UploadBytes::Bytes { bytes, .. } => {
+                Ok((Self::Bytes(Arc::clone(bytes)), bytes.len() as u64))
+            }
+            UploadBytes::Path(path) => {
+                let file =
+                    std::fs::File::open(path).map_err(|e| format!("could not read file: {e}"))?;
+                let size = file
+                    .metadata()
+                    .map_err(|e| format!("could not read file: {e}"))?
+                    .len();
+                Ok((Self::File { file, size }, size))
+            }
+        }
+    }
+
+    fn read_chunk(&mut self, offset: u64, max_len: usize) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Bytes(bytes) => {
+                let start =
+                    usize::try_from(offset).map_err(|_| "upload offset out of range".to_owned())?;
+                if start > bytes.len() {
+                    return Err("upload offset out of range".to_owned());
+                }
+                let end = start.saturating_add(max_len).min(bytes.len());
+                Ok(bytes[start..end].to_vec())
+            }
+            Self::File { file, size } => {
+                if offset > *size {
+                    return Err("upload offset out of range".to_owned());
+                }
+                file.seek(SeekFrom::Start(offset))
+                    .map_err(|e| format!("could not read file: {e}"))?;
+                let want = usize::try_from((*size - offset).min(max_len as u64)).unwrap_or(max_len);
+                let mut buf = vec![0u8; want];
+                let mut filled = 0;
+                while filled < want {
+                    let n = file
+                        .read(&mut buf[filled..])
+                        .map_err(|e| format!("could not read file: {e}"))?;
+                    if n == 0 {
+                        break;
+                    }
+                    filled += n;
+                }
+                buf.truncate(filled);
+                Ok(buf)
+            }
         }
     }
 }
@@ -271,8 +317,7 @@ fn upload_one(
     if cancelled.load(Ordering::Relaxed) {
         return Err("Upload cancelled".to_owned());
     }
-    let bytes = read_all_bytes(source)?;
-    let total_size = bytes.len() as u64;
+    let (mut reader, total_size) = ChunkSource::open(source)?;
     let start_path = format!("/api/sessions/{session_id}/uploads");
     let start_body = serde_json::to_string(&StartBody {
         name,
@@ -287,12 +332,13 @@ fn upload_one(
             status: 404 | 405, ..
         }) => {
             let UploadBytes::Bytes {
-                mime: Some(mime), ..
+                bytes,
+                mime: Some(mime),
             } = source
             else {
                 return Err("Update mahcode on your computer to attach files.".to_owned());
             };
-            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+            let b64 = base64::engine::general_purpose::STANDARD.encode(bytes.as_ref());
             let legacy_body = serde_json::to_string(&LegacyAttachmentBody {
                 data: &b64,
                 mime_type: mime,
@@ -329,20 +375,17 @@ fn upload_one(
 
     let chunk_size = started.chunk_size.max(1024);
     let piece_path = format!("/api/sessions/{session_id}/uploads/{upload_id}");
-    let mut offset = 0usize;
+    let mut offset = 0u64;
 
     loop {
         if cancelled.load(Ordering::Relaxed) {
             delete_req(client, &piece_path);
             return Err("Upload cancelled".to_owned());
         }
-        let end = (offset + chunk_size).min(bytes.len());
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes[offset..end]);
-        let piece_body = serde_json::to_string(&PieceBody {
-            offset: offset as u64,
-            data: &b64,
-        })
-        .map_err(|e| e.to_string())?;
+        let chunk = reader.read_chunk(offset, chunk_size)?;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&chunk);
+        let piece_body =
+            serde_json::to_string(&PieceBody { offset, data: &b64 }).map_err(|e| e.to_string())?;
 
         let resp_res = with_retry(cancelled, || put_json(client, &piece_path, &piece_body));
         let resp = match resp_res {
@@ -373,10 +416,13 @@ fn upload_one(
                 lines,
             });
         }
-        if answer.received <= offset as u64 {
+        if answer.received <= offset {
             return Err("the upload stalled".to_owned());
         }
-        offset = usize::try_from(answer.received).unwrap_or(bytes.len());
+        if answer.received > total_size {
+            return Err("unexpected upload offset from server".to_owned());
+        }
+        offset = answer.received;
         let progress = if total_size == 0 {
             1.0
         } else {
@@ -397,8 +443,7 @@ pub fn run(
     deliver: impl Fn(UploadEvent) + Send + Sync + 'static,
 ) {
     let deliver = Arc::new(deliver);
-    let mut active: HashMap<String, Arc<AtomicBool>> = HashMap::new();
-    let mut cancelled_ids: HashSet<String> = HashSet::new();
+    let active: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> = Arc::new(Mutex::new(HashMap::new()));
 
     while let Ok(cmd) = rx.recv() {
         match cmd {
@@ -408,8 +453,7 @@ pub fn run(
                 attachment_id,
                 upload_id,
             } => {
-                cancelled_ids.insert(attachment_id.clone());
-                if let Some(flag) = active.remove(&attachment_id) {
+                if let Some(flag) = active.lock().unwrap().remove(&attachment_id) {
                     flag.store(true, Ordering::Relaxed);
                 }
                 if let Some(uid) = upload_id {
@@ -425,14 +469,26 @@ pub fn run(
                 name,
                 source,
             } => {
-                cancelled_ids.remove(&attachment_id);
                 let flag = Arc::new(AtomicBool::new(false));
-                active.insert(attachment_id.clone(), Arc::clone(&flag));
+                active
+                    .lock()
+                    .unwrap()
+                    .insert(attachment_id.clone(), Arc::clone(&flag));
+                let active_c = Arc::clone(&active);
                 let c = client.clone();
                 let d = Arc::clone(&deliver);
                 std::thread::spawn(move || {
                     let result =
                         upload_one(&c, &session_id, &attachment_id, &name, &source, &flag, &*d);
+                    {
+                        let mut guard = active_c.lock().unwrap();
+                        if guard
+                            .get(&attachment_id)
+                            .is_some_and(|cur| Arc::ptr_eq(cur, &flag))
+                        {
+                            guard.remove(&attachment_id);
+                        }
+                    }
                     if flag.load(Ordering::Relaxed) {
                         return;
                     }

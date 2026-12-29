@@ -6,31 +6,23 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
 
 use rune::{
-    ClipboardContent, Color, El, FileDialogOptions, Image, ImageCache, ImageLimits, SurfaceFit, Tx,
-    col, el, row, text,
+    Color, El, FileDialogOptions, Image, ImageCache, ImageLimits, SurfaceFit, Tx, col, el, row,
+    text,
 };
 
 use super::State;
 use super::kit::{self, Theme, icons, radius, size, space};
 use crate::model::composer_attachments::{
-    AttachmentKind, ComposerAttachment, MAX_FILE_BYTES, UploadPhase, add_pasted_image, add_paths,
-    build_message_content, format_size, is_accepted_image_ext,
+    AttachmentKind, ComposerAttachment, MAX_FILE_BYTES, UploadPhase, format_size,
 };
 use crate::model::pictures::MAX_IMAGE_PIXELS;
-use crate::model::uploads::{UploadBytes, UploadCommand, UploadEvent};
 
-/// Pending send waiting for all attachments in a chat to finish uploading.
-#[derive(Clone, Debug)]
-pub struct PendingSend {
-    pub steer: bool,
-    pub text: String,
-    pub attachment_ids: Vec<String>,
-}
+#[path = "composer_attachments_state.rs"]
+mod actions;
+pub use actions::PendingSend;
 
 const THUMB_SIZE: f32 = 48.0;
 const CHIP_WIDTH: f32 = 224.0;
@@ -114,6 +106,55 @@ fn progress_bar(theme: &Theme, width: f32, top: f32, progress: f32) -> El {
         .h(4.0)
         .fill(theme.fg.alpha(0.15))
         .child(el().h_full().w(fill_w).fill(theme.accent))
+}
+
+fn preparing_chip(a: &ComposerAttachment, theme: &Theme) -> El {
+    let (head, tail) = middle_truncate(&a.name);
+    let mut name_row = row().w_full().min_w(0.0).child(
+        text(head)
+            .font(theme.text(size::SMALL, 500.0))
+            .color(theme.fg)
+            .truncate()
+            .shrink(),
+    );
+    if !tail.is_empty() {
+        name_row = name_row.child(
+            text(tail)
+                .font(theme.text(size::SMALL, 500.0))
+                .color(theme.fg)
+                .shrink_by(0.0),
+        );
+    }
+    let remove_id = a.id.clone();
+    row()
+        .key(format!("att-prep-{}", a.id))
+        .h(THUMB_SIZE)
+        .w(CHIP_WIDTH)
+        .max_w_full()
+        .shrink_by(0.0)
+        .pl(space::M)
+        .pr(space::XS)
+        .gap(space::S)
+        .radius(radius::M)
+        .border(1.0, theme.border)
+        .fill(theme.raised)
+        .center_y()
+        .child(kit::spinner_ring(theme, 16.0, theme.muted, false))
+        .child(
+            col().grow(1.0).min_w(0.0).child(name_row).child(
+                text("Preparing…")
+                    .font(theme.text(size::SMALL - 1.0, 400.0))
+                    .color(theme.faint)
+                    .truncate(),
+            ),
+        )
+        .child(kit::icon_button(
+            theme,
+            &format!("remove-att-{}", a.id),
+            &icons::CLOSE,
+            &format!("Remove {}", a.name),
+            move |st: &mut State| st.remove_attachment(&remove_id),
+        ))
 }
 
 fn thumbnail(s: &State, a: &ComposerAttachment, theme: &Theme) -> El {
@@ -208,6 +249,7 @@ fn file_chip(a: &ComposerAttachment, theme: &Theme) -> El {
     }
 
     let subtitle = match &a.phase {
+        UploadPhase::Preparing => "Preparing…".to_owned(),
         UploadPhase::Failed(_) => "Upload failed".to_owned(),
         UploadPhase::Uploading => format!("Uploading {}%", (a.progress * 100.0).round() as u32),
         UploadPhase::Ready | UploadPhase::Done => format_size(a.size),
@@ -295,7 +337,9 @@ pub fn strip_view(s: &State, session_id: &str, theme: &Theme) -> Option<El> {
             .px(space::M)
             .pt(space::M)
             .children(entry.items.iter().map(|a| {
-                if a.is_picture() {
+                if a.phase == UploadPhase::Preparing {
+                    preparing_chip(a, theme)
+                } else if a.is_picture() {
                     thumbnail(s, a, theme)
                 } else {
                     file_chip(a, theme)
@@ -384,303 +428,4 @@ pub fn attach_button(theme: &Theme, enabled: bool) -> El {
         },
     )
     .disabled(!enabled)
-}
-
-impl State {
-    pub fn connect_uploads(&mut self, tx: Sender<UploadCommand>) {
-        self.upload_tx = Some(tx);
-    }
-
-    pub fn stop_uploads(&mut self) {
-        if let Some(tx) = self.upload_tx.take() {
-            let _ = tx.send(UploadCommand::Stop);
-        }
-    }
-
-    pub fn can_attach(&self) -> bool {
-        self.managed.is_none() && self.bot().is_some_and(|b| !b.private)
-    }
-
-    pub fn attachments_of(&self, session_id: &str) -> &[ComposerAttachment] {
-        self.attachments
-            .get(session_id)
-            .map_or(&[], |a| a.items.as_slice())
-    }
-
-    pub fn has_pending_send(&self, session_id: &str) -> bool {
-        self.pending_send.contains_key(session_id)
-    }
-
-    pub fn attach_paths(&mut self, paths: &[PathBuf]) {
-        self.composer_dragging = false;
-        let Some(session_id) = self.own_session_id() else {
-            return;
-        };
-        if !self.can_attach() || paths.is_empty() {
-            return;
-        }
-        let entry = self.attachments.entry(session_id).or_default();
-        let res = add_paths(&entry.items, paths);
-        entry.items = res.attachments;
-        entry.errors = res.errors;
-    }
-
-    pub fn attach_pasted_image(&mut self, png_bytes: Vec<u8>, dims: [u32; 2]) {
-        let Some(session_id) = self.own_session_id() else {
-            return;
-        };
-        if !self.can_attach() {
-            return;
-        }
-        let entry = self.attachments.entry(session_id).or_default();
-        let res = add_pasted_image(&entry.items, png_bytes, dims);
-        entry.items = res.attachments;
-        entry.errors = res.errors;
-    }
-
-    /// Handles clipboard paste in the composer field; returns `true` when attachments were taken.
-    pub fn paste_attachments(&mut self, content: &ClipboardContent, _tx: &mut Tx) -> bool {
-        if !self.can_attach() {
-            return false;
-        }
-        let files = content.files();
-        if !files.is_empty() {
-            // Word/Excel puts an image beside text; if all files are images and text has more
-            // than just filenames, let the default text paste run.
-            let all_images = files.iter().all(|p| is_accepted_image_ext(p));
-            let text = content.text().trim();
-            if all_images && !text.is_empty() {
-                let names: std::collections::HashSet<&str> = files
-                    .iter()
-                    .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
-                    .collect();
-                let only_names = text.lines().all(|line| {
-                    let base = Path::new(line.trim())
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("");
-                    names.contains(base)
-                });
-                if !only_names {
-                    return false;
-                }
-            }
-            self.attach_paths(files);
-            return true;
-        }
-        if let Some(img) = content.image() {
-            if !content.text().trim().is_empty() {
-                return false;
-            }
-            let (w, h) = img.size();
-            self.attach_pasted_image(img.png().to_vec(), [w, h]);
-            return true;
-        }
-        false
-    }
-
-    pub fn remove_attachment(&mut self, id: &str) {
-        let Some(session_id) = self.own_session_id() else {
-            return;
-        };
-        let Some(entry) = self.attachments.get_mut(&session_id) else {
-            return;
-        };
-        if let Some(pos) = entry.items.iter().position(|a| a.id == id) {
-            let removed = entry.items.remove(pos);
-            self.composer_thumbs.evict(&removed.id);
-            if let Some(tx) = &self.upload_tx {
-                let _ = tx.send(UploadCommand::Cancel {
-                    session_id: session_id.clone(),
-                    attachment_id: removed.id,
-                    upload_id: removed.upload_id,
-                });
-            }
-            if let Some(pending) = self.pending_send.get(&session_id)
-                && pending.attachment_ids.iter().any(|aid| aid == id)
-            {
-                self.pending_send.remove(&session_id);
-            }
-        }
-        entry.errors.clear();
-    }
-
-    pub fn retry_attachment(&mut self, id: &str) {
-        let Some(session_id) = self.own_session_id() else {
-            return;
-        };
-        let Some(entry) = self.attachments.get_mut(&session_id) else {
-            return;
-        };
-        let Some(att) = entry.items.iter_mut().find(|a| a.id == id) else {
-            return;
-        };
-        att.phase = UploadPhase::Uploading;
-        att.progress = 0.0;
-        att.upload_id = None;
-        let cmd = UploadCommand::Start {
-            session_id: session_id.clone(),
-            attachment_id: att.id.clone(),
-            name: att.name.clone(),
-            source: UploadBytes::from_attachment(att),
-        };
-        entry.errors.clear();
-        if let Some(tx) = &self.upload_tx {
-            let _ = tx.send(cmd);
-        }
-    }
-
-    pub fn dismiss_attachment_errors(&mut self) {
-        if let Some(session_id) = self.own_session_id()
-            && let Some(entry) = self.attachments.get_mut(&session_id)
-        {
-            entry.errors.clear();
-        }
-    }
-
-    pub(crate) fn start_send_with_attachments(
-        &mut self,
-        session_id: &str,
-        text: String,
-        steer: bool,
-    ) {
-        if self.pending_send.contains_key(session_id) {
-            return;
-        }
-        let Some(entry) = self.attachments.get_mut(session_id) else {
-            return;
-        };
-        let attachment_ids: Vec<String> = entry.items.iter().map(|a| a.id.clone()).collect();
-        if attachment_ids.is_empty() {
-            return;
-        }
-        entry.errors.clear();
-        self.pending_send.insert(
-            session_id.to_owned(),
-            PendingSend {
-                steer,
-                text,
-                attachment_ids,
-            },
-        );
-        self.drive_pending_send(session_id);
-    }
-
-    fn drive_pending_send(&mut self, session_id: &str) {
-        let Some(pending) = self.pending_send.get(session_id).cloned() else {
-            return;
-        };
-        let Some(entry) = self.attachments.get_mut(session_id) else {
-            self.pending_send.remove(session_id);
-            return;
-        };
-
-        let mut all_done = true;
-        for aid in &pending.attachment_ids {
-            let Some(att) = entry.items.iter_mut().find(|a| &a.id == aid) else {
-                self.pending_send.remove(session_id);
-                return;
-            };
-            if att
-                .stored
-                .as_ref()
-                .is_some_and(|s| s.session_id == session_id)
-            {
-                continue;
-            }
-            all_done = false;
-            if matches!(att.phase, UploadPhase::Ready | UploadPhase::Failed(_)) {
-                att.phase = UploadPhase::Uploading;
-                att.progress = 0.0;
-                att.upload_id = None;
-                let cmd = UploadCommand::Start {
-                    session_id: session_id.to_owned(),
-                    attachment_id: att.id.clone(),
-                    name: att.name.clone(),
-                    source: UploadBytes::from_attachment(att),
-                };
-                if let Some(tx) = &self.upload_tx {
-                    let _ = tx.send(cmd);
-                } else {
-                    att.phase = UploadPhase::Failed("No daemon connection".to_owned());
-                    self.pending_send.remove(session_id);
-                    return;
-                }
-            }
-        }
-
-        if all_done {
-            let mut lines = Vec::new();
-            for aid in &pending.attachment_ids {
-                if let Some(att) = entry.items.iter().find(|a| &a.id == aid)
-                    && let Some(stored) = &att.stored
-                {
-                    lines.extend(stored.lines.iter().cloned());
-                }
-            }
-            let content = build_message_content(&pending.text, &lines);
-            self.pending_send.remove(session_id);
-            self.attachments.remove(session_id);
-            for aid in &pending.attachment_ids {
-                self.composer_thumbs.evict(aid);
-            }
-            self.dispatch_message(session_id, content, pending.steer);
-        }
-    }
-
-    pub fn apply_upload(&mut self, event: UploadEvent) {
-        match event {
-            UploadEvent::Started {
-                session_id,
-                attachment_id,
-                upload_id,
-            } => {
-                if let Some(entry) = self.attachments.get_mut(&session_id)
-                    && let Some(att) = entry.items.iter_mut().find(|a| a.id == attachment_id)
-                {
-                    att.upload_id = Some(upload_id);
-                }
-            }
-            UploadEvent::Progress {
-                session_id,
-                attachment_id,
-                progress,
-            } => {
-                if let Some(entry) = self.attachments.get_mut(&session_id)
-                    && let Some(att) = entry.items.iter_mut().find(|a| a.id == attachment_id)
-                {
-                    att.progress = progress;
-                }
-            }
-            UploadEvent::Done {
-                session_id,
-                attachment_id,
-                stored,
-            } => {
-                if let Some(entry) = self.attachments.get_mut(&session_id)
-                    && let Some(att) = entry.items.iter_mut().find(|a| a.id == attachment_id)
-                {
-                    att.phase = UploadPhase::Done;
-                    att.progress = 1.0;
-                    att.stored = Some(stored);
-                }
-                self.drive_pending_send(&session_id);
-            }
-            UploadEvent::Failed {
-                session_id,
-                attachment_id,
-                error,
-            } => {
-                if let Some(entry) = self.attachments.get_mut(&session_id) {
-                    if let Some(att) = entry.items.iter_mut().find(|a| a.id == attachment_id) {
-                        att.phase = UploadPhase::Failed(error.clone());
-                    }
-                    if !entry.errors.contains(&error) {
-                        entry.errors.push(error);
-                    }
-                }
-                self.pending_send.remove(&session_id);
-            }
-        }
-    }
 }

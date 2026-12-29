@@ -242,6 +242,16 @@ fn main() {
             });
         });
     });
+    let (prep_tx, prep_rx) = mpsc::channel();
+    state.connect_prepare(prep_tx);
+    let prep_handle = app.handle();
+    std::thread::spawn(move || {
+        mahcode_app::model::composer_prepare::run(prep_rx, move |ev| {
+            prep_handle.update(move |state: &mut State, _| {
+                state.apply_prepare(ev);
+            });
+        });
+    });
     if let Source::Daemon(client) = &source {
         let (up_tx, up_rx) = mpsc::channel();
         state.connect_uploads(up_tx);
@@ -249,8 +259,8 @@ fn main() {
         let up_handle = app.handle();
         std::thread::spawn(move || {
             mahcode_app::model::uploads::run(up_client, up_rx, move |ev| {
-                up_handle.update(move |state: &mut State, _| {
-                    state.apply_upload(ev);
+                up_handle.update(move |state: &mut State, tx| {
+                    state.apply_upload_with_tx(ev, Some(tx));
                 });
             });
         });

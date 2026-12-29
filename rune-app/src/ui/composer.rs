@@ -19,6 +19,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     let has_attachments = !s.attachments_of(&bot.session_id).is_empty();
     let empty = s.draft.text.trim().is_empty() && !has_attachments;
     let uploading = s.has_pending_send(&bot.session_id);
+    let preparing = s.has_preparing_attachments(&bot.session_id);
     let placeholder = if summarizing {
         "Message sends after the summary".to_owned()
     } else if compacting {
@@ -63,7 +64,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     } else {
         kit::send_button(
             theme,
-            !empty && !bot.private && !uploading,
+            !empty && !bot.private && !uploading && !preparing,
             |s: &mut State, tx: &mut rune::Tx| s.send_and_follow(tx),
         )
     };

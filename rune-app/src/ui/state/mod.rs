@@ -15,6 +15,7 @@ use super::{app_settings, overview, preferences, sidebar};
 use crate::model::api::UtilityModelsPatch;
 use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
 use crate::model::composer_attachments::ChatAttachments;
+use crate::model::composer_prepare::PrepareCommand;
 use crate::model::outbox::Outbox;
 use crate::model::overview::types::UtilityModels;
 use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves};
@@ -243,6 +244,7 @@ pub struct State {
     pub composer_dragging: bool,
     /// Chats currently waiting for attachment uploads before sending.
     pub pending_send: HashMap<String, PendingSend>,
+    pub(super) prepare_tx: Option<Sender<PrepareCommand>>,
     pub(super) upload_tx: Option<Sender<UploadCommand>>,
     /// The open chat's unsent text.
     pub draft: TextEdit,
@@ -307,6 +309,7 @@ impl State {
             composer_thumbs: ComposerThumbStore::default(),
             composer_dragging: false,
             pending_send: HashMap::new(),
+            prepare_tx: None,
             upload_tx: None,
             draft: TextEdit::default(),
             composer_focused: false,

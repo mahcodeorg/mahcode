@@ -14,6 +14,7 @@ pub mod compaction;
 #[cfg(test)]
 mod compaction_tests;
 pub mod composer_attachments;
+pub mod composer_prepare;
 pub mod context;
 #[cfg(test)]
 mod context_tests;
