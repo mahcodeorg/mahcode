@@ -1,7 +1,13 @@
 //! The bot preferences dialog: shell, navigation, and shared state across all pages.
 
 mod actions;
+mod avatar;
 mod general;
+mod mailbox;
+mod permissions;
+mod schedules;
+mod telegram;
+mod utility;
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender};
@@ -9,7 +15,9 @@ use std::sync::mpsc::{Receiver, Sender};
 use rune::{El, SecretInput, TextEdit, col, text};
 
 use super::kit::picker::PickerState;
-use super::kit::{self, NavGroup, NavItem, SaveFooter, SettingsShell, Theme, Tone, avatar, icons};
+use super::kit::{
+    self, NavGroup, NavItem, SaveFooter, SettingsShell, Theme, Tone, avatar as kit_avatar, icons,
+};
 use super::state::State;
 use crate::model::overview::types::{Automation, MailboxInfo};
 use crate::model::settings::draft::BotDraft;
@@ -349,12 +357,12 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
     let header = rune::row()
         .gap(kit::space::S + 2.0)
         .center_y()
-        .child(avatar::view(
-            avatar::Face {
+        .child(kit_avatar::view(
+            kit_avatar::Face {
                 name: display_name,
                 icon: &draft.icon,
                 color: &bot.color,
-                mood: avatar::Mood::Idle,
+                mood: kit_avatar::Mood::Idle,
             },
             32.0,
             theme,
@@ -387,19 +395,20 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
     if let Some(err) = &s.preferences.error {
         content = content.child(kit::notice(theme, "prefs-error", Tone::Danger, err.clone()));
     }
-    content = content.child(match s.preferences.page {
-        SettingsPage::General => general::view(s, bot, draft, theme),
-        other => col()
+    content = content.child(
+        col()
+            .key(format!("prefs-page-{:?}", s.preferences.page))
             .w_full()
-            .gap(kit::space::M)
-            .child(kit::section_header(theme, other.label(), None))
-            .child(kit::notice(
-                theme,
-                "prefs-page-soon",
-                Tone::Neutral,
-                "This page is coming next.",
-            )),
-    });
+            .child(match s.preferences.page {
+                SettingsPage::General => general::view(s, bot, draft, theme),
+                SettingsPage::Avatar => avatar::view(s, bot, draft, theme),
+                SettingsPage::Utility => utility::view(s, draft, theme),
+                SettingsPage::Schedules => schedules::view(s, bot, theme),
+                SettingsPage::Permissions => permissions::view(s, bot, draft, theme),
+                SettingsPage::Mailbox => mailbox::view(s, bot, theme),
+                SettingsPage::Telegram => telegram::view(s, bot, draft, theme),
+            }),
+    );
 
     let dirty = draft.is_dirty() || s.preferences.mailbox.edited;
     let done_only = matches!(
@@ -422,7 +431,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
     );
 
     let phone = width < kit::SETTINGS_PHONE_BREAK;
-    Some(kit::settings_shell(
+    let shell = kit::settings_shell(
         theme,
         SettingsShell {
             key: "prefs",
@@ -440,5 +449,32 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
         |s: &mut State, page| s.select_preferences_page(page),
         |s: &mut State| s.preferences.phone_menu = true,
         State::close_preferences,
-    ))
+    );
+    Some(shell)
+}
+
+/// Overlays rendered above the preferences dialog (schedules editor / delete confirm, utility picker).
+pub fn overlays(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
+    if !s.preferences.open {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if let Some(ov) = schedules::overlays(s, theme) {
+        out.push(ov);
+    }
+    if s.preferences.utility_picker.open {
+        out.push(kit::picker::view(
+            theme,
+            &s.preferences.utility_picker,
+            utility::picker_data(s),
+            utility::picker_host(),
+            kit::picker::Frame {
+                anchor: utility::PICKER_ANCHOR,
+                width: width.min(520.0) - 2.0 * kit::space::L,
+                window_height: height,
+                sheet: width < kit::SETTINGS_PHONE_BREAK,
+            },
+        ));
+    }
+    out
 }

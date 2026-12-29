@@ -91,7 +91,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut root = root
         .child(body)
         .children(overview::dialogs(s, &theme))
-        .children(preferences::view(s, &theme, width, height));
+        .children(preferences::view(s, &theme, width, height))
+        .children(preferences::overlays(s, &theme, width, height));
     if let Some(bot) = s.bot().filter(|_| s.picker.open) {
         // The picker is as wide as the message box it hangs from.
         let mut chat_width = width;

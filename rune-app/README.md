@@ -83,6 +83,11 @@ session a bot manages cannot change the model.
   the open panel also polls (`ui/overview/actions.rs`).
 - `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
   stays laid out under that view; hiding it moved its scroll place.
+- `src/model/settings/` — bot preferences draft, dirty tracking, validation, minimal PATCH body,
+  schedule builder, and background HTTP worker.
+- `src/ui/preferences/` — the bot preferences dialog (General, Avatar, Utility model, Schedules,
+  Permissions, Agent mailbox, Telegram), opened from the overview header's gear button or via
+  `State::open_preferences(bot_id, page)`.
 - `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app
   state. Colours, spacing, radii and type sizes live in `kit/theme.rs`, which carries the colours of
   `frontend/src/index.css`.

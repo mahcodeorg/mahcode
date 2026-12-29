@@ -84,6 +84,28 @@ impl State {
         if self.preferences.busy() || draft.validation_error().is_some() {
             return;
         }
+        if self.preferences.mailbox.edited {
+            let mb = &mut self.preferences.mailbox;
+            let saved_branch = mb
+                .info
+                .as_ref()
+                .and_then(|i| i.mailbox.as_ref())
+                .map(|m| m.branch.as_str())
+                .unwrap_or("");
+            let next_branch = mb.branch.text.trim();
+            let input = crate::model::settings::types::MailboxInput {
+                enabled: mb.enabled,
+                file: mb.file.text.trim().to_owned(),
+                instructions: mb.instructions.text.trim().to_owned(),
+                branch: (next_branch != saved_branch).then(|| next_branch.to_owned()),
+                take_over: mb.take_over.then_some(true),
+            };
+            mb.saving = true;
+            mb.error = None;
+            let bot_id = draft.bot_id.clone();
+            self.preferences
+                .send(Command::SaveMailbox { bot_id, input });
+        }
         let patch = draft.patch_json();
         let is_dirty = patch.as_object().is_some_and(|m| !m.is_empty());
         if !is_dirty {
