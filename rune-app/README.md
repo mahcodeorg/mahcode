@@ -93,7 +93,8 @@ session a bot manages cannot change the model.
 - `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
   stays laid out under that view; hiding it moved its scroll place.
 - `src/model/settings/` — bot preferences draft, dirty tracking, validation, minimal PATCH body,
-  schedule builder, and background HTTP worker.
+  schedule builder (a port of the web's, with time zones in `zoned.rs`), and the background HTTP
+  worker: each request has its own thread, so a slow one does not hold up the rest.
 - `src/ui/preferences/` — the bot preferences dialog (General, Avatar, Utility model, Schedules,
   Permissions, Agent mailbox, Telegram), opened from the overview header's gear button or via
   `State::open_preferences(bot_id, page)`.
