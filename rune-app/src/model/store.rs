@@ -18,18 +18,23 @@ pub struct Saved {
     pub prefs: AppPrefs,
 }
 
-/// The file for the daemon at `url`, under the XDG state folder.
-pub fn path(url: &str) -> Option<PathBuf> {
+/// The app's XDG state folder (`~/.local/state/mahcode-app` by default).
+pub fn state_dir() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")))?;
+    Some(base.join("mahcode-app"))
+}
+
+/// The file for the daemon at `url`, under the XDG state folder.
+pub fn path(url: &str) -> Option<PathBuf> {
     let name: String = url
         .trim_start_matches("http://")
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
-    Some(base.join("mahcode-app").join(format!("{name}.json")))
+    Some(state_dir()?.join(format!("{name}.json")))
 }
 
 /// What was saved. Messages that were on their way are offered again instead: nothing confirmed
@@ -47,8 +52,8 @@ pub fn load(path: &Path) -> Saved {
     saved
 }
 
-/// Writes through a temporary file, readable by this user only.
-pub fn save(path: &Path, saved: &Saved) -> std::io::Result<()> {
+/// Writes `bytes` to `path` through a temporary file, readable by this user only (0600).
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
@@ -65,6 +70,11 @@ pub fn save(path: &Path, saved: &Saved) -> std::io::Result<()> {
         .truncate(true)
         .mode(0o600)
         .open(&part)?;
-    file.write_all(&serde_json::to_vec(saved)?)?;
+    file.write_all(bytes)?;
     std::fs::rename(part, path)
+}
+
+/// Writes through a temporary file, readable by this user only.
+pub fn save(path: &Path, saved: &Saved) -> std::io::Result<()> {
+    write_atomic(path, &serde_json::to_vec(saved)?)
 }
