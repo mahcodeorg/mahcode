@@ -111,10 +111,11 @@ pub fn sessions(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
         if let Some((about, said, true)) = &s.overview.said
             && managed.iter().any(|x| &x.id == about)
         {
-            body = body.child(kit::note(theme, said, theme.danger));
+            body = body.child(kit::note(theme, said, theme.danger).key("sessions-said"));
         }
         for session in managed.iter().take(SESSIONS_SHOWN) {
-            body = body.child(session_entry(s, theme, session, ""));
+            let entry = session_entry(s, theme, session, "");
+            body = body.child(entry.key(format!("entry-{}", session.id)));
         }
         if managed.len() > SESSIONS_SHOWN {
             body = body.child(kit::small_button(

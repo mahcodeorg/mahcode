@@ -427,19 +427,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.child(body).children(overview::dialogs(s, &theme))
 }
 
-/// The bot's chat, with an open managed session in front of it. The chat stays mounted, hidden,
-/// so it is where it was left on the way back.
+/// The bot's chat, with an open managed session in front of it. The chat stays laid out
+/// underneath, out of reach, so it is where it was left on the way back.
 fn main_pane(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool, place: overview::Place) -> El {
-    let chat = chat::view(s, bot, theme, narrow, place)
-        .key("bot-chat")
-        .hidden(s.managed.is_some());
-    let mut pane = col().w_full().h_full().min_h(0.0).child(chat);
-    if let Some(id) = &s.managed {
-        pane = pane.child(overview::session_view::view(
-            s, bot, id, theme, narrow, place,
-        ));
-    }
-    pane
+    let chat = chat::view(s, bot, theme, narrow, place).key("bot-chat");
+    let mut pane = col().w_full().h_full().min_h(0.0);
+    let Some(id) = &s.managed else {
+        return pane.child(chat);
+    };
+    let session = overview::session_view::view(s, bot, id, theme, narrow, place);
+    pane = pane.child(chat.inert());
+    pane.child(
+        session
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .fill(theme.canvas),
+    )
 }
 
 /// The panel over the chat's right edge; a press beside it closes it.

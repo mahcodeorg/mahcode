@@ -37,8 +37,8 @@ pub(super) fn loaded<T: ?Sized>(
             .w_full()
             .gap(space::XS)
             .children(failed)
-            .child(body(data)),
-        None => failed.unwrap_or_else(|| kit::skeleton(theme, 3)),
+            .child(body(data).key(format!("{key}-content"))),
+        None => failed.unwrap_or_else(|| kit::skeleton(theme, 3).key(format!("{key}-loading"))),
     }
 }
 
