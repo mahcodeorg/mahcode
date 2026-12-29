@@ -379,7 +379,11 @@ impl Client {
     }
 
     pub fn processes(&self, session_id: &str) -> Result<Vec<BackgroundProcessWire>, String> {
-        parse_processes(&self.get(&format!("/api/sessions/{session_id}/processes"))?.0)
+        parse_processes(
+            &self
+                .get(&format!("/api/sessions/{session_id}/processes"))?
+                .0,
+        )
     }
 
     pub fn messages(&self, session_id: &str, before: Option<&str>) -> Result<Page, String> {

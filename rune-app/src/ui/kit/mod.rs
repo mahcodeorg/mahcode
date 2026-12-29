@@ -46,7 +46,7 @@ pub use controls::{
     Select, SelectOption, TextArea, TextField, TextFieldCb, checkbox_row, select, select_menu,
     switch, text_area, text_field, text_field_cb,
 };
-pub use dialog::{Confirm, Dialog, confirm, dialog, dialog_tx};
+pub use dialog::{Confirm, Dialog, confirm, dialog, dialog_tx, sheet_dialog_tx};
 pub use disclosure::{Disclosure, code_block};
 pub use dropdown::dropdown;
 pub use fold::{divider, fold_line, meta_line, progress};
@@ -67,7 +67,7 @@ pub use popover::{Popover, popover};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
 pub use search::{Search, search_field};
 pub use section::{Head, card, count_pill, section};
-pub use segmented::{Segment, segmented};
+pub use segmented::{Segment, segmented, segmented_motion};
 pub use settings::{
     NavGroup, NavItem, SETTINGS_PHONE_BREAK, SaveFooter, SettingsShell, save_footer,
     section_header, section_header_opt, setting_row, settings_group, settings_shell,

@@ -1,11 +1,70 @@
 //! State and event/snapshot lifecycle for the Live compaction dialog.
 
+use std::rc::Rc;
+
+use rune::{Tx, WakeKey};
+
 use crate::model::compaction::{
     CompactionLiveSnapshot, CompactionLiveStage, apply_compaction_event, merge_live_snapshot,
 };
 use crate::model::context::ContextReply;
 use crate::model::wire::Event;
 use crate::ui::State;
+
+/// Wake-up key for clearing the "Copied" / "Copy failed" label after 1.8 s.
+pub const COMPACTION_COPY_WAKE: WakeKey = WakeKey::new(0x636d_7063_6f70_u64);
+/// Wake-up key for the 750 ms quality-retry polling timer (attempt > 1).
+pub const COMPACTION_POLL_WAKE: WakeKey = WakeKey::new(0x636d_7070_6f6c_u64);
+/// Target chunk size when splitting long summaries so streaming deltas only re-shape the tail.
+const OUTPUT_CHUNK_BYTES: usize = 4096;
+
+fn split_output_chunks(text: &str) -> Vec<Rc<str>> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut chunks = Vec::new();
+    append_output_chunks(&mut chunks, text);
+    chunks
+}
+
+fn append_output_chunks(chunks: &mut Vec<Rc<str>>, added: &str) {
+    if added.is_empty() {
+        return;
+    }
+    let mut rest = added;
+    if let Some(last) = chunks.last_mut()
+        && last.len() < OUTPUT_CHUNK_BYTES
+    {
+        let room = OUTPUT_CHUNK_BYTES - last.len();
+        let take = cut_chunk_boundary(rest, room);
+        let mut merged = String::with_capacity(last.len() + take);
+        merged.push_str(last);
+        merged.push_str(&rest[..take]);
+        *last = Rc::from(merged);
+        rest = &rest[take..];
+    }
+    while !rest.is_empty() {
+        let take = cut_chunk_boundary(rest, OUTPUT_CHUNK_BYTES);
+        chunks.push(Rc::from(&rest[..take]));
+        rest = &rest[take..];
+    }
+}
+
+fn cut_chunk_boundary(s: &str, max_bytes: usize) -> usize {
+    if s.len() <= max_bytes {
+        return s.len();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    if let Some(nl) = s[..end].rfind('\n')
+        && nl > 0
+    {
+        return nl + 1;
+    }
+    end.max(s.chars().next().map_or(0, char::len_utf8))
+}
 
 /// Active tab of the Live compaction dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -42,6 +101,7 @@ pub struct CompactionLiveSession {
     pub fetched: bool,
     pub buffered: Vec<Event>,
     pub tab: CompactionTab,
+    pub tab_change_seq: u64,
     pub thinking_open: bool,
     pub thinking_touched: bool,
     pub prev_open: bool,
@@ -51,6 +111,14 @@ pub struct CompactionLiveSession {
     pub output_at_bottom: bool,
     pub anchor: Option<ElapsedAnchor>,
     pub next_poll_at: f64,
+    /// True while a `FetchCompactionLive` refresh request is in flight.
+    pub refresh_in_flight: bool,
+    /// Shared text buffers so drawing never clones up to 128 KB per frame.
+    pub thinking_rc: Rc<str>,
+    pub output_rc: Rc<str>,
+    /// Chunked view of `output_rc` so incremental streaming only re-shapes the trailing chunk.
+    pub output_chunks: Vec<Rc<str>>,
+    pub prev_checkpoint_rc: Rc<str>,
 }
 
 impl CompactionLiveSession {
@@ -64,6 +132,7 @@ impl CompactionLiveSession {
             fetched: false,
             buffered: Vec::new(),
             tab: CompactionTab::Live,
+            tab_change_seq: 0,
             thinking_open: false,
             thinking_touched: false,
             prev_open: false,
@@ -73,6 +142,67 @@ impl CompactionLiveSession {
             output_at_bottom: true,
             anchor: None,
             next_poll_at: 0.0,
+            refresh_in_flight: false,
+            thinking_rc: Rc::from(""),
+            output_rc: Rc::from(""),
+            output_chunks: Vec::new(),
+            prev_checkpoint_rc: Rc::from(""),
+        }
+    }
+
+    pub fn sync_text_caches(&mut self) {
+        let Some(live) = &self.live else {
+            if !self.thinking_rc.is_empty() {
+                self.thinking_rc = Rc::from("");
+            }
+            if !self.output_rc.is_empty() {
+                self.output_rc = Rc::from("");
+                self.output_chunks.clear();
+            }
+            if !self.prev_checkpoint_rc.is_empty() {
+                self.prev_checkpoint_rc = Rc::from("");
+            }
+            return;
+        };
+        if self.thinking_rc.len() != live.thinking_text.len()
+            || (self.thinking_rc.len() < 128
+                && self.thinking_rc.as_ref() != live.thinking_text.as_str())
+        {
+            self.thinking_rc = Rc::from(live.thinking_text.as_str());
+        }
+        if self.output_rc.len() != live.output_text.len()
+            || (self.output_rc.len() < 128 && self.output_rc.as_ref() != live.output_text.as_str())
+        {
+            let text = live.output_text.as_str();
+            let can_append = !self.output_chunks.is_empty()
+                && text.len() >= self.output_rc.len()
+                && text.starts_with(self.output_rc.as_ref());
+            if can_append {
+                let added = &text[self.output_rc.len()..];
+                self.output_rc = Rc::from(text);
+                append_output_chunks(&mut self.output_chunks, added);
+            } else {
+                self.output_rc = Rc::from(text);
+                self.output_chunks = split_output_chunks(text);
+            }
+        }
+        let prev_text = live
+            .input
+            .as_ref()
+            .and_then(|i| i.previous_checkpoint_preview.as_deref())
+            .unwrap_or("");
+        if self.prev_checkpoint_rc.len() != prev_text.len()
+            || (self.prev_checkpoint_rc.len() < 128
+                && self.prev_checkpoint_rc.as_ref() != prev_text)
+        {
+            self.prev_checkpoint_rc = Rc::from(prev_text);
+        }
+    }
+
+    pub fn set_tab(&mut self, tab: CompactionTab) {
+        if self.tab != tab {
+            self.tab = tab;
+            self.tab_change_seq = self.tab_change_seq.wrapping_add(1);
         }
     }
 
@@ -143,6 +273,7 @@ impl CompactionLiveSession {
         {
             self.thinking_open = true;
         }
+        self.sync_text_caches();
     }
 
     pub fn apply_event(&mut self, event: &Event) -> bool {
@@ -162,6 +293,7 @@ impl CompactionLiveSession {
         {
             self.thinking_open = true;
         }
+        self.sync_text_caches();
         matches!(
             event,
             Event::UtilityRetry {
@@ -216,9 +348,13 @@ impl State {
     }
 
     pub fn refresh_compaction_live(&mut self) {
-        let Some(ses) = &self.overview.compaction_live else {
+        let Some(ses) = self.overview.compaction_live.as_mut() else {
             return;
         };
+        if ses.refresh_in_flight {
+            return;
+        }
+        ses.refresh_in_flight = true;
         let (generation, sid) = (ses.generation, ses.session_id.clone());
         self.overview.send_context(
             generation,
@@ -240,6 +376,7 @@ impl State {
         if ses.generation != generation || ses.session_id != session_id {
             return;
         }
+        ses.refresh_in_flight = false;
         let now_ms = chrono::Utc::now().timestamp_millis();
         match result {
             Ok(snap) => {
@@ -281,22 +418,31 @@ impl State {
     }
 
     /// Time-based ticks for copy confirmation timeout and attempt > 1 quality-retry polling.
-    pub(in crate::ui) fn poll_compaction_live(&mut self, clock: f64) -> bool {
+    /// Schedules exact Rune wake-ups only when a timer is actually due.
+    pub(in crate::ui) fn poll_compaction_live(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let Some(ses) = self.overview.compaction_live.as_mut() else {
             return false;
         };
         let mut changed = false;
-        if let Some(due) = ses.copy_clear_at
-            && clock >= due
-        {
-            ses.copy_clear_at = None;
-            ses.copy_state = CopyState::Idle;
-            changed = true;
+        if let Some(due) = ses.copy_clear_at {
+            if clock >= due {
+                ses.copy_clear_at = None;
+                ses.copy_state = CopyState::Idle;
+                changed = true;
+            } else {
+                tx.wake_at_key(COMPACTION_COPY_WAKE, due);
+            }
         }
         let needs_poll = ses.live.as_ref().is_some_and(|l| l.active && l.attempt > 1);
-        if needs_poll && clock >= ses.next_poll_at {
-            ses.next_poll_at = clock + 0.75;
-            self.refresh_compaction_live();
+        if needs_poll {
+            if clock >= ses.next_poll_at {
+                let next = clock + 0.75;
+                ses.next_poll_at = next;
+                tx.wake_at_key(COMPACTION_POLL_WAKE, next);
+                self.refresh_compaction_live();
+            } else {
+                tx.wake_at_key(COMPACTION_POLL_WAKE, ses.next_poll_at);
+            }
         }
         changed
     }

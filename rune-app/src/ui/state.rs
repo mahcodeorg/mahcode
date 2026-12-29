@@ -539,6 +539,7 @@ impl State {
         if opened {
             self.overview.list_open = false;
             self.overview.deleting = None;
+            self.close_compaction_live();
             self.picker.open = false;
             self.swap_draft(Some(&session_id));
             self.selected = Some(bot_id.to_owned());
@@ -646,6 +647,7 @@ impl State {
 
     /// Back to the list, in the one-column layout.
     pub fn deselect(&mut self) {
+        self.close_compaction_live();
         self.picker.open = false;
         self.swap_draft(None);
         self.selected = None;

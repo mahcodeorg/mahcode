@@ -125,6 +125,9 @@ fn selecting_a_bot_opens_its_chat_at_the_bottom() {
             Request::Messages {
                 session_id: "s1".into(),
                 before: None
+            },
+            Request::Processes {
+                session_id: "s1".into()
             }
         ]
     );

@@ -1,18 +1,25 @@
 //! Reading tab of the Live compaction inspection modal (`CompactionReadingTab.tsx`).
-//! Behaviour is intentionally unchanged until Step 3.
 
-use rune::{El, ScrollSpec, col, el, row, text};
+use std::borrow::Cow;
+use std::f32::consts::FRAC_PI_2;
+use std::rc::Rc;
+
+use rune::{Anim, Color, El, ScrollSpec, Spring, col, el, row, text};
 
 use super::super::State;
-use super::super::kit::{self, Theme, Tone, focusable, format_commas, icons, radius, size, space};
-use crate::model::compaction::CompactionLiveInput;
+use super::super::kit::{Theme, focusable, format_commas, icons, radius, size, space};
+use crate::model::compaction::{CompactionInputItem, CompactionLiveInput};
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn reading_tab(
     input: Option<&CompactionLiveInput>,
     model: Option<&str>,
     prev_open: bool,
+    prev_checkpoint_rc: &Rc<str>,
     theme: &Theme,
     width: f32,
+    height: f32,
+    reduced_motion: bool,
 ) -> El {
     let Some(input) = input else {
         return text("Input details are not ready yet.")
@@ -80,11 +87,17 @@ pub(super) fn reading_tab(
     let mut out = col().w_full().gap(space::M).child(stats);
 
     if input.has_previous_checkpoint {
-        let chev = if prev_open {
-            &icons::CHEVRON_DOWN
+        let anim: Anim = if reduced_motion {
+            Anim::INSTANT
         } else {
-            &icons::CHEVRON_RIGHT
+            Anim::from(Spring::smooth(0.28, 0.0))
         };
+        let chevron = el()
+            .key("compaction-prev-chevron")
+            .center()
+            .rotate(if prev_open { FRAC_PI_2 } else { 0.0 })
+            .rotate_motion(anim)
+            .child(icons::view(&icons::CHEVRON_RIGHT, 13.0, theme.muted));
         let head = focusable(row(), theme)
             .key("compaction-prev-toggle")
             .w_full()
@@ -105,7 +118,7 @@ pub(super) fn reading_tab(
                     .min_w(0.0)
                     .gap(space::XS + 2.0)
                     .center_y()
-                    .child(icons::view(chev, 13.0, theme.muted))
+                    .child(chevron)
                     .child(
                         text("Previous checkpoint")
                             .font(theme.text(size::SMALL, 550.0))
@@ -118,39 +131,47 @@ pub(super) fn reading_tab(
                     format_commas(input.previous_checkpoint_chars)
                 ))
                 .font(theme.text(size::TINY, 400.0))
+                .font_features([(*b"tnum", 1)])
                 .color(theme.faint),
             );
-        let mut prev_card = col()
+        let prev_scroll = col()
+            .key("compaction-prev-scroll")
+            .w_full()
+            .max_h(224.0)
+            .px(space::M)
+            .py(space::S)
+            .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(
+                text(prev_checkpoint_rc)
+                    .font(theme.mono(size::TINY))
+                    .color(theme.fg.alpha(0.9))
+                    .wrap()
+                    .selectable(true)
+                    .w_full(),
+            );
+        let prev_wrap = col()
+            .key("compaction-prev-body-wrap")
+            .w_full()
+            .animated_height_auto(prev_open, anim)
+            .clip_rounded(0.0)
+            .child(
+                col()
+                    .w_full()
+                    .opacity(if prev_open { 1.0 } else { 0.0 })
+                    .opacity_motion(anim)
+                    .child(prev_scroll),
+            );
+        let prev_card = col()
+            .key("compaction-prev-card")
             .w_full()
             .radius(radius::M)
             .fill(theme.canvas.alpha(0.5))
             .border(1.0, theme.border)
-            .child(head);
-        if prev_open {
-            prev_card = prev_card.child(
-                col()
-                    .w_full()
-                    .max_h(220.0)
-                    .px(space::M)
-                    .py(space::S)
-                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(
-                        text(
-                            input
-                                .previous_checkpoint_preview
-                                .clone()
-                                .unwrap_or_default(),
-                        )
-                        .font(theme.mono(size::TINY))
-                        .color(theme.fg.alpha(0.9))
-                        .wrap()
-                        .w_full(),
-                    ),
-            );
-        }
+            .child(head)
+            .child(prev_wrap);
         out = out.child(prev_card);
     }
 
@@ -159,63 +180,140 @@ pub(super) fn reading_tab(
     } else {
         String::new()
     };
-    let mut list = col().w_full().gap(space::XS + 2.0);
-    for item in &input.older_messages {
-        let tone = match item.role.as_str() {
-            "user" => Tone::Accent,
-            "assistant" => Tone::Success,
-            "tool" => Tone::Warn,
-            _ => Tone::Neutral,
-        };
-        let preview = if item.preview.is_empty() {
-            "(empty)".to_owned()
-        } else {
-            item.preview.clone()
-        };
-        list = list.child(
+    let count = input.older_messages.len();
+    let row_theme = RowTheme::from_theme(theme);
+    let list_scroll = col()
+        .key("compaction-reading-list")
+        .w_full()
+        .max_h(height * 0.40)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(
             col()
+                .key("compaction-reading-vrows")
                 .w_full()
-                .px(space::S + 2.0)
-                .py(space::S)
-                .gap(space::XS)
-                .radius(radius::M)
-                .fill(theme.canvas.alpha(0.4))
-                .border(1.0, theme.hairline)
-                .child(
-                    row()
-                        .w_full()
-                        .center_y()
-                        .child(kit::badge(theme, tone, None, &item.role.to_uppercase()))
-                        .child(el().grow(1.0))
-                        .child(
-                            text(format!("{} chars", format_commas(item.chars)))
-                                .font(theme.text(size::MICRO, 400.0))
-                                .color(theme.faint),
-                        ),
-                )
-                .child(
-                    text(preview)
-                        .font(theme.mono(size::TINY))
-                        .color(theme.fg.alpha(0.85))
-                        .wrap()
-                        .w_full(),
+                .gap(space::XS + 2.0)
+                .virtual_rows_version(count)
+                .virtual_rows(
+                    count,
+                    68.0,
+                    |s: &State, i| {
+                        let ts = s
+                            .overview
+                            .compaction_live
+                            .as_ref()
+                            .and_then(|ses| ses.live.as_ref())
+                            .and_then(|l| l.input.as_ref())
+                            .and_then(|inp| inp.older_messages.get(i))
+                            .map_or(0, |m| m.created_at);
+                        Cow::Owned(format!("old-{ts}-{i}"))
+                    },
+                    move |s: &State, i| {
+                        let item = s
+                            .overview
+                            .compaction_live
+                            .as_ref()
+                            .and_then(|ses| ses.live.as_ref())
+                            .and_then(|l| l.input.as_ref())
+                            .and_then(|inp| inp.older_messages.get(i));
+                        match item {
+                            Some(item) => message_row(item, &row_theme),
+                            None => el().h(1.0),
+                        }
+                    },
                 ),
         );
-    }
     out.child(
         col()
             .w_full()
             .gap(space::XS + 2.0)
             .child(
-                text(format!(
-                    "Older messages ({}{omitted})",
-                    input.older_messages.len()
-                ))
-                .font(theme.text(size::SMALL, 500.0))
-                .color(theme.muted),
+                text(format!("Older messages ({count}{omitted})"))
+                    .font(theme.text(size::SMALL, 500.0))
+                    .color(theme.muted),
             )
-            .child(list),
+            .child(list_scroll),
     )
+}
+
+#[derive(Clone, Copy)]
+struct RowTheme {
+    accent: Color,
+    success: Color,
+    warn: Color,
+    fg: Color,
+    muted: Color,
+    faint: Color,
+    canvas: Color,
+    hairline: Color,
+    micro: rune::TextStyle,
+    mono_tiny: rune::TextStyle,
+}
+
+impl RowTheme {
+    fn from_theme(theme: &Theme) -> Self {
+        Self {
+            accent: theme.accent,
+            success: theme.success,
+            warn: theme.warn,
+            fg: theme.fg,
+            muted: theme.muted,
+            faint: theme.faint,
+            canvas: theme.canvas,
+            hairline: theme.hairline,
+            micro: theme.text(size::MICRO, 500.0),
+            mono_tiny: theme.mono(size::TINY),
+        }
+    }
+}
+
+fn message_row(item: &CompactionInputItem, t: &RowTheme) -> El {
+    let (bg, fg) = match item.role.as_str() {
+        "user" => (t.accent.alpha(0.15), t.accent),
+        "assistant" => (t.success.alpha(0.15), t.success),
+        "tool" => (t.warn.alpha(0.15), t.warn),
+        _ => (t.fg.alpha(0.10), t.muted),
+    };
+    let preview = if item.preview.is_empty() {
+        "(empty)".to_owned()
+    } else {
+        item.preview.clone()
+    };
+    let role_pill = row().px(6.0).py(2.0).radius(4.0).fill(bg).center_y().child(
+        text(item.role.to_uppercase())
+            .font(t.micro.tracking(0.4))
+            .color(fg),
+    );
+    col()
+        .w_full()
+        .px(space::S + 2.0)
+        .py(space::S)
+        .gap(space::XS)
+        .radius(radius::M)
+        .fill(t.canvas.alpha(0.4))
+        .border(1.0, t.hairline)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .child(role_pill)
+                .child(el().grow(1.0))
+                .child(
+                    text(format!("{} chars", format_commas(item.chars)))
+                        .font(t.micro)
+                        .font_features([(*b"tnum", 1)])
+                        .color(t.faint),
+                ),
+        )
+        .child(
+            text(preview)
+                .font(t.mono_tiny)
+                .color(t.fg.alpha(0.85))
+                .wrap()
+                .selectable(true)
+                .w_full(),
+        )
 }
 
 fn stat_card(label: &str, value: &str, mono: bool, theme: &Theme) -> El {
@@ -233,12 +331,13 @@ fn stat_card(label: &str, value: &str, mono: bool, theme: &Theme) -> El {
         .border(1.0, theme.hairline)
         .child(
             text(label.to_owned())
-                .font(theme.text(size::MICRO, 500.0))
+                .font(theme.text(size::MICRO, 500.0).tracking(0.5))
                 .color(theme.faint),
         )
         .child(
             text(value.to_owned())
                 .font(val_font)
+                .font_features([(*b"tnum", 1)])
                 .color(theme.fg)
                 .truncate(),
         )

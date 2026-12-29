@@ -210,6 +210,9 @@ pub struct CompactionLiveSnapshot {
     pub output_chars: u64,
     pub output_truncated: bool,
     pub words: u64,
+    /// Tracks whether the previous output delta ended mid-word so word counts stay O(delta).
+    #[serde(skip)]
+    pub output_mid_word: bool,
     pub tokens_after: Option<u64>,
     pub compacted_message_count: Option<u64>,
     pub error: Option<String>,
@@ -223,6 +226,19 @@ pub struct CompactionLiveResponse {
 
 pub fn count_words(text: &str) -> u64 {
     text.split_whitespace().count() as u64
+}
+
+/// Incremental word counting matching [`count_words`] across chunk boundaries.
+pub fn count_words_delta(prev_words: u64, mid_word: bool, delta: &str) -> (u64, bool) {
+    if delta.is_empty() {
+        return (prev_words, mid_word);
+    }
+    let chunks = delta.split_whitespace().count() as u64;
+    let starts_non_ws = delta.chars().next().is_some_and(|c| !c.is_whitespace());
+    let joined = u64::from(mid_word && starts_non_ws);
+    let next_words = prev_words.saturating_add(chunks).saturating_sub(joined);
+    let next_mid = delta.chars().last().is_some_and(|c| !c.is_whitespace());
+    (next_words, next_mid)
 }
 
 pub fn approx_k_chars(chars: u64) -> String {
@@ -373,6 +389,14 @@ pub fn merge_live_snapshot(
     } else {
         incoming.words
     };
+    let output_mid_word = if keep_prev_output {
+        prev.output_mid_word
+    } else {
+        output_text
+            .chars()
+            .last()
+            .is_some_and(|c| !c.is_whitespace())
+    };
     let stage = if incoming.queued {
         CompactionLiveStage::Waiting
     } else if output_chars > 0 {
@@ -391,6 +415,7 @@ pub fn merge_live_snapshot(
         output_chars,
         output_truncated,
         words,
+        output_mid_word,
         stage,
         ..incoming
     })
@@ -446,11 +471,13 @@ pub fn apply_compaction_event(
                 snap.output_chars = snap
                     .output_chars
                     .saturating_add(delta.chars().count() as u64);
+                let (next_words, next_mid) =
+                    count_words_delta(snap.words, snap.output_mid_word, delta);
                 snap.words = match words {
                     Some(w) => *w,
-                    None if truncated => snap.words.saturating_add(count_words(delta)),
-                    None => count_words(&text),
+                    None => next_words,
                 };
+                snap.output_mid_word = next_mid;
                 snap.output_text = text;
                 snap.output_truncated = truncated;
                 snap.stage = CompactionLiveStage::Writing;
@@ -484,6 +511,7 @@ pub fn apply_compaction_event(
                 snap.output_chars = 0;
                 snap.output_truncated = false;
                 snap.words = 0;
+                snap.output_mid_word = false;
                 snap.stage = CompactionLiveStage::Reading;
             }
             snap.queued = false;
@@ -517,6 +545,10 @@ pub fn apply_compaction_event(
             snap.output_chars = final_summary.chars().count() as u64;
             snap.output_truncated = truncated;
             snap.words = count_words(&final_summary);
+            snap.output_mid_word = final_summary
+                .chars()
+                .last()
+                .is_some_and(|c| !c.is_whitespace());
         }
         Event::ErrorOccurred { message, .. } if snap.active => {
             snap.active = false;

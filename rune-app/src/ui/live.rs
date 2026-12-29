@@ -84,6 +84,9 @@ impl State {
             self.reload(&session_id);
             self.load_processes(&session_id);
         }
+        if self.overview.compaction_live.is_some() {
+            self.refresh_compaction_live();
+        }
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
     }
 
@@ -473,7 +476,7 @@ impl State {
                     }
                 }
                 if let Some(bot) = self.bot_of(&session_id) {
-                    bot.status = status;
+                    bot.status = status.clone();
                     bot.compacting &= running;
                     bot.summarizing &= running;
                     after.bots = true;
@@ -481,6 +484,7 @@ impl State {
                 if !running {
                     self.mark_read_if_open(&session_id);
                 }
+                self.forward_compaction_event(&Event::SessionStatusChanged { session_id, status });
             }
             Event::TurnCompleted { session_id } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
@@ -510,6 +514,15 @@ impl State {
                 self.overview.compaction_was_running.remove(&session_id);
                 self.overview.compaction_last.remove(&session_id);
                 self.overview.compaction_hide_at.remove(&session_id);
+                let msg = self
+                    .chats
+                    .get(&session_id)
+                    .and_then(|c| c.failure.clone())
+                    .unwrap_or_default();
+                self.forward_compaction_event(&Event::ErrorOccurred {
+                    session_id: Some(session_id),
+                    message: msg,
+                });
             }
             Event::ErrorOccurred { .. } => {}
             Event::MessageAdded {

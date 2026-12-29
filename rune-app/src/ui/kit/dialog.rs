@@ -90,6 +90,83 @@ pub fn dialog_tx<S: 'static>(
         .child(surface)
 }
 
+/// Like [`dialog_tx`], but on narrow windows (`sheet == true`) rises from the bottom full width
+/// like `Sheet.tsx`, with top-only rounded corners and a grabber bar.
+pub fn sheet_dialog_tx<S: 'static>(
+    theme: &Theme,
+    dialog: Dialog<'_>,
+    sheet: bool,
+    on_close: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+) -> El {
+    if !sheet {
+        return dialog_tx(theme, dialog, on_close);
+    }
+    let mut names = col().grow(1.0).min_w(0.0).child(
+        text(dialog.title.to_owned())
+            .font(theme.text(size::BODY, 600.0))
+            .color(theme.fg)
+            .truncate(),
+    );
+    if let Some(subtitle) = dialog.subtitle {
+        names = names.child(
+            text(subtitle)
+                .font(theme.text(size::TINY, 450.0))
+                .color(theme.faint)
+                .wrap()
+                .w_full(),
+        );
+    }
+    let close = on_close.clone();
+    let grabber = row().w_full().pt(space::S).pb(space::XS).center().child(
+        rune::el()
+            .w(36.0)
+            .h(4.0)
+            .radius(radius::PILL)
+            .fill(theme.fg.alpha(0.2)),
+    );
+    let header = row()
+        .w_full()
+        .pl(space::L)
+        .pr(space::S)
+        .py(space::S)
+        .gap(space::M)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
+        .child(names)
+        .child(icon_button(
+            theme,
+            &format!("{}-close", dialog.key),
+            &icons::CLOSE,
+            "Close",
+            move |s: &mut S, tx: &mut rune::Tx| close(s, tx),
+        ));
+    let dismiss = on_close;
+    let surface = col()
+        .key(dialog.key.to_owned())
+        .w_full()
+        .max_h_frac(0.90)
+        .min_h(0.0)
+        .clip_corners([radius::L, radius::L, 0.0, 0.0])
+        .fill(theme.panel)
+        .border_sides([1.0, 1.0, 0.0, 1.0], theme.border)
+        .shadow(18.0, 48.0, Color::srgb_u8(0, 0, 0).alpha(0.35))
+        .role("dialog")
+        .label(dialog.title.to_owned())
+        .modal_tx(true, move |s: &mut S, tx: &mut rune::Tx| dismiss(s, tx))
+        .child(grabber)
+        .child(header)
+        .child(dialog.body)
+        .children(dialog.footer);
+    col()
+        .key(format!("{}-backdrop", dialog.key))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .justify_end()
+        .fill(Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.6 } else { 0.35 }))
+        .child(surface)
+}
+
 /// A question before something that cannot be taken back.
 pub struct Confirm<'a> {
     pub key: &'a str,

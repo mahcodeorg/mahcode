@@ -35,7 +35,7 @@ const COMPACTION_HIDE_WAKE: rune::WakeKey = rune::WakeKey::new(0x636d_7068_6964_
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.expire_toast(clock, tx);
-    dirty |= s.poll_compaction_live(clock);
+    dirty |= s.poll_compaction_live(clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
     {
@@ -177,7 +177,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     let mut root = root
         .child(body)
-        .children(overview::dialogs(s, &theme, width))
+        .children(overview::dialogs(s, &theme, width, height, reduced_motion))
         .children(preferences::view(s, &theme, width, height))
         .children(preferences::overlays(s, &theme, width, height));
     if let Some(dialog) = sidebar::fork::dialog(s, &theme) {
