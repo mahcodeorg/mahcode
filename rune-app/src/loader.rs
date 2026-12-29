@@ -1,6 +1,8 @@
 //! Reads what the view asks for, off the UI thread.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -115,11 +117,29 @@ pub fn run(
     saved: Option<PathBuf>,
     deliver: impl Fn(Reply),
 ) {
+    run_with_stop(source, requests, saved, Arc::new(AtomicBool::new(false)), deliver);
+}
+
+/// Same as [`run`], but stops processing queued requests (including stale saves) once `stop` is
+/// set by [`Connection::drop`](crate::connection::Connection).
+pub fn run_with_stop(
+    source: Source,
+    requests: Receiver<Request>,
+    saved: Option<PathBuf>,
+    stop: Arc<AtomicBool>,
+    deliver: impl Fn(Reply),
+) {
     let mut shown = None;
     let mut due = Instant::now() + REFRESH;
     loop {
+        if stop.load(Ordering::Acquire) {
+            return;
+        }
         let reply = match requests.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(Request::Save(data)) => {
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
                 if let Some(path) = &saved
                     && let Err(error) = store::save(path, &data)
                 {
@@ -128,6 +148,9 @@ pub fn run(
                 continue;
             }
             Ok(request) => {
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
                 if request == Request::Bots {
                     shown = None;
                 }
@@ -138,6 +161,9 @@ pub fn run(
             }
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
                 due = Instant::now() + REFRESH;
                 let bots = source.bots();
                 // An unchanged answer must not redraw the window.
@@ -148,6 +174,9 @@ pub fn run(
                 Reply::Bots(bots)
             }
         };
+        if stop.load(Ordering::Acquire) {
+            return;
+        }
         deliver(reply);
     }
 }

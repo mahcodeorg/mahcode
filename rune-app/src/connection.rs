@@ -3,10 +3,11 @@
 //! Dropping [`Connection`] stops the socket and every worker loop so nothing from the old server
 //! can keep polling or deliver late replies into the new connection's state.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 
-use rune::AppHandle;
+use rune::{AppHandle, Tx};
 
 use crate::loader;
 use crate::model::app_prefs::SettingsSection;
@@ -23,6 +24,28 @@ use crate::model::store;
 use crate::model::uploads;
 use crate::ui::{self, Request, State};
 
+/// Queues a mutation onto the UI state (backed by [`AppHandle`] in the app, or a channel in tests).
+type UpdateFn = Box<dyn FnOnce(&mut State, Option<&mut Tx>) + Send>;
+
+#[derive(Clone)]
+pub struct Updater(Arc<dyn Fn(UpdateFn) + Send + Sync>);
+
+impl Updater {
+    pub fn from_handle(handle: AppHandle<State>) -> Self {
+        Self(Arc::new(move |f| {
+            handle.update(move |state: &mut State, tx| f(state, Some(tx)));
+        }))
+    }
+
+    pub fn from_fn(f: impl Fn(UpdateFn) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+
+    pub fn update(&self, f: impl FnOnce(&mut State, Option<&mut Tx>) + Send + 'static) {
+        (self.0)(Box::new(f));
+    }
+}
+
 /// Optional startup actions used by `main.rs` for CLI flags and fixture snapshots.
 #[derive(Default)]
 pub struct StartOptions {
@@ -34,6 +57,7 @@ pub struct StartOptions {
 
 /// Active per-server connection. Dropping it stops the socket and all worker threads.
 pub struct Connection {
+    stop_loader: Arc<AtomicBool>,
     socket: Option<Arc<Socket>>,
     requests_tx: Option<Sender<Request>>,
     overview_tx: Option<Sender<overview_worker::Command>>,
@@ -46,6 +70,7 @@ pub struct Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
+        self.stop_loader.store(true, Ordering::Release);
         // Explicit Stop wakes workers that keep a clone of their own sender for Done messages.
         if let Some(tx) = self.sidebar_tx.take() {
             let _ = tx.send(sidebar_worker::Command::Stop);
@@ -86,9 +111,9 @@ pub fn start(
     )
 }
 
-/// Starts a connection with optional CLI startup flags (`--bot`, `--settings`, headless mode).
-pub fn start_with_options(
-    handle: AppHandle<State>,
+/// Starts a connection using an explicit [`Updater`] (used by headless switch tests).
+pub fn start_with_updater(
+    updater: Updater,
     state: &mut State,
     source: Source,
     server: Option<&Server>,
@@ -109,9 +134,11 @@ pub fn start_with_options(
         Source::Fixtures(_) => None,
     };
 
-    if let (Some((url, _)), false) = (&daemon, opts.headless) {
-        state.marks_read = true;
+    let persist = state.persist_in_headless || !opts.headless;
+    if let (Some((url, _)), true) = (&daemon, persist) {
+        state.marks_read = !opts.headless;
         saved = store::path(url);
+        state.saved_path = saved.clone();
         if let Some(path) = &saved {
             state.restore(store::load(path));
             state.persists = true;
@@ -119,6 +146,7 @@ pub fn start_with_options(
     } else {
         state.marks_read = false;
         state.persists = false;
+        state.saved_path = None;
     }
 
     let (pic_tx, pic_rx) = mpsc::channel();
@@ -133,9 +161,9 @@ pub fn start_with_options(
         if opts.settings {
             state.open_app_settings(opts.settings_section);
         }
-        let ws_handle = handle.clone();
+        let ws_updater = updater.clone();
         let socket = Socket::start_with_token(url, token.clone(), move |incoming| {
-            ws_handle.update(move |state: &mut State, _| {
+            ws_updater.update(move |state: &mut State, _| {
                 if state.generation == generation {
                     state.live(incoming);
                 }
@@ -209,11 +237,11 @@ pub fn start_with_options(
         }
     }
 
-    let ctx_handle = handle.clone();
+    let ctx_updater = updater.clone();
     let ctx_source = source.clone();
     std::thread::spawn(move || {
         context::run(ctx_source, ctx_rx, move |stamped| {
-            ctx_handle.update(move |state: &mut State, _| {
+            ctx_updater.update(move |state: &mut State, _| {
                 if state.generation == generation {
                     state.apply_context_reply(stamped.generation, stamped.reply);
                 }
@@ -221,11 +249,11 @@ pub fn start_with_options(
         });
     });
 
-    let prefs_handle = handle.clone();
+    let prefs_updater = updater.clone();
     let prefs_source = source.clone();
     std::thread::spawn(move || {
         settings_worker::run(prefs_source, pref_rx, move |reply| {
-            prefs_handle.update(move |state: &mut State, _| {
+            prefs_updater.update(move |state: &mut State, _| {
                 if state.generation == generation {
                     state.apply_preferences(reply);
                 }
@@ -233,11 +261,11 @@ pub fn start_with_options(
         });
     });
 
-    let overview_handle = handle.clone();
+    let overview_updater = updater.clone();
     let overview_source = source.clone();
     std::thread::spawn(move || {
         overview_worker::run(overview_source, overview_rx, move |message| {
-            overview_handle.update(move |state: &mut State, _| {
+            overview_updater.update(move |state: &mut State, _| {
                 if state.generation == generation {
                     state.apply_overview(message);
                 }
@@ -245,12 +273,12 @@ pub fn start_with_options(
         });
     });
 
-    let pic_worker_handle = handle.clone();
+    let pic_updater = updater.clone();
     let pic_source = source.clone();
     let pic_tx_worker = pic_tx.clone();
     std::thread::spawn(move || {
         pictures::run(pic_source, pic_rx, pic_tx_worker, move |batch| {
-            pic_worker_handle.update(move |state: &mut State, _| {
+            pic_updater.update(move |state: &mut State, _| {
                 if state.generation == generation {
                     state.pictures.apply_batch(batch);
                 }
@@ -262,12 +290,12 @@ pub fn start_with_options(
         let (up_tx, up_rx) = mpsc::channel();
         state.connect_uploads(up_tx.clone());
         let up_client = client.clone();
-        let up_handle = handle.clone();
+        let up_updater = updater.clone();
         std::thread::spawn(move || {
             uploads::run(up_client, up_rx, move |ev| {
-                up_handle.update(move |state: &mut State, tx| {
+                up_updater.update(move |state: &mut State, tx| {
                     if state.generation == generation {
-                        state.apply_upload_with_tx(ev, Some(tx));
+                        state.apply_upload_with_tx(ev, tx);
                     }
                 });
             });
@@ -281,7 +309,7 @@ pub fn start_with_options(
     let (sidebar_tx, sidebar_rx) = mpsc::channel();
     state.sidebar.connect(sidebar_tx.clone());
     let _ = sidebar_tx.send(sidebar_worker::Command::RefreshAll);
-    let sidebar_handle = handle.clone();
+    let sidebar_updater = updater.clone();
     let sidebar_source = source.clone();
     let sidebar_tx_worker = sidebar_tx.clone();
     std::thread::spawn(move || {
@@ -291,7 +319,7 @@ pub fn start_with_options(
             sidebar_tx_worker,
             sidebar_worker::POLL,
             move |message| {
-                sidebar_handle.update(move |state: &mut State, _| {
+                sidebar_updater.update(move |state: &mut State, _| {
                     if state.generation == generation {
                         state.apply_sidebar(&message.want, message.result);
                     }
@@ -300,10 +328,12 @@ pub fn start_with_options(
         );
     });
 
-    let loader_handle = handle;
+    let stop_loader = Arc::new(AtomicBool::new(false));
+    let loader_stop = Arc::clone(&stop_loader);
+    let loader_updater = updater;
     std::thread::spawn(move || {
-        loader::run(source, requests_rx, saved, move |reply| {
-            loader_handle.update(move |state: &mut State, _| {
+        loader::run_with_stop(source, requests_rx, saved, loader_stop, move |reply| {
+            loader_updater.update(move |state: &mut State, _| {
                 if state.generation == generation {
                     state.apply(reply);
                 }
@@ -312,6 +342,7 @@ pub fn start_with_options(
     });
 
     Connection {
+        stop_loader,
         socket: socket_arc,
         requests_tx: Some(requests_tx),
         overview_tx: Some(overview_tx),
@@ -321,4 +352,23 @@ pub fn start_with_options(
         pictures_tx: Some(pic_tx),
         uploads_tx,
     }
+}
+
+/// Starts a connection with optional CLI startup flags (`--bot`, `--settings`, headless mode).
+pub fn start_with_options(
+    handle: AppHandle<State>,
+    state: &mut State,
+    source: Source,
+    server: Option<&Server>,
+    generation: u64,
+    opts: StartOptions,
+) -> Connection {
+    start_with_updater(
+        Updater::from_handle(handle),
+        state,
+        source,
+        server,
+        generation,
+        opts,
+    )
 }

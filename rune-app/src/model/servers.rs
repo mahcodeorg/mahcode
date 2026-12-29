@@ -281,6 +281,15 @@ pub fn is_loopback_host(hostname: &str) -> bool {
     LOOPBACK_HOSTS.contains(&lower.as_str())
 }
 
+/// Display label for an ephemeral `--url` / `MAHCODE_URL` server: its authority (host and port).
+pub fn host_label(url: &str) -> String {
+    url.parse::<ureq::http::Uri>()
+        .ok()
+        .and_then(|u| u.authority().map(|a| a.as_str().to_owned()))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| url.to_owned())
+}
+
 /// True when `base_url` uses a transport allowed to carry a bearer token: HTTPS/WSS to any host,
 /// or HTTP/WS to loopback (`localhost`, `127.0.0.1`, `::1`).
 pub fn can_send_token(base_url: &str) -> bool {

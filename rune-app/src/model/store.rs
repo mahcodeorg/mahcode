@@ -28,6 +28,9 @@ pub fn state_dir() -> Option<PathBuf> {
 }
 
 /// The file for the daemon at `url`, under the XDG state folder.
+///
+/// Legacy `http://` addresses keep their existing filename (`127-0-0-1-4040.json`) so nobody loses
+/// drafts. `https://` keeps its scheme prefix so it never collides with `http://`.
 pub fn path(url: &str) -> Option<PathBuf> {
     let name: String = url
         .trim_start_matches("http://")

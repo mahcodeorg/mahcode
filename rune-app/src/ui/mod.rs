@@ -26,7 +26,7 @@ use rune::{Align, Color, Cx, El, Tx, col, el, row, text};
 use crate::model::types::Bot;
 
 pub use kit::Theme;
-pub use state::{Attention, Chat, Reply, Request, State, Switch};
+pub use state::{Attention, Chat, Reply, Request, State, Switch, SwitchOutcome};
 
 /// Below this window width the list and the chat take turns.
 pub const NARROW: f32 = 700.0;

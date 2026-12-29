@@ -2,6 +2,8 @@
 //! drafts, sending and streaming are keyed by session id, so any session can be the open chat.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use rune::TextEdit;
@@ -12,15 +14,17 @@ mod replies;
 use super::composer_attachments::{ComposerThumbStore, PendingSend};
 use super::kit::picker::PickerState;
 use super::{app_settings, overview, preferences, sidebar};
-use crate::model::api::UtilityModelsPatch;
+use crate::model::api::{Client, UtilityModelsPatch};
 use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
-use crate::model::composer_attachments::ChatAttachments;
+use crate::model::composer_attachments::{ChatAttachments, UploadPhase};
 use crate::model::composer_prepare::PrepareCommand;
 use crate::model::outbox::Outbox;
 use crate::model::overview::types::UtilityModels;
+use crate::model::servers::{self, MemoryVault, ServerList, Token, TokenVault};
 use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves};
 use crate::model::sidebar::types::UiState;
-use crate::model::store::Saved;
+use crate::model::source::Source;
+use crate::model::store::{self, Saved};
 use crate::model::types::{AccessRequest, Bot, Engine, Model, Page, PermissionInfo, SwitchPreview};
 use crate::model::uploads::UploadCommand;
 use crate::model::wire::Command;
@@ -192,6 +196,16 @@ pub struct Switch {
     pub error: Option<String>,
 }
 
+/// Result of attempting to switch to another server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SwitchOutcome {
+    Switched,
+    AlreadyActive,
+    NotFound,
+    /// Attachments are waiting or uploading; call `switch_server_anyway` to proceed.
+    PendingAttachments { count: usize },
+}
+
 pub struct State {
     pub bots: Vec<Bot>,
     pub bots_loaded: bool,
@@ -279,6 +293,21 @@ pub struct State {
     pub generation: u64,
     /// Active per-server connection handle (socket + worker channel senders).
     pub connection: Option<crate::connection::Connection>,
+    /// Saved server list and the path it came from (when persisting).
+    pub servers: ServerList,
+    pub servers_path: Option<PathBuf>,
+    /// Id of the currently connected server (`None` for `--url`, `MAHCODE_URL`, or fixtures).
+    pub active_server_id: Option<String>,
+    /// Path of the current daemon's drafts/outbox file.
+    pub saved_path: Option<PathBuf>,
+    /// Allows persistence in headless tests using an isolated `XDG_STATE_HOME`.
+    pub persist_in_headless: bool,
+    /// Per-server token vault (in-memory by default so tests never touch the keychain).
+    pub token_vault: Arc<dyn TokenVault>,
+    /// Session-only tokens for servers with `remember_token: false`.
+    pub session_tokens: HashMap<String, Token>,
+    /// Updater used by `switch_server` to spawn the new connection's workers.
+    pub updater: Option<crate::connection::Updater>,
     requests: Sender<Request>,
 }
 
@@ -337,6 +366,14 @@ impl State {
             dark: None,
             generation: 0,
             connection: None,
+            servers: ServerList::default(),
+            servers_path: None,
+            active_server_id: None,
+            saved_path: None,
+            persist_in_headless: false,
+            token_vault: Arc::new(MemoryVault::new()),
+            session_tokens: HashMap::new(),
+            updater: None,
             requests,
         }
     }
@@ -394,10 +431,7 @@ impl State {
         self.dark = self.app_prefs.theme.as_dark();
     }
 
-    pub(super) fn save(&self) {
-        if !self.persists {
-            return;
-        }
+    pub(super) fn saved_snapshot(&self) -> Saved {
         let mut saved = Saved {
             drafts: self.drafts.clone().into_iter().collect(),
             outbox: self.outbox.items.clone(),
@@ -407,7 +441,143 @@ impl State {
             saved.drafts.insert(session_id, self.draft.text.clone());
         }
         saved.drafts.retain(|_, text| !text.is_empty());
-        self.ask(Request::Save(saved));
+        saved
+    }
+
+    pub(super) fn save(&self) {
+        if !self.persists {
+            return;
+        }
+        self.ask(Request::Save(self.saved_snapshot()));
+    }
+
+    /// Number of attachments waiting or actively uploading across all chats.
+    pub fn pending_attachments_count(&self) -> usize {
+        self.attachments
+            .values()
+            .flat_map(|a| a.items.iter())
+            .filter(|item| {
+                matches!(
+                    item.phase,
+                    UploadPhase::Preparing | UploadPhase::Ready | UploadPhase::Uploading
+                )
+            })
+            .count()
+    }
+
+    /// Switches to another saved server unless attachments are waiting or uploading.
+    pub fn switch_server(&mut self, id: &str) -> SwitchOutcome {
+        if !self.servers.servers.iter().any(|s| s.id == id) {
+            return SwitchOutcome::NotFound;
+        }
+        if self.active_server_id.as_deref() == Some(id) {
+            return SwitchOutcome::AlreadyActive;
+        }
+        let count = self.pending_attachments_count();
+        if count > 0 {
+            return SwitchOutcome::PendingAttachments { count };
+        }
+        self.switch_server_anyway(id)
+    }
+
+    /// Switches to another saved server immediately, discarding pending attachments.
+    /// Saves the old server's drafts/outbox, stops its connection, clears all per-server state,
+    /// preserves window theme, bumps `generation`, and starts a fresh connection.
+    pub fn switch_server_anyway(&mut self, id: &str) -> SwitchOutcome {
+        let Some(server) = self.servers.servers.iter().find(|s| s.id == id).cloned() else {
+            return SwitchOutcome::NotFound;
+        };
+        if self.active_server_id.as_deref() == Some(id) {
+            return SwitchOutcome::AlreadyActive;
+        }
+        // Persist old server state synchronously before tearing down its connection.
+        if self.persists
+            && let Some(path) = &self.saved_path
+        {
+            let _ = store::save(path, &self.saved_snapshot());
+        }
+        // End the old connection before replacing channels or clearing state.
+        self.link = None;
+        self.connection.take();
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+
+        self.servers.select(&server.id);
+        self.active_server_id = Some(server.id.clone());
+        if let Some(path) = &self.servers_path {
+            let _ = servers::save(path, &self.servers);
+        }
+
+        let token = servers::resolve_token(self.token_vault.as_ref(), &self.session_tokens, &server)
+            .ok()
+            .flatten();
+        let source = Source::Daemon(Client::with_token(&server.base_url, token));
+
+        let kept_prefs = self.app_prefs.clone();
+        let kept_dark = self.dark;
+        self.reset_for_server(server.name.clone());
+
+        if let Some(updater) = self.updater.clone() {
+            let conn = crate::connection::start_with_updater(
+                updater,
+                self,
+                source,
+                Some(&server),
+                generation,
+                crate::connection::StartOptions {
+                    headless: rune::is_headless(),
+                    ..crate::connection::StartOptions::default()
+                },
+            );
+            self.connection = Some(conn);
+        }
+        // Theme stays with the app window across server switches.
+        self.app_prefs = kept_prefs;
+        self.dark = kept_dark;
+        SwitchOutcome::Switched
+    }
+
+    fn reset_for_server(&mut self, source_name: String) {
+        self.bots.clear();
+        self.bots_loaded = false;
+        self.bots_error = None;
+        self.bot_order.clear();
+        self.ui_state_revision = 0;
+        self.pending_moves.clear();
+        self.saving_order = false;
+        self.order_error = None;
+        self.toast = None;
+        self.toast_due = None;
+        self.models.clear();
+        self.choices.clear();
+        self.favorites = None;
+        self.engines.clear();
+        self.picker = PickerState::default();
+        self.selected = None;
+        self.managed = None;
+        self.overview = overview::Overview::default();
+        self.preferences = preferences::Preferences::default();
+        self.app_settings = app_settings::AppSettingsState::default();
+        self.health = None;
+        self.sidebar = sidebar::SidebarUi::default();
+        self.chats.clear();
+        self.expanded.clear();
+        self.diff_ui.clear();
+        self.pictures.reset();
+        self.viewer = None;
+        self.attachments.clear();
+        self.composer_dragging = false;
+        self.pending_send.clear();
+        self.upload_tx = None;
+        self.draft = TextEdit::default();
+        self.composer_focused = false;
+        self.drafts.clear();
+        self.outbox = Outbox::default();
+        self.online = false;
+        self.lost = false;
+        self.auth_problem = None;
+        self.link = None;
+        self.source_name = source_name;
     }
 
     /// Opens the global Settings window/overlay, optionally jumping to `section`.

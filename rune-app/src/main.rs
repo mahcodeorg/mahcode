@@ -2,19 +2,23 @@
 //! (`--snap`, `--tree`, `--script`, `--size`, `--theme`); `--gallery` shows the components.
 
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use mahcode_app::connection::{self, StartOptions};
 use mahcode_app::model::api::Client;
 use mahcode_app::model::app_prefs::SettingsSection;
+use mahcode_app::model::servers::{self, KeychainVault, MemoryVault, Server, ServerList, TokenVault};
 use mahcode_app::model::source::Source;
 use mahcode_app::ui::{self, State, gallery};
 use rune::{App, AppSpec, Cx, El};
 
-const DEFAULT_URL: &str = "http://127.0.0.1:4040";
-
 struct Options {
     source: Source,
+    server: Option<Server>,
+    active_server_id: Option<String>,
+    servers: ServerList,
+    servers_path: Option<PathBuf>,
+    token_vault: Arc<dyn TokenVault>,
     bot: Option<String>,
     settings: bool,
     settings_section: Option<SettingsSection>,
@@ -40,25 +44,60 @@ fn parse_settings_section(name: &str) -> Option<SettingsSection> {
     }
 }
 
-fn options(args: &[String], env_url: Option<String>) -> Options {
+fn options(args: &[String], env_url: Option<String>, headless: bool) -> Options {
     let value = |name: &str| {
         args.iter()
             .position(|a| a == name)
             .and_then(|i| args.get(i + 1))
             .cloned()
     };
-    let source = match value("--fixtures") {
-        Some(dir) => Source::Fixtures(PathBuf::from(dir)),
+    let servers_path = if headless { None } else { servers::path() };
+    let server_list = servers_path
+        .as_deref()
+        .map(servers::load)
+        .unwrap_or_default();
+    let token_vault: Arc<dyn TokenVault> = if headless {
+        Arc::new(MemoryVault::new())
+    } else {
+        Arc::new(KeychainVault::system())
+    };
+    let url_override = value("--url").or(env_url);
+    let (source, server, active_server_id) = match value("--fixtures") {
+        Some(dir) => (Source::Fixtures(PathBuf::from(dir)), None, None),
         None => {
-            let url = value("--url")
-                .or(env_url)
-                .unwrap_or_else(|| DEFAULT_URL.into());
-            Source::Daemon(Client::new(&url))
+            if let Some(url) = url_override {
+                let normalized = servers::normalize_base_url(&url);
+                let ephemeral = Server {
+                    id: String::new(),
+                    name: servers::host_label(&normalized),
+                    base_url: normalized.clone(),
+                    has_token: false,
+                    remember_token: false,
+                    extra: Default::default(),
+                };
+                (Source::Daemon(Client::new(&normalized)), Some(ephemeral), None)
+            } else {
+                let selected = server_list
+                    .selected_server()
+                    .cloned()
+                    .unwrap_or_else(Server::local);
+                let token = servers::resolve_token(token_vault.as_ref(), &Default::default(), &selected)
+                    .ok()
+                    .flatten();
+                let id = selected.id.clone();
+                let client = Client::with_token(&selected.base_url, token);
+                (Source::Daemon(client), Some(selected), Some(id))
+            }
         }
     };
     let settings_section = value("--settings-section").and_then(|s| parse_settings_section(&s));
     Options {
         source,
+        server,
+        active_server_id,
+        servers: server_list,
+        servers_path,
+        token_vault,
         bot: value("--bot"),
         settings: settings_section.is_some() || args.iter().any(|a| a == "--settings"),
         settings_section,
@@ -93,18 +132,27 @@ fn main() {
             .run();
         return;
     }
-    let Options {
-        source,
-        bot,
-        settings,
-        settings_section,
-    } = options(args, std::env::var("MAHCODE_URL").ok());
     // Without a window nobody is looking: nothing is marked read and nothing is kept.
     // Not from `args`: Rune takes its own flags out of them.
     let headless = rune::is_headless();
+    let Options {
+        source,
+        server,
+        active_server_id,
+        servers,
+        servers_path,
+        token_vault,
+        bot,
+        settings,
+        settings_section,
+    } = options(args, std::env::var("MAHCODE_URL").ok(), headless);
 
     let (send, _unused_rx) = mpsc::channel();
     let mut state = State::new(source.name(), send);
+    state.servers = servers;
+    state.servers_path = servers_path;
+    state.active_server_id = active_server_id;
+    state.token_vault = token_vault;
 
     let mut app_spec = spec("mahcode", ui::view);
     app_spec.poll = Some(ui::poll);
@@ -112,6 +160,7 @@ fn main() {
         drag_regions: true,
         ..rune::Chrome::DEFAULT
     });
+    state.updater = Some(connection::Updater::from_handle(app.handle()));
 
     // Local-only wake hooks and image preparation live for the whole app lifetime.
     let diff_handle = app.handle();
@@ -143,7 +192,7 @@ fn main() {
         app.handle(),
         &mut state,
         source,
-        None,
+        server.as_ref(),
         0,
         StartOptions {
             bot,
