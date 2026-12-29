@@ -215,3 +215,32 @@ fn tab_stays_in_the_dialog_and_escape_gives_focus_back() {
     assert!(h.rt.state.preferences.session.is_none());
     assert_eq!(h.rt.focused_key().as_deref(), Some("overview-settings"));
 }
+
+/// Values the dialog has no control for, or could round, stay as saved.
+#[test]
+fn a_bot_with_unusual_values_is_left_alone() {
+    let long = "Follow the greenhouse rules. ".repeat(2000);
+    let odd = serde_json::json!([{
+        "id": "b1", "session_id": "s1", "name": "Builder", "icon": "no-such-icon",
+        "status": "idle", "kind": "project", "description": null,
+        "instructions": long, "compactor_model": "gone/model", "compactor_prompt": null,
+        "utility": null, "auto_compact_tokens": 123456, "keep_recent_turns": 17,
+        "a_field_from_the_future": { "x": 1 }
+    }]);
+    let mut h = Harness::new("prefs_unusual", WIDE, odd, "bot-b1");
+    h.click("overview-settings");
+    for page in ["prefs-nav-0-1", "prefs-nav-0-2", "prefs-nav-0-0"] {
+        h.click(page);
+    }
+    h.pref_cmds.clear();
+    h.click("prefs-save");
+    let ses = h.rt.state.preferences.session.as_ref().unwrap();
+    assert!(!ses.draft.is_dirty(), "{:?}", ses.draft);
+    assert!(
+        !h.pref_cmds.iter().any(|c| matches!(
+            c.command,
+            mahcode_app::model::settings::types::Command::PatchBot { .. }
+        )),
+        "nothing was changed, so nothing is sent"
+    );
+}
