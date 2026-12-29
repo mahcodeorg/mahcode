@@ -51,10 +51,11 @@ pub use list::{Row, key_hint, list_row, section_title};
 pub use markdown::{Prose, markdown};
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
 pub use motion::{
-    CondensePose, Segment, SummaryStage, WAITING_FOR_SLOT, condense, condense_at,
-    condense_block_pose, condense_line_pose, format_duration, retry_text, segmented, shimmer,
-    shimmer_text, slide_in, slide_in_fraction, snake_border, spinner_ring, stage_in, stage_sweep,
-    summary_animation,
+    CondensePose, CondenseStage, RingVariant, Segment, ShimmerSpec, SnakeBorder, SnakeRing,
+    SummaryStage, SweepSpec, WAITING_FOR_SLOT, condense, condense_at, condense_block_pose,
+    condense_line_pose, format_duration, retry_text, segmented, shimmer, shimmer_text, slide_in,
+    slide_in_fraction, snake_border, snake_border_spec, snake_ring, spinner_ring, stage_in,
+    stage_sweep, summary_animation, sweep,
 };
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};

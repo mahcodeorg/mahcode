@@ -69,7 +69,7 @@ fn main() {
     if mode == "motion" {
         App::new(AppSpec::without_init(
             "motion-page",
-            (920.0, 620.0),
+            (920.0, 1480.0),
             motion_page,
         ))
         .init(mahcode_app::ui::gallery::Gallery::new)

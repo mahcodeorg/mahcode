@@ -117,10 +117,21 @@ session a bot manages cannot change the model.
   `State::open_preferences(bot_id, page)`.
 - `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app
   state. Colours, spacing, radii and type sizes live in `kit/theme.rs`, which carries the colours of
-  `frontend/src/index.css`. `kit/motion.rs` and `kit/summary.rs` provide the renderer-owned
-  animations (condensing lines, spinning conic snake border, shimmer text, spinner ring, stage
-  sweep, stage-in, slide-in, segmented tabs, and the shared summary progress card), all honoring
-  system Reduce Motion.
+  `frontend/src/index.css`. General motion primitives live in `kit/motion/` (shared timing/easing
+  constants and Reduce Motion helper; no domain concepts).
+
+### Motion building blocks (`src/ui/kit/motion/`)
+
+| Effect | What it is for | Options |
+| --- | --- | --- |
+| `condense` | Lines folding into one block across 5 stages (`waiting`, `reading`, `thinking`, `writing`, `finishing`) | `stage`, `size` (48×48 space scaled), `reduced_motion` |
+| `snake_border_spec` | Light travelling clockwise around a card or full dialog; calm hairline keeps exact outer size | `radius`, `width`, `color`, `seconds`, `glow`, `glow_alpha`, `active`, `danger`, `reduced_motion` |
+| `snake_ring` | Circular conic light ring (shares drawing code with `snake_border_spec`) | `width`, `color`, `variant` (`Active` 2.2 s, `Calm` 4.2 s, `Static`), `reduced_motion` |
+| `sweep` | Soft horizontal band of light passing across a bar or card | `SweepSpec::bar()` (2.4 s), `row()` (3.0 s, 12%), `row_fast()` (1.8 s, 18%), `color` |
+| `shimmer` | Text with a 100° highlight band sweeping right-to-left over 2.2 s linear | `font`, `color`, `highlight`, `active`, `reduced_motion` |
+| `slide_in` | Height 0→natural and opacity 0→1 in 300 ms ease-out for any child | `key`, `visible`, `child` |
+| `stage_in` | Opacity 0→1 and +4 px→0 in 300 ms ease-out whenever `key` changes | `key`, `words`, `font_size`, `color`, `reduced_motion` |
+| `spinner_ring` | 12-step ring spinner (1 s) | `dim`, `color` |
 - `src/ui/transcript/` — maps transcript rows onto the kit. Which card a message gets follows
   `frontend/src/components/session/Transcript.tsx`.
 - `src/ui/gallery.rs`, `gallery/` — the `--gallery` page.
