@@ -183,20 +183,44 @@ pub fn view(
         .said
         .as_ref()
         .filter(|(about, _, failed)| about == &bot.id && *failed)
-        .map(|(_, words, _)| kit::error(theme, "overview-failed", words, None::<fn(&mut State)>));
-    let context = sections::context(s, bot, theme, reduced_motion);
-    let mut parts: Vec<El> = Vec::new();
-    parts.push(profile(s, bot, theme));
-    parts.extend(working(s, bot, theme, reduced_motion));
-    parts.extend(sections::access(s, bot, theme));
-    parts.extend(context);
-    parts.extend(sections::personal(s, bot, theme));
-    parts.extend(sections::bot_context(s, bot, theme));
-    parts.push(sections::schedules(s, bot, theme));
-    parts.extend(sections::mailbox(s, bot, theme));
-    parts.extend(lists::sessions(s, bot, theme));
-    parts.extend(lists::mcp(s, bot, theme));
-    parts.extend(lists::quota(s, bot, theme));
+        .map(|(_, words, _)| {
+            kit::error(theme, "overview-part-failed", words, None::<fn(&mut State)>)
+        });
+    let [context, settings] = sections::context(s, bot, theme, reduced_motion);
+    let mut parts: Vec<(&'static str, El)> = Vec::new();
+    parts.push(("profile", profile(s, bot, theme)));
+    let working = working(s, bot, theme, reduced_motion);
+    if !working.is_empty() {
+        let mut cards = col().w_full().gap(space::S);
+        for card in working {
+            cards = cards.child(card);
+        }
+        parts.push(("working", cards));
+    }
+    if let Some(part) = sections::access(s, bot, theme) {
+        parts.push(("access", part));
+    }
+    parts.push(("context", context));
+    parts.push(("settings", settings));
+    if let Some(part) = sections::personal(s, bot, theme) {
+        parts.push(("personal", part));
+    }
+    if let Some(part) = sections::bot_context(s, bot, theme) {
+        parts.push(("bot-context", part));
+    }
+    parts.push(("schedules", sections::schedules(s, bot, theme)));
+    if let Some(part) = sections::mailbox(s, bot, theme) {
+        parts.push(("mailbox", part));
+    }
+    if let Some(part) = lists::sessions(s, bot, theme) {
+        parts.push(("sessions", part));
+    }
+    if let Some(part) = lists::mcp(s, bot, theme) {
+        parts.push(("mcp", part));
+    }
+    if let Some(part) = lists::quota(s, bot, theme) {
+        parts.push(("quota", part));
+    }
     let mut content = col()
         .key("overview-content")
         .w_full()
@@ -207,11 +231,12 @@ pub fn view(
     if let Some(failed) = failed {
         content = content.child(col().w_full().py(6.0).child(failed));
     }
-    for (i, part) in parts.into_iter().enumerate() {
+    for (i, (name, part)) in parts.into_iter().enumerate() {
+        let mut wrap = col().key(format!("overview-part-{name}")).w_full();
         if i > 0 {
-            content = content.child(kit::rule(theme));
+            wrap = wrap.child(kit::rule(theme));
         }
-        content = content.child(col().w_full().py(6.0).child(part));
+        content = content.child(wrap.child(col().w_full().py(6.0).child(part)));
     }
 
     let shown = bot.id.clone();

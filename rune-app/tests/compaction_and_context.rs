@@ -28,7 +28,7 @@ use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
-const WIDE: (f32, f32) = (1200.0, 820.0);
+const WIDE: (f32, f32) = (1280.0, 820.0);
 const PHONE: (f32, f32) = (360.0, 760.0);
 
 fn sample_context(bot_id: &str) -> Value {
