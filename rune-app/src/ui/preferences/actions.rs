@@ -225,6 +225,34 @@ impl State {
                     Err(err) => ses.private_error = Some(err.message),
                 }
             }
+            Reply::UiStateLoaded(result) => {
+                self.app_settings.ui_state_loading = false;
+                match result {
+                    Ok(doc) => {
+                        self.app_settings.ui_state_error = None;
+                        self.apply_ui_state_doc(doc, false);
+                    }
+                    Err(err) => {
+                        self.app_settings.ui_state_error = Some(err.message.clone());
+                        self.sidebar.store.ui_state_error = Some(err.message);
+                    }
+                }
+            }
+            Reply::UiStateSaved(result) => {
+                self.app_settings.ui_state_saving = false;
+                match result {
+                    Ok(doc) => {
+                        self.app_settings.ui_state_error = None;
+                        self.apply_ui_state_doc(doc, false);
+                    }
+                    Err(err) => {
+                        if let Some(confirmed) = self.app_settings.confirmed_sidebar_prefs.clone() {
+                            self.sidebar.store.ui_state.prefs.sidebar = confirmed;
+                        }
+                        self.app_settings.ui_state_error = Some(err.message);
+                    }
+                }
+            }
             // All other replies belong strictly to the dialog opening that issued them.
             other => {
                 let Some(ses) = self.preferences.session.as_mut() else {
@@ -495,7 +523,9 @@ impl State {
                     }
                     Reply::BotPatched { .. }
                     | Reply::BotDeleted { .. }
-                    | Reply::PrivateSet { .. } => unreachable!(),
+                    | Reply::PrivateSet { .. }
+                    | Reply::UiStateLoaded(_)
+                    | Reply::UiStateSaved(_) => unreachable!(),
                 }
             }
         }

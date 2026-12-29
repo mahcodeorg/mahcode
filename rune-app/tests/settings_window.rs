@@ -170,7 +170,7 @@ fn gear_button_opens_global_settings() {
     assert!(h.rt.find("app-settings-page-General").is_some());
     assert!(
         h.dump_text()
-            .contains("Enter sends, Shift+Enter adds a line.")
+            .contains("Choose which key sends a message in the chat composer.")
     );
 
     h.click("app-settings-close");

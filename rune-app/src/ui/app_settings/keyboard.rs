@@ -12,7 +12,7 @@ struct ShortcutDoc {
 
 const MACOS: bool = cfg!(target_os = "macos");
 
-const COMPOSER_SHORTCUTS: &[ShortcutDoc] = &[
+const COMPOSER_ENTER: &[ShortcutDoc] = &[
     ShortcutDoc {
         label: "Send message",
         keys: "Enter",
@@ -22,6 +22,22 @@ const COMPOSER_SHORTCUTS: &[ShortcutDoc] = &[
         keys: if MACOS { "⇧Enter" } else { "Shift+Enter" },
     },
 ];
+
+const COMPOSER_MOD_ENTER: &[ShortcutDoc] = &[
+    ShortcutDoc {
+        label: "Send message",
+        keys: if MACOS { "⌘Enter" } else { "Ctrl+Enter" },
+    },
+    ShortcutDoc {
+        label: "Add a new line",
+        keys: "Enter",
+    },
+];
+
+const WORKSPACE_SHORTCUTS: &[ShortcutDoc] = &[ShortcutDoc {
+    label: "Toggle sidebar",
+    keys: super::panels::TOGGLE_SIDEBAR_SHORTCUT_LABEL,
+}];
 
 const PICKER_SHORTCUTS: &[ShortcutDoc] = &[
     ShortcutDoc {
@@ -100,7 +116,12 @@ fn shortcut_group(theme: &Theme, title: &str, items: &[ShortcutDoc]) -> El {
     kit::settings_group(theme, title, None, rows)
 }
 
-pub fn view(_s: &State, theme: &Theme, phone: bool) -> El {
+pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
+    let composer = if s.app_prefs.send_on_enter {
+        COMPOSER_ENTER
+    } else {
+        COMPOSER_MOD_ENTER
+    };
     col()
         .w_full()
         .gap(space::XL)
@@ -110,7 +131,8 @@ pub fn view(_s: &State, theme: &Theme, phone: bool) -> El {
             Some("Shortcuts handled in this app. Rebinding is not supported yet."),
             !phone,
         ))
-        .child(shortcut_group(theme, "Composer", COMPOSER_SHORTCUTS))
+        .child(shortcut_group(theme, "Workspace", WORKSPACE_SHORTCUTS))
+        .child(shortcut_group(theme, "Composer", composer))
         .child(shortcut_group(theme, "Servers", SERVER_SHORTCUTS))
         .child(shortcut_group(theme, "Model picker", PICKER_SHORTCUTS))
         .child(shortcut_group(

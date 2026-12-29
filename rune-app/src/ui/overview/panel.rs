@@ -184,7 +184,7 @@ pub fn view(
             "overview-back",
             &icons::BACK,
             "Back to the chat",
-            move |s: &mut State| s.overview.set_open(place, false),
+            move |s: &mut State| s.set_overview_open(place, false),
         )
     });
     let collapse = (place != Place::Page).then(|| {
@@ -193,7 +193,7 @@ pub fn view(
             "overview-collapse",
             &icons::CHEVRON_UP,
             "Collapse overview",
-            move |s: &mut State| s.overview.set_open(place, false),
+            move |s: &mut State| s.set_overview_open(place, false),
         )
     });
     let header = if place == Place::Page {

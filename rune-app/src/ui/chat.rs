@@ -39,7 +39,7 @@ pub(super) fn panel_toggle(s: &State, theme: &Theme, place: overview::Place) -> 
         label,
         move |s: &mut State| {
             let open = !s.overview.open_in(place);
-            s.overview.set_open(place, open);
+            s.set_overview_open(place, open);
         },
     );
     if shown && place == overview::Place::Beside {

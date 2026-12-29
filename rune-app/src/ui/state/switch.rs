@@ -160,6 +160,7 @@ impl State {
         }
         // Theme stays with the app window across server switches.
         self.app_prefs = kept_prefs;
+        crate::ui::app_settings::panels::sync_right_panel(&self.app_prefs, &mut self.overview);
         self.dark = kept_dark;
         self.sync_probes();
         self.save();

@@ -137,7 +137,7 @@ fn titlebar_strip_height(cx: &Cx<State>) -> f32 {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
     let reduced_motion = cx.is_reduced_motion();
-    let mut theme = Theme::new(dark);
+    let mut theme = Theme::with_font_size(dark, s.app_prefs.font_size);
     theme.avatar_motion = !reduced_motion && (cx.window_focused() || rune::is_headless());
     let theme = Rc::new(theme);
     let (width, height) = cx.window_size();
@@ -159,7 +159,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(theme.canvas)
         .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
-        .on_key_preview(|s: &mut State, ev, _| s.handle_server_shortcut(ev));
+        .on_key_preview(|s: &mut State, ev, _| {
+            if app_settings::panels::is_toggle_sidebar_shortcut(&ev.key, ev.mods) {
+                s.toggle_panel_sidebar_open();
+                return true;
+            }
+            s.handle_server_shortcut(ev)
+        });
 
     if !s.bots_loaded {
         let bar_wrap = row().w_full().justify_center().child(
@@ -234,12 +240,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 },
             )
         };
-        let mut centre = row()
-            .key("main")
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .child(col().grow(1.0).min_w(0.0).h_full().child(main));
+        let mut centre = row().key("main").grow(1.0).min_w(0.0).h_full().child(
+            col()
+                .key("main-pane-wrap")
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .child(main),
+        );
         if let Some(bot) = s.bot()
             && s.overview.open_in(place)
         {
@@ -256,13 +264,26 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 _ => card,
             });
         }
-        let sidebar_view = sidebar::view(s, &theme, false, cx.hover_none(), reduced_motion);
+        let show_sidebar = app_settings::panels::sidebar_visible(&s.app_prefs, true);
+        let sidebar_view =
+            show_sidebar.then(|| sidebar::view(s, &theme, false, cx.hover_none(), reduced_motion));
+        if !show_sidebar {
+            centre = centre.child(
+                row()
+                    .key("show-sidebar-wrap")
+                    .pin(Some(kit::space::S), Some(kit::space::S), None, None)
+                    .child(app_settings::panels::show_sidebar_button(
+                        &theme,
+                        State::toggle_panel_sidebar_open,
+                    )),
+            );
+        }
         col().w_full().h_full().children(make_strip()).child(
             row()
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(sidebar_view)
+                .children(sidebar_view)
                 .child(centre),
         )
     };
@@ -296,7 +317,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // The picker is as wide as the message box it hangs from.
         let mut chat_width = width;
         if !narrow {
-            chat_width -= sidebar::WIDTH;
+            chat_width -= app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar::WIDTH);
             chat_width -= s.overview.inset(place);
         }
         let margin = if narrow {

@@ -486,6 +486,7 @@ impl State {
         self.outbox.items = saved.outbox;
         self.app_prefs = saved.prefs;
         self.dark = self.app_prefs.theme.as_dark();
+        super::app_settings::panels::sync_right_panel(&self.app_prefs, &mut self.overview);
     }
 
     pub(super) fn saved_snapshot(&self) -> Saved {

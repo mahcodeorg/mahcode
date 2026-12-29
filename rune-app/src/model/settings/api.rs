@@ -10,8 +10,9 @@ use super::types::{
     AutomationInput, AutomationPatch, BotAccess, MailboxInput, PermissionInfo,
     PersonalTelegramStatus, Refusal, SchedulePreview,
 };
-use crate::model::api::Client;
+use crate::model::api::{self, Client};
 use crate::model::overview::types::{Automation, MailboxInfo};
+use crate::model::sidebar::types::UiState;
 use crate::model::source::Source;
 use crate::model::types::Bot;
 
@@ -424,4 +425,51 @@ pub fn telegram_unpair(source: &Source, bot_id: &str) -> Result<PersonalTelegram
     let client = daemon(source)?;
     let path = format!("/api/v1/telegram/personal/bots/{}/pairing", encode(bot_id));
     call_json(client, "DELETE", &path, None, 30, "telegram status")
+}
+
+pub fn load_ui_state(source: &Source) -> Result<UiState, Refusal> {
+    match source {
+        Source::Fixtures(dir) => {
+            let path = dir.join("ui-state.json");
+            let raw = match std::fs::read_to_string(path) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}".to_owned(),
+                Err(e) => return Err(Refusal::unreached(e.to_string())),
+            };
+            api::parse_ui_state(&raw).map_err(Refusal::unreached)
+        }
+        Source::Daemon(client) => {
+            let (status, text) = request_json(client, "GET", "/api/ui-state", None, 10)?;
+            if !(200..300).contains(&status) {
+                return Err(parse_refusal(status, &text));
+            }
+            api::parse_ui_state(&text).map_err(Refusal::unreached)
+        }
+    }
+}
+
+pub fn put_ui_state(
+    source: &Source,
+    base_revision: u64,
+    patch: &Value,
+) -> Result<UiState, Refusal> {
+    let client = daemon(source)?;
+    let mut rev = base_revision;
+    for attempt in 0..2 {
+        let body = json!({
+            "base_revision": rev,
+            "patch": patch,
+        });
+        let (status, text) = request_json(client, "PUT", "/api/ui-state", Some(&body), 10)?;
+        if (200..300).contains(&status) {
+            return api::parse_ui_state(&text).map_err(Refusal::unreached);
+        }
+        if status == 409 && attempt == 0 {
+            let fresh = load_ui_state(source)?;
+            rev = fresh.revision;
+            continue;
+        }
+        return Err(parse_refusal(status, &text));
+    }
+    Err(Refusal::unreached("conflict retrying ui-state".to_owned()))
 }

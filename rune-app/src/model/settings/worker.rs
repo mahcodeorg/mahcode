@@ -129,6 +129,11 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             result: api::telegram_unpair(source, &bot_id),
             poll: None,
         },
+        Command::LoadUiState => Reply::UiStateLoaded(api::load_ui_state(source)),
+        Command::PutUiState {
+            base_revision,
+            patch,
+        } => Reply::UiStateSaved(api::put_ui_state(source, base_revision, &patch)),
     }
 }
 

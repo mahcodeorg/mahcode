@@ -295,6 +295,15 @@ impl Preferences {
         }
     }
 
+    pub(in crate::ui) fn send_global(&self, cmd: Command) {
+        if let Some(tx) = &self.commands {
+            let _ = tx.send(StampedCommand {
+                generation: 0,
+                command: cmd,
+            });
+        }
+    }
+
     pub fn sync_from_bots(&mut self, bots: &[Bot]) {
         // A bot deleted elsewhere takes its dialog with it.
         if self

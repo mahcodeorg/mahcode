@@ -65,10 +65,21 @@ pub fn segmented_motion<S: 'static, T: Copy + PartialEq + 'static>(
         let tab_values = values.clone();
         let cb_key = on_change.clone();
         let base_key = key.to_owned();
-        let tab = focusable(row(), theme)
+        let mut tab = focusable(row(), theme)
             .key(format!("{key}-{idx}"))
-            .grow(1.0)
-            .min_w(0.0)
+            .grow(1.0);
+        tab = if track_width.is_some() {
+            tab.min_w(0.0)
+        } else {
+            tab.shrink_by(0.0)
+        };
+        let mut label = text(opt.label.clone())
+            .font(theme.text(size::SMALL, if selected { 600.0 } else { 450.0 }))
+            .color(if selected { theme.fg } else { theme.muted });
+        if track_width.is_some() {
+            label = label.truncate();
+        }
+        let tab = tab
             .h(30.0)
             .px(space::S)
             .center()
@@ -121,12 +132,7 @@ pub fn segmented_motion<S: 'static, T: Copy + PartialEq + 'static>(
                 true
             })
             .on_press(move |s: &mut S| cb(s, val))
-            .child(
-                text(opt.label.clone())
-                    .font(theme.text(size::SMALL, if selected { 600.0 } else { 450.0 }))
-                    .color(if selected { theme.fg } else { theme.muted })
-                    .truncate(),
-            );
+            .child(label);
         tabs_row = tabs_row.child(tab);
     }
 
