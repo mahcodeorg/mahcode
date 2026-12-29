@@ -290,6 +290,9 @@ impl State {
     /// The window got or lost focus.
     pub fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
+        if let Some(worker) = &self.probe_worker {
+            worker.set_focused(focused);
+        }
         if focused {
             self.mark_read_if_unread();
         }

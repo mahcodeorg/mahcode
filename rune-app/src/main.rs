@@ -195,6 +195,18 @@ fn main() {
         });
     });
 
+    if !headless {
+        let probe_handle = app.handle();
+        state.probe_worker = Some(mahcode_app::model::probes::ProbeWorker::start(
+            move |id, result| {
+                probe_handle.update(move |state: &mut State, _| {
+                    state.apply_probe(id, result);
+                });
+            },
+        ));
+        state.sync_probes();
+    }
+
     let conn = connection::start_with_options(
         app.handle(),
         &mut state,

@@ -112,6 +112,7 @@ impl State {
         // Theme stays with the app window across server switches.
         self.app_prefs = kept_prefs;
         self.dark = kept_dark;
+        self.sync_probes();
         self.save();
         SwitchOutcome::Switched
     }

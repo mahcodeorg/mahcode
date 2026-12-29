@@ -24,6 +24,7 @@ use crate::model::composer_attachments::ChatAttachments;
 use crate::model::composer_prepare::PrepareCommand;
 use crate::model::outbox::Outbox;
 use crate::model::overview::types::UtilityModels;
+use crate::model::probes::{Probe, ProbeTarget, ProbeWorker};
 use crate::model::servers::{MemoryVault, ServerList, Token, TokenVault};
 use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves};
 use crate::model::sidebar::types::UiState;
@@ -299,6 +300,10 @@ pub struct State {
     pub token_vault: Arc<dyn TokenVault>,
     /// Session-only tokens for servers with `remember_token: false`.
     pub session_tokens: HashMap<String, Token>,
+    /// Last background health-probe result for each non-active server.
+    pub probes: HashMap<String, Probe>,
+    /// Optional background probe coordinator (never started automatically in headless mode).
+    pub probe_worker: Option<ProbeWorker>,
     /// Updater used by `switch_server` to spawn the new connection's workers.
     pub updater: Option<crate::connection::Updater>,
     requests: Sender<Request>,
@@ -366,9 +371,39 @@ impl State {
             persist_in_headless: false,
             token_vault: Arc::new(MemoryVault::new()),
             session_tokens: HashMap::new(),
+            probes: HashMap::new(),
+            probe_worker: None,
             updater: None,
             requests,
         }
+    }
+
+    /// Applies a background health-probe result. Returns `true` only when the value changed.
+    pub fn apply_probe(&mut self, id: String, result: Probe) -> bool {
+        if self.probes.get(&id) == Some(&result) {
+            return false;
+        }
+        self.probes.insert(id, result);
+        true
+    }
+
+    /// Sends the current non-active probeable servers to the probe worker, if running.
+    pub fn sync_probes(&self) {
+        let Some(worker) = &self.probe_worker else {
+            return;
+        };
+        let targets = self
+            .servers
+            .servers
+            .iter()
+            .filter(|s| self.active_server_id.as_deref() != Some(s.id.as_str()))
+            .filter(|s| !s.is_relay())
+            .map(|s| {
+                let token = self.session_tokens.get(&s.id).cloned();
+                ProbeTarget::from_server(s, token)
+            })
+            .collect();
+        worker.set_targets(targets);
     }
 
     /// Replaces the loader request sender when a new connection starts.
