@@ -161,11 +161,11 @@ pub fn context_gauge(theme: &Theme, ratio: Option<f32>, label: &str, tone: Gauge
         GaugeTone::Danger => theme.danger,
     };
     let bar = row()
-        .w(34.0)
+        .w(36.0)
         .h(4.0)
         .shrink_by(0.0)
         .radius(radius::PILL)
-        .fill(theme.border.alpha(0.65))
+        .fill(theme.fg.alpha(0.10))
         .children(ratio.map(|r| {
             el().h(4.0)
                 .w_frac(r.clamp(0.04, 1.0))
@@ -274,6 +274,8 @@ pub enum BotNotice {
 pub struct BotRowData<'a> {
     pub face: avatar::Face<'a>,
     pub name: &'a str,
+    /// Project name chip shown beside the bot's name in flat cross-project views.
+    pub project: Option<&'a str>,
     pub status: Option<(&'a str, Color)>,
     pub role: Option<&'a str>,
     pub gauge_ratio: Option<f32>,
@@ -290,8 +292,8 @@ pub struct BotRowData<'a> {
 
 fn ring_color(theme: &Theme, notice: BotNotice) -> Option<Color> {
     match notice {
-        BotNotice::Unread => Some(theme.success),
-        BotNotice::Attention => Some(theme.attention),
+        BotNotice::Unread => Some(theme.success.alpha(0.8)),
+        BotNotice::Attention => Some(theme.warn.alpha(0.8)),
         BotNotice::Working => Some(theme.accent),
         BotNotice::Waiting => Some(theme.accent.alpha(0.6)),
         BotNotice::None | BotNotice::Compacted => None,
@@ -304,41 +306,33 @@ fn notice_badge(theme: &Theme, notice: BotNotice) -> Option<El> {
     match notice {
         BotNotice::Unread => Some(
             row()
-                .size(22.0, 22.0)
+                .size(28.0, 28.0)
                 .shrink_by(0.0)
                 .radius(radius::PILL)
                 .center()
-                .fill(theme.success.alpha(0.14))
-                .border(1.4, theme.success)
-                .child(
-                    text("!")
-                        .font(theme.text(size::SMALL, 750.0))
-                        .color(theme.success),
-                ),
+                .fill(theme.success.alpha(0.15))
+                .border(1.0, theme.success.alpha(0.45))
+                .child(text("!").font(theme.text(16.0, 800.0)).color(theme.success)),
         ),
         BotNotice::Attention => Some(
             row()
-                .size(22.0, 22.0)
+                .size(28.0, 28.0)
                 .shrink_by(0.0)
                 .radius(radius::PILL)
                 .center()
-                .fill(theme.attention.alpha(0.14))
-                .border(1.4, theme.attention)
-                .child(
-                    text("?")
-                        .font(theme.text(size::SMALL, 750.0))
-                        .color(theme.attention),
-                ),
+                .fill(theme.warn.alpha(0.15))
+                .border(1.0, theme.warn.alpha(0.45))
+                .child(text("?").font(theme.text(16.0, 800.0)).color(theme.warn)),
         ),
         BotNotice::Compacted => Some(
             row()
-                .size(22.0, 22.0)
+                .size(20.0, 20.0)
                 .shrink_by(0.0)
                 .radius(radius::PILL)
                 .center()
-                .fill(theme.accent.alpha(0.12))
-                .border(1.2, theme.accent.alpha(0.7))
-                .child(icons::view(&icons::COMPACT, 11.0, theme.accent)),
+                .fill(theme.accent.alpha(0.10))
+                .border(1.0, theme.accent.alpha(0.30))
+                .child(icons::view(&icons::COMPACT, 12.0, theme.accent.alpha(0.85))),
         ),
         _ => None,
     }
@@ -352,29 +346,50 @@ pub fn bot_row<M>(
     on_press: impl IntoPressHandler<M>,
 ) -> El {
     let ring_color = ring_color(theme, data.notice);
-    let pic = avatar::view(data.face, 46.0, theme);
-    let avatar_box = match ring_color {
-        Some(c) => row()
-            .size(50.0, 50.0)
-            .shrink_by(0.0)
-            .radius(14.0)
-            .center()
-            .border(1.8, c)
-            .child(pic),
-        None => row().size(50.0, 50.0).shrink_by(0.0).center().child(pic),
+    let border = match ring_color {
+        Some(c) => (2.0, c),
+        None => (1.0, theme.border.alpha(0.6)),
     };
+    let avatar_box = avatar::tile(data.face, 52.0, border, theme).key(format!("{key}-avatar"));
 
-    let mut line1 = row().w_full().min_w(0.0).gap(space::S).center_y().child(
+    let mut names = row().grow(1.0).min_w(0.0).gap(6.0).center_y().child(
         text(data.name.to_owned())
-            .font(theme.text(size::CARD, 600.0))
+            .key(format!("{key}-name"))
+            .font(theme.text(13.0, 600.0))
             .color(theme.fg)
             .truncate()
-            .grow(1.0)
             .min_w(0.0),
     );
+    if let Some(project) = data.project {
+        names = names.child(
+            row()
+                .key(format!("{key}-project"))
+                .max_w(96.0)
+                .shrink_by(0.0)
+                .radius(4.0)
+                .px(6.0)
+                .py(1.0)
+                .fill(theme.fg.alpha(0.06))
+                .child(
+                    text(project.to_owned())
+                        .font(theme.text(10.0, 500.0))
+                        .color(theme.muted.alpha(0.8))
+                        .truncate()
+                        .min_w(0.0),
+                ),
+        );
+    }
+
+    let mut line1 = row()
+        .w_full()
+        .min_w(0.0)
+        .gap(space::S)
+        .center_y()
+        .child(names);
     if let Some((status_label, status_color)) = data.status {
         line1 = line1.child(
             text(status_label.to_owned())
+                .key(format!("{key}-status"))
                 .font(theme.text(size::TINY, 550.0))
                 .color(status_color)
                 .shrink_by(0.0),
@@ -434,45 +449,39 @@ pub fn bot_row<M>(
     }
     bottom_left = bottom_left.child(line3);
 
-    let mut bottom = row()
-        .w_full()
-        .min_w(0.0)
-        .gap(space::S)
-        .center_y()
-        .child(bottom_left);
-    if let Some(badge) = notice_badge(theme, data.notice) {
-        bottom = bottom.child(badge);
-    }
-
     let middle = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(space::HAIR)
         .child(line1)
-        .child(bottom);
+        .child(bottom_left);
 
-    let body = row()
+    let mut body = row()
         .w_full()
         .min_w(0.0)
         .px(space::S)
         .py(6.0)
-        .gap(space::S)
+        .gap(10.0)
         .center_y()
         .child(avatar_box)
         .child(middle);
+    // The badge is a column at the end of the whole row, over its full height.
+    if let Some(badge) = notice_badge(theme, data.notice) {
+        body = body.child(badge.key(format!("{key}-badge")));
+    }
 
     let mut card = focusable(row(), theme)
         .key(key.to_owned())
         .w_full()
         .min_w(0.0)
-        .radius(radius::M)
+        .radius(8.0)
         .role("button")
         .label(data.name.to_owned())
         .on_press(on_press);
     card = card.child(body.grow(1.0).min_w(0.0));
     if data.selected {
-        card.fill(theme.selected_wash)
-            .child(selection_bar(theme, 40.0, 12.0))
+        card.fill(theme.accent.alpha(0.12))
+            .child(selection_bar(theme, 41.0, 11.5))
     } else {
         card.hover_fill(theme.hover)
     }

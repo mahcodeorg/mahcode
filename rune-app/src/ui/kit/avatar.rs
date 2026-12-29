@@ -200,3 +200,17 @@ pub fn view(face: Face, size: f32, theme: &Theme) -> El {
                 .color(Color::WHITE),
         )
 }
+
+/// The picture in a frame; the frame lies over the picture so both share one edge.
+pub fn tile(face: Face, size: f32, border: (f32, Color), theme: &Theme) -> El {
+    let radius = (size * 0.23).round();
+    el().size(size, size)
+        .shrink_by(0.0)
+        .child(view(face, size, theme).radius(radius))
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(radius)
+                .border(border.0, border.1)
+                .inert(),
+        )
+}
