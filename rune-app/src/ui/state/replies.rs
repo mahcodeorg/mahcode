@@ -161,6 +161,61 @@ impl State {
                 self.app_settings.utility_concurrency = limit;
             }
             Reply::UtilityConcurrency(Err(_)) => {}
+            Reply::ModelStats(Ok(stats)) => {
+                self.app_settings.model_stats.loaded = true;
+                self.app_settings.model_stats.error = None;
+                self.app_settings.model_stats.data = Some(stats.clone());
+                self.model_stats = Some(stats);
+                self.rebuild_model_stats_matched();
+            }
+            Reply::ModelStats(Err(err)) => {
+                self.app_settings.model_stats.loaded = true;
+                self.app_settings.model_stats.error = Some(if err.is_empty() {
+                    "Could not load model stats.".to_owned()
+                } else {
+                    err
+                });
+            }
+            Reply::ModelStatsSaved(result) => {
+                self.app_settings.model_stats.saving = false;
+                match result {
+                    Ok(stats) => {
+                        self.app_settings.model_stats.loaded = true;
+                        self.app_settings.model_stats.error = None;
+                        self.app_settings.model_stats.key_input =
+                            rune::TextEdit::default().secure();
+                        self.app_settings.model_stats.data = Some(stats.clone());
+                        self.model_stats = Some(stats);
+                        self.rebuild_model_stats_matched();
+                    }
+                    Err(err) => {
+                        self.app_settings.model_stats.error = Some(if err.is_empty() {
+                            "Could not save model stats settings.".to_owned()
+                        } else {
+                            err
+                        });
+                    }
+                }
+            }
+            Reply::ModelStatsRefreshed(result) => {
+                self.app_settings.model_stats.refreshing = false;
+                match result {
+                    Ok(stats) => {
+                        self.app_settings.model_stats.loaded = true;
+                        self.app_settings.model_stats.error = None;
+                        self.app_settings.model_stats.data = Some(stats.clone());
+                        self.model_stats = Some(stats);
+                        self.rebuild_model_stats_matched();
+                    }
+                    Err(err) => {
+                        self.app_settings.model_stats.error = Some(if err.is_empty() {
+                            "Could not refresh model stats.".to_owned()
+                        } else {
+                            err
+                        });
+                    }
+                }
+            }
             Reply::UtilityConcurrencySaved(result) => {
                 self.app_settings.utility_saving = false;
                 match result {
@@ -217,6 +272,7 @@ impl State {
                 if let Ok(models) = models {
                     self.choices = picker::deduplicate(&models);
                     self.models = models;
+                    self.rebuild_model_stats_matched();
                 }
             }
             Reply::Favorites(list) => self.favorites = list.ok().or(self.favorites.take()),
@@ -363,5 +419,50 @@ impl State {
         if stale {
             self.reload(&session_id);
         }
+    }
+
+    pub(in crate::ui) fn rebuild_model_stats_matched(&mut self) {
+        let Some(stats) = self.model_stats.as_ref().filter(|s| s.enabled) else {
+            self.model_stats_matched = None;
+            return;
+        };
+        let entries: Vec<kit::model_stats::ResolvedStat> = stats
+            .models
+            .iter()
+            .map(|m| kit::model_stats::ResolvedStat {
+                name: m.name.clone(),
+                intelligence_index: m.intelligence_index,
+                coding_index: m.coding_index,
+                agentic_index: m.agentic_index,
+                output_tokens_per_second: m.output_tokens_per_second,
+                ttft_seconds: m.ttft_seconds,
+                price_in: m.price_in,
+                price_out: m.price_out,
+                release_date: m.release_date.clone(),
+            })
+            .collect();
+        let mut by_key = std::collections::BTreeMap::new();
+        for model in &self.choices {
+            let base = picker::base_id(&model.id);
+            if let Some(idx) =
+                crate::model::model_stats::match_model_stat_index(&model.id, None, &stats.models)
+            {
+                by_key.insert((base.to_owned(), None), idx);
+            }
+            for effort in picker::efforts(&self.models, &model.id) {
+                if let Some(idx) = crate::model::model_stats::match_model_stat_index(
+                    &model.id,
+                    Some(effort),
+                    &stats.models,
+                ) {
+                    by_key.insert((base.to_owned(), Some(effort)), idx);
+                }
+            }
+        }
+        self.model_stats_matched = Some(kit::model_stats::ResolvedStats {
+            fetched_at: stats.fetched_at.clone(),
+            entries,
+            by_key,
+        });
     }
 }

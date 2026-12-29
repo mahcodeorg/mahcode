@@ -48,6 +48,8 @@ pub struct Data<'a> {
     pub catalog: Catalog<'a>,
     /// The model in use.
     pub value: Option<&'a str>,
+    /// Optional pre-resolved model statistics when enabled.
+    pub stats: Option<&'a super::model_stats::ResolvedStats>,
 }
 
 /// The screen's side of the picker.

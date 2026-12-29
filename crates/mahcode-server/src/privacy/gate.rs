@@ -77,6 +77,9 @@ pub(crate) const ROUTES: &[(&str, Guard)] = &[
     ("/api/health", G::Open),
     ("/api/host", G::Open),
     ("/api/updates", G::Open), // release versions only
+    ("/api/model-stats", G::Open), // public benchmark stats only
+    ("/api/model-stats/refresh", G::Open),
+    ("/api/model-stats/settings", G::Open),
     ("/api/ws", G::Open), // filtered message by message, see `events`
     ("/api/mcp", G::Open), // mahcode's tools, see `tools`
     ("/api/projects", G::Open),

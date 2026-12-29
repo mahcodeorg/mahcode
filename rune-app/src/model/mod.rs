@@ -22,6 +22,7 @@ mod context_tests;
 pub mod diff;
 pub mod mail;
 pub mod model_label;
+pub mod model_stats;
 pub mod outbox;
 pub mod overview;
 pub mod picker;

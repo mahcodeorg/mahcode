@@ -20,6 +20,7 @@ mod items;
 mod list;
 mod markdown;
 mod menu;
+pub mod model_stats;
 mod motion;
 mod notice;
 pub mod picker;

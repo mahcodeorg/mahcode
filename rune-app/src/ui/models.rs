@@ -19,6 +19,7 @@ pub(super) fn picker_data<'a>(s: &'a State, bot: &'a Bot) -> picker::Data<'a> {
             engines: &s.engines,
         },
         value: bot.selected_model.as_deref(),
+        stats: s.model_stats_matched.as_ref(),
     }
 }
 

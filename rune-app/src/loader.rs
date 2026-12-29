@@ -45,6 +45,11 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             bot_id,
         },
         Request::Models => Reply::Models(source.models()),
+        Request::ModelStats => Reply::ModelStats(source.model_stats()),
+        Request::SaveModelStats { patch } => {
+            Reply::ModelStatsSaved(source.save_model_stats_settings(&patch))
+        }
+        Request::RefreshModelStats => Reply::ModelStatsRefreshed(source.refresh_model_stats()),
         Request::Favorites => Reply::Favorites(source.favorites()),
         Request::Engines => Reply::Engines(source.engines()),
         Request::SetFavorites { ids, previous } => Reply::FavoritesSet {

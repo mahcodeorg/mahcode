@@ -41,6 +41,7 @@ pub fn picker_data(s: &State) -> picker::Data<'_> {
             engines: &s.engines,
         },
         value,
+        stats: None,
     }
 }
 

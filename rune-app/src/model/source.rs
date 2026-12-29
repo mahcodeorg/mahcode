@@ -90,6 +90,21 @@ impl Source {
         }
     }
 
+    pub fn model_stats(&self) -> Result<super::model_stats::ModelStatsResponse, String> {
+        super::model_stats::fetch_model_stats(self)
+    }
+
+    pub fn save_model_stats_settings(
+        &self,
+        patch: &super::model_stats::ModelStatsSettingsPatch,
+    ) -> Result<super::model_stats::ModelStatsResponse, String> {
+        super::model_stats::save_model_stats_settings(self, patch)
+    }
+
+    pub fn refresh_model_stats(&self) -> Result<super::model_stats::ModelStatsResponse, String> {
+        super::model_stats::refresh_model_stats(self)
+    }
+
     /// Only the daemon keeps what was read.
     pub fn mark_read(&self, session_id: &str) -> Result<(), String> {
         match self {

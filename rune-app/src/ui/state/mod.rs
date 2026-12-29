@@ -56,6 +56,11 @@ pub enum Request {
     SetUtilityConcurrency {
         limit: u32,
     },
+    ModelStats,
+    SaveModelStats {
+        patch: crate::model::model_stats::ModelStatsSettingsPatch,
+    },
+    RefreshModelStats,
     BotOrder,
     SaveBotOrder {
         base_revision: u64,
@@ -124,6 +129,9 @@ pub enum Reply {
     },
     UtilityConcurrency(Result<Option<u32>, String>),
     UtilityConcurrencySaved(Result<u32, String>),
+    ModelStats(Result<crate::model::model_stats::ModelStatsResponse, String>),
+    ModelStatsSaved(Result<crate::model::model_stats::ModelStatsResponse, String>),
+    ModelStatsRefreshed(Result<crate::model::model_stats::ModelStatsResponse, String>),
     BotOrder(Result<UiState, String>),
     BotOrderSaved {
         batch_len: usize,
@@ -229,6 +237,8 @@ pub struct State {
     pub models: Vec<Model>,
     /// The same, one per model: what the picker lists.
     pub choices: Vec<Model>,
+    pub model_stats: Option<crate::model::model_stats::ModelStatsResponse>,
+    pub model_stats_matched: Option<crate::ui::kit::model_stats::ResolvedStats>,
     /// Base ids, in pin order; `None` until the daemon has said.
     pub favorites: Option<Vec<String>>,
     pub engines: Vec<Engine>,
@@ -346,6 +356,8 @@ impl State {
             toast_due: None,
             models: Vec::new(),
             choices: Vec::new(),
+            model_stats: None,
+            model_stats_matched: None,
             favorites: None,
             engines: Vec::new(),
             picker: PickerState::default(),
@@ -479,6 +491,7 @@ impl State {
         self.ask(Request::Health);
         self.ask(Request::BotOrder);
         self.ask(Request::Models);
+        self.ask(Request::ModelStats);
     }
 
     pub fn restore(&mut self, saved: Saved) {
@@ -540,7 +553,35 @@ impl State {
         self.app_settings.utility_limit_open = false;
         if section == SettingsSection::Utility {
             self.load_utility_settings();
+        } else if section == SettingsSection::Models {
+            self.load_model_stats();
         }
+    }
+
+    pub fn load_model_stats(&mut self) {
+        self.app_settings.model_stats.error = None;
+        self.ask(Request::ModelStats);
+    }
+
+    pub fn save_model_stats_settings(
+        &mut self,
+        patch: crate::model::model_stats::ModelStatsSettingsPatch,
+    ) {
+        if self.app_settings.model_stats.saving || !self.app_settings.model_stats.loaded {
+            return;
+        }
+        self.app_settings.model_stats.saving = true;
+        self.app_settings.model_stats.error = None;
+        self.ask(Request::SaveModelStats { patch });
+    }
+
+    pub fn refresh_model_stats(&mut self) {
+        if self.app_settings.model_stats.refreshing || !self.app_settings.model_stats.loaded {
+            return;
+        }
+        self.app_settings.model_stats.refreshing = true;
+        self.app_settings.model_stats.error = None;
+        self.ask(Request::RefreshModelStats);
     }
 
     pub fn load_utility_settings(&mut self) {

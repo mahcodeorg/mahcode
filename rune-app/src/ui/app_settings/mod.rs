@@ -4,6 +4,7 @@ mod about;
 mod appearance;
 mod general;
 mod keyboard;
+mod model_stats;
 pub mod panels;
 mod utility;
 
@@ -73,6 +74,7 @@ pub struct AppSettingsState {
     pub ui_state_saving: bool,
     pub ui_state_error: Option<String>,
     pub confirmed_sidebar_prefs: Option<SidebarPrefs>,
+    pub model_stats: model_stats::ModelStatsSettingsUi,
 }
 
 impl State {
@@ -278,6 +280,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         SettingsSection::General => general::view(s, theme, phone),
         SettingsSection::Appearance => appearance::view(s, theme, phone),
         SettingsSection::Keyboard => keyboard::view(s, theme, phone),
+        SettingsSection::Models => model_stats::models_page(s, theme, phone),
         SettingsSection::Utility => utility::view(s, theme, phone),
         SettingsSection::About => about::view(s, theme, phone),
         _ => placeholder(theme, meta, phone),
@@ -313,6 +316,8 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
     let mut layers = vec![shell];
     if active == SettingsSection::Utility {
         layers.extend(utility::overlays(s, theme, width, height, phone));
+    } else if active == SettingsSection::Models {
+        layers.extend(model_stats::overlays(s, theme));
     }
     layers
 }

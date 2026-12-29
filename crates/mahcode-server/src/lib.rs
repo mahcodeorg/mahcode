@@ -302,6 +302,8 @@ pub mod mcp_memory_tools;
 pub mod memory_settings;
 pub(crate) mod memory_tool;
 pub mod model_cache;
+pub mod model_stats;
+mod model_stats_fetch;
 mod model_vision;
 pub mod permissions;
 pub mod reflection;

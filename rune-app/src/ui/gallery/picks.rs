@@ -66,6 +66,7 @@ fn data(g: &Gallery) -> picker::Data<'_> {
             engines: &g.picks.engines,
         },
         value: Some(&g.picks.value),
+        stats: None,
     }
 }
 

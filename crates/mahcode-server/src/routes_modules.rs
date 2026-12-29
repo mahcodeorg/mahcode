@@ -36,4 +36,5 @@ pub fn router() -> Router<AppState> {
         .merge(crate::browser_pin::browser_routes())
         .merge(crate::routes_onboarding::onboarding_routes())
         .merge(crate::routes_engine_status::engine_status_routes())
+        .merge(crate::model_stats::router())
 }

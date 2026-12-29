@@ -102,6 +102,30 @@ pub fn view<S: 'static>(
             body = body.child(rule(theme)).child(hints(theme, searching));
         }
     }
+    if let Some(stats) = data.stats {
+        let active_row = state
+            .nav
+            .active
+            .or_else(|| picker::selected_row(&rows, data.value));
+        let active_model = active_row.and_then(|idx| match rows.get(idx)? {
+            Row::Model { model, .. } => Some(*model),
+            Row::Older { .. } => None,
+        });
+        let active_effort = active_model.and_then(|m| {
+            data.value
+                .filter(|v| base_id(v) == base_id(&m.id))
+                .and_then(picker::effort_of)
+                .or_else(|| picker::effort_of(&m.id))
+        });
+        let active_stat = active_model.and_then(|m| stats.get(base_id(&m.id), active_effort));
+        body = body
+            .child(rule(theme))
+            .child(super::super::model_stats::detail_strip(
+                theme,
+                active_stat,
+                stats.fetched_at.as_deref(),
+            ));
+    }
     if let Some(footer) = effort_bar(theme, data, host, narrow) {
         body = body.child(rule(theme)).child(footer);
     }
@@ -456,6 +480,19 @@ fn model_row<S: 'static>(
             )
             .child(meta),
     );
+    if let Some(stats) = data.stats {
+        let effort = data
+            .value
+            .filter(|v| base_id(v) == base_id(&model.id))
+            .and_then(picker::effort_of)
+            .or_else(|| picker::effort_of(&model.id));
+        if let Some(score) = stats
+            .get(base_id(&model.id), effort)
+            .and_then(|s| s.intelligence_index)
+        {
+            view = view.child(super::super::model_stats::index_badge(theme, score));
+        }
+    }
     if let Some(pinned) = data.catalog.is_favorite(&model.id) {
         let id = base_id(&model.id).to_owned();
         // Pinned stars always show; the others on the row in hand.
