@@ -4,6 +4,7 @@
 //! fields are preserved verbatim when `servers.json` is saved, and tokens are never written to
 //! disk or shown in `Debug` output.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -19,7 +20,7 @@ pub const DEFAULT_SERVER_NAME: &str = "Local";
 pub const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:4040";
 pub const SERVERS_FILE: &str = "servers.json";
 pub const SERVERS_BROKEN_FILE: &str = "servers.json.broken";
-pub const KEYCHAIN_SERVICE: &str = "com.mahcode.app.server-token";
+pub const KEYCHAIN_SERVICE: &str = super::app_id::DEV_KEYCHAIN_SERVICE;
 pub const TOKEN_TRANSPORT_MESSAGE: &str = "Tokens are only sent over HTTPS or to localhost.";
 
 const LOOPBACK_HOSTS: &[&str] = &["localhost", "127.0.0.1", "[::1]", "::1"];
@@ -450,24 +451,24 @@ pub trait TokenVault: Send + Sync {
 
 /// Platform credential store backed by `rune::credentials`.
 pub struct KeychainVault {
-    service: &'static str,
+    service: Cow<'static, str>,
     credentials: rune::credentials::Credentials,
 }
 
 impl KeychainVault {
     pub fn system() -> Self {
         Self {
-            service: KEYCHAIN_SERVICE,
+            service: super::app_id::keychain_service(),
             credentials: rune::credentials::Credentials::system(),
         }
     }
 
     pub fn from_credentials(
-        service: &'static str,
+        service: impl Into<Cow<'static, str>>,
         credentials: rune::credentials::Credentials,
     ) -> Self {
         Self {
-            service,
+            service: service.into(),
             credentials,
         }
     }
@@ -485,7 +486,7 @@ impl TokenVault for KeychainVault {
     fn read(&self, server_id: &str) -> Result<Option<Token>, String> {
         let cred = self
             .credentials
-            .read_account(self.service, server_id)
+            .read_account(&self.service, server_id)
             .map_err(|e| e.to_string())?;
         match cred {
             Some(c) => {
@@ -499,13 +500,13 @@ impl TokenVault for KeychainVault {
 
     fn write(&self, server_id: &str, token: &Token) -> Result<(), String> {
         self.credentials
-            .write_account(self.service, server_id, token.expose().as_bytes())
+            .write_account(&self.service, server_id, token.expose().as_bytes())
             .map_err(|e| e.to_string())
     }
 
     fn delete(&self, server_id: &str) -> Result<(), String> {
         self.credentials
-            .delete_account(self.service, server_id)
+            .delete_account(&self.service, server_id)
             .map(|_| ())
             .map_err(|e| e.to_string())
     }

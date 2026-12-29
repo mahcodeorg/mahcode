@@ -20,13 +20,22 @@ pub struct Saved {
     pub prefs: AppPrefs,
 }
 
-/// The app's XDG state folder (`~/.local/state/mahcode-app` by default).
+/// The app's state folder (`~/.local/state/mahcode-app` by default, or derived from the active
+/// app id; uses Android's internal files directory on Android).
 pub fn state_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_STATE_HOME")
+    let subdir = super::app_id::state_dir_name();
+    if let Some(xdg) = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")))?;
-    Some(base.join("mahcode-app"))
+    {
+        return Some(xdg.join(subdir));
+    }
+    #[cfg(target_os = "android")]
+    if let Some(dir) = rune::android::files_dir() {
+        return Some(dir.join(subdir));
+    }
+    let base = PathBuf::from(std::env::var_os("HOME")?).join(".local/state");
+    Some(base.join(subdir))
 }
 
 /// The file for the daemon at `url`, under the XDG state folder.
