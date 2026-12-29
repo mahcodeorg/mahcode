@@ -2,7 +2,7 @@
 //! Sessions and bots reuse [`crate::model::overview::types::Session`] and
 //! [`crate::model::types::Bot`]. Unknown fields are ignored and missing or `null` ones default.
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 fn nullable<'de, D, T>(de: D) -> Result<T, D::Error>
 where
@@ -241,6 +241,100 @@ impl Default for PanelPrefs {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageMode {
+    #[default]
+    Used,
+    Left,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageProviderId {
+    Claude,
+    Codex,
+    Antigravity,
+    #[serde(rename = "opencode-go")]
+    OpenCodeGo,
+}
+
+impl UsageProviderId {
+    pub const ALL: [Self; 4] = [
+        Self::Claude,
+        Self::Codex,
+        Self::Antigravity,
+        Self::OpenCodeGo,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Antigravity => "antigravity",
+            Self::OpenCodeGo => "opencode-go",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Codex => "Codex",
+            Self::Antigravity => "Antigravity",
+            Self::OpenCodeGo => "OpenCode Go",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            "antigravity" => Some(Self::Antigravity),
+            "opencode-go" => Some(Self::OpenCodeGo),
+            _ => None,
+        }
+    }
+}
+
+fn default_usage_order() -> Vec<String> {
+    UsageProviderId::ALL
+        .iter()
+        .map(|id| id.as_str().to_owned())
+        .collect()
+}
+
+fn nullable_usage_order<'de, D>(de: D) -> Result<Vec<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<Vec<String>>::deserialize(de)?.unwrap_or_else(default_usage_order))
+}
+
+/// Usage panel preferences inside `GET /api/ui-state`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsagePrefs {
+    #[serde(deserialize_with = "nullable")]
+    pub mode: UsageMode,
+    #[serde(deserialize_with = "nullable")]
+    pub hidden: Vec<String>,
+    #[serde(
+        default = "default_usage_order",
+        deserialize_with = "nullable_usage_order"
+    )]
+    pub order: Vec<String>,
+}
+
+impl Default for UsagePrefs {
+    fn default() -> Self {
+        Self {
+            mode: UsageMode::Used,
+            hidden: Vec::new(),
+            order: default_usage_order(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct UiPrefs {
@@ -248,6 +342,8 @@ pub struct UiPrefs {
     pub sidebar: SidebarPrefs,
     #[serde(deserialize_with = "nullable")]
     pub panels: PanelPrefs,
+    #[serde(deserialize_with = "nullable")]
+    pub usage: UsagePrefs,
 }
 
 /// `GET /api/ui-state`. Read-only; the native app never writes UI state yet.

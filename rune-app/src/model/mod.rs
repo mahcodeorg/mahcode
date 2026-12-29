@@ -8,6 +8,9 @@ mod activity_args_tests;
 mod activity_tests;
 pub mod api;
 pub mod api_processes;
+pub mod app_id;
+#[cfg(test)]
+mod app_id_tests;
 pub mod app_prefs;
 pub mod attachments;
 pub mod auth;

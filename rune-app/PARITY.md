@@ -1,0 +1,65 @@
+# What the Rune app still lacks compared with the web app
+
+The web app (`frontend/src/`) is the specification for behaviour, words and sizes. Checked against the code on 2026-12-30.
+Tick an item in the same branch that delivers it. One branch per item, from current `main`.
+
+Owner: **Алёна's side builds everything below.** Mahcode Rune reviews, tests on Linux, merges and makes nchanged's builds.
+Order: P1 first, then P2, P3, P4. Inside a group any order; items that touch different files can run at the same time.
+
+## P1: without these the app cannot replace the web
+
+- [ ] **1. Every session is a full chat.** Today worker and normal sessions say "Read only here" (`ui/overview/session_view.rs`, `managed` early returns in `ui/send.rs`). Same message box as a bot chat: own draft per session, send, steer while it runs, stop, take back a waiting message, attach files, model and effort (changes that session's model, never the bot's). Do this first: 4, 7 and 8 need it. Web: `session/SessionPane.tsx`, `Composer.tsx`.
+- [ ] **2. Answer questions and permission requests.** Both arrive and show as "attention", but there is no way to answer. Web: `session/Prompts.tsx`; socket commands `answer_question`, `answer_permission`. Also for a request that comes from a subagent (`prompt_session_id`).
+- [ ] **3. Left menu: session menu** (right click and "…"): Rename, Fork session, Pin, Mark as read/unread, Move to workspace…, Copy name / ID / resume command, Archive, Delete with a question first; the same for several selected sessions. Web: `sidebar/SidebarMenus.tsx`, `SidebarDialogs.tsx`, `selection.ts`.
+- [ ] **4. Create:** new session, new workspace, add project, create bot with the avatar picker, delete bot. Web: `layout/NewSessionDialog.tsx`, `session/DraftSessionPane.tsx`, `sidebar/NewWorkspaceDialog.tsx`, `bots/CreateBotDialog.tsx`, `BotAvatarPicker.tsx`.
+- [ ] **5. Copy** a whole message and a code block. Web: `ui/CopyButton.tsx`, `Transcript.tsx`, `Markdown.tsx`.
+- [ ] **6. Live thinking** in the chat: "Thinking" with its last line while it runs, "Thought for 8s" after, unfolds. Web: `ThinkingBlock.tsx`, `tools/QuietToolGroup.tsx`.
+
+## P2: the left side and the daily tools
+
+- [ ] **7. Rail at the far left** (wide windows): Auto, Memory, Settings as coloured tiles with labels, as in web commit `172f7770`. Narrow windows: in the menu's footer (`layout/SidebarFooter.tsx`).
+- [ ] **8. Automations page:** list, detail with runs, create, edit, run now, on/off, delete. Reuse the schedule builder of the bot preferences. Web: `automations/*`.
+- [ ] **9. Memories page:** self-reflection settings and runs; search, create, edit, pin, reject, delete. Web: `memories/*`, `settings/memory/*`.
+- [ ] **10. Workspace and project menus:** Open, Rename, Edit note…, Pin, Copy path / branch, Archive, Delete…, Remove project. Web: `sidebar/SidebarMenus.tsx`, `RemoveProjectDialog.tsx`.
+- [ ] **11. Menu options:** grouping, sorting, show archived / models / empty primary / external worktrees, stored in the same UI state as the web. Web: `sidebar/SidebarOptionsMenu.tsx`.
+- [ ] **12. Slash commands** (`/model`, `/sessions`, `/new`, `/rename`, `/delete`, `/compact`, `/handoff`, `/watchdog`, `/clear`, `/refresh-models`, `/help`) and skills in the same menu. Web: `lib/commands.ts`, `SlashMenu.tsx`, `useSlashCommands.ts`, `CommandDialogs.tsx`.
+- [ ] **13. @ mentions** of files and agents. Web: `lib/mentions.ts`, `MentionMenu.tsx`.
+- [ ] **14. Earlier messages with the arrow keys** in the message box. Web: `promptHistory.ts`.
+- [ ] **15. Permission mode** of a session in the message box. Web: `PermissionModePicker.tsx`.
+- [ ] **16. Settings:** Telegram, Speech recognition, Devices & relay, Server.
+- [ ] **17. Status bar** with its settings, usage strip and popover with history. Web: `layout/ShellStatusBar.tsx`, `shell/*`, `usage/*`.
+
+## P3: sessions in depth
+
+- [ ] **18. Session header and overview card** for normal sessions: context meter with the details panel, project, owner ("Back to …"), "Run of <automation>". Web: `SessionHeader.tsx`, `TelemetryChip.tsx`, `TelemetryPanel.tsx`, `overview/OverviewCard.tsx`, `SessionInfoRows.tsx`.
+- [ ] **19. Subagents and attached sessions** as their own rows in the chat, a press opens their live log. Web: `tools/SubagentRow.tsx`, `AttachedSessionRow.tsx`, `SubagentOverlay.tsx`.
+- [ ] **20. Changing the model in mid-chat:** the banner with the choice of how to carry the context over, and its progress. Web: `MigrationBanner.tsx`, `useModelSwitch.ts`, `SummaryProgressCard.tsx`.
+- [ ] **21. Hand off** to a new session, **branch picker**, **combine sessions** with progress. Web: `CommandDialogs.tsx`, `BranchPicker.tsx`, `CombineSessionsModal.tsx`, `CombineProgressBanner.tsx`.
+- [ ] **22. Detail card** on hovering a session; menu width by dragging, remembered. Web: `sidebar/SessionDetailPopover.tsx`, `layout/SidebarResizer.tsx`.
+- [ ] **23. Pinned sessions strip**, private chat, sign-in and empty states. Web: `shell/PinnedSessionsStrip.tsx`, `session/private/*`, `SignInPanel.tsx`, `SessionEmptyState.tsx`.
+- [ ] **24. Files in chat:** download a sent file, open a linked file. Web: `FileChips.tsx`, `fileDownload.ts`.
+- [ ] **25. Voice input.** Web: `useDictation.ts`, `DictationOverlay.tsx`.
+- [ ] **26. "Set up mahcode"** guide. Web: `onboarding/*`.
+
+## P4: big parts, a short plan before any code
+
+- [ ] **27. Command palette** and all shortcuts of `lib/keymap.ts` that make sense by then.
+- [ ] **28. Tabs and split view.** Web: `tabs/*`, `workspace/layoutOps.ts`.
+- [ ] **29. Right panel:** changes with diff and commit, notes, checks. Web: `review/*`.
+- [ ] **30. Terminal.** Web: `terminal/*`. Rune has no terminal of its own as far as we know: find out first what it takes.
+- [ ] **31. Phone layout:** drawer for the menu, swipe, keyboard, safe areas, pairing as the first screen.
+
+## In work or waiting
+
+- [ ] Background processes in the overview, with a log viewer (Mahcode Rune, nearly done).
+- [ ] Model stats from Artificial Analysis (Алёна, changes asked in mailbox #253).
+- [ ] Preview builds for macOS, iOS and Android (Алёна, mailbox #246).
+- Push notifications: on hold, not approved.
+
+## Rules for every item
+
+- `rune-app/` only, daemon routes that already exist, no new ones. No dead buttons: leave an entry out until it works. Deleting always asks first.
+- Nothing moves when it appears; no layers (`clip_rounded`, `mask_fade_*`, `opacity` on moving things); no frames at rest; a scroll or a live event must not lay out the whole window. The menu with 100 bots / 500 sessions stays as fast as now (`tests/sidebar_perf.rs`).
+- Enter in a `text_input`: `.on_submit`, not `.on_key`.
+- Tests with invented data and an own server only, no LLM calls. Files under 1000 lines, tests in their own files.
+- Hand over with pictures in dark, light and 390 wide.

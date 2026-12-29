@@ -7,16 +7,16 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::types::{
-    AutomationInput, AutomationPatch, BotAccess, MailboxInput, PermissionInfo,
-    PersonalTelegramStatus, Refusal, SchedulePreview,
+    AutomationInput, AutomationPatch, BotAccess, MailboxInput, ModelCatalogItem, PermissionInfo,
+    PersonalTelegramStatus, QuotaWarmupSettings, Refusal, SchedulePreview, UsageOverview,
 };
 use crate::model::api::{self, Client};
-use crate::model::overview::types::{Automation, MailboxInfo};
+use crate::model::overview::types::{Automation, MailboxInfo, McpServer};
 use crate::model::sidebar::types::UiState;
 use crate::model::source::Source;
 use crate::model::types::Bot;
 
-fn encode(value: &str) -> String {
+pub(super) fn encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
@@ -472,4 +472,74 @@ pub fn put_ui_state(
         return Err(parse_refusal(status, &text));
     }
     Err(Refusal::unreached("conflict retrying ui-state".to_owned()))
+}
+
+pub fn load_usage_overview(source: &Source) -> Result<UsageOverview, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, "usage", r#"{"providers":[]}"#),
+        Source::Daemon(client) => call_json(client, "GET", "/api/usage", None, 10, "usage"),
+    }
+}
+
+pub fn load_quota_warmup(source: &Source) -> Result<QuotaWarmupSettings, Refusal> {
+    match source {
+        Source::Fixtures(dir) => {
+            fixture_read(dir, "quota-warmup", r#"{"enabled":false,"model":null}"#)
+        }
+        Source::Daemon(client) => call_json(
+            client,
+            "GET",
+            "/api/antigravity/quota-warmup",
+            None,
+            10,
+            "quota warm-up settings",
+        ),
+    }
+}
+
+pub fn save_quota_warmup(
+    source: &Source,
+    settings: &QuotaWarmupSettings,
+) -> Result<QuotaWarmupSettings, Refusal> {
+    let client = daemon(source)?;
+    let body = serde_json::to_value(settings).map_err(|e| Refusal::unreached(e.to_string()))?;
+    call_json(
+        client,
+        "PUT",
+        "/api/antigravity/quota-warmup",
+        Some(&body),
+        10,
+        "quota warm-up settings",
+    )
+}
+
+pub fn load_models_catalog(source: &Source) -> Result<Vec<ModelCatalogItem>, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, "models", "[]"),
+        Source::Daemon(client) => call_json(client, "GET", "/api/models", None, 10, "models"),
+    }
+}
+
+pub fn list_session_mcp(
+    source: &Source,
+    session_id: &str,
+    refresh: bool,
+) -> Result<Vec<McpServer>, Refusal> {
+    match source {
+        Source::Fixtures(dir) => {
+            let scoped = format!("mcp_{session_id}");
+            if dir.join(format!("{scoped}.error")).exists()
+                || dir.join(format!("{scoped}.json")).exists()
+            {
+                fixture_read(dir, &scoped, "[]")
+            } else {
+                fixture_read(dir, "mcp", "[]")
+            }
+        }
+        Source::Daemon(client) => {
+            let path = super::mcp::session_mcp_path(session_id, refresh);
+            let timeout = if refresh { 60 } else { 15 };
+            call_json(client, "GET", &path, None, timeout, "MCP servers")
+        }
+    }
 }
