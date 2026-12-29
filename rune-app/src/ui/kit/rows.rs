@@ -91,17 +91,22 @@ pub fn entry<M>(
                 .truncate(),
         );
     }
-    let dot_el = if entry.live.dot {
-        super::pulse_dot(
-            format!("{key}-dot"),
-            7.0,
-            entry.dot,
-            true,
-            entry.live.reduced_motion,
-        )
-    } else {
-        dot(entry.dot, 7.0)
-    };
+    let dot_el = row()
+        .w(16.0)
+        .h(16.0)
+        .shrink_by(0.0)
+        .center()
+        .child(if entry.live.dot {
+            super::pulse_dot(
+                format!("{key}-dot"),
+                8.0,
+                entry.dot,
+                true,
+                entry.live.reduced_motion,
+            )
+        } else {
+            dot(entry.dot, 8.0)
+        });
     let mut line = row()
         .key(key.to_owned())
         .grow(1.0)

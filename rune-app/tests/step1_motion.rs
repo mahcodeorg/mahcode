@@ -400,7 +400,7 @@ fn effects_stop_animating_when_removed_and_under_reduced_motion() {
 }
 
 #[test]
-fn pulse_dot_breathes_from_045_to_1_and_stops_when_reduced_or_quiet() {
+fn pulse_dot_stays_bright_and_glows_and_stops_when_reduced_or_quiet() {
     #[derive(Clone, Copy)]
     struct Opts {
         active: bool,
@@ -411,7 +411,7 @@ fn pulse_dot_breathes_from_045_to_1_and_stops_when_reduced_or_quiet() {
         col()
             .w(40.0)
             .h(40.0)
-            .child(pulse_dot("pd", 7.0, theme.accent, o.active, o.rm))
+            .child(pulse_dot("pd", 8.0, theme.accent, o.active, o.rm))
     }
 
     let mut rt = App::new(AppSpec::without_init("pd_active", (40.0, 40.0), view))
@@ -422,13 +422,28 @@ fn pulse_dot_breathes_from_045_to_1_and_stops_when_reduced_or_quiet() {
         .headless_runtime((40.0, 40.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let (r0, o0) = rt.presented("pd").expect("active dot at 0");
-    assert!((o0 - 0.45).abs() < 0.02, "lowest opacity ~0.45, got {o0}");
-    assert_eq!([r0[2], r0[3]], [7.0, 7.0], "dot size stays 7x7");
+    assert!(
+        (o0 - 1.0).abs() < 0.01,
+        "dot itself stays fully bright at 0, got {o0}"
+    );
+    assert_eq!([r0[2], r0[3]], [8.0, 8.0], "dot size stays 8x8");
+    assert!(rt.animating(), "active dot animates its halo");
+    assert!(
+        !rt.has_layer_effects_in_chunks(),
+        "active dot must not use layer effects"
+    );
 
     tick(&mut rt, PULSE_DOT_SECS * 0.5);
     let (r50, o50) = rt.presented("pd").expect("active dot at 50%");
-    assert!(o50 > 0.98, "peak opacity ~1.0, got {o50}");
+    assert!(
+        (o50 - 1.0).abs() < 0.01,
+        "dot itself stays fully bright at 50%, got {o50}"
+    );
     assert_eq!(r50, r0, "dot rect must not shift while pulsing");
+    assert!(
+        !rt.has_layer_effects_in_chunks(),
+        "active dot must not use layer effects at peak"
+    );
 
     let mut rt_rm = App::new(AppSpec::without_init("pd_rm", (40.0, 40.0), view))
         .init(|| Opts {

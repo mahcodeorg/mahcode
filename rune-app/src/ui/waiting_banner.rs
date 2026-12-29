@@ -1,6 +1,6 @@
 //! The slim banner above the message box saying which managed sessions the idle bot waits for.
 
-use rune::{El, el, row, text};
+use rune::{Easing, El, LoopSpec, el, row, text};
 
 use super::kit::{self, Shimmer, space};
 use super::{State, Theme, chat};
@@ -132,6 +132,29 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool, reduced_motion: b
         box_row = box_row
             .child(el().grow(1.0).min_w(0.0))
             .child(toggle_button(theme, &key, open));
+    }
+    if !reduced_motion {
+        let light = el()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .inert()
+            .clip_fade_x(0.0)
+            .child(
+                el().absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .linear_gradient(
+                        90.0_f32.to_radians(),
+                        [
+                            (0.0, theme.accent.alpha(0.0)),
+                            (0.5, theme.accent.alpha(0.08)),
+                            (1.0, theme.accent.alpha(0.0)),
+                        ],
+                    )
+                    .looping(
+                        LoopSpec::slide(3.6, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT),
+                    ),
+            );
+        box_row = box_row.child(light);
     }
     Some(
         row()
