@@ -153,9 +153,11 @@ fn model_row(
             ],
             theme.hairline,
         );
-    if is_first && is_last {
-        card_row = card_row.radius(radius::XL);
-    }
+    let (top, bottom) = (
+        if is_first { radius::XL } else { 0.0 },
+        if is_last { radius::XL } else { 0.0 },
+    );
+    card_row.vis.set_radii([top, top, bottom, bottom]);
     if !is_first {
         card_row = card_row.child(el().w_full().h(1.0).fill(theme.hairline));
     }

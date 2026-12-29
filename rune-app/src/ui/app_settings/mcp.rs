@@ -66,7 +66,7 @@ fn server_row(theme: &Theme, server: &McpServer, phone: bool, idx: usize) -> El 
                 .truncate()
                 .w_full(),
         );
-    let status = kit::chip(theme, &server.status);
+    let status = kit::chip(theme, &server.status).help(server.status.clone());
 
     if phone {
         info = info.w_full();
