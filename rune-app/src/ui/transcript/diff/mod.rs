@@ -14,6 +14,8 @@ use crate::ui::kit::Theme;
 use crate::ui::kit::diff::{DiffCardData, DiffCardStatus, DiffCardView, diff_card, preview_window};
 
 pub mod cache;
+#[cfg(test)]
+mod cache_tests;
 pub mod canonical;
 #[cfg(test)]
 mod canonical_tests;

@@ -539,25 +539,33 @@ impl State {
             .as_ref()
             .map(|r| r.start + r.end.saturating_sub(r.start) / 2)
             .unwrap_or_else(|| chat.rows.len().saturating_sub(1));
+        let cache = self.diff_ui.cache.borrow();
         let mut items: Vec<(usize, super::transcript::diff::PrefetchItem)> = Vec::new();
         for (idx, row) in chat.rows.iter().enumerate() {
             if let crate::model::rows::RowKind::Tool { call, .. } = &row.kind
                 && super::transcript::diff::is_diff_tool_name(&call.tool_name)
             {
                 let call_id = if call.id.is_empty() {
-                    row.key.clone()
+                    row.key.as_str()
                 } else {
-                    call.id.clone()
+                    call.id.as_str()
                 };
+                if !cache.needs_prepare(call_id) {
+                    continue;
+                }
                 items.push((
                     idx.abs_diff(anchor),
                     super::transcript::diff::PrefetchItem {
-                        call_id,
+                        call_id: call_id.to_owned(),
                         tool_name: call.tool_name.clone(),
                         args: call.arguments.clone(),
                     },
                 ));
             }
+        }
+        drop(cache);
+        if items.is_empty() {
+            return;
         }
         items.sort_by_key(|(dist, _)| *dist);
         self.diff_ui
