@@ -131,21 +131,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
     let strip_h = titlebar_strip_height(cx);
-    let make_strip = |w: Option<f32>, bottom_border: bool| {
+    let make_strip = || {
         (strip_h > 0.0).then(|| {
-            let mut s = row()
+            row()
                 .key("titlebar-strip")
+                .w_full()
                 .h(strip_h)
                 .fill(theme.panel)
-                .window_drag();
-            s = match w {
-                Some(w) => s.w(w).border_sides([0.0, 1.0, 0.0, 0.0], theme.hairline),
-                None => s.w_full(),
-            };
-            if bottom_border {
-                s = s.border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline);
-            }
-            s
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
+                .window_drag()
         })
     };
     let root = col()
@@ -155,20 +149,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused));
 
     if !s.bots_loaded {
-        return root.children(make_strip(None, true)).child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(match &s.bots_error {
-                    Some(error) => unreachable(&theme, &s.source_name, error),
-                    None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
-                }),
-        );
+        return root
+            .children(make_strip())
+            .child(
+                col()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .child(match &s.bots_error {
+                        Some(error) => unreachable(&theme, &s.source_name, error),
+                        None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
+                    }),
+            );
     }
     let place = overview::place(width, narrow);
+    let content_h = height - strip_h;
     let body = if narrow {
-        let content_h = height - strip_h;
         let inner = match s.bot() {
             Some(bot) if s.overview.open_in(place) => {
                 let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
@@ -182,7 +178,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         col()
             .w_full()
             .h_full()
-            .children(make_strip(None, true))
+            .children(make_strip())
             .child(col().w_full().grow(1.0).min_h(0.0).child(inner))
     } else {
         let bot = s.bot();
@@ -212,7 +208,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         if let Some(bot) = s.bot()
             && s.overview.open_in(place)
         {
-            let max_h = height - overview::HEADER - 2.0 * overview::MARGIN;
+            let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
             // The card floats over the centre, at the top right; it takes no width from the chat.
             let card = overview::panel(s, bot, &theme, place, reduced_motion, max_h).pin(
                 None,
@@ -225,17 +221,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 _ => card,
             });
         }
-        let sidebar_col = col()
-            .h_full()
-            .children(make_strip(Some(sidebar::WIDTH), false))
-            .child(col().grow(1.0).min_h(0.0).child(sidebar::view(
-                s,
-                &theme,
-                false,
-                cx.hover_none(),
-                reduced_motion,
-            )));
-        row().w_full().h_full().child(sidebar_col).child(centre)
+        let sidebar_view = sidebar::view(s, &theme, false, cx.hover_none(), reduced_motion);
+        col().w_full().h_full().children(make_strip()).child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(sidebar_view)
+                .child(centre),
+        )
     };
     let mut root = root
         .child(body)
