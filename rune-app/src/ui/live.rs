@@ -82,6 +82,7 @@ impl State {
         for session_id in self.watched() {
             self.rebuild(&session_id);
             self.reload(&session_id);
+            self.load_processes(&session_id);
         }
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
     }
@@ -251,7 +252,7 @@ impl State {
                         chat.streaming_thinking_len = 0;
                         chat.streaming_content_len = 0;
                     }
-                    chat.streaming_content_len += delta.len();
+                    chat.streaming_content_len += delta.encode_utf16().count();
                     if !delta.is_empty()
                         && !matches!(
                             chat.phase,
@@ -281,7 +282,7 @@ impl State {
                         chat.streaming_thinking_len = 0;
                         chat.streaming_content_len = 0;
                     }
-                    chat.streaming_thinking_len += delta.len();
+                    chat.streaming_thinking_len += delta.encode_utf16().count();
                     if !matches!(
                         chat.phase,
                         Some(crate::model::activity::StreamPhase::Thinking { .. })

@@ -67,6 +67,10 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             requests: source.access(&bot_id),
             session_id,
         },
+        Request::Processes { session_id } => Reply::Processes {
+            processes: source.processes(&session_id),
+            session_id,
+        },
         Request::Messages { session_id, before } => {
             let page = source.messages(&session_id, before.as_deref());
             Reply::Messages {

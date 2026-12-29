@@ -9,6 +9,7 @@ use super::sidebar::types::UiState;
 use super::types::{
     AccessRequest, Bot, Engine, Message, Model, Page, PermissionInfo, SwitchPreview,
 };
+use super::wire::BackgroundProcessWire;
 
 /// Body for `POST /api/bots/{id}/fork` (`ForkBotRequest` / `CreatePersonalBotRequest`).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
@@ -56,6 +57,10 @@ pub fn parse_bots(body: &str) -> Result<Vec<Bot>, String> {
 
 pub fn parse_messages(body: &str) -> Result<Vec<Message>, String> {
     serde_json::from_str(body).map_err(|e| format!("unexpected messages response: {e}"))
+}
+
+pub fn parse_processes(body: &str) -> Result<Vec<BackgroundProcessWire>, String> {
+    serde_json::from_str(body).map_err(|e| format!("unexpected processes response: {e}"))
 }
 
 pub fn parse_access(body: &str) -> Result<Vec<AccessRequest>, String> {
@@ -371,6 +376,10 @@ impl Client {
 
     pub fn access(&self, bot_id: &str) -> Result<Vec<AccessRequest>, String> {
         parse_access(&self.get(&format!("/api/bots/{bot_id}/access"))?.0)
+    }
+
+    pub fn processes(&self, session_id: &str) -> Result<Vec<BackgroundProcessWire>, String> {
+        parse_processes(&self.get(&format!("/api/sessions/{session_id}/processes"))?.0)
     }
 
     pub fn messages(&self, session_id: &str, before: Option<&str>) -> Result<Page, String> {

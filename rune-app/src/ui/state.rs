@@ -65,6 +65,10 @@ pub enum Request {
         bot_id: String,
         session_id: String,
     },
+    /// Running background processes for a chat.
+    Processes {
+        session_id: String,
+    },
     Messages {
         session_id: String,
         before: Option<String>,
@@ -117,6 +121,10 @@ pub enum Reply {
     Access {
         session_id: String,
         requests: Result<Vec<AccessRequest>, String>,
+    },
+    Processes {
+        session_id: String,
+        processes: Result<Vec<crate::model::wire::BackgroundProcessWire>, String>,
     },
     Messages {
         session_id: String,
@@ -197,6 +205,8 @@ pub struct Chat {
     pub background_subagents: Vec<crate::model::activity::BackgroundSubagent>,
     /// Running background processes reported via `process_started` / `process_finished`.
     pub background_processes: Vec<crate::model::activity::BackgroundProcess>,
+    /// True while a `GET /api/sessions/{id}/processes` request is in flight for this chat.
+    pub loading_processes: bool,
     /// Provider retry state for `derive_activity`.
     pub activity_retry: Option<(u32, u32, u64, String, i64)>,
     /// Call/process IDs for which the expandable details drawer was opened (`openFor`).
@@ -245,6 +255,7 @@ impl Default for Chat {
             running_tools: Vec::new(),
             background_subagents: Vec::new(),
             background_processes: Vec::new(),
+            loading_processes: false,
             activity_retry: None,
             activity_details_open_for: Vec::new(),
             streaming_message_id: None,
@@ -557,6 +568,9 @@ impl State {
             chat.error = None;
             self.reload(&session_id);
         }
+        if opened {
+            self.load_processes(&session_id);
+        }
         if opened || was_managed {
             self.watch();
             self.mark_read_if_unread();
@@ -577,6 +591,7 @@ impl State {
         // A private chat is never asked for.
         if !private {
             self.read_chat(session_id);
+            self.load_processes(session_id);
         }
         self.watch();
     }
@@ -599,6 +614,18 @@ impl State {
         if let Some(id) = self.chat_id() {
             self.read_chat(&id);
         }
+    }
+
+    /// Loads running background processes for `session_id`, at most one request at a time.
+    pub(super) fn load_processes(&mut self, session_id: &str) {
+        let chat = self.chats.entry(session_id.to_owned()).or_default();
+        if chat.loading_processes {
+            return;
+        }
+        chat.loading_processes = true;
+        self.ask(Request::Processes {
+            session_id: session_id.to_owned(),
+        });
     }
 
     /// Reads a chat's latest page again.
@@ -894,6 +921,31 @@ impl State {
                 if let (Some(chat), Ok(requests)) = (self.chats.get_mut(&session_id), requests) {
                     chat.access = requests;
                     self.rebuild(&session_id);
+                }
+            }
+            Reply::Processes {
+                session_id,
+                processes,
+            } => {
+                if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.loading_processes = false;
+                    if let Ok(list) = processes {
+                        chat.background_processes = list
+                            .into_iter()
+                            .filter(|p| p.status == "running")
+                            .map(|p| {
+                                let started_at_ms =
+                                    chrono::DateTime::parse_from_rfc3339(&p.started_at)
+                                        .ok()
+                                        .map(|dt| dt.timestamp_millis());
+                                crate::model::activity::BackgroundProcess {
+                                    id: p.id,
+                                    command: p.command,
+                                    started_at_ms,
+                                }
+                            })
+                            .collect();
+                    }
                 }
             }
             Reply::Messages {

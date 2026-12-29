@@ -591,3 +591,161 @@ fn point14_failed_compaction_clears_line_card_and_button() {
         "button must return to Compact now after failure"
     );
 }
+
+#[test]
+fn section_a1_cyrillic_counts_utf16_units_not_bytes() {
+    let mut h = Harness::new("s2c_a1_cyrillic", simple_msgs(2), "idle");
+    h.open_bot();
+    h.emit(Event::SessionStatusChanged {
+        session_id: "s1".into(),
+        status: "running".into(),
+    });
+    // 2400 Cyrillic chars = 4800 UTF-8 bytes, but 2400 UTF-16 units (~600 tok, NOT ~1.2k tok).
+    let russian = "П".repeat(2400);
+    assert_eq!(russian.len(), 4800);
+    assert_eq!(russian.encode_utf16().count(), 2400);
+    h.emit(Event::TokenDelta {
+        session_id: "s1".into(),
+        message_id: "step1".into(),
+        delta: russian,
+    });
+    assert_eq!(h.rt.state.chats["s1"].streaming_content_len, 2400);
+    let txt = h.a11y_text();
+    assert!(
+        txt.contains("~600 tok"),
+        "expected ~600 tok for 2400 Cyrillic chars, saw: {txt}"
+    );
+    assert!(!txt.contains("~1.2k tok"));
+}
+
+#[test]
+fn section_a2_loads_background_processes_on_open_and_reconnect_without_duplicate() {
+    let source = write_fixtures("s2c_a2_procs", simple_msgs(2), "idle");
+    let Source::Fixtures(dir) = &source else {
+        panic!("expected fixtures source");
+    };
+    let procs = json!([
+        {
+            "id": "bp1",
+            "command": "cargo watch -x test",
+            "status": "running",
+            "started_at": "2026-03-01T10:00:00Z"
+        },
+        {
+            "id": "bp_done",
+            "command": "echo done",
+            "status": "exited",
+            "started_at": "2026-03-01T09:50:00Z"
+        }
+    ]);
+    std::fs::write(dir.join("processes_s1.json"), procs.to_string()).unwrap();
+
+    let (send, requests) = mpsc::channel();
+    let (ctx_tx, _ctx_rx) = mpsc::channel();
+    let mut state = State::new(source.name(), send);
+    state.overview.connect_context(ctx_tx);
+    state.online = true;
+    state.retry();
+    loader::serve_pending(&mut state, &requests, &source);
+
+    let mut spec = AppSpec::without_init("step2c_a2", WIDE, ui::view);
+    spec.poll = Some(ui::poll);
+    let mut rt = App::new(spec)
+        .init(move || state)
+        .headless_runtime(WIDE, Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    // Open chat -> exactly one Processes request issued.
+    rt.update(|s, _| s.select("b1"));
+    let mut count = 0;
+    let mut queued = Vec::new();
+    while let Ok(req) = requests.try_recv() {
+        if matches!(&req, Request::Processes { session_id } if session_id == "s1") {
+            count += 1;
+        }
+        queued.push(req);
+    }
+    assert_eq!(count, 1, "expected exactly 1 Processes request on open");
+
+    // Reconnect while first request is still in flight -> must NOT issue a second request.
+    rt.update(|s, _| {
+        s.live(Incoming::Down);
+        s.live(Incoming::Up);
+    });
+    while let Ok(req) = requests.try_recv() {
+        if matches!(&req, Request::Processes { session_id } if session_id == "s1") {
+            count += 1;
+        }
+        queued.push(req);
+    }
+    assert_eq!(
+        count, 1,
+        "must not issue duplicate Processes request while in flight"
+    );
+
+    // Serve queued requests -> only running process is kept.
+    rt.update(|s, _| {
+        for req in queued.drain(..) {
+            if let Some(reply) = loader::fetch(&source, req) {
+                s.apply(reply);
+            }
+        }
+    });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.chats["s1"].background_processes.len(), 1);
+    assert_eq!(rt.state.chats["s1"].background_processes[0].id, "bp1");
+    assert!(rt.a11y_json().contains("1 background process running"));
+
+    // After reply finishes, reconnect issues a fresh Processes request.
+    rt.update(|s, _| {
+        s.live(Incoming::Down);
+        s.live(Incoming::Up);
+    });
+    let mut reconnect_count = 0;
+    while let Ok(req) = requests.try_recv() {
+        if matches!(&req, Request::Processes { session_id } if session_id == "s1") {
+            reconnect_count += 1;
+        }
+    }
+    assert_eq!(
+        reconnect_count, 1,
+        "reconnect must reload Processes when none is in flight"
+    );
+}
+
+#[test]
+fn section_a3_idle_bot_with_background_process_advances_clock_over_3_seconds() {
+    let mut h = Harness::new("s2c_a3_proc_clock", simple_msgs(2), "idle");
+    h.open_bot();
+    let started = chrono::Utc::now();
+    h.emit(Event::ProcessStarted {
+        session_id: "s1".into(),
+        process: BackgroundProcessWire {
+            id: "bp1".into(),
+            command: "cargo watch -x check".into(),
+            status: "running".into(),
+            started_at: started.to_rfc3339(),
+        },
+    });
+    assert!(
+        h.rt.state.has_running_clock(),
+        "has_running_clock() must be true for idle bot with running background process"
+    );
+    let t0 = h.a11y_text();
+    assert!(
+        t0.contains("1 background process running") && t0.contains("0s"),
+        "expected initial 0s, saw: {t0}"
+    );
+
+    // Move started_at_ms back 3s deterministically and tick the poll clock 3.2s.
+    h.rt.update(|s, _| {
+        let p = &mut s.chats.get_mut("s1").unwrap().background_processes[0];
+        p.started_at_ms = p.started_at_ms.map(|ms| ms - 3_000);
+    });
+    h.tick(3.2);
+    let t3 = h.a11y_text();
+    assert!(
+        t3.contains("1 background process running") && t3.contains("3s"),
+        "expected 3s after 3s tick, saw: {t3}"
+    );
+}

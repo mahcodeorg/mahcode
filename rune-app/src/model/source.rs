@@ -11,6 +11,7 @@ use super::api::{self, Client, ForkBotRequest, PAGE_SIZE};
 use super::sidebar::order::PendingMove;
 use super::sidebar::types::UiState;
 use super::types::{AccessRequest, Bot, Engine, Model, Page, PermissionInfo, SwitchPreview};
+use super::wire::BackgroundProcessWire;
 
 #[derive(Clone)]
 pub enum Source {
@@ -152,6 +153,18 @@ impl Source {
             Source::Fixtures(dir) => {
                 match std::fs::read_to_string(dir.join(format!("access_{bot_id}.json"))) {
                     Ok(body) => api::parse_access(&body),
+                    Err(_) => Ok(Vec::new()),
+                }
+            }
+        }
+    }
+
+    pub fn processes(&self, session_id: &str) -> Result<Vec<BackgroundProcessWire>, String> {
+        match self {
+            Source::Daemon(client) => client.processes(session_id),
+            Source::Fixtures(dir) => {
+                match std::fs::read_to_string(dir.join(format!("processes_{session_id}.json"))) {
+                    Ok(body) => api::parse_processes(&body),
                     Err(_) => Ok(Vec::new()),
                 }
             }
