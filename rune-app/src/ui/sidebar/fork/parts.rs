@@ -151,6 +151,7 @@ pub(super) fn avatars(theme: &Theme, form: &ForkDialog) -> El {
                     icon: &choice.icon,
                     color: &form.color,
                     mood: avatar::Mood::Idle,
+                    lively: false,
                 },
                 38.0,
                 active,

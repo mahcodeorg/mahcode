@@ -114,6 +114,7 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
         icon: "avatar:201",
         color: "purple",
         mood: avatar::Mood::Idle,
+        lively: false,
     };
     let mut rings = row().w_full().flex_wrap().gap(space::L).items_end();
     for (variant, vlabel) in [
@@ -319,6 +320,7 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
             icon: "avatar:201",
             color: "purple",
             mood,
+            lively: false,
         };
         avatars_row = avatars_row.child(
             col()
@@ -342,6 +344,7 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
             icon: "avatar:216",
             color: "purple",
             mood: avatar::Mood::Idle,
+            lively: false,
         };
         avatars_row = avatars_row.child(
             col()

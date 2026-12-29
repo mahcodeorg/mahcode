@@ -413,11 +413,14 @@ fn sprite_stage(size: f32, radius: f32, children: Vec<El>) -> El {
         .shrink_by(0.0)
         .radius(radius)
         .fill(sprite_bg())
+        .clip_x()
         .child(
-            el().absolute(offset, offset)
-                .size(CANONICAL, CANONICAL)
-                .scale(scale)
-                .children(children),
+            el().size(size, size).clip_y().child(
+                el().absolute(offset, offset)
+                    .size(CANONICAL, CANONICAL)
+                    .scale(scale)
+                    .children(children),
+            ),
         )
 }
 
@@ -452,6 +455,7 @@ pub fn living(
     theme: &Theme,
     animate: bool,
     hover_happy: bool,
+    lively: bool,
 ) -> El {
     let active = animate && theme.avatar_motion;
     if !active {
@@ -545,11 +549,16 @@ pub fn living(
         }
         Mood::Happy => {
             if let Some(base) = frame_el("av-base", slug, bytes, Mood::Happy as usize) {
+                let (delay, fps) = if lively {
+                    (0.0, None)
+                } else {
+                    (stagger_delay(index, HAPPY_BOUNCE_SECS), Some(MOTION_FPS))
+                };
                 layers.push(motion_layer(
                     "av-happy",
                     HAPPY_BOUNCE,
-                    0.0,
-                    None,
+                    delay,
+                    fps,
                     vec![base],
                 ));
             }
@@ -604,6 +613,7 @@ pub fn picker(
             theme,
             true,
             true,
+            false,
         );
     }
     if !theme.avatar_motion {
@@ -615,6 +625,7 @@ pub fn picker(
             size,
             radius,
             theme,
+            false,
             false,
             false,
         );

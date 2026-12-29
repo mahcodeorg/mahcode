@@ -38,6 +38,7 @@ fn profile(theme: &Theme) -> El {
         icon: "avatar:201",
         color: "",
         mood: avatar::Mood::Idle,
+        lively: false,
     };
     kit::card(theme).padding(space::M).child(kit::profile(
         theme,

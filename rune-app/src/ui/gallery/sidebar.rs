@@ -14,6 +14,7 @@ fn face(name: &'static str, icon: &'static str, mood: avatar::Mood) -> avatar::F
         icon,
         color: "purple",
         mood,
+        lively: false,
     }
 }
 

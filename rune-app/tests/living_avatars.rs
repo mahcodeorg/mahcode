@@ -25,6 +25,7 @@ fn idle_thinking_sleepy_blink_timing_and_staggered_start() {
                 icon: st.icon,
                 color: "purple",
                 mood: st.mood,
+                lively: false,
             },
             56.0,
             &theme,
@@ -118,6 +119,7 @@ fn reduced_motion_and_static_kinds_do_not_animate() {
                 icon: st.icon,
                 color: "emerald",
                 mood: st.mood,
+                lively: false,
             },
             56.0,
             &theme,
@@ -183,6 +185,7 @@ fn layout_rects_identical_with_motion_on_and_off_and_no_state_updates() {
                     icon: "avatar:201",
                     color: "purple",
                     mood: avatar::Mood::Asking,
+                    lively: false,
                 },
                 56.0,
                 &theme,
@@ -279,6 +282,7 @@ fn idle_avatars_avoid_layers_whole_window_damage_and_cap_fps() {
                     icon,
                     color: "purple",
                     mood: avatar::Mood::Idle,
+                    lively: false,
                 },
                 28.0,
                 &theme,
@@ -368,6 +372,7 @@ fn active_moods_animate_at_display_rate_not_15_fps() {
                 icon: "avatar:200",
                 color: "purple",
                 mood: st.mood,
+                lively: st.mood == avatar::Mood::Happy,
             },
             56.0,
             &theme,
@@ -502,4 +507,90 @@ fn snake_border_animates_without_layers_keeps_outer_size_and_stops_when_paused()
             "{kind:?} must stay still when avatar_motion is false"
         );
     }
+}
+
+#[test]
+fn seventeen_idle_and_two_unread_bots_stay_at_30_fps() {
+    #[derive(Clone, Copy)]
+    struct St {
+        hovered: bool,
+    }
+    fn view(st: &St, _: &mut Cx<St>) -> El {
+        let theme = Theme::new(true);
+        let mut rows = col().w(320.0).gap(4.0);
+        for i in 0..19 {
+            let icon: &'static str = Box::leak(format!("avatar:{}", 200 + i).into_boxed_str());
+            let (mood, lively) = if i == 0 && st.hovered {
+                (avatar::Mood::Happy, true)
+            } else if i >= 17 {
+                (avatar::Mood::Happy, false)
+            } else {
+                (avatar::Mood::Idle, false)
+            };
+            rows = rows.child(row().key(format!("bot-row-{i}")).w_full().h(34.0).child(
+                avatar::view(
+                    avatar::Face {
+                        name: "Bot",
+                        icon,
+                        color: "purple",
+                        mood,
+                        lively,
+                    },
+                    28.0,
+                    &theme,
+                ),
+            ));
+        }
+        col()
+            .w(320.0)
+            .h(900.0)
+            .scroll(rune::ScrollSpec::default())
+            .child(rows)
+    }
+
+    let mut rt = App::new(AppSpec::without_init(
+        "idle17_unread2",
+        (320.0, 900.0),
+        view,
+    ))
+    .init(|| St { hovered: false })
+    .headless_runtime((320.0, 900.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    let mut drawn_frames = 0usize;
+    let secs = 10.0;
+    let vsyncs = (secs * 60.0) as usize;
+    for tick_idx in 1..=vsyncs {
+        let t_vsync = tick_idx as f64 / 60.0;
+        let due = rt.animating() || rt.wake_deadline().is_some_and(|d| d <= t_vsync + 1e-9);
+        if !due {
+            continue;
+        }
+        rt.frame(t_vsync - rt.clock());
+        drawn_frames += 1;
+        assert!(
+            !rt.has_layer_effects_in_chunks(),
+            "idle+unread avatars must not draw layers (t={:.3})",
+            rt.clock()
+        );
+        assert!(
+            !rt.animating(),
+            "idle+unread avatars must not keep animating at display rate: {:?}",
+            rt.animating_reasons()
+        );
+    }
+    let fps = drawn_frames as f64 / secs;
+    assert!(
+        fps <= 30.0 + 1e-6,
+        "requested fps for 17 idle + 2 unread must be <= 30.0, got {fps:.2} ({drawn_frames} frames in {secs}s)"
+    );
+
+    // Hovering one bot switches it to display rate (lively: true) without adding layers.
+    rt.update(|s, _| s.hovered = true);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.animating(), "hovered bot should animate at display rate");
+    assert!(
+        !rt.has_layer_effects_in_chunks(),
+        "hovered bot must not draw layers"
+    );
 }

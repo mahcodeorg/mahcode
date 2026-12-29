@@ -191,6 +191,7 @@ fn name_row(theme: &Theme, form: &ForkDialog) -> El {
             icon: &form.icon,
             color: &form.color,
             mood: avatar::Mood::Idle,
+            lively: false,
         },
         60.0,
         theme,

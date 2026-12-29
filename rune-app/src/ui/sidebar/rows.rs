@@ -264,6 +264,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
         || s.sidebar.focused_bot.as_deref() == Some(bot.id.as_str());
     if active_pointer && bot_face.mood == crate::ui::kit::avatar::Mood::Idle {
         bot_face.mood = crate::ui::kit::avatar::Mood::Happy;
+        bot_face.lively = true;
     }
 
     let mut inner = kit::bot_row(

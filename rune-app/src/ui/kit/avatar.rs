@@ -122,12 +122,15 @@ pub enum Mood {
     Sleepy = 5,
 }
 
-/// Whose picture: the stored icon and colour, and the name for the fallback letter.
+/// Whose picture: the stored icon and colour, the mood, and whether hover/focus drives it.
 pub struct Face<'a> {
     pub name: &'a str,
     pub icon: &'a str,
     pub color: &'a str,
     pub mood: Mood,
+    /// True only while the pointer or keyboard focus is on this bot; drives `Mood::Happy` at
+    /// display rate with delay 0 instead of the staggered 30 fps unread bounce.
+    pub lively: bool,
 }
 
 /// Decodes a strip once and caches all frames in it (`1..=6`) as [`KEPT`]×[`KEPT`] `Pixels`.
@@ -258,6 +261,7 @@ fn render(
                 theme,
                 animate,
                 hover_happy,
+                face.lively,
             );
         }
         if let Some(picture) = pixels(slug, bytes, face.mood as usize) {

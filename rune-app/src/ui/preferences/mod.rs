@@ -401,6 +401,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
                 icon: &draft.icon,
                 color: &bot.color,
                 mood: kit_avatar::Mood::Idle,
+                lively: false,
             },
             32.0,
             theme,
