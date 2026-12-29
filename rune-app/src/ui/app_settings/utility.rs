@@ -747,7 +747,7 @@ pub fn overlays(s: &State, theme: &Theme, width: f32, height: f32, phone: bool) 
             picker_host(),
             kit::picker::Frame {
                 anchor: anchor_key(section),
-                width: if phone { width } else { 480.0 },
+                width: kit::picker::frame_width(width, phone),
                 window_height: height,
                 sheet: phone,
             },

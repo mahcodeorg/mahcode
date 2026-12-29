@@ -242,7 +242,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(overview::dialogs(s, &theme, width, height, reduced_motion))
         .children(preferences::view(s, &theme, width, height))
         .children(preferences::overlays(s, &theme, width, height))
-        .children(app_settings::view(s, &theme, width, height));
+        .children(app_settings::view(s, &theme, width, height))
+        .children(app_settings::overlays(s, &theme, width, height));
     if let Some(dialog) = sidebar::fork::dialog(s, &theme) {
         root = root.child(dialog);
         root = root.children(sidebar::fork::picker(s, &theme, width, height, narrow));
@@ -262,11 +263,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             chat_width -= sidebar::WIDTH;
             chat_width -= s.overview.inset(place);
         }
-        let margin = if narrow {
-            kit::space::M
-        } else {
-            kit::space::XL
-        };
         root = root.child(kit::picker::view(
             &theme,
             &s.picker,
@@ -274,7 +270,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             models::picker_host(),
             kit::picker::Frame {
                 anchor: composer::BOX,
-                width: chat_width.min(chat::COLUMN) - 2.0 * margin,
+                width: kit::picker::frame_width(chat_width, narrow),
                 window_height: height,
                 sheet: narrow,
             },

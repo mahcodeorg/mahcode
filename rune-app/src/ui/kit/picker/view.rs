@@ -14,12 +14,20 @@ use crate::model::picker::{
 use crate::model::types::Model;
 
 const WIDTH: f32 = 820.0;
+/// Matches the message box column so every screen's picker shares the same two-pane width.
+const COLUMN: f32 = 780.0;
 /// Narrower than this the providers are a row of chips above the list.
 const TWO_PANES: f32 = 520.0;
 const HEIGHT: f32 = 560.0;
 const PROVIDERS_WIDTH: f32 = 200.0;
 /// The lowest window that still shows the key hints.
 const HINTS_FROM: f32 = 560.0;
+
+/// Width of the model picker for the given available width, matching the message box.
+pub fn frame_width(available: f32, sheet: bool) -> f32 {
+    let margin = if sheet { space::M } else { space::XL };
+    (available.min(COLUMN) - 2.0 * margin).max(0.0)
+}
 
 pub(super) fn row_key(row: &Row) -> String {
     match row {

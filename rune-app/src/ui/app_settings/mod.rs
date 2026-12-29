@@ -6,7 +6,7 @@ mod general;
 mod keyboard;
 mod utility;
 
-use rune::{El, TextEdit, col, el, row, text};
+use rune::{El, TextEdit, col, row, text};
 
 use super::State;
 use super::kit::picker::PickerState;
@@ -192,19 +192,15 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
         State::close_app_settings,
     );
 
-    let overlay = (active == SettingsSection::Utility)
-        .then(|| utility::overlays(s, theme, width, _height, phone))
-        .flatten();
+    Some(shell)
+}
 
-    Some(match overlay {
-        Some(ov) => el()
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .child(shell)
-            .child(ov),
-        None => shell,
-    })
+pub fn overlays(s: &State, theme: &Theme, width: f32, height: f32) -> Option<El> {
+    if !s.app_settings.open || s.app_settings.section != SettingsSection::Utility {
+        return None;
+    }
+    let phone = width < kit::SETTINGS_PHONE_BREAK;
+    utility::overlays(s, theme, width, height, phone)
 }
 
 fn placeholder(theme: &Theme, meta: SectionMeta, phone: bool) -> El {
