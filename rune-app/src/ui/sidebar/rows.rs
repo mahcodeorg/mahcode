@@ -240,6 +240,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
         BotRowData {
             face: face(bot),
             name: &bot.name,
+            project: None,
             status: status_ref,
             role: role.as_deref(),
             gauge_ratio: gauge.ratio,

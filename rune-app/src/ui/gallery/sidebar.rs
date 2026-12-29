@@ -216,6 +216,7 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                             menu_room: false,
                             face: face(name, icon, mood),
                             name,
+                            project: (id == "waiting").then_some("Garden"),
                             status,
                             role: Some(if id == "russian" {
                                 "Поливает папоротники, подрезает розы и ведёт журнал посадок"

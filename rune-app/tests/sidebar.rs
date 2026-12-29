@@ -10,8 +10,9 @@ use mahcode_app::model::sidebar::worker::{self, Command};
 use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::wire::{Event, ServerMessage, WorkspaceRef};
+use mahcode_app::ui::kit::{self, BotNotice, BotRowData, GaugeTone, Theme, avatar};
 use mahcode_app::ui::{self, Request, State};
-use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{App, AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
 
 const WIDE: (f32, f32) = (1200.0, 1600.0);
@@ -146,6 +147,14 @@ impl Harness {
     /// The height of an element on screen, zero when it is not there.
     fn height(&self, key: &str) -> f32 {
         self.rt.presented(key).map_or(0.0, |(r, _)| r[3])
+    }
+
+    /// Left, top, width and height of an element on screen.
+    fn rect(&self, key: &str) -> [f32; 4] {
+        self.rt
+            .presented(key)
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .0
     }
 
     fn shows(&self, key: &str) -> bool {
@@ -302,4 +311,139 @@ fn live_events_ask_for_what_changed() {
         }));
     });
     assert_eq!(asked(&h), [Want::Sessions]);
+}
+
+#[test]
+fn a_bot_row_has_a_52px_avatar_tile() {
+    let h = Harness::new("sidebar-avatar-tile", WIDE);
+    let tile = h.rect("bot-b1-avatar");
+    assert!((tile[2] - 52.0).abs() < 0.01, "tile width {}", tile[2]);
+    assert!((tile[3] - 52.0).abs() < 0.01, "tile height {}", tile[3]);
+    let text = h.rect("bot-b1-text");
+    let row = h.rect("bot-b1");
+    let tile_mid = tile[1] + tile[3] / 2.0;
+    let text_mid = text[1] + text[3] / 2.0;
+    assert!(
+        (text_mid - tile_mid).abs() <= 1.0,
+        "text centre {text_mid} vs avatar centre {tile_mid}"
+    );
+    assert!(
+        text[1] >= row[1],
+        "text top {} above row top {}",
+        text[1],
+        row[1]
+    );
+    assert!(
+        text[1] + text[3] <= row[1] + row[3],
+        "text bottom {} below row bottom {}",
+        text[1] + text[3],
+        row[1] + row[3]
+    );
+}
+
+#[test]
+fn a_long_bot_name_truncates_and_the_project_chip_stays_inside_the_row() {
+    let long_name = "A bot with a remarkably long name that cannot fit beside its project chip";
+    fn view(theme: &Theme, _: &mut Cx<Theme>) -> El {
+        col().w(320.0).px(16.0).py(16.0).child(kit::bot_row(
+            theme,
+            "chip-row",
+            BotRowData {
+                face: avatar::Face {
+                    name: "Long",
+                    icon: "avatar:200",
+                    color: "purple",
+                    mood: avatar::Mood::Idle,
+                },
+                name: "A bot with a remarkably long name that cannot fit beside its project chip",
+                project: Some("Garden"),
+                status: Some(("Waiting", theme.accent)),
+                role: Some("Waters the ferns"),
+                gauge_ratio: None,
+                gauge_label: "—",
+                gauge_tone: GaugeTone::Ok,
+                model: None,
+                counts: "",
+                ago: "1m ago",
+                notice: BotNotice::None,
+                selected: false,
+                menu_room: false,
+            },
+            |_: &mut ()| {},
+        ))
+    }
+    let mut rt = App::new(AppSpec::without_init("chip-row", (320.0, 160.0), view))
+        .init(move || Theme::new(true))
+        .headless_runtime((320.0, 160.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let name = rt.presented("chip-row-name").expect("name").0;
+    let chip = rt.presented("chip-row-project").expect("project chip").0;
+    let row = rt.presented("chip-row").expect("row").0;
+    let status = rt.presented("chip-row-status").expect("status").0;
+    let shown = rt
+        .element_details("chip-row-name")
+        .and_then(|d| d.displayed_text().map(str::to_owned))
+        .expect("displayed name");
+    assert!(
+        shown.len() < long_name.len(),
+        "name was not truncated: {shown}"
+    );
+    assert!(shown.ends_with('…') || shown.ends_with("..."));
+    assert!(chip[2] <= 96.0 + 0.01, "chip wider than cap: {}", chip[2]);
+    assert!(chip[0] >= row[0] && chip[0] + chip[2] <= row[0] + row[2] + 0.01);
+    assert!(name[0] >= row[0] && name[0] + name[2] <= row[0] + row[2] + 0.01);
+    assert!(name[0] + name[2] <= chip[0], "name runs under the chip");
+    assert!(
+        chip[0] + chip[2] <= status[0] + 0.01,
+        "chip runs under the status"
+    );
+    let facts = rt.presented("chip-row-facts").expect("facts").0;
+    let avatar = rt.presented("chip-row-avatar").expect("avatar").0;
+    assert!(
+        facts[1] + facts[3] <= row[1] + row[3] + 0.01,
+        "facts bottom {} runs past row bottom {}",
+        facts[1] + facts[3],
+        row[1] + row[3]
+    );
+    let text_mid = (name[1] + facts[1] + facts[3]) / 2.0;
+    let avatar_mid = avatar[1] + avatar[3] / 2.0;
+    assert!(
+        (text_mid - avatar_mid).abs() <= 2.0,
+        "text middle {text_mid} vs avatar middle {avatar_mid}"
+    );
+}
+
+#[test]
+fn an_unread_bot_badge_is_28px_and_sits_right_of_the_status() {
+    let mut h = Harness::new("sidebar-unread-badge", WIDE);
+    h.rt.update(|s, _| {
+        s.bots[0].unread = true;
+        s.bots[0].status = "idle".into();
+    });
+    h.settle();
+    let badge = h.rect("bot-b1-badge");
+    assert!((badge[2] - 28.0).abs() < 0.01, "badge width {}", badge[2]);
+    assert!((badge[3] - 28.0).abs() < 0.01, "badge height {}", badge[3]);
+    let status = h.rect("bot-b1-status");
+    assert!(
+        badge[0] >= status[0] + status[2] - 0.01,
+        "badge {badge:?} is not right of status {status:?}"
+    );
+}
+
+#[test]
+fn a_hovered_unread_bot_keeps_the_menu_button_off_its_badge() {
+    let mut h = Harness::new("sidebar-badge-menu", WIDE);
+    h.rt.update(|s, _| {
+        s.bots[0].unread = true;
+        s.bots[0].status = "idle".into();
+        s.sidebar.hovered_bot = Some("b1".into());
+    });
+    h.settle();
+    let badge = h.rect("bot-b1-badge");
+    let menu = h.rect("bot-menu-b1");
+    assert!(
+        badge[0] + badge[2] <= menu[0] + 0.01,
+        "badge {badge:?} runs under the menu button {menu:?}"
+    );
 }
