@@ -342,6 +342,8 @@ pub struct State {
     pub chats: HashMap<String, Chat>,
     /// Rows the person opened.
     pub expanded: HashSet<String>,
+    /// Diff card choices (closed, raw open, show all) and bounded prepared-diff cache.
+    pub diff_ui: super::transcript::diff_card::DiffUiState,
     /// The open chat's unsent text.
     pub draft: TextEdit,
     pub composer_focused: bool,
@@ -392,6 +394,7 @@ impl State {
             sidebar: sidebar::SidebarUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
+            diff_ui: super::transcript::diff_card::DiffUiState::default(),
             draft: TextEdit::default(),
             composer_focused: false,
             drafts: HashMap::new(),
@@ -484,6 +487,7 @@ impl State {
             self.overview.list_open = false;
             self.overview.deleting = None;
             self.picker.open = false;
+            self.diff_ui.clear();
             self.swap_draft(Some(&session_id));
             self.selected = Some(bot_id.to_owned());
         }
@@ -578,6 +582,7 @@ impl State {
         self.swap_draft(None);
         self.selected = None;
         self.managed = None;
+        self.diff_ui.clear();
         self.watch();
     }
 

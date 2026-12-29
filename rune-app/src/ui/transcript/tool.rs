@@ -73,7 +73,18 @@ fn block(theme: &Theme, label: &str, body: &str, color: rune::Color) -> El {
     kit::code_block(theme, &label, &shown, color)
 }
 
-pub fn view(theme: &Theme, key: &str, call: &ToolCall, running: bool, open: bool) -> El {
+pub fn view(
+    s: &State,
+    theme: &Theme,
+    key: &str,
+    call: &ToolCall,
+    running: bool,
+    open: bool,
+    narrow: bool,
+) -> El {
+    if let Some(card) = super::diff_card::try_view(s, theme, key, call, running, narrow) {
+        return card;
+    }
     let mark = if call.is_error {
         (theme.danger, "Failed")
     } else if call.result.is_some() {
