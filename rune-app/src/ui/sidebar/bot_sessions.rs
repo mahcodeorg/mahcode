@@ -84,7 +84,7 @@ pub fn view(s: &State, bot: &Bot, cx: &Ctx<'_>, sessions: &[&Session]) -> Option
         };
 
         let title_el = if working {
-            kit::shimmer(
+            row().grow(1.0).min_w(0.0).center_y().child(kit::shimmer(
                 theme,
                 Shimmer {
                     key: format!("bot-sess-{}-title", session.id),
@@ -95,9 +95,7 @@ pub fn view(s: &State, bot: &Bot, cx: &Ctx<'_>, sessions: &[&Session]) -> Option
                     reduced_motion: cx.reduced_motion,
                 },
                 &title,
-            )
-            .grow(1.0)
-            .min_w(0.0)
+            ))
         } else {
             let (weight, color) = if quota_amber {
                 (400.0, theme.warn)

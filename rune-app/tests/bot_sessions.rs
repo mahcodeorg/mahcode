@@ -226,3 +226,33 @@ fn drag_starting_on_session_row_moves_nothing() {
     assert!((b1_before[1] - b1_after[1]).abs() < 0.5);
     assert!((b2_before[1] - b2_after[1]).abs() < 0.5);
 }
+
+#[test]
+fn working_session_title_is_vertically_centred_and_truncates_before_right_edge() {
+    let h = Harness::new(
+        NARROW_MENU,
+        vec![bot("b1", "Gardener", 1)],
+        vec![session(
+            "s-run",
+            "bs-b1",
+            "Water all the ferns in the greenhouse and prune the climbing roses right now",
+            "running",
+        )],
+        false,
+    );
+
+    let row = h.rect("bot-sess-s-run").expect("running session row");
+    let title = h.rect("bot-sess-s-run-title").expect("shimmering title");
+    let row_cy = row[1] + row[3] * 0.5;
+    let title_cy = title[1] + title[3] * 0.5;
+    assert!(
+        (title_cy - row_cy).abs() <= 1.0,
+        "title vertical centre {title_cy} not within 1 px of row centre {row_cy} (row={row:?}, title={title:?})"
+    );
+    assert!(
+        title[0] + title[2] <= row[0] + row[2] - 8.0 + 0.5,
+        "title right edge {} exceeds row right edge minus 8 ({}) (row={row:?}, title={title:?})",
+        title[0] + title[2],
+        row[0] + row[2] - 8.0
+    );
+}
