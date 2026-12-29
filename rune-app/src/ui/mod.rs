@@ -12,6 +12,7 @@ mod models;
 pub mod overview;
 pub mod preferences;
 mod send;
+pub mod servers;
 pub mod sidebar;
 mod state;
 pub mod time;
@@ -42,7 +43,8 @@ const COMPACTION_HIDE_WAKE: rune::WakeKey = rune::WakeKey::new(0x636d_7068_6964_
 
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut dirty = s.expire_toast(clock, tx);
+    let mut dirty = s.sync_server_error();
+    dirty |= s.expire_toast(clock, tx);
     dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
     dirty |= viewer::poll(s, clock, tx);
@@ -156,7 +158,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(theme.canvas)
-        .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused));
+        .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
+        .on_key_preview(|s: &mut State, ev, _| s.handle_server_shortcut(ev));
 
     if !s.bots_loaded {
         return root
@@ -254,6 +257,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(menu) = sidebar::menu::overlay(s, &theme) {
         root = root.child(menu);
     }
+    root = root.children(servers::overlays(
+        s,
+        &theme,
+        width,
+        height,
+        narrow,
+        reduced_motion,
+    ));
     if let Some(toast) = &s.toast {
         root = root.child(kit::toast_layer(&theme, toast, |st: &mut State| {
             st.dismiss_toast();

@@ -21,7 +21,7 @@ pub use switch::SwitchOutcome;
 
 use super::composer_attachments::{ComposerThumbStore, PendingSend};
 use super::kit::picker::PickerState;
-use super::{app_settings, overview, preferences, sidebar};
+use super::{app_settings, overview, preferences, servers as servers_ui, sidebar};
 use crate::model::api::UtilityModelsPatch;
 use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
 use crate::model::auth::AuthState;
@@ -241,6 +241,8 @@ pub struct State {
     pub app_settings: app_settings::AppSettingsState,
     pub health: Option<HealthInfo>,
     pub sidebar: sidebar::SidebarUi,
+    /// Server bar, menu, and dialog state (persists across `reset_for_server`).
+    pub servers_ui: servers_ui::ServersUi,
     /// By session id.
     pub chats: HashMap<String, Chat>,
     /// Rows the person opened.
@@ -351,6 +353,7 @@ impl State {
             app_settings: app_settings::AppSettingsState::default(),
             health: None,
             sidebar: sidebar::SidebarUi::default(),
+            servers_ui: servers_ui::ServersUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
             diff_ui: super::transcript::diff::DiffUiState::default(),

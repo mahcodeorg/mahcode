@@ -21,6 +21,7 @@ icons! {
     CHEVRON_RIGHT = r#"<path d="M6 4L10 8L6 12"/>"#;
     CHEVRON_DOWN = r#"<path d="M4 6L8 10L12 6"/>"#;
     CHEVRON_UP = r#"<path d="M4 10L8 6L12 10"/>"#;
+    CHEVRONS_UP_DOWN = r#"<path d="M5 6.5L8 3.5L11 6.5M5 9.5L8 12.5L11 9.5"/>"#;
     BACK = r#"<path d="M10 3L5 8L10 13"/>"#;
     OPEN = r#"<path d="M5 11L11 5M6 5H11V10"/>"#;
     BOT = r#"<rect x="3" y="6" width="10" height="7.5" rx="2"/><path d="M8 6V3M6 9.2V10.2M10 9.2V10.2M1.5 9V11M14.5 9V11"/>"#;

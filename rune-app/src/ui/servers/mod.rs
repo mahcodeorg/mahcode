@@ -1,0 +1,314 @@
+//! Server switcher bar, dropdown menu, dialogs, and auth notice.
+
+pub mod bar;
+
+use std::fmt;
+
+use rune::{El, Key, KeyEvent, TextEdit, Tx};
+
+use super::kit::{self, Theme, ToastTone};
+use super::{State, TOKEN_NOT_REMEMBERED, TokenEdit};
+use crate::model::server_rows::server_rows;
+use crate::model::servers::{ServerDraft, Token};
+
+/// Editable state of the Add/Edit server dialog. `Debug` never prints the token text.
+pub struct ServerFormState {
+    pub editing_id: Option<String>,
+    pub is_relay: bool,
+    pub had_saved_token: bool,
+    pub token_removed: bool,
+    pub from_manage: bool,
+    pub notice: Option<String>,
+    pub error: Option<String>,
+    pub name: TextEdit,
+    pub base_url: TextEdit,
+    pub token: TextEdit,
+    pub remember_token: bool,
+}
+
+impl fmt::Debug for ServerFormState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServerFormState")
+            .field("editing_id", &self.editing_id)
+            .field("is_relay", &self.is_relay)
+            .field("had_saved_token", &self.had_saved_token)
+            .field("token_removed", &self.token_removed)
+            .field("from_manage", &self.from_manage)
+            .field("notice", &self.notice)
+            .field("error", &self.error)
+            .field("name", &self.name.text)
+            .field("base_url", &self.base_url.text)
+            .field("token", &"<redacted>")
+            .field("remember_token", &self.remember_token)
+            .finish()
+    }
+}
+
+impl ServerFormState {
+    pub fn for_add(from_manage: bool) -> Self {
+        Self {
+            editing_id: None,
+            is_relay: false,
+            had_saved_token: false,
+            token_removed: false,
+            from_manage,
+            notice: None,
+            error: None,
+            name: TextEdit::default(),
+            base_url: TextEdit::default(),
+            token: TextEdit::default().secure(),
+            remember_token: true,
+        }
+    }
+
+    pub fn for_edit(
+        id: String,
+        name: String,
+        base_url: String,
+        is_relay: bool,
+        has_token: bool,
+        remember_token: bool,
+        notice: Option<String>,
+        from_manage: bool,
+    ) -> Self {
+        Self {
+            editing_id: Some(id),
+            is_relay,
+            had_saved_token: has_token,
+            token_removed: false,
+            from_manage,
+            notice,
+            error: None,
+            name: TextEdit::new(name),
+            base_url: TextEdit::new(base_url),
+            token: TextEdit::default().secure(),
+            remember_token,
+        }
+    }
+
+    /// Computes how the current form state modifies the server's bearer token.
+    pub fn token_edit(&self) -> TokenEdit {
+        if self.token_removed {
+            TokenEdit::Clear
+        } else if !self.token.text.trim().is_empty() {
+            TokenEdit::Set(Token::new(self.token.text.trim().to_owned()))
+        } else {
+            TokenEdit::Keep
+        }
+    }
+
+    pub fn to_draft(&self) -> ServerDraft {
+        let token = if self.token_removed {
+            None
+        } else {
+            let trimmed = self.token.text.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        };
+        ServerDraft {
+            name: self.name.text.clone(),
+            base_url: self.base_url.text.clone(),
+            token,
+            remember_token: self.remember_token,
+        }
+    }
+}
+
+/// UI state for the server switcher, dialogs, and forms. Kept across `reset_for_server`.
+#[derive(Default)]
+pub struct ServersUi {
+    pub menu_open: bool,
+    pub manage_open: bool,
+    pub form: Option<ServerFormState>,
+    pub confirm_remove: Option<(String, String)>,
+    pub connecting_dialog_id: Option<String>,
+}
+
+fn digit_shortcut(ev: &KeyEvent) -> Option<usize> {
+    if ev.mods.shift || ev.mods.alt {
+        return None;
+    }
+    let ch = match &ev.key {
+        Key::Command(c) if ('1'..='9').contains(c) => *c,
+        Key::Text(t) if ev.mods.cmd && t.len() == 1 => {
+            let c = t.chars().next()?;
+            if ('1'..='9').contains(&c) {
+                c
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    Some((ch as u8 - b'1') as usize)
+}
+
+impl State {
+    pub fn has_open_dialog(&self) -> bool {
+        self.servers_ui.form.is_some()
+            || self.servers_ui.manage_open
+            || self.servers_ui.confirm_remove.is_some()
+            || self.confirm_switch.is_some()
+            || self.app_settings.open
+            || self.preferences.session.is_some()
+            || self.sidebar.fork.is_some()
+            || self.overview.list_open
+            || self.overview.deleting.is_some()
+            || self.overview.compaction_live.is_some()
+            || self.overview.context_session.is_some()
+            || self.viewer.is_some()
+    }
+
+    pub fn toggle_server_menu(&mut self) {
+        self.servers_ui.menu_open = !self.servers_ui.menu_open;
+        if self.servers_ui.menu_open {
+            self.load_probe_tokens();
+        }
+    }
+
+    pub fn close_server_menu(&mut self, tx: &mut Tx, restore_focus: bool) {
+        if !self.servers_ui.menu_open {
+            return;
+        }
+        self.servers_ui.menu_open = false;
+        if restore_focus {
+            tx.return_focus(bar::BAR_KEY.to_owned(), tx.by_keys());
+        }
+    }
+
+    pub fn open_add_server_form(&mut self, from_manage: bool) {
+        self.servers_ui.menu_open = false;
+        if from_manage {
+            self.servers_ui.manage_open = false;
+        }
+        self.servers_ui.form = Some(ServerFormState::for_add(from_manage));
+    }
+
+    pub fn open_edit_server_form(&mut self, id: &str, notice: Option<String>, from_manage: bool) {
+        let Some(server) = self.servers.servers.iter().find(|s| s.id == id).cloned() else {
+            return;
+        };
+        self.servers_ui.menu_open = false;
+        if from_manage {
+            self.servers_ui.manage_open = false;
+        }
+        let is_relay = server.is_relay();
+        self.servers_ui.form = Some(ServerFormState::for_edit(
+            server.id,
+            server.name,
+            server.base_url,
+            is_relay,
+            server.has_token,
+            server.remember_token,
+            notice,
+            from_manage,
+        ));
+    }
+
+    pub fn close_server_form(&mut self) {
+        let from_manage = self
+            .servers_ui
+            .form
+            .take()
+            .is_some_and(|form| form.from_manage);
+        if from_manage {
+            self.servers_ui.manage_open = true;
+        }
+    }
+
+    pub fn open_manage_servers(&mut self) {
+        self.servers_ui.menu_open = false;
+        self.servers_ui.manage_open = true;
+        self.load_probe_tokens();
+    }
+
+    pub fn close_manage_servers(&mut self) {
+        self.servers_ui.manage_open = false;
+        self.servers_ui.connecting_dialog_id = None;
+    }
+
+    pub fn handle_server_shortcut(&mut self, ev: &KeyEvent) -> bool {
+        if self.has_open_dialog() {
+            return false;
+        }
+        let Some(idx) = digit_shortcut(ev) else {
+            return false;
+        };
+        let rows = server_rows(self);
+        let Some(row) = rows.get(idx) else {
+            return false;
+        };
+        if !row.id.is_empty() && !row.active {
+            self.connect_to(&row.id);
+            self.sync_server_error();
+        }
+        true
+    }
+
+    /// Surfaces pending `server_error` values as toasts or opens the edit form for a missing token.
+    pub fn sync_server_error(&mut self) -> bool {
+        let mut dirty = false;
+        if let Some(target_id) = self.servers_ui.connecting_dialog_id.clone()
+            && self.active_server_id.as_deref() == Some(target_id.as_str())
+        {
+            self.servers_ui.connecting_dialog_id = None;
+            self.servers_ui.manage_open = false;
+            dirty = true;
+        }
+        if self.servers_ui.form.is_some() || self.servers_ui.manage_open {
+            return dirty;
+        }
+        let Some((id, msg)) = self.server_error.take() else {
+            return dirty;
+        };
+        if msg == TOKEN_NOT_REMEMBERED
+            && !id.is_empty()
+            && self.servers.servers.iter().any(|s| s.id == id)
+        {
+            self.open_edit_server_form(&id, Some(msg), false);
+        } else {
+            self.show_toast(msg, ToastTone::Error);
+        }
+        true
+    }
+}
+
+pub fn confirm_switch_dialog(s: &State, theme: &Theme) -> Option<El> {
+    let (_, count) = s.confirm_switch.as_ref()?;
+    let message = if *count == 1 {
+        "1 attachment that hasn't been sent will be removed.".to_owned()
+    } else {
+        format!("{count} attachments that haven't been sent will be removed.")
+    };
+    Some(kit::confirm(
+        theme,
+        kit::Confirm {
+            key: "confirm-switch-dialog",
+            title: "Switch server?",
+            message,
+            confirm: "Switch",
+            busy: false,
+            error: None,
+        },
+        |st: &mut State| st.confirm_switch = None,
+        |st: &mut State| st.confirm_pending_switch(),
+    ))
+}
+
+/// Overlays rendered at the window root (menu, confirm switch, and dialogs).
+pub fn overlays(
+    s: &State,
+    theme: &Theme,
+    _width: f32,
+    _height: f32,
+    _narrow: bool,
+    reduced_motion: bool,
+) -> Vec<El> {
+    let mut out = Vec::new();
+    if let Some(menu) = bar::menu_overlay(s, theme, reduced_motion) {
+        out.push(menu);
+    }
+    if let Some(confirm) = confirm_switch_dialog(s, theme) {
+        out.push(confirm);
+    }
+    out
+}
