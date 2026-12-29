@@ -12,7 +12,7 @@ mod send;
 pub mod sidebar;
 mod state;
 pub mod time;
-mod transcript;
+pub mod transcript;
 
 use std::rc::Rc;
 

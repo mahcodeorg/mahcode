@@ -109,3 +109,84 @@ fn extract_header_hint_returns_verb_and_path() {
     assert_eq!(verb, DiffVerb::Write);
     assert_eq!(path.as_deref(), Some("src/big.rs"));
 }
+
+#[test]
+fn native_passthrough_unknown_rejection_and_idempotency() {
+    let args = json!({ "path": "a", "old_string": "x", "new_string": "y" });
+    assert_eq!(canonical_diff_tool("edit", &args), Some(("edit", args.clone())));
+    assert_eq!(canonical_diff_tool("mystery", &json!({ "a": 1 })), None);
+
+    let (name1, args1) =
+        canonical_diff_tool("edit_file", &json!({ "Path": "a.rs", "Target": "x", "Replacement": "y" }))
+            .expect("first canonical");
+    let (name2, args2) = canonical_diff_tool(name1, &args1).expect("second canonical");
+    assert_eq!((name1, args1), (name2, args2));
+}
+
+#[test]
+fn claude_code_multiedit_and_write_and_mcp_prefixes() {
+    let (name, args) = canonical_diff_tool(
+        "MultiEdit",
+        &json!({ "file_path": "a.rs", "edits": [{ "old_string": "a", "new_string": "b" }] }),
+    )
+    .expect("MultiEdit");
+    assert_eq!(tool_diff_for(name, &args).unwrap().verb, DiffVerb::Edit);
+
+    let (name, args) =
+        canonical_diff_tool("Write", &json!({ "file_path": "/r/new.rs", "content": "x\ny\n" }))
+            .expect("Write");
+    let diff = tool_diff_for(name, &args).unwrap();
+    assert_eq!(diff.verb, DiffVerb::Write);
+    assert_eq!(diff.files[0].status, crate::model::diff::FileStatus::Added);
+
+    let (name, args) = canonical_diff_tool(
+        "mcp__ag__replace_file_content",
+        &json!({ "TargetFile": "b.ts", "TargetContent": "old", "ReplacementContent": "new" }),
+    )
+    .expect("prefixed replace_file_content");
+    assert_eq!(tool_diff_for(name, &args).unwrap().files[0].path, "b.ts");
+
+    let (name, args) = canonical_diff_tool(
+        "mcp__cc__NotebookEdit",
+        &json!({ "notebook_path": "nb.ipynb", "new_source": "x = 1" }),
+    )
+    .expect("prefixed NotebookEdit");
+    assert_eq!(tool_diff_for(name, &args).unwrap().files[0].path, "nb.ipynb");
+}
+
+#[test]
+fn antigravity_single_edit_multi_replace_and_wrong_types() {
+    let (name, args) = canonical_diff_tool(
+        "edit_file",
+        &json!({ "Path": "/r/STATE.md", "Target": "old line", "Replacement": "new line" }),
+    )
+    .expect("single edit_file");
+    let diff = tool_diff_for(name, &args).unwrap();
+    assert_eq!(diff.files[0].path, "/r/STATE.md");
+    assert_eq!((diff.stats.added, diff.stats.removed), (1, 1));
+
+    let (name, args) = canonical_diff_tool(
+        "multi_replace_file_content",
+        &json!({
+            "TargetFile": "/r/a.ts",
+            "ReplacementChunks": [
+                { "TargetContent": "a", "ReplacementContent": "b" },
+                { "TargetContent": "c", "ReplacementContent": "d" }
+            ]
+        }),
+    )
+    .expect("multi_replace_file_content");
+    assert_eq!(tool_diff_for(name, &args).unwrap().files[0].hunks.len(), 2);
+
+    // Matches web canonical.ts: write_file maps PascalCase Path/Content.
+    let wf = json!({ "Path": "n.txt", "Content": "one\ntwo" });
+    let (name, args) = canonical_diff_tool("write_file", &wf).expect("write_file");
+    assert_eq!(tool_diff_for(name, &args).unwrap().stats.added, 2);
+
+    // Wrong argument types return None instead of panicking.
+    for bad in [json!(null), json!(42), json!([1, 2]), json!("{broken")] {
+        assert!(canonical_diff_tool("edit_file", &bad).is_none());
+        assert!(canonical_diff_tool("write_to_file", &bad).is_none());
+        assert!(canonical_diff_tool("NotebookEdit", &bad).is_none());
+    }
+}

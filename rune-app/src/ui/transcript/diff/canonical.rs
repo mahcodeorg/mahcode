@@ -91,7 +91,7 @@ pub fn canonical_diff_tool(raw_name: &str, args: &Value) -> Option<(&'static str
             let edits = obj
                 .get("ReplacementChunks")
                 .map(normalize_chunks)
-                .unwrap_or_default();
+                .unwrap_or_else(|| Value::Array(Vec::new()));
             Some((
                 "multiedit",
                 json!({
@@ -111,18 +111,14 @@ pub fn canonical_diff_tool(raw_name: &str, args: &Value) -> Option<(&'static str
             ))
         }
         "write_file" => {
-            if let Some(obj) = parse_obj(args)
-                && obj.contains_key("Path")
-            {
-                return Some((
-                    "write",
-                    json!({
-                        "path": obj.get("Path").cloned().unwrap_or(Value::Null),
-                        "content": obj.get("Content").cloned().unwrap_or(Value::String(String::new())),
-                    }),
-                ));
-            }
-            Some(("write", args.clone()))
+            let obj = parse_obj(args)?;
+            Some((
+                "write",
+                json!({
+                    "path": obj.get("Path").cloned().unwrap_or(Value::Null),
+                    "content": obj.get("Content").cloned().unwrap_or(Value::String(String::new())),
+                }),
+            ))
         }
         "edit" | "str_replace" | "replace" => Some(("edit", args.clone())),
         "multiedit" | "multi_edit" => Some(("multiedit", args.clone())),

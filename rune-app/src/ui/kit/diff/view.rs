@@ -214,7 +214,7 @@ fn shared_rows_for(file: &Arc<PreparedFileDiff>, dark: bool) -> SharedRowSpans {
 }
 
 fn build_code_row(
-    idx: usize,
+    key: String,
     row_data: &PreparedRow,
     shared_row: Option<&(Rc<str>, Rc<[Span]>)>,
     m: &RowMetrics,
@@ -222,7 +222,6 @@ fn build_code_row(
     sep_font: &TextStyle,
     inline_sep: bool,
 ) -> El {
-    let key = format!("c-{idx}");
     match row_data {
         PreparedRow::Sep { label } => {
             let mut r = row().key(key).h(ROW_HEIGHT).fill(m.panel).center_y();
@@ -327,7 +326,7 @@ where
     // Background layer fills the full width at any viewport size without inflating scroll width.
     let mut bg_col = col().w_full().py(2.0);
     let mut gutter_col = col().w(gutter_w).shrink_by(0.0).py(2.0);
-    let mut code_col = col().py(2.0).items_start();
+    let mut code_col = col().py(2.0).items_start().selection_group(true);
     let mut sticky_seps: Vec<(usize, String)> = Vec::new();
 
     if virtualize {
@@ -348,13 +347,15 @@ where
         );
         let fc_file = Arc::clone(file);
         let fc_shared = Rc::clone(&shared_rows);
+        let fc_prefix = props.key.to_owned();
+        let fc_key_prefix = props.key.to_owned();
         code_col = code_col.virtual_rows::<S>(
             visible_len,
             ROW_HEIGHT,
-            |_, i| Cow::Owned(format!("c-{i}")),
+            move |_, i| Cow::Owned(format!("{fc_key_prefix}-c-{i}")),
             move |_, i| {
                 build_code_row(
-                    i,
+                    format!("{fc_prefix}-c-{i}"),
                     &fc_file.rows[i],
                     fc_shared[i].as_ref(),
                     &metrics,
@@ -422,7 +423,7 @@ where
                 sticky_seps.push((idx, label.clone()));
             }
             code_col = code_col.child(build_code_row(
-                idx,
+                format!("{}-c-{idx}", props.key),
                 row_data,
                 shared_rows[idx].as_ref(),
                 &metrics,

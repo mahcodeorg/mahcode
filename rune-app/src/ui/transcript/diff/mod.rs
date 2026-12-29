@@ -240,7 +240,9 @@ pub fn try_view(
             st.diff_ui.toggle_raw(&id_raw);
         },
         move |st: &mut State, file_idx, tx: &mut Tx| {
-            tx.keep_on_screen(format!("{k_more}-f{file_idx}-c-{DIFF_PREVIEW_ROWS}"));
+            // Anchor the last visible preview row (already mounted) so the first newly shown
+            // line appears right where the "Show more" button was.
+            tx.keep_on_screen(format!("{k_more}-f{file_idx}-c-{}", DIFF_PREVIEW_ROWS - 1));
             st.diff_ui.expand_file(&id_more, file_idx);
         },
     ))
