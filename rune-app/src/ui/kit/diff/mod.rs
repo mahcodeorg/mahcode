@@ -17,7 +17,7 @@ pub use card::{
 pub use palette::DiffPalette;
 pub use prepare::{MAX_HIGHLIGHT_CHARS, PreparedFileDiff, PreparedRow, TAB_WIDTH, TokenRun};
 pub use view::{
-    DIFF_PREVIEW_LEAD_CONTEXT, DIFF_PREVIEW_ROWS, DIFF_PREVIEW_SKIP_THRESHOLD,
-    DIFF_WHOLE_MAX_ROWS, DiffViewProps, PreviewWindow, ROW_HEIGHT, SHOW_MORE_HEIGHT, diff_view,
-    format_thousands, preview_window,
+    DIFF_PREVIEW_LEAD_CONTEXT, DIFF_PREVIEW_ROWS, DIFF_PREVIEW_SKIP_THRESHOLD, DIFF_WHOLE_MAX_ROWS,
+    DiffViewProps, PreviewWindow, ROW_HEIGHT, SHOW_MORE_HEIGHT, diff_view, format_thousands,
+    preview_window,
 };

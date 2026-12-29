@@ -379,7 +379,12 @@ where
         body = body.child(files_col);
     }
 
-    let mut footer = row().w_full().min_w(0.0).h(footer_h).gap(space::M).center_y();
+    let mut footer = row()
+        .w_full()
+        .min_w(0.0)
+        .h(footer_h)
+        .gap(space::M)
+        .center_y();
     if !is_error && let Some(out) = output_text {
         let preview = first_line_preview(out, FOOTER_OUTPUT_MAX_CHARS);
         footer = footer.child(
@@ -418,7 +423,9 @@ where
     );
     body = body.child(footer);
 
-    if view.raw_open && let Some(raw_args) = data.raw_args.as_deref() {
+    if view.raw_open
+        && let Some(raw_args) = data.raw_args.as_deref()
+    {
         let args_box = col()
             .w_full()
             .min_w(0.0)

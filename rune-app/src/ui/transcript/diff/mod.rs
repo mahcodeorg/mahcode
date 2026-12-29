@@ -11,18 +11,14 @@ use crate::model::diff::DiffStats;
 use crate::model::types::ToolCall;
 use crate::ui::State;
 use crate::ui::kit::Theme;
-use crate::ui::kit::diff::{
-    DiffCardData, DiffCardStatus, DiffCardView, diff_card, preview_window,
-};
+use crate::ui::kit::diff::{DiffCardData, DiffCardStatus, DiffCardView, diff_card, preview_window};
 
 pub mod cache;
 pub mod canonical;
 #[cfg(test)]
 mod canonical_tests;
 
-pub use cache::{
-    DIFF_CACHE_CAP, DIFF_CACHE_MAX_BYTES, DiffCache, DiffLookup, PrefetchItem,
-};
+pub use cache::{DIFF_CACHE_CAP, DIFF_CACHE_MAX_BYTES, DiffCache, DiffLookup, PrefetchItem};
 pub use canonical::is_diff_tool_name;
 
 /// Diff cards open by default in the transcript, matching `DIFF_CARD_DEFAULT_OPEN`.

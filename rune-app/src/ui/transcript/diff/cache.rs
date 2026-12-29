@@ -152,7 +152,11 @@ impl LruMap {
     fn insert(&mut self, key: String, slot: CacheSlot) -> Vec<String> {
         let new_bytes = slot.byte_size();
         if let Some(&idx) = self.index.get(&key) {
-            let old_bytes = self.nodes[idx].as_ref().expect("live node").slot.byte_size();
+            let old_bytes = self.nodes[idx]
+                .as_ref()
+                .expect("live node")
+                .slot
+                .byte_size();
             self.total_bytes = self.total_bytes.saturating_sub(old_bytes) + new_bytes;
             self.nodes[idx].as_mut().expect("live node").slot = slot;
             if self.tail != Some(idx) {
@@ -283,8 +287,8 @@ fn build_entry(
 }
 
 fn cheap_hint(raw_name: &str, args: &Value) -> PendingHint {
-    let (name, canon) = canonical_diff_tool(raw_name, args)
-        .map_or((raw_name, None), |(n, c)| (n, Some(c)));
+    let (name, canon) =
+        canonical_diff_tool(raw_name, args).map_or((raw_name, None), |(n, c)| (n, Some(c)));
     let target = canon.as_ref().unwrap_or(args);
     let (verb, hint_path) = extract_header_hint(name, target);
     let est_lines = estimate_lines(target);
@@ -509,7 +513,8 @@ impl DiffCache {
     }
 
     pub fn is_ready(&self, call_id: &str) -> bool {
-        matches!(self.lru.get(call_id), Some(CacheSlot::Ready(_))) && !self.stale_ids.contains(call_id)
+        matches!(self.lru.get(call_id), Some(CacheSlot::Ready(_)))
+            && !self.stale_ids.contains(call_id)
     }
 
     pub fn sig_count(&self) -> usize {

@@ -608,7 +608,9 @@ where
     }
 
     if win.can_collapse && !props.reduced_motion {
-        body = body.clip_rounded(0.0).animated_height(body_h, Spring::SMOOTH);
+        body = body
+            .clip_rounded(0.0)
+            .animated_height(body_h, Spring::SMOOTH);
     } else {
         body = body.h(body_h);
     }
