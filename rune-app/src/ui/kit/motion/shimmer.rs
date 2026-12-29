@@ -41,26 +41,39 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
         return base;
     }
     let hi_color = spec.highlight.unwrap_or(theme.accent);
-    // Keep window and inner text strictly identical in size using `row()` wrapping the text.
+    // The clipped highlight window is half the text's width with a 0.5 fade on both sides,
+    // creating a soft peak (0 → 1 → 0) with no flat middle.
+    // Because the window is 0.5×W wide, its slide fractions are 2× the text's path:
+    //   window:     [+2.0, 0.0] → [-3.0, 0.0]  (= +1.0×W → -1.5×W)
+    //   upper_text: [-1.0, 0.0] → [+1.5, 0.0]  (= -1.0×W → +1.5×W)
+    // so the letters stay pixel-aligned throughout the 2.2 s loop.
     let upper_text = text(words.to_owned())
         .key(format!("{}-hi", spec.key))
         .font(spec.font)
         .color(hi_color)
-        .truncate()
-        .min_w(0.0)
+        .single_line()
         .looping(LoopSpec::slide(SHIMMER_SECS, [-1.0, 0.0], [1.5, 0.0]).easing(EASE_LINEAR));
-    let window = el()
+    let window = row()
+        .key(format!("{}-win", spec.key))
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .clip_rounded(0.0)
+        .mask_fade_x(0.5, 0.5)
+        .a11y_hidden()
+        .looping(LoopSpec::slide(SHIMMER_SECS, [2.0, 0.0], [-3.0, 0.0]).easing(EASE_LINEAR))
+        .child(upper_text);
+    let overlay = row()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .clip_rounded(0.0)
-        .mask_fade_x(0.32, 0.32)
         .a11y_hidden()
-        .looping(LoopSpec::slide(SHIMMER_SECS, [1.0, 0.0], [-1.5, 0.0]).easing(EASE_LINEAR))
-        .child(upper_text);
+        .child(window)
+        .child(el().grow(1.0).min_w(0.0));
     row()
         .key(spec.key)
         .self_start()
         .min_w(0.0)
         .clip_rounded(0.0)
         .child(base)
-        .child(window)
+        .child(overlay)
 }

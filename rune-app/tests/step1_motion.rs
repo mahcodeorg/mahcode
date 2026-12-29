@@ -200,12 +200,49 @@ fn shimmer_counter_slide_keeps_texts_aligned() {
     for _ in 0..8 {
         let (base_r, _) = rt.presented("sh-base").expect("shimmer base");
         let (hi_r, _) = rt.presented("sh-hi").expect("shimmer highlight");
+        let (win_r, _) = rt.presented("sh-win").expect("shimmer window");
         assert!(
             (base_r[0] - hi_r[0]).abs() < 1.0 && (base_r[1] - hi_r[1]).abs() < 1.0,
             "shimmer letters drifted: base={base_r:?} hi={hi_r:?}"
         );
+        assert!(
+            (win_r[2] - base_r[2] * 0.5).abs() < 1.0,
+            "shimmer window should be half text width: win={} base={}",
+            win_r[2],
+            base_r[2]
+        );
         tick(&mut rt, 0.275);
     }
+}
+
+#[test]
+fn stage_in_drops_old_text_immediately_on_key_change() {
+    fn view(step: &usize, _: &mut Cx<usize>) -> El {
+        let theme = Theme::new(true);
+        col().w(240.0).h(60.0).child(stage_in(
+            &theme,
+            format!("stg-{step}"),
+            &format!("Stage {step}"),
+            14.0,
+            theme.fg,
+            false,
+        ))
+    }
+    let mut rt = App::new(AppSpec::without_init("stage_in", (240.0, 60.0), view))
+        .init(|| 0usize)
+        .headless_runtime((240.0, 60.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    tick(&mut rt, 0.5);
+    assert!(rt.presented("stg-0").is_some(), "initial stage visible");
+
+    rt.update(|step, _| *step = 1);
+    tick(&mut rt, 0.05);
+    assert!(
+        rt.presented("stg-0").is_none(),
+        "old stage must be gone immediately when key changes"
+    );
+    let (_, o1) = rt.presented("stg-1").expect("new stage present");
+    assert!(o1 < 0.9, "new stage should still be fading in, got {o1}");
 }
 
 #[test]

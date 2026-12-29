@@ -1,6 +1,6 @@
 //! One-shot entrance for changing labels (`0.3 s` ease-out, opacity 0→1, `+4 px`→0).
 
-use rune::{Beat, Color, El, Sequence, text};
+use rune::{Beat, Color, El, Sequence, Transition, text};
 
 use super::super::Theme;
 use super::{EASE_OUT_SLIDE, STAGE_IN_SECS, should_animate};
@@ -14,6 +14,7 @@ const STAGE_IN_FRAMES: &[Beat] = &[
 ];
 
 /// Text easing in on `key` change without altering row height.
+/// The old label is removed immediately so only the new text fades in.
 pub fn stage_in(
     theme: &Theme,
     key: impl Into<String>,
@@ -27,7 +28,8 @@ pub fn stage_in(
         .font(theme.text(font_size, 400.0))
         .color(color)
         .truncate()
-        .min_w(0.0);
+        .min_w(0.0)
+        .transition(Transition::none());
     if should_animate(true, reduced_motion) {
         label = label.sequence(Sequence::new(STAGE_IN_FRAMES));
     }
