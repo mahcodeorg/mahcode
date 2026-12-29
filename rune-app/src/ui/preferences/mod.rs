@@ -1,4 +1,4 @@
-//! The bot preferences dialog: shell, navigation, and shared state across all pages.
+//! The bot preferences dialog: shell, navigation, and per-opening isolated session state.
 
 mod actions;
 mod avatar;
@@ -9,7 +9,6 @@ mod schedules;
 mod telegram;
 mod utility;
 
-use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender};
 
 use rune::{El, SecretInput, TextEdit, col, text};
@@ -24,6 +23,7 @@ use crate::model::settings::draft::BotDraft;
 use crate::model::settings::schedule::BuilderState;
 use crate::model::settings::types::{
     BotAccess, Command, PermissionInfo, PersonalTelegramStatus, SchedulePreview, SettingsPage,
+    StampedCommand, StampedReply,
 };
 use crate::model::settings::worker;
 use crate::model::source::Source;
@@ -130,7 +130,7 @@ pub struct PermissionsState {
     pub add_folder_write: bool,
 }
 
-/// Personal Telegram page state. Token lives only in a `SecretInput` and is wiped after submit.
+/// Personal Telegram page state. Token lives only in a `SecretInput` and is wiped on drop/submit.
 pub struct TelegramState {
     pub status: Option<PersonalTelegramStatus>,
     pub loading: bool,
@@ -155,15 +155,18 @@ impl Default for TelegramState {
     }
 }
 
-/// State of the bot preferences dialog.
-pub struct Preferences {
-    pub open: bool,
+/// Everything belonging to one open dialog session. Created fresh on every `open_preferences`
+/// and dropped on close, so no state can ever leak between bots or reopenings.
+pub struct OpenSession {
+    pub generation: u64,
+    pub bot_id: String,
     pub page: SettingsPage,
     pub phone_menu: bool,
-    pub bot_id: Option<String>,
-    pub draft: Option<BotDraft>,
+    pub draft: BotDraft,
     pub fields: GeneralFields,
     pub saving: bool,
+    pub pending_patch: bool,
+    pub pending_mailbox: bool,
     pub error: Option<String>,
     pub confirm_delete: bool,
     pub delete_folder: bool,
@@ -178,19 +181,22 @@ pub struct Preferences {
     pub mailbox: MailboxState,
     pub permissions: PermissionsState,
     pub telegram: TelegramState,
-    commands: Option<Sender<Command>>,
 }
 
-impl Default for Preferences {
-    fn default() -> Preferences {
-        Preferences {
-            open: false,
-            page: SettingsPage::General,
+impl OpenSession {
+    pub fn new(generation: u64, bot: &Bot, page: SettingsPage) -> OpenSession {
+        let draft = BotDraft::from_bot(bot);
+        let fields = GeneralFields::from_draft(&draft);
+        OpenSession {
+            generation,
+            bot_id: bot.id.clone(),
+            page,
             phone_menu: false,
-            bot_id: None,
-            draft: None,
-            fields: GeneralFields::default(),
+            draft,
+            fields,
             saving: false,
+            pending_patch: false,
+            pending_mailbox: false,
             error: None,
             confirm_delete: false,
             delete_folder: false,
@@ -205,19 +211,6 @@ impl Default for Preferences {
             mailbox: MailboxState::default(),
             permissions: PermissionsState::default(),
             telegram: TelegramState::default(),
-            commands: None,
-        }
-    }
-}
-
-impl Preferences {
-    pub fn connect(&mut self, commands: Sender<Command>) {
-        self.commands = Some(commands);
-    }
-
-    pub(super) fn send(&self, cmd: Command) {
-        if let Some(tx) = &self.commands {
-            let _ = tx.send(cmd);
         }
     }
 
@@ -225,66 +218,108 @@ impl Preferences {
         self.saving || self.deleting || self.mailbox.saving
     }
 
-    /// Updates untouched fields when the daemon pushes a fresh bots list while the dialog is open.
+    pub fn sync_draft_from_fields(&mut self) {
+        self.draft.name = self.fields.name.text.clone();
+        self.draft.description = self.fields.description.text.clone();
+        self.draft.belongs_to = self.fields.belongs_to.text.clone();
+        self.draft.instructions = self.fields.instructions.text.clone();
+        self.draft.keep_recent_turns = self.fields.keep_turns.text.clone();
+        self.draft.telegram_emoji = self.fields.telegram_emoji.text.clone();
+    }
+
     pub fn sync_from_bots(&mut self, bots: &[Bot]) {
-        let Some(draft) = self.draft.as_mut() else {
+        let Some(bot) = bots.iter().find(|b| b.id == self.bot_id) else {
             return;
         };
-        let Some(bot) = bots.iter().find(|b| b.id == draft.bot_id) else {
+        let old_name = self.draft.name.clone();
+        let old_desc = self.draft.description.clone();
+        let old_owner = self.draft.belongs_to.clone();
+        let old_inst = self.draft.instructions.clone();
+        let old_turns = self.draft.keep_recent_turns.clone();
+        let old_emoji = self.draft.telegram_emoji.clone();
+        self.draft.sync_from_bot(bot);
+        if self.fields.name.text == old_name && self.draft.name != old_name {
+            self.fields.name = TextEdit::new(self.draft.name.clone());
+        }
+        if self.fields.description.text == old_desc && self.draft.description != old_desc {
+            self.fields.description = TextEdit::new(self.draft.description.clone());
+        }
+        if self.fields.belongs_to.text == old_owner && self.draft.belongs_to != old_owner {
+            self.fields.belongs_to = TextEdit::new(self.draft.belongs_to.clone());
+        }
+        if self.fields.instructions.text == old_inst && self.draft.instructions != old_inst {
+            self.fields.instructions = TextEdit::new(self.draft.instructions.clone());
+        }
+        if self.fields.keep_turns.text == old_turns && self.draft.keep_recent_turns != old_turns {
+            self.fields.keep_turns = TextEdit::new(self.draft.keep_recent_turns.clone());
+        }
+        if self.fields.telegram_emoji.text == old_emoji && self.draft.telegram_emoji != old_emoji {
+            self.fields.telegram_emoji = TextEdit::new(self.draft.telegram_emoji.clone());
+        }
+    }
+}
+
+/// Top-level preferences holder: only the current open session (if any), the monotonic opening
+/// generation counter, and the background command channel.
+#[derive(Default)]
+pub struct Preferences {
+    pub session: Option<OpenSession>,
+    next_generation: u64,
+    commands: Option<Sender<StampedCommand>>,
+}
+
+impl Preferences {
+    pub fn connect(&mut self, commands: Sender<StampedCommand>) {
+        self.commands = Some(commands);
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.session.is_some()
+    }
+
+    pub fn busy(&self) -> bool {
+        self.session.as_ref().is_some_and(OpenSession::busy)
+    }
+
+    pub(super) fn next_gen(&mut self) -> u64 {
+        self.next_generation = self.next_generation.wrapping_add(1);
+        self.next_generation
+    }
+
+    pub(super) fn send(&self, cmd: Command) {
+        let Some(ses) = &self.session else {
             return;
         };
-        let old_name = draft.name.clone();
-        let old_desc = draft.description.clone();
-        let old_owner = draft.belongs_to.clone();
-        let old_inst = draft.instructions.clone();
-        let old_turns = draft.keep_recent_turns.clone();
-        let old_emoji = draft.telegram_emoji.clone();
-        draft.sync_from_bot(bot);
-        if self.fields.name.text == old_name && draft.name != old_name {
-            self.fields.name = TextEdit::new(draft.name.clone());
+        if let Some(tx) = &self.commands {
+            let _ = tx.send(StampedCommand {
+                generation: ses.generation,
+                command: cmd,
+            });
         }
-        if self.fields.description.text == old_desc && draft.description != old_desc {
-            self.fields.description = TextEdit::new(draft.description.clone());
-        }
-        if self.fields.belongs_to.text == old_owner && draft.belongs_to != old_owner {
-            self.fields.belongs_to = TextEdit::new(draft.belongs_to.clone());
-        }
-        if self.fields.instructions.text == old_inst && draft.instructions != old_inst {
-            self.fields.instructions = TextEdit::new(draft.instructions.clone());
-        }
-        if self.fields.keep_turns.text == old_turns && draft.keep_recent_turns != old_turns {
-            self.fields.keep_turns = TextEdit::new(draft.keep_recent_turns.clone());
-        }
-        if self.fields.telegram_emoji.text == old_emoji && draft.telegram_emoji != old_emoji {
-            self.fields.telegram_emoji = TextEdit::new(draft.telegram_emoji.clone());
+    }
+
+    pub fn sync_from_bots(&mut self, bots: &[Bot]) {
+        if let Some(ses) = self.session.as_mut() {
+            ses.sync_from_bots(bots);
         }
     }
 
     pub fn sync_draft_from_fields(&mut self) {
-        if let Some(draft) = self.draft.as_mut() {
-            draft.name = self.fields.name.text.clone();
-            draft.description = self.fields.description.text.clone();
-            draft.belongs_to = self.fields.belongs_to.text.clone();
-            draft.instructions = self.fields.instructions.text.clone();
-            draft.keep_recent_turns = self.fields.keep_turns.text.clone();
-            draft.telegram_emoji = self.fields.telegram_emoji.text.clone();
+        if let Some(ses) = self.session.as_mut() {
+            ses.sync_draft_from_fields();
         }
-    }
-
-    pub fn permissions_map(&self) -> BTreeMap<String, bool> {
-        self.draft
-            .as_ref()
-            .map(|d| d.permissions.clone())
-            .unwrap_or_default()
     }
 }
 
 /// Runs any queued preference commands synchronously (for tests and fixtures).
 #[allow(dead_code)]
-pub fn serve_all(state: &mut State, rx: &Receiver<Command>, source: &Source) {
-    while let Ok(cmd) = rx.try_recv() {
-        let reply = worker::execute(source, cmd);
-        state.apply_preferences(reply);
+pub fn serve_all(state: &mut State, rx: &Receiver<StampedCommand>, source: &Source) {
+    while let Ok(stamped) = rx.try_recv() {
+        let reply = worker::execute(source, stamped.command);
+        state.apply_preferences(StampedReply {
+            generation: stamped.generation,
+            reply,
+        });
     }
 }
 
@@ -343,12 +378,10 @@ fn nav_items(draft: &BotDraft, has_mailbox: bool) -> Vec<NavItem<'static, Settin
 }
 
 pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
-    if !s.preferences.open {
-        return None;
-    }
-    let draft = s.preferences.draft.as_ref()?;
-    let bot = s.bots.iter().find(|b| b.id == draft.bot_id)?;
-    let busy = s.preferences.busy();
+    let ses = s.preferences.session.as_ref()?;
+    let draft = &ses.draft;
+    let bot = s.bots.iter().find(|b| b.id == ses.bot_id)?;
+    let busy = ses.busy();
     let display_name = if draft.name.trim().is_empty() {
         bot.name.as_str()
     } else {
@@ -385,36 +418,33 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
                 ),
         );
 
-    let items = nav_items(draft, s.preferences.mailbox.supported);
+    let items = nav_items(draft, ses.mailbox.supported);
     let groups = [NavGroup {
         heading: None,
         items: &items,
     }];
 
     let mut content = col().w_full().gap(kit::space::L);
-    if let Some(err) = &s.preferences.error {
+    if let Some(err) = &ses.error {
         content = content.child(kit::notice(theme, "prefs-error", Tone::Danger, err.clone()));
     }
     content = content.child(
         col()
-            .key(format!("prefs-page-{:?}", s.preferences.page))
+            .key(format!("prefs-page-{:?}", ses.page))
             .w_full()
-            .child(match s.preferences.page {
-                SettingsPage::General => general::view(s, bot, draft, theme),
-                SettingsPage::Avatar => avatar::view(s, bot, draft, theme),
-                SettingsPage::Utility => utility::view(s, draft, theme),
-                SettingsPage::Schedules => schedules::view(s, bot, theme),
-                SettingsPage::Permissions => permissions::view(s, bot, draft, theme),
-                SettingsPage::Mailbox => mailbox::view(s, bot, theme),
-                SettingsPage::Telegram => telegram::view(s, bot, draft, theme),
+            .child(match ses.page {
+                SettingsPage::General => general::view(ses, bot, draft, theme),
+                SettingsPage::Avatar => avatar::view(ses, bot, draft, theme),
+                SettingsPage::Utility => utility::view(s, ses, draft, theme),
+                SettingsPage::Schedules => schedules::view(ses, bot, theme),
+                SettingsPage::Permissions => permissions::view(ses, bot, draft, theme),
+                SettingsPage::Mailbox => mailbox::view(ses, bot, theme),
+                SettingsPage::Telegram => telegram::view(ses, bot, draft, theme),
             }),
     );
 
-    let dirty = draft.is_dirty() || s.preferences.mailbox.edited;
-    let done_only = matches!(
-        s.preferences.page,
-        SettingsPage::Schedules | SettingsPage::Mailbox
-    ) && !dirty;
+    let dirty = draft.is_dirty() || ses.mailbox.edited;
+    let done_only = matches!(ses.page, SettingsPage::Schedules | SettingsPage::Mailbox) && !dirty;
     let can_save = !busy && draft.validation_error().is_none() && dirty;
     let footer = kit::save_footer(
         theme,
@@ -422,7 +452,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
             key: "prefs",
             done_only,
             can_save,
-            saving: s.preferences.saving || s.preferences.mailbox.saving,
+            saving: ses.saving || ses.mailbox.saving,
             busy,
             save_label: "Save settings",
         },
@@ -431,41 +461,44 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
     );
 
     let phone = width < kit::SETTINGS_PHONE_BREAK;
-    let shell = kit::settings_shell(
+    Some(kit::settings_shell(
         theme,
         SettingsShell {
             key: "prefs",
             aria_label: "Bot settings",
             header,
             groups: &groups,
-            active: s.preferences.page,
+            active: ses.page,
             phone,
-            phone_menu: s.preferences.phone_menu,
+            phone_menu: ses.phone_menu,
             phone_context: display_name,
             close_disabled: busy,
             footer: Some(footer),
             content,
         },
         |s: &mut State, page| s.select_preferences_page(page),
-        |s: &mut State| s.preferences.phone_menu = true,
+        |s: &mut State| {
+            if let Some(ses) = s.preferences.session.as_mut() {
+                ses.phone_menu = true;
+            }
+        },
         State::close_preferences,
-    );
-    Some(shell)
+    ))
 }
 
 /// Overlays rendered above the preferences dialog (schedules editor / delete confirm, utility picker).
 pub fn overlays(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
-    if !s.preferences.open {
+    let Some(ses) = s.preferences.session.as_ref() else {
         return Vec::new();
-    }
+    };
     let mut out = Vec::new();
-    if let Some(ov) = schedules::overlays(s, theme) {
+    if let Some(ov) = schedules::overlays(ses, theme) {
         out.push(ov);
     }
-    if s.preferences.utility_picker.open {
+    if ses.utility_picker.open {
         out.push(kit::picker::view(
             theme,
-            &s.preferences.utility_picker,
+            &ses.utility_picker,
             utility::picker_data(s),
             utility::picker_host(),
             kit::picker::Frame {

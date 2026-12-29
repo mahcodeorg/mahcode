@@ -1,6 +1,8 @@
 //! The Permissions page (personal bots only): lock-to-folder switch with unlock confirmation,
 //! shared folders list + add/remove, access-request sender choice, and permission switches.
 
+use super::OpenSession;
+
 use rune::{El, col, row, text};
 
 use crate::model::settings::draft::{BotDraft, is_locked, toggle_permission};
@@ -15,8 +17,8 @@ const UNLOCK_WARNING: &str = "Unlocked, this bot can read and change any file yo
 const COMMANDS_NOTE: &str = "With commands allowed, the file limits cannot hold.";
 const NEEDS_UNLOCK_NOTE: &str = "No effect while locked. Needs the lock off.";
 
-pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
-    let ps = &s.preferences.permissions;
+pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
+    let ps = &ses.permissions;
     let locked = is_locked(&draft.permissions);
     let mut out = col().w_full().gap(space::L).child(kit::section_header(
         theme,
@@ -75,11 +77,18 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                     "prefs-perm-lock",
                     LOCK_LABEL,
                     locked,
-                    s.preferences.saving || blocked,
+                    ses.saving || blocked,
                     move |s: &mut State| {
                         if locked {
-                            s.preferences.permissions.unlock_asking = true;
-                        } else if let Some(d) = s.preferences.draft.as_mut() {
+                            s.preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .permissions
+                                .unlock_asking = true;
+                        } else if let Some(d) =
+                            s.preferences.session.as_mut().map(|ses| &mut ses.draft)
+                        {
                             d.permissions = toggle_permission(
                                 &d.permissions,
                                 &items_for_lock,
@@ -125,7 +134,12 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                                         "Keep it locked",
                                         Look::Quiet,
                                         |s: &mut State| {
-                                            s.preferences.permissions.unlock_asking = false;
+                                            s.preferences
+                                                .session
+                                                .as_mut()
+                                                .unwrap()
+                                                .permissions
+                                                .unlock_asking = false;
                                         },
                                     ))
                                     .child(kit::small_button(
@@ -135,8 +149,18 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                                         "Unlock",
                                         Look::Danger,
                                         move |s: &mut State| {
-                                            s.preferences.permissions.unlock_asking = false;
-                                            if let Some(d) = s.preferences.draft.as_mut() {
+                                            s.preferences
+                                                .session
+                                                .as_mut()
+                                                .unwrap()
+                                                .permissions
+                                                .unlock_asking = false;
+                                            if let Some(d) = s
+                                                .preferences
+                                                .session
+                                                .as_mut()
+                                                .map(|ses| &mut ses.draft)
+                                            {
                                                 d.permissions = toggle_permission(
                                                     &d.permissions,
                                                     &items_for_unlock,
@@ -154,7 +178,7 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                 && !blocked
                 && let Some(access) = &ps.access
             {
-                lock_col = lock_col.child(folder_access(s, bot, access, theme));
+                lock_col = lock_col.child(folder_access(ses, bot, access, theme));
             }
             rows.push(lock_col);
             continue;
@@ -193,9 +217,9 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                 &format!("prefs-perm-{}", item.key),
                 &item.label,
                 on,
-                s.preferences.saving || blocked || waiting,
+                ses.saving || blocked || waiting,
                 move |s: &mut State| {
-                    if let Some(d) = s.preferences.draft.as_mut() {
+                    if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                         d.permissions =
                             toggle_permission(&d.permissions, &items_for_toggle, &key, !on);
                     }
@@ -208,12 +232,12 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
 }
 
 fn folder_access(
-    s: &State,
+    ses: &OpenSession,
     bot: &Bot,
     access: &crate::model::settings::types::BotAccess,
     theme: &Theme,
 ) -> El {
-    let ps = &s.preferences.permissions;
+    let ps = &ses.permissions;
     let bot_id = bot.id.clone();
     let mut section = col()
         .w_full()
@@ -297,7 +321,12 @@ fn folder_access(
                         &icons::CLOSE,
                         "Remove folder",
                         move |s: &mut State| {
-                            s.preferences.permissions.access_busy = true;
+                            s.preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .permissions
+                                .access_busy = true;
                             s.preferences.send(Command::RemoveFolder {
                                 bot_id: rm_bot.clone(),
                                 folder_id: rm_id.clone(),
@@ -334,7 +363,15 @@ fn folder_access(
                         error: false,
                         max_len: None,
                     },
-                    |s: &mut State| &mut s.preferences.permissions.add_folder_path,
+                    |s: &mut State| {
+                        &mut s
+                            .preferences
+                            .session
+                            .as_mut()
+                            .unwrap()
+                            .permissions
+                            .add_folder_path
+                    },
                     |_, _| {},
                 ))
                 .child(kit::checkbox_row(
@@ -345,8 +382,18 @@ fn folder_access(
                     write,
                     ps.access_busy,
                     |s: &mut State| {
-                        s.preferences.permissions.add_folder_write =
-                            !s.preferences.permissions.add_folder_write;
+                        s.preferences
+                            .session
+                            .as_mut()
+                            .unwrap()
+                            .permissions
+                            .add_folder_write = !s
+                            .preferences
+                            .session
+                            .as_mut()
+                            .unwrap()
+                            .permissions
+                            .add_folder_write;
                     },
                 ))
                 .child(
@@ -361,7 +408,12 @@ fn folder_access(
                                 Look::Accent,
                                 move |s: &mut State| {
                                     if !path_val.is_empty() {
-                                        s.preferences.permissions.access_busy = true;
+                                        s.preferences
+                                            .session
+                                            .as_mut()
+                                            .unwrap()
+                                            .permissions
+                                            .access_busy = true;
                                         s.preferences.send(Command::AddFolder {
                                             bot_id: add_bot.clone(),
                                             path: path_val.clone(),
@@ -379,8 +431,19 @@ fn folder_access(
                             "Cancel",
                             Look::Quiet,
                             |s: &mut State| {
-                                s.preferences.permissions.add_folder_open = false;
-                                s.preferences.permissions.add_folder_path.clear();
+                                s.preferences
+                                    .session
+                                    .as_mut()
+                                    .unwrap()
+                                    .permissions
+                                    .add_folder_open = false;
+                                s.preferences
+                                    .session
+                                    .as_mut()
+                                    .unwrap()
+                                    .permissions
+                                    .add_folder_path
+                                    .clear();
                             },
                         )),
                 ),
@@ -392,7 +455,14 @@ fn folder_access(
             Some(&icons::PLUS),
             "Add folder",
             Look::Quiet,
-            |s: &mut State| s.preferences.permissions.add_folder_open = true,
+            |s: &mut State| {
+                s.preferences
+                    .session
+                    .as_mut()
+                    .unwrap()
+                    .permissions
+                    .add_folder_open = true
+            },
         ));
     }
 

@@ -5,8 +5,12 @@ use std::sync::mpsc::{self, Receiver};
 
 use mahcode_app::loader;
 use mahcode_app::model::overview::api;
+use mahcode_app::model::overview::types::{Automation, Mailbox, MailboxInfo};
 use mahcode_app::model::overview::worker::{Command as OvCommand, Message};
-use mahcode_app::model::settings::types::{Command as PrefCommand, Refusal, Reply as PrefReply};
+use mahcode_app::model::settings::types::{
+    BotAccess, Command as PrefCommand, PersonalTelegramStatus, Refusal, Reply as PrefReply,
+    SchedulePreview, StampedCommand, StampedReply,
+};
 use mahcode_app::model::source::Source;
 use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Runtime};
@@ -15,44 +19,61 @@ use serde_json::{Value, json};
 const WIDE: (f32, f32) = (1440.0, 900.0);
 const PHONE: (f32, f32) = (360.0, 800.0);
 
-fn fixtures(name: &str, personal: bool) -> Source {
+fn fixtures(name: &str, bots: Value) -> Source {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let write = |file: &str, body: Value| {
         std::fs::write(dir.join(file), body.to_string()).unwrap();
     };
-    let bot = if personal {
-        json!({
+    write("bots.json", bots);
+    write("m_s1.json", json!([]));
+    write("m_s2.json", json!([]));
+    write("sessions.json", json!([]));
+    Source::Fixtures(dir)
+}
+
+fn single_bot(personal: bool) -> Value {
+    if personal {
+        json!([{
             "id": "b1", "session_id": "s1", "name": "Gardener", "icon": "avatar:201",
             "status": "idle", "kind": "personal", "folder": "/tmp/fake-gardener",
             "folder_created": true, "auto_compact_tokens": null, "keep_recent_turns": 3
-        })
+        }])
     } else {
-        json!({
+        json!([{
             "id": "b1", "session_id": "s1", "name": "Builder", "icon": "avatar:202",
             "status": "idle", "kind": "project", "telegram_enabled": false,
             "auto_compact_tokens": 300000, "keep_recent_turns": 3
-        })
-    };
-    write("bots.json", json!([bot]));
-    write("m_s1.json", json!([]));
-    write("sessions.json", json!([]));
-    Source::Fixtures(dir)
+        }])
+    }
+}
+
+fn two_project_bots() -> Value {
+    json!([
+        {
+            "id": "a", "session_id": "s1", "name": "Alpha", "icon": "avatar:201",
+            "status": "idle", "kind": "project", "auto_compact_tokens": 300000, "keep_recent_turns": 3
+        },
+        {
+            "id": "b", "session_id": "s2", "name": "Beta", "icon": "avatar:202",
+            "status": "idle", "kind": "project", "auto_compact_tokens": 300000, "keep_recent_turns": 3
+        }
+    ])
 }
 
 struct Harness {
     rt: Runtime<State>,
     requests: Receiver<Request>,
     ov_rx: Receiver<OvCommand>,
-    pref_rx: Receiver<PrefCommand>,
+    pref_rx: Receiver<StampedCommand>,
     source: Source,
-    pref_cmds: Vec<PrefCommand>,
+    pref_cmds: Vec<StampedCommand>,
 }
 
 impl Harness {
-    fn new(name: &str, size: (f32, f32), personal: bool) -> Harness {
-        let source = fixtures(name, personal);
+    fn new(name: &str, size: (f32, f32), bots: Value, select: &str) -> Harness {
+        let source = fixtures(name, bots);
         let (send, requests) = mpsc::channel();
         let (ov_tx, ov_rx) = mpsc::channel();
         let (pref_tx, pref_rx) = mpsc::channel();
@@ -74,7 +95,7 @@ impl Harness {
             pref_cmds: Vec::new(),
         };
         h.serve();
-        h.click("bot-b1");
+        h.click(select);
         h
     }
 
@@ -109,82 +130,96 @@ impl Harness {
         self.rt.click(key);
         self.serve();
     }
+
+    fn deliver(&mut self, generation: u64, reply: PrefReply) {
+        self.rt
+            .update(|state, _| state.apply_preferences(StampedReply { generation, reply }));
+        self.settle();
+    }
 }
 
 #[test]
 fn gear_button_opens_dialog_clean_and_save_disabled() {
-    let mut h = Harness::new("prefs_clean_open", WIDE, true);
+    let mut h = Harness::new("prefs_clean_open", WIDE, single_bot(true), "bot-b1");
     h.click("overview-settings");
-    assert!(h.rt.state.preferences.open);
-    let draft = h.rt.state.preferences.draft.as_ref().unwrap();
-    assert!(!draft.is_dirty(), "clean bot must not start dirty");
-    assert!(!draft.can_save());
+    let ses = h.rt.state.preferences.session.as_ref().unwrap();
+    assert!(!ses.draft.is_dirty(), "clean bot must not start dirty");
+    assert!(!ses.draft.can_save());
     h.pref_cmds.clear();
     h.click("prefs-save");
     assert!(
         !h.pref_cmds
             .iter()
-            .any(|c| matches!(c, PrefCommand::PatchBot { .. }))
+            .any(|c| matches!(c.command, PrefCommand::PatchBot { .. }))
     );
 }
 
 #[test]
 fn picking_avatar_sends_minimal_patch_and_error_keeps_draft() {
-    let mut h = Harness::new("prefs_avatar_save", WIDE, true);
+    let mut h = Harness::new("prefs_avatar_save", WIDE, single_bot(true), "bot-b1");
     h.click("overview-settings");
+    let opening = h.rt.state.preferences.session.as_ref().unwrap().generation;
     h.click("prefs-nav-0-1"); // Avatar page
     h.click("prefs-avatar-avatar:205");
     h.pref_cmds.clear();
     h.click("prefs-save");
 
-    let patch = h.pref_cmds.iter().find_map(|c| match c {
+    let patch = h.pref_cmds.iter().find_map(|c| match &c.command {
         PrefCommand::PatchBot { patch, .. } => Some(patch.clone()),
         _ => None,
     });
     assert_eq!(patch, Some(json!({ "icon": "avatar:205" })));
 
-    h.rt.update(|state, _| {
-        state.apply_preferences(PrefReply::BotPatched {
+    h.deliver(
+        opening,
+        PrefReply::BotPatched {
             bot_id: "b1".into(),
             result: Err(Refusal {
                 status: 500,
                 code: None,
                 message: "Database locked".into(),
             }),
-        });
-    });
-    h.settle();
-    assert!(h.rt.state.preferences.open);
-    assert_eq!(
-        h.rt.state.preferences.error.as_deref(),
-        Some("Database locked")
+        },
     );
-    assert_eq!(
-        h.rt.state.preferences.draft.as_ref().unwrap().icon,
-        "avatar:205"
-    );
+    let ses = h.rt.state.preferences.session.as_ref().unwrap();
+    assert_eq!(ses.error.as_deref(), Some("Database locked"));
+    assert_eq!(ses.draft.icon, "avatar:205");
 }
 
 #[test]
 fn delete_confirmation_includes_folder_choice_for_personal_bot() {
-    let mut h = Harness::new("prefs_delete_confirm", WIDE, true);
+    let mut h = Harness::new("prefs_delete_confirm", WIDE, single_bot(true), "bot-b1");
     h.click("overview-settings");
     for _ in 0..12 {
         h.rt.wheel(700.0, 400.0, -240.0);
     }
     h.settle();
     h.click("prefs-delete-open");
-    assert!(h.rt.state.preferences.confirm_delete);
+    assert!(
+        h.rt.state
+            .preferences
+            .session
+            .as_ref()
+            .unwrap()
+            .confirm_delete
+    );
     for _ in 0..6 {
         h.rt.wheel(700.0, 400.0, -240.0);
     }
     h.settle();
     h.click("prefs-delete-folder");
-    assert!(h.rt.state.preferences.delete_folder);
+    assert!(
+        h.rt.state
+            .preferences
+            .session
+            .as_ref()
+            .unwrap()
+            .delete_folder
+    );
     h.pref_cmds.clear();
     h.click("prefs-delete-confirm");
     assert!(h.pref_cmds.iter().any(|c| matches!(
-        c,
+        &c.command,
         PrefCommand::DeleteBot {
             bot_id,
             delete_folder: true,
@@ -194,52 +229,324 @@ fn delete_confirmation_includes_folder_choice_for_personal_bot() {
 
 #[test]
 fn phone_switches_between_page_list_and_chosen_page() {
-    let mut h = Harness::new("prefs_phone_nav", PHONE, true);
+    let mut h = Harness::new("prefs_phone_nav", PHONE, single_bot(true), "bot-b1");
     h.click("overview-toggle");
     h.click("overview-settings");
-    assert!(h.rt.state.preferences.open);
-    assert!(!h.rt.state.preferences.phone_menu);
+    let ses = h.rt.state.preferences.session.as_ref().unwrap();
+    assert!(!ses.phone_menu);
 
     h.click("prefs-phone-back");
-    assert!(h.rt.state.preferences.phone_menu);
+    assert!(h.rt.state.preferences.session.as_ref().unwrap().phone_menu);
 
     h.click("prefs-nav-0-2"); // Utility model
-    assert!(!h.rt.state.preferences.phone_menu);
+    let ses = h.rt.state.preferences.session.as_ref().unwrap();
+    assert!(!ses.phone_menu);
     assert_eq!(
-        h.rt.state.preferences.page,
+        ses.page,
         mahcode_app::model::settings::SettingsPage::Utility
     );
 }
 
 #[test]
 fn switch_and_checkbox_toggle_by_click() {
-    let mut h = Harness::new("prefs_switch_click", WIDE, true);
+    let mut h = Harness::new("prefs_switch_click", WIDE, single_bot(true), "bot-b1");
     h.click("overview-settings");
     let before =
         h.rt.state
             .preferences
-            .draft
+            .session
             .as_ref()
             .unwrap()
+            .draft
             .context_enabled;
     h.click("prefs-keep-context");
     let after =
         h.rt.state
             .preferences
-            .draft
+            .session
             .as_ref()
             .unwrap()
+            .draft
             .context_enabled;
     assert_ne!(before, after);
 
     h.pref_cmds.clear();
     h.click("prefs-private-switch");
     assert!(h.pref_cmds.iter().any(|c| matches!(
-        c,
+        &c.command,
         PrefCommand::SetPrivate {
             bot_id,
             is_private: true,
             ..
         } if bot_id == "b1"
     )));
+}
+
+#[test]
+fn mailbox_edits_do_not_leak_between_bots() {
+    let mut h = Harness::new("prefs_no_leak", WIDE, two_project_bots(), "bot-a");
+    h.click("overview-settings");
+    let gen_a = h.rt.state.preferences.session.as_ref().unwrap().generation;
+    h.deliver(
+        gen_a,
+        PrefReply::MailboxLoaded {
+            bot_id: "a".into(),
+            result: Ok(MailboxInfo {
+                mailbox: Some(Mailbox {
+                    enabled: false,
+                    file: "docs/A.md".into(),
+                    ..Default::default()
+                }),
+                email: Some("dev@example.com".into()),
+                suggested_file: None,
+            }),
+        },
+    );
+    // Open Agent mailbox tab on Alpha and toggle it on.
+    h.click("prefs-nav-0-4");
+    h.click("prefs-mb-enabled");
+    assert!(
+        h.rt.state
+            .preferences
+            .session
+            .as_ref()
+            .unwrap()
+            .mailbox
+            .edited
+    );
+    // Cancel Alpha's dialog.
+    h.click("prefs-cancel");
+    assert!(h.rt.state.preferences.session.is_none());
+
+    // Open Beta, change avatar, save.
+    h.click("bot-b");
+    h.click("overview-settings");
+    assert!(
+        !h.rt
+            .state
+            .preferences
+            .session
+            .as_ref()
+            .unwrap()
+            .mailbox
+            .edited,
+        "Beta must start with a fresh mailbox state"
+    );
+    h.click("prefs-nav-0-1");
+    h.click("prefs-avatar-avatar:206");
+    h.pref_cmds.clear();
+    h.click("prefs-save");
+    assert!(
+        !h.pref_cmds
+            .iter()
+            .any(|c| matches!(c.command, PrefCommand::SaveMailbox { .. })),
+        "Beta save must never send Alpha's mailbox"
+    );
+    assert!(h.pref_cmds.iter().any(|c| matches!(
+        &c.command,
+        PrefCommand::PatchBot { bot_id, patch }
+        if bot_id == "b" && patch == &json!({ "icon": "avatar:206" })
+    )));
+}
+
+#[test]
+fn stale_replies_from_previous_opening_are_dropped() {
+    let mut h = Harness::new("prefs_stale_replies", WIDE, two_project_bots(), "bot-a");
+    h.click("overview-settings");
+    let gen_a = h.rt.state.preferences.session.as_ref().unwrap().generation;
+    h.click("prefs-cancel");
+
+    h.click("bot-b");
+    h.click("overview-settings");
+    let gen_b = h.rt.state.preferences.session.as_ref().unwrap().generation;
+    assert_ne!(gen_a, gen_b);
+
+    // Deliver late replies of every kind from Alpha's opening.
+    h.deliver(
+        gen_a,
+        PrefReply::Access {
+            bot_id: "a".into(),
+            result: Ok(BotAccess::default()),
+        },
+    );
+    h.deliver(
+        gen_a,
+        PrefReply::MailboxLoaded {
+            bot_id: "a".into(),
+            result: Ok(MailboxInfo {
+                mailbox: Some(Mailbox {
+                    enabled: true,
+                    file: "STALE.md".into(),
+                    ..Default::default()
+                }),
+                email: None,
+                suggested_file: None,
+            }),
+        },
+    );
+    h.deliver(
+        gen_a,
+        PrefReply::MailboxSaved {
+            bot_id: "a".into(),
+            result: Err(Refusal {
+                status: 409,
+                code: Some("mailbox_in_use".into()),
+                message: "Stale conflict".into(),
+            }),
+        },
+    );
+    h.deliver(
+        gen_a,
+        PrefReply::SchedulesLoaded {
+            bot_id: "a".into(),
+            result: Ok(vec![Automation {
+                id: "stale-sched".into(),
+                name: "Stale".into(),
+                ..Default::default()
+            }]),
+        },
+    );
+    h.deliver(
+        gen_a,
+        PrefReply::SchedulePreviewed {
+            seq: 0,
+            result: Ok(SchedulePreview {
+                valid: true,
+                description: Some("Stale".into()),
+                ..Default::default()
+            }),
+        },
+    );
+    h.deliver(
+        gen_a,
+        PrefReply::Telegram {
+            result: Ok(PersonalTelegramStatus {
+                state: "connected".into(),
+                ..Default::default()
+            }),
+            connect: false,
+        },
+    );
+    h.deliver(
+        gen_a,
+        PrefReply::PrivateSet {
+            bot_id: "a".into(),
+            result: Err(Refusal {
+                status: 500,
+                code: None,
+                message: "Stale private err".into(),
+            }),
+        },
+    );
+
+    // Beta's dialog must be completely untouched.
+    let ses = h.rt.state.preferences.session.as_ref().unwrap();
+    assert_eq!(ses.bot_id, "b");
+    assert!(ses.mailbox.info.is_none());
+    assert!(ses.mailbox.taken_by.is_none());
+    assert!(ses.schedules.items.is_empty());
+    assert!(ses.permissions.access.is_none());
+    assert!(ses.telegram.status.is_none());
+    assert!(ses.private_error.is_none());
+
+    // BotPatched for Alpha still updates state.bots, without closing Beta's dialog.
+    let mut updated_a = h.rt.state.bots[0].clone();
+    updated_a.name = "Alpha Renamed".into();
+    h.deliver(
+        gen_a,
+        PrefReply::BotPatched {
+            bot_id: "a".into(),
+            result: Ok(updated_a),
+        },
+    );
+    assert!(
+        h.rt.state
+            .bots
+            .iter()
+            .any(|b| b.id == "a" && b.name == "Alpha Renamed")
+    );
+    assert_eq!(
+        h.rt.state.preferences.session.as_ref().unwrap().bot_id,
+        "b",
+        "Beta dialog must stay open"
+    );
+}
+
+#[test]
+fn saving_bot_and_mailbox_waits_for_both_and_keeps_error_on_partial_failure() {
+    let mut h = Harness::new("prefs_save_both", WIDE, two_project_bots(), "bot-a");
+    h.click("overview-settings");
+    let opening = h.rt.state.preferences.session.as_ref().unwrap().generation;
+    h.deliver(
+        opening,
+        PrefReply::MailboxLoaded {
+            bot_id: "a".into(),
+            result: Ok(MailboxInfo {
+                mailbox: Some(Mailbox {
+                    enabled: false,
+                    file: "docs/A.md".into(),
+                    ..Default::default()
+                }),
+                email: Some("dev@example.com".into()),
+                suggested_file: None,
+            }),
+        },
+    );
+    // Edit avatar AND mailbox.
+    h.click("prefs-nav-0-1");
+    h.click("prefs-avatar-avatar:208");
+    h.click("prefs-nav-0-4");
+    h.click("prefs-mb-enabled");
+    h.pref_cmds.clear();
+    h.click("prefs-save");
+
+    assert!(
+        h.pref_cmds
+            .iter()
+            .any(|c| matches!(c.command, PrefCommand::PatchBot { .. }))
+    );
+    assert!(
+        h.pref_cmds
+            .iter()
+            .any(|c| matches!(c.command, PrefCommand::SaveMailbox { .. }))
+    );
+
+    // Patch succeeds FIRST while mailbox save is still running: dialog MUST stay open.
+    let mut updated = h.rt.state.bots[0].clone();
+    updated.icon = "avatar:208".into();
+    h.deliver(
+        opening,
+        PrefReply::BotPatched {
+            bot_id: "a".into(),
+            result: Ok(updated),
+        },
+    );
+    assert!(
+        h.rt.state.preferences.session.is_some(),
+        "dialog must wait for mailbox save"
+    );
+
+    // Mailbox save fails: stay open on Mailbox page, show error, keep mailbox edited, bot stays saved.
+    h.deliver(
+        opening,
+        PrefReply::MailboxSaved {
+            bot_id: "a".into(),
+            result: Err(Refusal {
+                status: 500,
+                code: None,
+                message: "Git remote unreachable".into(),
+            }),
+        },
+    );
+    let ses = h.rt.state.preferences.session.as_ref().unwrap();
+    assert_eq!(
+        ses.page,
+        mahcode_app::model::settings::SettingsPage::Mailbox
+    );
+    assert_eq!(ses.mailbox.error.as_deref(), Some("Git remote unreachable"));
+    assert!(ses.mailbox.edited);
+    assert!(
+        !ses.draft.is_dirty(),
+        "already-saved bot patch must not be resent"
+    );
 }

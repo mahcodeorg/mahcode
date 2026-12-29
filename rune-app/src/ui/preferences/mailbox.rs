@@ -1,6 +1,8 @@
 //! The Agent mailbox page (project bots only): watch toggle, file, instructions, branch,
 //! takeover notice on conflict, git email warning, and live status with Check now.
 
+use super::OpenSession;
+
 use rune::{El, col, row, text};
 
 use crate::model::settings::types::Command;
@@ -8,9 +10,9 @@ use crate::model::types::Bot;
 use crate::ui::State;
 use crate::ui::kit::{self, Look, TextFieldCb, Theme, Tone, icons, size, space};
 
-pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
-    let mb = &s.preferences.mailbox;
-    let busy = s.preferences.busy();
+pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
+    let mb = &ses.mailbox;
+    let busy = ses.busy();
     let bot_id = bot.id.clone();
 
     let mut out = col().w_full().gap(space::L).child(kit::section_header(
@@ -57,8 +59,8 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                 "Move it to this bot",
                 Look::Quiet,
                 |s: &mut State| {
-                    s.preferences.mailbox.take_over = true;
-                    s.preferences.mailbox.edited = true;
+                    s.preferences.session.as_mut().unwrap().mailbox.take_over = true;
+                    s.preferences.session.as_mut().unwrap().mailbox.edited = true;
                 },
             ));
         }
@@ -95,9 +97,9 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                 mb.enabled,
                 busy,
                 |s: &mut State| {
-                    s.preferences.mailbox.enabled = !s.preferences.mailbox.enabled;
-                    s.preferences.mailbox.edited = true;
-                    s.preferences.mailbox.error = None;
+                    s.preferences.session.as_mut().unwrap().mailbox.enabled = !s.preferences.session.as_mut().unwrap().mailbox.enabled;
+                    s.preferences.session.as_mut().unwrap().mailbox.edited = true;
+                    s.preferences.session.as_mut().unwrap().mailbox.error = None;
                 },
             ),
             col()
@@ -121,11 +123,11 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                         error: false,
                         max_len: None,
                     },
-                    |s: &mut State| &mut s.preferences.mailbox.file,
+                    |s: &mut State| &mut s.preferences.session.as_mut().unwrap().mailbox.file,
                     |s, _| {
-                        s.preferences.mailbox.edited = true;
-                        s.preferences.mailbox.taken_by = None;
-                        s.preferences.mailbox.take_over = false;
+                        s.preferences.session.as_mut().unwrap().mailbox.edited = true;
+                        s.preferences.session.as_mut().unwrap().mailbox.taken_by = None;
+                        s.preferences.session.as_mut().unwrap().mailbox.take_over = false;
                     },
                 ))
                 .child(
@@ -169,9 +171,9 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                                 .w_full()
                                 .min_h(64.0)
                                 .max_h(160.0)
-                                .on_edit(|s: &mut State| &mut s.preferences.mailbox.instructions)
+                                .on_edit(|s: &mut State| &mut s.preferences.session.as_mut().unwrap().mailbox.instructions)
                                 .on_input_change(|s: &mut State, _| {
-                                    s.preferences.mailbox.edited = true;
+                                    s.preferences.session.as_mut().unwrap().mailbox.edited = true;
                                 }),
                         ),
                 )
@@ -196,8 +198,8 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                         error: false,
                         max_len: None,
                     },
-                    |s: &mut State| &mut s.preferences.mailbox.branch,
-                    |s, _| s.preferences.mailbox.edited = true,
+                    |s: &mut State| &mut s.preferences.session.as_mut().unwrap().mailbox.branch,
+                    |s, _| s.preferences.session.as_mut().unwrap().mailbox.edited = true,
                 ))),
             ),
         ],
@@ -286,7 +288,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                         "Check now",
                         Look::Quiet,
                         move |s: &mut State| {
-                            s.preferences.mailbox.checking = true;
+                            s.preferences.session.as_mut().unwrap().mailbox.checking = true;
                             s.preferences.send(Command::CheckMailbox {
                                 bot_id: bot_id.clone(),
                             });

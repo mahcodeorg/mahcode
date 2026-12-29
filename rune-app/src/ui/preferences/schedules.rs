@@ -3,6 +3,7 @@
 
 use rune::{El, TextEdit, col, row, text};
 
+use super::{OpenSession, ScheduleEditor};
 use crate::model::overview::types::Automation;
 use crate::model::settings::schedule::{
     BuilderState, IntervalUnit, SCHEDULE_NAME_MAX, ScheduleMode, schedule_detail,
@@ -14,7 +15,6 @@ use crate::ui::kit::{
     self, Confirm, Dialog, Look, Select, SelectOption, TextFieldCb, Theme, Tone, icons, radius,
     size, space,
 };
-use crate::ui::preferences::ScheduleEditor;
 
 const MODE_OPTS: &[SelectOption<'static>] = &[
     SelectOption {
@@ -121,7 +121,15 @@ fn new_editor(editing: Option<&Automation>) -> ScheduleEditor {
 }
 
 fn sync_and_preview(s: &mut State) {
-    let Some(ed) = s.preferences.schedules.editor.as_mut() else {
+    let Some(ed) = s
+        .preferences
+        .session
+        .as_mut()
+        .unwrap()
+        .schedules
+        .editor
+        .as_mut()
+    else {
         return;
     };
     ed.builder.every = ed.every.text.clone();
@@ -145,7 +153,7 @@ fn sync_and_preview(s: &mut State) {
 }
 
 fn save_editor(s: &mut State) {
-    let Some(bot_id) = s.preferences.bot_id.clone() else {
+    let Some(bot_id) = s.preferences.session.as_ref().map(|ses| ses.bot_id.clone()) else {
         return;
     };
     let project_id = s
@@ -154,7 +162,15 @@ fn save_editor(s: &mut State) {
         .find(|b| b.id == bot_id)
         .map(|b| b.details.project_id.clone())
         .unwrap_or_default();
-    let Some(ed) = s.preferences.schedules.editor.as_mut() else {
+    let Some(ed) = s
+        .preferences
+        .session
+        .as_mut()
+        .unwrap()
+        .schedules
+        .editor
+        .as_mut()
+    else {
         return;
     };
     if ed.saving {
@@ -204,8 +220,8 @@ fn save_editor(s: &mut State) {
     s.preferences.send(cmd);
 }
 
-pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
-    let sc = &s.preferences.schedules;
+pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
+    let sc = &ses.schedules;
     let add_btn = kit::small_button(
         theme,
         "prefs-sched-add",
@@ -213,7 +229,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
         "Add schedule",
         Look::Accent,
         |s: &mut State| {
-            s.preferences.schedules.editor = Some(new_editor(None));
+            s.preferences.session.as_mut().unwrap().schedules.editor = Some(new_editor(None));
             sync_and_preview(s);
         },
     )
@@ -297,7 +313,8 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                 item.enabled,
                 busy,
                 move |s: &mut State| {
-                    s.preferences.schedules.busy_id = Some(toggle_id.clone());
+                    s.preferences.session.as_mut().unwrap().schedules.busy_id =
+                        Some(toggle_id.clone());
                     s.preferences.send(Command::UpdateSchedule {
                         bot_id: bot_id.clone(),
                         id: toggle_id.clone(),
@@ -323,7 +340,8 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                     &icons::PENCIL,
                     "Edit schedule",
                     move |s: &mut State| {
-                        s.preferences.schedules.editor = Some(new_editor(Some(&edit_item)));
+                        s.preferences.session.as_mut().unwrap().schedules.editor =
+                            Some(new_editor(Some(&edit_item)));
                         sync_and_preview(s);
                     },
                 )
@@ -336,7 +354,8 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                     &icons::PLAY,
                     "Run now",
                     move |s: &mut State| {
-                        s.preferences.schedules.busy_id = Some(run_id.clone());
+                        s.preferences.session.as_mut().unwrap().schedules.busy_id =
+                            Some(run_id.clone());
                         s.preferences.send(Command::RunSchedule {
                             bot_id: run_bot.clone(),
                             id: run_id.clone(),
@@ -352,7 +371,12 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
                     &icons::TRASH,
                     "Delete schedule",
                     move |s: &mut State| {
-                        s.preferences.schedules.deleting_id = Some(del_id.clone());
+                        s.preferences
+                            .session
+                            .as_mut()
+                            .unwrap()
+                            .schedules
+                            .deleting_id = Some(del_id.clone());
                     },
                 )
                 .disabled(busy),
@@ -419,10 +443,9 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme) -> El {
 }
 
 /// Optional overlay dialogs owned by the Schedules page (editor modal and delete confirmation).
-pub fn overlays(s: &State, theme: &Theme) -> Option<El> {
-    if let Some(del_id) = &s.preferences.schedules.deleting_id {
-        let name = s
-            .preferences
+pub fn overlays(ses: &OpenSession, theme: &Theme) -> Option<El> {
+    if let Some(del_id) = &ses.schedules.deleting_id {
+        let name = ses
             .schedules
             .items
             .iter()
@@ -430,7 +453,7 @@ pub fn overlays(s: &State, theme: &Theme) -> Option<El> {
             .map(|a| a.name.clone())
             .unwrap_or_else(|| "this schedule".to_owned());
         let id = del_id.clone();
-        let bot_id = s.preferences.bot_id.clone().unwrap_or_default();
+        let bot_id = ses.bot_id.clone();
         return Some(kit::confirm(
             theme,
             Confirm {
@@ -438,12 +461,19 @@ pub fn overlays(s: &State, theme: &Theme) -> Option<El> {
                 title: "Delete schedule",
                 message: format!("Permanently delete \"{name}\"? This cannot be undone."),
                 confirm: "Delete",
-                busy: s.preferences.schedules.busy_id.is_some(),
+                busy: ses.schedules.busy_id.is_some(),
                 error: None,
             },
-            |s: &mut State| s.preferences.schedules.deleting_id = None,
+            |s: &mut State| {
+                s.preferences
+                    .session
+                    .as_mut()
+                    .unwrap()
+                    .schedules
+                    .deleting_id = None
+            },
             move |s: &mut State| {
-                s.preferences.schedules.busy_id = Some(id.clone());
+                s.preferences.session.as_mut().unwrap().schedules.busy_id = Some(id.clone());
                 s.preferences.send(Command::DeleteSchedule {
                     bot_id: bot_id.clone(),
                     id: id.clone(),
@@ -451,7 +481,7 @@ pub fn overlays(s: &State, theme: &Theme) -> Option<El> {
             },
         ));
     }
-    let ed = s.preferences.schedules.editor.as_ref()?;
+    let ed = ses.schedules.editor.as_ref()?;
     let title = if ed.editing_id.is_some() {
         "Edit schedule"
     } else {
@@ -509,7 +539,16 @@ pub fn overlays(s: &State, theme: &Theme) -> Option<El> {
                                 max_len: Some(SCHEDULE_NAME_MAX),
                             },
                             |s: &mut State| {
-                                &mut s.preferences.schedules.editor.as_mut().unwrap().name
+                                &mut s
+                                    .preferences
+                                    .session
+                                    .as_mut()
+                                    .unwrap()
+                                    .schedules
+                                    .editor
+                                    .as_mut()
+                                    .unwrap()
+                                    .name
                             },
                             |_, _| {},
                         ))
@@ -540,7 +579,15 @@ pub fn overlays(s: &State, theme: &Theme) -> Option<El> {
                             ed.enabled,
                             ed.saving,
                             |s: &mut State| {
-                                if let Some(ed) = s.preferences.schedules.editor.as_mut() {
+                                if let Some(ed) = s
+                                    .preferences
+                                    .session
+                                    .as_mut()
+                                    .unwrap()
+                                    .schedules
+                                    .editor
+                                    .as_mut()
+                                {
                                     ed.enabled = !ed.enabled;
                                 }
                             },
@@ -583,7 +630,16 @@ pub fn overlays(s: &State, theme: &Theme) -> Option<El> {
                                 .min_h(100.0)
                                 .max_h(180.0)
                                 .on_edit(|s: &mut State| {
-                                    &mut s.preferences.schedules.editor.as_mut().unwrap().prompt
+                                    &mut s
+                                        .preferences
+                                        .session
+                                        .as_mut()
+                                        .unwrap()
+                                        .schedules
+                                        .editor
+                                        .as_mut()
+                                        .unwrap()
+                                        .prompt
                                 }),
                         ),
                 )
@@ -615,7 +671,7 @@ pub fn overlays(s: &State, theme: &Theme) -> Option<El> {
                 None,
                 "Cancel",
                 Look::Quiet,
-                |s: &mut State| s.preferences.schedules.editor = None,
+                |s: &mut State| s.preferences.session.as_mut().unwrap().schedules.editor = None,
             )
             .h(32.0)
             .disabled(ed.saving),
@@ -648,7 +704,7 @@ pub fn overlays(s: &State, theme: &Theme) -> Option<El> {
             body,
             footer: Some(footer),
         },
-        |s: &mut State| s.preferences.schedules.editor = None,
+        |s: &mut State| s.preferences.session.as_mut().unwrap().schedules.editor = None,
     ))
 }
 
@@ -677,12 +733,28 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                         error: false,
                     },
                     |s: &mut State| {
-                        if let Some(ed) = s.preferences.schedules.editor.as_mut() {
+                        if let Some(ed) = s
+                            .preferences
+                            .session
+                            .as_mut()
+                            .unwrap()
+                            .schedules
+                            .editor
+                            .as_mut()
+                        {
                             ed.mode_open = !ed.mode_open;
                         }
                     },
                     |s: &mut State, idx| {
-                        if let Some(ed) = s.preferences.schedules.editor.as_mut() {
+                        if let Some(ed) = s
+                            .preferences
+                            .session
+                            .as_mut()
+                            .unwrap()
+                            .schedules
+                            .editor
+                            .as_mut()
+                        {
                             ed.builder.mode =
                                 ScheduleMode::ALL[idx.min(ScheduleMode::ALL.len() - 1)];
                             ed.mode_open = false;
@@ -702,7 +774,18 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                         error: false,
                         max_len: None,
                     },
-                    |s: &mut State| &mut s.preferences.schedules.editor.as_mut().unwrap().timezone,
+                    |s: &mut State| {
+                        &mut s
+                            .preferences
+                            .session
+                            .as_mut()
+                            .unwrap()
+                            .schedules
+                            .editor
+                            .as_mut()
+                            .unwrap()
+                            .timezone
+                    },
                     |s, _| sync_and_preview(s),
                 ))),
         );
@@ -726,7 +809,18 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                             error: false,
                             max_len: Some(4),
                         },
-                        |s: &mut State| &mut s.preferences.schedules.editor.as_mut().unwrap().every,
+                        |s: &mut State| {
+                            &mut s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                                .unwrap()
+                                .every
+                        },
                         |s, _| sync_and_preview(s),
                     )))
                     .child(kit::select(
@@ -741,12 +835,28 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                             error: false,
                         },
                         |s: &mut State| {
-                            if let Some(ed) = s.preferences.schedules.editor.as_mut() {
+                            if let Some(ed) = s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                            {
                                 ed.unit_open = !ed.unit_open;
                             }
                         },
                         |s: &mut State, idx| {
-                            if let Some(ed) = s.preferences.schedules.editor.as_mut() {
+                            if let Some(ed) = s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                            {
                                 ed.builder.unit =
                                     IntervalUnit::ALL[idx.min(IntervalUnit::ALL.len() - 1)];
                                 ed.unit_open = false;
@@ -775,7 +885,15 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                         .role("checkbox")
                         .label(format!("Day {label}"))
                         .on_press(move |s: &mut State| {
-                            if let Some(ed) = s.preferences.schedules.editor.as_mut() {
+                            if let Some(ed) = s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                            {
                                 ed.builder.days[i] = !ed.builder.days[i];
                             }
                             sync_and_preview(s);
@@ -804,7 +922,18 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                             error: false,
                             max_len: Some(5),
                         },
-                        |s: &mut State| &mut s.preferences.schedules.editor.as_mut().unwrap().time,
+                        |s: &mut State| {
+                            &mut s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                                .unwrap()
+                                .time
+                        },
                         |s, _| sync_and_preview(s),
                     )))
                     .child(days_row),
@@ -828,12 +957,28 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                             error: false,
                         },
                         |s: &mut State| {
-                            if let Some(ed) = s.preferences.schedules.editor.as_mut() {
+                            if let Some(ed) = s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                            {
                                 ed.weekday_open = !ed.weekday_open;
                             }
                         },
                         |s: &mut State, idx| {
-                            if let Some(ed) = s.preferences.schedules.editor.as_mut() {
+                            if let Some(ed) = s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                            {
                                 ed.builder.weekday = idx.min(6);
                                 ed.weekday_open = false;
                             }
@@ -852,7 +997,18 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                             error: false,
                             max_len: Some(5),
                         },
-                        |s: &mut State| &mut s.preferences.schedules.editor.as_mut().unwrap().time,
+                        |s: &mut State| {
+                            &mut s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                                .unwrap()
+                                .time
+                        },
                         |s, _| sync_and_preview(s),
                     ))),
             );
@@ -875,7 +1031,16 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                             max_len: Some(2),
                         },
                         |s: &mut State| {
-                            &mut s.preferences.schedules.editor.as_mut().unwrap().month_day
+                            &mut s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                                .unwrap()
+                                .month_day
                         },
                         |s, _| sync_and_preview(s),
                     )))
@@ -891,7 +1056,18 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                             error: false,
                             max_len: Some(5),
                         },
-                        |s: &mut State| &mut s.preferences.schedules.editor.as_mut().unwrap().time,
+                        |s: &mut State| {
+                            &mut s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .schedules
+                                .editor
+                                .as_mut()
+                                .unwrap()
+                                .time
+                        },
                         |s, _| sync_and_preview(s),
                     ))),
             );
@@ -909,7 +1085,18 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                     error: false,
                     max_len: None,
                 },
-                |s: &mut State| &mut s.preferences.schedules.editor.as_mut().unwrap().once_at,
+                |s: &mut State| {
+                    &mut s
+                        .preferences
+                        .session
+                        .as_mut()
+                        .unwrap()
+                        .schedules
+                        .editor
+                        .as_mut()
+                        .unwrap()
+                        .once_at
+                },
                 |s, _| sync_and_preview(s),
             ));
         }
@@ -926,7 +1113,18 @@ fn builder_box(ed: &ScheduleEditor, build_err: Option<&str>, theme: &Theme) -> E
                     error: false,
                     max_len: None,
                 },
-                |s: &mut State| &mut s.preferences.schedules.editor.as_mut().unwrap().cron_expr,
+                |s: &mut State| {
+                    &mut s
+                        .preferences
+                        .session
+                        .as_mut()
+                        .unwrap()
+                        .schedules
+                        .editor
+                        .as_mut()
+                        .unwrap()
+                        .cron_expr
+                },
                 |s, _| sync_and_preview(s),
             ));
         }

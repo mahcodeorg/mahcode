@@ -2,6 +2,8 @@
 //! - For project bots: enable switch, important events switch, emoji field.
 //! - For personal bots: connection status, masked token field (`rune::secret_input`), invite/cancel/unpair.
 
+use super::OpenSession;
+
 use rune::{El, col, row, secret_input, text};
 
 use crate::model::settings::draft::BotDraft;
@@ -10,16 +12,16 @@ use crate::model::types::Bot;
 use crate::ui::State;
 use crate::ui::kit::{self, Look, TextField, Theme, Tone, radius, size, space};
 
-pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
+pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
     if draft.personal {
-        personal_view(s, bot, theme)
+        personal_view(ses, bot, theme)
     } else {
-        project_view(s, bot, draft, theme)
+        project_view(ses, bot, draft, theme)
     }
 }
 
-fn project_view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
-    let p = &s.preferences;
+fn project_view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
+    let p = ses;
     let group = kit::settings_group(
         theme,
         "Messages",
@@ -35,7 +37,7 @@ fn project_view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                 draft.telegram_enabled,
                 p.saving,
                 |s: &mut State| {
-                    if let Some(d) = s.preferences.draft.as_mut() {
+                    if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                         d.telegram_enabled = !d.telegram_enabled;
                     }
                 },
@@ -50,7 +52,7 @@ fn project_view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                 draft.telegram_important,
                 p.saving || !draft.telegram_enabled,
                 |s: &mut State| {
-                    if let Some(d) = s.preferences.draft.as_mut() {
+                    if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                         d.telegram_important = !d.telegram_important;
                     }
                 },
@@ -71,7 +73,15 @@ fn project_view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                         max_len: Some(16),
                         mono: false,
                         disabled: p.saving,
-                        edit: |s: &mut State| &mut s.preferences.fields.telegram_emoji,
+                        edit: |s: &mut State| {
+                            &mut s
+                                .preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .fields
+                                .telegram_emoji
+                        },
                         changed: |s: &mut State, _| s.preferences.sync_draft_from_fields(),
                     },
                 ))),
@@ -90,8 +100,8 @@ fn project_view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
         .child(group)
 }
 
-fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
-    let tg = &s.preferences.telegram;
+fn personal_view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
+    let tg = &ses.telegram;
     let mut out = col().w_full().gap(space::L).child(kit::section_header(
         theme,
         "Telegram",
@@ -163,7 +173,7 @@ fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
                                     .grow(1.0)
                                     .min_w(0.0)
                                     .on_secret_edit(|s: &mut State| {
-                                        &mut s.preferences.telegram.token
+                                        &mut s.preferences.session.as_mut().unwrap().telegram.token
                                     }),
                             ),
                     )
@@ -176,12 +186,12 @@ fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
                                 if tg.busy { "Connecting…" } else { "Connect" },
                                 Look::Accent,
                                 |s: &mut State| {
-                                    let token = s.preferences.telegram.token.expose_secret(|t| t.to_owned());
+                                    let token = s.preferences.session.as_mut().unwrap().telegram.token.expose_secret(|t| t.to_owned());
                                     // Clear from UI memory immediately before dispatching.
-                                    s.preferences.telegram.token.clear();
+                                    s.preferences.session.as_mut().unwrap().telegram.token.clear();
                                     if !token.trim().is_empty() {
-                                        s.preferences.telegram.busy = true;
-                                        s.preferences.telegram.connect_error = None;
+                                        s.preferences.session.as_mut().unwrap().telegram.busy = true;
+                                        s.preferences.session.as_mut().unwrap().telegram.connect_error = None;
                                         s.preferences.send(Command::ConnectTelegram {
                                             token: token.trim().to_owned(),
                                         });
@@ -221,7 +231,7 @@ fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
                         enabled,
                         tg.busy,
                         move |s: &mut State| {
-                            s.preferences.telegram.busy = true;
+                            s.preferences.session.as_mut().unwrap().telegram.busy = true;
                             s.preferences
                                 .send(Command::SetTelegramEnabled { enabled: !enabled });
                         },
@@ -233,7 +243,7 @@ fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
                         "Disconnect",
                         Look::Quiet,
                         |s: &mut State| {
-                            s.preferences.telegram.busy = true;
+                            s.preferences.session.as_mut().unwrap().telegram.busy = true;
                             s.preferences.send(Command::DisconnectTelegram);
                         },
                     )),
@@ -266,7 +276,14 @@ fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
                         None,
                         "Unpair",
                         Look::Danger,
-                        |s: &mut State| s.preferences.telegram.unpair_confirm = true,
+                        |s: &mut State| {
+                            s.preferences
+                                .session
+                                .as_mut()
+                                .unwrap()
+                                .telegram
+                                .unpair_confirm = true
+                        },
                     )),
             );
             if tg.unpair_confirm {
@@ -296,7 +313,14 @@ fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
                                     None,
                                     "Cancel",
                                     Look::Quiet,
-                                    |s: &mut State| s.preferences.telegram.unpair_confirm = false,
+                                    |s: &mut State| {
+                                        s.preferences
+                                            .session
+                                            .as_mut()
+                                            .unwrap()
+                                            .telegram
+                                            .unpair_confirm = false
+                                    },
                                 ))
                                 .child(kit::small_button(
                                     theme,
@@ -305,7 +329,8 @@ fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
                                     "Confirm unpair",
                                     Look::Danger,
                                     move |s: &mut State| {
-                                        s.preferences.telegram.busy = true;
+                                        s.preferences.session.as_mut().unwrap().telegram.busy =
+                                            true;
                                         s.preferences.send(Command::UnpairTelegram {
                                             bot_id: unpair_id.clone(),
                                         });
@@ -353,7 +378,7 @@ fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
                     "Cancel link",
                     Look::Quiet,
                     move |s: &mut State| {
-                        s.preferences.telegram.busy = true;
+                        s.preferences.session.as_mut().unwrap().telegram.busy = true;
                         s.preferences.send(Command::CancelInviteTelegram {
                             bot_id: cancel_id.clone(),
                         });
@@ -372,7 +397,7 @@ fn personal_view(s: &State, bot: &Bot, theme: &Theme) -> El {
                     },
                     Look::Accent,
                     move |s: &mut State| {
-                        s.preferences.telegram.busy = true;
+                        s.preferences.session.as_mut().unwrap().telegram.busy = true;
                         s.preferences.send(Command::InviteTelegram {
                             bot_id: invite_id.clone(),
                         });

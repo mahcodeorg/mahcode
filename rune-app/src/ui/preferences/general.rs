@@ -1,6 +1,8 @@
 //! The General page of bot preferences: Identity, Private chat (personal bots), Behavior,
 //! Details, and Danger zone (Delete bot with confirmation and folder choice).
 
+use super::OpenSession;
+
 use rune::{El, col, row, text};
 
 use crate::model::settings::draft::BotDraft;
@@ -11,8 +13,8 @@ use crate::ui::kit::{self, Look, TextArea, TextField, Theme, Tone, icons, radius
 const CONTEXT_TITLE: &str = "Keep Bot Context";
 const CONTEXT_HELP: &str = "Keeps a short page of lasting facts for this bot. It is updated in the background once the chat has been quiet for 40 minutes, or shortly before a busy chat is compacted for its size.";
 
-pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
-    let p = &s.preferences;
+pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
+    let p = ses;
     let busy = p.busy();
     let name_error = draft
         .name
@@ -36,13 +38,13 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                 max_len: Some(48),
                 mono: false,
                 disabled: p.saving,
-                edit: |s: &mut State| &mut s.preferences.fields.name,
+                edit: |s: &mut State| &mut s.preferences.session.as_mut().unwrap().fields.name,
                 changed: |s: &mut State, _| s.preferences.sync_draft_from_fields(),
             },
         ))],
     );
 
-    let privacy = draft.personal.then(|| private_chat(s, bot, theme));
+    let privacy = draft.personal.then(|| private_chat(ses, bot, theme));
 
     let mut behavior_rows = Vec::new();
     if draft.quota_resume_supported {
@@ -54,7 +56,7 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
             draft.quota_resume_enabled,
             p.saving,
             |s: &mut State| {
-                if let Some(d) = s.preferences.draft.as_mut() {
+                if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                     d.quota_resume_enabled = !d.quota_resume_enabled;
                 }
             },
@@ -68,7 +70,7 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
         draft.auto_compact_on_idle,
         p.saving,
         |s: &mut State| {
-            if let Some(d) = s.preferences.draft.as_mut() {
+            if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                 d.auto_compact_on_idle = !d.auto_compact_on_idle;
             }
         },
@@ -81,7 +83,7 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
         draft.context_enabled,
         p.saving,
         |s: &mut State| {
-            if let Some(d) = s.preferences.draft.as_mut() {
+            if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                 d.context_enabled = !d.context_enabled;
             }
         },
@@ -102,7 +104,9 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                 max_len: Some(40),
                 mono: false,
                 disabled: busy,
-                edit: |s: &mut State| &mut s.preferences.fields.belongs_to,
+                edit: |s: &mut State| {
+                    &mut s.preferences.session.as_mut().unwrap().fields.belongs_to
+                },
                 changed: |s: &mut State, _| s.preferences.sync_draft_from_fields(),
             },
         )));
@@ -119,7 +123,7 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
             max_len: Some(160),
             mono: false,
             disabled: busy,
-            edit: |s: &mut State| &mut s.preferences.fields.description,
+            edit: |s: &mut State| &mut s.preferences.session.as_mut().unwrap().fields.description,
             changed: |s: &mut State, _| s.preferences.sync_draft_from_fields(),
         },
     )));
@@ -136,13 +140,13 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
             max_h: 360.0,
             mono: false,
             disabled: busy,
-            edit: |s: &mut State| &mut s.preferences.fields.instructions,
+            edit: |s: &mut State| &mut s.preferences.session.as_mut().unwrap().fields.instructions,
             changed: |s: &mut State, _| s.preferences.sync_draft_from_fields(),
         },
     )));
     let details = kit::settings_group(theme, "Details", None, details_rows);
 
-    let danger = danger_zone(s, bot, draft, theme);
+    let danger = danger_zone(ses, bot, draft, theme);
 
     col()
         .w_full()
@@ -159,8 +163,8 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
         .child(danger)
 }
 
-fn private_chat(s: &State, bot: &Bot, theme: &Theme) -> El {
-    let p = &s.preferences;
+fn private_chat(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
+    let p = ses;
     let is_private = bot.private;
     let mut rows = vec![kit::setting_row(
         theme,
@@ -176,8 +180,8 @@ fn private_chat(s: &State, bot: &Bot, theme: &Theme) -> El {
             p.private_busy,
             move |s: &mut State| {
                 if is_private {
-                    s.preferences.private_confirming = true;
-                    s.preferences.private_error = None;
+                    s.preferences.session.as_mut().unwrap().private_confirming = true;
+                    s.preferences.session.as_mut().unwrap().private_error = None;
                 } else {
                     s.set_bot_private(true, None);
                 }
@@ -211,7 +215,7 @@ fn private_chat(s: &State, bot: &Bot, theme: &Theme) -> El {
                         max_len: None,
                         mono: false,
                         disabled: p.private_busy,
-                        edit: |s: &mut State| &mut s.preferences.fields.private_typed,
+                        edit: |s: &mut State| &mut s.preferences.session.as_mut().unwrap().fields.private_typed,
                         changed: |_, _| {},
                     },
                 ))
@@ -227,9 +231,9 @@ fn private_chat(s: &State, bot: &Bot, theme: &Theme) -> El {
                             "Keep private",
                             Look::Quiet,
                             |s: &mut State| {
-                                s.preferences.private_confirming = false;
-                                s.preferences.fields.private_typed.clear();
-                                s.preferences.private_error = None;
+                                s.preferences.session.as_mut().unwrap().private_confirming = false;
+                                s.preferences.session.as_mut().unwrap().fields.private_typed.clear();
+                                s.preferences.session.as_mut().unwrap().private_error = None;
                             },
                         ))
                         .child(
@@ -275,8 +279,8 @@ fn private_chat(s: &State, bot: &Bot, theme: &Theme) -> El {
     kit::settings_group(theme, "Privacy", None, rows)
 }
 
-fn danger_zone(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
-    let p = &s.preferences;
+fn danger_zone(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
+    let p = ses;
     let busy = p.busy();
     let mut header_row = row().w_full().gap(space::M).center_y().child(
         col()
@@ -305,8 +309,8 @@ fn danger_zone(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                 "Delete bot",
                 Look::Danger,
                 |s: &mut State| {
-                    s.preferences.delete_error = None;
-                    s.preferences.confirm_delete = true;
+                    s.preferences.session.as_mut().unwrap().delete_error = None;
+                    s.preferences.session.as_mut().unwrap().confirm_delete = true;
                 },
             )
             .h(30.0)
@@ -362,7 +366,8 @@ fn danger_zone(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                     p.delete_folder,
                     p.deleting,
                     |s: &mut State| {
-                        s.preferences.delete_folder = !s.preferences.delete_folder;
+                        s.preferences.session.as_mut().unwrap().delete_folder =
+                            !s.preferences.session.as_mut().unwrap().delete_folder;
                     },
                 ));
             } else {
@@ -396,8 +401,8 @@ fn danger_zone(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                         "Cancel",
                         Look::Quiet,
                         |s: &mut State| {
-                            s.preferences.delete_error = None;
-                            s.preferences.confirm_delete = false;
+                            s.preferences.session.as_mut().unwrap().delete_error = None;
+                            s.preferences.session.as_mut().unwrap().confirm_delete = false;
                         },
                     )
                     .h(30.0)

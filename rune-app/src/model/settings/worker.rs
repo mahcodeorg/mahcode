@@ -3,7 +3,7 @@
 use std::sync::mpsc::Receiver;
 
 use super::api;
-use super::types::{Command, Reply};
+use super::types::{Command, Reply, StampedCommand, StampedReply};
 use crate::model::source::Source;
 
 pub fn execute(source: &Source, cmd: Command) -> Reply {
@@ -137,8 +137,12 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
     }
 }
 
-pub fn run(source: Source, commands: Receiver<Command>, deliver: impl Fn(Reply)) {
-    while let Ok(cmd) = commands.recv() {
-        deliver(execute(&source, cmd));
+pub fn run(source: Source, commands: Receiver<StampedCommand>, deliver: impl Fn(StampedReply)) {
+    while let Ok(stamped) = commands.recv() {
+        let reply = execute(&source, stamped.command);
+        deliver(StampedReply {
+            generation: stamped.generation,
+            reply,
+        });
     }
 }

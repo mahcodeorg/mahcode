@@ -312,6 +312,19 @@ pub enum Command {
     },
 }
 
+/// A command tagged with the dialog opening generation that issued it.
+pub struct StampedCommand {
+    pub generation: u64,
+    pub command: Command,
+}
+
+/// A reply tagged with the dialog opening generation that issued the command.
+#[derive(Debug)]
+pub struct StampedReply {
+    pub generation: u64,
+    pub reply: Reply,
+}
+
 /// Replies delivered back to the UI thread.
 #[derive(Debug)]
 pub enum Reply {

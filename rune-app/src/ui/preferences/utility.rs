@@ -1,6 +1,8 @@
 //! The Utility model page: General/Private section cards, own model override using `kit::picker`,
 //! auto-compact threshold slider (100k–900k in 50k steps), and Keep recent turns (1–20).
 
+use super::OpenSession;
+
 use rune::{El, Tx, col, row, text};
 
 use crate::model::picker::Catalog;
@@ -23,8 +25,9 @@ const SLIDER_STOPS: usize =
 pub fn picker_data(s: &State) -> picker::Data<'_> {
     let value = s
         .preferences
-        .draft
+        .session
         .as_ref()
+        .map(|ses| &ses.draft)
         .and_then(|d| d.compactor_model.as_deref());
     picker::Data {
         catalog: Catalog {
@@ -38,10 +41,10 @@ pub fn picker_data(s: &State) -> picker::Data<'_> {
 
 pub fn picker_host() -> picker::Host<State> {
     picker::Host {
-        state: |s| &mut s.preferences.utility_picker,
+        state: |s| &mut s.preferences.session.as_mut().unwrap().utility_picker,
         data: picker_data,
         change: |s, id, _| {
-            if let Some(d) = s.preferences.draft.as_mut() {
+            if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                 d.compactor_model = Some(id);
             }
         },
@@ -104,7 +107,7 @@ fn section_card(
         .label(title.to_owned())
         .hover_fill(theme.fg.alpha(0.03))
         .on_press(move |s: &mut State| {
-            if let Some(d) = s.preferences.draft.as_mut() {
+            if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                 d.pick_utility_section(id);
             }
         })
@@ -215,7 +218,7 @@ fn section_card(
                     "Use default",
                     Look::Quiet,
                     |s: &mut State| {
-                        if let Some(d) = s.preferences.draft.as_mut() {
+                        if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                             d.compactor_model = None;
                         }
                     },
@@ -281,8 +284,8 @@ fn section_card(
     card
 }
 
-pub fn view(s: &State, draft: &BotDraft, theme: &Theme) -> El {
-    let p = &s.preferences;
+pub fn view(s: &State, ses: &OpenSession, draft: &BotDraft, theme: &Theme) -> El {
+    let p = ses;
     let snapped = snap_auto_compact_tokens(Some(draft.auto_compact_tokens));
     let stop_idx = ((snapped - AUTO_COMPACT_MIN) / AUTO_COMPACT_STEP) as usize;
 
@@ -345,7 +348,7 @@ pub fn view(s: &State, draft: &BotDraft, theme: &Theme) -> El {
             Some(stop_idx),
             "Auto-compact threshold",
             |s: &mut State, stop, _| {
-                if let Some(d) = s.preferences.draft.as_mut() {
+                if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                     d.auto_compact_tokens = AUTO_COMPACT_MIN + (stop as u64) * AUTO_COMPACT_STEP;
                     d.auto_compact_edited = true;
                 }
@@ -384,7 +387,9 @@ pub fn view(s: &State, draft: &BotDraft, theme: &Theme) -> El {
                 max_len: Some(2),
                 mono: false,
                 disabled: p.saving,
-                edit: |s: &mut State| &mut s.preferences.fields.keep_turns,
+                edit: |s: &mut State| {
+                    &mut s.preferences.session.as_mut().unwrap().fields.keep_turns
+                },
                 changed: |s: &mut State, _| s.preferences.sync_draft_from_fields(),
             },
         ))),

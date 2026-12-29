@@ -1,5 +1,7 @@
 //! The Avatar page: preview header, category filters, shuffle button, and bundled avatar grid.
 
+use super::OpenSession;
+
 use rune::{El, col, row, text};
 
 use crate::model::settings::draft::BotDraft;
@@ -62,7 +64,7 @@ fn current_label(icon: &str) -> (String, &'static str) {
     (icon.to_owned(), "Icon")
 }
 
-pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
+pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
     let display_name = if draft.name.trim().is_empty() {
         bot.name.as_str()
     } else {
@@ -114,7 +116,7 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                 ),
         );
 
-    let filter = s.preferences.avatar_filter;
+    let filter = ses.avatar_filter;
     let total_animated = avatar::ROBOTS.len();
     let total_3d = if draft.personal { 3 } else { 0 };
     let mut filters = vec![
@@ -149,7 +151,9 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
                 },
             )
             .hover_fill(theme.fg.alpha(0.08))
-            .on_press(move |s: &mut State| s.preferences.avatar_filter = id)
+            .on_press(move |s: &mut State| {
+                s.preferences.session.as_mut().unwrap().avatar_filter = id
+            })
             .child(
                 text(title)
                     .font(theme.text(size::SMALL, if active { 600.0 } else { 500.0 }))
@@ -167,7 +171,7 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
         "Shuffle",
         Look::Quiet,
         move |s: &mut State| {
-            if let Some(d) = s.preferences.draft.as_mut()
+            if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft)
                 && !pool_ids.is_empty()
             {
                 let cur = pool_ids.iter().position(|id| id == &d.icon).unwrap_or(0);
@@ -214,7 +218,7 @@ pub fn view(s: &State, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
             .role("option")
             .label(item.label.clone())
             .on_press(move |s: &mut State| {
-                if let Some(d) = s.preferences.draft.as_mut() {
+                if let Some(d) = s.preferences.session.as_mut().map(|ses| &mut ses.draft) {
                     d.icon = pick_id.clone();
                 }
             })
