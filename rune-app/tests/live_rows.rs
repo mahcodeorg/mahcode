@@ -81,6 +81,7 @@ impl Harness {
         let (ov_tx, overview_cmds) = mpsc::channel();
         let mut state = State::new(source.name(), send);
         state.overview.connect(ov_tx);
+        state.online = true;
         state.retry();
         loader::serve_pending(&mut state, &requests, &source);
         sidebar_worker::fetch_all_sync(&source, |want, result| state.apply_sidebar(&want, result));

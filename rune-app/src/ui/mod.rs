@@ -162,21 +162,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_key_preview(|s: &mut State, ev, _| s.handle_server_shortcut(ev));
 
     if !s.bots_loaded {
-        let bar_wrap =
-            row()
+        let bar_wrap = row().w_full().justify_center().child(
+            col()
                 .w_full()
-                .justify_center()
-                .child(
-                    col()
-                        .w_full()
-                        .max_w(sidebar::WIDTH)
-                        .child(servers::bar::view(
-                            s,
-                            &theme,
-                            cx.hover_none(),
-                            reduced_motion,
-                        )),
-                );
+                .max_w(sidebar::WIDTH)
+                .child(servers::bar::view(s, &theme, narrow, reduced_motion)),
+        );
         let mut root = root
             .children(make_strip())
             .children(servers::auth_notice(s, &theme))
@@ -344,25 +335,30 @@ fn main_pane(
 ) -> El {
     let chat =
         bot.map(|bot| chat::view(s, bot, theme, narrow, place, reduced_motion).key("bot-chat"));
-    let mut pane = col()
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .children(servers::auth_notice(s, theme));
+    // The strip takes its height from the chat below it, so the message box stays in the window.
+    let around = |pane: El| {
+        col()
+            .w_full()
+            .h_full()
+            .min_h(0.0)
+            .children(servers::auth_notice(s, theme))
+            .child(pane)
+    };
+    let mut pane = col().w_full().grow(1.0).min_h(0.0);
     let Some(id) = &s.managed else {
-        return pane.children(chat);
+        return around(pane.children(chat));
     };
     let session = overview::session_view::view(s, bot, id, theme, narrow, place, reduced_motion)
         .w_full()
         .h_full()
         .fill(theme.canvas);
-    match chat {
+    around(match chat {
         Some(chat) => {
             pane = pane.child(chat.inert());
             pane.child(session.absolute(0.0, 0.0))
         }
         None => pane.child(session),
-    }
+    })
 }
 
 /// The panel over the chat's right edge; a press beside the card closes it.

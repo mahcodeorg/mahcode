@@ -127,11 +127,13 @@ impl State {
                     self.close_server_form();
                 }
                 UpdateServerOutcome::Invalid(msg) => {
+                    self.server_error = None;
                     if let Some(form) = self.servers_ui.form.as_mut() {
                         form.error = Some(msg.to_owned());
                     }
                 }
                 UpdateServerOutcome::Error(msg) => {
+                    self.server_error = None;
                     if let Some(form) = self.servers_ui.form.as_mut() {
                         form.error = Some(msg);
                     }
@@ -146,11 +148,14 @@ impl State {
                     self.close_server_form();
                 }
                 AddServerOutcome::Invalid(msg) => {
+                    // The form shows it; it must not come back as a toast.
+                    self.server_error = None;
                     if let Some(form) = self.servers_ui.form.as_mut() {
                         form.error = Some(msg.to_owned());
                     }
                 }
                 AddServerOutcome::Error(msg) => {
+                    self.server_error = None;
                     if let Some(form) = self.servers_ui.form.as_mut() {
                         form.error = Some(msg);
                     }
@@ -167,7 +172,12 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El> {
     let title = if is_edit { "Edit server" } else { "Add server" };
     let focus_token_first = !form.is_relay && form.notice.is_some();
 
-    let mut body_inner = col().w_full().px(space::L).pb(space::L).gap(space::M);
+    let mut body_inner = col()
+        .w_full()
+        .px(space::L)
+        .pt(if narrow { space::M } else { 0.0 })
+        .pb(space::L)
+        .gap(space::M);
 
     if let Some(notice) = &form.notice {
         body_inner = body_inner.child(kit::notice(
@@ -208,7 +218,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El> {
     if !form.is_relay {
         let url_input = text_input(&form.base_url, theme.mono(size::UI))
             .key(URL_KEY)
-            .placeholder("\u{2009}http://127.0.0.1:4040", theme.faint)
+            .placeholder("http://127.0.0.1:4040", theme.faint)
             .color(theme.fg)
             .caret_color(theme.accent)
             .label("Base URL")

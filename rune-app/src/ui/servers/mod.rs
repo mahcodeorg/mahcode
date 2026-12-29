@@ -221,6 +221,7 @@ impl State {
         let Some(row) = rows.get(idx) else {
             return false;
         };
+        self.servers_ui.menu_open = false;
         if !row.id.is_empty() && !row.active {
             self.connect_to(&row.id);
             self.sync_server_error();
@@ -238,7 +239,15 @@ impl State {
             self.servers_ui.manage_open = false;
             dirty = true;
         }
-        if self.servers_ui.form.is_some() || self.servers_ui.manage_open {
+        if self.servers_ui.form.is_some() {
+            return dirty;
+        }
+        // The list shows its errors below the server; only a missing token opens the form there.
+        let from_manage = self.servers_ui.manage_open;
+        let asks_token = |(id, msg): &(String, String)| {
+            msg == TOKEN_NOT_REMEMBERED && self.servers.servers.iter().any(|s| &s.id == id)
+        };
+        if from_manage && !self.server_error.as_ref().is_some_and(asks_token) {
             return dirty;
         }
         let Some((id, msg)) = self.server_error.take() else {
@@ -248,7 +257,7 @@ impl State {
             && !id.is_empty()
             && self.servers.servers.iter().any(|s| s.id == id)
         {
-            self.open_edit_server_form(&id, Some(msg), false);
+            self.open_edit_server_form(&id, Some(msg), from_manage);
         } else {
             self.show_toast(msg, ToastTone::Error);
         }

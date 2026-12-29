@@ -372,3 +372,43 @@ fn bar_pulsing_dot_has_no_layer_effects() {
         "pulsing bar dot must not introduce layer effects in chunks"
     );
 }
+
+#[test]
+fn a_refused_form_leaves_no_toast_behind() {
+    let (tx, _requests) = std::sync::mpsc::channel();
+    let mut s = State::new("test".to_owned(), tx);
+    s.open_add_server_form(false);
+    let draft = s.servers_ui.form.as_ref().unwrap().to_draft();
+    assert!(matches!(
+        s.add_server(draft),
+        mahcode_app::ui::AddServerOutcome::Invalid(_)
+    ));
+    // As long as the form is open, the message stays with it.
+    assert!(!s.sync_server_error());
+    assert!(s.toast.is_none());
+}
+
+#[test]
+fn a_missing_token_opens_the_form_from_the_list_too() {
+    let (tx, _requests) = std::sync::mpsc::channel();
+    let mut s = State::new("test".to_owned(), tx);
+    s.open_manage_servers();
+    s.server_error = Some(("local".into(), "Could not reach host.".into()));
+    assert!(!s.sync_server_error());
+    assert!(s.servers_ui.form.is_none());
+    s.server_error = Some(("local".into(), TOKEN_NOT_REMEMBERED.to_owned()));
+    assert!(s.sync_server_error());
+    let form = s.servers_ui.form.as_ref().expect("form");
+    assert!(form.from_manage && form.notice.is_some());
+}
+
+#[test]
+fn the_notice_leaves_the_message_box_in_the_window() {
+    let h = Harness::new("notice_fits", WIDE, |s| {
+        s.select("b1");
+        s.auth = AuthState::TokenRejected;
+    });
+    let r = h.rt.presented("composer-box").expect("composer").0;
+    assert!(h.rt.presented("auth-notice").is_some());
+    assert!(r[1] + r[3] <= WIDE.1 + 0.5, "composer {r:?}");
+}

@@ -80,13 +80,14 @@ pub fn kind_badge(theme: &Theme, relay: bool) -> El {
 }
 
 /// Full-width server switcher button with 8px outer padding (left, right, top).
-pub fn view(s: &State, theme: &Theme, touch: bool, reduced_motion: bool) -> El {
+pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El {
     let rows = server_rows(s);
     let Some(active) = rows.iter().find(|r| r.active).or_else(|| rows.first()) else {
         return col();
     };
     let connecting = s.connecting_to.is_some();
-    let h = if touch { 38.0 } else { 32.0 };
+    // Not by input kind: growing on the first touch would move the list under the finger.
+    let h = if narrow { 38.0 } else { 32.0 };
     let button = focusable(row(), theme)
         .key(BAR_KEY)
         .w_full()
@@ -119,7 +120,12 @@ pub fn view(s: &State, theme: &Theme, touch: bool, reduced_motion: bool) -> El {
         )
         .child(kind_badge(theme, active.relay))
         .child(icons::view(&icons::CHEVRONS_UP_DOWN, 14.0, theme.faint));
-    col().w_full().px(space::S).pt(space::S).child(button)
+    col()
+        .key("server-bar-wrap")
+        .w_full()
+        .px(space::S)
+        .pt(space::S)
+        .child(button)
 }
 
 /// Dropdown menu anchored under the server bar button.

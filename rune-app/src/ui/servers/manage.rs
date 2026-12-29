@@ -35,7 +35,12 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
         .filter(|srv| !srv.is_relay())
         .count();
 
-    let mut cards = col().w_full().px(space::L).pb(space::L).gap(space::S + 2.0);
+    let mut cards = col()
+        .w_full()
+        .px(space::L)
+        .pt(if narrow { space::M } else { 0.0 })
+        .pb(space::L)
+        .gap(space::S + 2.0);
     for server in &s.servers.servers {
         let srv_row = rows.iter().find(|r| r.id == server.id);
         let active = srv_row.is_some_and(|r| r.active);

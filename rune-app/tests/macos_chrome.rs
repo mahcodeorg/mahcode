@@ -175,7 +175,7 @@ fn traffic_lights_overlap_no_control_in_wide_or_narrow() {
             size.0
         );
         if size == WIDE {
-            let sidebar_header = h.rect("sidebar-tabs-header");
+            let sidebar_header = h.rect("server-bar-wrap");
             let chat_header = h.rect("chat-head");
             assert!(
                 sidebar_header[1] >= strip[3] - 0.5,
@@ -190,7 +190,7 @@ fn traffic_lights_overlap_no_control_in_wide_or_narrow() {
                 chat_header[1]
             );
         } else if !select_bot {
-            let header = h.rect("sidebar-tabs-header");
+            let header = h.rect("server-bar-wrap");
             assert!(
                 header[1] >= strip[3] - 0.5,
                 "{name}: sidebar header y={} must start below strip {}",
@@ -231,7 +231,7 @@ fn titlebar_strip_drags_the_window() {
 fn full_screen_hides_the_strip_when_inset_is_zero() {
     let mut h = Harness::new("chrome_fullscreen", WIDE, true);
     assert!(h.rt.presented("titlebar-strip").is_some());
-    assert!(h.rect("sidebar-tabs-header")[1] > 0.0);
+    assert!(h.rect("server-bar-wrap")[1] > 0.0);
 
     // Entering full screen on macOS drops `titlebar_inset()` to 0.
     h.rt.set_titlebar_inset(0.0);
@@ -241,9 +241,9 @@ fn full_screen_hides_the_strip_when_inset_is_zero() {
         "full screen must hide titlebar-strip"
     );
     assert!(
-        h.rect("sidebar-tabs-header")[1].abs() < 0.5,
+        h.rect("server-bar-wrap")[1].abs() < 0.5,
         "sidebar header should sit at y=0 in full screen, got {:?}",
-        h.rect("sidebar-tabs-header")
+        h.rect("server-bar-wrap")
     );
     assert!(
         h.rect("chat-head")[1].abs() < 0.5,
@@ -255,7 +255,7 @@ fn full_screen_hides_the_strip_when_inset_is_zero() {
     h.rt.set_titlebar_inset(Chrome::DEFAULT.titlebar_inset());
     h.settle();
     assert!(h.rt.presented("titlebar-strip").is_some());
-    assert!(h.rect("sidebar-tabs-header")[1] > 0.0);
+    assert!(h.rect("server-bar-wrap")[1] > 0.0);
     assert!(h.rect("chat-head")[1] > 0.0);
 }
 
@@ -293,6 +293,6 @@ fn non_macos_has_zero_inset_and_no_strip() {
         rt.frame(1.0 / 60.0);
     }
     assert!(rt.presented("titlebar-strip").is_none());
-    let header = rt.presented("sidebar-tabs-header").expect("header").0;
+    let header = rt.presented("server-bar-wrap").expect("header").0;
     assert!(header[1].abs() < 0.5, "header y={}", header[1]);
 }

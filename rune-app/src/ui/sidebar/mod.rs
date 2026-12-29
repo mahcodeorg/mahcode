@@ -225,7 +225,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         reduced_motion,
     };
 
-    let server_bar = servers::bar::view(s, theme, touch, reduced_motion);
+    let server_bar = servers::bar::view(s, theme, narrow, reduced_motion);
     let header = tabs::tabs(s, theme, &maps);
 
     let mut pane = col()
