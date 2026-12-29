@@ -15,6 +15,7 @@ pub mod sidebar;
 mod state;
 pub mod time;
 pub mod transcript;
+mod waiting_banner;
 
 use std::rc::Rc;
 

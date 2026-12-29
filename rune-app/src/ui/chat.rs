@@ -6,7 +6,9 @@ use std::rc::Rc;
 use rune::{El, MaintainVisibleContentPosition, ScrollSpec, Tx, col, row, text};
 
 use super::kit::{self, Tone, avatar, icons, size, space};
-use super::{Attention, State, Theme, composer, models, overview, sidebar, time, transcript};
+use super::{
+    Attention, State, Theme, composer, models, overview, sidebar, time, transcript, waiting_banner,
+};
 use crate::model::types::Bot;
 
 /// The widest the reading column gets.
@@ -291,6 +293,7 @@ pub fn view(
         .pr(inset)
         .child(transcript)
         .children(notices(s, bot, theme, narrow, reduced_motion))
+        .children(waiting_banner::view(s, bot, theme, narrow, reduced_motion))
         .child(composer::view(s, bot, theme, narrow).key("composer"));
     col()
         .w_full()
