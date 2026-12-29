@@ -47,16 +47,45 @@ pub fn section<M>(
     on_toggle: impl IntoPressHandler<M>,
     body: El,
 ) -> El {
+    section_inner(theme, key, head, action, open, on_toggle, body, false)
+}
+
+/// Compact variant for the overview: 28 px header, rounded hover area, and inline summary.
+pub fn section_compact<M>(
+    theme: &Theme,
+    key: &str,
+    head: Head<'_>,
+    action: Option<El>,
+    open: bool,
+    on_toggle: impl IntoPressHandler<M>,
+    body: El,
+) -> El {
+    section_inner(theme, key, head, action, open, on_toggle, body, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn section_inner<M>(
+    theme: &Theme,
+    key: &str,
+    head: Head<'_>,
+    action: Option<El>,
+    open: bool,
+    on_toggle: impl IntoPressHandler<M>,
+    body: El,
+    compact: bool,
+) -> El {
+    let head_h = if compact { 28.0 } else { 34.0 };
+    let head_radius = if compact { radius::S } else { radius::L };
     let mut title = focusable(row(), theme)
         .key(format!("{key}-head"))
         .grow(1.0)
         .min_w(0.0)
-        .h(34.0)
+        .h(head_h)
         .pl(space::XS)
-        .pr(space::S)
+        .pr(if compact { space::XS } else { space::S })
         .gap(space::S)
         .center_y()
-        .radius(radius::L)
+        .radius(head_radius)
         .role("button")
         .label(format!(
             "{} {}",
@@ -71,8 +100,25 @@ pub fn section<M>(
                 .color(theme.muted)
                 .shrink_by(0.0),
         );
+    if compact {
+        title = title.hover_fill(theme.fg.alpha(0.05));
+    }
     if let Some((count, tone)) = head.count {
         title = title.child(count_pill(theme, tone, &count));
+    }
+    let (inline_summary, below_summary) = if compact {
+        (head.summary, None)
+    } else {
+        (None, head.summary)
+    };
+    if let Some((words, color)) = inline_summary {
+        title = title.child(
+            text(words)
+                .font(theme.text(size::TINY, 500.0))
+                .color(color)
+                .truncate()
+                .min_w(0.0),
+        );
     }
     let mut note = row().grow(1.0).min_w(0.0).justify_end();
     if let Some((words, color)) = head.note {
@@ -93,19 +139,25 @@ pub fn section<M>(
         .child(icons::view(chevron, 13.0, theme.faint));
     let mut header = row().w_full().center_y().child(title);
     if let Some(action) = action {
-        header = header.child(row().pr(space::S).shrink_by(0.0).child(action));
+        header = header.child(
+            row()
+                .pr(if compact { 0.0 } else { space::S })
+                .pl(if compact { space::XS } else { 0.0 })
+                .shrink_by(0.0)
+                .child(action),
+        );
     }
     let mut inner = col()
         .w_full()
-        .px(space::XS)
-        .pb(space::S)
-        .gap(space::XS)
+        .px(if compact { 0.0 } else { space::XS })
+        .pb(if compact { 0.0 } else { space::S })
+        .gap(if compact { space::HAIR } else { space::XS })
         .child(body);
     // Folded content stays mounted for the animation, out of reach of the pointer and keyboard.
     if !open {
         inner = inner.inert();
     }
-    let summary = head.summary.map(|(words, color)| {
+    let summary = below_summary.map(|(words, color)| {
         text(words)
             .font(theme.text(size::TINY, 500.0))
             .color(color)

@@ -358,7 +358,7 @@ fn bot_context_modal_isolates_bots_guards_unsaved_edits_and_pages_history() {
     h.open_bot("b1");
 
     // Open Bot Context dialog.
-    h.rt.click("bot-context-open");
+    h.rt.click("open-bot-context");
     h.settle(4);
     h.serve_context();
     assert!(h.rt.find("bot-context-dialog").is_some());
@@ -433,7 +433,7 @@ fn bot_context_modal_isolates_bots_guards_unsaved_edits_and_pages_history() {
 
     // Reopen for b2 -> zero leakage from b1.
     h.open_bot("b2");
-    h.rt.click("bot-context-open");
+    h.rt.click("open-bot-context");
     h.settle(4);
     h.serve_context();
     assert!(h.rt.find("ctx-item-b2-i1").is_some());
@@ -483,7 +483,7 @@ fn bot_context_failed_save_keeps_text_and_shows_error() {
     let mut h = Harness::new("ctx-fail-save", WIDE, true, false);
     h.source = source.clone();
     h.open_bot("b1");
-    h.rt.click("bot-context-open");
+    h.rt.click("open-bot-context");
     h.settle(4);
     // Drain initial fetch using fixtures context so editor works.
     let _ = h.ctx_rx.try_recv();
@@ -521,7 +521,7 @@ fn bot_context_failed_save_keeps_text_and_shows_error() {
 fn bot_context_edit_survives_patching_another_item() {
     let mut h = Harness::new("ctx-edit-survives-patch", WIDE, true, false);
     h.open_bot("b1");
-    h.rt.click("bot-context-open");
+    h.rt.click("open-bot-context");
     h.settle(4);
     h.serve_context();
     assert!(h.rt.find("ctx-item-b1-i1").is_some());

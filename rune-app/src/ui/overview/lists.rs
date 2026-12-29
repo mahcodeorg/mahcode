@@ -25,6 +25,7 @@ pub(super) fn session_entry(
     session: &Session,
     prefix: &str,
     reduced_motion: bool,
+    compact: bool,
 ) -> El {
     let attention = session.attention();
     let dot = if attention.is_some() {
@@ -85,25 +86,28 @@ pub(super) fn session_entry(
     });
     let id = session.id.clone();
     let is_live = session.running() && session.status != "faulted";
-    kit::entry(
-        theme,
-        &format!("{prefix}session-{}", session.id),
-        kit::Entry {
-            dot,
-            title: &title,
-            title_color,
-            detail: Some(detail.join(" · ")),
-            trailing: Some(trailing),
-            selected: s.managed.as_deref() == Some(session.id.as_str()),
-            live: kit::EntryLive {
-                dot: is_live && attention.is_none(),
-                title: is_live,
-                reduced_motion,
-            },
+    let detail_text = detail.join(" · ");
+    let entry_data = kit::Entry {
+        dot,
+        title: &title,
+        title_color,
+        detail: (!compact).then_some(detail_text.clone()),
+        trailing: Some(trailing),
+        selected: s.managed.as_deref() == Some(session.id.as_str()),
+        live: kit::EntryLive {
+            dot: is_live && attention.is_none(),
+            title: is_live,
+            reduced_motion,
         },
-        Some(move |s: &mut State| s.open_managed(&id)),
-        stop,
-    )
+    };
+    let key = format!("{prefix}session-{}", session.id);
+    let on_press = Some(move |s: &mut State| s.open_managed(&id));
+    if compact {
+        let help = (!detail_text.is_empty()).then_some(detail_text);
+        kit::entry_compact(theme, &key, entry_data, on_press, stop, help)
+    } else {
+        kit::entry(theme, &key, entry_data, on_press, stop)
+    }
 }
 
 pub fn sessions(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<El> {
@@ -115,18 +119,50 @@ pub fn sessions(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Op
         return None;
     }
     let running = managed.iter().filter(|x| x.running()).count();
+    let mut header = row()
+        .w_full()
+        .h(28.0)
+        .px(4.0)
+        .gap(space::S)
+        .center_y()
+        .child(icons::view(&icons::MESSAGE, 14.0, theme.muted))
+        .child(
+            words("MANAGED SESSIONS")
+                .font(theme.text(size::TINY, 650.0))
+                .color(theme.muted)
+                .shrink_by(0.0),
+        );
+    if data.data.is_some() {
+        header = header.child(kit::count_pill(
+            theme,
+            Tone::Neutral,
+            &managed.len().to_string(),
+        ));
+    }
+    if running > 0 {
+        header = header.child(
+            words(format!("{running} running"))
+                .font(theme.text(size::TINY, 500.0))
+                .color(theme.accent)
+                .shrink_by(0.0),
+        );
+    }
     let body = loaded(theme, "sessions", &data, Want::Sessions, |_| {
         if managed.is_empty() {
-            return kit::note(theme, "No worker sessions yet.", theme.faint);
+            return kit::note(theme, "No worker sessions yet.", theme.faint).px(4.0);
         }
         let mut body = col().w_full().gap(space::HAIR);
         if let Some((about, said, true)) = &s.overview.said
             && managed.iter().any(|x| &x.id == about)
         {
-            body = body.child(kit::note(theme, said, theme.danger).key("sessions-said"));
+            body = body.child(
+                kit::note(theme, said, theme.danger)
+                    .px(4.0)
+                    .key("sessions-said"),
+            );
         }
         for session in managed.iter().take(SESSIONS_SHOWN) {
-            let entry = session_entry(s, theme, session, "", reduced_motion);
+            let entry = session_entry(s, theme, session, "", reduced_motion, true);
             body = body.child(entry.key(format!("entry-{}", session.id)));
         }
         if managed.len() > SESSIONS_SHOWN {
@@ -144,22 +180,14 @@ pub fn sessions(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Op
         }
         body
     });
-    Some(section(
-        s,
-        theme,
-        "sessions",
-        Head {
-            icon: &icons::MESSAGE,
-            title: "Managed sessions",
-            count: data
-                .data
-                .map(|_| (managed.len().to_string(), Tone::Neutral)),
-            note: (running > 0).then(|| (format!("{running} running"), theme.accent)),
-            summary: None,
-        },
-        None,
-        body,
-    ))
+    Some(
+        col()
+            .key("section-sessions")
+            .w_full()
+            .gap(2.0)
+            .child(header)
+            .child(body),
+    )
 }
 
 struct Server<'a> {
@@ -185,7 +213,7 @@ fn server_row(s: &State, theme: &Theme, row_of: &Server<'_>, reduced_motion: boo
     let id = format!("{}|{}", server.source, server.name);
     let open = s.overview.mcp_open.as_deref() == Some(&id);
     let toggle = id.clone();
-    let line = kit::entry(
+    let line = kit::entry_compact(
         theme,
         &format!("mcp-{id}"),
         kit::Entry {
@@ -213,6 +241,7 @@ fn server_row(s: &State, theme: &Theme, row_of: &Server<'_>, reduced_motion: boo
             s.overview.mcp_open =
                 (s.overview.mcp_open.as_deref() != Some(&toggle)).then(|| toggle.clone());
         }),
+        None,
         None,
     );
     if !open {
@@ -307,7 +336,7 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
     };
     let body = loaded(theme, "mcp", &data, retry, |_| {
         if rows.is_empty() {
-            return kit::note(theme, "No servers configured", theme.faint);
+            return kit::note(theme, "No servers configured", theme.faint).px(4.0);
         }
         let mut ordered: Vec<&Server<'_>> = rows.iter().collect();
         ordered.sort_by_key(|r| r.kind == McpKind::Disabled);
@@ -386,7 +415,8 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             &icons::REFRESH,
             &format!("Refresh {}", provider.title()),
             move |s: &mut State| s.request(want.clone()),
-        );
+        )
+        .size(24.0, 24.0);
         if data.loading {
             button = button.disabled(true).opacity(0.4);
         }
@@ -394,10 +424,10 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
     };
     let body = loaded(theme, "quota", &data, want.clone(), |figures| {
         if !figures.available || figures.groups.is_empty() {
-            return kit::note(theme, "No quota figures available.", theme.faint);
+            return kit::note(theme, "No quota figures available.", theme.faint).px(4.0);
         }
         let stale = figures.stale;
-        let mut body = col().w_full().gap(space::S);
+        let mut body = col().w_full().px(4.0).gap(6.0);
         if let Some(error) = figures
             .error
             .as_deref()
@@ -409,7 +439,7 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             if group.buckets.is_empty() {
                 continue;
             }
-            let mut block = col().w_full().gap(space::XS).child(
+            let mut block = col().w_full().gap(6.0).child(
                 words(group.display_name.to_uppercase())
                     .font(theme.text(size::TINY, 650.0))
                     .color(theme.faint),
@@ -425,7 +455,7 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
                     Level::Low => (theme.danger, theme.danger),
                 };
                 block = block.child(
-                    kit::meter(
+                    kit::meter_compact(
                         theme,
                         kit::Meter {
                             label: &line.label,
@@ -464,32 +494,67 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             ));
         }
         if provider == quota::Provider::Claude {
-            body = body.child(row().w_full().child(kit::small_button(
-                theme,
-                "claude-usage",
-                Some(&icons::EXTERNAL),
-                "claude.ai/settings/usage",
-                Look::Quiet,
-                |_: &mut State, tx: &mut rune::Tx| {
-                    // Without a browser to hand it to there is nothing to say.
-                    let _ = tx.open_url("https://claude.ai/settings/usage");
-                },
-            )));
+            let link_color = if s.overview.quota_link_hovered {
+                theme.accent
+            } else {
+                theme.faint
+            };
+            body = body.child(
+                row().w_full().pt(2.0).child(
+                    kit::focusable(row(), theme)
+                        .key("claude-usage")
+                        .gap(4.0)
+                        .center_y()
+                        .cursor(rune::Cursor::Pointer)
+                        .role("link")
+                        .label("claude.ai/settings/usage")
+                        .on_hover_change(|s: &mut State, hovered, _| {
+                            s.overview.quota_link_hovered = hovered;
+                        })
+                        .on_press(|_: &mut State, tx: &mut rune::Tx| {
+                            // Without a browser to hand it to there is nothing to say.
+                            let _ = tx.open_url("https://claude.ai/settings/usage");
+                        })
+                        .child(
+                            words("claude.ai/settings/usage")
+                                .font(theme.text(size::MICRO, 450.0))
+                                .color(link_color),
+                        )
+                        .child(icons::view(&icons::EXTERNAL, 11.0, link_color)),
+                ),
+            );
         }
         body
     });
-    Some(section(
-        s,
-        theme,
-        "quota",
-        Head {
-            icon: &icons::GAUGE,
-            title: provider.title(),
-            count: None,
-            note,
-            summary: None,
-        },
-        Some(refresh),
-        body,
-    ))
+    let mut header = row()
+        .w_full()
+        .h(28.0)
+        .pl(4.0)
+        .gap(space::S)
+        .center_y()
+        .child(icons::view(&icons::GAUGE, 14.0, theme.muted))
+        .child(
+            words(provider.title().to_uppercase())
+                .font(theme.text(size::TINY, 650.0))
+                .color(theme.muted)
+                .shrink_by(0.0),
+        )
+        .child(rune::el().grow(1.0));
+    if let Some((status_words, color)) = note {
+        header = header.child(
+            words(status_words)
+                .font(theme.text(size::TINY, 500.0))
+                .color(color)
+                .truncate(),
+        );
+    }
+    header = header.child(refresh);
+    Some(
+        col()
+            .key("section-quota")
+            .w_full()
+            .gap(2.0)
+            .child(header)
+            .child(body),
+    )
 }

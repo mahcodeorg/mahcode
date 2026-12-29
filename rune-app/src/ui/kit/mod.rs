@@ -55,7 +55,7 @@ pub use disclosure::{Disclosure, code_block};
 pub use dropdown::dropdown;
 pub use fold::{divider, fold_line, meta_line, progress};
 pub use format::{WAITING_FOR_SLOT, format_duration, retry_text};
-pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
+pub use items::{Meter, Profile, Schedule, meter, meter_compact, profile, schedule, title_bar};
 pub use list::{Row, key_hint, list_row, section_title};
 pub use markdown::{Prose, markdown, markdown_with_images};
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
@@ -69,9 +69,12 @@ pub use motion::{
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};
 pub use quiet_line::{QuietLine, detail_rail};
-pub use rows::{Entry, EntryLive, bar, entry, error, info_row, note, skeleton, switch_mark};
+pub use rows::{
+    Entry, EntryLive, bar, bar_sized, entry, entry_compact, error, info_row, note, skeleton,
+    switch_mark,
+};
 pub use search::{Search, search_field};
-pub use section::{Head, card, count_pill, rule, section};
+pub use section::{Head, card, count_pill, rule, section, section_compact};
 pub use segmented::{Segment, segmented, segmented_motion};
 pub use settings::{
     NavGroup, NavItem, SETTINGS_PHONE_BREAK, SaveFooter, SettingsShell, save_footer,

@@ -109,6 +109,10 @@ pub struct Overview {
     pub compaction_hide_at: HashMap<String, f64>,
     /// Whether the pointer hovers over the overview compaction card (shifts arrow +2 px).
     pub compaction_card_hovered: bool,
+    /// Whether the pointer hovers over the overview schedules row (shows the chevron).
+    pub schedules_hovered: bool,
+    /// Whether the pointer hovers over the Claude usage link in the quota section.
+    pub quota_link_hovered: bool,
     /// Element key that opened the live compaction dialog so Escape returns focus there.
     pub compaction_opener: Option<String>,
     /// Open Bot Context modal, created fresh on open and dropped on close.
@@ -144,6 +148,8 @@ impl Default for Overview {
             compaction_last: HashMap::new(),
             compaction_hide_at: HashMap::new(),
             compaction_card_hovered: false,
+            schedules_hovered: false,
+            quota_link_hovered: false,
             compaction_opener: None,
             context_session: None,
             update_card: context_state::UpdateCardState::default(),

@@ -51,6 +51,13 @@ fn fixtures(name: &str) -> Source {
              "status": "running", "updated_at": "2026-03-01T11:00:00Z"}
         ]),
     );
+    write(
+        "mcp_s1.json",
+        json!([
+            {"name": "weather", "source": "project", "status": "connected"},
+            {"name": "sensors", "source": "project", "status": "connected"}
+        ]),
+    );
     Source::Fixtures(dir)
 }
 
@@ -192,14 +199,14 @@ fn a_section_folds_and_stays_folded_without_moving_the_chat() {
         );
     }
     let chat = h.rect("chat-s1").unwrap();
-    let open = h.rect("section-sessions").unwrap()[3];
-    h.click("section-sessions-head");
-    let folded = h.rect("section-sessions").unwrap()[3];
+    let open = h.rect("section-mcp").unwrap()[3];
+    h.click("section-mcp-head");
+    let folded = h.rect("section-mcp").unwrap()[3];
     assert!(folded < open - 40.0, "{open} {folded}");
     assert_eq!(h.rect("chat-s1").unwrap(), chat);
     h.click("overview-toggle");
     h.click("overview-toggle");
-    assert_eq!(h.rect("section-sessions").unwrap()[3], folded, "remembered");
+    assert_eq!(h.rect("section-mcp").unwrap()[3], folded, "remembered");
 }
 
 #[test]
