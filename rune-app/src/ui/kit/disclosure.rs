@@ -108,6 +108,7 @@ pub fn code_block(theme: &Theme, label: &str, body: &str, color: Color) -> El {
                 .font(theme.mono(size::SMALL))
                 .color(color)
                 .wrap()
-                .selectable(true),
+                .selectable(true)
+                .selection_color(theme.selection),
         )
 }

@@ -282,7 +282,9 @@ pub(super) fn body(
                         .font(theme.text(12.0, 400.0))
                         .color(theme.faint)
                         .wrap()
-                        .max_w(440.0),
+                        .max_w(440.0)
+                        .selectable(true)
+                        .selection_color(theme.selection),
                 )
                 .child(kit::button(
                     theme,
@@ -309,6 +311,7 @@ pub(super) fn body(
     let rows = col()
         .key("rows")
         .w_full()
+        .selection_group(true)
         .virtual_rows(
             chat.rows.len(),
             64.0,

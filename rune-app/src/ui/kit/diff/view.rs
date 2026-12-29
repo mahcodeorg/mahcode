@@ -68,6 +68,7 @@ struct RowMetrics {
     fg: Color,
     faint: Color,
     muted: Color,
+    selection: Color,
     palette: DiffPalette,
 }
 
@@ -241,6 +242,7 @@ fn build_code_row(
                     .color(m.fg)
                     .nowrap()
                     .selectable(true)
+                    .selection_color(m.selection)
             } else {
                 text("\u{200b}").font(*mono).color(m.fg)
             };
@@ -308,6 +310,7 @@ where
         fg: theme.fg,
         faint: theme.faint,
         muted: theme.muted,
+        selection: theme.selection,
         palette: DiffPalette::for_theme(theme),
     };
     let mono = code_style();

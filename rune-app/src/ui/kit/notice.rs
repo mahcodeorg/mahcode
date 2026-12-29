@@ -24,7 +24,9 @@ pub fn banner(theme: &Theme, key: &str, tone: Tone, message: &str) -> El {
             text(message.to_owned())
                 .font(theme.text(size::SMALL, 500.0))
                 .color(theme.muted)
-                .truncate(),
+                .truncate()
+                .selectable(true)
+                .selection_color(theme.selection),
         )
 }
 
@@ -82,7 +84,8 @@ pub fn ask_card(theme: &Theme, title: &str, body: &str, choices: &[String], note
                 .wrap()
                 .max_lines(8)
                 .w_full()
-                .selectable(true),
+                .selectable(true)
+                .selection_color(theme.selection),
         );
     }
     for choice in choices {
@@ -101,7 +104,9 @@ pub fn ask_card(theme: &Theme, title: &str, body: &str, choices: &[String], note
                         .color(theme.muted)
                         .wrap()
                         .grow(1.0)
-                        .min_w(0.0),
+                        .min_w(0.0)
+                        .selectable(true)
+                        .selection_color(theme.selection),
                 ),
         );
     }
@@ -183,7 +188,9 @@ pub fn notice(theme: &Theme, key: &str, tone: Tone, content: impl Into<String>) 
                 .font(theme.text(size::SMALL, 450.0))
                 .color(ink)
                 .wrap()
-                .w_full(),
+                .w_full()
+                .selectable(true)
+                .selection_color(theme.selection),
         );
     if tone == Tone::Danger {
         box_el = box_el.role("alert");

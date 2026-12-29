@@ -253,7 +253,8 @@ fn thinking(theme: &Theme, key: &str, body: &str, open: bool) -> El {
                 .font(theme.text(size::UI, 400.0))
                 .color(theme.muted)
                 .wrap()
-                .selectable(true),
+                .selectable(true)
+                .selection_color(theme.selection),
         ),
     )
 }

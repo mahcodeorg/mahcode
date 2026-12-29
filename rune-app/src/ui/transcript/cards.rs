@@ -251,7 +251,9 @@ pub fn mail(
             text(reason.clone())
                 .font(theme.text(size::SMALL, 500.0))
                 .color(theme.danger)
-                .wrap(),
+                .wrap()
+                .selectable(true)
+                .selection_color(theme.selection),
         );
     }
     let content = content.child(prose(theme, key, body, keep_breaks));
@@ -287,6 +289,7 @@ pub fn mailbox(theme: &Theme, key: &str, mail: &Mailbox, at: &str, open: bool) -
             .color(color)
             .wrap()
             .selectable(true)
+            .selection_color(theme.selection)
     };
     let content = if open || mail.entries.is_empty() {
         col().w_full().child(plain(&mail.body, theme.muted))
@@ -355,6 +358,8 @@ pub fn quota(theme: &Theme, key: &str, limit: &QuotaLimit, open: bool) -> El {
             .font(theme.text(size::UI, weight))
             .color(color)
             .wrap()
+            .selectable(true)
+            .selection_color(theme.selection)
     };
     let mut content = col()
         .w_full()
@@ -374,7 +379,8 @@ pub fn quota(theme: &Theme, key: &str, limit: &QuotaLimit, open: bool) -> El {
                     .font(theme.mono(size::SMALL))
                     .color(theme.muted)
                     .wrap()
-                    .selectable(true),
+                    .selectable(true)
+                    .selection_color(theme.selection),
             );
         }
         let label = if open {
@@ -427,7 +433,9 @@ pub fn access(s: &State, theme: &Theme, request: &AccessRequest) -> El {
     let path = text(request.path.clone())
         .font(theme.mono(size::SMALL))
         .color(theme.fg)
-        .wrap();
+        .wrap()
+        .selectable(true)
+        .selection_color(theme.selection);
     let wants = if request.write {
         "Wants: read and change"
     } else {
@@ -464,7 +472,9 @@ pub fn access(s: &State, theme: &Theme, request: &AccessRequest) -> El {
             text(reason)
                 .font(theme.text(size::UI, 400.0))
                 .color(theme.muted)
-                .wrap(),
+                .wrap()
+                .selectable(true)
+                .selection_color(theme.selection),
         );
         content = content.child(kit::meta_line(
             theme,

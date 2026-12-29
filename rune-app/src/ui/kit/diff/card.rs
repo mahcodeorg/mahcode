@@ -243,7 +243,9 @@ where
                     .font(theme.mono(size::SMALL))
                     .color(theme.danger)
                     .wrap()
-                    .min_w(0.0),
+                    .min_w(0.0)
+                    .selectable(true)
+                    .selection_color(theme.selection),
             );
         let label = text("Failed")
             .font(theme.text(size::TINY, 600.0))
@@ -319,7 +321,9 @@ where
                 .color(theme.faint)
                 .grow(1.0)
                 .min_w(0.0)
-                .truncate(),
+                .truncate()
+                .selectable(true)
+                .selection_color(theme.selection),
         );
     } else {
         footer = footer.child(row().grow(1.0).min_w(0.0));
@@ -362,7 +366,8 @@ where
                     .font(theme.mono(size::SMALL))
                     .color(theme.muted)
                     .nowrap()
-                    .selectable(true),
+                    .selectable(true)
+                    .selection_color(theme.selection),
             );
         let label = text("Arguments")
             .font(theme.text(size::TINY, 600.0))
