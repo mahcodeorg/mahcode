@@ -5,9 +5,9 @@
 
 use mahcode_app::ui::kit::{
     CONDENSE_FINISH_SECS, CONDENSE_READ_SECS, CONDENSE_THINK_SECS, CONDENSE_WAIT_SECS,
-    CONDENSE_WRITE_SECS, Condense, CondenseStage, RingVariant, Shimmer, SnakeBorder, SnakeRing,
-    Sweep, Theme, calm_ring_stops, condense, shimmer, slide_in, snake_border, snake_ring,
-    spinner_ring, stage_in, sweep,
+    CONDENSE_WRITE_SECS, Condense, CondenseStage, PULSE_DOT_SECS, RingVariant, Shimmer,
+    SnakeBorder, SnakeRing, Sweep, Theme, calm_ring_stops, condense, pulse_dot, shimmer, slide_in,
+    snake_border, snake_ring, spinner_ring, stage_in, sweep,
 };
 use rune::{App, AppSpec, Cx, El, Env, col, el};
 
@@ -397,4 +397,56 @@ fn effects_stop_animating_when_removed_and_under_reduced_motion() {
     );
     let (_, bo) = rt_rm.presented("fc-block").expect("rm writing block");
     assert!((bo - 0.8).abs() < 0.02, "rm writing block opacity: {bo}");
+}
+
+#[test]
+fn pulse_dot_breathes_from_045_to_1_and_stops_when_reduced_or_quiet() {
+    #[derive(Clone, Copy)]
+    struct Opts {
+        active: bool,
+        rm: bool,
+    }
+    fn view(o: &Opts, _: &mut Cx<Opts>) -> El {
+        let theme = Theme::new(true);
+        col()
+            .w(40.0)
+            .h(40.0)
+            .child(pulse_dot("pd", 7.0, theme.accent, o.active, o.rm))
+    }
+
+    let mut rt = App::new(AppSpec::without_init("pd_active", (40.0, 40.0), view))
+        .init(|| Opts {
+            active: true,
+            rm: false,
+        })
+        .headless_runtime((40.0, 40.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let (r0, o0) = rt.presented("pd").expect("active dot at 0");
+    assert!((o0 - 0.45).abs() < 0.02, "lowest opacity ~0.45, got {o0}");
+    assert_eq!([r0[2], r0[3]], [7.0, 7.0], "dot size stays 7x7");
+
+    tick(&mut rt, PULSE_DOT_SECS * 0.5);
+    let (r50, o50) = rt.presented("pd").expect("active dot at 50%");
+    assert!(o50 > 0.98, "peak opacity ~1.0, got {o50}");
+    assert_eq!(r50, r0, "dot rect must not shift while pulsing");
+
+    let mut rt_rm = App::new(AppSpec::without_init("pd_rm", (40.0, 40.0), view))
+        .init(|| Opts {
+            active: true,
+            rm: true,
+        })
+        .headless_runtime((40.0, 40.0), Env::new(true, 1.0));
+    rt_rm.frame(0.0);
+    let (_, orm) = rt_rm.presented("pd").expect("rm dot");
+    assert!((orm - 1.0).abs() < 0.01, "rm dot full opacity: {orm}");
+    assert!(!rt_rm.animating(), "rm dot must not animate");
+
+    let mut rt_quiet = App::new(AppSpec::without_init("pd_quiet", (40.0, 40.0), view))
+        .init(|| Opts {
+            active: false,
+            rm: false,
+        })
+        .headless_runtime((40.0, 40.0), Env::new(true, 1.0));
+    rt_quiet.frame(0.0);
+    assert!(!rt_quiet.animating(), "quiet dot must not animate");
 }
