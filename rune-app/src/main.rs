@@ -7,6 +7,7 @@ use std::sync::mpsc;
 use mahcode_app::loader;
 use mahcode_app::model::api::Client;
 use mahcode_app::model::overview::worker;
+use mahcode_app::model::sidebar::worker as sidebar_worker;
 use mahcode_app::model::socket::Socket;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::store;
@@ -109,6 +110,11 @@ fn main() {
             }
         }
         loader::serve_pending(&mut state, &requests, &source);
+        if matches!(source, Source::Fixtures(_)) {
+            sidebar_worker::fetch_all_sync(&source, |want, result| {
+                state.apply_sidebar(&want, result);
+            });
+        }
         if matches!(source, Source::Fixtures(_))
             && let Some(id) = state.selected.clone()
         {
@@ -131,6 +137,23 @@ fn main() {
         worker::run(overview_source, commands, move |message| {
             panel.update(move |state: &mut State, _| state.apply_overview(message));
         });
+    });
+    let (sidebar_handle, sidebar_source) = (app.handle(), source.clone());
+    let (sidebar_send, sidebar_commands) = mpsc::channel();
+    state.sidebar.connect(sidebar_send.clone());
+    let _ = sidebar_send.send(sidebar_worker::Command::RefreshAll);
+    std::thread::spawn(move || {
+        sidebar_worker::run(
+            sidebar_source,
+            sidebar_commands,
+            sidebar_send,
+            sidebar_worker::POLL,
+            move |message| {
+                sidebar_handle.update(move |state: &mut State, _| {
+                    state.apply_sidebar(&message.want, message.result);
+                });
+            },
+        );
     });
     std::thread::spawn(move || {
         loader::run(source, requests, saved, move |reply| {

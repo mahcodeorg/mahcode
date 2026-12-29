@@ -25,6 +25,7 @@ pub mod radius {
 
 /// Type sizes.
 pub mod size {
+    pub const MICRO: f32 = 10.0;
     pub const TINY: f32 = 11.0;
     pub const SMALL: f32 = 12.0;
     pub const UI: f32 = 13.0;
@@ -53,6 +54,12 @@ struct Tokens {
     attention: Rgb,
     warn: Rgb,
     worker: Rgb,
+    fam_claude: Rgb,
+    fam_gemini: Rgb,
+    fam_openai: Rgb,
+    fam_deepseek: Rgb,
+    fam_other: Rgb,
+    fam_neutral: Rgb,
 }
 
 const DARK: Tokens = Tokens {
@@ -72,6 +79,12 @@ const DARK: Tokens = Tokens {
     attention: [249, 115, 22],
     warn: [234, 179, 8],
     worker: [214, 188, 136],
+    fam_claude: [253, 186, 116],
+    fam_gemini: [147, 197, 253],
+    fam_openai: [134, 239, 172],
+    fam_deepseek: [165, 180, 252],
+    fam_other: [94, 234, 212],
+    fam_neutral: [180, 184, 194],
 };
 
 const LIGHT: Tokens = Tokens {
@@ -91,6 +104,12 @@ const LIGHT: Tokens = Tokens {
     attention: [234, 88, 12],
     warn: [161, 98, 7],
     worker: [120, 90, 32],
+    fam_claude: [154, 52, 18],
+    fam_gemini: [29, 78, 216],
+    fam_openai: [22, 101, 52],
+    fam_deepseek: [67, 56, 202],
+    fam_other: [17, 94, 89],
+    fam_neutral: [88, 88, 88],
 };
 
 /// CSS `color-mix(in srgb, a share%, b)`.
@@ -155,6 +174,10 @@ pub struct Theme {
     pub success: Color,
     pub danger: Color,
     pub attention: Color,
+    pub warn: Color,
+    pub sidebar_card: Color,
+    pub sidebar_card_border: Color,
+    pub selected_wash: Color,
     pub user_surface: Color,
     pub user_border: Color,
     pub markdown: MarkdownStyle,
@@ -236,6 +259,18 @@ impl Theme {
             success: solid(t.success),
             danger: solid(t.danger),
             attention: solid(t.attention),
+            warn: solid(t.warn),
+            sidebar_card: mix(
+                t.fg,
+                if dark { 0.045 } else { 0.0 },
+                if dark { t.panel } else { t.canvas },
+            ),
+            sidebar_card_border: mix(
+                t.fg,
+                if dark { 0.14 } else { 0.11 },
+                if dark { t.panel } else { t.canvas },
+            ),
+            selected_wash: solid(t.accent).alpha(if dark { 0.13 } else { 0.10 }),
             user_surface: code_surface,
             user_border: mix(t.fg, if dark { 0.10 } else { 0.08 }, t.canvas),
             markdown,
@@ -270,6 +305,18 @@ impl Theme {
             wash: mix(c, 0.06, t.canvas),
             wash_border: mix(c, 0.40, t.canvas),
         }
+    }
+
+    pub fn model_color(&self, family: &str) -> Color {
+        let t = self.tokens;
+        solid(match family {
+            "claude" => t.fam_claude,
+            "gemini" => t.fam_gemini,
+            "openai" => t.fam_openai,
+            "deepseek" => t.fam_deepseek,
+            "other" => t.fam_other,
+            _ => t.fam_neutral,
+        })
     }
 
     pub fn text(&self, size: f32, weight: f32) -> TextStyle {

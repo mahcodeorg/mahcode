@@ -95,6 +95,13 @@ pub struct QuestionOption {
     pub label: String,
 }
 
+/// Which project a changed workspace belongs to; the rest is read again.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct WorkspaceRef {
+    pub project_id: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
@@ -220,6 +227,20 @@ pub enum Event {
     },
     BotAccessChanged {
         session_id: String,
+    },
+    /// Pinned or moved to another workspace.
+    SessionMetadataChanged {
+        session_id: String,
+    },
+    WorkspaceCreated {
+        workspace: WorkspaceRef,
+    },
+    WorkspaceUpdated {
+        workspace: WorkspaceRef,
+    },
+    WorkspaceDeleted {
+        #[serde(default)]
+        project_id: String,
     },
     UiStateChanged {},
     #[serde(other)]

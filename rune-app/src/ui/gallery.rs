@@ -10,6 +10,7 @@ use super::kit::{self, Card, Disclosure, Prose, Theme, Tone, avatar, icons, size
 mod panels;
 mod picks;
 mod settings;
+mod sidebar;
 use picks::Picks;
 
 /// Which of the openable samples are open.
@@ -346,7 +347,8 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
             ))],
         ))
         .child(panels::view(g, theme))
-        .child(settings::view(g, theme));
+        .child(settings::view(g, theme))
+        .child(sidebar::view(g, theme));
     let (width, _) = cx.window_size();
     let root = col()
         .w_full()

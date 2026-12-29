@@ -28,7 +28,9 @@ run without a window does neither.
 The overview reads `sessions.json`, `models.json`, `utility.json`, `telegram.json`,
 `automations_<bot id>.json`, `context_<bot id>.json`, `mailbox_<bot id>.json`,
 `blocked_<bot id>.json`, `mcp_<session id>.json` and `quota_<provider>.json`, each the body of the
-matching `GET`. A missing file reads as empty; `<name>.error` holds the message of a failed read.
+matching `GET`. The projects sidebar additionally reads `projects.json`,
+`workspaces_<project id>.json`, `sessions.json` and `ui-state.json`. A missing file reads as empty;
+`<name>.error` holds the message of a failed read.
 Actions are refused on saved responses.
 
 The model picker reads `models.json`, `favorites.json` (`GET /api/models/favorites`) and
@@ -81,6 +83,13 @@ session a bot manages cannot change the model.
 - `src/model/overview/` — what the overview reads and does. `store.rs` holds it, and
   `Store::apply` is the one way fresh data gets in. Live events ask for the sessions early;
   the open panel also polls (`ui/overview/actions.rs`).
+- `src/model/sidebar/` — types, read-only GET requests, store (`Store::apply`), the worker that
+  reads them and pure grouping/status/model/time logic with unit tests. The worker reads what a
+  live event names, at most three requests at a time, with one poll a minute as a fallback. The
+  session list is one, in the overview's store.
+- `src/ui/sidebar/` — personal bots section and rounded project cards with bots, sessions and
+  worktrees underneath, smooth animated folding and read-only fixture/offline states. A session
+  opens in the chat view with or without a bot selected; nothing is sent to it.
 - `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
   stays laid out under that view; hiding it moved its scroll place.
 - `src/model/settings/` — bot preferences draft, dirty tracking, validation, minimal PATCH body,

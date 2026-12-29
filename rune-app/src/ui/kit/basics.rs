@@ -9,6 +9,8 @@ use super::{Theme, Tone, icons};
 pub fn focusable(control: El, theme: &Theme) -> El {
     control
         .focusable(true)
+        // Return presses a focused control, as in the web app.
+        .press_on_return()
         .focus_ring(2.0, 1.0, theme.accent)
         .cursor(Cursor::Pointer)
 }

@@ -22,6 +22,7 @@ mod rows;
 mod search;
 mod section;
 mod settings;
+mod sidebar_items;
 mod slider;
 mod theme;
 
@@ -50,6 +51,11 @@ pub use section::{Head, card, count_pill, section};
 pub use settings::{
     NavGroup, NavItem, SETTINGS_PHONE_BREAK, SaveFooter, SettingsShell, save_footer,
     section_header, section_header_opt, setting_row, settings_group, settings_shell,
+};
+pub use sidebar_items::{
+    BotNotice, BotRowData, GaugeTone, ProjectCard, RingState, SessionRowData, bot_row,
+    context_gauge, empty_line, face_button, face_strip, fold_heading, indented, model_pill,
+    more_row, project_card, section_heading, session_row, state_ring, worktree_row,
 };
 pub use slider::step_slider;
 pub use theme::{Shades, Theme, Tone, radius, size, space};

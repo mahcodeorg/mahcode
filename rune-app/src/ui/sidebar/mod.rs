@@ -1,0 +1,245 @@
+//! The projects sidebar: personal bots, then rounded project cards with bots, sessions and
+//! worktrees underneath.
+
+mod projects;
+mod rows;
+
+use std::collections::HashSet;
+use std::sync::mpsc::Sender;
+
+use rune::{El, ScrollSpec, col, row, text};
+
+use super::State;
+use super::kit::{self, Theme, avatar, radius, size, space};
+use crate::model::overview::api as overview_api;
+use crate::model::overview::worker::Message;
+use crate::model::sidebar::api::{Data, Want};
+use crate::model::sidebar::store::Store;
+use crate::model::sidebar::time::now_ms;
+use crate::model::sidebar::worker::Command;
+use crate::model::types::Bot;
+
+pub const WIDTH: f32 = 340.0;
+
+/// UI-side state for the sidebar: the fetched store and local fold state.
+#[derive(Default)]
+pub struct SidebarUi {
+    pub store: Store,
+    /// Keys folded (or `more:<ws>` expanded) while the app runs.
+    pub collapsed: HashSet<String>,
+    collapsed_seeded: bool,
+    commands: Option<Sender<Command>>,
+}
+
+impl SidebarUi {
+    /// Seeds fold state once from the daemon's `ui-state` without ever writing back.
+    pub fn seed_collapsed(&mut self) {
+        if !self.collapsed_seeded && self.store.ui_state_loaded {
+            self.collapsed_seeded = true;
+            self.collapsed = self
+                .store
+                .ui_state
+                .prefs
+                .sidebar
+                .collapsed
+                .iter()
+                .cloned()
+                .collect();
+        }
+    }
+
+    /// Where reads are asked for; without it the sidebar shows what it was given.
+    pub fn connect(&mut self, commands: Sender<Command>) {
+        self.commands = Some(commands);
+    }
+
+    pub fn connected(&self) -> bool {
+        self.commands.is_some()
+    }
+
+    pub(super) fn ask(&self, command: Command) {
+        // The worker outlives the window; a failed send only happens while quitting.
+        if let Some(commands) = &self.commands {
+            let _ = commands.send(command);
+        }
+    }
+
+    /// Single entry point for fresh sidebar data; [`State::apply_sidebar`] calls it.
+    pub fn apply(&mut self, want: &Want, result: Result<Data, String>) -> bool {
+        let changed = self.store.apply(want, result);
+        if matches!(want, Want::UiState) {
+            self.seed_collapsed();
+        }
+        changed
+    }
+
+    pub fn toggle_collapsed(&mut self, key: &str) {
+        if !self.collapsed.remove(key) {
+            self.collapsed.insert(key.to_owned());
+        }
+    }
+}
+
+impl State {
+    pub fn toggle_sidebar_fold(&mut self, key: &str) {
+        self.sidebar.toggle_collapsed(key);
+    }
+
+    /// The one way the sidebar's fresh data gets in. The sessions go to the overview's store,
+    /// which holds the app's only list of them.
+    pub fn apply_sidebar(&mut self, want: &Want, result: Result<Data, String>) {
+        if *want != Want::Sessions {
+            self.sidebar.apply(want, result);
+            return;
+        }
+        let result = result.map(|data| match data {
+            Data::Sessions(list) => overview_api::Data::Sessions(list),
+            _ => overview_api::Data::Sessions(Vec::new()),
+        });
+        self.apply_overview(Message::Fetched(overview_api::Want::Sessions, result));
+    }
+
+    /// Opens what was pressed in the sidebar. A session the selected bot does not run has nothing
+    /// to do with that bot's chat, so the bot is let go.
+    pub fn open_listed(&mut self, session_id: &str) {
+        let owner = self
+            .overview
+            .store
+            .session(session_id)
+            .and_then(|s| s.owner_session_id.clone());
+        if self.own_session_id().is_some_and(|own| owner != Some(own)) {
+            self.deselect();
+        }
+        self.open_session(session_id);
+    }
+}
+
+/// A bot's picture and the mood it shows.
+pub fn face(bot: &Bot) -> avatar::Face<'_> {
+    let mood = if bot.compacting || bot.summarizing {
+        avatar::Mood::Sleepy
+    } else if bot.attention.is_some() {
+        avatar::Mood::Asking
+    } else if bot.running() {
+        avatar::Mood::Thinking
+    } else if bot.unread {
+        avatar::Mood::Happy
+    } else {
+        avatar::Mood::Idle
+    };
+    avatar::Face {
+        name: &bot.name,
+        icon: &bot.icon,
+        color: &bot.color,
+        mood,
+    }
+}
+
+pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
+    let maps = projects::build_maps(s);
+    let groups = projects::build_view_groups(s, &maps);
+    let cx = rows::Ctx {
+        maps: &maps,
+        now_ms: now_ms(),
+        theme,
+    };
+
+    let count_label = if !groups.is_empty() {
+        groups.len().to_string()
+    } else {
+        s.bots.len().to_string()
+    };
+
+    let header = row()
+        .w_full()
+        .h(52.0)
+        .px(space::L)
+        .center_y()
+        .gap(space::S)
+        .child(
+            text("Projects")
+                .font(theme.text(size::TITLE, 650.0))
+                .color(theme.fg)
+                .grow(1.0),
+        )
+        .child(
+            text(count_label)
+                .font(theme.text(size::SMALL, 500.0))
+                .color(theme.faint),
+        );
+
+    let mut pane = col().h_full().min_h(0.0).fill(theme.panel).child(header);
+    let sessions_failed = s.overview.store.sessions().error.is_some();
+    if s.lost || s.bots_error.is_some() || s.sidebar.store.error().is_some() || sessions_failed {
+        pane = pane.child(
+            row()
+                .key("offline")
+                .mx(space::S)
+                .mb(space::S)
+                .px(space::M)
+                .h(30.0)
+                .radius(radius::M)
+                .gap(space::S)
+                .center_y()
+                .fill(theme.raised)
+                .child(kit::dot(theme.danger, 7.0))
+                .child(
+                    text("Connection lost, retrying")
+                        .font(theme.text(size::SMALL, 500.0))
+                        .color(theme.muted),
+                ),
+        );
+    }
+
+    let mut list = col()
+        .w_full()
+        .min_w(0.0)
+        .px(space::S)
+        .pb(space::M)
+        .gap(space::S);
+
+    list = list.children(projects::personal_section(s, &cx));
+    for group in &groups {
+        list = list.child(projects::project_card_el(s, group, &cx));
+    }
+
+    // Until the projects arrive, the bots show on their own instead of a blank column.
+    if groups.is_empty() && maps.personal.is_empty() && !s.bots.is_empty() {
+        let mut fallback = col().w_full().min_w(0.0).gap(space::HAIR);
+        for bot in &s.bots {
+            fallback = fallback.child(rows::bot_row_el(s, bot, &cx));
+        }
+        list = list.child(fallback);
+    }
+
+    let is_empty = groups.is_empty() && maps.personal.is_empty() && s.bots.is_empty();
+    let body = if is_empty && !s.sidebar.store.projects_loaded && s.bots_loaded {
+        col()
+            .w_full()
+            .px(space::L)
+            .py(space::M)
+            .child(kit::skeleton(theme, 5))
+    } else if is_empty {
+        kit::centered_note(theme, "No projects yet", "Add one in the mahcode web app.")
+    } else {
+        theme.kit.scroll_bar(
+            col()
+                .key("sidebar-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(list),
+        )
+    };
+
+    let pane = pane.child(col().w_full().min_w(0.0).grow(1.0).min_h(0.0).child(body));
+    if narrow {
+        pane.w_full()
+    } else {
+        pane.w(WIDTH)
+            .border_sides([0.0, 1.0, 0.0, 0.0], theme.hairline)
+    }
+}

@@ -11,7 +11,14 @@ use super::Place;
 use crate::model::overview::text;
 use crate::model::types::Bot;
 
-pub fn view(s: &State, bot: &Bot, id: &str, theme: &Rc<Theme>, narrow: bool, place: Place) -> El {
+pub fn view(
+    s: &State,
+    bot: Option<&Bot>,
+    id: &str,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    place: Place,
+) -> El {
     let session = s.overview.store.session(id);
     let title = session.map_or_else(|| "Session".to_owned(), |x| x.label());
     let subtitle = session.map(|x| {
@@ -38,16 +45,34 @@ pub fn view(s: &State, bot: &Bot, id: &str, theme: &Rc<Theme>, narrow: bool, pla
         };
         (parts.join(" · "), color)
     });
-    let back = kit::icon_button(
-        theme,
-        "session-back",
-        &icons::BACK,
-        &format!("Back to {}", bot.name),
-        State::close_managed,
-    )
-    .help(format!("Back to {}", bot.name));
+    // Who runs it, and whether that is the bot this view sits on.
+    let owner = session
+        .and_then(|x| x.owner_session_id.as_deref())
+        .and_then(|own| s.bots.iter().find(|b| b.session_id == own));
+    let mine = bot.is_some_and(|bot| owner.is_some_and(|o| o.id == bot.id));
+    let back = match bot {
+        Some(bot) => Some((format!("Back to {}", bot.name), true)),
+        None => narrow.then(|| ("Back to bots".to_owned(), false)),
+    }
+    .map(|(label, over_chat)| {
+        kit::icon_button(
+            theme,
+            "session-back",
+            &icons::BACK,
+            &label,
+            move |s: &mut State| {
+                if over_chat {
+                    s.close_managed();
+                } else {
+                    s.deselect();
+                }
+            },
+        )
+        .help(label.clone())
+    });
+    // Only the sessions of the bot in front can be stopped or deleted from here.
     let mut actions = Vec::new();
-    if let Some(x) = session {
+    if let Some(x) = session.filter(|_| mine) {
         let id = x.id.clone();
         if x.running() {
             let mut stop = kit::small_button(
@@ -73,9 +98,15 @@ pub fn view(s: &State, bot: &Bot, id: &str, theme: &Rc<Theme>, narrow: bool, pla
             ));
         }
     }
-    actions.push(chat::panel_toggle(s, theme, place));
+    if bot.is_some() {
+        actions.push(chat::panel_toggle(s, theme, place));
+    }
+    let footer = match owner {
+        Some(owner) => format!("Managed by {} · read only here", owner.name),
+        None => "Read only here".to_owned(),
+    };
     let mut pane = col().w_full().h_full().min_h(0.0).child(
-        kit::title_bar(theme, Some(back), &title, subtitle, actions)
+        kit::title_bar(theme, back, &title, subtitle, actions)
             .key("session-head")
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline),
     );
@@ -113,11 +144,6 @@ pub fn view(s: &State, bot: &Bot, id: &str, theme: &Rc<Theme>, narrow: bool, pla
             .justify_center()
             .py(space::S)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
-            .child(kit::meta_line(
-                theme,
-                &icons::BOT,
-                &format!("Managed by {} · read only here", bot.name),
-                theme.faint,
-            )),
+            .child(kit::meta_line(theme, &icons::BOT, &footer, theme.faint)),
     )
 }

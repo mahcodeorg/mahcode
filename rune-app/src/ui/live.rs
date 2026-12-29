@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use super::state::{Attention, Chat, Request, State};
 use crate::model::outbox::SendState;
+use crate::model::sidebar::{api as sidebar_api, worker as sidebar_worker};
 use crate::model::socket::Incoming;
 use crate::model::types::{Message, Role, ToolCall};
 use crate::model::wire::{Command, Event, ServerMessage};
@@ -82,6 +83,7 @@ impl State {
             self.rebuild(&session_id);
             self.reload(&session_id);
         }
+        self.sidebar.ask(sidebar_worker::Command::RefreshAll);
     }
 
     fn disconnected(&mut self) {
@@ -208,6 +210,10 @@ impl State {
         chat.retrying = None;
         after.rebuild.insert(session_id.to_owned());
         Some(chat)
+    }
+
+    fn read_sidebar(&self, want: sidebar_api::Want) {
+        self.sidebar.ask(sidebar_worker::Command::Fetch(want));
     }
 
     fn bot_of(&mut self, session_id: &str) -> Option<&mut crate::model::types::Bot> {
@@ -430,6 +436,7 @@ impl State {
                 }
             }
             Event::CompactionStarted { session_id } => {
+                after.sessions = true;
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.summary_words = 0;
                 }
@@ -438,6 +445,7 @@ impl State {
                 }
             }
             Event::CompactionCompleted { session_id } => {
+                after.sessions = true;
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.compacting = false;
                     after.bots = true;
@@ -469,6 +477,7 @@ impl State {
                 }
             }
             Event::SessionReadChanged { session_id, unread } => {
+                after.sessions = true;
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.unread = unread;
                 }
@@ -477,6 +486,7 @@ impl State {
                 session_id,
                 selected_model,
             } => {
+                after.sessions = true;
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.selected_model = selected_model;
                 }
@@ -491,6 +501,15 @@ impl State {
             Event::SessionCreated { .. } => {
                 after.bots = true;
                 after.sessions = true;
+                // It may be the first of a new project; there is no event for those.
+                self.read_sidebar(sidebar_api::Want::Projects);
+            }
+            Event::SessionMetadataChanged { .. } => after.sessions = true,
+            Event::WorkspaceCreated { workspace } | Event::WorkspaceUpdated { workspace } => {
+                self.read_sidebar(sidebar_api::Want::Workspaces(workspace.project_id));
+            }
+            Event::WorkspaceDeleted { project_id } => {
+                self.read_sidebar(sidebar_api::Want::Workspaces(project_id));
             }
             Event::BotAccessChanged { session_id } => {
                 after.bots = true;
@@ -501,7 +520,10 @@ impl State {
                     });
                 }
             }
-            Event::UiStateChanged {} => self.ask(Request::BotOrder),
+            Event::UiStateChanged {} => {
+                self.ask(Request::BotOrder);
+                self.read_sidebar(sidebar_api::Want::UiState);
+            }
             Event::Other => {}
         }
     }

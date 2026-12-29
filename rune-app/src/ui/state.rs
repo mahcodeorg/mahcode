@@ -7,7 +7,7 @@ use std::sync::mpsc::Sender;
 use rune::TextEdit;
 
 use super::kit::picker::PickerState;
-use super::{overview, preferences, time};
+use super::{overview, preferences, sidebar, time};
 use crate::model::outbox::{Outbox, Outgoing, SendState};
 use crate::model::overview::store::Store;
 use crate::model::picker;
@@ -298,6 +298,7 @@ pub struct State {
     pub managed: Option<String>,
     pub overview: overview::Overview,
     pub preferences: preferences::Preferences,
+    pub sidebar: sidebar::SidebarUi,
     /// By session id.
     pub chats: HashMap<String, Chat>,
     /// Rows the person opened.
@@ -342,6 +343,7 @@ impl State {
             managed: None,
             overview: overview::Overview::default(),
             preferences: preferences::Preferences::default(),
+            sidebar: sidebar::SidebarUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
             draft: TextEdit::default(),
@@ -377,8 +379,7 @@ impl State {
 
     /// The session whose transcript is in front.
     pub fn chat_id(&self) -> Option<String> {
-        let own = self.own_session_id()?;
-        Some(self.managed.clone().unwrap_or(own))
+        self.managed.clone().or_else(|| self.own_session_id())
     }
 
     pub fn running(&self, session_id: &str) -> bool {
