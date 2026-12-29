@@ -7,8 +7,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::types::{
-    AutomationInput, AutomationPatch, BotAccess, MailboxInput, PermissionInfo,
-    PersonalTelegramStatus, Refusal, SchedulePreview,
+    AutomationInput, AutomationPatch, BotAccess, MailboxInput, ModelCatalogItem, PermissionInfo,
+    PersonalTelegramStatus, QuotaWarmupSettings, Refusal, SchedulePreview, UsageOverview,
 };
 use crate::model::api::{self, Client};
 use crate::model::overview::types::{Automation, MailboxInfo};
@@ -472,4 +472,50 @@ pub fn put_ui_state(
         return Err(parse_refusal(status, &text));
     }
     Err(Refusal::unreached("conflict retrying ui-state".to_owned()))
+}
+
+pub fn load_usage_overview(source: &Source) -> Result<UsageOverview, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, "usage", r#"{"providers":[]}"#),
+        Source::Daemon(client) => call_json(client, "GET", "/api/usage", None, 10, "usage"),
+    }
+}
+
+pub fn load_quota_warmup(source: &Source) -> Result<QuotaWarmupSettings, Refusal> {
+    match source {
+        Source::Fixtures(dir) => {
+            fixture_read(dir, "quota-warmup", r#"{"enabled":false,"model":null}"#)
+        }
+        Source::Daemon(client) => call_json(
+            client,
+            "GET",
+            "/api/antigravity/quota-warmup",
+            None,
+            10,
+            "quota warm-up settings",
+        ),
+    }
+}
+
+pub fn save_quota_warmup(
+    source: &Source,
+    settings: &QuotaWarmupSettings,
+) -> Result<QuotaWarmupSettings, Refusal> {
+    let client = daemon(source)?;
+    let body = serde_json::to_value(settings).map_err(|e| Refusal::unreached(e.to_string()))?;
+    call_json(
+        client,
+        "PUT",
+        "/api/antigravity/quota-warmup",
+        Some(&body),
+        10,
+        "quota warm-up settings",
+    )
+}
+
+pub fn load_models_catalog(source: &Source) -> Result<Vec<ModelCatalogItem>, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, "models", "[]"),
+        Source::Daemon(client) => call_json(client, "GET", "/api/models", None, 10, "models"),
+    }
 }

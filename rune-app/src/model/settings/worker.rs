@@ -134,6 +134,12 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             base_revision,
             patch,
         } => Reply::UiStateSaved(api::put_ui_state(source, base_revision, &patch)),
+        Command::LoadUsageOverview => Reply::UsageOverviewLoaded(api::load_usage_overview(source)),
+        Command::LoadQuotaWarmup => Reply::QuotaWarmupLoaded(api::load_quota_warmup(source)),
+        Command::SaveQuotaWarmup(settings) => {
+            Reply::QuotaWarmupSaved(api::save_quota_warmup(source, &settings))
+        }
+        Command::LoadModelsCatalog => Reply::ModelsCatalogLoaded(api::load_models_catalog(source)),
     }
 }
 

@@ -514,8 +514,11 @@ impl State {
         if self.health.is_none() {
             self.ask(Request::Health);
         }
-        if self.app_settings.section == SettingsSection::Utility {
-            self.load_utility_settings();
+        match self.app_settings.section {
+            SettingsSection::Utility => self.load_utility_settings(),
+            SettingsSection::Quota => self.load_quota_settings(),
+            SettingsSection::Models => self.load_models_catalog(),
+            _ => {}
         }
     }
 
@@ -525,6 +528,7 @@ impl State {
         self.app_settings.utility_picker.open = false;
         self.app_settings.utility_picker_section = None;
         self.app_settings.utility_limit_open = false;
+        self.app_settings.warmup_picker.open = false;
     }
 
     pub fn select_app_settings_section(&mut self, section: SettingsSection) {
@@ -533,8 +537,12 @@ impl State {
         self.app_settings.utility_picker.open = false;
         self.app_settings.utility_picker_section = None;
         self.app_settings.utility_limit_open = false;
-        if section == SettingsSection::Utility {
-            self.load_utility_settings();
+        self.app_settings.warmup_picker.open = false;
+        match section {
+            SettingsSection::Utility => self.load_utility_settings(),
+            SettingsSection::Quota => self.load_quota_settings(),
+            SettingsSection::Models => self.load_models_catalog(),
+            _ => {}
         }
     }
 

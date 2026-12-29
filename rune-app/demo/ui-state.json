@@ -1,0 +1,23 @@
+{
+  "revision": 1,
+  "prefs": {
+    "sidebar": {
+      "group_by": "project",
+      "sort": "manual",
+      "filter": "all",
+      "show_archived": false,
+      "show_external_worktrees": false,
+      "show_empty_primary": true,
+      "show_models": true
+    },
+    "panels": {
+      "sidebar_open": true,
+      "right_panel_open": true
+    },
+    "usage": {
+      "mode": "used",
+      "hidden": [],
+      "order": ["claude", "codex", "antigravity", "opencode-go"]
+    }
+  }
+}

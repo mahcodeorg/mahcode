@@ -247,6 +247,55 @@ pub struct PersonalTelegramStatus {
     pub bots: Vec<PersonalTelegramBot>,
 }
 
+/// One provider item from `GET /api/usage`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsageProviderItem {
+    #[serde(deserialize_with = "nullable")]
+    pub id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub label: String,
+    #[serde(deserialize_with = "nullable")]
+    pub status: String,
+}
+
+/// Response of `GET /api/usage`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsageOverview {
+    #[serde(deserialize_with = "nullable")]
+    pub providers: Vec<UsageProviderItem>,
+}
+
+/// `GET` / `PUT /api/antigravity/quota-warmup`.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct QuotaWarmupSettings {
+    #[serde(deserialize_with = "nullable")]
+    pub enabled: bool,
+    pub model: Option<String>,
+}
+
+/// One model entry from `GET /api/models` for the Models & providers settings page.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ModelCatalogItem {
+    #[serde(deserialize_with = "nullable")]
+    pub id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub provider: String,
+    #[serde(deserialize_with = "nullable")]
+    pub name: String,
+    #[serde(deserialize_with = "nullable")]
+    pub status: String,
+    #[serde(rename = "isActive", deserialize_with = "nullable")]
+    pub is_active: bool,
+    #[serde(rename = "contextWindowTokens")]
+    pub context_window_tokens: Option<u64>,
+    #[serde(deserialize_with = "nullable")]
+    pub reasoning: bool,
+}
+
 /// Commands executed on the settings background thread.
 pub enum Command {
     PatchBot {
@@ -339,6 +388,10 @@ pub enum Command {
         base_revision: u64,
         patch: Value,
     },
+    LoadUsageOverview,
+    LoadQuotaWarmup,
+    SaveQuotaWarmup(QuotaWarmupSettings),
+    LoadModelsCatalog,
 }
 
 /// A command tagged with the dialog opening generation that issued it.
@@ -422,4 +475,8 @@ pub enum Reply {
     },
     UiStateLoaded(Result<UiState, Refusal>),
     UiStateSaved(Result<UiState, Refusal>),
+    UsageOverviewLoaded(Result<UsageOverview, Refusal>),
+    QuotaWarmupLoaded(Result<QuotaWarmupSettings, Refusal>),
+    QuotaWarmupSaved(Result<QuotaWarmupSettings, Refusal>),
+    ModelsCatalogLoaded(Result<Vec<ModelCatalogItem>, Refusal>),
 }

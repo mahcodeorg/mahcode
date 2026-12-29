@@ -4,8 +4,13 @@ mod about;
 mod appearance;
 mod general;
 mod keyboard;
+mod models;
 pub mod panels;
+mod permissions;
+mod quota;
 mod utility;
+
+use std::fmt;
 
 use rune::{El, TextEdit, col, row, text};
 use serde_json::{Value, json};
@@ -15,8 +20,13 @@ use super::kit::{self, NavGroup, NavItem, Search, SettingsShell, Theme, Tone, ic
 use super::{State, overview};
 use crate::model::app_prefs::{self, FontSizePref, SectionMeta, SettingsSection};
 use crate::model::overview::types::UtilityModels;
-use crate::model::settings::types::Command;
-use crate::model::sidebar::types::SidebarPrefs;
+use crate::model::settings::quota::{
+    move_provider, normalize_model_value, set_mode, toggle_hidden,
+};
+use crate::model::settings::types::{
+    Command, ModelCatalogItem, QuotaWarmupSettings, UsageOverview,
+};
+use crate::model::sidebar::types::{SidebarPrefs, UsageMode, UsagePrefs};
 use crate::model::types::Model;
 
 /// Which utility model slot is being configured.
@@ -73,6 +83,48 @@ pub struct AppSettingsState {
     pub ui_state_saving: bool,
     pub ui_state_error: Option<String>,
     pub confirmed_sidebar_prefs: Option<SidebarPrefs>,
+    pub ui_state_saved_usage: Option<UsagePrefs>,
+    pub usage_overview: Option<UsageOverview>,
+    pub usage_loading: bool,
+    pub usage_error: Option<String>,
+    pub warmup_saved: QuotaWarmupSettings,
+    pub warmup_draft: QuotaWarmupSettings,
+    pub warmup_loaded: bool,
+    pub warmup_loading: bool,
+    pub warmup_saving: bool,
+    pub warmup_error: Option<String>,
+    pub warmup_picker: PickerState,
+    pub warmup_choices: Vec<Model>,
+    pub models_catalog: Vec<ModelCatalogItem>,
+    pub models_loaded: bool,
+    pub models_loading: bool,
+    pub models_error: Option<String>,
+    pub models_query: TextEdit,
+}
+
+impl fmt::Debug for AppSettingsState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppSettingsState")
+            .field("open", &self.open)
+            .field("section", &self.section)
+            .field("phone_menu", &self.phone_menu)
+            .field("utility_loaded", &self.utility_loaded)
+            .field("utility_saving", &self.utility_saving)
+            .field("ui_state_loading", &self.ui_state_loading)
+            .field("ui_state_saving", &self.ui_state_saving)
+            .field(
+                "has_confirmed_sidebar_prefs",
+                &self.confirmed_sidebar_prefs.is_some(),
+            )
+            .field("usage_loading", &self.usage_loading)
+            .field("warmup_loaded", &self.warmup_loaded)
+            .field("warmup_loading", &self.warmup_loading)
+            .field("warmup_saving", &self.warmup_saving)
+            .field("models_loaded", &self.models_loaded)
+            .field("models_loading", &self.models_loading)
+            .field("models_count", &self.models_catalog.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl State {
@@ -183,6 +235,81 @@ impl State {
     pub fn toggle_panel_right_panel_open(&mut self) {
         self.set_overview_open(overview::Place::Beside, !self.app_prefs.right_panel_open);
     }
+
+    pub fn load_quota_settings(&mut self) {
+        self.app_settings.usage_loading = true;
+        self.app_settings.usage_error = None;
+        self.app_settings.warmup_loading = true;
+        self.app_settings.warmup_error = None;
+        self.preferences.send_global(Command::LoadUsageOverview);
+        self.preferences.send_global(Command::LoadQuotaWarmup);
+        if !self.sidebar.store.ui_state_loaded && !self.app_settings.ui_state_loading {
+            self.app_settings.ui_state_loading = true;
+            self.app_settings.ui_state_error = None;
+            self.preferences.send_global(Command::LoadUiState);
+        }
+    }
+
+    pub fn retry_quota_settings(&mut self) {
+        self.app_settings.ui_state_error = None;
+        self.load_quota_settings();
+    }
+
+    fn save_usage_prefs(&mut self, next: UsagePrefs) {
+        if self.app_settings.ui_state_saved_usage.is_none() {
+            self.app_settings.ui_state_saved_usage =
+                Some(self.sidebar.store.ui_state.prefs.usage.clone());
+        }
+        self.sidebar.store.ui_state.prefs.usage = next.clone();
+        self.put_ui_state(json!({ "prefs": { "usage": next } }));
+    }
+
+    pub fn set_usage_mode(&mut self, mode: UsageMode) {
+        let next = set_mode(&self.sidebar.store.ui_state.prefs.usage, mode);
+        self.save_usage_prefs(next);
+    }
+
+    pub fn move_usage_provider(&mut self, id: &str, delta: isize) {
+        let next = move_provider(&self.sidebar.store.ui_state.prefs.usage, id, delta);
+        self.save_usage_prefs(next);
+    }
+
+    pub fn toggle_usage_provider(&mut self, id: &str) {
+        let next = toggle_hidden(&self.sidebar.store.ui_state.prefs.usage, id);
+        self.save_usage_prefs(next);
+    }
+
+    pub fn toggle_warmup_enabled(&mut self) {
+        self.app_settings.warmup_draft.enabled = !self.app_settings.warmup_draft.enabled;
+    }
+
+    pub fn set_warmup_model(&mut self, model: Option<String>) {
+        self.app_settings.warmup_draft.model = normalize_model_value(model.as_deref());
+    }
+
+    pub fn save_quota_warmup(&mut self) {
+        if self.app_settings.warmup_saving || self.app_settings.warmup_loading {
+            return;
+        }
+        self.app_settings.warmup_saving = true;
+        self.app_settings.warmup_error = None;
+        let payload = QuotaWarmupSettings {
+            enabled: self.app_settings.warmup_draft.enabled,
+            model: normalize_model_value(self.app_settings.warmup_draft.model.as_deref()),
+        };
+        self.preferences
+            .send_global(Command::SaveQuotaWarmup(payload));
+    }
+
+    pub fn load_models_catalog(&mut self) {
+        self.app_settings.models_loading = true;
+        self.app_settings.models_error = None;
+        self.preferences.send_global(Command::LoadModelsCatalog);
+    }
+
+    pub fn retry_models_catalog(&mut self) {
+        self.load_models_catalog();
+    }
 }
 
 fn nav_visual(id: SettingsSection) -> (&'static rune::Icon, Tone) {
@@ -278,7 +405,10 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         SettingsSection::General => general::view(s, theme, phone),
         SettingsSection::Appearance => appearance::view(s, theme, phone),
         SettingsSection::Keyboard => keyboard::view(s, theme, phone),
+        SettingsSection::Models => models::view(s, theme, phone),
         SettingsSection::Utility => utility::view(s, theme, phone),
+        SettingsSection::Permissions => permissions::view(s, theme, phone),
+        SettingsSection::Quota => quota::view(s, theme, phone),
         SettingsSection::About => about::view(s, theme, phone),
         _ => placeholder(theme, meta, phone),
     };
@@ -313,6 +443,8 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
     let mut layers = vec![shell];
     if active == SettingsSection::Utility {
         layers.extend(utility::overlays(s, theme, width, height, phone));
+    } else if active == SettingsSection::Quota {
+        layers.extend(quota::overlays(s, theme, width, height, phone));
     }
     layers
 }
