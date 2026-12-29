@@ -1,7 +1,9 @@
 //! Reusable parts for the projects sidebar: project card, section heading, bot row,
 //! session row, worktree row, model pill, context gauge and state ring.
 
-use rune::{Color, El, IntoPressHandler, Spring, col, el, row, text};
+use rune::{
+    Beat, Color, Easing, El, IntoPressHandler, LoopSpec, Sequence, Spring, col, el, row, text,
+};
 
 use super::theme::{radius, size, space};
 use super::{Theme, avatar, focusable, icons};
@@ -521,7 +523,18 @@ pub struct SessionRowData<'a> {
     pub ago: &'a str,
     pub pinned: bool,
     pub selected: bool,
+    pub reduced_motion: bool,
 }
+
+const WORKING_BAR_FRAMES: &[Beat] = &[
+    Beat::new(0.0).opacity(0.35),
+    Beat::new(super::PULSE_DOT_SECS * 0.5)
+        .opacity(1.0)
+        .easing(Easing::EASE_IN_OUT),
+    Beat::new(super::PULSE_DOT_SECS)
+        .opacity(0.35)
+        .easing(Easing::EASE_IN_OUT),
+];
 
 /// Compact session row under a project card (`SESSIONS`).
 pub fn session_row<M>(
@@ -531,6 +544,7 @@ pub fn session_row<M>(
     on_press: impl IntoPressHandler<M>,
 ) -> El {
     let unread = data.state == RingState::DoneUnread;
+    let working = data.state == RingState::Working;
     let mut first = row().w_full().min_w(0.0).gap(space::S).center_y().child(
         text(data.title.to_owned())
             .font(theme.text(size::UI, if unread { 600.0 } else { 500.0 }))
@@ -589,6 +603,16 @@ pub fn session_row<M>(
         .center_y()
         .child(state_ring(theme, data.state))
         .child(words);
+    let inner = if working {
+        super::sweep(
+            theme,
+            super::Sweep::row(true, data.reduced_motion),
+            None,
+            inner,
+        )
+    } else {
+        inner
+    };
 
     let mut row_el = focusable(row(), theme)
         .key(key.to_owned())
@@ -599,7 +623,23 @@ pub fn session_row<M>(
         .label(data.title.to_owned())
         .on_press(on_press);
     row_el = row_el.child(inner.grow(1.0).min_w(0.0));
-    if data.selected {
+    if working {
+        let mut bar = el().w(2.0).grow(0.6).radius(2.0).fill(theme.accent);
+        if !data.selected && !data.reduced_motion {
+            bar = bar.looping(LoopSpec::sequence(Sequence::new(WORKING_BAR_FRAMES)));
+        }
+        let rail = col()
+            .pin(Some(0.0), Some(0.0), None, Some(0.0))
+            .w(2.0)
+            .child(el().grow(0.2).w_full())
+            .child(bar)
+            .child(el().grow(0.2).w_full());
+        if data.selected {
+            row_el.fill(theme.selected_wash).child(rail)
+        } else {
+            row_el.hover_fill(theme.hover).child(rail)
+        }
+    } else if data.selected {
         row_el
             .fill(theme.selected_wash)
             .child(selection_bar(theme, 22.0, 11.0))

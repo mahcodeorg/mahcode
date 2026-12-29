@@ -212,10 +212,10 @@ pub fn view(
     if let Some(part) = sections::mailbox(s, bot, theme) {
         parts.push(("mailbox", part));
     }
-    if let Some(part) = lists::sessions(s, bot, theme) {
+    if let Some(part) = lists::sessions(s, bot, theme, reduced_motion) {
         parts.push(("sessions", part));
     }
-    if let Some(part) = lists::mcp(s, bot, theme) {
+    if let Some(part) = lists::mcp(s, bot, theme, reduced_motion) {
         parts.push(("mcp", part));
     }
     if let Some(part) = lists::quota(s, bot, theme) {

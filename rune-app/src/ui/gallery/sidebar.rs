@@ -254,6 +254,7 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                 ago: "2m",
                 pinned: selected,
                 selected,
+                reduced_motion: false,
             },
             |_: &mut Gallery| {},
         )

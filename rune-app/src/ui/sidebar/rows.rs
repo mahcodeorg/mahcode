@@ -34,6 +34,7 @@ pub struct Ctx<'a> {
     pub touch: bool,
     /// The flat Bots tab: each row names its project in the chip.
     pub flat: bool,
+    pub reduced_motion: bool,
 }
 
 pub fn ring_state(state: SessionUiState) -> RingState {
@@ -457,6 +458,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
             ago: &ago,
             pinned: session.pinned_at.is_some(),
             selected: s.managed.as_deref() == Some(session.id.as_str()),
+            reduced_motion: cx.reduced_motion,
         },
         move |st: &mut State| st.open_listed(&session_id),
     )

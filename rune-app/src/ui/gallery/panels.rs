@@ -109,6 +109,7 @@ fn entries(g: &Gallery, theme: &Theme) -> El {
                 .color(theme.faint),
         ),
         selected,
+        live: kit::EntryLive::default(),
     };
     let body = col()
         .w_full()

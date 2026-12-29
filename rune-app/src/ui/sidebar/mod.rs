@@ -193,7 +193,7 @@ pub fn face(bot: &Bot) -> avatar::Face<'_> {
     }
 }
 
-pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool) -> El {
+pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion: bool) -> El {
     let maps = projects::build_maps(s);
     let groups = projects::build_view_groups(s, &maps);
     let cx = rows::Ctx {
@@ -202,6 +202,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool) -> El {
         theme,
         touch,
         flat: s.sidebar.tab == Tab::Bots,
+        reduced_motion,
     };
 
     let header = tabs::tabs(s, theme, &maps);

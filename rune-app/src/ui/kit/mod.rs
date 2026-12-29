@@ -65,7 +65,7 @@ pub use motion::{
 };
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};
-pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
+pub use rows::{Entry, EntryLive, bar, entry, error, info_row, note, skeleton, switch_mark};
 pub use search::{Search, search_field};
 pub use section::{Head, card, count_pill, rule, section};
 pub use segmented::{Segment, segmented, segmented_motion};

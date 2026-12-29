@@ -31,6 +31,14 @@ pub fn info_row(theme: &Theme, icon: &'static Icon, label: &str, value: &str, co
         )
 }
 
+/// Which parts of an [`Entry`] pulse or shimmer while active.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EntryLive {
+    pub dot: bool,
+    pub title: bool,
+    pub reduced_motion: bool,
+}
+
 /// One entry of a list.
 pub struct Entry<'a> {
     pub dot: Color,
@@ -42,6 +50,8 @@ pub struct Entry<'a> {
     pub trailing: Option<El>,
     /// Marks the entry that is shown elsewhere.
     pub selected: bool,
+    /// Motion flags for running entries.
+    pub live: EntryLive,
 }
 
 /// `key` names the pressable part; `action` sits beside it, such as a stop button.
@@ -52,12 +62,27 @@ pub fn entry<M>(
     on_press: Option<impl IntoPressHandler<M>>,
     action: Option<El>,
 ) -> El {
-    let mut words = col().grow(1.0).min_w(0.0).child(
+    let title_font = theme.text(size::UI, 500.0);
+    let title_el = if entry.live.title {
+        super::shimmer(
+            theme,
+            super::Shimmer {
+                key: format!("{key}-title"),
+                font: title_font,
+                color: Some(theme.muted),
+                highlight: Some(theme.fg),
+                active: true,
+                reduced_motion: entry.live.reduced_motion,
+            },
+            entry.title,
+        )
+    } else {
         text(entry.title.to_owned())
-            .font(theme.text(size::UI, 500.0))
+            .font(title_font)
             .color(entry.title_color)
-            .truncate(),
-    );
+            .truncate()
+    };
+    let mut words = col().grow(1.0).min_w(0.0).child(title_el);
     if let Some(detail) = entry.detail {
         words = words.child(
             text(detail)
@@ -66,6 +91,17 @@ pub fn entry<M>(
                 .truncate(),
         );
     }
+    let dot_el = if entry.live.dot {
+        super::pulse_dot(
+            format!("{key}-dot"),
+            7.0,
+            entry.dot,
+            true,
+            entry.live.reduced_motion,
+        )
+    } else {
+        dot(entry.dot, 7.0)
+    };
     let mut line = row()
         .key(key.to_owned())
         .grow(1.0)
@@ -75,7 +111,7 @@ pub fn entry<M>(
         .gap(space::S)
         .center_y()
         .radius(radius::M)
-        .child(dot(entry.dot, 7.0))
+        .child(dot_el)
         .child(words)
         .children(entry.trailing);
     if let Some(on_press) = on_press {
