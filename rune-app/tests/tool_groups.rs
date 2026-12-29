@@ -315,4 +315,32 @@ fn group_does_not_overflow_at_360px() {
         r[0] >= 0.0 && r[0] + r[2] <= 360.5,
         "group overflows 360px: {r:?}"
     );
+    // Open the first inner line and verify its opened block does not pass the row's right edge.
+    let line_rect = h.rect("line-a1:c1").expect("inner line at 360");
+    h.rt.click("line-a1:c1");
+    for _ in 0..30 {
+        h.rt.frame(1.0 / 60.0);
+    }
+    let opened_rect = h.rect("a1:c1").expect("opened inner call at 360");
+    assert!(
+        opened_rect[0] + opened_rect[2] <= line_rect[0] + line_rect[2] + 0.5,
+        "detail block passes row right edge: opened={opened_rect:?} line={line_rect:?}"
+    );
+}
+
+#[test]
+fn hovering_quiet_line_keeps_size_and_settles() {
+    let mut h = Harness::open("group_hover", two_commands(), (1200.0, 800.0));
+    h.open_all_turns();
+    let before = h.rect("line-a1:c1").expect("quiet line rect");
+    let cx = before[0] + before[2] * 0.5;
+    let cy = before[1] + before[3] * 0.5;
+    h.rt.pointer_move(cx, cy);
+    h.rt.frame(1.0 / 60.0);
+    let hovered = h.rect("line-a1:c1").expect("hovered quiet line rect");
+    assert_eq!(hovered, before, "hovering must not shift or resize the row");
+    h.rt.pointer_move(10.0, 10.0);
+    h.rt.frame(1.0 / 60.0);
+    let after = h.rect("line-a1:c1").expect("restored quiet line rect");
+    assert_eq!(after, before, "leaving hover must settle to the same rect");
 }

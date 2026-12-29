@@ -100,7 +100,7 @@ pub fn view(
 
 /// Renders one non-diff tool call as a quiet line (shared with `tool_group`).
 pub fn quiet_row(
-    s: &State,
+    _s: &State,
     theme: &Theme,
     key: &str,
     call: &ToolCall,
@@ -139,11 +139,7 @@ pub fn quiet_row(
             None => block(theme, "Output", "No result was recorded.", theme.faint),
         })
     });
-    let show_chevron =
-        open || s.hovered_line.as_deref() == Some(key) || s.focused_line.as_deref() == Some(key);
     let row_key = key.to_owned();
-    let hover_key = key.to_owned();
-    let focus_key = key.to_owned();
     QuietLine {
         key,
         icon: tool_icon(line.icon),
@@ -154,7 +150,6 @@ pub fn quiet_row(
         failed: call.is_error,
         status_label,
         open,
-        show_chevron,
         reduced_motion,
     }
     .build(
@@ -162,20 +157,6 @@ pub fn quiet_row(
         move |s: &mut State, tx: &mut rune::Tx| {
             tx.keep_on_screen(format!("line-{row_key}"));
             s.toggle(&row_key);
-        },
-        move |s: &mut State, hovered, _| {
-            if hovered {
-                s.hovered_line = Some(hover_key.clone());
-            } else if s.hovered_line.as_deref() == Some(hover_key.as_str()) {
-                s.hovered_line = None;
-            }
-        },
-        move |s: &mut State, focused, _| {
-            if focused {
-                s.focused_line = Some(focus_key.clone());
-            } else if s.focused_line.as_deref() == Some(focus_key.as_str()) {
-                s.focused_line = None;
-            }
         },
         details,
     )

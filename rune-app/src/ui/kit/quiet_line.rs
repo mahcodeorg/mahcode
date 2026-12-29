@@ -1,6 +1,6 @@
 //! A quiet one-line tool row without a box, and the left-lined rail for its opened details.
 
-use rune::{El, Icon, IntoPressHandler, Tx, col, el, row, text};
+use rune::{El, Icon, IntoPressHandler, col, el, row, text};
 
 use super::theme::{radius, size, space};
 use super::{Theme, focusable, icons, spinner_ring};
@@ -16,22 +16,16 @@ pub struct QuietLine<'a> {
     /// Spoken status so running, failed and "no result" stay distinct for screen readers.
     pub status_label: &'a str,
     pub open: bool,
-    pub show_chevron: bool,
     pub reduced_motion: bool,
 }
 
 impl QuietLine<'_> {
-    pub fn build<S, M>(
+    pub fn build<M>(
         self,
         theme: &Theme,
         on_press: impl IntoPressHandler<M>,
-        on_hover: impl Fn(&mut S, bool, &mut Tx) + 'static,
-        on_focus: impl Fn(&mut S, bool, &mut Tx) + 'static,
         details: Option<El>,
-    ) -> El
-    where
-        S: 'static,
-    {
+    ) -> El {
         let a11y_label = if self.target.is_empty() {
             format!("{} ({})", self.verb, self.status_label)
         } else {
@@ -57,12 +51,11 @@ impl QuietLine<'_> {
             .gap(8.0)
             .radius(4.0)
             .center_y()
+            .hover_group()
             .role("button")
             .label(a11y_label)
             .hover_fill(theme.raised.alpha(0.6))
             .on_press(on_press)
-            .on_hover_change(on_hover)
-            .on_focus_within_change(on_focus)
             .child(row().size(14.0, 14.0).shrink_by(0.0).center().child(glyph))
             .child(
                 text(self.verb.to_owned())
@@ -102,13 +95,13 @@ impl QuietLine<'_> {
                     ),
             );
         }
-        let chevron = if self.open {
-            &icons::CHEVRON_DOWN
+        // Reveal the chevron via Rune's hover/focus group so hovering never rebuilds app state.
+        let chevron_el = if self.open {
+            icons::view(&icons::CHEVRON_DOWN, 14.0, theme.faint)
         } else {
-            &icons::CHEVRON_RIGHT
+            icons::view(&icons::CHEVRON_RIGHT, 14.0, theme.faint).group_opacity(0.0, 1.0)
         };
-        let chevron_opacity = if self.show_chevron { 1.0 } else { 0.0 };
-        head = head.child(icons::view(chevron, 14.0, theme.faint).opacity(chevron_opacity));
+        head = head.child(chevron_el);
 
         let shell = col().w_full().child(head);
         match details {
