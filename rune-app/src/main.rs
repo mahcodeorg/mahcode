@@ -58,6 +58,13 @@ fn main() {
             .run();
         return;
     }
+    if args.iter().any(|a| a == "--diffs") {
+        App::new(spec("mahcode diffs", gallery::diffs::standalone_view))
+            .init(gallery::diffs::DiffsSamples::new)
+            .app_id("mahcode-app-diffs")
+            .run();
+        return;
+    }
     let Options { source, bot } = options(args, std::env::var("MAHCODE_URL").ok());
     // Without a window nobody is looking: nothing is marked read and nothing is kept.
     // Not from `args`: Rune takes its own flags out of them.

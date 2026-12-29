@@ -7,6 +7,7 @@ use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, row, text};
 
 use super::kit::{self, Card, Disclosure, Prose, Theme, Tone, avatar, icons, size, space};
 
+pub mod diffs;
 mod panels;
 mod picks;
 mod settings;
@@ -23,6 +24,7 @@ pub struct Gallery {
     filter: TextEdit,
     picks: Picks,
     settings: settings::SettingsSamples,
+    pub diffs: diffs::DiffsSamples,
 }
 
 impl Gallery {
@@ -417,7 +419,8 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
         ))
         .child(panels::view(g, theme))
         .child(settings::view(g, theme))
-        .child(sidebar::view(g, theme));
+        .child(sidebar::view(g, theme))
+        .child(diffs::view(g, theme));
     let (width, _) = cx.window_size();
     let root = col()
         .w_full()

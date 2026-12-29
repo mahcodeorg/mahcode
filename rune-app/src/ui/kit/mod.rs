@@ -9,6 +9,7 @@ mod choice;
 mod composer;
 mod controls;
 mod dialog;
+pub mod diff;
 mod disclosure;
 mod dropdown;
 mod fold;
