@@ -163,6 +163,55 @@ impl State {
         true
     }
 
+    /// Reconnects the currently active server after its address changed: saves the old address's
+    /// drafts, clears per-server state, and loads the new address's saved file.
+    pub(super) fn reconnect_new_address(&mut self, id: &str) {
+        let Some(server) = self.servers.servers.iter().find(|s| s.id == id).cloned() else {
+            return;
+        };
+        if let Some(connection) = &self.connection {
+            connection.stop_saving();
+        }
+        if self.persists
+            && let Some(path) = &self.saved_path
+        {
+            let _ = store::save(path, &self.saved_snapshot());
+        }
+        self.link = None;
+        self.connection.take();
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+
+        let token =
+            servers::resolve_token(self.token_vault.as_ref(), &self.session_tokens, &server)
+                .ok()
+                .flatten();
+        let source = Source::Daemon(Client::with_token(&server.base_url, token));
+
+        let kept_prefs = self.app_prefs.clone();
+        let kept_dark = self.dark;
+        self.reset_for_server(server.name.clone());
+
+        if let Some(updater) = self.updater.clone() {
+            let conn = crate::connection::start_with_updater(
+                updater,
+                self,
+                source,
+                Some(&server),
+                generation,
+                crate::connection::StartOptions {
+                    headless: rune::is_headless(),
+                    ..crate::connection::StartOptions::default()
+                },
+            );
+            self.connection = Some(conn);
+        }
+        self.app_prefs = kept_prefs;
+        self.dark = kept_dark;
+        self.sync_probes();
+        self.save();
+    }
+
     fn reset_for_server(&mut self, source_name: String) {
         self.bots.clear();
         self.bots_loaded = false;

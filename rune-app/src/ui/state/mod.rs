@@ -10,8 +10,13 @@ use rune::TextEdit;
 
 mod chat;
 mod replies;
+mod servers;
 mod switch;
 
+pub use servers::{
+    AddServerOutcome, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
+    UpdateServerOutcome, token_read_error,
+};
 pub use switch::SwitchOutcome;
 
 use super::composer_attachments::{ComposerThumbStore, PendingSend};
@@ -304,6 +309,12 @@ pub struct State {
     pub probes: HashMap<String, Probe>,
     /// Optional background probe coordinator (never started automatically in headless mode).
     pub probe_worker: Option<ProbeWorker>,
+    /// Last server add/edit/remove/connect error `(server_id, message)`.
+    pub server_error: Option<(String, String)>,
+    /// Server id whose remembered token is currently being loaded off the UI thread.
+    pub connecting_to: Option<String>,
+    pub(super) connect_seq: u64,
+    pub(super) vault_worker: Option<servers::VaultWorker>,
     /// Updater used by `switch_server` to spawn the new connection's workers.
     pub updater: Option<crate::connection::Updater>,
     requests: Sender<Request>,
@@ -373,6 +384,10 @@ impl State {
             session_tokens: HashMap::new(),
             probes: HashMap::new(),
             probe_worker: None,
+            server_error: None,
+            connecting_to: None,
+            connect_seq: 0,
+            vault_worker: None,
             updater: None,
             requests,
         }
