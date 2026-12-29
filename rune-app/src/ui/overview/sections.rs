@@ -152,15 +152,40 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme) -> El {
         },
     ));
     let busy = s.overview.compacting.contains(&bot.id) || bot.compacting || bot.summarizing;
-    let mut compact = kit::small_button(
-        theme,
-        "compact-now",
-        Some(&icons::COMPACT),
-        if busy { "Compacting…" } else { "Compact now" },
-        Look::Quiet,
-        State::compact_bot,
-    );
-    if busy || bot.running() {
+    let can_inspect = bot.compacting && !bot.summarizing;
+    let session_id = bot.session_id.clone();
+    let mut compact = if can_inspect {
+        kit::focusable(rune::row(), theme)
+            .key("compact-now")
+            .h(26.0)
+            .px(space::S)
+            .gap(space::XS + 2.0)
+            .center_y()
+            .radius(kit::radius::S)
+            .border(1.0, theme.hairline)
+            .hover_fill(theme.fg.alpha(0.05))
+            .role("button")
+            .label("Inspect live compaction")
+            .on_press(move |s: &mut State| {
+                s.open_compaction_live_from(&session_id, Some("compact-now"))
+            })
+            .child(kit::spinner_ring(theme, 12.0, theme.accent, false))
+            .child(
+                rune::text("Compacting…")
+                    .font(theme.text(kit::size::TINY, 500.0))
+                    .color(theme.fg),
+            )
+    } else {
+        kit::small_button(
+            theme,
+            "compact-now",
+            Some(&icons::COMPACT),
+            if busy { "Compacting…" } else { "Compact now" },
+            Look::Quiet,
+            State::compact_bot,
+        )
+    };
+    if !can_inspect && (busy || bot.running()) {
         compact = compact.disabled(true).opacity(0.45);
     }
     body = body.child(row().w_full().justify_end().child(compact));

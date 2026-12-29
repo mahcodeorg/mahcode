@@ -90,7 +90,13 @@ impl State {
         self.online = false;
         self.lost = true;
         self.outbox.disconnected();
+        for bot in &mut self.bots {
+            bot.compacting = false;
+        }
         for (session_id, chat) in &mut self.chats {
+            chat.summary_progress = crate::model::compaction::SummaryProgress::default();
+            chat.summary_started_at_ms = None;
+            chat.summary_words = 0;
             chat.rebuild(session_id, &self.bots, &self.outbox, &self.overview.store);
         }
         self.save();
@@ -500,8 +506,12 @@ impl State {
             }
             Event::CompactionStarted { session_id } => {
                 after.sessions = true;
-                self.overview.compaction_was_running = true;
-                if let Some(chat) = self.chats.get_mut(&session_id) {
+                self.overview
+                    .compaction_was_running
+                    .insert(session_id.clone());
+                if let Some(chat) = self.chats.get_mut(&session_id)
+                    && chat.summary_started_at_ms.is_none()
+                {
                     chat.summary_words = 0;
                     chat.summary_progress = crate::model::compaction::SummaryProgress::default();
                     chat.summary_started_at_ms = Some(chrono::Utc::now().timestamp_millis());
@@ -525,8 +535,29 @@ impl State {
                 self.forward_compaction_event(&ev);
                 after.sessions = true;
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    let now_ms = chrono::Utc::now().timestamp_millis();
+                    let stage =
+                        super::overview::compaction::to_kit_stage(chat.summary_progress.stage());
+                    let elapsed_ms = chat.summary_started_at_ms.map(|ms| (now_ms - ms).max(0));
+                    let detail = if stage == super::kit::CondenseStage::Writing {
+                        super::kit::words_text(chat.summary_progress.words)
+                            .unwrap_or_else(|| "Recent messages are kept as they are.".to_owned())
+                    } else {
+                        "Recent messages are kept as they are.".to_owned()
+                    };
+                    self.overview.compaction_last.insert(
+                        session_id.clone(),
+                        super::overview::compaction::LastCompaction {
+                            stage,
+                            since_ms: chat.summary_started_at_ms,
+                            elapsed_ms,
+                            note: None,
+                            detail,
+                        },
+                    );
                     chat.summary_progress = crate::model::compaction::SummaryProgress::default();
                     chat.summary_started_at_ms = None;
+                    chat.summary_words = 0;
                 }
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.compacting = false;

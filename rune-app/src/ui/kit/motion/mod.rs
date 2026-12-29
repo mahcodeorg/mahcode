@@ -4,6 +4,7 @@
 //! shared helpers, and re-exports; each effect lives in its own file.
 
 mod condense;
+mod pulse;
 mod shimmer;
 mod slide_in;
 mod snake_border;
@@ -13,6 +14,7 @@ mod stage_in;
 mod sweep;
 
 pub use condense::{Condense, CondenseStage, condense};
+pub use pulse::pulse_dot;
 pub use shimmer::{Shimmer, shimmer};
 pub use slide_in::{slide_in, slide_in_fraction};
 pub use snake_border::{SnakeBorder, snake_border};
@@ -33,6 +35,7 @@ pub const STAGE_SWEEP_SECS: f64 = 2.4;
 pub const ROW_SWEEP_SECS: f64 = 3.0;
 pub const ROW_SWEEP_FAST_SECS: f64 = 1.8;
 pub const SPINNER_SECS: f64 = 1.0;
+pub const PULSE_DOT_SECS: f64 = 1.4;
 
 pub const CONDENSE_WAIT_SECS: f64 = 3.6;
 pub const CONDENSE_READ_SECS: f64 = 2.8;

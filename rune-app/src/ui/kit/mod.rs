@@ -1,6 +1,7 @@
 //! Reusable parts. They take plain data and callbacks and know nothing about bots, chats or the
 //! app's state, so another screen can use them unchanged.
 
+mod activity_line;
 pub mod avatar;
 mod basics;
 mod calendar;
@@ -33,6 +34,7 @@ mod summary;
 mod theme;
 mod toast;
 
+pub use activity_line::{ActivityLine, activity_line};
 pub use basics::{
     Look, badge, button, centered_note, chip, dot, focusable, icon_button, small_button, status,
 };
@@ -55,10 +57,10 @@ pub use markdown::{Prose, markdown};
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
 pub use motion::{
     CONDENSE_FINISH_SECS, CONDENSE_READ_SECS, CONDENSE_THINK_SECS, CONDENSE_WAIT_SECS,
-    CONDENSE_WRITE_SECS, Condense, CondenseStage, RingVariant, SHIMMER_SECS, SLIDE_SECS,
-    SNAKE_CALM_SECS, SNAKE_SECS, STAGE_IN_SECS, Shimmer, SnakeBorder, SnakeRing, Sweep,
-    calm_ring_stops, condense, shimmer, slide_in, slide_in_fraction, snake_border, snake_ring,
-    spinner_ring, stage_in, sweep,
+    CONDENSE_WRITE_SECS, Condense, CondenseStage, PULSE_DOT_SECS, RingVariant, SHIMMER_SECS,
+    SLIDE_SECS, SNAKE_CALM_SECS, SNAKE_SECS, STAGE_IN_SECS, Shimmer, SnakeBorder, SnakeRing, Sweep,
+    calm_ring_stops, condense, pulse_dot, shimmer, slide_in, slide_in_fraction, snake_border,
+    snake_ring, spinner_ring, stage_in, sweep,
 };
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};

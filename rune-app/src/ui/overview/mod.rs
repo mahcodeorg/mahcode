@@ -2,6 +2,10 @@
 
 mod actions;
 pub mod compaction;
+pub mod compaction_card;
+pub mod compaction_live;
+mod compaction_live_tab;
+pub mod compaction_reading;
 pub mod compaction_state;
 pub mod context_history;
 pub mod context_items;
@@ -13,7 +17,7 @@ mod panel;
 mod sections;
 pub mod session_view;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender};
 
 use rune::TextEdit;
@@ -90,8 +94,14 @@ pub struct Overview {
     discover: HashSet<String>,
     /// Open Live compaction inspection dialog, created fresh on open and dropped on close.
     pub compaction_live: Option<compaction_state::CompactionLiveSession>,
-    /// Remembers if compaction was running so SlideIn can animate out cleanly.
-    pub compaction_was_running: bool,
+    /// Remembers per-session if compaction was running so `slide_in` can animate out cleanly.
+    pub compaction_was_running: HashSet<String>,
+    /// Last compaction card content per session so `slide_in` keeps it while closing.
+    pub compaction_last: HashMap<String, compaction_card::LastCompaction>,
+    /// Whether the pointer hovers over the overview compaction card (shifts arrow +2 px).
+    pub compaction_card_hovered: bool,
+    /// Element key that opened the live compaction dialog so Escape returns focus there.
+    pub compaction_opener: Option<String>,
     /// Open Bot Context modal, created fresh on open and dropped on close.
     pub context_session: Option<context_state::BotContextSession>,
     /// Overview card state for a running, completed, or failed Bot Context update.
@@ -121,7 +131,10 @@ impl Default for Overview {
             watching: None,
             discover: HashSet::new(),
             compaction_live: None,
-            compaction_was_running: false,
+            compaction_was_running: HashSet::new(),
+            compaction_last: HashMap::new(),
+            compaction_card_hovered: false,
+            compaction_opener: None,
             context_session: None,
             update_card: context_state::UpdateCardState::default(),
             context_commands: None,

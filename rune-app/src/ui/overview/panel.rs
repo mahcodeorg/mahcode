@@ -99,10 +99,12 @@ fn working(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Vec<El>
             None::<(&str, fn(&mut State))>,
         ));
     }
-    if bot.compacting || s.overview.compaction_was_running {
+    cards.push(context_view::update_card(s, bot, theme, reduced_motion));
+    if (bot.compacting && !bot.summarizing)
+        || s.overview.compaction_was_running.contains(&bot.session_id)
+    {
         cards.push(compaction::card(s, bot, theme, reduced_motion));
     }
-    cards.push(context_view::update_card(s, bot, theme, reduced_motion));
     cards
 }
 

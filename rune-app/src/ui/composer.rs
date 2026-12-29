@@ -11,11 +11,14 @@ use crate::model::types::Bot;
 pub(super) const BOX: &str = "composer-box";
 
 pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
+    let compacting = bot.compacting && !bot.summarizing;
     let running = s.running(&bot.session_id);
     let chat = s.chats.get(&bot.session_id);
     let stopping = chat.is_some_and(|c| c.stopping);
     let empty = s.draft.text.trim().is_empty();
-    let placeholder = if running {
+    let placeholder = if compacting {
+        "Message sends after compaction".to_owned()
+    } else if running {
         format!("Add to what {} is doing", bot.name)
     } else {
         format!("Message {}", bot.name)
@@ -32,14 +35,16 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
         },
     );
     let (name, effort) = model_label::label(bot.selected_model.as_deref(), &s.models);
-    // Without a catalog there is nothing to choose from.
-    let choose = (!s.choices.is_empty() && !bot.private).then_some(State::open_picker);
+    // Without a catalog, or while compacting, the model picker is disabled.
+    let choose =
+        (!s.choices.is_empty() && !bot.private && !compacting).then_some(State::open_picker);
     let mut leading = vec![kit::model_label(theme, &name, effort, choose)];
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
         leading.push(kit::branch_label(theme, branch));
     }
-    // While the bot works the button stops it, until there is something to add.
-    let action = if running && empty {
+    // While the bot works (not compacting) the button stops it, until there is something to add.
+    // During compaction the button is always "Send".
+    let action = if running && empty && !compacting {
         kit::stop_button(theme, stopping, State::stop)
     } else {
         kit::send_button(

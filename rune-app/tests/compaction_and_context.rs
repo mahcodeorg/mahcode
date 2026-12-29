@@ -269,7 +269,8 @@ fn compaction_card_tracks_real_stages_and_opens_live_modal() {
     });
     h.settle(10);
     assert!(h.rt.find("overview-compaction-card").is_some());
-    assert!(h.rt.find("working-compacting").is_some());
+    assert!(h.rt.find("working-compacting").is_none());
+    assert!(h.rt.find("activity-compaction").is_some());
 
     // Queue waiting stage.
     h.rt.update(|s, _| {
@@ -281,8 +282,7 @@ fn compaction_card_tracks_real_stages_and_opens_live_modal() {
         )]));
     });
     h.settle(6);
-    assert!(h.rt.find("overview-compaction-stage-waiting").is_some());
-    assert!(h.rt.find("working-compacting-stage-waiting").is_some());
+    assert!(h.rt.find("overview-compaction-stage-s1-waiting").is_some());
 
     // Thinking stage.
     h.rt.update(|s, _| {
@@ -296,7 +296,7 @@ fn compaction_card_tracks_real_stages_and_opens_live_modal() {
         )]));
     });
     h.settle(6);
-    assert!(h.rt.find("overview-compaction-stage-thinking").is_some());
+    assert!(h.rt.find("overview-compaction-stage-s1-thinking").is_some());
 
     // Writing stage.
     h.rt.update(|s, _| {
@@ -310,7 +310,7 @@ fn compaction_card_tracks_real_stages_and_opens_live_modal() {
         )]));
     });
     h.settle(6);
-    assert!(h.rt.find("overview-compaction-stage-writing").is_some());
+    assert!(h.rt.find("overview-compaction-stage-s1-writing").is_some());
 
     // Open Live compaction modal via pointer click.
     h.rt.click("overview-compaction-card");

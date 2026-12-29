@@ -30,7 +30,22 @@ pub fn view(s: &State, r: &Row, theme: &Theme, narrow: bool, today: NaiveDate) -
             at,
             telegram,
             delivery,
-        } => user(theme, key, text, at, *telegram, delivery.as_ref()),
+        } => {
+            let bot = s.bot();
+            let compacting = bot.is_some_and(|b| b.compacting && !b.summarizing);
+            let since_ms = compacting
+                .then(|| s.chat().and_then(|c| c.summary_started_at_ms))
+                .flatten();
+            user(
+                theme,
+                key,
+                text,
+                at,
+                *telegram,
+                delivery.as_ref(),
+                (compacting, since_ms),
+            )
+        }
         RowKind::Worker(report, at) => cards::worker(s, theme, key, report, at, open),
         RowKind::Ping { name, body, at } => cards::ping(theme, key, name, body, at, open),
         RowKind::Mailbox(mail, at) => cards::mailbox(theme, key, mail, at, open),
@@ -108,6 +123,7 @@ fn user(
     at: &str,
     telegram: bool,
     delivery: Option<&(String, Delivery)>,
+    (compacting, compacting_since_ms): (bool, Option<i64>),
 ) -> El {
     let prose = Prose {
         breaks: true,
@@ -131,7 +147,7 @@ fn user(
         ));
     }
     let below = match delivery {
-        Some((id, delivery)) => delivery_line(theme, id, delivery),
+        Some((id, delivery)) => delivery_line(theme, id, delivery, compacting, compacting_since_ms),
         None => foot.child(kit::stamp(theme, &time::clock(at))),
     };
     let bubble = match delivery {
@@ -149,7 +165,13 @@ fn user(
 }
 
 /// What an unconfirmed message says about itself, and what can be done about it.
-fn delivery_line(theme: &Theme, id: &str, delivery: &Delivery) -> El {
+fn delivery_line(
+    theme: &Theme,
+    id: &str,
+    delivery: &Delivery,
+    compacting: bool,
+    compacting_since_ms: Option<i64>,
+) -> El {
     let action = |name: &str, label: &str, run: fn(&mut State, &str)| {
         let id = id.to_owned();
         kit::link_button(
@@ -170,13 +192,44 @@ fn delivery_line(theme: &Theme, id: &str, delivery: &Delivery) -> El {
             forcing,
             held,
         } => {
+            if compacting && *held {
+                let elapsed = compacting_since_ms.map(|ms| {
+                    let now = chrono::Utc::now().timestamp_millis();
+                    kit::format_duration((now - ms).max(0))
+                });
+                let mut status = row()
+                    .gap(space::XS)
+                    .center_y()
+                    .child(kit::spinner_ring(theme, 12.0, theme.accent, false))
+                    .child(
+                        text("Sending after compaction")
+                            .font(theme.text(size::SMALL - 1.0, 400.0))
+                            .color(theme.faint),
+                    );
+                if let Some(el_txt) = elapsed {
+                    status = status.child(
+                        text(el_txt)
+                            .font(theme.text(size::SMALL - 1.0, 400.0))
+                            .font_features([(*b"tnum", 1)])
+                            .color(theme.faint),
+                    );
+                }
+                return row()
+                    .w_full()
+                    .justify_end()
+                    .gap(space::S)
+                    .center_y()
+                    .child(status)
+                    .child(action("edit", "Edit", State::take_back))
+                    .child(action("remove", "Remove", State::remove_waiting));
+            }
             let label = match (held, forcing) {
                 (true, _) => "Held until the bot is free",
                 (_, true) => "Interrupting to deliver…",
                 _ => "Waiting for the bot to take it",
             };
             let mut actions = Vec::new();
-            if *can_force && !forcing {
+            if *can_force && !forcing && !compacting {
                 actions.push(action("force", "Send now", State::force_send));
             }
             if *held {

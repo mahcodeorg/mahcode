@@ -105,56 +105,62 @@ fn header(s: &State, bot: &Bot, theme: &Theme, narrow: bool, place: overview::Pl
         .child(side().child(panel_toggle(s, theme, place)))
 }
 
-/// A long job that holds the chat: a summary for a model switch, or a compaction.
+/// A quiet summary line for a model switch (`MigrationBanner.tsx`).
+/// Compaction has no card here — it shows as an `activity_line` at the end of the transcript.
 fn working_card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<El> {
-    let (key, headline, hint) = if bot.summarizing {
-        (
-            "working-summarizing",
-            "Summarizing the chat for the new model",
-            "Messages wait until it is done.",
-        )
-    } else if bot.compacting {
-        (
-            "working-compacting",
-            "Compacting the context",
-            "Messages wait until it is done.",
-        )
-    } else {
+    if !bot.summarizing {
         return None;
-    };
+    }
     let chat = s.chats.get(&bot.session_id);
-    let stage = chat.map_or(kit::CondenseStage::Reading, |c| {
-        overview::compaction::to_kit_stage(c.summary_progress.stage())
-    });
+    let progress = chat.map(|c| &c.summary_progress);
     let elapsed_ms = chat
         .and_then(|c| c.summary_started_at_ms)
         .map(|ms| (chrono::Utc::now().timestamp_millis() - ms).max(0));
-    let words = chat.map_or(0, |c| c.summary_progress.words.max(c.summary_words));
-    let retry = chat
-        .and_then(|c| c.summary_progress.retry.as_ref())
-        .map(|r| kit::RetryInfo {
-            attempt: r.attempt,
-            max_retries: r.max_retries,
-            retry_in_seconds: r.retry_in_seconds,
-            error: &r.error,
-        });
-    Some(kit::summary_progress_card(
-        theme,
-        kit::SummaryProgressProps {
-            key,
-            headline,
-            stage,
-            elapsed_ms,
-            words,
-            retry,
-            steps: kit::SUMMARY_STEPS,
-            hint,
-            footnote: "The chat is locked until this finishes.",
-            error: None,
-            reduced_motion,
-        },
-        None::<(&str, fn(&mut State))>,
-    ))
+    let note = progress.and_then(|p| {
+        if p.queued {
+            Some(kit::WAITING_FOR_SLOT.to_owned())
+        } else {
+            p.retry
+                .as_ref()
+                .map(|r| kit::retry_text(r.attempt, r.max_retries, r.retry_in_seconds))
+        }
+    });
+    let mut words = col().grow(1.0).min_w(0.0).child(
+        row()
+            .gap(space::XS + 2.0)
+            .center_y()
+            .child(
+                text("Summarizing the chat for the new model")
+                    .font(theme.text(size::SMALL, 400.0))
+                    .color(theme.muted)
+                    .truncate(),
+            )
+            .children(elapsed_ms.map(|ms| {
+                text(format!("· {}", kit::format_duration(ms)))
+                    .font(theme.text(size::SMALL, 400.0))
+                    .font_features([(*b"tnum", 1)])
+                    .color(theme.faint)
+                    .shrink_by(0.0)
+            })),
+    );
+    if let Some(note) = note {
+        words = words.child(
+            text(note)
+                .font(theme.text(size::SMALL, 400.0))
+                .color(theme.shades(Tone::Warn).ink)
+                .truncate(),
+        );
+    }
+    Some(
+        row()
+            .key("working-summarizing")
+            .w_full()
+            .gap(space::S)
+            .center_y()
+            .pt(space::S)
+            .child(kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion))
+            .child(words),
+    )
 }
 
 /// What sits between the transcript and the composer.
@@ -246,6 +252,7 @@ pub fn view(
             },
             theme,
             narrow,
+            reduced_motion,
         ));
     if s.chats
         .get(&bot.session_id)
@@ -282,7 +289,13 @@ pub(super) struct Target<'a> {
     pub name: &'a str,
 }
 
-pub(super) fn body(s: &State, target: Target<'_>, theme: &Rc<Theme>, narrow: bool) -> El {
+pub(super) fn body(
+    s: &State,
+    target: Target<'_>,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    reduced_motion: bool,
+) -> El {
     if target.private {
         return kit::centered_note(
             theme,
@@ -376,6 +389,44 @@ pub(super) fn body(s: &State, target: Target<'_>, theme: &Rc<Theme>, narrow: boo
     if let Some(older) = older {
         content = content.child(row().w_full().pb(8.0).justify_center().child(older));
     }
+    let bot = s.bots.iter().find(|b| b.session_id == target.session_id);
+    let has_working_row = chat.rows.iter().any(|r| {
+        matches!(
+            r.kind,
+            crate::model::rows::RowKind::Turn {
+                status: crate::model::rows::TurnStatus::Running,
+                ..
+            }
+        )
+    });
+    let show_compacting_line =
+        bot.is_some_and(|b| b.compacting && !b.summarizing) && !has_working_row;
+    let activity = show_compacting_line.then(|| {
+        let elapsed_ms = chat
+            .summary_started_at_ms
+            .map(|ms| (chrono::Utc::now().timestamp_millis() - ms).max(0));
+        let open_sid = session.clone();
+        row()
+            .w_full()
+            .justify_center()
+            .child(column(narrow).child(kit::activity_line(
+                theme,
+                kit::ActivityLine {
+                    key: "activity-compaction",
+                    label: "Compacting context",
+                    detail: None,
+                    elapsed_ms,
+                    tokens: None,
+                    active: true,
+                    reduced_motion,
+                    aria_label: Some("Inspect live compaction"),
+                    touch: narrow,
+                },
+                Some(move |s: &mut State| {
+                    s.open_compaction_live_from(&open_sid, Some("activity-compaction"))
+                }),
+            )))
+    });
     let viewport = col()
         // Keyed by chat: switching bots mounts a new viewport, which opens at its bottom.
         .key(format!("chat-{session}"))
@@ -385,6 +436,6 @@ pub(super) fn body(s: &State, target: Target<'_>, theme: &Rc<Theme>, narrow: boo
         .scroll(ScrollSpec { stick_bottom: true })
         .maintain_visible_content_position(MaintainVisibleContentPosition::follow_bottom(48.0))
         .on_at_bottom(move |s: &mut State, at_bottom| s.at_bottom(&end_session, at_bottom))
-        .child(content.child(rows));
+        .child(content.child(rows).children(activity));
     theme.kit.scroll_bar(viewport)
 }

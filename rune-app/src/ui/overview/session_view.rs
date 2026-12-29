@@ -136,6 +136,7 @@ pub fn view(
                 },
                 theme,
                 narrow,
+                false,
             )),
     )
     .child(

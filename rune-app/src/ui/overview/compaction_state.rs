@@ -174,7 +174,12 @@ impl CompactionLiveSession {
 
 impl State {
     pub fn open_compaction_live(&mut self, session_id: &str) {
+        self.open_compaction_live_from(session_id, None);
+    }
+
+    pub fn open_compaction_live_from(&mut self, session_id: &str, opener: Option<&str>) {
         let generation = self.overview.next_context_gen();
+        self.overview.compaction_opener = opener.map(str::to_owned);
         self.overview.compaction_live = Some(CompactionLiveSession::new(
             generation,
             session_id.to_owned(),
@@ -189,6 +194,15 @@ impl State {
 
     pub fn close_compaction_live(&mut self) {
         self.overview.compaction_live = None;
+        self.overview.compaction_opener = None;
+    }
+
+    pub fn close_compaction_live_tx(&mut self, tx: &mut rune::Tx) {
+        let opener = self.overview.compaction_opener.take();
+        self.overview.compaction_live = None;
+        if let Some(key) = opener {
+            tx.focus(key, true);
+        }
     }
 
     pub fn refresh_compaction_live(&mut self) {

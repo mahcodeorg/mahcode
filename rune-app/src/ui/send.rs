@@ -148,6 +148,31 @@ impl State {
         self.save();
     }
 
+    /// Removes an unsent or waiting message without putting it back in the composer.
+    pub fn remove_waiting(&mut self, id: &str) {
+        let (Some(session_id), None) = (self.own_session_id(), &self.managed) else {
+            return;
+        };
+        let mine = self.outbox.take(id).is_some();
+        let theirs = self.chats.get_mut(&session_id).is_some_and(|chat| {
+            let Some(at) = chat.waiting.iter().position(|m| m.id == id) else {
+                return false;
+            };
+            chat.waiting.remove(at);
+            true
+        });
+        if theirs && let Some(link) = &self.link {
+            link(Command::RemoveWaiting {
+                session_id: session_id.clone(),
+                message_id: id.to_owned(),
+            });
+        }
+        if mine || theirs {
+            self.rebuild(&session_id);
+            self.save();
+        }
+    }
+
     /// Interrupts the running work so a waiting message is taken at once.
     pub fn force_send(&mut self, id: &str) {
         if let (Some(session_id), Some(link), None) =

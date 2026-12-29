@@ -40,6 +40,7 @@ fn summary_progress_tracks_stages_and_joined_words() {
 
     p.add_output("let me think", true, None);
     assert_eq!(p.stage(), SummaryProgressStage::Thinking);
+    assert_eq!(p.words, 0);
     assert!(!p.queued);
 
     p.add_output("hel", false, None);
@@ -51,6 +52,46 @@ fn summary_progress_tracks_stages_and_joined_words() {
 
     p.add_output("!", false, Some(42));
     assert_eq!(p.words, 42);
+}
+
+#[test]
+fn summary_progress_matches_web_spec_cases() {
+    // Counts words across chunk boundaries: ['one tw', 'o three ', 'four'] => 4
+    let mut p = SummaryProgress::default();
+    for delta in ["one tw", "o three ", "four"] {
+        p.add_output(delta, false, None);
+    }
+    assert_eq!(p.words, 4);
+
+    // Prefers daemon total and drops retry & queued notices
+    let mut p2 = SummaryProgress {
+        retry: Some(super::compaction::ModelRetry {
+            attempt: 1,
+            max_retries: 3,
+            retry_in_seconds: 2,
+            error: "x".into(),
+        }),
+        queued: true,
+        ..SummaryProgress::default()
+    };
+    p2.add_output("a", false, Some(12));
+    assert_eq!(p2.words, 12);
+    assert!(p2.writing);
+    assert!(!p2.thinking);
+    assert!(p2.retry.is_none());
+    assert!(!p2.queued);
+
+    // from_snapshot keeps stage and count
+    let snap = super::compaction::SummaryProgressSnapshot {
+        words: 40,
+        writing: true,
+        thinking: false,
+        queued: false,
+        ..super::compaction::SummaryProgressSnapshot::default()
+    };
+    let p3 = SummaryProgress::from_snapshot(&snap);
+    assert_eq!(p3.stage(), SummaryProgressStage::Writing);
+    assert_eq!(p3.words, 40);
 }
 
 #[test]
