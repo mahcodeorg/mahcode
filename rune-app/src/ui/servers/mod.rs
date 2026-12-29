@@ -1,6 +1,8 @@
 //! Server switcher bar, dropdown menu, dialogs, and auth notice.
 
 pub mod bar;
+pub mod form;
+pub mod manage;
 
 use std::fmt;
 
@@ -300,10 +302,19 @@ pub fn overlays(
     theme: &Theme,
     _width: f32,
     _height: f32,
-    _narrow: bool,
+    narrow: bool,
     reduced_motion: bool,
 ) -> Vec<El> {
     let mut out = Vec::new();
+    if let Some(manage) = manage::dialog(s, theme, narrow, reduced_motion) {
+        out.push(manage);
+    }
+    if let Some(form) = form::dialog(s, theme, narrow) {
+        out.push(form);
+    }
+    if let Some(remove) = manage::confirm_remove_dialog(s, theme) {
+        out.push(remove);
+    }
     if let Some(menu) = bar::menu_overlay(s, theme, reduced_motion) {
         out.push(menu);
     }
