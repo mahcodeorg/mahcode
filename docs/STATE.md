@@ -6,6 +6,13 @@
 
 ---
 
+### Native app built with Rune, experimental (2026-12-29)
+
+- **`rune-app/`** is a native desktop app for the daemon. It is its own Rust project: not in the workspace, the gates, CI or the releases. How to run and test it: `rune-app/README.md`. The web app is its specification.
+- **Works:** projects / bots / personal tabs, chats with live replies, sending and Stop, model picker, diff cards, bot overview with compaction and Bot Context, bot preferences.
+- **Open:** scrolling and opening a session are less smooth than on the web; worker sessions are still read only; no global settings; the overview is less compact than on the web; most live animations are missing. `rune-app/tests/step3_compaction_live.rs` is over 1,000 lines until its split lands.
+- Gates in `rune-app/`: 426 tests and clippy ok, naming clean.
+
 ### Accepted messages are never lost, stuck compactions end (2026-12-28)
 
 - **Rule:** once mahcode has accepted a message, its text ends up in the transcript, answered or not. The one exception is a waiting message the user takes back. What cannot run goes through `held_messages::keep_unanswered`, which stores it once with its origin and `via`, and says it was not answered.
