@@ -143,4 +143,41 @@ pub struct Model {
     pub id: String,
     #[serde(deserialize_with = "nullable")]
     pub name: String,
+    #[serde(deserialize_with = "nullable")]
+    pub provider: String,
+    #[serde(rename = "contextWindowTokens")]
+    pub context_window: Option<u64>,
+    #[serde(deserialize_with = "nullable")]
+    pub reasoning: bool,
+    #[serde(rename = "reasoningEfforts", deserialize_with = "nullable")]
+    pub reasoning_efforts: Vec<String>,
+    /// An older or pinned version, folded under "Older versions".
+    #[serde(deserialize_with = "nullable")]
+    pub secondary: bool,
+    #[serde(rename = "isActive", deserialize_with = "nullable")]
+    pub is_default: bool,
+}
+
+/// What a model switch would do, from `GET /api/sessions/{id}/migration-preview`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SwitchPreview {
+    /// The person has to choose before the message is sent.
+    pub required: bool,
+    pub model_label: String,
+    /// Messages the new model would receive with nothing left out.
+    pub messages: u64,
+    /// How many of them "continue as is" hands over, and how many it leaves out.
+    pub carried: u64,
+    pub omitted: u64,
+    /// A model can write the summary.
+    pub summary_available: bool,
+}
+
+/// One external tool of `GET /api/models/engines`: `ready`, `signed_out` or `not_found`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Engine {
+    pub id: String,
+    pub status: String,
 }

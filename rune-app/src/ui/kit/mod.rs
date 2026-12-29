@@ -4,31 +4,46 @@
 pub mod avatar;
 mod basics;
 mod card;
+mod choice;
 mod composer;
 mod dialog;
 mod disclosure;
 mod fold;
 pub mod icons;
 mod items;
+mod list;
 mod markdown;
 mod notice;
+pub mod picker;
+mod popover;
 mod rows;
 mod search;
 mod section;
+mod slider;
 mod theme;
 
 pub use basics::{
     Look, badge, button, centered_note, chip, dot, focusable, icon_button, small_button, status,
 };
 pub use card::{Card, card_title, clamped, footer, stamp};
+pub use choice::{Choice, Choices, choice_card};
 pub use composer::{Field, branch_label, field, model_label, panel, send_button, stop_button};
 pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use disclosure::{Disclosure, code_block};
 pub use fold::{divider, fold_line, meta_line, progress};
 pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
+pub use list::{Row, key_hint, list_row, section_title};
 pub use markdown::{Prose, markdown};
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button};
+pub use popover::{Popover, popover};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
-pub use search::search_field;
+pub use search::{Search, search_field};
 pub use section::{Head, card, count_pill, section};
+pub use slider::step_slider;
 pub use theme::{Shades, Theme, Tone, radius, size, space};
+
+/// A field's placeholder, set off so that the caret of an empty field does not cover its first
+/// letter.
+fn placeholder(words: &str) -> String {
+    format!("\u{2009}{words}")
+}

@@ -10,6 +10,8 @@ use super::wire::{Command, WaitingMessage};
 #[serde(rename_all = "snake_case")]
 pub enum SendState {
     Sending,
+    /// Waiting for the person to say how the chat's history goes to a new model.
+    Held,
     /// Handed to a running turn that has not picked it up yet.
     Steering,
     /// The running turn ended before it took it: it is sent once the bot is idle.

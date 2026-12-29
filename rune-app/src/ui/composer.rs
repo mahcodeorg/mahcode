@@ -7,6 +7,9 @@ use super::{State, Theme, chat};
 use crate::model::model_label;
 use crate::model::types::Bot;
 
+/// Key of the message box, which the model picker hangs from.
+pub(super) const BOX: &str = "composer-box";
+
 pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     let running = s.running(&bot.session_id);
     let chat = s.chats.get(&bot.session_id);
@@ -29,12 +32,9 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
         },
     );
     let (name, effort) = model_label::label(bot.selected_model.as_deref(), &s.models);
-    let mut leading = vec![kit::model_label(
-        theme,
-        &name,
-        effort,
-        None::<fn(&mut State)>,
-    )];
+    // Without a catalog there is nothing to choose from.
+    let choose = (!s.choices.is_empty() && !bot.private).then_some(State::open_picker);
+    let mut leading = vec![kit::model_label(theme, &name, effort, choose)];
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
         leading.push(kit::branch_label(theme, branch));
     }
@@ -55,7 +55,8 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
         field,
         leading,
         action,
-    );
+    )
+    .key(BOX);
     col()
         .w_full()
         .items_center()

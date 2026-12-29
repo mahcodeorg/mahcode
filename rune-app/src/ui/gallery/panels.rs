@@ -268,10 +268,14 @@ pub(super) fn dialogs(g: &Gallery, theme: &Theme) -> Option<El> {
             .pb(space::L)
             .child(kit::search_field(
                 theme,
-                "g-filter",
-                &g.filter,
-                "Filter the list...",
+                kit::Search {
+                    key: "g-filter",
+                    value: &g.filter,
+                    placeholder: "Filter the list...",
+                    autofocus: false,
+                },
                 |g: &mut Gallery| &mut g.filter,
+                |_, _| {},
             ));
         return Some(kit::dialog(
             theme,

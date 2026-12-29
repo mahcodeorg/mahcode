@@ -161,6 +161,7 @@ fn delivery_line(theme: &Theme, id: &str, delivery: &Delivery) -> El {
     };
     match delivery {
         Delivery::Sending => kit::delivery_line(theme, Tone::Neutral, "Sending…", Vec::new()),
+        Delivery::Held => kit::delivery_line(theme, Tone::Neutral, "Not sent yet", Vec::new()),
         Delivery::Queued => {
             kit::delivery_line(theme, Tone::Neutral, "Sends when the turn ends", Vec::new())
         }

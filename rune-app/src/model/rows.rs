@@ -35,6 +35,8 @@ pub struct Context<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Delivery {
     Sending,
+    /// Waits for the answer about a model switch.
+    Held,
     /// Waits for the running turn to take it, or for a compaction or quota to end.
     Waiting {
         can_force: bool,

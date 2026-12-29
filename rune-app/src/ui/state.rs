@@ -6,13 +6,15 @@ use std::sync::mpsc::Sender;
 
 use rune::TextEdit;
 
+use super::kit::picker::PickerState;
 use super::{overview, time};
 use crate::model::outbox::{Outbox, Outgoing, SendState};
 use crate::model::overview::store::Store;
+use crate::model::picker;
 use crate::model::rows::{self, Delivery, Row};
 use crate::model::store::Saved;
 use crate::model::transcript::Transcript;
-use crate::model::types::{AccessRequest, Bot, Model, Page};
+use crate::model::types::{AccessRequest, Bot, Engine, Model, Page, SwitchPreview};
 use crate::model::wire::{Command, WaitingMessage};
 
 /// Something to read or keep, off the UI thread.
@@ -21,6 +23,25 @@ pub enum Request {
     Bots,
     BotOrder,
     Models,
+    Favorites,
+    Engines,
+    SetFavorites {
+        ids: Vec<String>,
+        previous: Vec<String>,
+    },
+    SetModel {
+        session_id: String,
+        model: String,
+        previous: Option<String>,
+        /// The answer to the question about the history.
+        strategy: Option<&'static str>,
+    },
+    /// Whether sending with `model` needs that question first.
+    Preview {
+        session_id: String,
+        message_id: String,
+        model: String,
+    },
     /// The branch of a chat's folder.
     Branch {
         session_id: String,
@@ -46,6 +67,23 @@ pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
     BotOrder(Result<Vec<String>, String>),
     Models(Result<Vec<Model>, String>),
+    Favorites(Result<Vec<String>, String>),
+    Engines(Result<Vec<Engine>, String>),
+    FavoritesSet {
+        previous: Vec<String>,
+        result: Result<(), String>,
+    },
+    ModelSet {
+        session_id: String,
+        previous: Option<String>,
+        strategy: Option<&'static str>,
+        result: Result<(), String>,
+    },
+    Preview {
+        session_id: String,
+        message_id: String,
+        preview: Result<SwitchPreview, String>,
+    },
     Branch {
         session_id: String,
         branch: Result<Option<String>, String>,
@@ -84,6 +122,16 @@ impl Attention {
     }
 }
 
+/// A message held until the person says what a new model gets of the chat.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Switch {
+    pub message_id: String,
+    pub preview: SwitchPreview,
+    pub summarize: bool,
+    pub submitting: bool,
+    pub error: Option<String>,
+}
+
 /// One chat as far as it is loaded.
 pub struct Chat {
     pub transcript: Transcript,
@@ -108,6 +156,8 @@ pub struct Chat {
     /// Words a summary has produced so far.
     pub summary_words: u64,
     pub branch: Option<String>,
+    /// The question a model switch puts before a message.
+    pub switch: Option<Switch>,
     /// Stop was pressed and the daemon has not said it stopped yet.
     pub stopping: bool,
     /// The view shows the end of the chat.
@@ -136,6 +186,7 @@ impl Default for Chat {
             failure: None,
             summary_words: 0,
             branch: None,
+            switch: None,
             stopping: false,
             at_bottom: true,
             unseen: false,
@@ -163,6 +214,7 @@ impl Chat {
             }
             let state = match &m.state {
                 SendState::Sending => Delivery::Sending,
+                SendState::Held => Delivery::Held,
                 SendState::Steering => Delivery::Waiting {
                     can_force: false,
                     forcing: false,
@@ -234,6 +286,12 @@ pub struct State {
     /// The bots' arranged order, by id.
     pub bot_order: Vec<String>,
     pub models: Vec<Model>,
+    /// The same, one per model: what the picker lists.
+    pub choices: Vec<Model>,
+    /// Base ids, in pin order; `None` until the daemon has said.
+    pub favorites: Option<Vec<String>>,
+    pub engines: Vec<Engine>,
+    pub picker: PickerState,
     /// The selected bot's id.
     pub selected: Option<String>,
     /// A session the selected bot manages, open instead of the bot's own chat. It is read only.
@@ -275,6 +333,10 @@ impl State {
             bots_error: None,
             bot_order: Vec::new(),
             models: Vec::new(),
+            choices: Vec::new(),
+            favorites: None,
+            engines: Vec::new(),
+            picker: PickerState::default(),
             selected: None,
             managed: None,
             overview: overview::Overview::default(),
@@ -372,6 +434,7 @@ impl State {
         if opened {
             self.overview.list_open = false;
             self.overview.deleting = None;
+            self.picker.open = false;
             self.swap_draft(Some(&session_id));
             self.selected = Some(bot_id.to_owned());
         }
@@ -415,6 +478,8 @@ impl State {
         // A panel over the chat would hide what was asked for.
         self.overview.set_open(overview::Place::Over, false);
         self.managed = Some(session_id.to_owned());
+        // The picker is the bot's, which is now out of reach.
+        self.picker.open = false;
         // A private chat is never asked for.
         if !private {
             self.read_chat(session_id);
@@ -460,6 +525,7 @@ impl State {
 
     /// Back to the list, in the one-column layout.
     pub fn deselect(&mut self) {
+        self.picker.open = false;
         self.swap_draft(None);
         self.selected = None;
         self.managed = None;
@@ -580,9 +646,28 @@ impl State {
             }
             Reply::Models(models) => {
                 if let Ok(models) = models {
+                    self.choices = picker::deduplicate(&models);
                     self.models = models;
                 }
             }
+            Reply::Favorites(list) => self.favorites = list.ok().or(self.favorites.take()),
+            Reply::Engines(list) => {
+                if let Ok(list) = list {
+                    self.engines = list;
+                }
+            }
+            Reply::FavoritesSet { previous, result } => self.favorites_saved(previous, result),
+            Reply::ModelSet {
+                session_id,
+                previous,
+                strategy,
+                result,
+            } => self.model_set(&session_id, previous, strategy, result),
+            Reply::Preview {
+                session_id,
+                message_id,
+                preview,
+            } => self.previewed(&session_id, &message_id, preview),
             Reply::Branch { session_id, branch } => {
                 if let (Some(chat), Ok(branch)) = (self.chats.get_mut(&session_id), branch) {
                     chat.branch = branch;

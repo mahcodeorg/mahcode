@@ -6,6 +6,9 @@ pub mod mail;
 pub mod model_label;
 pub mod outbox;
 pub mod overview;
+pub mod picker;
+#[cfg(test)]
+mod picker_tests;
 pub mod rows;
 pub mod socket;
 pub mod source;
