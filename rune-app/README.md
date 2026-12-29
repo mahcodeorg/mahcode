@@ -19,7 +19,9 @@ A fixtures folder holds `bots.json` (`GET /api/bots`) and `m_<session id>.json`
 The overview reads `sessions.json`, `models.json`, `utility.json`, `telegram.json`,
 `automations_<bot id>.json`, `context_<bot id>.json`, `mailbox_<bot id>.json`,
 `blocked_<bot id>.json`, `mcp_<session id>.json` and `quota_<provider>.json`, each the body of the
-matching `GET`. A missing file reads as empty; `<name>.error` holds the message of a failed read.
+matching `GET`. The projects sidebar additionally reads `projects.json`,
+`workspaces_<project id>.json`, `sessions.json` and `ui_state.json`. A missing file reads as empty;
+`<name>.error` holds the message of a failed read.
 Actions are refused on saved responses.
 
 Keep real chats out of the repository.
@@ -46,6 +48,10 @@ cargo run -- --fixtures <dir> --bot "Name" --snap shot.png --settle --size 1200x
 - `src/model/overview/` — what the overview reads and does. `store.rs` holds it, and
   `Store::apply` is the one way fresh data gets in. There are no live events yet: the open panel
   polls (`ui/overview/actions.rs`).
+- `src/model/sidebar/` — types, read-only GET requests, store (`Store::apply`), background polling
+  worker and pure grouping/status/model/time logic with unit tests.
+- `src/ui/sidebar/` — personal bots section and rounded project cards with bots, sessions and
+  worktrees underneath, smooth animated folding and read-only fixture/offline states.
 - `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
   stays laid out under that view; hiding it moved its scroll place.
 - `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app

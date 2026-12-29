@@ -285,11 +285,11 @@ pub fn bot_row<M>(
         );
     }
 
-    let mut middle = col().grow(1.0).min_w(0.0).gap(space::HAIR).child(line1);
+    let mut bottom_left = col().grow(1.0).min_w(0.0).gap(space::HAIR);
     if let Some(role) = data.role
         && !role.is_empty()
     {
-        middle = middle.child(
+        bottom_left = bottom_left.child(
             text(role.to_owned())
                 .font(theme.text(size::SMALL, 400.0))
                 .color(theme.muted)
@@ -297,9 +297,26 @@ pub fn bot_row<M>(
                 .w_full(),
         );
     }
-    middle = middle.child(line3);
+    bottom_left = bottom_left.child(line3);
 
-    let mut body = row()
+    let mut bottom = row()
+        .w_full()
+        .min_w(0.0)
+        .gap(space::S)
+        .center_y()
+        .child(bottom_left);
+    if let Some(badge) = notice_badge(theme, data.notice) {
+        bottom = bottom.child(badge);
+    }
+
+    let middle = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(space::HAIR)
+        .child(line1)
+        .child(bottom);
+
+    let body = row()
         .w_full()
         .min_w(0.0)
         .px(space::S)
@@ -308,9 +325,6 @@ pub fn bot_row<M>(
         .center_y()
         .child(avatar_box)
         .child(middle);
-    if let Some(badge) = notice_badge(theme, data.notice) {
-        body = body.child(badge);
-    }
 
     let mut card = focusable(row(), theme)
         .key(key.to_owned())
@@ -323,9 +337,10 @@ pub fn bot_row<M>(
     if data.selected {
         card = card
             .fill(theme.selected_wash)
+            .center_y()
             .child(
                 el().w(3.0)
-                    .h_full()
+                    .h(40.0)
                     .shrink_by(0.0)
                     .radius(radius::PILL)
                     .fill(theme.accent),
@@ -422,9 +437,10 @@ pub fn session_row<M>(
     if data.selected {
         row_el = row_el
             .fill(theme.selected_wash)
+            .center_y()
             .child(
                 el().w(3.0)
-                    .h_full()
+                    .h(22.0)
                     .shrink_by(0.0)
                     .radius(radius::PILL)
                     .fill(theme.accent),
