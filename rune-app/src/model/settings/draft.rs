@@ -248,6 +248,14 @@ impl BotDraft {
         &self.saved_name
     }
 
+    /// Gives a bot without stored switches the daemon's defaults, without making it dirty.
+    pub fn adopt_default_permissions(&mut self, items: &[PermissionInfo]) {
+        if self.personal && self.saved_permissions.is_empty() && self.permissions.is_empty() {
+            self.saved_permissions = default_permissions(items);
+            self.permissions = self.saved_permissions.clone();
+        }
+    }
+
     /// Validates the draft; returns `Some(message)` if saving must be blocked.
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.name.trim().is_empty() {

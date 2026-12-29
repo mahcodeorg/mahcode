@@ -1,143 +1,14 @@
 //! Bot preferences tests in Rune's headless runtime with real pointer and keyboard events.
 
-use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
+mod prefs_support;
 
-use mahcode_app::loader;
-use mahcode_app::model::overview::api;
 use mahcode_app::model::overview::types::{Automation, Mailbox, MailboxInfo};
-use mahcode_app::model::overview::worker::{Command as OvCommand, Message};
 use mahcode_app::model::settings::types::{
     BotAccess, Command as PrefCommand, PersonalTelegramStatus, Refusal, Reply as PrefReply,
-    SchedulePreview, StampedCommand, StampedReply,
+    SchedulePreview,
 };
-use mahcode_app::model::source::Source;
-use mahcode_app::ui::{self, Request, State};
-use rune::{App, AppSpec, Env, Runtime};
-use serde_json::{Value, json};
-
-const WIDE: (f32, f32) = (1440.0, 900.0);
-const PHONE: (f32, f32) = (360.0, 800.0);
-
-fn fixtures(name: &str, bots: Value) -> Source {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let write = |file: &str, body: Value| {
-        std::fs::write(dir.join(file), body.to_string()).unwrap();
-    };
-    write("bots.json", bots);
-    write("m_s1.json", json!([]));
-    write("m_s2.json", json!([]));
-    write("sessions.json", json!([]));
-    Source::Fixtures(dir)
-}
-
-fn single_bot(personal: bool) -> Value {
-    if personal {
-        json!([{
-            "id": "b1", "session_id": "s1", "name": "Gardener", "icon": "avatar:201",
-            "status": "idle", "kind": "personal", "folder": "/tmp/fake-gardener",
-            "folder_created": true, "auto_compact_tokens": null, "keep_recent_turns": 3,
-            "permissions": { "files": true, "files_elsewhere": false }
-        }])
-    } else {
-        json!([{
-            "id": "b1", "session_id": "s1", "name": "Builder", "icon": "avatar:202",
-            "status": "idle", "kind": "project", "telegram_enabled": false,
-            "auto_compact_tokens": 300000, "keep_recent_turns": 3
-        }])
-    }
-}
-
-fn two_project_bots() -> Value {
-    json!([
-        {
-            "id": "a", "session_id": "s1", "name": "Alpha", "icon": "avatar:201",
-            "status": "idle", "kind": "project", "auto_compact_tokens": 300000, "keep_recent_turns": 3
-        },
-        {
-            "id": "b", "session_id": "s2", "name": "Beta", "icon": "avatar:202",
-            "status": "idle", "kind": "project", "auto_compact_tokens": 300000, "keep_recent_turns": 3
-        }
-    ])
-}
-
-struct Harness {
-    rt: Runtime<State>,
-    requests: Receiver<Request>,
-    ov_rx: Receiver<OvCommand>,
-    pref_rx: Receiver<StampedCommand>,
-    source: Source,
-    pref_cmds: Vec<StampedCommand>,
-}
-
-impl Harness {
-    fn new(name: &str, size: (f32, f32), bots: Value, select: &str) -> Harness {
-        let source = fixtures(name, bots);
-        let (send, requests) = mpsc::channel();
-        let (ov_tx, ov_rx) = mpsc::channel();
-        let (pref_tx, pref_rx) = mpsc::channel();
-        let mut state = State::new(source.name(), send);
-        state.overview.connect(ov_tx);
-        state.preferences.connect(pref_tx);
-        state.retry();
-        loader::serve_pending(&mut state, &requests, &source);
-        let spec = AppSpec::without_init("test", size, ui::view);
-        let rt = App::new(spec)
-            .init(move || state)
-            .headless_runtime(size, Env::new(true, 1.0));
-        let mut h = Harness {
-            rt,
-            requests,
-            ov_rx,
-            pref_rx,
-            source,
-            pref_cmds: Vec::new(),
-        };
-        h.serve();
-        h.click(select);
-        h
-    }
-
-    fn settle(&mut self) {
-        for _ in 0..20 {
-            self.rt.frame(1.0 / 60.0);
-        }
-    }
-
-    fn serve(&mut self) {
-        for _ in 0..3 {
-            self.settle();
-            for req in self.requests.try_iter().collect::<Vec<_>>() {
-                if let Some(reply) = loader::fetch(&self.source, req) {
-                    self.rt.update(|state, _| state.apply(reply));
-                }
-            }
-            for cmd in self.ov_rx.try_iter().collect::<Vec<_>>() {
-                if let OvCommand::Fetch(want) = cmd {
-                    let res = api::fetch(&self.source, &want);
-                    self.rt
-                        .update(|state, _| state.apply_overview(Message::Fetched(want, res)));
-                }
-            }
-            for cmd in self.pref_rx.try_iter().collect::<Vec<_>>() {
-                self.pref_cmds.push(cmd);
-            }
-        }
-    }
-
-    fn click(&mut self, key: &str) {
-        self.rt.click(key);
-        self.serve();
-    }
-
-    fn deliver(&mut self, generation: u64, reply: PrefReply) {
-        self.rt
-            .update(|state, _| state.apply_preferences(StampedReply { generation, reply }));
-        self.settle();
-    }
-}
+use prefs_support::*;
+use serde_json::json;
 
 #[test]
 fn gear_button_opens_dialog_clean_and_save_disabled() {
@@ -313,7 +184,7 @@ fn mailbox_edits_do_not_leak_between_bots() {
             .as_ref()
             .unwrap()
             .mailbox
-            .edited
+            .dirty()
     );
     // Cancel Alpha's dialog.
     h.click("prefs-cancel");
@@ -330,7 +201,7 @@ fn mailbox_edits_do_not_leak_between_bots() {
             .as_ref()
             .unwrap()
             .mailbox
-            .edited,
+            .dirty(),
         "Beta must start with a fresh mailbox state"
     );
     h.click("prefs-nav-0-1");
@@ -470,85 +341,6 @@ fn stale_replies_from_previous_opening_are_dropped() {
         h.rt.state.preferences.session.as_ref().unwrap().bot_id,
         "b",
         "Beta dialog must stay open"
-    );
-}
-
-#[test]
-fn saving_bot_and_mailbox_waits_for_both_and_keeps_error_on_partial_failure() {
-    let mut h = Harness::new("prefs_save_both", WIDE, two_project_bots(), "bot-a");
-    h.click("overview-settings");
-    let opening = h.rt.state.preferences.session.as_ref().unwrap().generation;
-    h.deliver(
-        opening,
-        PrefReply::MailboxLoaded {
-            bot_id: "a".into(),
-            result: Ok(MailboxInfo {
-                mailbox: Some(Mailbox {
-                    enabled: false,
-                    file: "docs/A.md".into(),
-                    ..Default::default()
-                }),
-                email: Some("dev@example.com".into()),
-                suggested_file: None,
-            }),
-        },
-    );
-    // Edit avatar AND mailbox.
-    h.click("prefs-nav-0-1");
-    h.click("prefs-avatar-avatar:208");
-    h.click("prefs-nav-0-4");
-    h.click("prefs-mb-enabled");
-    h.pref_cmds.clear();
-    h.click("prefs-save");
-
-    assert!(
-        h.pref_cmds
-            .iter()
-            .any(|c| matches!(c.command, PrefCommand::PatchBot { .. }))
-    );
-    assert!(
-        h.pref_cmds
-            .iter()
-            .any(|c| matches!(c.command, PrefCommand::SaveMailbox { .. }))
-    );
-
-    // Patch succeeds FIRST while mailbox save is still running: dialog MUST stay open.
-    let mut updated = h.rt.state.bots[0].clone();
-    updated.icon = "avatar:208".into();
-    h.deliver(
-        opening,
-        PrefReply::BotPatched {
-            bot_id: "a".into(),
-            result: Ok(updated),
-        },
-    );
-    assert!(
-        h.rt.state.preferences.session.is_some(),
-        "dialog must wait for mailbox save"
-    );
-
-    // Mailbox save fails: stay open on Mailbox page, show error, keep mailbox edited, bot stays saved.
-    h.deliver(
-        opening,
-        PrefReply::MailboxSaved {
-            bot_id: "a".into(),
-            result: Err(Refusal {
-                status: 500,
-                code: None,
-                message: "Git remote unreachable".into(),
-            }),
-        },
-    );
-    let ses = h.rt.state.preferences.session.as_ref().unwrap();
-    assert_eq!(
-        ses.page,
-        mahcode_app::model::settings::SettingsPage::Mailbox
-    );
-    assert_eq!(ses.mailbox.error.as_deref(), Some("Git remote unreachable"));
-    assert!(ses.mailbox.edited);
-    assert!(
-        !ses.draft.is_dirty(),
-        "already-saved bot patch must not be resent"
     );
 }
 

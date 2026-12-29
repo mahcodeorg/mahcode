@@ -1,5 +1,6 @@
 //! Background thread running bot settings requests off the UI thread.
 
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use super::api;
@@ -145,12 +146,22 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
     }
 }
 
-pub fn run(source: Source, commands: Receiver<StampedCommand>, deliver: impl Fn(StampedReply)) {
+/// Runs each command on a thread of its own: a mailbox check or a private-chat switch can take
+/// minutes and must not hold up another page, or the next bot's dialog. The dialog itself orders
+/// what has to be ordered.
+pub fn run(
+    source: Source,
+    commands: Receiver<StampedCommand>,
+    deliver: impl Fn(StampedReply) + Send + Sync + 'static,
+) {
+    let deliver = Arc::new(deliver);
     while let Ok(stamped) = commands.recv() {
-        let reply = execute(&source, stamped.command);
-        deliver(StampedReply {
-            generation: stamped.generation,
-            reply,
+        let (source, deliver) = (source.clone(), Arc::clone(&deliver));
+        std::thread::spawn(move || {
+            deliver(StampedReply {
+                generation: stamped.generation,
+                reply: execute(&source, stamped.command),
+            });
         });
     }
 }

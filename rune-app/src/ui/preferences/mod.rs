@@ -68,13 +68,45 @@ pub struct MailboxState {
     pub file: TextEdit,
     pub branch: TextEdit,
     pub instructions: TextEdit,
-    pub edited: bool,
     pub saving: bool,
     pub checking: bool,
     pub check_result: Option<String>,
     pub error: Option<String>,
     pub taken_by: Option<String>,
     pub take_over: bool,
+}
+
+impl MailboxState {
+    /// What differs from the daemon's record, as `useAgentMailbox.ts` decides it. Without a
+    /// mailbox only switching it on is a change.
+    pub fn dirty(&self) -> bool {
+        let Some(info) = &self.info else {
+            return false;
+        };
+        let Some(saved) = &info.mailbox else {
+            return self.enabled;
+        };
+        self.enabled != saved.enabled
+            || self.file.text.trim() != saved.file
+            || self.branch.text.trim() != saved.branch
+            || self.instructions.text.trim() != saved.instructions
+            || self.take_over
+    }
+
+    /// Fills the fields from the daemon's record.
+    pub fn reset_fields(&mut self, info: &MailboxInfo) {
+        let mailbox = info.mailbox.as_ref();
+        self.enabled = mailbox.is_some_and(|m| m.enabled);
+        self.file = TextEdit::new(
+            mailbox
+                .map(|m| m.file.clone())
+                .or_else(|| info.suggested_file.clone())
+                .unwrap_or_default(),
+        );
+        self.branch = TextEdit::new(mailbox.map(|m| m.branch.clone()).unwrap_or_default());
+        self.instructions =
+            TextEdit::new(mailbox.map(|m| m.instructions.clone()).unwrap_or_default());
+    }
 }
 
 /// Schedule editor modal state.
@@ -170,8 +202,8 @@ pub struct OpenSession {
     pub draft: BotDraft,
     pub fields: GeneralFields,
     pub saving: bool,
-    pub pending_patch: bool,
-    pub pending_mailbox: bool,
+    /// The bot's changes of a save that waits for the mailbox to be saved first.
+    pub queued_patch: Option<serde_json::Value>,
     pub error: Option<String>,
     pub confirm_delete: bool,
     pub delete_folder: bool,
@@ -200,8 +232,7 @@ impl OpenSession {
             draft,
             fields,
             saving: false,
-            pending_patch: false,
-            pending_mailbox: false,
+            queued_patch: None,
             error: None,
             confirm_delete: false,
             delete_folder: false,
@@ -304,6 +335,12 @@ impl Preferences {
     }
 
     pub fn sync_from_bots(&mut self, bots: &[Bot]) {
+        // A bot deleted elsewhere takes its dialog with it.
+        if self.session.as_ref().is_some_and(|ses| {
+            !ses.busy() && !bots.iter().any(|bot| bot.id == ses.bot_id)
+        }) {
+            self.session = None;
+        }
         if let Some(ses) = self.session.as_mut() {
             ses.sync_from_bots(bots);
         }
@@ -449,7 +486,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
             }),
     );
 
-    let dirty = draft.is_dirty() || ses.mailbox.edited;
+    let dirty = draft.is_dirty() || ses.mailbox.dirty();
     let done_only = matches!(ses.page, SettingsPage::Schedules | SettingsPage::Mailbox) && !dirty;
     let can_save = !busy && draft.validation_error().is_none() && dirty;
     let footer = kit::save_footer(

@@ -2,7 +2,7 @@
 
 use std::sync::mpsc::Receiver;
 
-use super::{GeneralFields, OpenSession};
+use super::OpenSession;
 use crate::model::settings::types::{
     Command, MailboxInput, Reply, SettingsPage, StampedCommand, StampedReply,
 };
@@ -29,7 +29,11 @@ impl State {
             return;
         };
         let opening = self.preferences.next_gen();
-        let ses = OpenSession::new(opening, &bot, page);
+        let mut ses = OpenSession::new(opening, &bot, page);
+        ses.schedules.loading = true;
+        ses.mailbox.loading = !bot.personal();
+        ses.permissions.loading = bot.personal();
+        ses.telegram.loading = bot.personal();
         self.preferences.session = Some(ses);
         if !bot.personal() {
             self.preferences.send(Command::LoadMailbox {
@@ -74,7 +78,14 @@ impl State {
             return;
         }
         let bot_id = ses.bot_id.clone();
-        let mailbox_cmd = if ses.mailbox.edited {
+        let patch = ses.draft.patch_json();
+        let patch = patch
+            .as_object()
+            .is_some_and(|m| !m.is_empty())
+            .then_some(patch);
+        // The mailbox is its own record and goes first: when it fails, the bot is not saved
+        // either and the dialog stays to show why.
+        if ses.mailbox.dirty() {
             let saved_branch = ses
                 .mailbox
                 .info
@@ -92,28 +103,14 @@ impl State {
             };
             ses.mailbox.saving = true;
             ses.mailbox.error = None;
-            ses.pending_mailbox = true;
-            Some(Command::SaveMailbox {
-                bot_id: bot_id.clone(),
-                input,
-            })
-        } else {
-            None
-        };
-        let patch = ses.draft.patch_json();
-        let patch_cmd = if patch.as_object().is_some_and(|m| !m.is_empty()) {
+            ses.error = None;
+            ses.queued_patch = patch;
+            self.preferences
+                .send(Command::SaveMailbox { bot_id, input });
+        } else if let Some(patch) = patch {
             ses.saving = true;
             ses.error = None;
-            ses.pending_patch = true;
-            Some(Command::PatchBot { bot_id, patch })
-        } else {
-            None
-        };
-        if let Some(cmd) = mailbox_cmd {
-            self.preferences.send(cmd);
-        }
-        if let Some(cmd) = patch_cmd {
-            self.preferences.send(cmd);
+            self.preferences.send(Command::PatchBot { bot_id, patch });
         }
     }
 
@@ -168,17 +165,8 @@ impl State {
                     return;
                 }
                 ses.saving = false;
-                ses.pending_patch = false;
                 match result {
-                    Ok(updated) => {
-                        ses.draft.reset_to_bot(&updated);
-                        ses.fields = GeneralFields::from_draft(&ses.draft);
-                        ses.error = None;
-                        // Close only when nothing else asked for in this save is still pending or failed.
-                        if !ses.pending_mailbox && !ses.mailbox.edited {
-                            self.preferences.session = None;
-                        }
-                    }
+                    Ok(_) => self.preferences.session = None,
                     Err(err) => {
                         ses.error = Some(err.message);
                     }
@@ -208,6 +196,28 @@ impl State {
                     }
                 }
             }
+            Reply::PrivateSet { bot_id, result } => {
+                if let Ok(updated) = &result
+                    && let Some(slot) = self.bots.iter_mut().find(|b| b.id == bot_id)
+                {
+                    *slot = updated.clone();
+                }
+                let Some(ses) = self.preferences.session.as_mut() else {
+                    return;
+                };
+                if ses.generation != generation || ses.bot_id != bot_id {
+                    return;
+                }
+                ses.private_busy = false;
+                match result {
+                    Ok(_) => {
+                        ses.private_confirming = false;
+                        ses.fields.private_typed.clear();
+                        ses.private_error = None;
+                    }
+                    Err(err) => ses.private_error = Some(err.message),
+                }
+            }
             // All other replies belong strictly to the dialog opening that issued them.
             other => {
                 let Some(ses) = self.preferences.session.as_mut() else {
@@ -217,23 +227,6 @@ impl State {
                     return;
                 }
                 match other {
-                    Reply::PrivateSet { bot_id, result } => {
-                        if ses.bot_id != bot_id {
-                            return;
-                        }
-                        ses.private_busy = false;
-                        match result {
-                            Ok(updated) => {
-                                if let Some(slot) = self.bots.iter_mut().find(|b| b.id == bot_id) {
-                                    *slot = updated;
-                                }
-                                ses.private_confirming = false;
-                                ses.fields.private_typed.clear();
-                                ses.private_error = None;
-                            }
-                            Err(err) => ses.private_error = Some(err.message),
-                        }
-                    }
                     Reply::Permissions(result) => {
                         ses.permissions.loading = false;
                         match result {
@@ -241,6 +234,8 @@ impl State {
                                 ses.permissions.items = items;
                                 ses.permissions.loaded = true;
                                 ses.permissions.error = None;
+                                // A bot without stored switches has the daemon's defaults.
+                                ses.draft.adopt_default_permissions(&ses.permissions.items);
                             }
                             Err(err) => ses.permissions.error = Some(err.message),
                         }
@@ -269,20 +264,8 @@ impl State {
                             Ok(info) => {
                                 ses.mailbox.supported = true;
                                 ses.mailbox.load_error = None;
-                                let mb = info.mailbox.as_ref();
-                                if !ses.mailbox.edited {
-                                    ses.mailbox.enabled = mb.is_some_and(|m| m.enabled);
-                                    let file = mb
-                                        .map(|m| m.file.clone())
-                                        .or_else(|| info.suggested_file.clone())
-                                        .unwrap_or_default();
-                                    ses.mailbox.file = rune::TextEdit::new(file);
-                                    ses.mailbox.branch = rune::TextEdit::new(
-                                        mb.map(|m| m.branch.clone()).unwrap_or_default(),
-                                    );
-                                    ses.mailbox.instructions = rune::TextEdit::new(
-                                        mb.map(|m| m.instructions.clone()).unwrap_or_default(),
-                                    );
+                                if !ses.mailbox.dirty() {
+                                    ses.mailbox.reset_fields(&info);
                                 }
                                 ses.mailbox.info = Some(info);
                             }
@@ -301,21 +284,25 @@ impl State {
                             return;
                         }
                         ses.mailbox.saving = false;
-                        ses.pending_mailbox = false;
+                        let queued = ses.queued_patch.take();
                         match result {
                             Ok(info) => {
                                 let has_last_error = info
                                     .mailbox
                                     .as_ref()
                                     .is_some_and(|m| m.last_error.is_some());
-                                ses.mailbox.edited = false;
+                                ses.mailbox.reset_fields(&info);
                                 ses.mailbox.error = None;
                                 ses.mailbox.taken_by = None;
                                 ses.mailbox.take_over = false;
                                 ses.mailbox.info = Some(info);
                                 if has_last_error {
                                     ses.page = SettingsPage::Mailbox;
-                                } else if !ses.pending_patch && !ses.draft.is_dirty() {
+                                } else if let Some(patch) = queued {
+                                    ses.saving = true;
+                                    self.preferences
+                                        .send(Command::PatchBot { bot_id, patch });
+                                } else {
                                     self.preferences.session = None;
                                 }
                             }
@@ -476,7 +463,9 @@ impl State {
                             }
                         }
                     }
-                    Reply::BotPatched { .. } | Reply::BotDeleted { .. } => unreachable!(),
+                    Reply::BotPatched { .. }
+                    | Reply::BotDeleted { .. }
+                    | Reply::PrivateSet { .. } => unreachable!(),
                 }
             }
         }

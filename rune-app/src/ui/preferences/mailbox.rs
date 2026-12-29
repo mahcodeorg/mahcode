@@ -60,7 +60,6 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                 Look::Quiet,
                 |s: &mut State| {
                     s.preferences.session.as_mut().unwrap().mailbox.take_over = true;
-                    s.preferences.session.as_mut().unwrap().mailbox.edited = true;
                 },
             ));
         }
@@ -98,7 +97,6 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                 busy,
                 |s: &mut State| {
                     s.preferences.session.as_mut().unwrap().mailbox.enabled = !s.preferences.session.as_mut().unwrap().mailbox.enabled;
-                    s.preferences.session.as_mut().unwrap().mailbox.edited = true;
                     s.preferences.session.as_mut().unwrap().mailbox.error = None;
                 },
             ),
@@ -125,7 +123,6 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                     },
                     |s: &mut State| &mut s.preferences.session.as_mut().unwrap().mailbox.file,
                     |s, _| {
-                        s.preferences.session.as_mut().unwrap().mailbox.edited = true;
                         s.preferences.session.as_mut().unwrap().mailbox.taken_by = None;
                         s.preferences.session.as_mut().unwrap().mailbox.take_over = false;
                     },
@@ -172,9 +169,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                                 .min_h(64.0)
                                 .max_h(160.0)
                                 .on_edit(|s: &mut State| &mut s.preferences.session.as_mut().unwrap().mailbox.instructions)
-                                .on_input_change(|s: &mut State, _| {
-                                    s.preferences.session.as_mut().unwrap().mailbox.edited = true;
-                                }),
+                                
                         ),
                 )
                 .child(
@@ -199,7 +194,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                         max_len: None,
                     },
                     |s: &mut State| &mut s.preferences.session.as_mut().unwrap().mailbox.branch,
-                    |s, _| s.preferences.session.as_mut().unwrap().mailbox.edited = true,
+                    |_, _| {},
                 ))),
             ),
         ],
@@ -295,8 +290,8 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                         },
                     )
                     .h(30.0)
-                    .disabled(busy || mb.checking || mb.edited)
-                    .opacity(if busy || mb.checking || mb.edited {
+                    .disabled(busy || mb.checking || mb.dirty())
+                    .opacity(if busy || mb.checking || mb.dirty() {
                         0.5
                     } else {
                         1.0
@@ -305,7 +300,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                 .child(
                     text(if mb.checking {
                         "Checking…"
-                    } else if mb.edited {
+                    } else if mb.dirty() {
                         "Save your changes first."
                     } else {
                         mb.check_result.as_deref().unwrap_or("")
