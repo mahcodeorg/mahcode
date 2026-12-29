@@ -134,11 +134,67 @@ fn tool_spec(name: &str) -> Option<ToolSpec> {
     Some(ToolSpec { verbs, icon, mono })
 }
 
-fn is_subagent_tool_name(name: &str) -> bool {
+/// Fast name-only check so ordinary tools (`read`, `shell`, `grep`, ...) never hash arguments
+/// or touch the prepared-diff cache.
+pub fn is_diff_tool_name(raw_name: &str) -> bool {
+    let base = raw_name
+        .rsplit_once("__")
+        .map_or(raw_name, |(_, rest)| rest);
+    matches!(
+        base,
+        "edit"
+            | "str_replace"
+            | "replace"
+            | "multiedit"
+            | "multi_edit"
+            | "write"
+            | "create"
+            | "create_file"
+            | "write_file"
+            | "patch"
+            | "apply_patch"
+            | "Edit"
+            | "MultiEdit"
+            | "Write"
+            | "NotebookEdit"
+            | "edit_file"
+            | "replace_file_content"
+            | "multi_replace_file_content"
+            | "write_to_file"
+    )
+}
+
+pub fn is_subagent_tool_name(name: &str) -> bool {
     matches!(
         name,
         "subagent" | "spawn_agent" | "invoke_subagent" | "Agent" | "Task"
     )
+}
+
+/// True for `create_session`, including MCP-prefixed forms (`mcp__<server>__create_session`,
+/// `<server>/create_session`, `<server>.create_session`).
+pub fn is_create_session_tool(name: &str) -> bool {
+    let raw = name.trim();
+    if raw == "create_session" {
+        return true;
+    }
+    if raw.starts_with("mcp__")
+        && raw.ends_with("__create_session")
+        && raw.len() > "mcp__".len() + "create_session".len() + 2
+    {
+        return true;
+    }
+    if (raw.ends_with("/create_session") || raw.ends_with(".create_session"))
+        && raw.len() > "create_session".len() + 1
+    {
+        return true;
+    }
+    false
+}
+
+/// Whether consecutive calls to this tool may be combined into a group card.
+pub fn is_groupable_tool(name: &str) -> bool {
+    !is_diff_tool_name(name) && !is_subagent_tool_name(name) && !is_create_session_tool(name)
 }
 
 pub fn tool_phase(completed: bool, is_error: bool) -> ToolPhase {
@@ -647,4 +703,146 @@ pub fn tool_line_label(call: &ToolCall, running: bool) -> ToolLineLabel {
         icon: spec.icon,
         mono: spec.mono,
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RunCategory {
+    Read,
+    Edit,
+    Write,
+    Shell,
+    Search,
+    List,
+    Fetch,
+    Todo,
+    Mcp,
+    Other,
+}
+
+fn classify_for_run(raw_name: &str, raw_args: &Value) -> RunCategory {
+    if raw_name == "call_mcp_tool" || raw_name.starts_with("mcp__") {
+        return RunCategory::Mcp;
+    }
+    let (name, _) = canonical_tool(raw_name, raw_args);
+    match name.as_str() {
+        "read" => RunCategory::Read,
+        "edit" | "multiedit" | "str_replace" | "replace" | "patch" | "apply_patch" => {
+            RunCategory::Edit
+        }
+        "write" | "create" | "create_file" => RunCategory::Write,
+        "shell" | "bash" => RunCategory::Shell,
+        "grep" | "glob" | "web_search" | "websearch" => RunCategory::Search,
+        "ls" | "list" => RunCategory::List,
+        "web_fetch" | "webfetch" | "web_crawl" | "web_screenshot" => RunCategory::Fetch,
+        "todo" | "todowrite" | "todoread" => RunCategory::Todo,
+        _ => RunCategory::Other,
+    }
+}
+
+fn plural(n: usize, singular: &str, plural_word: &str) -> String {
+    format!("{n} {}", if n == 1 { singular } else { plural_word })
+}
+
+fn format_run_part(cat: RunCategory, count: usize, live: bool) -> String {
+    match cat {
+        RunCategory::Read => format!(
+            "{} {}",
+            if live { "reading" } else { "read" },
+            plural(count, "file", "files")
+        ),
+        RunCategory::Edit => format!(
+            "{} {}",
+            if live { "editing" } else { "edited" },
+            plural(count, "file", "files")
+        ),
+        RunCategory::Write => format!(
+            "{} {}",
+            if live { "writing" } else { "wrote" },
+            plural(count, "file", "files")
+        ),
+        RunCategory::Shell => format!(
+            "{} {}",
+            if live { "running" } else { "ran" },
+            plural(count, "command", "commands")
+        ),
+        RunCategory::Search => format!(
+            "{} {}",
+            if live { "searching" } else { "searched" },
+            plural(count, "time", "times")
+        ),
+        RunCategory::List => format!(
+            "{} {}",
+            if live { "listing" } else { "listed" },
+            plural(count, "dir", "dirs")
+        ),
+        RunCategory::Fetch => format!(
+            "{} {}",
+            if live { "fetching" } else { "fetched" },
+            plural(count, "page", "pages")
+        ),
+        RunCategory::Todo => {
+            if live {
+                "updating the plan".to_owned()
+            } else {
+                "updated the plan".to_owned()
+            }
+        }
+        RunCategory::Mcp => format!(
+            "{} {}",
+            if live { "running" } else { "ran" },
+            plural(count, "MCP call", "MCP calls")
+        ),
+        RunCategory::Other => format!(
+            "{} {}",
+            if live { "running" } else { "ran" },
+            plural(count, "step", "steps")
+        ),
+    }
+}
+
+/// Summarizes a sequence of `(call, running)` pairs as a run sentence without cloning calls.
+pub fn run_sentence_refs<'a>(calls: impl IntoIterator<Item = (&'a ToolCall, bool)>) -> String {
+    let items: Vec<(&'a ToolCall, bool)> = calls.into_iter().collect();
+    if items.is_empty() {
+        return String::new();
+    }
+    let live = items
+        .iter()
+        .any(|(c, running)| *running && c.result.is_none() && !c.is_error);
+    let mut counts: Vec<(RunCategory, usize)> = Vec::new();
+    for (call, running) in items {
+        let completed = !running || call.result.is_some() || call.is_error;
+        if live && completed {
+            continue;
+        }
+        let cat = classify_for_run(&call.tool_name, &call.arguments);
+        if let Some((_, n)) = counts.iter_mut().find(|(k, _)| *k == cat) {
+            *n += 1;
+        } else {
+            counts.push((cat, 1));
+        }
+    }
+    if counts.is_empty() {
+        return String::new();
+    }
+    let joined = counts
+        .into_iter()
+        .map(|(cat, n)| format_run_part(cat, n, live))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut chars = joined.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    let mut out = first.to_uppercase().collect::<String>() + chars.as_str();
+    if live {
+        out.push('…');
+    }
+    out
+}
+
+/// Summarizes a sequence of tool calls as a run sentence (e.g. `"Ran 7 commands"`,
+/// `"Read 2 files, ran 1 command"`, `"Running 1 command…"`).
+pub fn run_sentence(calls: &[(ToolCall, bool)]) -> String {
+    run_sentence_refs(calls.iter().map(|(c, r)| (c, *r)))
 }

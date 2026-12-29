@@ -3,6 +3,7 @@
 mod cards;
 pub mod diff;
 mod tool;
+mod tool_group;
 
 use chrono::NaiveDate;
 use rune::{El, Tx, col, row, text};
@@ -107,6 +108,9 @@ pub fn view(
         RowKind::Thinking { text } => thinking(theme, key, text, open),
         RowKind::Tool { call, running } => {
             tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
+        }
+        RowKind::ToolGroup { calls } => {
+            tool_group::view(s, theme, key, calls, open, reduced_motion)
         }
         RowKind::Turn {
             fold,

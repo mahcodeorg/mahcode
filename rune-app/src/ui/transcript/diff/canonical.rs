@@ -4,35 +4,7 @@ use serde_json::{Value, json};
 
 use crate::model::diff::DiffVerb;
 
-/// Fast name-only check so ordinary tools (`read`, `shell`, `grep`, ...) never hash arguments
-/// or touch the prepared-diff cache.
-pub fn is_diff_tool_name(raw_name: &str) -> bool {
-    let base = raw_name
-        .rsplit_once("__")
-        .map_or(raw_name, |(_, rest)| rest);
-    matches!(
-        base,
-        "edit"
-            | "str_replace"
-            | "replace"
-            | "multiedit"
-            | "multi_edit"
-            | "write"
-            | "create"
-            | "create_file"
-            | "write_file"
-            | "patch"
-            | "apply_patch"
-            | "Edit"
-            | "MultiEdit"
-            | "Write"
-            | "NotebookEdit"
-            | "edit_file"
-            | "replace_file_content"
-            | "multi_replace_file_content"
-            | "write_to_file"
-    )
-}
+pub use crate::model::tool_label::is_diff_tool_name;
 
 /// Maps external-engine names and `mcp__<server>__<tool>` prefixes onto native diff tool names.
 pub fn canonical_diff_tool(raw_name: &str, args: &Value) -> Option<(&'static str, Value)> {

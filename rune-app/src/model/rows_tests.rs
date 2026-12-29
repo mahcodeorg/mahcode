@@ -80,10 +80,17 @@ fn an_opened_turn_shows_every_step_in_order() {
     let rows = build(&worked(), false, &["turn:b"]);
     assert_eq!(
         keys(&rows),
-        ["day-u", "u", "turn:b", "a:think", "a", "a:t1", "a:t2", "b"]
+        ["day-u", "u", "turn:b", "a:think", "a", "group:a:t1", "b"]
     );
     assert_eq!(rows[5].gap, Gap::Block);
-    assert_eq!(rows[6].gap, Gap::Tight);
+    assert_eq!(rows[6].gap, Gap::Block);
+    match &rows[5].kind {
+        RowKind::ToolGroup { calls } => {
+            let inner: Vec<_> = calls.iter().map(|c| c.key.as_str()).collect();
+            assert_eq!(inner, ["a:t1", "a:t2"]);
+        }
+        other => panic!("expected ToolGroup, got {other:?}"),
+    }
 }
 
 #[test]
@@ -235,4 +242,99 @@ fn checkpoints_and_reports_are_rows() {
     );
     assert!(matches!(&rows[1].kind, RowKind::Compaction { summary } if summary == "Summary."));
     assert_eq!(rows.len(), 2);
+}
+
+#[test]
+fn tool_group_joins_across_messages_and_keeps_first_key() {
+    let mut m1 = msg("a1", Role::Assistant, "");
+    m1.tool_calls = vec![call("t1", Some("ok"), false)];
+    let mut m2 = msg("a2", Role::Assistant, "");
+    m2.tool_calls = vec![call("t2", Some("ok"), false)];
+
+    let two = build(
+        &[msg("u", Role::User, "go"), m1.clone(), m2.clone()],
+        true,
+        &[],
+    );
+    let group_key_two = two
+        .iter()
+        .find(|r| matches!(r.kind, RowKind::ToolGroup { .. }))
+        .expect("group of 2")
+        .key
+        .clone();
+    assert_eq!(group_key_two, "group:a1:t1");
+
+    let mut m3 = msg("a3", Role::Assistant, "");
+    m3.tool_calls = vec![call("t3", Some("ok"), false)];
+    let three = build(&[msg("u", Role::User, "go"), m1, m2, m3], true, &[]);
+    let group_row = three
+        .iter()
+        .find(|r| matches!(r.kind, RowKind::ToolGroup { .. }))
+        .expect("group of 3");
+    assert_eq!(group_row.key, group_key_two);
+    match &group_row.kind {
+        RowKind::ToolGroup { calls } => {
+            let inner: Vec<_> = calls.iter().map(|c| c.key.as_str()).collect();
+            assert_eq!(inner, ["a1:t1", "a2:t2", "a3:t3"]);
+        }
+        other => panic!("expected ToolGroup, got {other:?}"),
+    }
+}
+
+#[test]
+fn tool_group_leaves_single_call_alone_and_splits_on_reply_or_edit() {
+    let mut single = msg("a1", Role::Assistant, "");
+    single.tool_calls = vec![call("t1", Some("ok"), false)];
+    let rows_single = build(&[msg("u", Role::User, "go"), single], true, &[]);
+    assert!(rows_single.iter().any(|r| r.key == "a1:t1"));
+    assert!(
+        rows_single
+            .iter()
+            .all(|r| !matches!(r.kind, RowKind::ToolGroup { .. }))
+    );
+
+    let mut before_reply = msg("a1", Role::Assistant, "");
+    before_reply.tool_calls = vec![call("t1", Some("ok"), false)];
+    let mut reply_and_after = msg("a2", Role::Assistant, "Checking more.");
+    reply_and_after.tool_calls = vec![call("t2", Some("ok"), false)];
+    let rows_reply = build(
+        &[
+            msg("u", Role::User, "go"),
+            before_reply,
+            reply_and_after,
+            msg("a3", Role::Assistant, "Done."),
+        ],
+        true,
+        &[],
+    );
+    assert!(rows_reply.iter().any(|r| r.key == "a1:t1"));
+    assert!(rows_reply.iter().any(|r| r.key == "a2:t2"));
+    assert!(
+        rows_reply
+            .iter()
+            .all(|r| !matches!(r.kind, RowKind::ToolGroup { .. }))
+    );
+
+    let mut with_edit = msg("a1", Role::Assistant, "");
+    with_edit.tool_calls = vec![
+        call("t1", Some("ok"), false),
+        ToolCall {
+            id: "ed".into(),
+            tool_name: "edit".into(),
+            arguments: json!({"path": "a.rs", "old_string": "x", "new_string": "y"}),
+            result: Some("ok".into()),
+            is_error: false,
+            duration_ms: None,
+        },
+        call("t2", Some("ok"), false),
+    ];
+    let rows_edit = build(&[msg("u", Role::User, "go"), with_edit], true, &[]);
+    assert!(rows_edit.iter().any(|r| r.key == "a1:t1"));
+    assert!(rows_edit.iter().any(|r| r.key == "a1:ed"));
+    assert!(rows_edit.iter().any(|r| r.key == "a1:t2"));
+    assert!(
+        rows_edit
+            .iter()
+            .all(|r| !matches!(r.kind, RowKind::ToolGroup { .. }))
+    );
 }

@@ -120,12 +120,13 @@ impl QuietLine<'_> {
 
 /// Indented detail column with the 2px left rail shared by tool steps and thinking.
 pub fn detail_rail(theme: &Theme, content: El) -> El {
-    col()
-        .w_full()
-        .ml(7.0)
-        .pl(16.0)
-        .py(space::XS)
-        .gap(space::M)
-        .border_sides([0.0, 0.0, 0.0, 2.0], theme.border)
-        .child(content)
+    col().w_full().pl(7.0).child(
+        col()
+            .w_full()
+            .pl(16.0)
+            .py(space::XS)
+            .gap(space::M)
+            .border_sides([0.0, 0.0, 0.0, 2.0], theme.border)
+            .child(content),
+    )
 }

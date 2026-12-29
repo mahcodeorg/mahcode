@@ -95,6 +95,19 @@ pub fn view(
     {
         return card;
     }
+    quiet_row(s, theme, key, call, running, open, reduced_motion)
+}
+
+/// Renders one non-diff tool call as a quiet line (shared with `tool_group`).
+pub fn quiet_row(
+    s: &State,
+    theme: &Theme,
+    key: &str,
+    call: &ToolCall,
+    running: bool,
+    open: bool,
+    reduced_motion: bool,
+) -> El {
     let is_running = running && call.result.is_none() && !call.is_error;
     let status_label = if call.is_error {
         "Failed"

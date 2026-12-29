@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::tool_label::{ToolLineIcon, tool_line_label};
+use super::tool_label::{ToolLineIcon, run_sentence, tool_line_label};
 use super::types::ToolCall;
 
 fn call(name: &str, args: serde_json::Value, result: Option<&str>, is_error: bool) -> ToolCall {
@@ -108,4 +108,62 @@ fn running_and_failed_pick_phase_verbs() {
     assert_eq!(lf.verb, "Couldn't run");
     assert_eq!(lf.target, "false");
     assert_eq!(lf.icon, ToolLineIcon::Shell);
+}
+
+#[test]
+fn run_sentence_formats_commands_mixed_running_and_failed() {
+    let seven: Vec<_> = (0..7)
+        .map(|_| {
+            (
+                call("shell", json!({ "command": "ls" }), Some("ok"), false),
+                false,
+            )
+        })
+        .collect();
+    assert_eq!(run_sentence(&seven), "Ran 7 commands");
+
+    let mixed = vec![
+        (
+            call("read", json!({ "path": "a.rs" }), Some("a"), false),
+            false,
+        ),
+        (
+            call("read", json!({ "path": "b.rs" }), Some("b"), false),
+            false,
+        ),
+        (
+            call(
+                "shell",
+                json!({ "command": "cargo test" }),
+                Some("ok"),
+                false,
+            ),
+            false,
+        ),
+    ];
+    assert_eq!(run_sentence(&mixed), "Read 2 files, ran 1 command");
+
+    let running = vec![
+        (
+            call("read", json!({ "path": "a.rs" }), Some("a"), false),
+            false,
+        ),
+        (
+            call("shell", json!({ "command": "sleep 1" }), None, false),
+            true,
+        ),
+    ];
+    assert_eq!(run_sentence(&running), "Running 1 command…");
+
+    let failed = vec![
+        (
+            call("shell", json!({ "command": "ls" }), Some("ok"), false),
+            false,
+        ),
+        (
+            call("shell", json!({ "command": "false" }), Some("err"), true),
+            false,
+        ),
+    ];
+    assert_eq!(run_sentence(&failed), "Ran 2 commands");
 }
