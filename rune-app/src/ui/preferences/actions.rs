@@ -4,6 +4,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use super::OpenSession;
+use crate::model::overview::api::Want;
 use crate::model::settings::types::{
     Command, MailboxInput, Reply, SettingsPage, StampedCommand, StampedReply,
 };
@@ -36,6 +37,9 @@ impl State {
         ses.permissions.loading = bot.personal();
         ses.telegram.loading = bot.personal();
         self.preferences.session = Some(ses);
+        // The overview asks for these only while it is open.
+        self.request(Want::Models);
+        self.request(Want::Utility);
         if !bot.personal() {
             self.preferences.send(Command::LoadMailbox {
                 bot_id: bot.id.clone(),

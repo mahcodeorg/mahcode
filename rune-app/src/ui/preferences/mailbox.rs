@@ -9,6 +9,7 @@ use crate::model::settings::types::Command;
 use crate::model::types::Bot;
 use crate::ui::State;
 use crate::ui::kit::{self, Look, TextFieldCb, Theme, Tone, icons, size, space};
+use crate::ui::time;
 
 pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
     let mb = &ses.mailbox;
@@ -226,10 +227,10 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                 Some(
                     text(if mb.checking {
                         "Checking now…".to_owned()
-                    } else if mailbox.last_checked_at.is_some() {
-                        "Checked".to_owned()
                     } else {
-                        "Not yet".to_owned()
+                        mailbox
+                            .last_checked_at
+                            .map_or_else(|| "Not yet".to_owned(), time::date_time_ms)
                     })
                     .font(theme.text(size::SMALL, 500.0))
                     .color(theme.fg),
@@ -241,7 +242,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                 None,
                 Some(
                     text(match &mailbox.last_change {
-                        Some(ch) => ch.author.clone(),
+                        Some(ch) => format!("{}, {}", ch.author, time::date_time_ms(ch.at)),
                         None => "None yet".to_owned(),
                     })
                     .font(theme.text(size::SMALL, 500.0))

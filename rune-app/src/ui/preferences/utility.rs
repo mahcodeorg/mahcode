@@ -6,6 +6,7 @@ use super::OpenSession;
 use rune::{El, Tx, col, row, text};
 
 use crate::model::picker::Catalog;
+use crate::model::settings::draft::is_native_model;
 use crate::model::settings::draft::{
     AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, AUTO_COMPACT_STEP, BotDraft, is_free_model, records_text,
     snap_auto_compact_tokens,
@@ -31,12 +32,38 @@ pub fn picker_data(s: &State) -> picker::Data<'_> {
         .and_then(|d| d.compactor_model.as_deref());
     picker::Data {
         catalog: Catalog {
-            models: &s.choices,
+            models: s
+                .preferences
+                .session
+                .as_ref()
+                .map_or(&[][..], |ses| &ses.utility_choices),
             favorites: s.favorites.as_deref(),
             engines: &s.engines,
         },
         value,
     }
+}
+
+/// What the web offers as a utility model: native ones only, and for Private none that records
+/// text. The bot's own stays listed, so it is shown by name.
+fn offer(s: &mut State) {
+    let Some(ses) = s.preferences.session.as_mut() else {
+        return;
+    };
+    let private = ses.draft.utility == "private";
+    let own = ses.draft.compactor_model.clone();
+    ses.utility_choices = s
+        .choices
+        .iter()
+        .filter(|model| {
+            let base = model.id.split('#').next().unwrap_or_default();
+            own.as_deref()
+                .and_then(|own| own.split('#').next())
+                .is_some_and(|own| own == base)
+                || (is_native_model(&model.id) && !(private && records_text(&model.id)))
+        })
+        .cloned()
+        .collect();
 }
 
 pub fn picker_host() -> picker::Host<State> {
@@ -197,6 +224,7 @@ fn section_card(
                 .role("button")
                 .label(format!("Utility model: {label}"))
                 .on_press(|s: &mut State, tx: &mut Tx| {
+                    offer(s);
                     picker::open(s, picker_host(), PICKER_ANCHOR, tx);
                 })
                 .child(
@@ -259,6 +287,7 @@ fn section_card(
         } else if id == "private"
             && let Some(m) = used
             && is_free_model(m)
+            && !records_text(m)
         {
             detail = detail.child(kit::notice(
                 theme,
@@ -288,6 +317,16 @@ pub fn view(s: &State, ses: &OpenSession, draft: &BotDraft, theme: &Theme) -> El
     let p = ses;
     let snapped = snap_auto_compact_tokens(Some(draft.auto_compact_tokens));
     let stop_idx = ((snapped - AUTO_COMPACT_MIN) / AUTO_COMPACT_STEP) as usize;
+    // A saved value between the steps is shown as it is, with where the slider stands.
+    let threshold = if draft.auto_compact_tokens == snapped {
+        format!("{} tokens", format_tokens(snapped))
+    } else {
+        format!(
+            "{} tokens (slider: {})",
+            format_tokens(draft.auto_compact_tokens),
+            format_tokens(snapped)
+        )
+    };
 
     let cards = col()
         .w_full()
@@ -335,7 +374,7 @@ pub fn view(s: &State, ses: &OpenSession, draft: &BotDraft, theme: &Theme) -> El
                         .min_w(0.0),
                 )
                 .child(
-                    text(format!("{} tokens", format_tokens(snapped)))
+                    text(threshold)
                         .font(theme.text(size::UI, 600.0))
                         .color(theme.fg),
                 ),

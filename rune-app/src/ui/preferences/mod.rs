@@ -172,6 +172,8 @@ pub struct OpenSession {
     pub private_error: Option<String>,
     pub avatar_filter: &'static str,
     pub utility_picker: PickerState,
+    /// The models the utility picker offers, chosen when it opens.
+    pub utility_choices: Vec<crate::model::types::Model>,
     pub schedules: SchedulesState,
     pub mailbox: MailboxState,
     pub permissions: PermissionsState,
@@ -201,6 +203,7 @@ impl OpenSession {
             private_error: None,
             avatar_filter: "all",
             utility_picker: PickerState::default(),
+            utility_choices: Vec::new(),
             schedules: SchedulesState::default(),
             mailbox: MailboxState::default(),
             permissions: PermissionsState::default(),

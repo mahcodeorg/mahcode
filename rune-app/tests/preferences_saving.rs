@@ -5,6 +5,7 @@ mod prefs_support;
 use mahcode_app::model::overview::types::{Mailbox, MailboxInfo};
 use mahcode_app::model::settings::SettingsPage;
 use mahcode_app::model::settings::types::{Command, Refusal, Reply};
+use mahcode_app::model::types::Model;
 use prefs_support::*;
 use serde_json::{Value, json};
 
@@ -150,4 +151,33 @@ fn a_bot_deleted_elsewhere_closes_its_dialog() {
         state.preferences.sync_from_bots(&bots);
     });
     assert!(h.rt.state.preferences.session.is_none());
+}
+
+#[test]
+fn a_private_bot_is_offered_no_recording_or_engine_model() {
+    let mut h = Harness::new("prefs_utility_private", WIDE, single_bot(false), "bot-b1");
+    h.rt.update(|state, _| {
+        state.choices = [
+            "anthropic/claude-sonnet",
+            "opencode-free/demo",
+            "claude-code/opus",
+        ]
+        .into_iter()
+        .map(|id| Model {
+            id: id.into(),
+            ..Model::default()
+        })
+        .collect();
+    });
+    h.click("overview-settings");
+    h.click("prefs-nav-0-2");
+    h.click("prefs-utility-sec-private");
+    h.click("prefs-utility-model-btn");
+    let ses = h.rt.state.preferences.session.as_ref().unwrap();
+    let offered: Vec<&str> = ses.utility_choices.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(offered, ["anthropic/claude-sonnet"]);
+    assert_eq!(
+        h.rt.state.bots[0].selected_model, None,
+        "the chat's model is not touched"
+    );
 }

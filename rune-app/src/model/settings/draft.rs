@@ -102,6 +102,15 @@ pub fn records_text(model: &str) -> bool {
         || (model.starts_with("opencode/") && model.ends_with("-free"))
 }
 
+/// False for models of an agent engine, which cannot do utility work. Mirrors `isNativeModel`.
+pub fn is_native_model(model: &str) -> bool {
+    let lower = model.to_ascii_lowercase();
+    !matches!(
+        lower.split_once('/').map(|(provider, _)| provider),
+        Some("antigravity" | "agy" | "claude-code" | "claude-cli" | "codex" | "codex-cli")
+    )
+}
+
 /// Heuristic for free models reached through any gateway. Mirrors `utilityNotes.ts`.
 pub fn is_free_model(model: &str) -> bool {
     let lower = model.to_ascii_lowercase();
