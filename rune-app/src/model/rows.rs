@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::cards::{self, Mailbox, QuotaLimit, WorkerReport};
 use super::mail::{self, Peer, SentState};
+use super::tool_label;
 use super::types::{AccessRequest, Bot, Message, Role, ToolCall};
 
 const BOT_CHECKPOINT: &str = "[mahcode:bot-checkpoint]";
@@ -68,6 +69,14 @@ pub enum Gap {
     Tight,
 }
 
+/// One tool call inside a [`RowKind::ToolGroup`], keeping its original row key.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroupedCall {
+    pub key: String,
+    pub call: ToolCall,
+    pub running: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowKind {
     /// A new calendar day starts; the value is a `created_at` of it.
@@ -115,6 +124,9 @@ pub enum RowKind {
     Tool {
         call: ToolCall,
         running: bool,
+    },
+    ToolGroup {
+        calls: Vec<GroupedCall>,
     },
     /// The quiet line a turn's steps fold into.
     Turn {
@@ -305,7 +317,7 @@ fn turn(
             },
         });
         // Folded, what failed, mail that was sent and a limit stay in sight.
-        out.extend(steps.into_iter().filter(|s| {
+        let visible = steps.into_iter().filter(|s| {
             open || matches!(
                 &s.kind,
                 RowKind::Mail { .. }
@@ -315,7 +327,8 @@ fn turn(
                         ..
                     }
             )
-        }));
+        });
+        out.extend(group_steps(visible));
     } else if running {
         // Asked and nothing came yet.
         if let Some(asked) = messages.first() {
@@ -445,6 +458,53 @@ fn system_row(content: &str) -> Option<RowKind> {
         }
     }
     None
+}
+
+/// Combines 2+ consecutive groupable `RowKind::Tool` items into a single `RowKind::ToolGroup`.
+/// File edits, subagent tools and `create_session` tools stay standalone and split runs.
+fn group_steps(items: impl IntoIterator<Item = Item>) -> Vec<Item> {
+    let mut out = Vec::new();
+    let mut run: Vec<Item> = Vec::new();
+
+    let flush = |run: &mut Vec<Item>, out: &mut Vec<Item>| {
+        if run.len() < 2 {
+            out.append(run);
+            return;
+        }
+        let first_key = run[0].key.clone();
+        let first_at = run[0].at.clone();
+        let calls = run
+            .drain(..)
+            .filter_map(|item| match item.kind {
+                RowKind::Tool { call, running } => Some(GroupedCall {
+                    key: item.key,
+                    call,
+                    running,
+                }),
+                _ => None,
+            })
+            .collect();
+        out.push(Item {
+            key: format!("group:{first_key}"),
+            at: first_at,
+            kind: RowKind::ToolGroup { calls },
+        });
+    };
+
+    for item in items {
+        let groupable = matches!(
+            &item.kind,
+            RowKind::Tool { call, .. } if tool_label::is_groupable_tool(&call.tool_name)
+        );
+        if groupable {
+            run.push(item);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(item);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
 }
 
 fn starts_turn(kind: &RowKind) -> bool {

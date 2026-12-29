@@ -1,12 +1,12 @@
 //! A tool call's row, and what it shows when opened.
 
-use rune::{El, col};
+use rune::{El, Icon, col};
 use serde_json::Value;
 
-use crate::model::transcript::tool_line;
+use crate::model::tool_label::{ToolLineIcon, tool_line_label};
 use crate::model::types::ToolCall;
 use crate::ui::State;
-use crate::ui::kit::{self, Disclosure, Theme, space};
+use crate::ui::kit::{self, QuietLine, Theme, icons, space};
 
 /// Most of a tool's input or output an opened card draws.
 const BLOCK_LINES: usize = 40;
@@ -25,11 +25,18 @@ pub fn fold(source: &str, lines: usize, chars: usize) -> (String, bool) {
     (out, cut)
 }
 
-fn duration(ms: u64) -> String {
-    match ms {
-        0..1000 => format!("{ms} ms"),
-        1000..60_000 => format!("{:.1} s", ms as f64 / 1000.0),
-        _ => format!("{}m {:02}s", ms / 60_000, ms / 1000 % 60),
+fn tool_icon(kind: ToolLineIcon) -> &'static Icon {
+    match kind {
+        ToolLineIcon::Read => &icons::EYE,
+        ToolLineIcon::Search => &icons::SEARCH,
+        ToolLineIcon::List => &icons::FOLDER,
+        ToolLineIcon::Shell => &icons::TERMINAL,
+        ToolLineIcon::Edit => &icons::PENCIL,
+        ToolLineIcon::Web => &icons::GLOBE,
+        ToolLineIcon::Mcp => &icons::PLUG,
+        ToolLineIcon::Subagent => &icons::BOT,
+        ToolLineIcon::Todo => &icons::LIST_CHECKS,
+        ToolLineIcon::Other => &icons::WRENCH,
     }
 }
 
@@ -88,16 +95,29 @@ pub fn view(
     {
         return card;
     }
-    let mark = if call.is_error {
-        (theme.danger, "Failed")
+    quiet_row(theme, key, call, running, open, reduced_motion)
+}
+
+/// Renders one non-diff tool call as a quiet line (shared with `tool_group`).
+pub fn quiet_row(
+    theme: &Theme,
+    key: &str,
+    call: &ToolCall,
+    running: bool,
+    open: bool,
+    reduced_motion: bool,
+) -> El {
+    let is_running = running && call.result.is_none() && !call.is_error;
+    let status_label = if call.is_error {
+        "Failed"
     } else if call.result.is_some() {
-        (theme.success, "Done")
-    } else if running {
-        (theme.working, "Running")
+        "Done"
+    } else if is_running {
+        "Running"
     } else {
-        (theme.faint, "No result")
+        "No result"
     };
-    let line = tool_line(call);
+    let line = tool_line_label(call, running);
     let details = open.then(|| {
         let mut details = col().w_full().gap(space::M);
         let input = input_text(&call.arguments);
@@ -114,19 +134,22 @@ pub fn view(
                 block(theme, label, result, color)
             }
             Some(_) => block(theme, "Output", "(empty)", theme.faint),
-            None if running => block(theme, "Output", "Still running.", theme.faint),
+            None if is_running => block(theme, "Output", "Still running.", theme.faint),
             None => block(theme, "Output", "No result was recorded.", theme.faint),
         })
     });
     let row_key = key.to_owned();
-    Disclosure {
+    QuietLine {
         key,
-        mark,
-        title: &line.name,
-        tag: &line.server,
-        brief: &line.brief,
-        trailing: call.duration_ms.filter(|ms| *ms >= 1000).map(duration),
+        icon: tool_icon(line.icon),
+        verb: &line.verb,
+        target: &line.target,
+        mono: line.mono,
+        running: is_running,
+        failed: call.is_error,
+        status_label,
         open,
+        reduced_motion,
     }
     .build(
         theme,
