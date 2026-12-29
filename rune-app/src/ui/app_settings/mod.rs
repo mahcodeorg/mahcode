@@ -2,8 +2,10 @@
 
 mod about;
 mod appearance;
+mod automations;
 mod general;
 mod keyboard;
+mod mcp;
 mod models;
 pub mod panels;
 mod permissions;
@@ -20,7 +22,7 @@ use super::kit::picker::PickerState;
 use super::kit::{self, NavGroup, NavItem, Search, SettingsShell, Theme, Tone, icons, size, space};
 use super::{State, overview};
 use crate::model::app_prefs::{self, FontSizePref, SectionMeta, SettingsSection};
-use crate::model::overview::types::UtilityModels;
+use crate::model::overview::types::{McpServer, UtilityModels};
 use crate::model::settings::quota::{
     move_provider, normalize_model_value, set_mode, toggle_hidden,
 };
@@ -103,6 +105,11 @@ pub struct AppSettingsState {
     pub models_loading: bool,
     pub models_error: Option<String>,
     pub models_query: TextEdit,
+    pub mcp_session_id: Option<String>,
+    pub mcp_servers: Vec<McpServer>,
+    pub mcp_loaded: bool,
+    pub mcp_loading: bool,
+    pub mcp_error: Option<String>,
 }
 
 /// Renders a disabled compact button using 35%-contrast theme colours (no `.opacity()` layer).
@@ -157,6 +164,10 @@ impl fmt::Debug for AppSettingsState {
             .field("models_loaded", &self.models_loaded)
             .field("models_loading", &self.models_loading)
             .field("models_count", &self.models_catalog.len())
+            .field("mcp_session_id", &self.mcp_session_id)
+            .field("mcp_loaded", &self.mcp_loaded)
+            .field("mcp_loading", &self.mcp_loading)
+            .field("mcp_count", &self.mcp_servers.len())
             .finish_non_exhaustive()
     }
 }
@@ -344,6 +355,35 @@ impl State {
     pub fn retry_models_catalog(&mut self) {
         self.load_models_catalog();
     }
+
+    pub fn load_mcp_servers(&mut self, refresh: bool) {
+        let Some(session_id) = self.chat_id() else {
+            self.app_settings.mcp_session_id = None;
+            self.app_settings.mcp_servers.clear();
+            self.app_settings.mcp_loaded = false;
+            self.app_settings.mcp_loading = false;
+            self.app_settings.mcp_error = None;
+            return;
+        };
+        if self.app_settings.mcp_session_id.as_deref() != Some(session_id.as_str()) {
+            self.app_settings.mcp_session_id = Some(session_id.clone());
+            self.app_settings.mcp_servers.clear();
+            self.app_settings.mcp_loaded = false;
+        }
+        self.app_settings.mcp_loading = true;
+        self.app_settings.mcp_error = None;
+        self.preferences.send_global(Command::LoadSessionMcp {
+            session_id,
+            refresh,
+        });
+    }
+
+    pub fn refresh_mcp_servers(&mut self) {
+        if self.app_settings.mcp_loading {
+            return;
+        }
+        self.load_mcp_servers(true);
+    }
 }
 
 fn nav_visual(id: SettingsSection) -> (&'static rune::Icon, Tone) {
@@ -442,6 +482,8 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         SettingsSection::Models => models::view(s, theme, phone),
         SettingsSection::Utility => utility::view(s, theme, phone),
         SettingsSection::Permissions => permissions::view(s, theme, phone),
+        SettingsSection::Automations => automations::view(s, theme, phone),
+        SettingsSection::Mcp => mcp::view(s, theme, phone),
         SettingsSection::Quota => quota::view(s, theme, phone),
         SettingsSection::About => about::view(s, theme, phone),
         _ => placeholder(theme, meta, phone),

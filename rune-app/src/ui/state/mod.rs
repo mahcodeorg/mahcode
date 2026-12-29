@@ -518,6 +518,7 @@ impl State {
             SettingsSection::Utility => self.load_utility_settings(),
             SettingsSection::Quota => self.load_quota_settings(),
             SettingsSection::Models => self.load_models_catalog(),
+            SettingsSection::Mcp => self.load_mcp_servers(false),
             _ => {}
         }
     }
@@ -542,6 +543,7 @@ impl State {
             SettingsSection::Utility => self.load_utility_settings(),
             SettingsSection::Quota => self.load_quota_settings(),
             SettingsSection::Models => self.load_models_catalog(),
+            SettingsSection::Mcp => self.load_mcp_servers(false),
             _ => {}
         }
     }

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::model::overview::types::{Automation, MailboxInfo};
+use crate::model::overview::types::{Automation, MailboxInfo, McpServer};
 use crate::model::sidebar::types::UiState;
 use crate::model::types::Bot;
 
@@ -392,6 +392,10 @@ pub enum Command {
     LoadQuotaWarmup,
     SaveQuotaWarmup(QuotaWarmupSettings),
     LoadModelsCatalog,
+    LoadSessionMcp {
+        session_id: String,
+        refresh: bool,
+    },
 }
 
 /// A command tagged with the dialog opening generation that issued it.
@@ -479,4 +483,8 @@ pub enum Reply {
     QuotaWarmupLoaded(Result<QuotaWarmupSettings, Refusal>),
     QuotaWarmupSaved(Result<QuotaWarmupSettings, Refusal>),
     ModelsCatalogLoaded(Result<Vec<ModelCatalogItem>, Refusal>),
+    SessionMcpLoaded {
+        session_id: String,
+        result: Result<Vec<McpServer>, Refusal>,
+    },
 }

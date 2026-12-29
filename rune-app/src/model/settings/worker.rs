@@ -140,6 +140,13 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             Reply::QuotaWarmupSaved(api::save_quota_warmup(source, &settings))
         }
         Command::LoadModelsCatalog => Reply::ModelsCatalogLoaded(api::load_models_catalog(source)),
+        Command::LoadSessionMcp {
+            session_id,
+            refresh,
+        } => Reply::SessionMcpLoaded {
+            result: api::list_session_mcp(source, &session_id, refresh),
+            session_id,
+        },
     }
 }
 

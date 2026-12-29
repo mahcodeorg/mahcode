@@ -1,0 +1,22 @@
+[
+  {
+    "name": "filesystem",
+    "source": ".mcp.json",
+    "status": "connected (14 tools)"
+  },
+  {
+    "name": "github",
+    "source": "~/.config/mahcode/mcp.json",
+    "status": "connected (26 tools)"
+  },
+  {
+    "name": "internal-enterprise-observability-and-metrics-collector",
+    "source": "opencode.json",
+    "status": "failed: connection timed out after 10000ms waiting for stdio handshake"
+  },
+  {
+    "name": "context7",
+    "source": ".mcp.json",
+    "status": "disabled"
+  }
+]

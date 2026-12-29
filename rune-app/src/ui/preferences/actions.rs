@@ -317,6 +317,22 @@ impl State {
                     }
                 }
             }
+            Reply::SessionMcpLoaded { session_id, result } => {
+                if self.app_settings.mcp_session_id.as_deref() != Some(session_id.as_str()) {
+                    return;
+                }
+                self.app_settings.mcp_loading = false;
+                match result {
+                    Ok(servers) => {
+                        self.app_settings.mcp_servers = servers;
+                        self.app_settings.mcp_loaded = true;
+                        self.app_settings.mcp_error = None;
+                    }
+                    Err(err) => {
+                        self.app_settings.mcp_error = Some(err.message);
+                    }
+                }
+            }
             // All other replies belong strictly to the dialog opening that issued them.
             other => {
                 let Some(ses) = self.preferences.session.as_mut() else {
@@ -593,7 +609,8 @@ impl State {
                     | Reply::UsageOverviewLoaded(_)
                     | Reply::QuotaWarmupLoaded(_)
                     | Reply::QuotaWarmupSaved(_)
-                    | Reply::ModelsCatalogLoaded(_) => unreachable!(),
+                    | Reply::ModelsCatalogLoaded(_)
+                    | Reply::SessionMcpLoaded { .. } => unreachable!(),
                 }
             }
         }

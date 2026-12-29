@@ -11,12 +11,12 @@ use super::types::{
     PersonalTelegramStatus, QuotaWarmupSettings, Refusal, SchedulePreview, UsageOverview,
 };
 use crate::model::api::{self, Client};
-use crate::model::overview::types::{Automation, MailboxInfo};
+use crate::model::overview::types::{Automation, MailboxInfo, McpServer};
 use crate::model::sidebar::types::UiState;
 use crate::model::source::Source;
 use crate::model::types::Bot;
 
-fn encode(value: &str) -> String {
+pub(super) fn encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
@@ -517,5 +517,29 @@ pub fn load_models_catalog(source: &Source) -> Result<Vec<ModelCatalogItem>, Ref
     match source {
         Source::Fixtures(dir) => fixture_read(dir, "models", "[]"),
         Source::Daemon(client) => call_json(client, "GET", "/api/models", None, 10, "models"),
+    }
+}
+
+pub fn list_session_mcp(
+    source: &Source,
+    session_id: &str,
+    refresh: bool,
+) -> Result<Vec<McpServer>, Refusal> {
+    match source {
+        Source::Fixtures(dir) => {
+            let scoped = format!("mcp_{session_id}");
+            if dir.join(format!("{scoped}.error")).exists()
+                || dir.join(format!("{scoped}.json")).exists()
+            {
+                fixture_read(dir, &scoped, "[]")
+            } else {
+                fixture_read(dir, "mcp", "[]")
+            }
+        }
+        Source::Daemon(client) => {
+            let path = super::mcp::session_mcp_path(session_id, refresh);
+            let timeout = if refresh { 60 } else { 15 };
+            call_json(client, "GET", &path, None, timeout, "MCP servers")
+        }
     }
 }
