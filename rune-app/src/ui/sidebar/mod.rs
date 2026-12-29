@@ -1,11 +1,11 @@
-//! The projects sidebar: personal bots, then rounded project cards with bots, sessions and
-//! worktrees underneath.
+//! The left menu: Projects, Bots and Personal tabs over the sidebar's bots and sessions.
 
 pub mod drag;
 pub mod fork;
 pub mod menu;
 mod projects;
 mod rows;
+pub mod tabs;
 
 #[cfg(test)]
 mod drag_tests;
@@ -27,10 +27,21 @@ use crate::model::types::Bot;
 
 pub const WIDTH: f32 = 340.0;
 
+/// Which list the left menu shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tab {
+    #[default]
+    Projects,
+    Bots,
+    Personal,
+}
+
 /// UI-side state for the sidebar: the fetched store and local fold state.
 #[derive(Default)]
 pub struct SidebarUi {
     pub store: Store,
+    /// The open tab; seeded from the saved view and never written back.
+    pub tab: Tab,
     /// Keys folded (or `more:<ws>` expanded) while the app runs.
     pub collapsed: HashSet<String>,
     /// Currently open bot context menu, if any.
@@ -67,6 +78,11 @@ impl SidebarUi {
                 .iter()
                 .cloned()
                 .collect();
+            self.tab = match self.store.ui_state.prefs.sidebar.view.as_deref() {
+                Some("bots") => Tab::Bots,
+                Some("personal") => Tab::Personal,
+                _ => Tab::Projects,
+            };
         }
     }
 
@@ -103,6 +119,18 @@ impl SidebarUi {
 }
 
 impl State {
+    /// Switches the left menu's tab and lets go of anything the old list was showing.
+    pub fn set_sidebar_tab(&mut self, tab: Tab) {
+        if self.sidebar.tab == tab {
+            return;
+        }
+        self.sidebar.tab = tab;
+        self.sidebar.drag = None;
+        self.sidebar.settle = None;
+        self.sidebar.menu = None;
+        self.sidebar.hovered_bot = None;
+    }
+
     pub fn toggle_sidebar_fold(&mut self, key: &str) {
         self.sidebar.toggle_collapsed(key);
     }
@@ -173,31 +201,10 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool) -> El {
         now_ms: now_ms(),
         theme,
         touch,
+        flat: s.sidebar.tab == Tab::Bots,
     };
 
-    let count_label = if !groups.is_empty() {
-        groups.len().to_string()
-    } else {
-        s.bots.len().to_string()
-    };
-
-    let header = row()
-        .w_full()
-        .h(52.0)
-        .px(space::L)
-        .center_y()
-        .gap(space::S)
-        .child(
-            text("Projects")
-                .font(theme.text(size::TITLE, 650.0))
-                .color(theme.fg)
-                .grow(1.0),
-        )
-        .child(
-            text(count_label)
-                .font(theme.text(size::SMALL, 500.0))
-                .color(theme.faint),
-        );
+    let header = tabs::tabs(s, theme, &maps);
 
     let mut pane = col().h_full().min_h(0.0).fill(theme.panel).child(header);
     let sessions_failed = s.overview.store.sessions().error.is_some();
@@ -222,36 +229,82 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool) -> El {
         );
     }
 
-    let mut list = col()
+    let column = col()
         .w_full()
         .min_w(0.0)
         .px(space::S)
         .pb(space::M)
         .gap(space::S);
 
-    list = list.children(projects::personal_section(s, &cx));
-    for group in &groups {
-        list = list.child(projects::project_card_el(s, group, &cx));
-    }
-
-    // Until the projects arrive, the bots show on their own instead of a blank column.
-    if groups.is_empty() && maps.personal.is_empty() && !s.bots.is_empty() {
-        let mut fallback = col().w_full().min_w(0.0).gap(space::HAIR);
-        for bot in &s.bots {
-            fallback = fallback.child(rows::bot_row_el(s, bot, &cx, None));
+    let (list, is_empty, title, hint, loading) = match s.sidebar.tab {
+        Tab::Projects => {
+            let mut list = column;
+            for group in &groups {
+                list = list.child(projects::project_card_el(s, group, &cx));
+            }
+            // Until the projects arrive, the bots show on their own instead of a blank column.
+            if groups.is_empty() {
+                let bots: Vec<&Bot> = s.bots.iter().filter(|b| !b.personal()).collect();
+                if !bots.is_empty() {
+                    let mut fallback = col().w_full().min_w(0.0).gap(space::HAIR);
+                    for bot in bots {
+                        fallback = fallback.child(rows::bot_row_el(s, bot, &cx, None));
+                    }
+                    list = list.child(fallback);
+                }
+            }
+            let empty = groups.is_empty() && !s.bots.iter().any(|b| !b.personal());
+            let loading = !s.sidebar.store.projects_loaded && s.bots_loaded;
+            (
+                list,
+                empty,
+                "No projects yet",
+                "Add one in the mahcode web app.",
+                loading,
+            )
         }
-        list = list.child(fallback);
-    }
+        Tab::Bots => {
+            let bots: Vec<&Bot> = s.bots.iter().filter(|b| !b.personal()).collect();
+            let empty = bots.is_empty();
+            let list = column.child(projects::bot_list(s, "section:bots", &bots, &cx));
+            (
+                list,
+                empty,
+                "No bots yet",
+                "Create a bot inside a project to see it here.",
+                !s.bots_loaded,
+            )
+        }
+        Tab::Personal => {
+            let bots = &maps.personal;
+            let empty = bots.is_empty();
+            let heading = col().w_full().px(8.0).pt(6.0).pb(4.0).child(
+                text("PERSONAL BOTS")
+                    .font(theme.text(size::TINY, 600.0))
+                    .color(theme.faint),
+            );
+            let list =
+                column
+                    .child(heading)
+                    .child(projects::bot_list(s, "section:personal", bots, &cx));
+            (
+                list,
+                empty,
+                "No personal bots yet",
+                "An assistant for one person, with its own folder and permissions.",
+                !s.bots_loaded,
+            )
+        }
+    };
 
-    let is_empty = groups.is_empty() && maps.personal.is_empty() && s.bots.is_empty();
-    let body = if is_empty && !s.sidebar.store.projects_loaded && s.bots_loaded {
+    let body = if is_empty && loading {
         col()
             .w_full()
             .px(space::L)
             .py(space::M)
             .child(kit::skeleton(theme, 5))
     } else if is_empty {
-        kit::centered_note(theme, "No projects yet", "Add one in the mahcode web app.")
+        kit::centered_note(theme, title, hint)
     } else {
         theme.kit.scroll_bar(
             col()

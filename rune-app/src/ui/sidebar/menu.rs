@@ -5,6 +5,7 @@ use rune::{El, Tx};
 
 use super::super::State;
 use super::super::kit::{self, MenuAnchor, MenuEntry, MenuSpec, Theme, ToastTone, icons};
+use super::Tab;
 use crate::model::settings::types::SettingsPage;
 use crate::model::sidebar::order::{OrderMove, step_move};
 use crate::model::sidebar::tree::{partition_bots, sort_by_order};
@@ -25,7 +26,9 @@ pub struct OpenBotMenu {
 /// currently displayed order.
 pub fn section_bot_ids(s: &State, bot: &Bot) -> Vec<String> {
     let (personal, by_project) = partition_bots(&s.bots);
-    let list: Vec<&Bot> = if bot.personal() {
+    let list: Vec<&Bot> = if s.sidebar.tab == Tab::Bots && !bot.personal() {
+        s.bots.iter().filter(|b| !b.personal()).collect()
+    } else if bot.personal() {
         personal
     } else {
         by_project

@@ -32,6 +32,8 @@ pub struct Ctx<'a> {
     pub theme: &'a Theme,
     /// No pointer can hover, so what hover would show is always there.
     pub touch: bool,
+    /// The flat Bots tab: each row names its project in the chip.
+    pub flat: bool,
 }
 
 pub fn ring_state(state: SessionUiState) -> RingState {
@@ -234,13 +236,23 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
         || s.sidebar.dialog_opener.as_deref() == Some(bot.id.as_str())
         || s.sidebar.menu.as_ref().is_some_and(|m| m.bot_id == bot.id);
 
+    let project_name = cx.flat.then(|| {
+        s.sidebar
+            .store
+            .projects
+            .iter()
+            .find(|p| p.id == bot.details.project_id)
+            .map(|p| p.name.as_str())
+    });
+    let project_name = project_name.flatten();
+
     let mut inner = kit::bot_row(
         theme,
         &format!("bot-{}", bot.id),
         BotRowData {
             face: face(bot),
             name: &bot.name,
-            project: None,
+            project: project_name,
             status: status_ref,
             role: role.as_deref(),
             gauge_ratio: gauge.ratio,

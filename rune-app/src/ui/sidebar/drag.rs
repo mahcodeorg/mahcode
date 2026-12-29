@@ -10,6 +10,7 @@
 use rune::{Drag, Phase, Tx};
 
 use super::super::State;
+use super::Tab;
 use super::menu::{known_bot_ids, section_bot_ids};
 use crate::model::sidebar::order::{DropPlace, OrderMove};
 
@@ -342,7 +343,9 @@ impl State {
         };
         let section_of = |id: &str| {
             self.bots.iter().find(|b| b.id == id).map(|b| {
-                if b.personal() {
+                if self.sidebar.tab == Tab::Bots && !b.personal() {
+                    "section:bots".to_owned()
+                } else if b.personal() {
                     "section:personal".to_owned()
                 } else {
                     format!("bots:{}", b.details.project_id)

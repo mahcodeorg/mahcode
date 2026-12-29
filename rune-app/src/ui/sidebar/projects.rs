@@ -62,31 +62,8 @@ pub fn build_view_groups(s: &State, maps: &SidebarMaps<'_>) -> Vec<SidebarGroup>
     groups
 }
 
-pub fn personal_section(s: &State, cx: &Ctx<'_>) -> Option<El> {
-    let bots = &cx.maps.personal;
-    if bots.is_empty() {
-        return None;
-    }
-    let key = "section:personal";
-    let open = !s.sidebar.collapsed.contains(key);
-    let body = bot_list(s, key, bots, cx);
-    Some(kit::project_card(
-        cx.theme,
-        kit::ProjectCard {
-            key,
-            title: "Personal",
-            count: bots.len(),
-            branch: None,
-            mark: None,
-            open,
-        },
-        move |st: &mut State| st.toggle_sidebar_fold(key),
-        body,
-    ))
-}
-
 /// The rows of one section, with the slot a dragged one would land in behind them.
-fn bot_list(s: &State, section: &str, bots: &[&Bot], cx: &Ctx<'_>) -> El {
+pub fn bot_list(s: &State, section: &str, bots: &[&Bot], cx: &Ctx<'_>) -> El {
     let slot = s
         .sidebar
         .drag

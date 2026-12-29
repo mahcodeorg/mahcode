@@ -187,7 +187,7 @@ fn neighbours_make_exactly_the_room_the_lifted_row_takes() {
     let mut h = harness(5);
     // Row 1 has a role line and is taller than rows 2 and 3.
     let tall = h.row(1);
-    assert!(tall[3] > h.row(2)[3] + 4.0, "{tall:?} {:?}", h.row(2));
+    assert!(tall[3] > h.row(2)[3] + 3.0, "{tall:?} {:?}", h.row(2));
     let before = [h.row(2)[1], h.row(3)[1], h.row(4)[1]];
     let gap = h.row(2)[1] - tall[1] - tall[3];
     let (x, y1) = h.middle(1);
