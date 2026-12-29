@@ -334,3 +334,66 @@ fn a_press_on_the_composer_works_with_the_card_open() {
     h.settle();
     assert_eq!(h.rt.state.draft.text, "Still mine");
 }
+
+#[test]
+fn the_context_part_shows_the_compact_button_without_a_fold() {
+    let h = Harness::new("o-context", WIDE);
+    let context = h.rect("section-context").expect("context part");
+    let body = h.rect("section-context-body");
+    assert!(body.is_none(), "the context part no longer folds");
+    assert!(h.rect("compact-now").is_some(), "the compact button stays");
+    let settings = h.rect("context-settings").expect("settings part");
+    assert!(
+        settings[1] > context[1] + context[3] - 0.5,
+        "{settings:?} {context:?}"
+    );
+    assert!(
+        h.rt.find("section-context-head").is_none(),
+        "no fold header"
+    );
+}
+
+#[test]
+fn the_settings_button_in_the_context_part_opens_the_preferences() {
+    let mut h = Harness::new("o-gear", WIDE);
+    assert!(h.rt.state.preferences.session.is_none());
+    h.click("overview-settings");
+    let ses = h.rt.state.preferences.session.as_ref().expect("opened");
+    let bot = h.rt.state.bots.iter().find(|b| b.id == "b1").unwrap();
+    assert_eq!(ses.bot_id, bot.id);
+}
+
+#[test]
+fn the_profile_picture_is_96_square_and_lines_up_with_the_context_part() {
+    let h = Harness::new("o-avatar", WIDE);
+    let avatar = h.rect("overview-avatar").expect("the avatar tile");
+    assert!((avatar[2] - 96.0).abs() < 0.5, "{avatar:?}");
+    assert!((avatar[3] - 96.0).abs() < 0.5, "{avatar:?}");
+    let profile = h.rect("overview-profile").expect("profile");
+    let context = h.rect("section-context").expect("context part");
+    assert!(
+        (profile[0] - context[0]).abs() < 0.5,
+        "profile {profile:?} and context {context:?} share a left edge"
+    );
+}
+
+#[test]
+fn the_floating_header_has_no_settings_gear_and_keeps_refresh_and_collapse() {
+    let h = Harness::new("o-header", WIDE);
+    let refresh = h.rect("overview-refresh").expect("refresh");
+    let collapse = h.rect("overview-collapse").expect("collapse");
+    let gear = h
+        .rect("overview-settings")
+        .expect("gear sits in the content");
+    assert!(
+        gear[1] > collapse[1] + collapse[3],
+        "the gear left the header: {gear:?} {collapse:?}"
+    );
+    assert!(refresh[1] < gear[1], "refresh stays in the header");
+    let card = h.rect("overview-b1").unwrap();
+    let header_bottom = collapse[1] + collapse[3];
+    assert!(
+        header_bottom < card[1] + 36.5,
+        "header is 36 high: {collapse:?} {card:?}"
+    );
+}

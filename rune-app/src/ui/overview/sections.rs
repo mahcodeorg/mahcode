@@ -5,7 +5,7 @@ use chrono::Utc;
 use rune::{El, col, row};
 
 use super::super::State;
-use super::super::kit::{self, Head, Look, Theme, Tone, icons, space};
+use super::super::kit::{self, Head, Look, Theme, Tone, icons, size, space};
 use super::panel::head_button;
 use crate::model::overview::api::Want;
 use crate::model::overview::store::Section;
@@ -100,8 +100,8 @@ pub fn access(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
     Some(block)
 }
 
-/// Context use and the settings around compaction.
-pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
+/// Context use and the settings around compaction, as two parts of one card.
+pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El; 2] {
     let details = &bot.details;
     let used = details.context_tokens.unwrap_or(0);
     let threshold = details.auto_compact_tokens.unwrap_or(0);
@@ -138,19 +138,6 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El 
         auto.push_str(" · Context");
     }
     auto.push_str(&format!(" · Keep {} turns", details.keep_recent_turns));
-
-    let mut body = col().w_full().gap(space::S).child(kit::meter(
-        theme,
-        kit::Meter {
-            label: "Context",
-            mark: None,
-            aside: None,
-            figure: &figure,
-            figure_color: if near { theme.working } else { theme.fg },
-            fraction: ratio,
-            color: if near { theme.working } else { theme.accent },
-        },
-    ));
     let busy = s.overview.compacting.contains(&bot.id) || bot.compacting || bot.summarizing;
     let can_inspect = bot.compacting && !bot.summarizing;
     let session_id = bot.session_id.clone();
@@ -203,71 +190,81 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El 
     if !can_inspect && (busy || bot.running()) {
         compact = compact.disabled(true).opacity(0.45);
     }
-    body = body.child(row().w_full().justify_end().child(compact));
+    let fill = if near { theme.working } else { theme.accent };
+    let mut meter = col().key("section-context").w_full().gap(6.0).child(
+        row()
+            .w_full()
+            .gap(space::S)
+            .center_y()
+            .child(
+                rune::text(format!("Context: {figure}"))
+                    .font(theme.text(size::TINY, 500.0))
+                    .color(theme.muted)
+                    .grow(1.0)
+                    .truncate(),
+            )
+            .child(compact),
+    );
+    if let Some(ratio) = ratio {
+        meter = meter.child(
+            row()
+                .w_full()
+                .h(6.0)
+                .shrink_by(0.0)
+                .radius(kit::radius::PILL)
+                .fill(theme.fg.alpha(0.10))
+                .child(
+                    rune::el()
+                        .h(6.0)
+                        .w_frac(ratio.clamp(0.0, 1.0))
+                        .radius(kit::radius::PILL)
+                        .fill(fill),
+                ),
+        );
+    }
     if let Some((about, words, false)) = &s.overview.said
         && about == &bot.id
     {
-        body = body.child(kit::note(theme, words, theme.muted));
+        meter = meter.child(kit::note(theme, words, theme.muted));
     }
-    let model = bot
-        .selected_model
-        .as_deref()
-        .map_or_else(|| "Default".to_owned(), |id| text::model_name(id, models));
-    let lines = details.instructions.trim().lines().count() as u64;
-    let instructions = if lines == 0 {
-        "None".to_owned()
-    } else {
-        plural(lines, "line")
-    };
-    body = body
-        .child(kit::info_row(
-            theme,
-            &icons::CHIP,
-            "Model",
-            &model,
-            theme.muted,
-        ))
-        .child(kit::info_row(
-            theme,
-            &icons::BOT,
-            "Instructions",
-            &instructions,
-            theme.muted,
-        ))
-        .child(kit::info_row(
-            theme,
-            &icons::COMPACT,
-            "Compaction",
-            "",
-            theme.muted,
-        ))
+    let settings_bot_id = bot.id.clone();
+    let settings = row()
+        .key("context-settings")
+        .w_full()
+        .gap(8.0)
+        .center_y()
         .child(
             col()
-                .w_full()
-                .pl(space::XL - space::XS)
-                .child(kit::note(theme, &compactor, theme.muted))
-                .child(kit::note(theme, &auto, theme.faint)),
-        );
-    let note = ratio.map(|r| {
-        (
-            format!("{}%", (r * 100.0).round()),
-            if near { theme.working } else { theme.faint },
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(space::HAIR)
+                .child(
+                    rune::text(compactor)
+                        .font(theme.text(10.0, 500.0))
+                        .color(theme.muted)
+                        .truncate(),
+                )
+                .child(
+                    rune::text(auto)
+                        .font(theme.text(10.0, 400.0))
+                        .color(theme.faint)
+                        .truncate(),
+                ),
         )
-    });
-    section(
-        s,
-        theme,
-        "context",
-        Head {
-            icon: &icons::GAUGE,
-            title: "Context",
-            count: None,
-            note,
-            summary: None,
-        },
-        None,
-        body,
-    )
+        .child(kit::small_button(
+            theme,
+            "overview-settings",
+            Some(&icons::SETTINGS),
+            "Bot settings",
+            Look::Quiet,
+            move |s: &mut State| {
+                s.open_preferences(
+                    &settings_bot_id,
+                    crate::model::settings::SettingsPage::General,
+                );
+            },
+        ));
+    [meter, settings]
 }
 
 /// What a personal bot belongs to, may reach, and who it talks to.

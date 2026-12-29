@@ -1,8 +1,8 @@
 //! The panel: its bar, who the bot is, and the sections under each other.
 
-use rune::{Color, El, ScrollSpec, Shadow, Tx, col};
+use rune::{Color, El, ScrollSpec, Shadow, Span, Tx, col, row, text};
 
-use super::super::kit::{self, Look, Theme, Tone, avatar, icons, radius, space};
+use super::super::kit::{self, Look, Theme, Tone, avatar, icons, radius, size, space};
 use super::super::{State, sidebar};
 use super::{Place, WIDTH, compaction, context_state, context_view, lists, sections};
 use crate::model::types::Bot;
@@ -55,20 +55,56 @@ fn profile(s: &State, bot: &Bot, theme: &Theme) -> El {
         .selected_model
         .as_deref()
         .map(|id| crate::model::overview::text::model_name(id, models));
-    let picture = avatar::view(sidebar::face(bot), 64.0, theme);
-    kit::card(theme)
+    let picture = avatar::tile(
+        sidebar::face(bot),
+        96.0,
+        (1.0, theme.border.alpha(0.6)),
+        theme,
+    )
+    .key("overview-avatar");
+    let status_color = if tone == Tone::Neutral {
+        theme.faint
+    } else {
+        theme.shades(tone).ink
+    };
+    let line = match &model {
+        Some(model) => format!("{words} · {model}"),
+        None => words.clone(),
+    };
+    // The status words keep their tone; the model reads faint after the separator.
+    let spans = match model {
+        Some(_) => vec![
+            Span::new(0, words.len()).color(status_color),
+            Span::new(words.len(), line.len()).color(theme.faint),
+        ],
+        None => vec![Span::new(0, words.len()).color(status_color)],
+    };
+    let status_line = rune::rich(line, spans)
+        .font(theme.text(size::TINY, 400.0))
+        .truncate()
+        .min_w(0.0);
+    let mut words_col = col().grow(1.0).min_w(0.0).gap(2.0).child(
+        text(bot.name.clone())
+            .font(theme.text(size::UI, 600.0))
+            .color(theme.fg)
+            .truncate(),
+    );
+    if !bot.description.is_empty() {
+        words_col = words_col.child(
+            text(bot.description.clone())
+                .font(theme.text(size::TINY, 400.0))
+                .color(theme.muted)
+                .wrap()
+                .max_lines(2),
+        );
+    }
+    row()
         .key("overview-profile")
-        .padding(space::M)
-        .child(kit::profile(
-            theme,
-            kit::Profile {
-                picture,
-                name: &bot.name,
-                description: &bot.description,
-                status: (&words, tone),
-                aside: model,
-            },
-        ))
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(picture)
+        .child(words_col.child(status_line))
 }
 
 fn working(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Vec<El> {
@@ -95,28 +131,13 @@ pub fn view(
     reduced_motion: bool,
     max_h: f32,
 ) -> El {
-    let settings_bot_id = bot.id.clone();
-    let mut actions = vec![
-        kit::icon_button(
-            theme,
-            "overview-settings",
-            &icons::SETTINGS,
-            "Bot settings",
-            move |s: &mut State| {
-                s.open_preferences(
-                    &settings_bot_id,
-                    crate::model::settings::SettingsPage::General,
-                );
-            },
-        ),
-        kit::icon_button(
-            theme,
-            "overview-refresh",
-            &icons::REFRESH,
-            "Refresh bot overview",
-            State::overview_refresh,
-        ),
-    ];
+    let refresh = kit::icon_button(
+        theme,
+        "overview-refresh",
+        &icons::REFRESH,
+        "Refresh bot overview",
+        State::overview_refresh,
+    );
     let leading = (place == Place::Page).then(|| {
         kit::icon_button(
             theme,
@@ -126,39 +147,72 @@ pub fn view(
             move |s: &mut State| s.overview.set_open(place, false),
         )
     });
-    if place != Place::Page {
-        actions.push(kit::icon_button(
+    let collapse = (place != Place::Page).then(|| {
+        kit::icon_button(
             theme,
             "overview-collapse",
-            &icons::CLOSE,
+            &icons::CHEVRON_UP,
             "Collapse overview",
             move |s: &mut State| s.overview.set_open(place, false),
-        ));
+        )
+    });
+    let header = if place == Place::Page {
+        kit::title_bar(theme, leading, "Bot overview", None, vec![refresh])
+            .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
+    } else {
+        row()
+            .w_full()
+            .h(36.0)
+            .shrink_by(0.0)
+            .pl(14.0)
+            .pr(space::S)
+            .gap(4.0)
+            .center_y()
+            .child(
+                rune::text("BOT OVERVIEW")
+                    .font(theme.text(size::TINY, 600.0))
+                    .color(theme.faint)
+                    .grow(1.0),
+            )
+            .child(refresh)
+            .children(collapse)
+    };
+    let content_pad = if place == Place::Page { space::M } else { 0.0 };
+    let failed = s
+        .overview
+        .said
+        .as_ref()
+        .filter(|(about, _, failed)| about == &bot.id && *failed)
+        .map(|(_, words, _)| kit::error(theme, "overview-failed", words, None::<fn(&mut State)>));
+    let context = sections::context(s, bot, theme, reduced_motion);
+    let mut parts: Vec<El> = Vec::new();
+    parts.push(profile(s, bot, theme));
+    parts.extend(working(s, bot, theme, reduced_motion));
+    parts.extend(sections::access(s, bot, theme));
+    parts.extend(context);
+    parts.extend(sections::personal(s, bot, theme));
+    parts.extend(sections::bot_context(s, bot, theme));
+    parts.push(sections::schedules(s, bot, theme));
+    parts.extend(sections::mailbox(s, bot, theme));
+    parts.extend(lists::sessions(s, bot, theme));
+    parts.extend(lists::mcp(s, bot, theme));
+    parts.extend(lists::quota(s, bot, theme));
+    let mut content = col()
+        .key("overview-content")
+        .w_full()
+        .px(14.0)
+        .pt(content_pad)
+        .pb(space::M)
+        .gap(0.0);
+    if let Some(failed) = failed {
+        content = content.child(col().w_full().py(6.0).child(failed));
     }
-    let mut content = col().w_full().px(space::M).pb(space::L).gap(space::S);
-    if let Some((about, words, failed)) = &s.overview.said
-        && about == &bot.id
-        && *failed
-    {
-        content = content.child(kit::error(
-            theme,
-            "overview-failed",
-            words,
-            None::<fn(&mut State)>,
-        ));
+    for (i, part) in parts.into_iter().enumerate() {
+        if i > 0 {
+            content = content.child(kit::rule(theme));
+        }
+        content = content.child(col().w_full().py(6.0).child(part));
     }
-    content = content
-        .child(profile(s, bot, theme))
-        .children(working(s, bot, theme, reduced_motion))
-        .children(sections::access(s, bot, theme))
-        .child(sections::context(s, bot, theme, reduced_motion))
-        .children(sections::personal(s, bot, theme))
-        .children(sections::bot_context(s, bot, theme))
-        .child(sections::schedules(s, bot, theme))
-        .children(sections::mailbox(s, bot, theme))
-        .children(lists::sessions(s, bot, theme))
-        .children(lists::mcp(s, bot, theme))
-        .children(lists::quota(s, bot, theme));
 
     let shown = bot.id.clone();
     let hidden = bot.id.clone();
@@ -171,7 +225,7 @@ pub fn view(
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(content.pt(space::M));
+            .child(content);
         if place == Place::Page {
             scroll.grow(1.0)
         } else {
@@ -186,10 +240,7 @@ pub fn view(
         .label("Bot overview")
         .on_mount(move |s: &mut State, _: &mut Tx| s.overview_shown(&shown))
         .on_unmount(move |s: &mut State, _: &mut Tx| s.overview_hidden(&hidden))
-        .child(
-            kit::title_bar(theme, leading, "Bot overview", None, actions)
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline),
-        )
+        .child(header)
         .child(scroll);
     pane = match place {
         Place::Page => pane.w_full().h_full(),

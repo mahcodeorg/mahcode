@@ -1,7 +1,7 @@
 //! A card that folds: a header that says what it holds, and a body whose height springs open
 //! and shut (Rune snaps it under Reduce Motion).
 
-use rune::{Color, El, Icon, IntoPressHandler, Spring, col, row, text};
+use rune::{Color, El, Icon, IntoPressHandler, Spring, col, el, row, text};
 
 use super::theme::{radius, size, space};
 use super::{Theme, Tone, focusable, icons};
@@ -28,6 +28,14 @@ pub fn card(theme: &Theme) -> El {
         .border(1.0, theme.hairline)
 }
 
+/// The thin line between two sections of one card.
+pub fn rule(theme: &Theme) -> El {
+    el().w_full()
+        .h(1.0)
+        .shrink_by(0.0)
+        .fill(theme.border.alpha(0.6))
+}
+
 /// `key` names the card; its header button is `<key>-head` and its body `<key>-body`. `action`
 /// sits in the header beside the fold button.
 pub fn section<M>(
@@ -43,8 +51,8 @@ pub fn section<M>(
         .key(format!("{key}-head"))
         .grow(1.0)
         .min_w(0.0)
-        .h(38.0)
-        .pl(space::M)
+        .h(34.0)
+        .pl(space::XS)
         .pr(space::S)
         .gap(space::S)
         .center_y()
@@ -89,8 +97,8 @@ pub fn section<M>(
     }
     let mut inner = col()
         .w_full()
-        .px(space::M)
-        .pb(space::M)
+        .px(space::XS)
+        .pb(space::S)
         .gap(space::XS)
         .child(body);
     // Folded content stays mounted for the animation, out of reach of the pointer and keyboard.
@@ -103,10 +111,12 @@ pub fn section<M>(
             .color(color)
             .wrap()
             .w_full()
-            .px(space::M)
+            .px(space::XS)
             .pb(space::S)
     });
-    card(theme)
+    col()
+        .w_full()
+        .shrink_by(0.0)
         .key(key.to_owned())
         .child(header)
         .children(summary)
