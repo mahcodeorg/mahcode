@@ -8,6 +8,7 @@ use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, row, text};
 use super::kit::{self, Card, Disclosure, Prose, Theme, Tone, avatar, icons, size, space};
 
 mod panels;
+mod sidebar;
 
 /// Which of the openable samples are open.
 #[derive(Default)]
@@ -238,7 +239,8 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 "Whatever you say shows up here.",
             ))],
         ))
-        .child(panels::view(g, theme));
+        .child(panels::view(g, theme))
+        .child(sidebar::view(g, theme));
     col()
         .w_full()
         .h_full()

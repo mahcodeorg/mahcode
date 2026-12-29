@@ -1,0 +1,587 @@
+//! Reusable parts for the projects sidebar: project card, section heading, bot row,
+//! session row, worktree row, model pill, context gauge and state ring.
+
+use rune::{Color, El, IntoPressHandler, Spring, col, el, row, text};
+
+use super::theme::{radius, size, space};
+use super::{Theme, avatar, focusable, icons};
+
+/// Small uppercase letter-spaced faint heading (`BOTS`, `SESSIONS`, `WORKTREES`).
+pub fn section_heading(theme: &Theme, label: &str) -> El {
+    let spaced = label.to_uppercase();
+    row().w_full().h(22.0).px(space::S).center_y().child(
+        text(spaced)
+            .font(theme.text(size::MICRO, 650.0))
+            .color(theme.faint.alpha(0.85)),
+    )
+}
+
+/// Colour level for the short context gauge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GaugeTone {
+    Ok,
+    Warn,
+    Danger,
+}
+
+/// Short thin context bar (`36×4`) plus percent text.
+pub fn context_gauge(theme: &Theme, ratio: Option<f32>, label: &str, tone: GaugeTone) -> El {
+    let fill_color = match tone {
+        GaugeTone::Ok => theme.accent,
+        GaugeTone::Warn => theme.warn,
+        GaugeTone::Danger => theme.danger,
+    };
+    let text_color = match tone {
+        GaugeTone::Ok => theme.muted,
+        GaugeTone::Warn => theme.working,
+        GaugeTone::Danger => theme.danger,
+    };
+    let bar = row()
+        .w(34.0)
+        .h(4.0)
+        .shrink_by(0.0)
+        .radius(radius::PILL)
+        .fill(theme.border.alpha(0.65))
+        .children(ratio.map(|r| {
+            el().h(4.0)
+                .w_frac(r.clamp(0.04, 1.0))
+                .radius(radius::PILL)
+                .fill(fill_color)
+        }));
+    row()
+        .shrink_by(0.0)
+        .gap(space::XS)
+        .center_y()
+        .child(bar)
+        .child(
+            text(label.to_owned())
+                .font(theme.text(size::TINY, 500.0))
+                .color(text_color)
+                .shrink_by(0.0),
+        )
+}
+
+/// Coloured rounded pill for a model name (`opus`, `gemini 4 neon`, etc.).
+pub fn model_pill(theme: &Theme, label: &str, family: &str) -> El {
+    let ink = theme.model_color(family);
+    row()
+        .h(16.0)
+        .px(6.0)
+        .shrink_by(0.0)
+        .radius(radius::PILL)
+        .center_y()
+        .fill(ink.alpha(0.14))
+        .child(
+            text(label.to_owned())
+                .font(theme.text(size::MICRO, 550.0))
+                .color(ink)
+                .truncate(),
+        )
+}
+
+/// Visual state for a session or worktree ring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RingState {
+    NeedsYou,
+    Working,
+    Failed,
+    DoneUnread,
+    Done,
+    Idle,
+}
+
+/// Small 11px state ring for session and worktree rows.
+pub fn state_ring(theme: &Theme, state: RingState) -> El {
+    let side = 11.0;
+    match state {
+        RingState::Idle => el()
+            .size(side, side)
+            .shrink_by(0.0)
+            .radius(side / 2.0)
+            .border(1.4, theme.faint.alpha(0.65)),
+        RingState::Done => el()
+            .size(side, side)
+            .shrink_by(0.0)
+            .radius(side / 2.0)
+            .border(1.6, theme.muted.alpha(0.8)),
+        RingState::DoneUnread => row()
+            .size(side, side)
+            .shrink_by(0.0)
+            .radius(side / 2.0)
+            .center()
+            .border(1.6, theme.success)
+            .child(el().size(5.0, 5.0).radius(2.5).fill(theme.success)),
+        RingState::Working => row()
+            .size(side, side)
+            .shrink_by(0.0)
+            .radius(side / 2.0)
+            .center()
+            .border(1.8, theme.accent.alpha(0.35))
+            .child(el().size(5.0, 5.0).radius(2.5).fill(theme.accent)),
+        RingState::Failed => row()
+            .size(side, side)
+            .shrink_by(0.0)
+            .radius(side / 2.0)
+            .center()
+            .border(1.6, theme.danger)
+            .child(el().size(4.5, 4.5).radius(2.25).fill(theme.danger)),
+        RingState::NeedsYou => row()
+            .size(side, side)
+            .shrink_by(0.0)
+            .radius(side / 2.0)
+            .center()
+            .border(1.8, theme.attention)
+            .child(el().size(5.0, 5.0).radius(2.5).fill(theme.attention)),
+    }
+}
+
+/// Optional notice badge and avatar ring on a bot row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BotNotice {
+    None,
+    Unread,
+    Attention,
+    Compacted,
+    Working,
+    Waiting,
+}
+
+/// Plain data for a [`bot_row`].
+pub struct BotRowData<'a> {
+    pub face: avatar::Face<'a>,
+    pub name: &'a str,
+    pub status: Option<(&'a str, Color)>,
+    pub role: Option<&'a str>,
+    pub gauge_ratio: Option<f32>,
+    pub gauge_label: &'a str,
+    pub gauge_tone: GaugeTone,
+    pub model: Option<(&'a str, &'a str)>,
+    pub counts: &'a str,
+    pub ago: &'a str,
+    pub notice: BotNotice,
+    pub selected: bool,
+}
+
+/// Trailing round notice badge (`!` for unread/attention, compact icon for compacted).
+fn notice_badge(theme: &Theme, notice: BotNotice) -> Option<El> {
+    match notice {
+        BotNotice::Unread => Some(
+            row()
+                .size(22.0, 22.0)
+                .shrink_by(0.0)
+                .radius(radius::PILL)
+                .center()
+                .fill(theme.success.alpha(0.14))
+                .border(1.4, theme.success)
+                .child(
+                    text("!")
+                        .font(theme.text(size::SMALL, 750.0))
+                        .color(theme.success),
+                ),
+        ),
+        BotNotice::Attention => Some(
+            row()
+                .size(22.0, 22.0)
+                .shrink_by(0.0)
+                .radius(radius::PILL)
+                .center()
+                .fill(theme.attention.alpha(0.14))
+                .border(1.4, theme.attention)
+                .child(
+                    text("!")
+                        .font(theme.text(size::SMALL, 750.0))
+                        .color(theme.attention),
+                ),
+        ),
+        BotNotice::Compacted => Some(
+            row()
+                .size(22.0, 22.0)
+                .shrink_by(0.0)
+                .radius(radius::PILL)
+                .center()
+                .fill(theme.accent.alpha(0.12))
+                .border(1.2, theme.accent.alpha(0.7))
+                .child(icons::view(&icons::COMPACT, 11.0, theme.accent)),
+        ),
+        _ => None,
+    }
+}
+
+/// One bot row matching the web sidebar's density and hierarchy.
+pub fn bot_row<M>(
+    theme: &Theme,
+    key: &str,
+    data: BotRowData<'_>,
+    on_press: impl IntoPressHandler<M>,
+) -> El {
+    let ring_color = match data.notice {
+        BotNotice::Unread => Some(theme.success),
+        BotNotice::Attention => Some(theme.attention),
+        BotNotice::Working => Some(theme.accent),
+        BotNotice::Waiting => Some(theme.accent.alpha(0.6)),
+        _ => None,
+    };
+    let pic = avatar::view(data.face, 46.0, theme);
+    let avatar_box = match ring_color {
+        Some(c) => row()
+            .size(50.0, 50.0)
+            .shrink_by(0.0)
+            .radius(14.0)
+            .center()
+            .border(1.8, c)
+            .child(pic),
+        None => row().size(50.0, 50.0).shrink_by(0.0).center().child(pic),
+    };
+
+    let mut line1 = row().w_full().min_w(0.0).gap(space::S).center_y().child(
+        text(data.name.to_owned())
+            .font(theme.text(size::CARD, 600.0))
+            .color(theme.fg)
+            .truncate()
+            .grow(1.0)
+            .min_w(0.0),
+    );
+    if let Some((status_label, status_color)) = data.status {
+        line1 = line1.child(
+            text(status_label.to_owned())
+                .font(theme.text(size::TINY, 550.0))
+                .color(status_color)
+                .shrink_by(0.0),
+        );
+    }
+
+    let mut line3 = row()
+        .w_full()
+        .min_w(0.0)
+        .gap(5.0)
+        .center_y()
+        .child(context_gauge(
+            theme,
+            data.gauge_ratio,
+            data.gauge_label,
+            data.gauge_tone,
+        ));
+    if let Some((model_label, family)) = data.model {
+        line3 = line3.child(model_pill(theme, model_label, family));
+    }
+    if !data.counts.is_empty() {
+        line3 = line3.child(
+            text(data.counts.to_owned())
+                .font(theme.text(size::TINY, 450.0))
+                .color(theme.faint)
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0),
+        );
+    } else {
+        line3 = line3.child(el().grow(1.0).min_w(0.0));
+    }
+    if !data.ago.is_empty() {
+        line3 = line3.child(
+            text(data.ago.to_owned())
+                .font(theme.text(size::TINY, 450.0))
+                .color(theme.faint)
+                .shrink_by(0.0),
+        );
+    }
+
+    let mut middle = col().grow(1.0).min_w(0.0).gap(space::HAIR).child(line1);
+    if let Some(role) = data.role
+        && !role.is_empty()
+    {
+        middle = middle.child(
+            text(role.to_owned())
+                .font(theme.text(size::SMALL, 400.0))
+                .color(theme.muted)
+                .truncate()
+                .w_full(),
+        );
+    }
+    middle = middle.child(line3);
+
+    let mut body = row()
+        .w_full()
+        .min_w(0.0)
+        .px(space::S)
+        .py(6.0)
+        .gap(space::S)
+        .center_y()
+        .child(avatar_box)
+        .child(middle);
+    if let Some(badge) = notice_badge(theme, data.notice) {
+        body = body.child(badge);
+    }
+
+    let mut card = focusable(row(), theme)
+        .key(key.to_owned())
+        .w_full()
+        .min_w(0.0)
+        .radius(radius::M)
+        .role("button")
+        .label(data.name.to_owned())
+        .on_press(on_press);
+    if data.selected {
+        card = card
+            .fill(theme.selected_wash)
+            .child(
+                el().w(3.0)
+                    .h_full()
+                    .shrink_by(0.0)
+                    .radius(radius::PILL)
+                    .fill(theme.accent),
+            )
+            .child(body.grow(1.0).min_w(0.0));
+    } else {
+        card = card
+            .hover_fill(theme.hover)
+            .child(body.grow(1.0).min_w(0.0));
+    }
+    card
+}
+
+/// Plain data for a [`session_row`].
+pub struct SessionRowData<'a> {
+    pub title: &'a str,
+    pub state: RingState,
+    pub subtitle: Option<&'a str>,
+    pub ago: &'a str,
+    pub selected: bool,
+}
+
+/// Compact session row under a project card (`SESSIONS`).
+pub fn session_row<M>(
+    theme: &Theme,
+    key: &str,
+    data: SessionRowData<'_>,
+    on_press: impl IntoPressHandler<M>,
+) -> El {
+    let mut words = col().grow(1.0).min_w(0.0).gap(1.0).child(
+        text(data.title.to_owned())
+            .font(theme.text(
+                size::UI,
+                if data.state == RingState::DoneUnread {
+                    600.0
+                } else {
+                    500.0
+                },
+            ))
+            .color(if data.selected {
+                theme.fg
+            } else {
+                theme.chat_fg
+            })
+            .truncate()
+            .w_full(),
+    );
+    let has_second = data.subtitle.is_some_and(|s| !s.is_empty()) || !data.ago.is_empty();
+    if has_second {
+        let mut meta = row().w_full().min_w(0.0).gap(space::S).center_y();
+        if let Some(sub) = data.subtitle
+            && !sub.is_empty()
+        {
+            meta = meta.child(
+                text(sub.to_owned())
+                    .font(theme.text(size::TINY, 450.0))
+                    .color(theme.faint)
+                    .truncate()
+                    .grow(1.0)
+                    .min_w(0.0),
+            );
+        } else {
+            meta = meta.child(el().grow(1.0).min_w(0.0));
+        }
+        if !data.ago.is_empty() {
+            meta = meta.child(
+                text(data.ago.to_owned())
+                    .font(theme.text(size::TINY, 450.0))
+                    .color(theme.faint)
+                    .shrink_by(0.0),
+            );
+        }
+        words = words.child(meta);
+    }
+
+    let inner = row()
+        .w_full()
+        .min_w(0.0)
+        .px(space::S)
+        .py(5.0)
+        .gap(space::S)
+        .center_y()
+        .child(state_ring(theme, data.state))
+        .child(words);
+
+    let mut row_el = focusable(row(), theme)
+        .key(key.to_owned())
+        .w_full()
+        .min_w(0.0)
+        .radius(radius::M)
+        .role("button")
+        .label(data.title.to_owned())
+        .on_press(on_press);
+    if data.selected {
+        row_el = row_el
+            .fill(theme.selected_wash)
+            .child(
+                el().w(3.0)
+                    .h_full()
+                    .shrink_by(0.0)
+                    .radius(radius::PILL)
+                    .fill(theme.accent),
+            )
+            .child(inner.grow(1.0).min_w(0.0));
+    } else {
+        row_el = row_el
+            .hover_fill(theme.hover)
+            .child(inner.grow(1.0).min_w(0.0));
+    }
+    row_el
+}
+
+/// Worktree row under a project card (`WORKTREES`).
+pub fn worktree_row<M>(
+    theme: &Theme,
+    key: &str,
+    name: &str,
+    branch: Option<&str>,
+    state: RingState,
+    selected: bool,
+    on_press: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let mut words = col().grow(1.0).min_w(0.0).gap(1.0).child(
+        text(name.to_owned())
+            .font(theme.text(size::SMALL, 500.0))
+            .color(if selected { theme.fg } else { theme.muted })
+            .truncate()
+            .w_full(),
+    );
+    if let Some(branch) = branch
+        && !branch.is_empty()
+        && branch != name
+    {
+        words = words.child(
+            text(branch.to_owned())
+                .font(theme.mono(size::MICRO))
+                .color(theme.faint)
+                .truncate()
+                .w_full(),
+        );
+    }
+
+    let mut line = row()
+        .key(key.to_owned())
+        .w_full()
+        .min_w(0.0)
+        .px(space::S)
+        .py(4.0)
+        .gap(space::S)
+        .center_y()
+        .radius(radius::M)
+        .child(state_ring(theme, state))
+        .child(words);
+    if selected {
+        line = line.fill(theme.selected_wash);
+    }
+    if let Some(on_press) = on_press {
+        line = focusable(line, theme)
+            .role("button")
+            .label(name.to_owned())
+            .hover_fill(theme.hover)
+            .on_press(on_press);
+    }
+    line
+}
+
+/// Rounded project card with animated fold chevron, name, faint count, and optional git branch.
+#[allow(clippy::too_many_arguments)]
+pub fn project_card<M>(
+    theme: &Theme,
+    key: &str,
+    title: &str,
+    count: usize,
+    branch: Option<&str>,
+    empty: bool,
+    open: bool,
+    on_toggle: impl IntoPressHandler<M>,
+    body: El,
+) -> El {
+    let dim = !open || empty;
+    let chevron = if open {
+        &icons::CHEVRON_DOWN
+    } else {
+        &icons::CHEVRON_RIGHT
+    };
+    let mut header = focusable(row(), theme)
+        .key(format!("{key}-head"))
+        .w_full()
+        .min_w(0.0)
+        .h(34.0)
+        .px(space::S)
+        .gap(6.0)
+        .center_y()
+        .radius(radius::L)
+        .role("button")
+        .label(format!("{} {title}", if open { "Fold" } else { "Unfold" }))
+        .hover_fill(theme.hover)
+        .on_press(on_toggle)
+        .child(icons::view(chevron, 12.0, theme.faint))
+        .child(
+            text(title.to_owned())
+                .font(theme.text(size::UI, 600.0))
+                .color(if dim { theme.muted } else { theme.fg })
+                .truncate()
+                .min_w(0.0),
+        )
+        .child(
+            text(count.to_string())
+                .font(theme.text(size::TINY, 450.0))
+                .color(theme.faint)
+                .shrink_by(0.0),
+        );
+    if let Some(branch) = branch
+        && !branch.is_empty()
+    {
+        header = header.child(
+            row()
+                .min_w(0.0)
+                .gap(3.0)
+                .center_y()
+                .child(icons::view(&icons::GIT_BRANCH, 11.0, theme.faint))
+                .child(
+                    text(branch.to_owned())
+                        .font(theme.mono(size::TINY))
+                        .color(theme.faint)
+                        .truncate(),
+                ),
+        );
+    }
+
+    let mut inner = col()
+        .w_full()
+        .min_w(0.0)
+        .px(space::XS)
+        .pb(space::S)
+        .gap(space::HAIR)
+        .child(body);
+    if !open {
+        inner = inner.inert();
+    }
+
+    col()
+        .key(key.to_owned())
+        .w_full()
+        .min_w(0.0)
+        .shrink_by(0.0)
+        .radius(radius::L)
+        .fill(theme.sidebar_card)
+        .border(1.0, theme.sidebar_card_border)
+        .child(header)
+        .child(
+            col()
+                .key(format!("{key}-body"))
+                .w_full()
+                .min_w(0.0)
+                .animated_height_auto(open, Spring::SMOOTH)
+                .child(inner),
+        )
+}

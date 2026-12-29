@@ -13,6 +13,7 @@ mod markdown;
 mod rows;
 mod search;
 mod section;
+mod sidebar_items;
 mod theme;
 
 pub use basics::{
@@ -27,4 +28,8 @@ pub use markdown::{Prose, markdown};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
 pub use search::search_field;
 pub use section::{Head, card, count_pill, section};
+pub use sidebar_items::{
+    BotNotice, BotRowData, GaugeTone, RingState, SessionRowData, bot_row, context_gauge,
+    model_pill, project_card, section_heading, session_row, state_ring, worktree_row,
+};
 pub use theme::{Shades, Theme, Tone, radius, size, space};
