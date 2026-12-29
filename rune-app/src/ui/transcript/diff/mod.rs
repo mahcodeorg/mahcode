@@ -230,6 +230,7 @@ pub fn try_view(
             show_all_badge: !narrow,
             placeholder_rows,
             hide_stats,
+            own_selection_group: false,
         },
         move |st: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(format!("{k_toggle}-head"));

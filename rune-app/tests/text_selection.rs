@@ -238,7 +238,8 @@ fn d_list_and_code_block_copy_as_plain_text() {
     );
 }
 
-// e. select, scroll the first message out of the built window (100+ messages), copy still gives the full text
+// e. select across messages, scroll UP until both first and last are unmounted (120 messages),
+//    copy still gives the exact full text; also auto-scroll selection across 40+ messages.
 #[test]
 fn e_selection_survives_scrolling_first_message_out_of_view() {
     let mut items = Vec::with_capacity(120);
@@ -252,36 +253,129 @@ fn e_selection_survives_scrolling_first_message_out_of_view() {
     }
     let mut h = Harness::open("sel_e_virtual", json!(items), (1200.0, 600.0));
     let (sx, sy) = h.rt.find("chat-s1").expect("chat scroller");
-    // Find a visible top message near the top of the current window and start dragging from it.
-    let mut first_idx = None;
-    for i in (0..120).rev() {
-        if let Some(r) = h.rect(&format!("md-m{i:03}"))
-            && r[1] >= 80.0
-            && r[1] <= 240.0
-        {
-            first_idx = Some((i, r));
-            break;
-        }
-    }
-    let (start_i, r_start) = first_idx.expect("visible start message");
-    // Select inside the start message, then scroll it out of view (downwards).
+    let vp = h.rect("chat-s1").expect("chat viewport");
+
+    // Pick a visible start message near the top and a visible end message at least 4 further down.
+    let visible: Vec<(usize, [f32; 4])> = (0..120)
+        .filter_map(|i| {
+            h.rect(&format!("md-m{i:03}"))
+                .filter(|r| r[1] >= vp[1] + 20.0 && r[1] + r[3] <= vp[1] + vp[3] - 20.0)
+                .map(|r| (i, r))
+        })
+        .collect();
+    assert!(
+        visible.len() >= 5,
+        "need at least 5 visible messages, got {}",
+        visible.len()
+    );
+    let (start_i, r_start) = visible[0];
+    let (end_i, r_end) = *visible
+        .iter()
+        .find(|(i, _)| *i >= start_i + 4)
+        .expect("end message at least 4 after start");
+
     h.drag(
         (r_start[0] + 1.0, r_start[1] + r_start[3] * 0.5),
-        (r_start[0] + r_start[2] - 1.0, r_start[1] + r_start[3] * 0.5),
+        (r_end[0] + r_end[2] - 1.0, r_end[1] + r_end[3] * 0.5),
     );
-    let expected = format!("Message number {start_i:03} with enough text to fill a line.");
-    assert_eq!(h.copy(), expected);
+    let expected = (start_i..=end_i)
+        .map(|i| format!("Message number {i:03} with enough text to fill a line."))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    assert_eq!(
+        h.copy(),
+        expected,
+        "initial cross-message selection should match"
+    );
 
-    // Scroll down until start message is unmounted (or far out of viewport).
-    for _ in 0..12 {
-        h.rt.wheel(sx, sy, -300.0);
+    // Scroll UP (positive wheel) until BOTH start and end messages are unmounted.
+    let first_key = format!("md-m{start_i:03}");
+    let last_key = format!("md-m{end_i:03}");
+    for _ in 0..80 {
+        if h.rect(&first_key).is_none() && h.rect(&last_key).is_none() {
+            break;
+        }
+        h.rt.wheel(sx, sy, 300.0);
         h.rt.frame(1.0 / 60.0);
+        h.serve();
     }
+    assert!(
+        h.rect(&first_key).is_none() && h.rect(&last_key).is_none(),
+        "both {first_key} and {last_key} must be unmounted after scrolling up"
+    );
     let copied_after = h.copy();
     assert_eq!(
         copied_after, expected,
-        "selection should survive scrolling start message out of view"
+        "selection must survive scrolling both endpoints out of view"
     );
+}
+
+#[test]
+fn e_auto_scroll_selection_over_40_messages_copies_all_in_order() {
+    let mut items = Vec::with_capacity(120);
+    for i in 0..120 {
+        items.push(msg(
+            &format!("m{i:03}"),
+            if i % 2 == 0 { "user" } else { "assistant" },
+            &format!("Line item {i:03} for long drag."),
+            json!([]),
+        ));
+    }
+    let mut h = Harness::open("sel_e_long_drag", json!(items), (1200.0, 600.0));
+    let vp = h.rect("chat-s1").expect("chat viewport");
+    let (end_i, r_end) = (0usize..120)
+        .rev()
+        .find_map(|i| {
+            h.rect(&format!("md-m{i:03}"))
+                .filter(|r| r[1] + r[3] <= vp[1] + vp[3] - 20.0)
+                .map(|r| (i, r))
+        })
+        .expect("bottom visible message");
+
+    // Start dragging near the end of `end_i` and hold at the top edge so it auto-scrolls up.
+    let from = (r_end[0] + r_end[2] - 2.0, r_end[1] + r_end[3] * 0.5);
+    let edge = (r_end[0] + 10.0, vp[1] - 40.0);
+    h.rt.pointer_move(from.0, from.1);
+    h.rt.pointer_down(from.0, from.1);
+    h.rt.pointer_move(edge.0, edge.1);
+    for _ in 0..120 {
+        h.rt.frame(1.0 / 30.0);
+        h.serve();
+        let lowest_vis = (0..120).find(|i| h.rect(&format!("md-m{i:03}")).is_some());
+        if lowest_vis.is_some_and(|lo| end_i.saturating_sub(lo) >= 42)
+            && h.rect(&format!("md-m{end_i:03}")).is_none()
+        {
+            break;
+        }
+    }
+    assert!(
+        h.rect(&format!("md-m{end_i:03}")).is_none(),
+        "starting message m{end_i:03} should have scrolled out of view"
+    );
+    h.rt.pointer_up(edge.0, edge.1);
+    h.rt.frame(1.0 / 60.0);
+
+    let copied = h.copy();
+    let lines: Vec<usize> = copied
+        .lines()
+        .filter_map(|l| l.strip_prefix("Line item "))
+        .filter_map(|rest| rest.get(..3))
+        .filter_map(|n| n.parse::<usize>().ok())
+        .collect();
+    assert!(
+        lines.len() >= 40,
+        "expected >= 40 messages selected, got {} ({:?}..{:?})",
+        lines.len(),
+        lines.first(),
+        lines.last()
+    );
+    for pair in lines.windows(2) {
+        assert_eq!(
+            pair[1],
+            pair[0] + 1,
+            "selected messages must be consecutive with none missing or doubled: {lines:?}"
+        );
+    }
 }
 
 // f. a click on a link still opens it, a click on a fold line still toggles
@@ -497,4 +591,82 @@ fn auto_scroll_while_dragging_selection_and_streaming_does_not_pull_bottom() {
             "streaming while dragging pulled view toward bottom (before_stream={before_stream}, after_stream={y_stream})"
         );
     }
+}
+
+// Item 2: drag from message above, across a diff card, to message below.
+#[test]
+fn drag_across_diff_card_copies_messages_and_code_without_gutter() {
+    let msgs = json!([
+        msg("m1", "user", "Before diff message", json!([])),
+        msg(
+            "m2",
+            "assistant",
+            "After diff message",
+            json!([{
+                "id": "c-cross",
+                "tool_name": "write",
+                "arguments": {"path": "src/demo.rs", "content": "fn alpha() {}\nfn beta() {}\n"},
+                "result": "Wrote 2 lines"
+            }]),
+        ),
+    ]);
+    let mut h = Harness::open("sel_cross_diff", msgs, (1200.0, 900.0));
+    h.open_all_turns();
+    let r_above = h.rect("md-m1").expect("message above diff");
+    let r_below = h.rect("md-m2").expect("message below diff");
+    h.drag(
+        (r_above[0] + 1.0, r_above[1] + r_above[3] * 0.5),
+        (r_below[0] + r_below[2] - 1.0, r_below[1] + r_below[3] * 0.5),
+    );
+    let copied = h.copy();
+    assert!(
+        copied.contains("Before diff message")
+            && copied.contains("fn alpha() {}")
+            && copied.contains("fn beta() {}")
+            && copied.contains("After diff message"),
+        "expected message + code + message, got: {copied:?}"
+    );
+    assert!(
+        !copied.contains(" + ") && !copied.contains(" − ") && !copied.contains(" 1 "),
+        "must not include gutter line numbers or markers: {copied:?}"
+    );
+
+    // Clear the previous selection, then drag strictly inside the diff card.
+    h.rt.pointer_move(r_above[0] - 20.0, r_above[1] + r_above[3] * 0.5);
+    h.rt.pointer_down(r_above[0] - 20.0, r_above[1] + r_above[3] * 0.5);
+    h.rt.pointer_up(r_above[0] - 20.0, r_above[1] + r_above[3] * 0.5);
+    h.rt.frame(1.0 / 60.0);
+    let r0 = h.rect("diff-c-cross-f0-c-0").expect("diff row 0");
+    let r1 = h.rect("diff-c-cross-f0-c-1").expect("diff row 1");
+    h.drag(
+        (r0[0] + 0.5, r0[1] + r0[3] * 0.5),
+        (r1[0] + r1[2] - 0.5, r1[1] + r1[3] * 0.5),
+    );
+    let card_only = h.copy();
+    assert_eq!(
+        card_only, "fn alpha() {}\nfn beta() {}",
+        "drag inside diff card should copy only its code, got: {card_only:?}"
+    );
+}
+
+// Item 2: code blocks and tables inside a reply join the drag.
+#[test]
+fn drag_across_code_block_and_table_inside_reply() {
+    let src = "Above table.\n\n| ColA | ColB |\n| ---- | ---- |\n| val1 | val2 |\n\n```rust\nlet x = 42;\n```\n\nBelow code.";
+    let msgs = json!([msg("m1", "assistant", src, json!([]))]);
+    let mut h = Harness::open("sel_code_table", msgs, (1200.0, 900.0));
+    let r = h.rect("md-m1").expect("reply markdown");
+    h.drag(
+        (r[0] + 1.0, r[1] + 4.0),
+        (r[0] + r[2] - 1.0, r[1] + r[3] - 4.0),
+    );
+    let copied = h.copy();
+    assert!(
+        copied.contains("Above table.")
+            && copied.contains("ColA")
+            && copied.contains("val1")
+            && copied.contains("let x = 42;")
+            && copied.contains("Below code."),
+        "expected intro, table, code block, and outro in one drag, got: {copied:?}"
+    );
 }

@@ -104,6 +104,8 @@ pub struct DiffCardView<'a> {
     pub placeholder_rows: Option<usize>,
     /// Hide `+N −M` counts while the background diff is still being prepared.
     pub hide_stats: bool,
+    /// When `false`, code joins an enclosing selection group (the transcript).
+    pub own_selection_group: bool,
 }
 
 /// Renders a collapsible diff card with animated height and rotating chevron.
@@ -306,6 +308,7 @@ where
                     file,
                     show_all,
                     dimmed: is_error,
+                    own_selection_group: view.own_selection_group,
                 },
                 move |state: &mut S, tx: &mut Tx| cb(state, i, tx),
             ));

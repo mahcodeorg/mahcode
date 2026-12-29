@@ -63,6 +63,7 @@ fn bench_view(state: &BenchState, cx: &mut Cx<BenchState>) -> El {
                 show_all_badge: true,
                 placeholder_rows: None,
                 hide_stats: false,
+                own_selection_group: true,
             },
             |_: &mut BenchState| {},
             |_: &mut BenchState| {},

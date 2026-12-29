@@ -58,6 +58,8 @@ pub struct DiffViewProps<'a> {
     pub file: &'a Arc<PreparedFileDiff>,
     pub show_all: bool,
     pub dimmed: bool,
+    /// When `false`, the code column joins an enclosing selection group (such as the transcript).
+    pub own_selection_group: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -321,7 +323,10 @@ where
     // Background layer fills the full width at any viewport size without inflating scroll width.
     let mut bg_col = col().w_full().py(2.0);
     let mut gutter_col = col().w(gutter_w).shrink_by(0.0).py(2.0);
-    let mut code_col = col().py(2.0).items_start().selection_group(true);
+    let mut code_col = col()
+        .py(2.0)
+        .items_start()
+        .selection_group(props.own_selection_group);
     let mut sticky_seps: Vec<(usize, String)> = Vec::new();
 
     if virtualize {
