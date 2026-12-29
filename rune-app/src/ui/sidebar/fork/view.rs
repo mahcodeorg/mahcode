@@ -341,7 +341,7 @@ fn body(s: &State, theme: &Theme, form: &ForkDialog) -> El {
         .px(space::L)
         .py(space::M)
         .gap(space::L)
-        .child(name_row(theme, form));
+        .child(name_row(theme, form).key("fork-sec-name"));
     if form.personal {
         let field = line(input(
             theme,
@@ -366,6 +366,7 @@ fn body(s: &State, theme: &Theme, form: &ForkDialog) -> El {
         });
         body = body.child(
             group(theme, "Who it belongs to", Some("(optional)"))
+                .key("fork-sec-belongs")
                 .child(field)
                 .child(help(
                     theme,
@@ -373,7 +374,7 @@ fn body(s: &State, theme: &Theme, form: &ForkDialog) -> El {
                 )),
         );
     }
-    body = body.child(switches(theme, form));
+    body = body.child(switches(theme, form).key("fork-sec-switches"));
     let description = line(input(
         theme,
         "fork-description-input",
@@ -396,16 +397,20 @@ fn body(s: &State, theme: &Theme, form: &ForkDialog) -> El {
         }
     });
     body = body
-        .child(group(theme, "Description", Some("(optional)")).child(description))
-        .child(parts::avatars(theme, form))
-        .child(colors(theme, form))
-        .child(instructions(theme, form))
-        .child(parts::model_and_threshold(s, theme, form))
-        .children(parts::utility(s, theme, form));
+        .child(
+            group(theme, "Description", Some("(optional)"))
+                .key("fork-sec-description")
+                .child(description),
+        )
+        .child(parts::avatars(theme, form).key("fork-sec-avatar"))
+        .child(colors(theme, form).key("fork-sec-color"))
+        .child(instructions(theme, form).key("fork-sec-instructions"))
+        .child(parts::model_and_threshold(s, theme, form).key("fork-sec-model"))
+        .children(parts::utility(s, theme, form).map(|el| el.key("fork-sec-utility")));
     if form.personal {
         body = body
-            .child(parts::folder(theme, form))
-            .child(parts::permissions(theme, form));
+            .child(parts::folder(theme, form).key("fork-sec-folder"))
+            .child(parts::permissions(theme, form).key("fork-sec-permissions"));
     }
     body
 }
