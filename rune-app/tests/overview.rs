@@ -278,3 +278,59 @@ fn delete_asks_first_keeps_a_refusal_and_leaves_on_success() {
     assert!(h.rt.state.overview.deleting.is_none());
     assert!(h.rt.state.managed.is_none(), "back to the bot");
 }
+
+#[test]
+fn the_floating_card_sits_at_the_top_right() {
+    let h = Harness::new("o-float", (1400.0, 900.0));
+    let card = h.rect("overview-b1").expect("open from the start");
+    assert!((card[2] - 340.0).abs() < 0.5, "{card:?}");
+    assert!(
+        (card[0] + card[2] - (1400.0 - 16.0)).abs() < 0.5,
+        "{card:?}"
+    );
+    assert!((card[1] - 72.0).abs() < 0.5, "{card:?}");
+    // The chat keeps the whole centre underneath; only its content leaves room.
+    let chat = h.rect("chat-s1").unwrap();
+    assert!(chat[0] + chat[2] <= card[0] + 0.5, "{chat:?} {card:?}");
+}
+
+#[test]
+fn the_floating_card_is_as_high_as_its_content_on_a_tall_window() {
+    let h = Harness::new("o-tall", (1400.0, 2400.0));
+    let card = h.rect("overview-b1").expect("open from the start");
+    assert!(card[3] < 2400.0 - 88.0, "{card:?}");
+}
+
+#[test]
+fn the_floating_card_stops_at_the_room_a_low_window_has() {
+    let h = Harness::new("o-low", (1400.0, 500.0));
+    let card = h.rect("overview-b1").expect("open from the start");
+    assert!(card[3] <= 412.0 + 0.5, "{card:?}");
+    assert!(card[1] + card[3] <= 500.0 + 0.5, "{card:?}");
+}
+
+#[test]
+fn the_composer_clears_the_card_and_recentres_when_it_closes() {
+    let mut h = Harness::new("o-inset", (1400.0, 900.0));
+    let card = h.rect("overview-b1").expect("open from the start");
+    let composer = h.rect("composer-box").expect("the message box");
+    assert!(
+        composer[0] + composer[2] <= card[0] + 0.5,
+        "{composer:?} {card:?}"
+    );
+    h.click("overview-toggle");
+    assert!(h.rect("overview-b1").is_none());
+    let composer = h.rect("composer-box").expect("the message box");
+    let centre = (340.0 + 1400.0) / 2.0;
+    let middle = composer[0] + composer[2] / 2.0;
+    assert!((middle - centre).abs() < 1.0, "{composer:?}");
+}
+
+#[test]
+fn a_press_on_the_composer_works_with_the_card_open() {
+    let mut h = Harness::new("o-hit", (1400.0, 900.0));
+    h.rt.click("draft");
+    h.rt.ime(Ime::Commit("Still mine".into()));
+    h.settle();
+    assert_eq!(h.rt.state.draft.text, "Still mine");
+}

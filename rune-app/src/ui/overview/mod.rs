@@ -32,15 +32,21 @@ use crate::model::overview::store::Store;
 use crate::model::overview::worker::{Command, Message};
 use crate::model::source::Source;
 
-/// The panel's width when it stands beside the chat or lies over it.
+/// The panel's width when it floats beside or over the chat.
 pub const WIDTH: f32 = 340.0;
+/// Space around the floating card.
+pub const MARGIN: f32 = 16.0;
+/// Room the chat leaves on its right for the floating card.
+pub const INSET: f32 = WIDTH + 2.0 * MARGIN;
+/// Height of the chat's header, above the floating card.
+pub const HEADER: f32 = 56.0;
 /// The chat keeps at least this much beside the panel; in less room the panel lies over it.
 pub const MIN_CHAT: f32 = 520.0;
 
 /// How the panel stands in a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// A column beside the chat.
+    /// A card floating beside the chat.
     Beside,
     /// Over the chat's right edge.
     Over,
@@ -51,7 +57,7 @@ pub enum Place {
 pub fn place(width: f32, narrow: bool) -> Place {
     if narrow {
         Place::Page
-    } else if width - super::sidebar::WIDTH >= MIN_CHAT + WIDTH {
+    } else if width - super::sidebar::WIDTH >= MIN_CHAT + INSET {
         Place::Beside
     } else {
         Place::Over
@@ -199,6 +205,15 @@ impl Overview {
         match place {
             Place::Beside => self.beside_open,
             Place::Over | Place::Page => self.over_open,
+        }
+    }
+
+    /// Room the chat leaves on its right for the floating card.
+    pub fn inset(&self, place: Place) -> f32 {
+        if place == Place::Beside && self.open_in(place) {
+            INSET
+        } else {
+            0.0
         }
     }
 

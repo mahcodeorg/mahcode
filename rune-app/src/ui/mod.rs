@@ -17,7 +17,7 @@ pub mod transcript;
 
 use std::rc::Rc;
 
-use rune::{Align, Color, Cx, El, Transition, Tx, col, el, row, text};
+use rune::{Align, Color, Cx, El, Tx, col, el, row, text};
 
 use crate::model::types::Bot;
 
@@ -131,7 +131,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let body = if narrow {
         match s.bot() {
             Some(bot) if s.overview.open_in(place) => {
-                overview::panel(s, bot, &theme, place, reduced_motion)
+                let max_h = height - overview::HEADER - 2.0 * overview::MARGIN;
+                overview::panel(s, bot, &theme, place, reduced_motion, max_h)
             }
             None if s.managed.is_none() => sidebar::view(s, &theme, true, cx.hover_none()),
             bot => main_pane(s, bot, &theme, true, place, reduced_motion),
@@ -164,10 +165,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         if let Some(bot) = s.bot()
             && s.overview.open_in(place)
         {
-            let panel = overview::panel(s, bot, &theme, place, reduced_motion);
+            let max_h = height - overview::HEADER - 2.0 * overview::MARGIN;
+            // The card floats over the centre, at the top right; it takes no width from the chat.
+            let card = overview::panel(s, bot, &theme, place, reduced_motion, max_h).pin(
+                None,
+                Some(overview::HEADER + overview::MARGIN),
+                Some(overview::MARGIN),
+                None,
+            );
             centre = centre.child(match place {
-                overview::Place::Over => over_chat(&theme, panel),
-                _ => panel,
+                overview::Place::Over => over_chat(card),
+                _ => card,
             });
         }
         row()
@@ -198,9 +206,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let mut chat_width = width;
         if !narrow {
             chat_width -= sidebar::WIDTH;
-            if place == overview::Place::Beside && s.overview.open_in(place) {
-                chat_width -= overview::WIDTH;
-            }
+            chat_width -= s.overview.inset(place);
         }
         let margin = if narrow {
             kit::space::M
@@ -252,24 +258,16 @@ fn main_pane(
     }
 }
 
-/// The panel over the chat's right edge; a press beside it closes it.
-fn over_chat(theme: &Theme, panel: El) -> El {
-    let shade = Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.5 } else { 0.25 });
+/// The panel over the chat's right edge; a press beside the card closes it.
+fn over_chat(panel: El) -> El {
     row()
         .key("overview-over")
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
-        .justify_end()
-        .fill(shade)
-        .transition(Transition::opacity())
-        .child(
-            panel
-                .shadow(0.0, 32.0, Color::srgb_u8(0, 0, 0).alpha(0.3))
-                .modal(true, |s: &mut State| {
-                    s.overview.set_open(overview::Place::Over, false);
-                }),
-        )
+        .child(panel.modal(true, |s: &mut State| {
+            s.overview.set_open(overview::Place::Over, false);
+        }))
 }
 
 /// The daemon did not answer; the loader keeps trying.

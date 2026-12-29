@@ -106,15 +106,27 @@ pub fn view(
         Some(owner) => format!("Managed by {} · read only here", owner.name),
         None => "Read only here".to_owned(),
     };
-    let mut pane = col().w_full().h_full().min_h(0.0).child(
+    let pane = col().w_full().h_full().min_h(0.0).child(
         kit::title_bar(theme, back, &title, subtitle, actions)
             .key("session-head")
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline),
     );
+    // Only a bot's session leaves room below the title bar for the floating overview card.
+    let inset = if bot.is_some() {
+        s.overview.inset(place)
+    } else {
+        0.0
+    };
+    let mut under = col()
+        .key("session-under")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .pr(inset);
     if let Some((about, words, true)) = &s.overview.said
         && about == id
     {
-        pane = pane.child(row().w_full().px(space::M).pt(space::S).child(kit::error(
+        under = under.child(row().w_full().px(space::M).pt(space::S).child(kit::error(
             theme,
             "session-failed",
             words,
@@ -122,7 +134,7 @@ pub fn view(
         )));
     }
     let private = session.is_some_and(|x| x.private);
-    pane.child(
+    under = under.child(
         col()
             .key("session-body")
             .w_full()
@@ -139,13 +151,14 @@ pub fn view(
                 narrow,
                 reduced_motion,
             )),
-    )
-    .child(
+    );
+    under = under.child(
         row()
             .w_full()
             .justify_center()
             .py(space::S)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
             .child(kit::meta_line(theme, &icons::BOT, &footer, theme.faint)),
-    )
+    );
+    pane.child(under)
 }

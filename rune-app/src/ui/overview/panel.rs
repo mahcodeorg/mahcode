@@ -1,8 +1,8 @@
 //! The panel: its bar, who the bot is, and the sections under each other.
 
-use rune::{El, ScrollSpec, Tx, col};
+use rune::{Color, El, ScrollSpec, Shadow, Tx, col};
 
-use super::super::kit::{self, Look, Theme, Tone, avatar, icons, space};
+use super::super::kit::{self, Look, Theme, Tone, avatar, icons, radius, space};
 use super::super::{State, sidebar};
 use super::{Place, WIDTH, compaction, context_state, context_view, lists, sections};
 use crate::model::types::Bot;
@@ -87,7 +87,14 @@ fn working(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Vec<El>
     cards
 }
 
-pub fn view(s: &State, bot: &Bot, theme: &Theme, place: Place, reduced_motion: bool) -> El {
+pub fn view(
+    s: &State,
+    bot: &Bot,
+    theme: &Theme,
+    place: Place,
+    reduced_motion: bool,
+    max_h: f32,
+) -> El {
     let settings_bot_id = bot.id.clone();
     let mut actions = vec![
         kit::icon_button(
@@ -155,9 +162,24 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, place: Place, reduced_motion: b
 
     let shown = bot.id.clone();
     let hidden = bot.id.clone();
+    // On the floating card the scroll gives up space under the title bar instead of growing.
+    let scroll = {
+        let scroll = col()
+            .key("overview-scroll")
+            .w_full()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(content.pt(space::M));
+        if place == Place::Page {
+            scroll.grow(1.0)
+        } else {
+            scroll.shrink_by(1.0)
+        }
+    };
     let mut pane = col()
         .key(format!("overview-{}", bot.id))
-        .h_full()
         .min_h(0.0)
         .shrink_by(0.0)
         .fill(theme.panel)
@@ -168,22 +190,23 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, place: Place, reduced_motion: b
             kit::title_bar(theme, leading, "Bot overview", None, actions)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline),
         )
-        .child(
-            col()
-                .key("overview-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(content.pt(space::M)),
-        );
+        .child(scroll);
     pane = match place {
-        Place::Page => pane.w_full(),
+        Place::Page => pane.w_full().h_full(),
         _ => pane
             .w(WIDTH)
-            .border_sides([0.0, 0.0, 0.0, 1.0], theme.hairline),
+            .max_h(max_h)
+            .radius(radius::L)
+            .clip_rounded(radius::L)
+            .border(1.0, theme.border.alpha(0.6))
+            .box_shadow(Shadow {
+                x: 0.0,
+                y: 20.0,
+                blur: 25.0,
+                spread: -5.0,
+                color: Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.5 } else { 0.1 }),
+                inset: false,
+            }),
     };
     pane
 }

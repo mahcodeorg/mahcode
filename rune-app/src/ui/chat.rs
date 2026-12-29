@@ -271,14 +271,23 @@ pub fn view(
                 )),
         );
     }
+    // Only the chat below its header keeps clear of the floating overview card.
+    let inset = s.overview.inset(place);
+    let under = col()
+        .key("chat-under")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .pr(inset)
+        .child(transcript)
+        .children(notices(s, bot, theme, narrow, reduced_motion))
+        .child(composer::view(s, bot, theme, narrow).key("composer"));
     col()
         .w_full()
         .h_full()
         .min_h(0.0)
         .child(header(s, bot, theme, narrow, place).key("chat-head"))
-        .child(transcript)
-        .children(notices(s, bot, theme, narrow, reduced_motion))
-        .child(composer::view(s, bot, theme, narrow).key("composer"))
+        .child(under)
 }
 
 /// Whose transcript the body shows: a bot's chat or one of its sessions.
