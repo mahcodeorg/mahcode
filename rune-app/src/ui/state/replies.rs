@@ -56,6 +56,17 @@ impl State {
             {
                 return true;
             }
+            if self.overview.is_open("processes")
+                && self.overview.watching_bot().as_deref() == Some(bot.id.as_str())
+                && self.chats.get(&bot.session_id).is_some_and(|c| {
+                    c.processes
+                        .list
+                        .iter()
+                        .any(crate::model::processes::is_running)
+                })
+            {
+                return true;
+            }
         }
         if self
             .pairing_seconds_left(crate::model::auth::now_ms())
@@ -257,6 +268,7 @@ impl State {
             } => {
                 let refetch = if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.loading_processes = false;
+                    let requested_at = chat.processes_requested_at_ms.take();
                     if chat.processes_stale {
                         chat.processes_stale = false;
                         true
@@ -274,6 +286,11 @@ impl State {
                                 .filter(|p| p.status == "running")
                                 .map(crate::model::activity::BackgroundProcess::from_wire)
                                 .collect();
+                            crate::model::processes::merge_snapshot(
+                                &mut chat.processes,
+                                list,
+                                requested_at,
+                            );
                         }
                         false
                     }
@@ -283,6 +300,12 @@ impl State {
                 if refetch {
                     self.load_processes(&session_id);
                 }
+            }
+            Reply::ProcessLog { process_id, result } => {
+                self.process_log_loaded(&process_id, result);
+            }
+            Reply::ProcessKill { process_id, result } => {
+                self.process_log_killed(&process_id, result);
             }
             Reply::Messages {
                 session_id,

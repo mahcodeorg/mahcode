@@ -4,17 +4,24 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Minimal background process record carried by `process_started` / `process_finished`.
+/// Background process record carried by `process_started` / `process_finished` and `GET /processes`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct BackgroundProcessWire {
     pub id: String,
+    pub session_id: String,
+    pub engine: String,
     pub command: String,
+    pub cwd: Option<String>,
     pub status: String,
-    pub started_at: String,
-    pub tool_call_id: Option<String>,
-    pub detached: bool,
     pub exit_code: Option<i64>,
+    pub pid: Option<u32>,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    pub log_path: String,
+    pub killable: bool,
+    pub detached: bool,
+    pub tool_call_id: Option<String>,
 }
 
 /// What the app sends on `/api/ws`.
@@ -256,6 +263,12 @@ pub enum Event {
     ProcessFinished {
         session_id: String,
         process: BackgroundProcessWire,
+    },
+    ProcessOutput {
+        session_id: String,
+        process_id: String,
+        #[serde(default)]
+        tail: String,
     },
     BotContextUpdateStarted {
         session_id: String,

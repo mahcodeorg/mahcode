@@ -195,6 +195,7 @@ impl State {
         self.rail.reset();
         self.pictures.reset();
         self.viewer = None;
+        self.process_log = None;
         for item in self.attachments.values().flat_map(|a| &a.items) {
             self.composer_thumbs.evict(&item.id);
         }

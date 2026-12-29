@@ -18,12 +18,26 @@ pub fn view(
 ) -> El {
     let open = !folded;
     let proc_map = s.chat().map(|c| &c.process_by_call);
+    let session_id = s.chat_id();
+    let proc_list = s.chat().map(|c| c.processes.list.as_slice()).unwrap_or(&[]);
     let head_running_proc = (!open)
         .then(|| {
-            calls
-                .iter()
-                .filter_map(|c| proc_map.and_then(|m| m.get(&c.call.id)))
-                .find(|(status, _)| status == "running")
+            calls.iter().find_map(|c| {
+                let status = proc_map.and_then(|m| m.get(&c.call.id))?;
+                if status.0 == "running" {
+                    let open_target = session_id.as_ref().and_then(|sid| {
+                        let pid = proc_list
+                            .iter()
+                            .find(|p| p.tool_call_id.as_deref() == Some(c.call.id.as_str()))?
+                            .id
+                            .clone();
+                        Some((sid.clone(), pid))
+                    });
+                    Some((status, open_target))
+                } else {
+                    None
+                }
+            })
         })
         .flatten();
     let running = calls
@@ -99,7 +113,9 @@ pub fn view(
     let head_key = format!("line-{key}");
     let kept = head_key.clone();
     let toggle_key = key.to_owned();
-    let proc_label = head_running_proc.map(|(status, _)| super::process_chip::label(status, false));
+    let proc_label = head_running_proc
+        .as_ref()
+        .map(|((status, _), _)| super::process_chip::label(status, false));
     let a11y_label = match &proc_label {
         Some(lbl) => format!(
             "{sentence}, {lbl}, {chip_label}, {}",
@@ -110,9 +126,10 @@ pub fn view(
             if open { "expanded" } else { "collapsed" }
         ),
     };
-    let mut head = kit::focusable(row(), theme)
+    let head = kit::focusable(row(), theme)
         .key(head_key)
-        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
         .min_h(36.0)
         .px(12.0)
         .py(6.0)
@@ -138,19 +155,29 @@ pub fn view(
                 .truncate()
                 .grow(1.0),
         );
-    if let Some((status, exit_code)) = head_running_proc {
-        head = head.child(super::process_chip::view(
-            theme,
-            key,
-            status,
-            *exit_code,
-            narrow,
-            reduced_motion,
-        ));
-    }
-    let head = head
-        .child(chip)
-        .child(icons::view(chevron, 14.0, theme.faint));
+    let head = if let Some(((status, exit_code), open_target)) = head_running_proc {
+        // Keep the interactive process chip as a sibling so buttons never nest inside buttons.
+        row()
+            .w_full()
+            .pr(12.0)
+            .gap(8.0)
+            .center_y()
+            .child(head)
+            .child(super::process_chip::view_pressable(
+                theme,
+                key,
+                status,
+                *exit_code,
+                narrow,
+                reduced_motion,
+                open_target,
+            ))
+            .child(chip)
+            .child(icons::view(chevron, 14.0, theme.faint))
+    } else {
+        head.child(chip)
+            .child(icons::view(chevron, 14.0, theme.faint))
+    };
 
     let border_color = if failed > 0 {
         theme.danger.alpha(0.4)
@@ -188,6 +215,14 @@ pub fn view(
                     narrow,
                     reduced_motion,
                     proc_map.and_then(|m| m.get(&gc.call.id)),
+                    session_id.as_ref().and_then(|sid| {
+                        let pid = proc_list
+                            .iter()
+                            .find(|p| p.tool_call_id.as_deref() == Some(gc.call.id.as_str()))?
+                            .id
+                            .clone();
+                        Some((sid.clone(), pid))
+                    }),
                 )),
         );
     }

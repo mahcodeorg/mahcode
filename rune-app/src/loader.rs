@@ -83,6 +83,17 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             processes: source.processes(&session_id),
             session_id,
         },
+        Request::ProcessLog {
+            process_id,
+            tail_bytes,
+        } => Reply::ProcessLog {
+            result: source.process_log(&process_id, tail_bytes),
+            process_id,
+        },
+        Request::ProcessKill { process_id } => Reply::ProcessKill {
+            result: source.kill_process(&process_id),
+            process_id,
+        },
         Request::Messages { session_id, before } => {
             let page = source.messages(&session_id, before.as_deref());
             Reply::Messages {

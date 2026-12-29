@@ -378,6 +378,7 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
             icon: &icons::PLUG,
             title: "MCP servers",
             count: None,
+            extra: None,
             note: None,
             summary: Some(note),
         },

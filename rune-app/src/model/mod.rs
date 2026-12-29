@@ -7,6 +7,7 @@ mod activity_args_tests;
 #[cfg(test)]
 mod activity_tests;
 pub mod api;
+pub mod api_processes;
 pub mod app_prefs;
 pub mod attachments;
 pub mod auth;
@@ -29,6 +30,7 @@ pub mod picker;
 mod picker_tests;
 pub mod pictures;
 pub mod probes;
+pub mod processes;
 pub mod rail;
 pub mod relay;
 pub mod rows;

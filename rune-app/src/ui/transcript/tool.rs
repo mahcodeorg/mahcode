@@ -96,6 +96,17 @@ pub fn view(
         return card;
     }
     let process = s.chat().and_then(|c| c.process_by_call.get(&call.id));
+    let process_open = s.chat_id().and_then(|sid| {
+        let pid = s
+            .chat()?
+            .processes
+            .list
+            .iter()
+            .find(|p| p.tool_call_id.as_deref() == Some(call.id.as_str()))?
+            .id
+            .clone();
+        Some((sid, pid))
+    });
     let base = quiet_row(
         theme,
         key,
@@ -105,6 +116,7 @@ pub fn view(
         narrow,
         reduced_motion,
         process,
+        process_open,
     );
     if let Some(path) =
         crate::model::attachments::tool_preview_path(&call.tool_name, call.result.as_deref())
@@ -139,6 +151,7 @@ pub fn quiet_row(
     narrow: bool,
     reduced_motion: bool,
     process: Option<&(String, Option<i64>)>,
+    process_open: Option<(String, String)>,
 ) -> El {
     let is_running = running && call.result.is_none() && !call.is_error;
     let status_label = if call.is_error {
@@ -175,7 +188,15 @@ pub fn quiet_row(
     // Spoken in full even where the chip itself is short.
     let trailing_label = process.map(|(status, _)| super::process_chip::label(status, false));
     let trailing = process.map(|(status, exit_code)| {
-        super::process_chip::view(theme, key, status, *exit_code, narrow, reduced_motion)
+        super::process_chip::view_pressable(
+            theme,
+            key,
+            status,
+            *exit_code,
+            narrow,
+            reduced_motion,
+            process_open,
+        )
     });
     QuietLine {
         key,

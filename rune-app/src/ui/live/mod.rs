@@ -28,6 +28,8 @@ pub(super) struct After {
     /// The open overview's bot whose mailbox changed.
     mailbox: Option<String>,
     save: bool,
+    /// True when the batch changed anything that may be visible on screen.
+    changed: bool,
 }
 
 pub(super) fn now() -> String {
@@ -36,9 +38,21 @@ pub(super) fn now() -> String {
 
 impl State {
     pub fn live(&mut self, incoming: Incoming) {
+        let _ = self.live_changed(incoming);
+    }
+
+    /// Applies `incoming` and returns `true` when the window should redraw.
+    /// Quiet `process_output` updates for a hidden section or closed viewer return `false`.
+    pub fn live_changed(&mut self, incoming: Incoming) -> bool {
         match incoming {
-            Incoming::Up => self.connected(),
-            Incoming::Down => self.disconnected(),
+            Incoming::Up => {
+                self.connected();
+                true
+            }
+            Incoming::Down => {
+                self.disconnected();
+                true
+            }
             Incoming::Refused { status } => {
                 match status {
                     401 => self.auth = AuthState::TokenRejected,
@@ -50,13 +64,16 @@ impl State {
                     _ => {}
                 }
                 self.disconnected();
+                true
             }
             Incoming::Messages(messages) => {
                 let mut after = After::default();
                 for message in messages {
                     self.server(message, &mut after);
                 }
+                let changed = after.changed;
                 self.finish(after);
+                changed
             }
         }
     }
@@ -196,6 +213,14 @@ impl State {
     }
 
     fn server(&mut self, message: ServerMessage, after: &mut After) {
+        if !matches!(
+            &message,
+            ServerMessage::Pong
+                | ServerMessage::Other
+                | ServerMessage::Event(Event::ProcessOutput { .. })
+        ) {
+            after.changed = true;
+        }
         match message {
             ServerMessage::MessageAccepted { message_id } => self.accepted(&message_id, after),
             ServerMessage::SteerAccepted { steer_id } => {
@@ -293,7 +318,8 @@ impl State {
             | Event::SubagentSpawned { .. }
             | Event::SubagentCompleted { .. }
             | Event::ProcessStarted { .. }
-            | Event::ProcessFinished { .. }) => self.stream_event(ev, after),
+            | Event::ProcessFinished { .. }
+            | Event::ProcessOutput { .. }) => self.stream_event(ev, after),
             Event::QuestionRequested {
                 session_id,
                 call_id,

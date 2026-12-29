@@ -12,6 +12,8 @@ pub struct Head<'a> {
     pub title: &'a str,
     /// A small counter beside the title.
     pub count: Option<(String, Tone)>,
+    /// Extra badges or dots placed right after the count pill.
+    pub extra: Option<El>,
     /// A few words at the right, shown folded or not.
     pub note: Option<(String, Color)>,
     /// A line under the header, for a note too long to sit beside the title.
@@ -106,6 +108,9 @@ fn section_inner<M>(
     if let Some((count, tone)) = head.count {
         title = title.child(count_pill(theme, tone, &count));
     }
+    if let Some(extra) = head.extra {
+        title = title.child(extra);
+    }
     let (inline_summary, below_summary) = if compact {
         (head.summary, None)
     } else {
@@ -120,6 +125,7 @@ fn section_inner<M>(
                 .min_w(0.0),
         );
     }
+    let has_note = head.note.is_some();
     let mut note = row().grow(1.0).min_w(0.0).justify_end();
     if let Some((words, color)) = head.note {
         note = note.child(
@@ -134,9 +140,13 @@ fn section_inner<M>(
     } else {
         &icons::CHEVRON_RIGHT
     };
-    title = title
-        .child(note)
-        .child(icons::view(chevron, 13.0, theme.faint));
+    let chevron = icons::view(chevron, 13.0, theme.faint);
+    title = if has_note {
+        title.child(note).child(chevron)
+    } else {
+        // Without words the empty note would only add a gap and push the arrow out of line.
+        title.child(note.min_w(13.0).shrink_by(0.0).child(chevron))
+    };
     let mut header = row().w_full().center_y().child(title);
     if let Some(action) = action {
         header = header.child(
