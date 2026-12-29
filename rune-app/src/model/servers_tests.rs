@@ -6,8 +6,9 @@ use serde_json::json;
 
 use super::servers::{
     DEFAULT_SERVER_ID, DEFAULT_SERVER_NAME, DEFAULT_SERVER_URL, KeychainVault, MemoryVault,
-    SERVERS_BROKEN_FILE, ServerDraft, ServerList, TOKEN_TRANSPORT_MESSAGE, Token, TokenVault,
-    can_send_token, load, normalize_base_url, resolve_token, save, store_token, validate_draft,
+    SERVERS_BROKEN_FILE, SERVERS_FILE, ServerDraft, ServerList, TOKEN_TRANSPORT_MESSAGE, Token,
+    TokenVault, can_send_token, load, normalize_base_url, resolve_token, save, store_token,
+    validate_draft,
 };
 
 fn test_dir(label: &str) -> PathBuf {
@@ -129,6 +130,18 @@ fn broken_file_is_preserved_and_defaults_to_local() {
     assert!(!path.exists());
     let broken = dir.join(SERVERS_BROKEN_FILE);
     assert_eq!(std::fs::read_to_string(broken).unwrap(), "{ not valid json");
+}
+
+#[test]
+fn file_that_is_not_text_is_preserved_too() {
+    let dir = test_dir("not-text");
+    let path = dir.join(SERVERS_FILE);
+    std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+    assert_eq!(load(&path), ServerList::default());
+    assert_eq!(
+        std::fs::read(dir.join(SERVERS_BROKEN_FILE)).unwrap(),
+        [0xff, 0xfe, 0x00]
+    );
 }
 
 #[test]

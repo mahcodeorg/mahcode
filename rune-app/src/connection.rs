@@ -68,6 +68,13 @@ pub struct Connection {
     uploads_tx: Option<Sender<uploads::UploadCommand>>,
 }
 
+impl Connection {
+    /// The loader writes no more drafts; the caller makes the last save itself.
+    pub fn stop_saving(&self) {
+        self.stop_loader.store(true, Ordering::Release);
+    }
+}
+
 impl Drop for Connection {
     fn drop(&mut self) {
         self.stop_loader.store(true, Ordering::Release);

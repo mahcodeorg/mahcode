@@ -143,11 +143,8 @@ pub fn run_with_stop(
         }
         let reply = match requests.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(Request::Save(data)) => {
-                if stop.load(Ordering::Acquire) {
-                    return;
-                }
                 if let Some(path) = &saved
-                    && let Err(error) = store::save(path, &data)
+                    && let Err(error) = store::save_unless(path, &data, &stop)
                 {
                     eprintln!("could not save drafts to {}: {error}", path.display());
                 }

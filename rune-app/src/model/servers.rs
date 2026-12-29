@@ -210,15 +210,14 @@ pub fn path() -> Option<PathBuf> {
     Some(store::state_dir()?.join(SERVERS_FILE))
 }
 
-/// Loads `servers.json`. If missing, returns the single `Local` entry. If corrupt, preserves the
-/// broken file as `servers.json.broken` and returns the single `Local` entry.
+/// Loads `servers.json`. If missing, returns the single `Local` entry. If it can't be read, preserves the
+/// file as `servers.json.broken` and returns the single `Local` entry.
 pub fn load(path: &Path) -> ServerList {
-    let raw = match std::fs::read_to_string(path) {
-        Ok(raw) => raw,
+    let parsed: std::io::Result<ServerList> = match std::fs::read(path) {
+        Ok(raw) => serde_json::from_slice(&raw).map_err(Into::into),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ServerList::default(),
-        Err(_) => return ServerList::default(),
+        Err(e) => Err(e),
     };
-    let parsed: Result<ServerList, _> = serde_json::from_str(&raw);
     match parsed {
         Ok(mut list) => {
             if list.servers.is_empty() {

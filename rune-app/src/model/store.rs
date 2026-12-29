@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -77,7 +79,19 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(part, path)
 }
 
+/// One save at a time: the last one of a server that is being left must also land last.
+static SAVING: Mutex<()> = Mutex::new(());
+
 /// Writes through a temporary file, readable by this user only.
 pub fn save(path: &Path, saved: &Saved) -> std::io::Result<()> {
+    save_unless(path, saved, &AtomicBool::new(false))
+}
+
+/// Like [`save`], but writes nothing once `stop` is set.
+pub fn save_unless(path: &Path, saved: &Saved, stop: &AtomicBool) -> std::io::Result<()> {
+    let _one = SAVING.lock().unwrap_or_else(PoisonError::into_inner);
+    if stop.load(Ordering::Acquire) {
+        return Ok(());
+    }
     write_atomic(path, &serde_json::to_vec(saved)?)
 }

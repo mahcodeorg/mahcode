@@ -233,6 +233,18 @@ fn store_path_preserves_legacy_http_and_separates_https() {
 }
 
 #[test]
+fn nothing_is_saved_once_the_server_is_left() {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("servers-stop")
+        .join(format!("{}.json", uuid::Uuid::new_v4()));
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    store::save_unless(&path, &store::Saved::default(), &stop).unwrap();
+    assert!(!path.exists());
+    store::save(&path, &store::Saved::default()).unwrap();
+    assert!(path.exists());
+}
+
+#[test]
 fn switch_server_waits_for_pending_attachments_unless_forced() {
     let a = StubServer::start("bot-a", "Alpha", "sess-a");
     let b = StubServer::start("bot-b", "Beta", "sess-b");
@@ -277,11 +289,16 @@ fn switch_server_waits_for_pending_attachments_unless_forced() {
         stored: None,
         upload_id: None,
     });
+    // A failed one would be lost as well, so it counts.
+    let mut failed = chat_att.items[0].clone();
+    failed.id = "att-2".into();
+    failed.phase = UploadPhase::Failed("too large".into());
+    chat_att.items.push(failed);
     state.attachments.insert("sess-a".into(), chat_att);
 
     assert_eq!(
         state.switch_server("b"),
-        SwitchOutcome::PendingAttachments { count: 1 }
+        SwitchOutcome::PendingAttachments { count: 2 }
     );
     assert_eq!(state.active_server_id.as_deref(), Some("a"));
 
