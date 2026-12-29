@@ -22,8 +22,8 @@ pub fn view(
         .then(|| {
             calls
                 .iter()
-                .find_map(|c| proc_map.and_then(|m| m.get(&c.call.id)))
-                .filter(|(status, _)| status == "running")
+                .filter_map(|c| proc_map.and_then(|m| m.get(&c.call.id)))
+                .find(|(status, _)| status == "running")
         })
         .flatten();
     let running = calls
@@ -99,8 +99,7 @@ pub fn view(
     let head_key = format!("line-{key}");
     let kept = head_key.clone();
     let toggle_key = key.to_owned();
-    let proc_label =
-        head_running_proc.map(|(status, _)| super::process_chip::label(status, narrow));
+    let proc_label = head_running_proc.map(|(status, _)| super::process_chip::label(status, false));
     let a11y_label = match &proc_label {
         Some(lbl) => format!(
             "{sentence}, {lbl}, {chip_label}, {}",

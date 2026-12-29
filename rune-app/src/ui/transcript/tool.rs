@@ -172,7 +172,8 @@ pub fn quiet_row(
         })
     });
     let row_key = key.to_owned();
-    let trailing_label = process.map(|(status, _)| super::process_chip::label(status, narrow));
+    // Spoken in full even where the chip itself is short.
+    let trailing_label = process.map(|(status, _)| super::process_chip::label(status, false));
     let trailing = process.map(|(status, exit_code)| {
         super::process_chip::view(theme, key, status, *exit_code, narrow, reduced_motion)
     });

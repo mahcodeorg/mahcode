@@ -221,6 +221,7 @@ fn grouped_card_open_chip_on_row_closed_chip_in_head() {
         ),
         msg("a2", "assistant", "Done.", json!([]))
     ]);
+    // The finished one comes first: it must not hide the running one from the closed head.
     let procs = json!([{
         "id": "bp1",
         "command": "cargo watch -x check",
@@ -229,6 +230,14 @@ fn grouped_card_open_chip_on_row_closed_chip_in_head() {
         "tool_call_id": "c2",
         "detached": false,
         "exit_code": null
+    }, {
+        "id": "bp0",
+        "command": "cargo test --lib",
+        "status": "exited",
+        "started_at": "2026-03-01T09:00:00Z",
+        "tool_call_id": "c1",
+        "detached": false,
+        "exit_code": 0
     }]);
     let mut h = Harness::open("bgproc_group", msgs, procs, WIDE);
     h.open_all_turns();
@@ -252,9 +261,9 @@ fn grouped_card_open_chip_on_row_closed_chip_in_head() {
         _ => unreachable!(),
     };
 
-    // Open by default: chip is ONLY on c2's row, not in the group head.
+    // Open by default: chips are only on the rows, not in the group head.
     assert!(h.rt.find(&format!("proc-chip-{group_key}")).is_none());
-    assert!(h.rt.find(&format!("proc-chip-{k1}")).is_none());
+    assert!(h.rt.find(&format!("proc-chip-{k1}")).is_some());
     assert!(h.rt.find(&format!("proc-chip-{k2}")).is_some());
 
     // Close the card: chip appears in the head, before Done.
@@ -412,13 +421,14 @@ fn narrow_390_uses_short_running_label() {
     }]);
     let mut h = Harness::open("bgproc_narrow", msgs, procs, NARROW);
     h.open_all_turns();
-    let a11y = h.a11y();
+    let row = h
+        .first_row_key_matching(|k| matches!(k, RowKind::Tool { .. }))
+        .expect("tool row");
+    let chip = h.rect(&format!("proc-chip-{row}")).expect("chip");
     assert!(
-        !a11y.contains("background process · running"),
-        "narrow layout must not show full chip text: {a11y}"
+        chip[2] < 80.0,
+        "only the short word fits beside it: {chip:?}"
     );
-    assert!(
-        a11y.contains("(Done), running"),
-        "narrow layout must show short 'running' chip label: {a11y}"
-    );
+    // Read aloud in full, because "running" alone says nothing about what runs.
+    assert!(h.a11y().contains("(Done), background process · running"));
 }

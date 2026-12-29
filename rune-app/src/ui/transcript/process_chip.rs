@@ -5,7 +5,7 @@ use rune::{El, row, text};
 
 use crate::ui::kit::{self, Theme, radius};
 
-/// Spoken and visible text for a process chip.
+/// Text of a process chip; the spoken label always uses the full form.
 /// Narrow layouts keep only the short status word so the command retains room.
 pub fn label(status: &str, narrow: bool) -> String {
     if narrow {
