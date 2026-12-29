@@ -279,11 +279,7 @@ fn center_y(r: [f32; 4]) -> f32 {
 #[test]
 fn tab_labels_and_the_bots_dot_are_vertically_centred() {
     for (name, view, active) in [
-        (
-            "sidebar_tabs_center_projects",
-            None,
-            "sidebar-tab-projects",
-        ),
+        ("sidebar_tabs_center_projects", None, "sidebar-tab-projects"),
         ("sidebar_tabs_center_bots", Some("bots"), "sidebar-tab-bots"),
         (
             "sidebar_tabs_center_personal",
