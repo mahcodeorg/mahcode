@@ -6,8 +6,9 @@ use std::sync::mpsc::Sender;
 
 use rune::TextEdit;
 
-use super::time;
+use super::{overview, time};
 use crate::model::outbox::{Outbox, Outgoing, SendState};
+use crate::model::overview::store::Store;
 use crate::model::rows::{self, Delivery, Row};
 use crate::model::store::Saved;
 use crate::model::transcript::Transcript;
@@ -144,8 +145,14 @@ impl Default for Chat {
 }
 
 impl Chat {
-    pub(super) fn rebuild(&mut self, session_id: &str, bots: &[Bot], outbox: &Outbox) {
-        self.running = is_running(session_id, bots, outbox);
+    pub(super) fn rebuild(
+        &mut self,
+        session_id: &str,
+        bots: &[Bot],
+        outbox: &Outbox,
+        store: &Store,
+    ) {
+        self.running = is_running(session_id, bots, outbox, store);
         let mut delivery = HashMap::new();
         let mut waiting = Vec::new();
         let mut pending = 0;
@@ -208,9 +215,13 @@ impl Chat {
 }
 
 /// A turn is under way: the daemon says so, or a message that starts one is on its way.
-pub(super) fn is_running(session_id: &str, bots: &[Bot], outbox: &Outbox) -> bool {
-    bots.iter()
-        .any(|b| b.session_id == session_id && b.running())
+/// The bots list speaks for a bot's own chat, the overview for a session a bot manages.
+pub(super) fn is_running(session_id: &str, bots: &[Bot], outbox: &Outbox, store: &Store) -> bool {
+    let daemon = match bots.iter().find(|b| b.session_id == session_id) {
+        Some(bot) => bot.running(),
+        None => store.session(session_id).is_some_and(|s| s.running()),
+    };
+    daemon
         || outbox
             .of(session_id)
             .any(|m| !m.steer && m.state == SendState::Sending)
@@ -225,6 +236,9 @@ pub struct State {
     pub models: Vec<Model>,
     /// The selected bot's id.
     pub selected: Option<String>,
+    /// A session the selected bot manages, open instead of the bot's own chat. It is read only.
+    pub managed: Option<String>,
+    pub overview: overview::Overview,
     /// By session id.
     pub chats: HashMap<String, Chat>,
     /// Rows the person opened.
@@ -262,6 +276,8 @@ impl State {
             bot_order: Vec::new(),
             models: Vec::new(),
             selected: None,
+            managed: None,
+            overview: overview::Overview::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
             draft: TextEdit::default(),
@@ -290,22 +306,23 @@ impl State {
         self.bots.iter().find(|b| b.id == id)
     }
 
-    /// The session whose chat is open.
-    pub fn open_session_id(&self) -> Option<String> {
+    /// The selected bot's own session: where its draft, sending and Stop go.
+    pub fn own_session_id(&self) -> Option<String> {
         self.bot().map(|b| b.session_id.clone())
     }
 
+    /// The session whose transcript is in front.
+    pub fn chat_id(&self) -> Option<String> {
+        let own = self.own_session_id()?;
+        Some(self.managed.clone().unwrap_or(own))
+    }
+
     pub fn running(&self, session_id: &str) -> bool {
-        is_running(session_id, &self.bots, &self.outbox)
+        is_running(session_id, &self.bots, &self.outbox, &self.overview.store)
     }
 
     pub fn chat(&self) -> Option<&Chat> {
-        self.chats.get(&self.bot()?.session_id)
-    }
-
-    pub(super) fn chat_mut(&mut self) -> Option<&mut Chat> {
-        let session_id = self.open_session_id()?;
-        self.chats.get_mut(&session_id)
+        self.chats.get(&self.chat_id()?)
     }
 
     pub fn retry(&mut self) {
@@ -328,7 +345,7 @@ impl State {
             drafts: self.drafts.clone().into_iter().collect(),
             outbox: self.outbox.items.clone(),
         };
-        if let Some(session_id) = self.open_session_id() {
+        if let Some(session_id) = self.own_session_id() {
             saved.drafts.insert(session_id, self.draft.text.clone());
         }
         saved.drafts.retain(|_, text| !text.is_empty());
@@ -337,7 +354,7 @@ impl State {
 
     /// Parks the open chat's draft and takes up `session_id`'s.
     fn swap_draft(&mut self, session_id: Option<&str>) {
-        if let Some(open) = self.open_session_id() {
+        if let Some(open) = self.own_session_id() {
             self.drafts.insert(open, self.draft.text.clone());
         }
         let text = session_id.and_then(|id| self.drafts.remove(id));
@@ -351,7 +368,10 @@ impl State {
         };
         let (session_id, private) = (bot.session_id.clone(), bot.private);
         let opened = self.selected.as_deref() != Some(bot_id);
+        let was_managed = self.managed.take().is_some();
         if opened {
+            self.overview.list_open = false;
+            self.overview.deleting = None;
             self.swap_draft(Some(&session_id));
             self.selected = Some(bot_id.to_owned());
         }
@@ -380,9 +400,45 @@ impl State {
             chat.error = None;
             self.reload(&session_id);
         }
-        if opened {
+        if opened || was_managed {
             self.watch();
             self.mark_read_if_unread();
+        }
+    }
+
+    /// Opens a managed session over the bot's chat, which keeps its place underneath.
+    pub fn open_managed(&mut self, session_id: &str) {
+        let Some(private) = self.overview.store.session(session_id).map(|s| s.private) else {
+            return;
+        };
+        self.overview.list_open = false;
+        // A panel over the chat would hide what was asked for.
+        self.overview.set_open(overview::Place::Over, false);
+        self.managed = Some(session_id.to_owned());
+        // A private chat is never asked for.
+        if !private {
+            self.read_chat(session_id);
+        }
+        self.watch();
+    }
+
+    /// Back to the bot.
+    pub fn close_managed(&mut self) {
+        self.managed = None;
+        self.watch();
+        self.mark_read_if_unread();
+    }
+
+    /// Reads a chat's latest page; what is loaded shows meanwhile.
+    pub(super) fn read_chat(&mut self, session_id: &str) {
+        let chat = self.chats.entry(session_id.to_owned()).or_default();
+        chat.error = None;
+        self.reload(session_id);
+    }
+
+    pub fn reload_chat(&mut self) {
+        if let Some(id) = self.chat_id() {
+            self.read_chat(&id);
         }
     }
 
@@ -406,15 +462,18 @@ impl State {
     pub fn deselect(&mut self) {
         self.swap_draft(None);
         self.selected = None;
+        self.managed = None;
         self.watch();
     }
 
     /// Asks for the page before the oldest loaded message, once at a time.
     pub fn load_older(&mut self) -> bool {
-        let Some(session_id) = self.open_session_id() else {
-            return false;
-        };
-        let Some(chat) = self.chats.get_mut(&session_id) else {
+        self.chat_id().is_some_and(|id| self.load_older_of(&id))
+    }
+
+    /// The same for one chat: the bot's stays laid out under a managed session.
+    pub(super) fn load_older_of(&mut self, session_id: &str) -> bool {
+        let Some(chat) = self.chats.get_mut(session_id) else {
             return false;
         };
         if chat.loading || !chat.loaded || chat.error.is_some() || !chat.transcript.has_more {
@@ -422,13 +481,16 @@ impl State {
         }
         let before = chat.transcript.oldest_id().map(str::to_owned);
         chat.loading = true;
-        self.ask(Request::Messages { session_id, before });
+        self.ask(Request::Messages {
+            session_id: session_id.to_owned(),
+            before,
+        });
         true
     }
 
     /// Retries an older page that failed.
     pub fn retry_older(&mut self) {
-        if let Some(chat) = self.chat_mut() {
+        if let Some(chat) = self.chat_id().and_then(|id| self.chats.get_mut(&id)) {
             chat.error = None;
         }
         self.load_older();
@@ -443,27 +505,32 @@ impl State {
             .map(|b| b.id.clone())
         {
             self.select(&id);
+        } else {
+            self.open_managed(session_id);
         }
     }
 
     pub(super) fn rebuild(&mut self, session_id: &str) {
         if let Some(chat) = self.chats.get_mut(session_id) {
-            chat.rebuild(session_id, &self.bots, &self.outbox);
+            chat.rebuild(session_id, &self.bots, &self.outbox, &self.overview.store);
         }
     }
 
     /// Rebuilds the chats whose running state is no longer what their rows were built from.
     pub(super) fn settle_running(&mut self) {
         for (session_id, chat) in &mut self.chats {
-            if chat.loaded && chat.running != is_running(session_id, &self.bots, &self.outbox) {
-                chat.rebuild(session_id, &self.bots, &self.outbox);
+            let store = &self.overview.store;
+            if chat.loaded
+                && chat.running != is_running(session_id, &self.bots, &self.outbox, store)
+            {
+                chat.rebuild(session_id, &self.bots, &self.outbox, store);
             }
         }
     }
 
     /// Opens or folds a turn's steps.
     pub fn toggle_turn(&mut self, fold: &str) {
-        let Some(session_id) = self.open_session_id() else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
         if let Some(chat) = self.chats.get_mut(&session_id)
@@ -539,7 +606,8 @@ impl State {
     }
 
     fn page(&mut self, session_id: String, before: Option<String>, page: Result<Page, String>) {
-        let running = is_running(&session_id, &self.bots, &self.outbox);
+        let running = self.running(&session_id);
+        let own = self.bots.iter().any(|b| b.session_id == session_id);
         let Some(chat) = self.chats.get_mut(&session_id) else {
             return;
         };
@@ -548,7 +616,10 @@ impl State {
         match page {
             // A failed re-read leaves what is shown; the offline note says why.
             Err(error) if before.is_none() && chat.loaded => {
-                self.bots_error = Some(error);
+                // A managed session can be gone while the daemon is fine.
+                if own {
+                    self.bots_error = Some(error);
+                }
                 return;
             }
             Err(error) => chat.error = Some(error),

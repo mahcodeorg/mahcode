@@ -53,6 +53,8 @@ pub struct Bot {
     /// The chat is being summarized for a model switch.
     #[serde(deserialize_with = "nullable")]
     pub summarizing: bool,
+    #[serde(flatten)]
+    pub details: super::overview::types::BotDetails,
 }
 
 impl Bot {

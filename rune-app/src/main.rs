@@ -6,6 +6,7 @@ use std::sync::mpsc;
 
 use mahcode_app::loader;
 use mahcode_app::model::api::Client;
+use mahcode_app::model::overview::worker;
 use mahcode_app::model::socket::Socket;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::store;
@@ -88,6 +89,8 @@ fn main() {
         }
     }
 
+    let (command, commands) = mpsc::channel();
+    state.overview.connect(command);
     // Saved responses and an asked-for chat are read before the first frame, so a headless
     // snapshot shows them.
     if daemon.is_none() || bot.is_some() {
@@ -104,11 +107,23 @@ fn main() {
             }
         }
         loader::serve_pending(&mut state, &requests, &source);
+        if matches!(source, Source::Fixtures(_))
+            && let Some(id) = state.selected.clone()
+        {
+            state.overview_shown(&id);
+            ui::overview::serve_pending(&mut state, &commands, &source);
+        }
     } else {
         state.retry();
     }
 
     let handle = app.handle();
+    let (panel, overview_source) = (app.handle(), source.clone());
+    std::thread::spawn(move || {
+        worker::run(overview_source, commands, move |message| {
+            panel.update(move |state: &mut State, _| state.apply_overview(message));
+        });
+    });
     std::thread::spawn(move || {
         loader::run(source, requests, saved, move |reply| {
             handle.update(move |state: &mut State, _| state.apply(reply));

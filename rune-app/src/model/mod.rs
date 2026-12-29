@@ -5,6 +5,7 @@ pub mod cards;
 pub mod mail;
 pub mod model_label;
 pub mod outbox;
+pub mod overview;
 pub mod rows;
 pub mod socket;
 pub mod source;

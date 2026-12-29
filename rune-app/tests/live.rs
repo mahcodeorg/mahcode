@@ -5,6 +5,9 @@ use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 
 use mahcode_app::model::outbox::SendState;
+use mahcode_app::model::overview::api::{Data, Want};
+use mahcode_app::model::overview::types::Session;
+use mahcode_app::model::overview::worker::{Command as Ask, Message as Answer};
 use mahcode_app::model::rows::{Delivery, RowKind};
 use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::types::{Bot, Message, Page, Role};
@@ -466,4 +469,87 @@ fn a_draft_is_kept_per_chat() {
     app.state.draft = rune::TextEdit::new("another");
     app.state.select("b1");
     assert_eq!(app.state.draft.text, "half a thought");
+}
+
+#[test]
+fn nothing_can_be_sent_while_a_managed_session_is_open() {
+    let mut app = App::new("idle");
+    let (ask, asked) = mpsc::channel();
+    app.state.overview.connect(ask);
+    let session = Session {
+        id: "m1".into(),
+        owner_session_id: Some("s1".into()),
+        status: "running".into(),
+        ..Session::default()
+    };
+    app.state.apply_overview(Answer::Fetched(
+        Want::Sessions,
+        Ok(Data::Sessions(vec![session])),
+    ));
+    app.state.draft = rune::TextEdit::new("For the bot only.");
+    app.state.open_managed("m1");
+    assert_eq!(
+        app.commands(),
+        [Command::Watch {
+            session_ids: vec!["s1".into(), "m1".into()]
+        }]
+    );
+    app.state.apply(Reply::Messages {
+        session_id: "m1".into(),
+        before: None,
+        page: Ok(Page {
+            messages: vec![message("mu", Role::User, "Prune the roses.")],
+            has_more: false,
+        }),
+    });
+
+    app.hear(&[
+        event(
+            "token_delta",
+            json!({"session_id": "m1", "message_id": "ma", "delta": "Pruning."}),
+        ),
+        event(
+            "waiting_messages_changed",
+            json!({"session_id": "m1", "taken": [],
+                   "messages": [{"id": "w1", "content": "Also the hedge.", "can_force": true}]}),
+        ),
+    ]);
+    assert_eq!(app.state.chats["m1"].transcript.messages.len(), 2);
+    assert_eq!(app.state.chats["s1"].transcript.messages.len(), 2);
+    assert!(
+        app.state.chats["m1"].waiting.is_empty(),
+        "nothing to act on"
+    );
+
+    app.state.send();
+    app.state.stop();
+    app.state.force_send("w1");
+    app.state.take_back("w1");
+    assert_eq!(app.commands(), []);
+    assert!(app.state.outbox.items.is_empty());
+    assert_eq!(app.state.draft.text, "For the bot only.");
+
+    asked.try_iter().for_each(drop);
+    app.hear(&[event(
+        "session_status_changed",
+        json!({"session_id": "m1", "status": "idle"}),
+    )]);
+    assert!(
+        asked
+            .try_iter()
+            .any(|c| matches!(c, Ask::Fetch(Want::Sessions))),
+        "the panel hears of it at once"
+    );
+
+    app.state.close_managed();
+    assert_eq!(
+        app.commands(),
+        [Command::Watch {
+            session_ids: vec!["s1".into()]
+        }]
+    );
+    app.state.send();
+    assert!(
+        matches!(app.commands().pop(), Some(Command::SendMessage { session_id, .. }) if session_id == "s1")
+    );
 }

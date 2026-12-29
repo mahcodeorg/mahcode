@@ -1,0 +1,162 @@
+//! The bot overview beside a chat: what of it the app holds, and where it stands in the window.
+
+mod actions;
+mod dialogs;
+mod lists;
+mod panel;
+mod sections;
+pub mod session_view;
+
+use std::collections::HashSet;
+use std::sync::mpsc::{Receiver, Sender};
+
+use rune::TextEdit;
+
+pub use dialogs::view as dialogs;
+pub use panel::view as panel;
+
+use super::State;
+use crate::model::overview::api;
+use crate::model::overview::store::Store;
+use crate::model::overview::worker::{Command, Message};
+use crate::model::source::Source;
+
+/// The panel's width when it stands beside the chat or lies over it.
+pub const WIDTH: f32 = 340.0;
+/// The chat keeps at least this much beside the panel; in less room the panel lies over it.
+pub const MIN_CHAT: f32 = 520.0;
+
+/// How the panel stands in a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// A column beside the chat.
+    Beside,
+    /// Over the chat's right edge.
+    Over,
+    /// The whole window, on a phone.
+    Page,
+}
+
+pub fn place(width: f32, narrow: bool) -> Place {
+    if narrow {
+        Place::Page
+    } else if width - super::sidebar::WIDTH >= MIN_CHAT + WIDTH {
+        Place::Beside
+    } else {
+        Place::Over
+    }
+}
+
+/// A delete waiting for its answer.
+pub struct Deleting {
+    pub session_id: String,
+    pub title: String,
+    pub busy: bool,
+    pub error: Option<String>,
+}
+
+pub struct Overview {
+    pub store: Store,
+    commands: Option<Sender<Command>>,
+    /// Whether the panel beside the chat is open.
+    beside_open: bool,
+    /// Whether the panel over the chat, or as a page, is open.
+    over_open: bool,
+    /// Folded sections; MCP servers start folded, as on the web.
+    folded: HashSet<&'static str>,
+    /// Every MCP server is listed, not only the first few.
+    pub mcp_all: bool,
+    /// The MCP server whose detail is shown.
+    pub mcp_open: Option<String>,
+    /// The full list of managed sessions.
+    pub list_open: bool,
+    pub query: TextEdit,
+    pub deleting: Option<Deleting>,
+    pub stopping: HashSet<String>,
+    pub compacting: HashSet<String>,
+    pub checking_mail: HashSet<String>,
+    /// What the last action of a bot said, and whether it failed.
+    pub said: Option<(String, String, bool)>,
+    /// The bot the open panel is about.
+    watching: Option<String>,
+    /// Sessions whose MCP servers are to be discovered once the remembered list arrives.
+    discover: HashSet<String>,
+}
+
+impl Default for Overview {
+    fn default() -> Overview {
+        Overview {
+            store: Store::default(),
+            commands: None,
+            beside_open: true,
+            over_open: false,
+            folded: HashSet::from(["mcp"]),
+            mcp_all: false,
+            mcp_open: None,
+            list_open: false,
+            query: TextEdit::default(),
+            deleting: None,
+            stopping: HashSet::new(),
+            compacting: HashSet::new(),
+            checking_mail: HashSet::new(),
+            said: None,
+            watching: None,
+            discover: HashSet::new(),
+        }
+    }
+}
+
+/// Answers everything the panel has asked so far on this thread: for fixtures and tests.
+pub fn serve_pending(state: &mut State, commands: &Receiver<Command>, source: &Source) {
+    while let Ok(command) = commands.try_recv() {
+        match command {
+            Command::Fetch(want) => {
+                let result = api::fetch(source, &want);
+                state.apply_overview(Message::Fetched(want, result));
+            }
+            Command::Act(act) => {
+                let result = api::run(source, &act);
+                state.apply_overview(Message::Done(act, result));
+            }
+            Command::Watch(_) => {}
+        }
+    }
+}
+
+impl Overview {
+    /// Where reads and actions are sent; without it the panel asks for nothing.
+    pub fn connect(&mut self, commands: Sender<Command>) {
+        self.commands = Some(commands);
+    }
+
+    fn send(&self, command: Command) {
+        // The worker outlives the window; a failed send only happens while quitting.
+        if let Some(commands) = &self.commands {
+            let _ = commands.send(command);
+        }
+    }
+
+    pub fn open_in(&self, place: Place) -> bool {
+        match place {
+            Place::Beside => self.beside_open,
+            Place::Over | Place::Page => self.over_open,
+        }
+    }
+
+    pub fn set_open(&mut self, place: Place, open: bool) {
+        match place {
+            Place::Beside => self.beside_open = open,
+            Place::Over | Place::Page => self.over_open = open,
+        }
+    }
+
+    pub fn is_open(&self, section: &str) -> bool {
+        !self.folded.contains(section)
+    }
+
+    pub fn fold(&mut self, section: &'static str) {
+        if !self.folded.remove(section) {
+            self.folded.insert(section);
+        }
+    }
+}

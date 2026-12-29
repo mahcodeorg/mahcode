@@ -1,8 +1,11 @@
 # mahcode native app (experiment)
 
 A first version of a native Linux app built with [Rune](https://github.com/anomalyco/rune), to
-judge how it looks and feels next to the web UI. It has the bots list and each bot's chat: sending, live replies over `/api/ws`, Stop, and a
-composer. Questions and permission requests are shown, and answered in the web app.
+judge how it looks and feels next to the web UI. It shows the bots list, each bot's chat and the
+bot overview beside it. In a chat there are live replies over `/api/ws`, sending, Stop and a
+composer; questions and permission requests are shown, and answered in the web app. From the
+overview a person can stop, delete, compact and check the mailbox. A session a bot manages is
+read only.
 
 ```sh
 cd rune-app
@@ -21,6 +24,13 @@ Also optional: `ui-state.json` (bot order), `models.json` (model names) and `git
 A window that talks to a daemon keeps drafts and unconfirmed messages in
 `~/.local/state/mahcode-app/<host>.json`, and marks the open chat read while it has the focus. A
 run without a window does neither.
+
+The overview reads `sessions.json`, `models.json`, `utility.json`, `telegram.json`,
+`automations_<bot id>.json`, `context_<bot id>.json`, `mailbox_<bot id>.json`,
+`blocked_<bot id>.json`, `mcp_<session id>.json` and `quota_<provider>.json`, each the body of the
+matching `GET`. A missing file reads as empty; `<name>.error` holds the message of a failed read.
+Actions are refused on saved responses.
+
 Keep real chats out of the repository.
 
 `demo/` is made-up data with every card (`--bot Cards`) and every Markdown element
@@ -46,12 +56,17 @@ cargo run -- --fixtures <dir> --bot "Name" --snap shot.png --settle --size 1200x
 - `src/loader.rs` — runs the reads off the UI thread.
 - `src/ui/state.rs` — the app state; `live.rs` applies what the daemon pushes and `send.rs` sends,
   retries and stops. All of it is keyed by session id.
+- `src/model/overview/` — what the overview reads and does. `store.rs` holds it, and
+  `Store::apply` is the one way fresh data gets in. Live events ask for the sessions early;
+  the open panel also polls (`ui/overview/actions.rs`).
+- `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
+  stays laid out under that view; hiding it moved its scroll place.
 - `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app
   state. Colours, spacing, radii and type sizes live in `kit/theme.rs`, which carries the colours of
   `frontend/src/index.css`.
 - `src/ui/transcript/` — maps transcript rows onto the kit. Which card a message gets follows
   `frontend/src/components/session/Transcript.tsx`.
-- `src/ui/gallery.rs` — the `--gallery` page.
+- `src/ui/gallery.rs`, `gallery/` — the `--gallery` page.
 
 Avatars are bundled from `frontend/src/assets/`.
 

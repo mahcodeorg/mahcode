@@ -16,6 +16,8 @@ struct After {
     /// Chats to read again.
     reload: HashSet<String>,
     bots: bool,
+    /// The overview's list of sessions changed.
+    sessions: bool,
     save: bool,
 }
 
@@ -38,13 +40,24 @@ impl State {
         }
     }
 
-    /// Tells the daemon which chat to stream.
+    /// The chats on screen that may be read: the bot's, and a managed one in front of it.
+    fn watched(&self) -> Vec<String> {
+        let own = self.bot().filter(|b| !b.private);
+        let managed = self.managed.as_ref().filter(|id| {
+            let session = self.overview.store.session(id);
+            session.is_some_and(|s| !s.private)
+        });
+        own.map(|b| b.session_id.clone())
+            .into_iter()
+            .chain(managed.cloned())
+            .collect()
+    }
+
+    /// Tells the daemon which chats to stream.
     pub(super) fn watch(&self) {
         if let Some(link) = &self.link {
-            let open = self.open_session_id();
-            let private = self.bot().is_some_and(|b| b.private);
             link(Command::Watch {
-                session_ids: open.into_iter().filter(|_| !private).collect(),
+                session_ids: self.watched(),
             });
         }
     }
@@ -59,16 +72,15 @@ impl State {
         // Events were missed: read again what they would have said.
         self.ask(Request::Bots);
         self.ask(Request::BotOrder);
-        let open = self.open_session_id();
         for chat in self.chats.values_mut() {
             // The daemon sends what still waits again, for the chat it watches.
             chat.waiting.clear();
             chat.retrying = None;
             chat.stopping = false;
         }
-        if let Some(open) = open {
-            self.rebuild(&open);
-            self.reload(&open);
+        for session_id in self.watched() {
+            self.rebuild(&session_id);
+            self.reload(&session_id);
         }
     }
 
@@ -77,7 +89,7 @@ impl State {
         self.lost = true;
         self.outbox.disconnected();
         for (session_id, chat) in &mut self.chats {
-            chat.rebuild(session_id, &self.bots, &self.outbox);
+            chat.rebuild(session_id, &self.bots, &self.outbox, &self.overview.store);
         }
         self.save();
     }
@@ -85,6 +97,9 @@ impl State {
     fn finish(&mut self, after: After) {
         if after.bots {
             self.ask(Request::Bots);
+        }
+        if after.sessions {
+            self.overview_sessions_changed();
         }
         for session_id in &after.rebuild {
             if let Some(chat) = self.chats.get_mut(session_id) {
@@ -136,7 +151,8 @@ impl State {
                 after.reload.extend(session_ids);
             }
             ServerMessage::Error { message } => {
-                let Some(open) = self.open_session_id() else {
+                // It answers a command, and commands only name the bot's own session.
+                let Some(open) = self.own_session_id() else {
                     return;
                 };
                 for m in &mut self.outbox.items {
@@ -298,6 +314,7 @@ impl State {
                 after.bots |= self.bot_of(&session_id).is_some();
             }
             Event::SessionStatusChanged { session_id, status } => {
+                after.sessions = true;
                 let running = status == "running";
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.stopping = false;
@@ -392,7 +409,9 @@ impl State {
                 for id in &taken {
                     self.accepted(id, after);
                 }
-                if let Some(chat) = self.chats.get_mut(&session_id) {
+                // A managed session is read only: nothing of its queue is offered.
+                let own = self.bot_of(&session_id).is_some();
+                if let Some(chat) = self.chats.get_mut(&session_id).filter(|_| own) {
                     for entry in chat.waiting.iter().filter(|m| taken.contains(&m.id)) {
                         if !chat.transcript.contains(&entry.id) {
                             let mut message =
@@ -465,10 +484,14 @@ impl State {
             Event::SessionRenamed { session_id }
             | Event::SessionDeleted { session_id }
             | Event::SessionAttentionChanged { session_id } => {
+                after.sessions = true;
                 after.bots |= self.bot_of(&session_id).is_some();
             }
             // A new bot comes with a new session.
-            Event::SessionCreated { .. } => after.bots = true,
+            Event::SessionCreated { .. } => {
+                after.bots = true;
+                after.sessions = true;
+            }
             Event::BotAccessChanged { session_id } => {
                 after.bots = true;
                 if let Some(bot) = self.bots.iter().find(|b| b.session_id == session_id) {

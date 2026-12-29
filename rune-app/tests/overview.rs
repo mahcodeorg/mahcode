@@ -1,0 +1,280 @@
+//! The bot overview in Rune's headless runtime, with made-up bots and sessions. Nothing is sent
+//! anywhere: actions are caught on their channel and answered by the test.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
+
+use mahcode_app::loader;
+use mahcode_app::model::overview::api::{self, Act, Outcome, Refusal};
+use mahcode_app::model::overview::worker::{Command, Message};
+use mahcode_app::model::source::Source;
+use mahcode_app::ui::{self, Request, State};
+use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
+use serde_json::{Value, json};
+
+const WIDE: (f32, f32) = (1440.0, 900.0);
+const MEDIUM: (f32, f32) = (1000.0, 800.0);
+const PHONE: (f32, f32) = (390.0, 760.0);
+
+fn messages(prefix: &str) -> Value {
+    (0..40)
+        .map(|i| {
+            json!({
+                "id": format!("{prefix}{i:02}"),
+                "role": if i % 2 == 0 { "user" } else { "assistant" },
+                "content": format!("Message {i}.\n\nA second paragraph, so rows are tall."),
+                "created_at": "2026-03-01T10:00:00Z"
+            })
+        })
+        .collect()
+}
+
+fn fixtures(name: &str) -> Source {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |file: &str, body: Value| {
+        std::fs::write(dir.join(file), body.to_string()).unwrap();
+    };
+    write(
+        "bots.json",
+        json!([{"id": "b1", "session_id": "s1", "name": "Gardener", "icon": "avatar:201",
+                "status": "idle", "selected_model": "example/model"}]),
+    );
+    write("m_s1.json", messages("m"));
+    write("m_done.json", messages("d"));
+    write(
+        "sessions.json",
+        json!([
+            {"id": "done", "owner_session_id": "s1", "title": "Water the ferns",
+             "status": "completed", "updated_at": "2026-03-01T10:00:00Z"},
+            {"id": "busy", "owner_session_id": "s1", "title": "Prune the roses",
+             "status": "running", "updated_at": "2026-03-01T11:00:00Z"}
+        ]),
+    );
+    Source::Fixtures(dir)
+}
+
+struct Harness {
+    rt: Runtime<State>,
+    requests: Receiver<Request>,
+    commands: Receiver<Command>,
+    source: Source,
+    /// Actions asked for, and the last watch list's length.
+    acts: Vec<Act>,
+    watched: Option<usize>,
+}
+
+impl Harness {
+    fn new(name: &str, size: (f32, f32)) -> Harness {
+        let source = fixtures(name);
+        let (send, requests) = mpsc::channel();
+        let (command, commands) = mpsc::channel();
+        let mut state = State::new(source.name(), send);
+        state.overview.connect(command);
+        state.retry();
+        loader::serve_pending(&mut state, &requests, &source);
+        let spec = AppSpec::without_init("test", size, ui::view);
+        let rt = App::new(spec)
+            .init(move || state)
+            .headless_runtime(size, Env::new(true, 1.0));
+        let mut harness = Harness {
+            rt,
+            requests,
+            commands,
+            source,
+            acts: Vec::new(),
+            watched: None,
+        };
+        harness.serve();
+        harness.click("bot-b1");
+        harness
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..90 {
+            self.rt.frame(1.0 / 60.0);
+        }
+    }
+
+    /// Answers reads until nothing more is asked; actions are only noted.
+    fn serve(&mut self) {
+        for _ in 0..5 {
+            self.settle();
+            for request in self.requests.try_iter().collect::<Vec<_>>() {
+                if let Some(reply) = loader::fetch(&self.source, request) {
+                    self.rt.update(|state, _| state.apply(reply));
+                }
+            }
+            for command in self.commands.try_iter().collect::<Vec<_>>() {
+                match command {
+                    Command::Fetch(want) => {
+                        let result = api::fetch(&self.source, &want);
+                        self.rt.update(|state, _| {
+                            state.apply_overview(Message::Fetched(want, result));
+                        });
+                    }
+                    Command::Act(act) => self.acts.push(act),
+                    Command::Watch(list) => self.watched = Some(list.len()),
+                }
+            }
+        }
+    }
+
+    fn click(&mut self, key: &str) {
+        self.rt.click(key);
+        self.serve();
+    }
+
+    fn answer(&mut self, act: Act, result: Result<Outcome, Refusal>) {
+        self.rt
+            .update(|state, _| state.apply_overview(Message::Done(act, result)));
+        self.serve();
+    }
+
+    /// The laid-out left, top, width and height of an element on screen.
+    fn rect(&self, key: &str) -> Option<[f32; 4]> {
+        // A hidden element is still found, with no size.
+        self.rt
+            .presented(key)
+            .map(|(r, _)| [r[0], r[1], r[2], r[3]])
+            .filter(|r| r[2] > 0.0)
+    }
+}
+
+#[test]
+fn a_wide_window_has_the_panel_beside_the_chat_and_can_close_it() {
+    let mut h = Harness::new("o-wide", WIDE);
+    let panel = h.rect("overview-b1").expect("open from the start");
+    let chat = h.rect("chat-s1").unwrap();
+    assert!(chat[0] + chat[2] <= panel[0] + 0.5, "{chat:?} {panel:?}");
+    assert!(h.watched.is_some_and(|n| n > 0), "kept current while shown");
+
+    h.click("overview-toggle");
+    assert!(h.rect("overview-b1").is_none());
+    assert_eq!(h.watched, Some(0), "no polling while closed");
+    assert!(h.rect("chat-s1").unwrap()[2] > chat[2]);
+}
+
+#[test]
+fn a_medium_window_lays_the_panel_over_the_chat() {
+    let mut h = Harness::new("o-medium", MEDIUM);
+    assert!(h.rect("overview-b1").is_none(), "closed from the start");
+    let before = h.rect("chat-s1").unwrap();
+    h.click("overview-toggle");
+    let panel = h.rect("overview-b1").expect("opened");
+    assert_eq!(h.rect("chat-s1").unwrap(), before, "the chat stays put");
+    assert!(panel[0] < before[0] + before[2]);
+    h.click("overview-collapse");
+    assert!(h.rect("overview-b1").is_none());
+}
+
+#[test]
+fn a_phone_shows_the_panel_as_a_page_with_a_way_back() {
+    let mut h = Harness::new("o-phone", PHONE);
+    h.click("overview-toggle");
+    assert_eq!(h.rect("overview-b1").unwrap()[2], PHONE.0);
+    assert!(h.rect("chat-s1").is_none());
+    h.click("overview-back");
+    assert!(h.rect("chat-s1").is_some());
+}
+
+#[test]
+fn a_section_folds_and_stays_folded_without_moving_the_chat() {
+    let mut h = Harness::new("o-fold", WIDE);
+    let chat = h.rect("chat-s1").unwrap();
+    let open = h.rect("section-sessions").unwrap()[3];
+    h.click("section-sessions-head");
+    let folded = h.rect("section-sessions").unwrap()[3];
+    assert!(folded < open - 40.0, "{open} {folded}");
+    assert_eq!(h.rect("chat-s1").unwrap(), chat);
+    h.click("overview-toggle");
+    h.click("overview-toggle");
+    assert_eq!(h.rect("section-sessions").unwrap()[3], folded, "remembered");
+}
+
+#[test]
+fn a_session_opens_and_back_returns_to_the_same_place() {
+    let mut h = Harness::new("o-open", WIDE);
+    let (x, y) = h.rt.find("chat-s1").unwrap();
+    h.rt.wheel(x, y, 600.0);
+    h.settle();
+    let anchor = (0..40)
+        .map(|i| format!("m{i:02}"))
+        .find(|key| h.rect(key).is_some_and(|r| r[1] > 100.0))
+        .expect("a message is visible");
+    let before = h.rect(&anchor).unwrap();
+
+    h.click("session-done");
+    assert_eq!(h.rt.state.managed.as_deref(), Some("done"));
+    assert!(h.rect("chat-done").is_some());
+
+    h.click("session-back");
+    assert!(h.rt.state.managed.is_none());
+    let after = h.rect(&anchor).expect("still mounted");
+    assert!((after[1] - before[1]).abs() < 1.0, "{before:?} {after:?}");
+}
+
+#[test]
+fn the_composer_under_a_managed_session_is_out_of_reach() {
+    let mut h = Harness::new("o-composer", WIDE);
+    h.click("session-done");
+    assert!(h.rect("draft").is_some(), "the bot's chat stays laid out");
+    h.rt.click("draft");
+    h.rt.ime(Ime::Commit("For whom?".into()));
+    h.rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    h.serve();
+    assert!(h.rt.state.draft.text.is_empty(), "nothing was typed");
+    assert!(h.rt.state.outbox.items.is_empty());
+}
+
+#[test]
+fn stop_is_sent_for_the_click_and_a_refusal_is_shown() {
+    let mut h = Harness::new("o-stop", WIDE);
+    assert!(h.acts.is_empty(), "nothing is done unasked");
+    h.click("stop-busy");
+    assert_eq!(h.acts, [Act::Stop("busy".into())]);
+    assert!(h.rt.state.overview.stopping.contains("busy"));
+    h.answer(
+        Act::Stop("busy".into()),
+        Err(Refusal {
+            status: 500,
+            message: "no".into(),
+        }),
+    );
+    assert!(h.rt.state.overview.stopping.is_empty());
+    let said = h.rt.state.overview.said.as_ref().expect("said");
+    assert_eq!(said.1, "Could not stop: no");
+}
+
+#[test]
+fn delete_asks_first_keeps_a_refusal_and_leaves_on_success() {
+    let mut h = Harness::new("o-delete", WIDE);
+    h.click("session-done");
+    h.click("session-delete");
+    h.click("delete-dialog-cancel");
+    assert!(h.rt.state.overview.deleting.is_none() && h.acts.is_empty());
+
+    h.click("session-delete");
+    assert!(h.acts.is_empty(), "not before the dialog's button");
+    h.click("delete-dialog-confirm");
+    let act = Act::Delete("done".into());
+    assert_eq!(h.acts, std::slice::from_ref(&act));
+    h.answer(
+        act.clone(),
+        Err(Refusal {
+            status: 409,
+            message: "Still running".into(),
+        }),
+    );
+    let deleting = h.rt.state.overview.deleting.as_ref().expect("still asking");
+    assert_eq!(deleting.error.as_deref(), Some("Still running"));
+    assert!(!deleting.busy);
+
+    h.click("delete-dialog-confirm");
+    h.answer(act, Ok(Outcome::default()));
+    assert!(h.rt.state.overview.deleting.is_none());
+    assert!(h.rt.state.managed.is_none(), "back to the bot");
+}

@@ -1,0 +1,156 @@
+//! A dialog over the window: a dimmed backdrop and a centred card. Focus stays inside it, and
+//! Escape or a press on the backdrop closes it. Put it last among the window root's children.
+
+use rune::{Color, El, IntoPressHandler, col, row, text};
+
+use super::theme::{radius, size, space};
+use super::{Look, Theme, icon_button, icons, small_button};
+
+/// The surface of a dialog. `key` names it; its close button is `<key>-close`.
+pub struct Dialog<'a> {
+    pub key: &'a str,
+    pub title: &'a str,
+    pub subtitle: Option<String>,
+    pub width: f32,
+    pub body: El,
+    pub footer: Option<El>,
+}
+
+pub fn dialog<S: 'static>(
+    theme: &Theme,
+    dialog: Dialog<'_>,
+    on_close: impl Fn(&mut S) + Clone + 'static,
+) -> El {
+    let mut names = col().grow(1.0).min_w(0.0).child(
+        text(dialog.title.to_owned())
+            .font(theme.text(size::BODY, 600.0))
+            .color(theme.fg)
+            .truncate(),
+    );
+    if let Some(subtitle) = dialog.subtitle {
+        names = names.child(
+            text(subtitle)
+                .font(theme.text(size::TINY, 450.0))
+                .color(theme.faint)
+                .truncate(),
+        );
+    }
+    let close = on_close.clone();
+    let header = row()
+        .w_full()
+        .pl(space::L)
+        .pr(space::M)
+        .py(space::M)
+        .gap(space::M)
+        .center_y()
+        .child(names)
+        .child(icon_button(
+            theme,
+            &format!("{}-close", dialog.key),
+            &icons::CLOSE,
+            "Close",
+            move |s: &mut S| close(s),
+        ));
+    let dismiss = on_close;
+    let surface = col()
+        .key(dialog.key.to_owned())
+        .w_full()
+        .max_w(dialog.width)
+        .max_h_frac(0.82)
+        .min_h(0.0)
+        .radius(radius::XL)
+        .fill(theme.panel)
+        .border(1.0, theme.border)
+        .shadow(18.0, 48.0, Color::srgb_u8(0, 0, 0).alpha(0.35))
+        .role("dialog")
+        .label(dialog.title.to_owned())
+        .modal(true, move |s: &mut S| dismiss(s))
+        .child(header)
+        .child(dialog.body)
+        .children(dialog.footer);
+    col()
+        .key(format!("{}-backdrop", dialog.key))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .padding(space::L)
+        .fill(Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.6 } else { 0.35 }))
+        .child(surface)
+}
+
+/// A question before something that cannot be taken back.
+pub struct Confirm<'a> {
+    pub key: &'a str,
+    pub title: &'a str,
+    pub message: String,
+    pub confirm: &'a str,
+    pub busy: bool,
+    pub error: Option<String>,
+}
+
+/// The buttons are `<key>-cancel`, which has the focus, and `<key>-confirm`.
+pub fn confirm<S: 'static, M>(
+    theme: &Theme,
+    ask: Confirm<'_>,
+    on_cancel: impl Fn(&mut S) + Clone + 'static,
+    on_confirm: impl IntoPressHandler<M>,
+) -> El {
+    let mut body = col()
+        .w_full()
+        .px(space::L)
+        .pb(space::M)
+        .gap(space::S)
+        .child(
+            text(ask.message)
+                .font(theme.text(size::CARD, 400.0))
+                .color(theme.muted)
+                .wrap()
+                .w_full(),
+        );
+    if let Some(error) = ask.error {
+        body = body.child(super::note(theme, &error, theme.danger));
+    }
+    let cancel = on_cancel.clone();
+    let mut confirm = small_button(
+        theme,
+        &format!("{}-confirm", ask.key),
+        None,
+        ask.confirm,
+        Look::Danger,
+        on_confirm,
+    );
+    if ask.busy {
+        confirm = confirm.disabled(true).opacity(0.5);
+    }
+    let footer = row()
+        .w_full()
+        .px(space::L)
+        .pb(space::L)
+        .gap(space::S)
+        .justify_end()
+        .child(
+            small_button(
+                theme,
+                &format!("{}-cancel", ask.key),
+                None,
+                "Cancel",
+                Look::Quiet,
+                move |s: &mut S| cancel(s),
+            )
+            .autofocus(),
+        )
+        .child(confirm);
+    dialog(
+        theme,
+        Dialog {
+            key: ask.key,
+            title: ask.title,
+            subtitle: None,
+            width: 420.0,
+            body,
+            footer: Some(footer),
+        },
+        on_cancel,
+    )
+}

@@ -1,0 +1,197 @@
+//! The lines inside a card: a fact with its icon, a list entry, a meter, an on/off mark and what
+//! is said while there is nothing to show.
+
+use rune::{Color, El, Icon, IntoPressHandler, col, el, row, text};
+
+use super::theme::{radius, size, space};
+use super::{Theme, dot, focusable, icons};
+
+/// An icon and one line about it. Not pressable.
+pub fn info_row(theme: &Theme, icon: &'static Icon, label: &str, value: &str, color: Color) -> El {
+    row()
+        .w_full()
+        .min_h(24.0)
+        .gap(space::S)
+        .center_y()
+        .child(icons::view(icon, 13.0, color))
+        .child(
+            text(label.to_owned())
+                .font(theme.text(size::SMALL, 450.0))
+                .color(color)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
+        .child(
+            text(value.to_owned())
+                .font(theme.text(size::SMALL, 500.0))
+                .color(theme.faint)
+                .max_w(190.0)
+                .truncate(),
+        )
+}
+
+/// One entry of a list.
+pub struct Entry<'a> {
+    pub dot: Color,
+    pub title: &'a str,
+    pub title_color: Color,
+    /// A second, faint line.
+    pub detail: Option<String>,
+    /// Words or a badge at the right.
+    pub trailing: Option<El>,
+    /// Marks the entry that is shown elsewhere.
+    pub selected: bool,
+}
+
+/// `key` names the pressable part; `action` sits beside it, such as a stop button.
+pub fn entry<M>(
+    theme: &Theme,
+    key: &str,
+    entry: Entry<'_>,
+    on_press: Option<impl IntoPressHandler<M>>,
+    action: Option<El>,
+) -> El {
+    let mut words = col().grow(1.0).min_w(0.0).child(
+        text(entry.title.to_owned())
+            .font(theme.text(size::UI, 500.0))
+            .color(entry.title_color)
+            .truncate(),
+    );
+    if let Some(detail) = entry.detail {
+        words = words.child(
+            text(detail)
+                .font(theme.text(size::TINY, 450.0))
+                .color(theme.faint)
+                .truncate(),
+        );
+    }
+    let mut line = row()
+        .key(key.to_owned())
+        .grow(1.0)
+        .min_w(0.0)
+        .py(space::XS)
+        .px(space::S)
+        .gap(space::S)
+        .center_y()
+        .radius(radius::M)
+        .child(dot(entry.dot, 7.0))
+        .child(words)
+        .children(entry.trailing);
+    if let Some(on_press) = on_press {
+        line = focusable(line, theme)
+            .role("button")
+            .label(entry.title.to_owned())
+            .hover_fill(theme.raised)
+            .on_press(on_press);
+    }
+    if entry.selected {
+        line = line.fill(theme.raised);
+    }
+    row()
+        .w_full()
+        .gap(space::XS)
+        .center_y()
+        .child(line)
+        .children(action)
+}
+
+/// A thin bar filled to `fraction`.
+pub fn bar(theme: &Theme, fraction: f32, color: Color) -> El {
+    row()
+        .w_full()
+        .h(5.0)
+        .shrink_by(0.0)
+        .radius(radius::PILL)
+        .fill(theme.border.alpha(0.7))
+        .child(
+            el().h(5.0)
+                .w_frac(fraction.clamp(0.0, 1.0))
+                .radius(radius::PILL)
+                .fill(color),
+        )
+}
+
+/// Shows whether something is on. It is not a switch: nothing happens on a press.
+pub fn switch_mark(theme: &Theme, on: bool) -> El {
+    let knob =
+        el().size(10.0, 10.0)
+            .radius(5.0)
+            .fill(if on { theme.accent_fg } else { theme.faint });
+    let track = row()
+        .size(24.0, 14.0)
+        .shrink_by(0.0)
+        .px(2.0)
+        .radius(radius::PILL)
+        .center_y()
+        .role("img")
+        .label(if on { "On" } else { "Off" })
+        .fill(if on { theme.accent } else { theme.raised })
+        .child(knob);
+    if on {
+        track.justify_end()
+    } else {
+        track.justify_start()
+    }
+}
+
+/// A faint or red sentence, wrapped.
+pub fn note(theme: &Theme, message: &str, color: Color) -> El {
+    text(message.to_owned())
+        .font(theme.text(size::SMALL, 400.0))
+        .color(color)
+        .wrap()
+        .w_full()
+}
+
+/// Placeholder bars while the first answer is on its way.
+pub fn skeleton(theme: &Theme, lines: usize) -> El {
+    let mut block = col().w_full().gap(space::S).py(space::XS).label("Loading");
+    for i in 0..lines {
+        let width = [0.85, 0.6, 0.72][i % 3];
+        block = block.child(
+            el().h(9.0)
+                .w_frac(width)
+                .radius(radius::PILL)
+                .fill(theme.raised),
+        );
+    }
+    block
+}
+
+/// A boxed problem, with a way to try again.
+pub fn error<M>(
+    theme: &Theme,
+    key: &str,
+    message: &str,
+    on_retry: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let mut block = row()
+        .key(key.to_owned())
+        .w_full()
+        .px(space::S)
+        .py(space::XS)
+        .gap(space::S)
+        .center_y()
+        .radius(radius::S)
+        .fill(theme.danger.alpha(0.10))
+        .child(
+            text(message.to_owned())
+                .font(theme.text(size::SMALL, 450.0))
+                .color(theme.danger)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
+        );
+    if let Some(on_retry) = on_retry {
+        block = block.child(super::small_button(
+            theme,
+            &format!("{key}-retry"),
+            None,
+            "Retry",
+            super::Look::Quiet,
+            on_retry,
+        ));
+    }
+    block
+}

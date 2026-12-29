@@ -1,6 +1,6 @@
 //! What the person does with messages: send, try again, take back, stop; and reading.
 
-use super::state::{Request, State, is_running};
+use super::state::{Request, State};
 use crate::model::outbox::{Outgoing, SendState};
 use crate::model::wire::Command;
 
@@ -9,6 +9,10 @@ const OFFLINE: &str = "Not connected to mahcode";
 impl State {
     /// Sends the open chat's draft. The message stays in the outbox until the daemon has it.
     pub fn send(&mut self) {
+        // A managed session is read only, and the draft under it is the bot's.
+        if self.managed.is_some() {
+            return;
+        }
         let text = self.draft.text.trim().to_owned();
         let Some(bot) = self.bot() else {
             return;
@@ -19,7 +23,7 @@ impl State {
         let session_id = bot.session_id.clone();
         let message = Outgoing {
             id: uuid::Uuid::new_v4().to_string(),
-            steer: is_running(&session_id, &self.bots, &self.outbox),
+            steer: self.running(&session_id),
             session_id: session_id.clone(),
             text,
             created_at: chrono::Utc::now().to_rfc3339(),
@@ -44,9 +48,9 @@ impl State {
         }
     }
 
-    /// Takes the open chat to its end.
+    /// Takes the bot's chat to its end.
     pub fn follow(&mut self, tx: &mut rune::Tx) {
-        if let Some(session_id) = self.open_session_id() {
+        if let Some(session_id) = self.own_session_id() {
             tx.scroll_to_bottom_instant(format!("chat-{session_id}"));
             if let Some(chat) = self.chats.get_mut(&session_id) {
                 chat.unseen = false;
@@ -84,7 +88,7 @@ impl State {
 
     /// Takes an unsent or waiting message back into the composer.
     pub fn take_back(&mut self, id: &str) {
-        let Some(session_id) = self.open_session_id() else {
+        let (Some(session_id), None) = (self.own_session_id(), &self.managed) else {
             return;
         };
         let mine = self.outbox.take(id).map(|m| m.text);
@@ -115,7 +119,9 @@ impl State {
 
     /// Interrupts the running work so a waiting message is taken at once.
     pub fn force_send(&mut self, id: &str) {
-        if let (Some(session_id), Some(link)) = (self.open_session_id(), &self.link) {
+        if let (Some(session_id), Some(link), None) =
+            (self.own_session_id(), &self.link, &self.managed)
+        {
             link(Command::ForceSteer {
                 session_id,
                 steer_id: id.to_owned(),
@@ -128,9 +134,11 @@ impl State {
         if !self.online {
             return;
         }
-        let due = self.outbox.items.iter().find(|m| {
-            m.state == SendState::Queued && !is_running(&m.session_id, &self.bots, &self.outbox)
-        });
+        let due = self
+            .outbox
+            .items
+            .iter()
+            .find(|m| m.state == SendState::Queued && !self.running(&m.session_id));
         if let Some(id) = due.map(|m| m.id.clone()) {
             if let Some(message) = self.outbox.get_mut(&id) {
                 message.steer = false;
@@ -139,9 +147,9 @@ impl State {
         }
     }
 
-    /// Stops the open chat's turn.
+    /// Stops the bot's turn. A managed session has its own button in the overview.
     pub fn stop(&mut self) {
-        let Some(session_id) = self.open_session_id() else {
+        let (Some(session_id), None) = (self.own_session_id(), &self.managed) else {
             return;
         };
         let (Some(link), true) = (&self.link, self.online) else {
@@ -168,7 +176,8 @@ impl State {
     }
 
     pub(super) fn mark_read_if_unread(&mut self) {
-        if let Some(bot) = self.bot()
+        if self.managed.is_none()
+            && let Some(bot) = self.bot()
             && bot.unread
             && !bot.private
         {
@@ -179,7 +188,7 @@ impl State {
 
     /// Something new arrived in a chat: if the person is looking at it, it is read.
     pub(super) fn mark_read_if_open(&mut self, session_id: &str) {
-        if self.open_session_id().as_deref() == Some(session_id) {
+        if self.chat_id().as_deref() == Some(session_id) {
             self.mark_read(session_id);
         }
     }
@@ -192,9 +201,9 @@ impl State {
         }
     }
 
-    /// The view reached or left the end of the open chat.
-    pub fn at_bottom(&mut self, at_bottom: bool) {
-        if let Some(chat) = self.chat_mut() {
+    /// A chat's view reached or left its end.
+    pub fn at_bottom(&mut self, session_id: &str, at_bottom: bool) {
+        if let Some(chat) = self.chats.get_mut(session_id) {
             chat.at_bottom = at_bottom;
             chat.unseen &= !at_bottom;
         }

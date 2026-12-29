@@ -9,7 +9,8 @@ use crate::model::types::Bot;
 
 pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     let running = s.running(&bot.session_id);
-    let stopping = s.chat().is_some_and(|c| c.stopping);
+    let chat = s.chats.get(&bot.session_id);
+    let stopping = chat.is_some_and(|c| c.stopping);
     let empty = s.draft.text.trim().is_empty();
     let placeholder = if running {
         format!("Add to what {} is doing", bot.name)
@@ -34,7 +35,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
         effort,
         None::<fn(&mut State)>,
     )];
-    if let Some(branch) = s.chat().and_then(|c| c.branch.as_deref()) {
+    if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
         leading.push(kit::branch_label(theme, branch));
     }
     // While the bot works the button stops it, until there is something to add.

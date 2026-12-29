@@ -5,6 +5,7 @@ mod composer;
 pub mod gallery;
 pub mod kit;
 mod live;
+pub mod overview;
 mod send;
 mod sidebar;
 mod state;
@@ -13,7 +14,9 @@ mod transcript;
 
 use std::rc::Rc;
 
-use rune::{Align, Color, Cx, El, col, el, row, text};
+use rune::{Align, Color, Cx, El, Transition, col, el, row, text};
+
+use crate::model::types::Bot;
 
 pub use kit::Theme;
 pub use state::{Attention, Chat, Reply, Request, State};
@@ -38,14 +41,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
         });
     }
+    let place = overview::place(width, narrow);
     let body = if narrow {
         match s.bot() {
-            Some(bot) => chat::view(s, bot, &theme, true),
+            Some(bot) if s.overview.open_in(place) => overview::panel(s, bot, &theme, place),
+            Some(bot) => main_pane(s, bot, &theme, true, place),
             None => sidebar::view(s, &theme, true),
         }
     } else {
         let main = match s.bot() {
-            Some(bot) => chat::view(s, bot, &theme, false),
+            Some(bot) => main_pane(s, bot, &theme, false, place),
             None => kit::centered_note(
                 &theme,
                 if s.bots.is_empty() {
@@ -60,13 +65,67 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 },
             ),
         };
+        let mut centre = row()
+            .key("main")
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .child(col().grow(1.0).min_w(0.0).h_full().child(main));
+        if let Some(bot) = s.bot()
+            && s.overview.open_in(place)
+        {
+            let panel = overview::panel(s, bot, &theme, place);
+            centre = centre.child(match place {
+                overview::Place::Over => over_chat(&theme, panel),
+                _ => panel,
+            });
+        }
         row()
             .w_full()
             .h_full()
             .child(sidebar::view(s, &theme, false))
-            .child(col().grow(1.0).min_w(0.0).h_full().child(main))
+            .child(centre)
     };
-    root.child(body)
+    root.child(body).children(overview::dialogs(s, &theme))
+}
+
+/// The bot's chat, with an open managed session in front of it. The chat stays laid out
+/// underneath, out of reach, so it is where it was left on the way back.
+fn main_pane(s: &State, bot: &Bot, theme: &Rc<Theme>, narrow: bool, place: overview::Place) -> El {
+    let chat = chat::view(s, bot, theme, narrow, place).key("bot-chat");
+    let mut pane = col().w_full().h_full().min_h(0.0);
+    let Some(id) = &s.managed else {
+        return pane.child(chat);
+    };
+    let session = overview::session_view::view(s, bot, id, theme, narrow, place);
+    pane = pane.child(chat.inert());
+    pane.child(
+        session
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .fill(theme.canvas),
+    )
+}
+
+/// The panel over the chat's right edge; a press beside it closes it.
+fn over_chat(theme: &Theme, panel: El) -> El {
+    let shade = Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.5 } else { 0.25 });
+    row()
+        .key("overview-over")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .justify_end()
+        .fill(shade)
+        .transition(Transition::opacity())
+        .child(
+            panel
+                .shadow(0.0, 32.0, Color::srgb_u8(0, 0, 0).alpha(0.3))
+                .modal(true, |s: &mut State| {
+                    s.overview.set_open(overview::Place::Over, false);
+                }),
+        )
 }
 
 /// The daemon did not answer; the loader keeps trying.

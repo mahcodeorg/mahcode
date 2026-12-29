@@ -38,3 +38,24 @@ icons! {
 pub fn view(icon_of: &'static Icon, size: f32, color: Color) -> El {
     icon(icon_of, size).color(color)
 }
+
+icons! {
+    REFRESH = r#"<path d="M13 8a5 5 0 11-1.5-3.6M13 2.5V5H10.500"/>"#;
+    PANEL = r#"<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3V13"/>"#;
+    SEARCH = r#"<circle cx="7" cy="7" r="4.200"/><path d="M10.200 10.200L13.500 13.500"/>"#;
+    CLOSE = r#"<path d="M4 4L12 12M12 4L4 12"/>"#;
+    STOP = r#"<rect x="4.500" y="4.500" width="7" height="7" rx="1.500" fill="currentColor"/>"#;
+    TRASH = r#"<path d="M3 4.500H13M6 4.500V3H10V4.500M4.500 4.500L5 13H11L11.500 4.500M6.800 7V10.500M9.200 7V10.500"/>"#;
+    PLUG = r#"<path d="M6 2V5M10 2V5M4 5H12V7.500a4 4 0 01-8 0zM8 11.500V14"/>"#;
+    GAUGE = r#"<path d="M2.500 11.500a5.500 5.500 0 1111 0M8 11.500L10.500 7.500"/>"#;
+    BOOK = r#"<path d="M8 4C6.500 3 4.500 3 2.500 3.500V12.500C4.500 12 6.500 12 8 13C9.500 12 11.500 12 13.500 12.500V3.500C11.500 3 9.500 3 8 4ZM8 4V13"/>"#;
+    SHIELD = r#"<path d="M8 2L13 4V8c0 3-2.200 5-5 6c-2.800-1-5-3-5-6V4ZM6 8L7.500 9.500L10.200 6.500"/>"#;
+    LOCK = r#"<rect x="3.500" y="7" width="9" height="6.500" rx="1.500"/><path d="M5.500 7V5a2.500 2.500 0 015 0V7"/>"#;
+    UNLOCK = r#"<rect x="3.500" y="7" width="9" height="6.500" rx="1.500"/><path d="M5.500 7V5a2.500 2.500 0 014.800-1"/>"#;
+    USER = r#"<circle cx="8" cy="5.500" r="2.800"/><path d="M3 13.500c.5-2.700 2.500-4 5-4s4.500 1.300 5 4"/>"#;
+    COMPACT = r#"<path d="M9.500 6.500L13.500 2.500M9.500 3V6.500H13M6.500 9.500L2.500 13.500M6.500 13V9.500H3"/>"#;
+    ALERT = r#"<path d="M8 2.500L14 13H2ZM8 6.500V9.500M8 11.200V11.300"/>"#;
+    CHECK = r#"<circle cx="8" cy="8" r="5.800"/><path d="M5.500 8L7.300 9.800L10.700 6.300"/>"#;
+    CHIP = r#"<rect x="4" y="4" width="8" height="8" rx="1.500"/><path d="M6.500 4V2M9.500 4V2M6.500 14V12M9.500 14V12M4 6.500H2M4 9.500H2M14 6.500H12M14 9.500H12"/>"#;
+    EXTERNAL = r#"<path d="M9 3H13V7M13 3L7.500 8.500M11.500 9.500V12a1 1 0 01-1 1H4a1 1 0 01-1-1V5.500a1 1 0 011-1H6.500"/>"#;
+}
