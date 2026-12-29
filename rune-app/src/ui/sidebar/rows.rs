@@ -378,8 +378,7 @@ fn moving(s: &State, bot: &Bot, cx: &Ctx<'_>, section_key: &str, wrap: El) -> El
         wrap = wrap
             .raise()
             .radius(radius::L)
-            .fill(theme.panel)
-            .border(1.0, theme.accent.alpha(if lifted { 0.7 } else { 0.35 }))
+            .fill(theme.raised)
             .box_shadow(Shadow {
                 x: 0.0,
                 y: 10.0,
@@ -388,6 +387,14 @@ fn moving(s: &State, bot: &Bot, cx: &Ctx<'_>, section_key: &str, wrap: El) -> El
                 color: black.alpha(if theme.dark { 0.6 } else { 0.22 }),
                 inset: false,
             });
+        // Over the row, whose own fills would paint out a border of the wrapper.
+        wrap = wrap.child(
+            el().key("bot-lift-frame")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(radius::L)
+                .border(1.5, theme.accent.alpha(if lifted { 0.8 } else { 0.35 }))
+                .inert(),
+        );
     }
     wrap
 }
