@@ -16,7 +16,7 @@ use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves, sort_by
 use crate::model::sidebar::types::UiState;
 use crate::model::store::Saved;
 use crate::model::transcript::Transcript;
-use crate::model::types::{AccessRequest, Bot, Engine, Model, Page, SwitchPreview};
+use crate::model::types::{AccessRequest, Bot, Engine, Model, Page, PermissionInfo, SwitchPreview};
 use crate::model::wire::{Command, WaitingMessage};
 
 /// Something to read or keep, off the UI thread.
@@ -29,9 +29,12 @@ pub enum Request {
         base_order: Vec<String>,
         batch: Vec<PendingMove>,
     },
+    Permissions {
+        model: String,
+    },
     ForkBot {
         bot_id: String,
-        request: crate::model::api::ForkBotRequest,
+        request: Box<crate::model::api::ForkBotRequest>,
     },
     Models,
     Favorites,
@@ -80,6 +83,10 @@ pub enum Reply {
     BotOrderSaved {
         batch_len: usize,
         result: Result<UiState, String>,
+    },
+    Permissions {
+        model: String,
+        result: Result<Vec<PermissionInfo>, String>,
     },
     BotForked {
         bot_id: String,
@@ -560,11 +567,6 @@ impl State {
         });
     }
 
-    /// Opens the Fork bot dialog pre-populated from `bot_id`.
-    pub fn open_fork_dialog(&mut self, bot_id: &str) {
-        self.open_fork_dialog_impl(bot_id);
-    }
-
     /// Back to the list, in the one-column layout.
     pub fn deselect(&mut self) {
         self.picker.open = false;
@@ -752,6 +754,7 @@ impl State {
                     }
                 }
             }
+            Reply::Permissions { model, result } => self.permissions_read(&model, result),
             Reply::BotForked { bot_id, result } => self.bot_forked(&bot_id, result.map(|b| *b)),
             Reply::Models(models) => {
                 if let Ok(models) = models {

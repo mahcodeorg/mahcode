@@ -303,6 +303,9 @@ pub struct UtilityModels {
     pub private: Option<String>,
     #[serde(deserialize_with = "nullable")]
     pub general_off: bool,
+    /// The section new bots start in.
+    pub new_project_bots: Option<String>,
+    pub new_personal_bots: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

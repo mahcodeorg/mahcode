@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use super::api::{self, Client, ForkBotRequest, PAGE_SIZE};
 use super::sidebar::order::PendingMove;
 use super::sidebar::types::UiState;
-use super::types::{AccessRequest, Bot, Engine, Model, Page, SwitchPreview};
+use super::types::{AccessRequest, Bot, Engine, Model, Page, PermissionInfo, SwitchPreview};
 
 #[derive(Clone)]
 pub enum Source {
@@ -128,6 +128,13 @@ impl Source {
             Source::Fixtures(dir) => {
                 saved(dir, &format!("git_{session_id}.json"), api::parse_branch)
             }
+        }
+    }
+
+    pub fn permissions(&self, model: &str) -> Result<Vec<PermissionInfo>, String> {
+        match self {
+            Source::Daemon(client) => client.permissions(model),
+            Source::Fixtures(dir) => saved(dir, "bot-permissions.json", api::parse_permissions),
         }
     }
 

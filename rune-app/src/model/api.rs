@@ -1,11 +1,14 @@
 //! HTTP access to the daemon's chats: reads, and marking a chat as read. The few actions of
 //! the bot overview are in [`super::overview::api`].
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::sidebar::order::{PendingMove, replay_moves};
 use super::sidebar::types::UiState;
-use super::types::{AccessRequest, Bot, Engine, Message, Model, Page, SwitchPreview};
+use super::types::{
+    AccessRequest, Bot, Engine, Message, Model, Page, PermissionInfo, SwitchPreview,
+};
 
 /// Body for `POST /api/bots/{id}/fork` (`ForkBotRequest` / `CreatePersonalBotRequest`).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
@@ -37,6 +40,8 @@ pub struct ForkBotRequest {
     pub belongs_to: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<BTreeMap<String, bool>>,
 }
 
 /// Maximum retry attempts on `revision_conflict` when saving `bot_order` (`useUiStateSync.ts`).
@@ -80,6 +85,10 @@ fn error_message(status: u16, body: &str) -> String {
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| format!("The daemon answered {status}"))
+}
+
+pub fn parse_permissions(body: &str) -> Result<Vec<PermissionInfo>, String> {
+    serde_json::from_str(body).map_err(|e| format!("unexpected permissions response: {e}"))
 }
 
 pub fn parse_branch(body: &str) -> Result<Option<String>, String> {
@@ -325,6 +334,16 @@ impl Client {
 
     pub fn bots(&self) -> Result<Vec<Bot>, String> {
         parse_bots(&self.get("/api/bots")?.0)
+    }
+
+    /// The permission switches of a personal bot; what they can enforce depends on the model.
+    pub fn permissions(&self, model: &str) -> Result<Vec<PermissionInfo>, String> {
+        let path = if model.is_empty() {
+            "/api/bot-permissions".to_owned()
+        } else {
+            format!("/api/bot-permissions?model={}", query(model))
+        };
+        parse_permissions(&self.get(&path)?.0)
     }
 
     /// Forks a bot via `POST /api/bots/{id}/fork`.

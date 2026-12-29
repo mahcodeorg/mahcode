@@ -158,6 +158,25 @@ pub struct Model {
     pub is_default: bool,
 }
 
+/// One permission switch of a personal bot, as `GET /api/bot-permissions` describes it for a
+/// model.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PermissionInfo {
+    pub key: String,
+    pub label: String,
+    pub help: String,
+    pub default: bool,
+    /// The switch this one needs.
+    pub requires: Option<String>,
+    /// Set when the model's engine cannot enforce the switch.
+    pub note: Option<String>,
+    /// What applies while the bot is locked to its folder.
+    pub locked_note: Option<String>,
+    /// Has no effect while the bot is locked.
+    pub needs_unlock: bool,
+}
+
 /// What a model switch would do, from `GET /api/sessions/{id}/migration-preview`.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]

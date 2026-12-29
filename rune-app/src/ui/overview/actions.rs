@@ -63,7 +63,7 @@ pub fn shows_mcp(bot: &Bot) -> bool {
 }
 
 impl State {
-    pub(super) fn request(&mut self, want: Want) {
+    pub(in crate::ui) fn request(&mut self, want: Want) {
         self.overview.store.loading(&want);
         // The sidebar's worker reads the sessions for the whole app.
         if want == Want::Sessions && self.sidebar.connected() {

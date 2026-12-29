@@ -37,6 +37,8 @@ pub struct SidebarUi {
     pub menu: Option<menu::OpenBotMenu>,
     /// Currently open Fork bot dialog, if any.
     pub fork: Option<fork::ForkDialog>,
+    /// The model picker opened from the Fork bot dialog.
+    pub fork_picker: kit::picker::PickerState,
     /// Active drag-to-reorder gesture on a bot row, if any.
     pub drag: Option<drag::BotDragState>,
     /// The row just let go, gliding into place.

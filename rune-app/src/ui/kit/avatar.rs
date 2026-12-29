@@ -28,6 +28,46 @@ pub const ROBOTS: &[(&str, &[u8])] = strips!["bot-animated":
     "arcade-bot",
 ];
 
+/// The robot strips that are animals: the web picker's two categories.
+const ANIMALS: &[&str] = &[
+    "arctic-fox",
+    "red-panda",
+    "shiba",
+    "otter",
+    "penguin",
+    "tabby-kitten",
+    "koala",
+    "axolotl",
+    "baby-dragon",
+    "snow-owl",
+    "capybara",
+    "hedgehog",
+    "seal-pup",
+    "raccoon",
+    "quokka",
+    "highland-calf",
+    "hamster",
+    "sloth",
+    "deer-fawn",
+    "white-wolf",
+    "alpaca",
+    "chameleon",
+    "toucan",
+    "sea-turtle",
+    "fruit-bat",
+    "pufferfish",
+    "sugar-glider",
+];
+
+pub fn is_animal(slug: &str) -> bool {
+    ANIMALS.contains(&slug)
+}
+
+/// The stored icon value of the strip at position `index` of [`ROBOTS`].
+pub fn robot_icon(index: usize) -> String {
+    format!("avatar:{}", FIRST_ID + index)
+}
+
 pub const CHARACTERS: &[(&str, &[u8])] = strips!["avatars-3d": "haru", "iro", "miku"];
 
 const FIRST_ID: usize = 200;
