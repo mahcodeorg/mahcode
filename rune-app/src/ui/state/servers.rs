@@ -88,7 +88,7 @@ impl VaultWorker {
         Self { tx }
     }
 
-    fn write(&self, server_id: String, token: Token) {
+    pub(super) fn write(&self, server_id: String, token: Token) {
         let _ = self.tx.send(VaultCommand::Write { server_id, token });
     }
 
@@ -218,7 +218,7 @@ impl State {
         self.vault_worker = None;
     }
 
-    fn ensure_vault_worker(&mut self) -> Option<&VaultWorker> {
+    pub(super) fn ensure_vault_worker(&mut self) -> Option<&VaultWorker> {
         if self.vault_worker.is_none()
             && let Some(updater) = self.updater.clone()
         {
@@ -326,7 +326,7 @@ impl State {
         }
     }
 
-    fn finish_connect(&mut self, id: &str) {
+    pub(super) fn finish_connect(&mut self, id: &str) {
         if let SwitchOutcome::PendingAttachments { count } = self.switch_server(id) {
             self.confirm_switch = Some((id.to_owned(), count));
         }

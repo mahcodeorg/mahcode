@@ -28,10 +28,9 @@ use crate::model::types::Bot;
 
 pub use kit::Theme;
 pub use state::{
-    AddServerOutcome, Attention, Chat, RELAY_NOT_REMEMBERED, Reply, Request, State, Switch,
-    SwitchOutcome,
-    TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit, UpdateServerOutcome,
-    token_read_error,
+    AddServerOutcome, Attention, Chat, PairStep, PairingFlow, RELAY_NOT_REMEMBERED, Reply, Request,
+    State, Switch, SwitchOutcome, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
+    UpdateServerOutcome, default_device_name, pairing_platform, token_read_error,
 };
 
 /// Below this window width the list and the chat take turns.

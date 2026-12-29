@@ -509,9 +509,13 @@ fn serve_pair(
     on_event: &Arc<dyn Fn(PairingEvent) + Send + Sync>,
 ) -> Result<PairingResult, PairingFailure> {
     let mut events = Events::new();
+    let expire_deadline_ms = link.expires_at.saturating_add(5_000);
     loop {
         if cancelled.load(Ordering::Acquire) {
             return Err(PairingFailure::from_kind(PairFailureKind::Error));
+        }
+        if now_ms() >= expire_deadline_ms {
+            return Err(PairingFailure::from_kind(PairFailureKind::Expired));
         }
 
         let mut received = Vec::new();
