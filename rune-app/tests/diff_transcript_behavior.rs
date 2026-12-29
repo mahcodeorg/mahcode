@@ -1,5 +1,7 @@
 //! Headless Runtime behavioral tests for transcript diff cards (items 9–15).
 
+mod support;
+
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -12,7 +14,7 @@ use mahcode_app::model::types::Page;
 use mahcode_app::model::wire::{Event, ServerMessage};
 use mahcode_app::ui::kit::diff::DIFF_PREVIEW_ROWS;
 use mahcode_app::ui::{self, Reply, Request, State};
-use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{App, AppSpec, Env, Key, KeyEvent, Runtime};
 use serde_json::{Value, json};
 
 fn write_fixtures(name: &str, messages: Value) -> Source {
@@ -379,7 +381,7 @@ fn select_and_copy_multiline_code_excludes_gutter_and_markers() {
     h.rt.pointer_up(r2[0] + r2[2] - 0.5, r2[1] + r2[3] * 0.5);
     h.rt.key(KeyEvent {
         key: Key::Text("c".into()),
-        mods: Mods::CTRL,
+        mods: support::keys::primary_mods(),
     });
     h.rt.frame(1.0 / 60.0);
 

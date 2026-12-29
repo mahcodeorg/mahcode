@@ -15,6 +15,10 @@ cargo run --release -- --fixtures <dir>    # saved responses, no daemon
 cargo run --release -- --bot "Name"        # open one chat at start
 ```
 
+Building requires rustc ≥ 1.99. If git rewrites `https://github.com/` to ssh (`url.<...>.insteadOf`),
+cargo's built-in git cannot use the ssh agent; fetch the Rune dependency with
+`CARGO_NET_GIT_FETCH_WITH_CLI=true cargo build`.
+
 A fixtures folder holds `bots.json` (`GET /api/bots`) and `m_<session id>.json`
 (`GET /api/sessions/{id}/messages`), optionally with `m_<session id>.more` containing `true`.
 `access_<bot id>.json` (`GET /api/bots/{id}/access`) is optional and only read for personal bots.

@@ -1,6 +1,7 @@
 //! Regression tests for live compaction fixes (points 1-7).
 
 mod compaction_support;
+mod support;
 
 use compaction_support::*;
 
@@ -14,7 +15,7 @@ use mahcode_app::ui::overview::compaction_state::{
     CompactionLiveSession, CopyState, append_output_chunks, split_output_chunks,
 };
 use mahcode_app::ui::{self, Request};
-use rune::{Key, KeyEvent, Mods};
+use rune::{Key, KeyEvent};
 
 // ── Part 1 regression tests (points 1-7) ───────────────────────────────────────────────────────
 
@@ -175,18 +176,12 @@ fn fix2_headless_20kb_chunked_height_and_select_all_copy() {
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent {
         key: Key::Text("a".into()),
-        mods: Mods {
-            ctrl: true,
-            ..Mods::default()
-        },
+        mods: support::keys::primary_mods(),
     });
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent {
         key: Key::Text("c".into()),
-        mods: Mods {
-            ctrl: true,
-            ..Mods::default()
-        },
+        mods: support::keys::primary_mods(),
     });
     rt.frame(1.0 / 60.0);
     assert_eq!(

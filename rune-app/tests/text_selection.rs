@@ -1,5 +1,7 @@
 //! Headless Runtime tests for transcript text selection and copy behavior.
 
+mod support;
+
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
@@ -9,7 +11,7 @@ use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::wire::{Event, ServerMessage};
 use mahcode_app::ui::{self, Request, State};
-use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
+use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Runtime};
 use serde_json::{Value, json};
 
 fn write_fixtures(name: &str, messages: Value) -> Source {
@@ -105,7 +107,7 @@ impl Harness {
     fn copy(&mut self) -> String {
         self.rt.key(KeyEvent {
             key: Key::Text("c".into()),
-            mods: Mods::CTRL,
+            mods: support::keys::primary_mods(),
         });
         self.rt.frame(1.0 / 60.0);
         self.mem.text().map(|t| t.to_string()).unwrap_or_default()
@@ -465,7 +467,7 @@ fn h_ctrl_c_copies_chat_after_composer_focus_and_ctrl_a_stays_in_composer() {
     h.rt.frame(1.0 / 60.0);
     h.rt.key(KeyEvent {
         key: Key::Text("a".into()),
-        mods: Mods::CTRL,
+        mods: support::keys::primary_mods(),
     });
     h.rt.frame(1.0 / 60.0);
     assert_eq!(
