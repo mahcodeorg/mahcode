@@ -163,7 +163,13 @@ fn titlebar_strip_drags_the_window() {
     let y = strip[1] + strip[3] * 0.5;
     h.rt.pointer_move(x, y);
     h.rt.pointer_down(x, y);
-    assert_eq!(h.rt.take_titlebar_action(), Some(TitlebarAction::Drag));
+    // macOS drags from the press itself, Linux once the pointer has moved a few points.
+    let mut action = h.rt.take_titlebar_action();
+    if action.is_none() {
+        h.rt.pointer_move(x + 10.0, y);
+        action = h.rt.take_titlebar_action();
+    }
+    assert_eq!(action, Some(TitlebarAction::Drag));
     h.rt.pointer_up(x, y);
 }
 
