@@ -5,7 +5,9 @@ Preview builds use the `preview-id` Cargo feature (or compile-time `MAHCODE_APP_
 - **Default dev build:** state dir `~/.local/state/mahcode-app`, keychain service `com.mahcode.app.server-token`, app id `mahcode-app`.
 - **Preview build (`--features preview-id`):** state dir `~/.local/state/dev.mahcode.native` (or `files_dir()/dev.mahcode.native` on Android), keychain service `dev.mahcode.native.server-token`, bundle / application id `dev.mahcode.native`, display name `mahcode Native`.
 
-The single source of truth for these constants is [`src/model/app_id.rs`](src/model/app_id.rs).
+The constants are in [`src/model/app_id.rs`](src/model/app_id.rs).
+
+**Later, when this app replaces today's mahcode apps:** the id becomes `dev.mahcode.app` and the name `mahcode`. Build with `MAHCODE_APP_ID=dev.mahcode.app` instead of `preview-id`, and change the id, the name and the two provider authorities in `AndroidManifest.xml` and the `--id` / `--name` values below. That id already keeps the dev build's state folder and keychain service, so desktop users of the dev build keep their servers and tokens. Until then, never build with this id for others: it would replace their current app.
 
 ---
 
@@ -23,7 +25,7 @@ RUNE_CHECKOUT="$(echo ~/.cargo/git/checkouts/rune-*/189d532*)"
 cargo install --locked --path "$RUNE_CHECKOUT/crates/rune-cli"
 ```
 
-Note: The parent `.cargo/config.toml` sets the shared `target-dir` to `/Users/varg/Workspace/bash/mahcode/rune-app/target`.
+If a parent `.cargo/config.toml` sets another `target-dir`, pass that folder as `--target-dir` below.
 
 ---
 
@@ -83,7 +85,7 @@ rune bundle \
   --bin mahcode-app \
   --features preview-id \
   --debug \
-  --target-dir /Users/varg/Workspace/bash/mahcode/rune-app/target \
+  --target-dir target \
   --name "mahcode Native" \
   --id dev.mahcode.native \
   --icon "$HOME/Applications/mahcode Native.app/Contents/Resources/AppIcon.icns" \

@@ -13,6 +13,7 @@
 
     <application
         android:label="mahcode Native"
+        android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
         android:hasCode="true">
         <uses-library
