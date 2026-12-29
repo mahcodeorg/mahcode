@@ -96,6 +96,7 @@ struct Inner {
 pub struct AuthGate {
     inner: Mutex<Inner>,
     cond: Condvar,
+    rejected_message: &'static str,
 }
 
 impl Default for AuthGate {
@@ -114,6 +115,15 @@ impl fmt::Debug for AuthGate {
 
 impl AuthGate {
     pub fn new() -> Self {
+        Self::with_rejected_message(TOKEN_REJECTED_MESSAGE)
+    }
+
+    /// Creates a gate for a relay connection, which shows [`RELAY_REVOKED_MESSAGE`] on rejection.
+    pub fn for_relay() -> Self {
+        Self::with_rejected_message(RELAY_REVOKED_MESSAGE)
+    }
+
+    fn with_rejected_message(rejected_message: &'static str) -> Self {
         Self {
             inner: Mutex::new(Inner {
                 phase: GatePhase::Unknown,
@@ -121,6 +131,7 @@ impl AuthGate {
                 on_change: None,
             }),
             cond: Condvar::new(),
+            rejected_message,
         }
     }
 
@@ -134,6 +145,17 @@ impl AuthGate {
     /// There is no usable token, so nothing is sent.
     pub fn reject(&self) {
         self.report_status(401, None, false);
+    }
+
+    /// Closes the gate for `seconds` (falling back to [`DEFAULT_RETRY_AFTER_S`] if non-positive).
+    pub fn throttle(&self, seconds: i64) {
+        let secs = if seconds > 0 {
+            seconds
+        } else {
+            DEFAULT_RETRY_AFTER_S
+        };
+        let header = secs.to_string();
+        self.report_status(429, Some(&header), false);
     }
 
     /// Lets go of every request that waits here; none goes out any more.
@@ -203,7 +225,7 @@ impl AuthGate {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
                 match inner.phase {
-                    GatePhase::TokenRejected => break Err(TOKEN_REJECTED_MESSAGE.to_owned()),
+                    GatePhase::TokenRejected => break Err(self.rejected_message.to_owned()),
                     GatePhase::Closed => break Err("Disconnected".to_owned()),
                     GatePhase::Held => {
                         inner = self

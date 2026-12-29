@@ -4,3 +4,10 @@
 #[rustfmt::skip]
 #[path = "../../../../crates/mahcode-server/src/relay_proto/mod.rs"]
 pub mod proto;
+
+pub mod channel;
+pub mod link;
+pub mod secrets;
+
+pub use channel::{RelayChannel, RelayResponse, VirtualSocket, VirtualSocketEvent};
+pub use secrets::{RelayInfo, RelaySecrets};
