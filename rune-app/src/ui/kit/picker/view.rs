@@ -18,6 +18,8 @@ const WIDTH: f32 = 820.0;
 const TWO_PANES: f32 = 520.0;
 const HEIGHT: f32 = 560.0;
 const PROVIDERS_WIDTH: f32 = 200.0;
+/// The lowest window that still shows the key hints.
+const HINTS_FROM: f32 = 560.0;
 
 pub(super) fn row_key(row: &Row) -> String {
     match row {
@@ -87,7 +89,10 @@ pub fn view<S: 'static>(
                 .child(el().w(1.0).h_full().fill(theme.hairline))
                 .child(list),
         );
-        body = body.child(rule(theme)).child(hints(theme, searching));
+        // In a low window the list needs the room more.
+        if frame.window_height >= HINTS_FROM {
+            body = body.child(rule(theme)).child(hints(theme, searching));
+        }
     }
     if let Some(footer) = effort_bar(theme, data, host) {
         body = body.child(rule(theme)).child(footer);
