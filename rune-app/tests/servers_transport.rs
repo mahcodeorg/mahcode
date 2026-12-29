@@ -64,9 +64,8 @@ fn http_client_sends_token_on_loopback_and_strips_on_redirect() {
             .into_iter()
             .find(|(k, _)| k == "authorization")
             .map(|(_, v)| v);
-        let _ = stream.write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]",
-        );
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
     });
 
     let origin = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -83,9 +82,8 @@ fn http_client_sends_token_on_loopback_and_strips_on_redirect() {
                 .find(|(k, _)| k == "authorization")
                 .map(|(_, v)| v),
         );
-        let _ = stream.write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]",
-        );
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
 
         // Request 2: redirect to target server on a different port
         let (mut stream, _) = origin.accept().unwrap();
@@ -96,7 +94,10 @@ fn http_client_sends_token_on_loopback_and_strips_on_redirect() {
         let _ = stream.write_all(resp.as_bytes());
     });
 
-    let client = Client::with_token(&format!("http://{origin_addr}"), Some(Token::new("tok-abc")));
+    let client = Client::with_token(
+        &format!("http://{origin_addr}"),
+        Some(Token::new("tok-abc")),
+    );
     assert_eq!(client.bots().unwrap(), vec![]);
     assert!(client.bots().is_ok());
 
@@ -133,12 +134,14 @@ fn socket_reports_401_and_429_as_refused_once() {
         } else {
             "Too Many Requests"
         };
-        let resp = format!(
-            "HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        );
+        let resp =
+            format!("HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         let _ = stream.write_all(resp.as_bytes());
 
-        assert_eq!(rx.recv_timeout(PATIENCE).unwrap(), Incoming::Refused { status });
+        assert_eq!(
+            rx.recv_timeout(PATIENCE).unwrap(),
+            Incoming::Refused { status }
+        );
         // No immediate retry storm after Refused (waits 15s).
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
     }

@@ -3,9 +3,9 @@
 //! Dropping [`Connection`] stops the socket and every worker loop so nothing from the old server
 //! can keep polling or deliver late replies into the new connection's state.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::Arc;
 
 use rune::{AppHandle, Tx};
 

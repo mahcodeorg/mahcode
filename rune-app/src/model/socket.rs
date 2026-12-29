@@ -32,7 +32,9 @@ pub enum Incoming {
     Up,
     Down,
     /// The server refused the WebSocket handshake with an auth or rate-limit status (401 or 429).
-    Refused { status: u16 },
+    Refused {
+        status: u16,
+    },
     Messages(Vec<ServerMessage>),
 }
 
@@ -141,7 +143,7 @@ impl Drop for Socket {
 }
 
 enum ConnectResult {
-    Connected(WebSocket<MaybeTlsStream<TcpStream>>),
+    Connected(Box<WebSocket<MaybeTlsStream<TcpStream>>>),
     Refused(u16),
     Failed,
 }
@@ -168,15 +170,18 @@ fn connect(
     connector: Option<&Connector>,
 ) -> ConnectResult {
     let resolved = target.connect_addr.to_socket_addrs();
-    let Some(stream) = resolved
-        .ok()
-        .and_then(|mut it| it.find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(4)).ok()))
-    else {
+    let Some(stream) = resolved.ok().and_then(|mut it| {
+        it.find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(4)).ok())
+    }) else {
         return ConnectResult::Failed;
     };
     if stream.set_nodelay(true).is_err()
-        || stream.set_read_timeout(Some(Duration::from_secs(8))).is_err()
-        || stream.set_write_timeout(Some(Duration::from_secs(8))).is_err()
+        || stream
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .is_err()
+        || stream
+            .set_write_timeout(Some(Duration::from_secs(8)))
+            .is_err()
     {
         return ConnectResult::Failed;
     }
@@ -187,8 +192,7 @@ fn connect(
         let trimmed = tok.expose().trim();
         if !trimmed.is_empty()
             && servers::can_send_token(&target.url)
-            && let Ok(val) =
-                tungstenite::http::HeaderValue::from_str(&format!("Bearer {trimmed}"))
+            && let Ok(val) = tungstenite::http::HeaderValue::from_str(&format!("Bearer {trimmed}"))
         {
             request
                 .headers_mut()
@@ -198,17 +202,13 @@ fn connect(
     if target.use_tls {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     }
-    match tungstenite::client_tls_with_config(
-        request,
-        stream,
-        None,
-        connector.map(clone_connector),
-    ) {
+    match tungstenite::client_tls_with_config(request, stream, None, connector.map(clone_connector))
+    {
         Ok((socket, _)) => {
             if raw_stream(&socket).set_nonblocking(true).is_err() {
                 return ConnectResult::Failed;
             }
-            ConnectResult::Connected(socket)
+            ConnectResult::Connected(Box::new(socket))
         }
         Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(resp))) => {
             let status = resp.status().as_u16();
@@ -251,7 +251,7 @@ fn run(
                 failures = 0;
                 last_refused = None;
                 deliver(Incoming::Up);
-                if session(socket, inbox, poller, deliver, &mut watch).is_none() {
+                if session(*socket, inbox, poller, deliver, &mut watch).is_none() {
                     return;
                 }
                 deliver(Incoming::Down);

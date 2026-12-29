@@ -153,8 +153,11 @@ fn handle_conn(
         if stream.write_all(resp.as_bytes()).is_err() {
             return;
         }
-        let mut ws =
-            tungstenite::WebSocket::from_raw_socket(stream, tungstenite::protocol::Role::Server, None);
+        let mut ws = tungstenite::WebSocket::from_raw_socket(
+            stream,
+            tungstenite::protocol::Role::Server,
+            None,
+        );
         ws_connected.store(true, Ordering::Relaxed);
         loop {
             match ws.read() {
@@ -191,8 +194,10 @@ fn handle_conn(
     let _ = stream.write_all(resp.as_bytes());
 }
 
+type UpdateFn = Box<dyn FnOnce(&mut State, Option<&mut rune::Tx>) + Send>;
+
 fn drain_until(
-    rx: &mpsc::Receiver<Box<dyn FnOnce(&mut State, Option<&mut rune::Tx>) + Send>>,
+    rx: &mpsc::Receiver<UpdateFn>,
     state: &mut State,
     mut done: impl FnMut(&State) -> bool,
 ) {
@@ -353,10 +358,7 @@ fn switch_server_isolates_bots_drafts_socket_and_late_replies() {
     assert!(state.bots.is_empty());
     assert!(state.draft.text.is_empty());
     assert!(state.drafts.is_empty());
-    assert_eq!(
-        servers::load(&servers_path).selected.as_deref(),
-        Some("b")
-    );
+    assert_eq!(servers::load(&servers_path).selected.as_deref(), Some("b"));
 
     // Server A's WebSocket must close promptly (within 2s).
     let close_deadline = Instant::now() + Duration::from_secs(2);

@@ -117,7 +117,13 @@ pub fn run(
     saved: Option<PathBuf>,
     deliver: impl Fn(Reply),
 ) {
-    run_with_stop(source, requests, saved, Arc::new(AtomicBool::new(false)), deliver);
+    run_with_stop(
+        source,
+        requests,
+        saved,
+        Arc::new(AtomicBool::new(false)),
+        deliver,
+    );
 }
 
 /// Same as [`run`], but stops processing queued requests (including stale saves) once `stop` is

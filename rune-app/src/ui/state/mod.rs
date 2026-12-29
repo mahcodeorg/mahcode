@@ -203,7 +203,9 @@ pub enum SwitchOutcome {
     AlreadyActive,
     NotFound,
     /// Attachments are waiting or uploading; call `switch_server_anyway` to proceed.
-    PendingAttachments { count: usize },
+    PendingAttachments {
+        count: usize,
+    },
 }
 
 pub struct State {
@@ -508,9 +510,10 @@ impl State {
             let _ = servers::save(path, &self.servers);
         }
 
-        let token = servers::resolve_token(self.token_vault.as_ref(), &self.session_tokens, &server)
-            .ok()
-            .flatten();
+        let token =
+            servers::resolve_token(self.token_vault.as_ref(), &self.session_tokens, &server)
+                .ok()
+                .flatten();
         let source = Source::Daemon(Client::with_token(&server.base_url, token));
 
         let kept_prefs = self.app_prefs.clone();

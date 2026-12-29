@@ -25,9 +25,18 @@ fn test_dir(label: &str) -> PathBuf {
 fn normalize_base_url_matches_spec() {
     assert_eq!(normalize_base_url(""), "");
     assert_eq!(normalize_base_url("   "), "");
-    assert_eq!(normalize_base_url("192.168.1.10:4040"), "http://192.168.1.10:4040");
-    assert_eq!(normalize_base_url("https://example.com///"), "https://example.com");
-    assert_eq!(normalize_base_url("  https://host/sub/  "), "https://host/sub");
+    assert_eq!(
+        normalize_base_url("192.168.1.10:4040"),
+        "http://192.168.1.10:4040"
+    );
+    assert_eq!(
+        normalize_base_url("https://example.com///"),
+        "https://example.com"
+    );
+    assert_eq!(
+        normalize_base_url("  https://host/sub/  "),
+        "https://host/sub"
+    );
 }
 
 #[test]
@@ -91,7 +100,10 @@ fn validate_draft_rules() {
         token: Some("tok".into()),
         remember_token: false,
     };
-    assert_eq!(validate_draft(&insecure_token), Some(TOKEN_TRANSPORT_MESSAGE));
+    assert_eq!(
+        validate_draft(&insecure_token),
+        Some(TOKEN_TRANSPORT_MESSAGE)
+    );
 }
 
 #[test]
@@ -254,12 +266,31 @@ fn memory_vault_and_remember_flag() {
 
     store_token(&vault, &mut session, "rem", Some(Token::new("tok-1")), true).unwrap();
     assert_eq!(vault.read("rem").unwrap().unwrap().expose(), "tok-1");
-    assert_eq!(resolve_token(&vault, &session, &s).unwrap().unwrap().expose(), "tok-1");
+    assert_eq!(
+        resolve_token(&vault, &session, &s)
+            .unwrap()
+            .unwrap()
+            .expose(),
+        "tok-1"
+    );
 
     // Switching remember_token to false keeps it in memory and deletes from vault.
-    store_token(&vault, &mut session, "rem", Some(Token::new("tok-2")), false).unwrap();
+    store_token(
+        &vault,
+        &mut session,
+        "rem",
+        Some(Token::new("tok-2")),
+        false,
+    )
+    .unwrap();
     assert!(vault.read("rem").unwrap().is_none());
-    assert_eq!(resolve_token(&vault, &session, &s).unwrap().unwrap().expose(), "tok-2");
+    assert_eq!(
+        resolve_token(&vault, &session, &s)
+            .unwrap()
+            .unwrap()
+            .expose(),
+        "tok-2"
+    );
 
     // Clearing removes from both.
     store_token(&vault, &mut session, "rem", None, false).unwrap();

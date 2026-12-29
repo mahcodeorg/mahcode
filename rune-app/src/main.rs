@@ -7,7 +7,9 @@ use std::sync::{Arc, mpsc};
 use mahcode_app::connection::{self, StartOptions};
 use mahcode_app::model::api::Client;
 use mahcode_app::model::app_prefs::SettingsSection;
-use mahcode_app::model::servers::{self, KeychainVault, MemoryVault, Server, ServerList, TokenVault};
+use mahcode_app::model::servers::{
+    self, KeychainVault, MemoryVault, Server, ServerList, TokenVault,
+};
 use mahcode_app::model::source::Source;
 use mahcode_app::ui::{self, State, gallery};
 use rune::{App, AppSpec, Cx, El};
@@ -75,15 +77,20 @@ fn options(args: &[String], env_url: Option<String>, headless: bool) -> Options 
                     remember_token: false,
                     extra: Default::default(),
                 };
-                (Source::Daemon(Client::new(&normalized)), Some(ephemeral), None)
+                (
+                    Source::Daemon(Client::new(&normalized)),
+                    Some(ephemeral),
+                    None,
+                )
             } else {
                 let selected = server_list
                     .selected_server()
                     .cloned()
                     .unwrap_or_else(Server::local);
-                let token = servers::resolve_token(token_vault.as_ref(), &Default::default(), &selected)
-                    .ok()
-                    .flatten();
+                let token =
+                    servers::resolve_token(token_vault.as_ref(), &Default::default(), &selected)
+                        .ok()
+                        .flatten();
                 let id = selected.id.clone();
                 let client = Client::with_token(&selected.base_url, token);
                 (Source::Daemon(client), Some(selected), Some(id))

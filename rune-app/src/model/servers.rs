@@ -363,7 +363,10 @@ impl KeychainVault {
         }
     }
 
-    pub fn from_credentials(service: &'static str, credentials: rune::credentials::Credentials) -> Self {
+    pub fn from_credentials(
+        service: &'static str,
+        credentials: rune::credentials::Credentials,
+    ) -> Self {
         Self {
             service,
             credentials,

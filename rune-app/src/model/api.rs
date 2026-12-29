@@ -273,7 +273,9 @@ impl ureq::middleware::Middleware for BearerAuth {
             && servers::can_send_token(&request.uri().to_string())
             && let Ok(val) = ureq::http::HeaderValue::from_str(&self.header_value)
         {
-            request.headers_mut().insert(ureq::http::header::AUTHORIZATION, val);
+            request
+                .headers_mut()
+                .insert(ureq::http::header::AUTHORIZATION, val);
         }
         next.handle(request)
     }
