@@ -100,85 +100,93 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
                 )),
             ));
             if !locked {
-                lock_col = lock_col.child(col().key("lock-active").px(space::L).pb(space::S).child(kit::notice(
-                    theme,
-                    "prefs-perm-unlock-active",
-                    Tone::Warn,
-                    UNLOCK_WARNING,
-                )));
+                lock_col =
+                    lock_col.child(col().key("lock-active").px(space::L).pb(space::S).child(
+                        kit::notice(
+                            theme,
+                            "prefs-perm-unlock-active",
+                            Tone::Warn,
+                            UNLOCK_WARNING,
+                        ),
+                    ));
             }
             if ps.unlock_asking && locked {
                 let items_for_unlock = items_snapshot.clone();
                 lock_col = lock_col.child(
-                    col().key("lock-ask").px(space::L).pb(space::M).child(kit::notice_box(
-                        theme,
-                        "prefs-perm-unlock-ask",
-                        Tone::Warn,
-                        col()
-                            .w_full()
-                            .gap(space::S)
-                            .child(
-                                text(UNLOCK_WARNING)
-                                    .font(theme.text(size::SMALL, 450.0))
-                                    .color(theme.shades(Tone::Warn).ink)
-                                    .wrap()
-                                    .w_full(),
-                            )
-                            .child(
-                                row()
-                                    .gap(space::S)
-                                    .child(kit::small_button(
-                                        theme,
-                                        "prefs-perm-keep-locked",
-                                        None,
-                                        "Keep it locked",
-                                        Look::Quiet,
-                                        |s: &mut State| {
-                                            s.preferences
-                                                .session
-                                                .as_mut()
-                                                .unwrap()
-                                                .permissions
-                                                .unlock_asking = false;
-                                        },
-                                    ))
-                                    .child(kit::small_button(
-                                        theme,
-                                        "prefs-perm-confirm-unlock",
-                                        None,
-                                        "Unlock",
-                                        Look::Danger,
-                                        move |s: &mut State| {
-                                            s.preferences
-                                                .session
-                                                .as_mut()
-                                                .unwrap()
-                                                .permissions
-                                                .unlock_asking = false;
-                                            if let Some(d) = s
-                                                .preferences
-                                                .session
-                                                .as_mut()
-                                                .map(|ses| &mut ses.draft)
-                                            {
-                                                d.permissions = toggle_permission(
-                                                    &d.permissions,
-                                                    &items_for_unlock,
-                                                    "files_elsewhere",
-                                                    true,
-                                                );
-                                            }
-                                        },
-                                    )),
-                            ),
-                    )),
+                    col()
+                        .key("lock-ask")
+                        .px(space::L)
+                        .pb(space::M)
+                        .child(kit::notice_box(
+                            theme,
+                            "prefs-perm-unlock-ask",
+                            Tone::Warn,
+                            col()
+                                .w_full()
+                                .gap(space::S)
+                                .child(
+                                    text(UNLOCK_WARNING)
+                                        .font(theme.text(size::SMALL, 450.0))
+                                        .color(theme.shades(Tone::Warn).ink)
+                                        .wrap()
+                                        .w_full(),
+                                )
+                                .child(
+                                    row()
+                                        .gap(space::S)
+                                        .child(kit::small_button(
+                                            theme,
+                                            "prefs-perm-keep-locked",
+                                            None,
+                                            "Keep it locked",
+                                            Look::Quiet,
+                                            |s: &mut State| {
+                                                s.preferences
+                                                    .session
+                                                    .as_mut()
+                                                    .unwrap()
+                                                    .permissions
+                                                    .unlock_asking = false;
+                                            },
+                                        ))
+                                        .child(kit::small_button(
+                                            theme,
+                                            "prefs-perm-confirm-unlock",
+                                            None,
+                                            "Unlock",
+                                            Look::Danger,
+                                            move |s: &mut State| {
+                                                s.preferences
+                                                    .session
+                                                    .as_mut()
+                                                    .unwrap()
+                                                    .permissions
+                                                    .unlock_asking = false;
+                                                if let Some(d) = s
+                                                    .preferences
+                                                    .session
+                                                    .as_mut()
+                                                    .map(|ses| &mut ses.draft)
+                                                {
+                                                    d.permissions = toggle_permission(
+                                                        &d.permissions,
+                                                        &items_for_unlock,
+                                                        "files_elsewhere",
+                                                        true,
+                                                    );
+                                                }
+                                            },
+                                        )),
+                                ),
+                        )),
                 );
             }
             if locked
                 && !blocked
                 && let Some(access) = &ps.access
             {
-                lock_col = lock_col.child(folder_access(ses, bot, access, theme).key("lock-folders"));
+                lock_col =
+                    lock_col.child(folder_access(ses, bot, access, theme).key("lock-folders"));
             }
             rows.push(lock_col);
             continue;
@@ -591,22 +599,24 @@ fn folder_access(
                 ),
         );
     } else {
-        section = section.child(kit::small_button(
-            theme,
-            "prefs-folder-add-open",
-            Some(&icons::PLUS),
-            "Add folder",
-            Look::Quiet,
-            |s: &mut State| {
-                s.preferences
-                    .session
-                    .as_mut()
-                    .unwrap()
-                    .permissions
-                    .add_folder_open = true
-            },
-        )
-        .key("prefs-folder-add-open"));
+        section = section.child(
+            kit::small_button(
+                theme,
+                "prefs-folder-add-open",
+                Some(&icons::PLUS),
+                "Add folder",
+                Look::Quiet,
+                |s: &mut State| {
+                    s.preferences
+                        .session
+                        .as_mut()
+                        .unwrap()
+                        .permissions
+                        .add_folder_open = true
+                },
+            )
+            .key("prefs-folder-add-open"),
+        );
     }
 
     if let Some(err) = &ps.access_error {

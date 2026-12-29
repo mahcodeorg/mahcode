@@ -208,7 +208,10 @@ fn tab_stays_in_the_dialog_and_escape_gives_focus_back() {
     for _ in 0..40 {
         h.key(rune::Key::Tab);
         let focus = h.rt.focused_key().unwrap_or_default().to_string();
-        assert!(focus.starts_with("prefs"), "focus left the dialog: {focus:?}");
+        assert!(
+            focus.starts_with("prefs"),
+            "focus left the dialog: {focus:?}"
+        );
     }
     h.key(rune::Key::Escape);
     h.settle();
