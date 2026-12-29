@@ -80,7 +80,10 @@ fn build_large_state() -> State {
             ..Session::default()
         });
     }
-    state.apply_overview(OvMsg::Fetched(OvWant::Sessions, Ok(OvData::Sessions(sessions))));
+    state.apply_overview(OvMsg::Fetched(
+        OvWant::Sessions,
+        Ok(OvData::Sessions(sessions)),
+    ));
     state
 }
 
