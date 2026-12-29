@@ -217,6 +217,7 @@ pub struct Client {
     token: Option<Token>,
     auth_gate: Arc<AuthGate>,
     relay_channel: Option<Arc<super::relay::RelayChannel>>,
+    is_relay: bool,
 }
 
 #[derive(Debug)]
@@ -367,6 +368,7 @@ impl Client {
             token,
             auth_gate,
             relay_channel: None,
+            is_relay: false,
         }
     }
 
@@ -397,7 +399,32 @@ impl Client {
             token: None,
             auth_gate,
             relay_channel: Some(channel),
+            is_relay: true,
         }
+    }
+
+    /// Creates a relay client that never connects over HTTP (used while secrets are loading or
+    /// unreadable). Every request waits on `auth_gate` and returns its error when rejected/closed.
+    pub fn relay_held(base: &str, auth_gate: Arc<AuthGate>) -> Client {
+        let base = base.trim_end_matches('/').to_owned();
+        let transport = super::relay::HeldRelayTransport::new(Arc::clone(&auth_gate));
+        let agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .middleware(transport)
+            .build()
+            .into();
+        Client {
+            base,
+            agent,
+            token: None,
+            auth_gate,
+            relay_channel: None,
+            is_relay: true,
+        }
+    }
+
+    pub fn is_relay(&self) -> bool {
+        self.is_relay
     }
 
     pub fn relay_channel(&self) -> Option<&Arc<super::relay::RelayChannel>> {
@@ -714,7 +741,7 @@ impl Client {
     }
 
     pub fn messages(&self, session_id: &str, before: Option<&str>) -> Result<Page, String> {
-        if self.relay_channel.is_some() {
+        if self.is_relay {
             // The relay only forwards a small allow-list of response headers, so `x-has-more`
             // never arrives. Ask for one extra message and drop the oldest surplus if present.
             let mut path = format!("/api/sessions/{session_id}/messages?limit={}", PAGE_SIZE + 1);

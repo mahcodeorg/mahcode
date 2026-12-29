@@ -10,7 +10,9 @@ use rune::{El, Key, KeyEvent, TextEdit, Tx};
 
 use super::kit::{self, Theme, ToastTone, icons, size, space};
 use super::{State, TOKEN_NOT_REMEMBERED, TokenEdit};
-use crate::model::auth::{AuthState, TOKEN_REJECTED_MESSAGE, now_ms, throttled_message};
+use crate::model::auth::{
+    AuthState, RELAY_REVOKED_MESSAGE, TOKEN_REJECTED_MESSAGE, now_ms, throttled_message,
+};
 use crate::model::server_rows::server_rows;
 use crate::model::servers::{Server, ServerDraft, Token};
 
@@ -289,6 +291,11 @@ pub fn confirm_switch_dialog(s: &State, theme: &Theme) -> Option<El> {
 
 /// Strip shown above the chat and offline screens when a server rejects the token or throttles.
 pub fn auth_notice(s: &State, theme: &Theme) -> Option<El> {
+    let is_relay = s
+        .active_server_id
+        .as_deref()
+        .and_then(|id| s.servers.servers.iter().find(|srv| srv.id == id))
+        .is_some_and(crate::model::servers::Server::is_relay);
     let (fill, border, icon, icon_color, message, show_update) = match s.auth {
         AuthState::Ok => return None,
         AuthState::TokenRejected => (
@@ -296,8 +303,12 @@ pub fn auth_notice(s: &State, theme: &Theme) -> Option<El> {
             theme.danger.alpha(0.30),
             &icons::LOCK,
             theme.danger,
-            TOKEN_REJECTED_MESSAGE.to_owned(),
-            s.active_server_id.is_some(),
+            if is_relay {
+                RELAY_REVOKED_MESSAGE.to_owned()
+            } else {
+                TOKEN_REJECTED_MESSAGE.to_owned()
+            },
+            s.active_server_id.is_some() && !is_relay,
         ),
         AuthState::Throttled { until_ms } => (
             theme.warn.alpha(0.10),

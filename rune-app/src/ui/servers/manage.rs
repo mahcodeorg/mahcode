@@ -28,12 +28,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
         return None;
     }
     let rows = server_rows(s);
-    let usable_count = s
-        .servers
-        .servers
-        .iter()
-        .filter(|srv| !srv.is_relay())
-        .count();
+    let usable_count = s.servers.servers.len();
 
     let mut cards = col()
         .w_full()
@@ -48,7 +43,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
         let status_label = srv_row.map(|r| r.status_text.as_str()).unwrap_or("");
         let is_connecting = s.connecting_to.as_deref() == Some(server.id.as_str());
         let is_relay = server.is_relay();
-        let can_delete = s.servers.servers.len() > 1 && (is_relay || usable_count > 1);
+        let can_delete = usable_count > 1;
 
         let connect_id = server.id.clone();
         let main_btn = focusable(row(), theme)

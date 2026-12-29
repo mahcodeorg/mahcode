@@ -142,6 +142,13 @@ impl AuthGate {
         gate
     }
 
+    /// A held gate for a relay server whose secrets are still being loaded from the keychain.
+    pub fn held_for_relay() -> Self {
+        let gate = Self::for_relay();
+        gate.lock().phase = GatePhase::Held;
+        gate
+    }
+
     /// There is no usable token, so nothing is sent.
     pub fn reject(&self) {
         self.report_status(401, None, false);

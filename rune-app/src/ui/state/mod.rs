@@ -14,8 +14,8 @@ mod servers;
 mod switch;
 
 pub use servers::{
-    AddServerOutcome, RELAY_NOT_YET, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
-    UpdateServerOutcome, token_read_error,
+    AddServerOutcome, RELAY_NOT_REMEMBERED, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED,
+    TokenEdit, UpdateServerOutcome, token_read_error,
 };
 pub use switch::SwitchOutcome;
 

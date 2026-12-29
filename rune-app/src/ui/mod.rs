@@ -28,7 +28,8 @@ use crate::model::types::Bot;
 
 pub use kit::Theme;
 pub use state::{
-    AddServerOutcome, Attention, Chat, RELAY_NOT_YET, Reply, Request, State, Switch, SwitchOutcome,
+    AddServerOutcome, Attention, Chat, RELAY_NOT_REMEMBERED, Reply, Request, State, Switch,
+    SwitchOutcome,
     TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit, UpdateServerOutcome,
     token_read_error,
 };
@@ -178,7 +179,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .grow(1.0)
                     .min_h(0.0)
                     .child(match &s.bots_error {
-                        Some(error) => unreachable(&theme, s.server_address(), error),
+                        Some(error) => unreachable(&theme, &s.server_address(), error),
                         None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
                     }),
             )

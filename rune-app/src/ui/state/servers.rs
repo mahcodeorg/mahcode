@@ -11,15 +11,16 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use super::{State, SwitchOutcome};
 use crate::connection::Updater;
 use crate::model::api::Client;
-use crate::model::auth::AuthGate;
+use crate::model::auth::{AuthGate, RELAY_REVOKED_MESSAGE};
+use crate::model::relay::{RelayChannel, RelaySecrets};
 use crate::model::servers::{self, Server, ServerDraft, Token, TokenVault};
 
 pub const TOKEN_KEYCHAIN_SAVE_ERROR: &str =
     "Couldn't save the token in the system keychain. It is kept until the app closes.";
 pub const TOKEN_NOT_REMEMBERED: &str =
     "This token is not remembered on this device. Enter it again to connect.";
-
-pub const RELAY_NOT_YET: &str = "This app can't connect through a relay yet.";
+pub const RELAY_NOT_REMEMBERED: &str =
+    "This device isn't paired with that computer any more. Pair again.";
 
 pub fn token_read_error(err: &str) -> String {
     format!("Couldn't read the token from the system keychain: {err}")
@@ -141,7 +142,18 @@ fn run_vault(vault: Arc<dyn TokenVault>, rx: Receiver<VaultCommand>, updater: Up
                             state.finish_connect(&server_id);
                         }
                         Ok(None) => {
-                            state.server_error = Some((server_id, TOKEN_NOT_REMEMBERED.to_owned()));
+                            let is_relay = state
+                                .servers
+                                .servers
+                                .iter()
+                                .find(|s| s.id == server_id)
+                                .is_some_and(Server::is_relay);
+                            let msg = if is_relay {
+                                RELAY_NOT_REMEMBERED
+                            } else {
+                                TOKEN_NOT_REMEMBERED
+                            };
+                            state.server_error = Some((server_id, msg.to_owned()));
                         }
                         Err(err) => {
                             state.server_error = Some((server_id, token_read_error(&err)));
@@ -164,7 +176,19 @@ fn run_vault(vault: Arc<dyn TokenVault>, rx: Receiver<VaultCommand>, updater: Up
                             state.reconnect();
                             return;
                         }
-                        Ok(None) => TOKEN_NOT_REMEMBERED.to_owned(),
+                        Ok(None) => {
+                            let is_relay = state
+                                .servers
+                                .servers
+                                .iter()
+                                .find(|s| s.id == server_id)
+                                .is_some_and(Server::is_relay);
+                            if is_relay {
+                                RELAY_NOT_REMEMBERED.to_owned()
+                            } else {
+                                TOKEN_NOT_REMEMBERED.to_owned()
+                            }
+                        }
                         Err(err) => token_read_error(&err),
                     };
                     state.server_error = Some((server_id, message));
@@ -224,6 +248,22 @@ impl State {
     /// count the request as a failed login. [`fetch_active_token`](Self::fetch_active_token)
     /// must follow once the connection runs.
     pub fn client_for(&self, server: &Server) -> Client {
+        if server.is_relay() {
+            let base = &server.base_url;
+            let Some(token) = self.session_tokens.get(&server.id) else {
+                let gate = Arc::new(AuthGate::held_for_relay());
+                return Client::relay_held(base, gate);
+            };
+            let (Some(info), Ok(secrets)) = (server.relay_info(), RelaySecrets::from_token(token))
+            else {
+                let gate = Arc::new(AuthGate::for_relay());
+                gate.reject();
+                return Client::relay_held(base, gate);
+            };
+            let gate = Arc::new(AuthGate::for_relay());
+            let channel = RelayChannel::start(info, secrets, Arc::clone(&gate), None);
+            return Client::through_relay(base, channel, gate);
+        }
         let token = self.session_tokens.get(&server.id).cloned();
         let gate = if server.has_token && token.is_none() {
             AuthGate::held()
@@ -235,6 +275,16 @@ impl State {
 
     /// Gets the connected server's token from the keychain, off the UI thread, and reconnects.
     pub fn fetch_active_token(&mut self, server: &Server) {
+        if server.is_relay()
+            && let Some(token) = self.session_tokens.get(&server.id)
+            && (server.relay_info().is_none() || RelaySecrets::from_token(token).is_err())
+        {
+            self.server_error = Some((server.id.clone(), RELAY_REVOKED_MESSAGE.to_owned()));
+            if let Some(connection) = &self.connection {
+                connection.reject_token();
+            }
+            return;
+        }
         if !server.has_token || self.session_tokens.contains_key(&server.id) {
             return;
         }
@@ -248,7 +298,12 @@ impl State {
             });
             return;
         }
-        self.server_error = Some((server.id.clone(), TOKEN_NOT_REMEMBERED.to_owned()));
+        let msg = if server.is_relay() {
+            RELAY_NOT_REMEMBERED
+        } else {
+            TOKEN_NOT_REMEMBERED
+        };
+        self.server_error = Some((server.id.clone(), msg.to_owned()));
         if let Some(connection) = &self.connection {
             connection.reject_token();
         }
@@ -478,7 +533,7 @@ impl State {
             .servers
             .servers
             .iter()
-            .find(|s| s.id != id && !s.is_relay())
+            .find(|s| s.id != id)
             .map(|s| s.id.clone());
         if was_active && next.is_none() {
             return false;
@@ -522,10 +577,6 @@ impl State {
             return;
         }
         self.confirm_switch = None;
-        if server.is_relay() {
-            self.server_error = Some((id.to_owned(), RELAY_NOT_YET.to_owned()));
-            return;
-        }
         self.connect_seq = self.connect_seq.wrapping_add(1);
         let seq = self.connect_seq;
         self.clear_server_error_for(id);
@@ -537,7 +588,12 @@ impl State {
         }
         if !server.remember_token {
             self.connecting_to = None;
-            self.server_error = Some((id.to_owned(), TOKEN_NOT_REMEMBERED.to_owned()));
+            let msg = if server.is_relay() {
+                RELAY_NOT_REMEMBERED
+            } else {
+                TOKEN_NOT_REMEMBERED
+            };
+            self.server_error = Some((id.to_owned(), msg.to_owned()));
             return;
         }
         self.connecting_to = Some(id.to_owned());

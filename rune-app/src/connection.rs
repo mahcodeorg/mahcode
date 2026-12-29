@@ -162,12 +162,13 @@ pub fn start_with_updater(
             client.token().cloned(),
             Arc::clone(client.auth_gate()),
             client.relay_channel().cloned(),
+            client.is_relay(),
         )),
         Source::Fixtures(_) => None,
     };
 
     let persist = state.persist_in_headless || !opts.headless;
-    if let (Some((url, _, _, _)), true) = (&daemon, persist) {
+    if let (Some((url, _, _, _, _)), true) = (&daemon, persist) {
         state.marks_read = !opts.headless;
         saved = store::path(url);
         state.saved_path = saved.clone();
@@ -191,7 +192,7 @@ pub fn start_with_updater(
 
     let mut socket_arc = None;
     state.link = None;
-    if let Some((url, token, gate, relay_channel)) = &daemon {
+    if let Some((url, token, gate, relay_channel, is_relay)) = &daemon {
         let auth_updater = updater.clone();
         gate.set_on_change(move |new_auth| {
             auth_updater.update(move |state: &mut State, _| {
@@ -204,34 +205,42 @@ pub fn start_with_updater(
             state.open_app_settings(opts.settings_section);
         }
         let ws_updater = updater.clone();
-        let socket = match relay_channel {
-            Some(ch) => Socket::start_through_relay(Arc::clone(ch), Arc::clone(gate), move |incoming| {
-                ws_updater.update(move |state: &mut State, _| {
-                    if state.generation == generation {
-                        state.live(incoming);
-                    }
-                });
-            }),
-            None => Socket::start_with_gate(url, token.clone(), Arc::clone(gate), move |incoming| {
-                ws_updater.update(move |state: &mut State, _| {
-                    if state.generation == generation {
-                        state.live(incoming);
-                    }
-                });
-            }),
-        };
-        match socket {
-            Ok(socket) => {
-                let socket = Arc::new(socket);
-                let weak = Arc::downgrade(&socket);
-                state.link = Some(Box::new(move |command| {
-                    if let Some(s) = weak.upgrade() {
-                        s.send(command);
-                    }
-                }));
-                socket_arc = Some(socket);
+        let socket = match (relay_channel, *is_relay) {
+            (Some(ch), _) => {
+                Some(Socket::start_through_relay(Arc::clone(ch), Arc::clone(gate), move |incoming| {
+                    ws_updater.update(move |state: &mut State, _| {
+                        if state.generation == generation {
+                            state.live(incoming);
+                        }
+                    });
+                }))
             }
-            Err(error) => eprintln!("no live connection: {error}"),
+            // Held relay client (secrets still loading or unreadable): never open a direct WS.
+            (None, true) => None,
+            (None, false) => {
+                Some(Socket::start_with_gate(url, token.clone(), Arc::clone(gate), move |incoming| {
+                    ws_updater.update(move |state: &mut State, _| {
+                        if state.generation == generation {
+                            state.live(incoming);
+                        }
+                    });
+                }))
+            }
+        };
+        if let Some(socket) = socket {
+            match socket {
+                Ok(socket) => {
+                    let socket = Arc::new(socket);
+                    let weak = Arc::downgrade(&socket);
+                    state.link = Some(Box::new(move |command| {
+                        if let Some(s) = weak.upgrade() {
+                            s.send(command);
+                        }
+                    }));
+                    socket_arc = Some(socket);
+                }
+                Err(error) => eprintln!("no live connection: {error}"),
+            }
         }
     }
 
@@ -393,8 +402,8 @@ pub fn start_with_updater(
     });
 
     Connection {
-        relay_channel: daemon.as_ref().and_then(|(_, _, _, ch)| ch.clone()),
-        gate: daemon.map(|(_, _, gate, _)| gate),
+        relay_channel: daemon.as_ref().and_then(|(_, _, _, ch, _)| ch.clone()),
+        gate: daemon.map(|(_, _, gate, _, _)| gate),
         stop_loader,
         socket: socket_arc,
         requests_tx: Some(requests_tx),

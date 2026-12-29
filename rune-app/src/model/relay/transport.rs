@@ -141,3 +141,28 @@ impl ureq::middleware::Middleware for RelayTransport {
             .map_err(|e| blocked(format!("Invalid relay response: {e}")))
     }
 }
+
+/// Terminal middleware for a relay server whose secrets are still loading or unreadable.
+/// Waits on the gate (never hits the network) and returns the gate's error once rejected/closed.
+pub struct HeldRelayTransport {
+    gate: Arc<AuthGate>,
+}
+
+impl HeldRelayTransport {
+    pub fn new(gate: Arc<AuthGate>) -> Self {
+        Self { gate }
+    }
+}
+
+impl ureq::middleware::Middleware for HeldRelayTransport {
+    fn handle(
+        &self,
+        _request: ureq::http::Request<ureq::SendBody>,
+        _next: ureq::middleware::MiddlewareNext,
+    ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+        match self.gate.enter() {
+            Ok(_) => Err(blocked("Relay credentials are not ready")),
+            Err(msg) => Err(blocked(msg)),
+        }
+    }
+}

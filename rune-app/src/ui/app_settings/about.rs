@@ -32,7 +32,7 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             theme,
             "Daemon URL",
             None,
-            Some(mono_value(theme, s.server_address())),
+            Some(mono_value(theme, &s.server_address())),
         ),
         kit::setting_row(
             theme,

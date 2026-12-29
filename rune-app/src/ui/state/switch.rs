@@ -28,11 +28,17 @@ pub enum SwitchOutcome {
 
 impl State {
     /// The address of the connected server, or what the source calls itself.
-    pub fn server_address(&self) -> &str {
+    pub fn server_address(&self) -> String {
         self.active_server_id
             .as_deref()
             .and_then(|id| self.servers.servers.iter().find(|s| s.id == id))
-            .map_or(self.source_name.as_str(), |s| s.base_url.as_str())
+            .map_or_else(
+                || self.source_name.clone(),
+                |s| match s.relay_info() {
+                    Some(info) => servers::relay_display_address(&info.relay_url),
+                    None => s.base_url.clone(),
+                },
+            )
     }
 
     /// Attachments in all chats. They are never written to disk, so a switch drops every one,

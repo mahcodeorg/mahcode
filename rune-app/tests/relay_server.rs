@@ -547,3 +547,278 @@ fn relay_client_never_hits_base_url_as_direct_http() {
     let _ = handle.join();
     assert_eq!(http_hits.load(Ordering::Relaxed), 0);
 }
+
+// ---------------------------------------------------------------------------
+// Step 3b Commit 2: relay entries in the server list
+// ---------------------------------------------------------------------------
+
+struct SleepingVault {
+    tokens: Mutex<std::collections::HashMap<String, mahcode_app::model::servers::Token>>,
+    delay: Duration,
+    deleted: Mutex<Vec<String>>,
+}
+
+impl SleepingVault {
+    fn new(delay: Duration) -> Self {
+        Self {
+            tokens: Mutex::new(std::collections::HashMap::new()),
+            delay,
+            deleted: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl mahcode_app::model::servers::TokenVault for SleepingVault {
+    fn read(&self, id: &str) -> Result<Option<mahcode_app::model::servers::Token>, String> {
+        if !self.delay.is_zero() {
+            std::thread::sleep(self.delay);
+        }
+        Ok(self.tokens.lock().unwrap().get(id).cloned())
+    }
+    fn write(&self, id: &str, token: &mahcode_app::model::servers::Token) -> Result<(), String> {
+        self.tokens.lock().unwrap().insert(id.to_owned(), token.clone());
+        Ok(())
+    }
+    fn delete(&self, id: &str) -> Result<(), String> {
+        self.deleted.lock().unwrap().push(id.to_owned());
+        self.tokens.lock().unwrap().remove(id);
+        Ok(())
+    }
+}
+
+fn relay_bots_server(bot_id: &str, bot_name: &str, session_id: &str) -> FakeRelay {
+    let bots_json = serde_json::json!([{
+        "id": bot_id,
+        "session_id": session_id,
+        "name": bot_name,
+        "status": "idle"
+    }])
+    .to_string();
+    FakeRelay::start(
+        Purpose::Connect,
+        TEST_MACHINE_ID,
+        default_accept(),
+        None,
+        Arc::new(move |msg, peer| match msg {
+            Inner::HttpRequest { id, path, .. } => {
+                let body = match path.as_str() {
+                    "/api/bots" => bots_json.as_str(),
+                    "/api/health" => r#"{"version":"1.0","os":"linux"}"#,
+                    "/api/ui-state" => r#"{"revision":1,"bot_order":[]}"#,
+                    "/api/models" => "[]",
+                    _ => "[]",
+                };
+                let _ = peer.send(&Inner::HttpResponse {
+                    id,
+                    status: 200,
+                    headers: vec![("content-type".into(), "application/json".into())],
+                    body: Some(body.to_owned()),
+                    body_b64: None,
+                });
+            }
+            Inner::WsOpen { id, .. } => {
+                let _ = peer.send(&Inner::WsOpened {
+                    id,
+                    protocol: None,
+                });
+            }
+            _ => {}
+        }),
+    )
+}
+
+#[test]
+fn upsert_relay_inserts_replaces_in_place_and_never_writes_secrets() {
+    use mahcode_app::model::relay::RelayInfo;
+    use mahcode_app::model::servers::{self, ServerList};
+
+    let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("relay-upsert")
+        .join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&tmp).unwrap();
+    let path = tmp.join("servers.json");
+
+    let mut list = ServerList::default();
+    let info1 = RelayInfo {
+        relay_url: "https://relay-a.example".into(),
+        machine_id: TEST_MACHINE_ID.into(),
+        daemon_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into(),
+        device_id: "dev-1".into(),
+    };
+    let id1 = list.upsert_relay("Office Mac", info1.clone(), "r1".into());
+    assert_eq!(id1, "r1");
+    assert_eq!(list.servers.len(), 2);
+    assert_eq!(list.servers[1].name, "Office Mac (via relay)");
+    assert!(list.servers[1].is_relay());
+    assert!(list.servers[1].has_token);
+    assert!(list.servers[1].remember_token);
+    assert_eq!(list.servers[1].relay_info(), Some(info1.clone()));
+    assert_eq!(
+        list.servers[1].base_url,
+        format!("https://relay-a.example/v1/connect/{TEST_MACHINE_ID}")
+    );
+
+    // Same machine + same relay replaces in place, keeping id and index.
+    let info1_new = RelayInfo {
+        device_id: "dev-2".into(),
+        ..info1
+    };
+    let id_rep = list.upsert_relay("Renamed Mac", info1_new.clone(), "r-ignored".into());
+    assert_eq!(id_rep, "r1");
+    assert_eq!(list.servers.len(), 2);
+    assert_eq!(list.servers[1].name, "Renamed Mac (via relay)");
+    assert_eq!(list.servers[1].relay_info().unwrap().device_id, "dev-2");
+
+    // Different relay adds a second entry.
+    let info2 = RelayInfo {
+        relay_url: "https://relay-b.example".into(),
+        machine_id: TEST_MACHINE_ID.into(),
+        daemon_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into(),
+        device_id: "dev-3".into(),
+    };
+    let id2 = list.upsert_relay("Office Mac", info2, "r2".into());
+    assert_eq!(id2, "r2");
+    assert_eq!(list.servers.len(), 3);
+
+    // Even if someone injects secret keys, save strips them.
+    list.servers[1]
+        .extra
+        .insert("relaySecrets".into(), serde_json::json!({"clientToken": "secret"}));
+    servers::save(&path, &list).unwrap();
+    let raw = std::fs::read_to_string(&path).unwrap();
+    assert!(!raw.contains("relaySecrets"));
+    assert!(!raw.contains("clientToken"));
+}
+
+#[test]
+fn connect_relay_from_sleeping_vault_and_missing_secrets_and_remove() {
+    use mahcode_app::model::server_rows::server_rows;
+    use mahcode_app::model::servers::{ServerList, TokenVault};
+    use mahcode_app::ui::RELAY_NOT_REMEMBERED;
+
+    let relay = relay_bots_server("bot-rv", "VaultBot", "sess-rv");
+    let (unused_tx, _unused_rx) = mpsc::channel();
+    let (upd_tx, upd_rx) = mpsc::channel();
+    let updater = Updater::from_fn(move |f| {
+        let _ = upd_tx.send(f);
+    });
+
+    let vault = Arc::new(SleepingVault::new(Duration::from_millis(80)));
+    let mut state = State::new("Local".into(), unused_tx);
+    state.updater = Some(updater);
+    state.set_token_vault(Arc::clone(&vault) as Arc<dyn TokenVault>);
+
+    let mut list = ServerList::default();
+    let relay_id = list.upsert_relay("Vault Mac", relay.info(), "relay-1".into());
+    state.servers = list;
+    state.active_server_id = Some("local".into());
+
+    // Missing secrets in vault -> RELAY_NOT_REMEMBERED.
+    state.connect_to(&relay_id);
+    drain_until(&upd_rx, &mut state, |s| s.server_error.is_some());
+    assert_eq!(
+        state.server_error,
+        Some((relay_id.clone(), RELAY_NOT_REMEMBERED.to_owned()))
+    );
+
+    // Non-active relay row stays "status unknown".
+    let rows = server_rows(&state);
+    let rrow = rows.iter().find(|r| r.id == relay_id).unwrap();
+    assert_eq!(rrow.status_text, "status unknown");
+
+    // Store secrets and connect through the sleeping vault.
+    vault
+        .write(&relay_id, &relay.secrets().to_token().unwrap())
+        .unwrap();
+    let start = Instant::now();
+    state.connect_to(&relay_id);
+    assert!(start.elapsed() < Duration::from_millis(50));
+
+    drain_until(&upd_rx, &mut state, |s| {
+        s.active_server_id.as_deref() == Some(relay_id.as_str())
+            && s.bots.iter().any(|b| b.id == "bot-rv")
+    });
+    assert!(state.server_address().starts_with("via relay · "));
+
+    // Active relay with rejected auth shows "pair again".
+    state.auth = AuthState::TokenRejected;
+    let rows = server_rows(&state);
+    let rrow = rows.iter().find(|r| r.id == relay_id).unwrap();
+    assert_eq!(rrow.status_text, "pair again");
+
+    // Removing the relay deletes secrets and switches to remaining server; last cannot be removed.
+    assert!(state.remove_server(&relay_id));
+    assert_eq!(state.active_server_id.as_deref(), Some("local"));
+    let deadline = Instant::now() + PATIENCE;
+    while !vault.deleted.lock().unwrap().contains(&relay_id) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(vault.deleted.lock().unwrap().contains(&relay_id));
+    assert!(!state.remove_server("local"));
+    state.connection.take();
+}
+
+#[test]
+fn switching_relay_and_direct_preserves_each_servers_drafts() {
+    let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("relay-drafts")
+        .join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&tmp).unwrap();
+    // SAFETY: test-local isolated state dir.
+    unsafe { std::env::set_var("XDG_STATE_HOME", &tmp) };
+
+    let relay = relay_bots_server("bot-rel", "RelBot", "sess-rel");
+    let (unused_tx, _unused_rx) = mpsc::channel();
+    let (upd_tx, upd_rx) = mpsc::channel();
+    let updater = Updater::from_fn(move |f| {
+        let _ = upd_tx.send(f);
+    });
+
+    let mut state = State::new("Direct".into(), unused_tx);
+    state.persist_in_headless = true;
+    state.updater = Some(updater);
+
+    let mut list = mahcode_app::model::servers::ServerList::default();
+    let relay_id = list.upsert_relay("Home", relay.info(), "rel-1".into());
+    state.servers = list;
+    state.session_tokens
+        .insert(relay_id.clone(), relay.secrets().to_token().unwrap());
+    state.active_server_id = Some(relay_id.clone());
+
+    let relay_server = state.servers.servers[1].clone();
+    let updater_c = state.updater.clone().unwrap();
+    let client = state.client_for(&relay_server);
+    let conn = connection::start_with_updater(
+        updater_c,
+        &mut state,
+        Source::Daemon(client),
+        Some(&relay_server),
+        0,
+        StartOptions {
+            headless: true,
+            ..Default::default()
+        },
+    );
+    state.connection = Some(conn);
+
+    drain_until(&upd_rx, &mut state, |s| {
+        s.bots.iter().any(|b| b.id == "bot-rel")
+    });
+    state.select("bot-rel");
+    state.draft.text = "Relay-only draft".into();
+
+    // Switch to direct ("local").
+    state.switch_server_anyway("local");
+    assert_eq!(state.active_server_id.as_deref(), Some("local"));
+    assert!(state.draft.text.is_empty());
+
+    // Switch back to relay and verify its draft returned.
+    state.switch_server_anyway(&relay_id);
+    drain_until(&upd_rx, &mut state, |s| {
+        s.bots.iter().any(|b| b.id == "bot-rel")
+    });
+    state.select("bot-rel");
+    assert_eq!(state.draft.text, "Relay-only draft");
+
+    state.connection.take();
+}

@@ -76,8 +76,18 @@ pub fn row_status(
 }
 
 pub fn status_text(status: RowStatus, auth: AuthState) -> &'static str {
+    status_text_for(status, auth, false)
+}
+
+pub fn status_text_for(status: RowStatus, auth: AuthState, relay: bool) -> &'static str {
     match auth {
-        AuthState::TokenRejected => "token rejected",
+        AuthState::TokenRejected => {
+            if relay {
+                "pair again"
+            } else {
+                "token rejected"
+            }
+        }
         AuthState::Throttled { .. } => "locked out",
         AuthState::Ok => match status {
             RowStatus::Connected => "connected",
@@ -112,7 +122,8 @@ pub fn server_rows(state: &State) -> Vec<ServerRow> {
         let missing_credentials = server.has_token
             && !server.remember_token
             && !state.session_tokens.contains_key(&server.id);
-        let probe = if active {
+        let relay = server.is_relay();
+        let probe = if active || relay {
             None
         } else {
             state.probes.get(&server.id).copied()
@@ -123,11 +134,11 @@ pub fn server_rows(state: &State) -> Vec<ServerRow> {
         rows.push(ServerRow {
             id: server.id.clone(),
             name: row_label(&server.name),
-            relay: server.is_relay(),
+            relay,
             active,
             status,
             shortcut,
-            status_text: status_text(status, auth).to_owned(),
+            status_text: status_text_for(status, auth, relay).to_owned(),
         });
     }
     rows
