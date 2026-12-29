@@ -232,6 +232,18 @@ impl State {
                 });
             }
             Want::Sessions => self.sessions_changed(open),
+            Want::Context(bot_id) => {
+                if let Some(ctx) = self.overview.store.context(bot_id).data.cloned() {
+                    self.overview
+                        .update_card
+                        .sync_for_bot(bot_id, Some(&ctx), 0.0);
+                    if let Some(ses) = self.overview.context_session.as_mut()
+                        && ses.bot_id == *bot_id
+                    {
+                        ses.data = Some(ctx);
+                    }
+                }
+            }
             _ => {}
         }
     }

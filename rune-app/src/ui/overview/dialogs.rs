@@ -7,9 +7,11 @@ use super::super::kit::{self, Theme, space};
 use super::lists::session_entry;
 
 /// What lies over the window, in the order it is drawn.
-pub fn view(s: &State, theme: &Theme) -> Vec<El> {
+pub fn view(s: &State, theme: &Theme, width: f32) -> Vec<El> {
     let mut over = Vec::new();
     over.extend(list(s, theme));
+    over.extend(super::compaction::dialog(s, theme, width));
+    over.extend(super::context_view::dialog(s, theme, width));
     if let Some(deleting) = &s.overview.deleting {
         over.push(kit::confirm(
             theme,

@@ -1,6 +1,12 @@
 //! The bot overview beside a chat: what of it the app holds, and where it stands in the window.
 
 mod actions;
+pub mod compaction;
+pub mod compaction_state;
+pub mod context_history;
+pub mod context_items;
+pub mod context_state;
+pub mod context_view;
 mod dialogs;
 mod lists;
 mod panel;
@@ -16,6 +22,7 @@ pub use dialogs::view as dialogs;
 pub use panel::view as panel;
 
 use super::State;
+use crate::model::context::{ContextCommand, StampedContextCommand};
 use crate::model::overview::api;
 use crate::model::overview::store::Store;
 use crate::model::overview::worker::{Command, Message};
@@ -81,6 +88,17 @@ pub struct Overview {
     watching: Option<String>,
     /// Sessions whose MCP servers are to be discovered once the remembered list arrives.
     discover: HashSet<String>,
+    /// Open Live compaction inspection dialog, created fresh on open and dropped on close.
+    pub compaction_live: Option<compaction_state::CompactionLiveSession>,
+    /// Remembers if compaction was running so SlideIn can animate out cleanly.
+    pub compaction_was_running: bool,
+    /// Open Bot Context modal, created fresh on open and dropped on close.
+    pub context_session: Option<context_state::BotContextSession>,
+    /// Overview card state for a running, completed, or failed Bot Context update.
+    pub update_card: context_state::UpdateCardState,
+    /// Stamped worker channel for live compaction & Bot Context HTTP requests.
+    context_commands: Option<Sender<StampedContextCommand>>,
+    context_generation: u64,
 }
 
 impl Default for Overview {
@@ -102,6 +120,12 @@ impl Default for Overview {
             said: None,
             watching: None,
             discover: HashSet::new(),
+            compaction_live: None,
+            compaction_was_running: false,
+            context_session: None,
+            update_card: context_state::UpdateCardState::default(),
+            context_commands: None,
+            context_generation: 0,
         }
     }
 }
@@ -127,6 +151,25 @@ impl Overview {
     /// Where reads and actions are sent; without it the panel asks for nothing.
     pub fn connect(&mut self, commands: Sender<Command>) {
         self.commands = Some(commands);
+    }
+
+    /// Connects the stamped worker used for Bot Context and Live Compaction requests.
+    pub fn connect_context(&mut self, commands: Sender<StampedContextCommand>) {
+        self.context_commands = Some(commands);
+    }
+
+    pub(crate) fn next_context_gen(&mut self) -> u64 {
+        self.context_generation = self.context_generation.wrapping_add(1);
+        self.context_generation
+    }
+
+    pub(crate) fn send_context(&self, generation: u64, command: ContextCommand) {
+        if let Some(tx) = &self.context_commands {
+            let _ = tx.send(StampedContextCommand {
+                generation,
+                command,
+            });
+        }
     }
 
     fn send(&self, command: Command) {

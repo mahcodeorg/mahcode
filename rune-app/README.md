@@ -96,8 +96,19 @@ session a bot manages cannot change the model.
   and Move up / Move down; dragging (`drag.rs`: mouse threshold or touch long-press drag, with a
   marked landing place and auto-scroll) reorders bots within Personal or the same project, saving `bot_order` only via `PUT /api/ui-state` with
   revision-conflict replay and live `ui_state_changed` sync.
-- `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
-  stays laid out under that view; hiding it moved its scroll place.
+- `src/model/compaction.rs` — live compaction state, real summary progress stage tracking,
+  UTF-8 size capping (`64 KiB` thinking / `128 KiB` output), and non-regressing snapshot/WS event
+  merging matching the web app.
+- `src/model/context.rs` — Bot Context types, text helpers, HTTP client calls
+  (`/api/bots/{id}/context*` and `/api/sessions/{id}/compaction/live`), and stamped background
+  worker protocol so late replies for another bot or closed dialog are dropped.
+- `src/ui/overview/` — the panel, its dialogs, the view of a managed session, the animated
+  compaction card (`compaction.rs`, `compaction_state.rs`) with the Live compaction modal (Live
+  and Reading tabs, streaming thinking/output, auto-scroll, copy, retry/queued/failed/completed
+  states), and Bot Context (`context_view.rs`, `context_items.rs`, `context_history.rs`,
+  `context_state.rs`) with the animated update card, sectioned items, inline editor with discard
+  guard, delete confirmation, rendered view, and paged history with undo. The bot's chat stays
+  laid out under the managed session view; hiding it moved its scroll place.
 - `src/model/settings/` — bot preferences draft, dirty tracking, validation, minimal PATCH body,
   schedule builder (a port of the web's, with time zones in `zoned.rs`), and the background HTTP
   worker: each request has its own thread, so a slow one does not hold up the rest.
@@ -106,7 +117,10 @@ session a bot manages cannot change the model.
   `State::open_preferences(bot_id, page)`.
 - `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app
   state. Colours, spacing, radii and type sizes live in `kit/theme.rs`, which carries the colours of
-  `frontend/src/index.css`.
+  `frontend/src/index.css`. `kit/motion.rs` and `kit/summary.rs` provide the renderer-owned
+  animations (condensing lines, spinning conic snake border, shimmer text, spinner ring, stage
+  sweep, stage-in, slide-in, segmented tabs, and the shared summary progress card), all honoring
+  system Reduce Motion.
 - `src/ui/transcript/` — maps transcript rows onto the kit. Which card a message gets follows
   `frontend/src/components/session/Transcript.tsx`.
 - `src/ui/gallery.rs`, `gallery/` — the `--gallery` page.

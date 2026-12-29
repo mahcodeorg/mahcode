@@ -94,6 +94,8 @@ fn main() {
 
     let (command, commands) = mpsc::channel();
     state.overview.connect(command);
+    let (ctx_tx, ctx_rx) = mpsc::channel();
+    state.overview.connect_context(ctx_tx);
     let (pref_tx, pref_rx) = mpsc::channel();
     state.preferences.connect(pref_tx);
     // Saved responses and an asked-for chat are read before the first frame, so a headless
@@ -130,6 +132,14 @@ fn main() {
     let handle = app.handle();
     let (panel, overview_source) = (app.handle(), source.clone());
     let (prefs_handle, prefs_source) = (app.handle(), source.clone());
+    let (ctx_handle, ctx_source) = (app.handle(), source.clone());
+    std::thread::spawn(move || {
+        mahcode_app::model::context::run(ctx_source, ctx_rx, move |stamped| {
+            ctx_handle.update(move |state: &mut State, _| {
+                state.apply_context_reply(stamped.generation, stamped.reply);
+            });
+        });
+    });
     std::thread::spawn(move || {
         mahcode_app::model::settings::worker::run(prefs_source, pref_rx, move |reply| {
             prefs_handle.update(move |state: &mut State, _| state.apply_preferences(reply));

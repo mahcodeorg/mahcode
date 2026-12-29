@@ -401,6 +401,21 @@ pub fn bot_context(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             body
         },
     );
+    let open_bot_id = bot.id.clone();
+    let clickable_body = kit::focusable(col(), theme)
+        .key("open-bot-context")
+        .w_full()
+        .gap(space::XS)
+        .radius(kit::radius::S)
+        .hover_fill(theme.fg.alpha(0.04))
+        .role("button")
+        .label("Open Bot Context")
+        .on_press(move |s: &mut State| s.open_bot_context(&open_bot_id))
+        .child(body);
+    let open_btn_id = bot.id.clone();
+    let open_action = head_button(theme, "bot-context-open", "Open", move |s: &mut State| {
+        s.open_bot_context(&open_btn_id);
+    });
     Some(section(
         s,
         theme,
@@ -412,8 +427,8 @@ pub fn bot_context(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             note,
             summary: None,
         },
-        None,
-        body,
+        Some(open_action),
+        clickable_body,
     ))
 }
 

@@ -28,11 +28,20 @@ pub const NARROW: f32 = 700.0;
 
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    s.expire_toast(clock, tx)
+    let mut dirty = s.expire_toast(clock, tx);
+    dirty |= s.poll_compaction_live(clock);
+    if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
+        && s.overview.update_card.hide_at.is_none()
+    {
+        s.overview.update_card.hide_at = Some(clock + overview::context_state::DONE_SECS);
+    }
+    dirty |= s.overview.update_card.tick(clock);
+    dirty
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
+    let reduced_motion = cx.is_reduced_motion();
     let theme = Rc::new(Theme::new(dark));
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
@@ -51,14 +60,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let place = overview::place(width, narrow);
     let body = if narrow {
         match s.bot() {
-            Some(bot) if s.overview.open_in(place) => overview::panel(s, bot, &theme, place),
+            Some(bot) if s.overview.open_in(place) => {
+                overview::panel(s, bot, &theme, place, reduced_motion)
+            }
             None if s.managed.is_none() => sidebar::view(s, &theme, true, cx.hover_none()),
-            bot => main_pane(s, bot, &theme, true, place),
+            bot => main_pane(s, bot, &theme, true, place, reduced_motion),
         }
     } else {
         let bot = s.bot();
         let main = if bot.is_some() || s.managed.is_some() {
-            main_pane(s, bot, &theme, false, place)
+            main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
             kit::centered_note(
                 &theme,
@@ -83,7 +94,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         if let Some(bot) = s.bot()
             && s.overview.open_in(place)
         {
-            let panel = overview::panel(s, bot, &theme, place);
+            let panel = overview::panel(s, bot, &theme, place, reduced_motion);
             centre = centre.child(match place {
                 overview::Place::Over => over_chat(&theme, panel),
                 _ => panel,
@@ -97,7 +108,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     let mut root = root
         .child(body)
-        .children(overview::dialogs(s, &theme))
+        .children(overview::dialogs(s, &theme, width))
         .children(preferences::view(s, &theme, width, height))
         .children(preferences::overlays(s, &theme, width, height));
     if let Some(dialog) = sidebar::fork::dialog(s, &theme) {
@@ -150,8 +161,10 @@ fn main_pane(
     theme: &Rc<Theme>,
     narrow: bool,
     place: overview::Place,
+    reduced_motion: bool,
 ) -> El {
-    let chat = bot.map(|bot| chat::view(s, bot, theme, narrow, place).key("bot-chat"));
+    let chat =
+        bot.map(|bot| chat::view(s, bot, theme, narrow, place, reduced_motion).key("bot-chat"));
     let mut pane = col().w_full().h_full().min_h(0.0);
     let Some(id) = &s.managed else {
         return pane.children(chat);
