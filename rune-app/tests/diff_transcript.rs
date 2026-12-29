@@ -110,6 +110,12 @@ impl Harness {
             .filter(|r| r[2] > 0.0)
     }
 
+    fn flush_diffs(&mut self) {
+        self.rt
+            .update(|s, _| s.diff_ui.cache.borrow_mut().flush_for_tests());
+        self.rt.frame(1.0 / 60.0);
+    }
+
     fn wait_bg_diffs(&mut self) -> Duration {
         let mut max_frame = Duration::ZERO;
         for _ in 0..200 {
@@ -160,6 +166,7 @@ fn renders_edit_write_patch_failed_prefixed_json_string_and_fallback_rows() {
 
     let mut h = Harness::open("diff_kinds", msgs, (960.0, 1400.0));
     h.open_all_turns();
+    h.flush_diffs();
 
     for id in [
         "c-edit",
@@ -221,8 +228,7 @@ fn sixty_unchanged_frames_do_zero_hashing_and_zero_preparation() {
     ]);
     let mut h = Harness::open("diff_no_rehash", msgs, (960.0, 900.0));
     h.open_all_turns();
-    h.rt.state.diff_ui.cache.borrow_mut().flush_for_tests();
-    h.rt.frame(1.0 / 60.0);
+    h.flush_diffs();
     let hashes = h.rt.state.diff_ui.hash_count();
     let preps = h.rt.state.diff_ui.prepared_count();
     for _ in 0..60 {
@@ -274,6 +280,7 @@ fn ordinary_tools_do_not_evict_cached_diffs() {
         h.rt.wheel(sx, sy, 400.0);
         h.rt.frame(1.0 / 60.0);
     }
+    h.flush_diffs();
     assert_eq!(h.rt.state.diff_ui.prepared_count(), 10);
 }
 
@@ -294,6 +301,7 @@ fn live_running_to_done_and_stored_replacement_keep_state() {
         })),
     });
     h.open_all_turns();
+    h.flush_diffs();
     assert!(h.rt.find("diff-live-1-head").is_some());
     let prepared_before = h.rt.state.diff_ui.prepared_count();
     assert_eq!(prepared_before, 1);
@@ -312,6 +320,7 @@ fn live_running_to_done_and_stored_replacement_keep_state() {
         is_error: false,
         output: Some("Updated src/live.rs".into()),
     });
+    h.flush_diffs();
     assert_eq!(h.rt.state.diff_ui.prepared_count(), prepared_before);
     assert!(h.rt.state.diff_ui.closed.contains("live-1"));
     assert!(h.rt.state.diff_ui.raw_open.contains("live-1"));
@@ -371,6 +380,7 @@ fn stale_incomplete_and_changed_args_update_diff_card() {
         arguments: Some(json!({"path": "src/a.rs"})),
     });
     h.open_all_turns();
+    h.flush_diffs();
     assert!(h.rt.find("diff-c-stale-head").is_none());
 
     // Complete arguments arrive later on the same call_id: diff card appears.
@@ -385,8 +395,7 @@ fn stale_incomplete_and_changed_args_update_diff_card() {
             "new_string": "let a = 2;"
         })),
     });
-    h.rt.state.diff_ui.cache.borrow_mut().flush_for_tests();
-    h.rt.frame(1.0 / 60.0);
+    h.flush_diffs();
     assert!(h.rt.find("diff-c-stale-head").is_some());
     let preps_after_first = h.rt.state.diff_ui.prepared_count();
     let stats_v1 = h.rt.state.diff_ui.cache.borrow().cached_stats("c-stale");
@@ -423,8 +432,7 @@ fn stale_incomplete_and_changed_args_update_diff_card() {
         });
     });
     h.rt.frame(1.0 / 60.0);
-    h.rt.state.diff_ui.cache.borrow_mut().flush_for_tests();
-    h.rt.frame(1.0 / 60.0);
+    h.flush_diffs();
     assert!(h.rt.state.diff_ui.prepared_count() > preps_after_first);
     let stats_v2 = h.rt.state.diff_ui.cache.borrow().cached_stats("c-stale");
     assert_eq!(stats_v2.map(|s| (s.added, s.removed)), Some((3, 1)));
@@ -449,6 +457,7 @@ fn animation_clock_starts_on_first_poll_after_idle_gap() {
     ]);
     let mut h = Harness::open("diff_anim_idle", msgs, (960.0, 900.0));
     h.open_all_turns();
+    h.flush_diffs();
     let full_h = h.rect("diff-c-anim-body").expect("open body rect")[3];
     assert!(full_h > 100.0, "expected tall body, got {full_h}");
 
@@ -521,6 +530,7 @@ fn reduced_motion_toggles_card_with_no_animation() {
     let mut h = Harness::open("diff_reduced_motion", msgs, (960.0, 900.0));
     h.rt.set_system_reduced_motion(true);
     h.open_all_turns();
+    h.flush_diffs();
     assert!(h.rt.find("diff-c-rm-body").is_some());
 
     h.rt.click("diff-c-rm-head");
@@ -551,7 +561,8 @@ fn failed_call_under_folded_turn_shows_as_failed_diff_card() {
         ),
         msg("m3", "assistant", "Finished with one error.", json!([])),
     ]);
-    let h = Harness::open("diff_folded_fail", msgs, (960.0, 900.0));
+    let mut h = Harness::open("diff_folded_fail", msgs, (960.0, 900.0));
+    h.flush_diffs();
     assert!(h.rt.find("diff-c-err-head").is_some());
 }
 
