@@ -29,7 +29,7 @@ The overview reads `sessions.json`, `models.json`, `utility.json`, `telegram.jso
 `automations_<bot id>.json`, `context_<bot id>.json`, `mailbox_<bot id>.json`,
 `blocked_<bot id>.json`, `mcp_<session id>.json` and `quota_<provider>.json`, each the body of the
 matching `GET`. The projects sidebar additionally reads `projects.json`,
-`workspaces_<project id>.json`, `sessions.json` and `ui_state.json`. A missing file reads as empty;
+`workspaces_<project id>.json`, `sessions.json` and `ui-state.json`. A missing file reads as empty;
 `<name>.error` holds the message of a failed read.
 Actions are refused on saved responses.
 

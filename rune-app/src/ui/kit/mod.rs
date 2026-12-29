@@ -42,8 +42,8 @@ pub use search::{Search, search_field};
 pub use section::{Head, card, count_pill, section};
 pub use sidebar_items::{
     BotNotice, BotRowData, GaugeTone, ProjectCard, RingState, SessionRowData, bot_row,
-    context_gauge, face_button, face_strip, fold_heading, indented, model_pill, more_row,
-    project_card, section_heading, session_row, state_ring, worktree_row,
+    context_gauge, empty_line, face_button, face_strip, fold_heading, indented, model_pill,
+    more_row, project_card, section_heading, session_row, state_ring, worktree_row,
 };
 pub use slider::step_slider;
 pub use theme::{Shades, Theme, Tone, radius, size, space};

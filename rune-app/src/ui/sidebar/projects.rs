@@ -170,6 +170,7 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
         .workspaces
         .iter()
         .partition(|n| n.workspace.kind == WorkspaceKind::Primary);
+    let others_empty = others.is_empty() && group.workspaces.iter().all(|n| n.children.is_empty());
     if primary.iter().any(|n| !n.sessions.is_empty()) {
         body = body.child(kit::section_heading(theme, "Sessions"));
         for node in &primary {
@@ -198,6 +199,17 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
 
     for sub in &group.children {
         body = body.child(project_card_el(s, sub, cx));
+    }
+
+    if group.children.is_empty()
+        && count == 0
+        && others_empty
+        && !group
+            .project
+            .as_ref()
+            .is_some_and(|p| cx.maps.by_project.contains_key(&p.id))
+    {
+        body = body.child(kit::empty_line(theme, "No bots or sessions yet"));
     }
 
     let key = group.key.clone();

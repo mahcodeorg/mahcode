@@ -262,12 +262,12 @@ impl Theme {
             warn: solid(t.warn),
             sidebar_card: mix(
                 t.fg,
-                if dark { 0.03 } else { 0.0 },
+                if dark { 0.045 } else { 0.0 },
                 if dark { t.panel } else { t.canvas },
             ),
             sidebar_card_border: mix(
                 t.fg,
-                if dark { 0.11 } else { 0.10 },
+                if dark { 0.14 } else { 0.11 },
                 if dark { t.panel } else { t.canvas },
             ),
             selected_wash: solid(t.accent).alpha(if dark { 0.13 } else { 0.10 }),

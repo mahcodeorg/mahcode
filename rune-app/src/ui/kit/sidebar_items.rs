@@ -29,7 +29,7 @@ pub fn fold_heading<M>(
     } else {
         &icons::CHEVRON_RIGHT
     };
-    focusable(row(), theme)
+    let button = focusable(row(), theme)
         .key(key.to_owned())
         .h(22.0)
         .px(space::S)
@@ -45,7 +45,9 @@ pub fn fold_heading<M>(
                 .font(theme.text(size::MICRO, 650.0))
                 .color(theme.faint.alpha(0.85)),
         )
-        .child(icons::view(chevron, 10.0, theme.faint))
+        .child(icons::view(chevron, 10.0, theme.faint));
+    // Only the words are pressed, not the whole line.
+    row().w_full().child(button)
 }
 
 /// Faces side by side, for a folded Bots section.
@@ -92,6 +94,15 @@ pub fn face_button<M>(
         button = button.border(1.8, color);
     }
     button
+}
+
+/// What an open card with nothing in it says.
+pub fn empty_line(theme: &Theme, words: &str) -> El {
+    row().w_full().h(24.0).px(space::S).center_y().child(
+        text(words.to_owned())
+            .font(theme.text(size::TINY, 450.0))
+            .color(theme.faint),
+    )
 }
 
 /// Rows set in under the row they belong to.
@@ -368,11 +379,15 @@ pub fn bot_row<M>(
         );
     }
 
-    let mut line3 = row()
-        .w_full()
+    // What does not fit wraps onto a clipped second line, so it goes whole rather than cut.
+    let mut facts = row()
+        .grow(1.0)
         .min_w(0.0)
+        .h(16.0)
+        .flex_wrap()
         .gap(5.0)
         .center_y()
+        .clip_rounded(0.0)
         .child(context_gauge(
             theme,
             data.gauge_ratio,
@@ -380,20 +395,17 @@ pub fn bot_row<M>(
             data.gauge_tone,
         ));
     if let Some((model_label, family)) = data.model {
-        line3 = line3.child(model_pill(theme, model_label, family));
+        facts = facts.child(model_pill(theme, model_label, family));
     }
     if !data.counts.is_empty() {
-        line3 = line3.child(
+        facts = facts.child(
             text(data.counts.to_owned())
                 .font(theme.text(size::TINY, 450.0))
                 .color(theme.faint)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
+                .shrink_by(0.0),
         );
-    } else {
-        line3 = line3.child(el().grow(1.0).min_w(0.0));
     }
+    let mut line3 = row().w_full().min_w(0.0).gap(5.0).center_y().child(facts);
     if !data.ago.is_empty() {
         line3 = line3.child(
             text(data.ago.to_owned())
@@ -452,24 +464,22 @@ pub fn bot_row<M>(
         .role("button")
         .label(data.name.to_owned())
         .on_press(on_press);
+    card = card.child(body.grow(1.0).min_w(0.0));
     if data.selected {
-        card = card
-            .fill(theme.selected_wash)
-            .center_y()
-            .child(
-                el().w(3.0)
-                    .h(40.0)
-                    .shrink_by(0.0)
-                    .radius(radius::PILL)
-                    .fill(theme.accent),
-            )
-            .child(body.grow(1.0).min_w(0.0));
+        card.fill(theme.selected_wash)
+            .child(selection_bar(theme, 40.0, 12.0))
     } else {
-        card = card
-            .hover_fill(theme.hover)
-            .child(body.grow(1.0).min_w(0.0));
+        card.hover_fill(theme.hover)
     }
-    card
+}
+
+/// The accent mark on a selected row's left edge, `top` from the row's top.
+fn selection_bar(theme: &Theme, height: f32, top: f32) -> El {
+    el().absolute(0.0, top)
+        .w(3.0)
+        .h(height)
+        .radius(radius::PILL)
+        .fill(theme.accent)
 }
 
 /// Plain data for a [`session_row`].
@@ -561,24 +571,14 @@ pub fn session_row<M>(
         .role("button")
         .label(data.title.to_owned())
         .on_press(on_press);
+    row_el = row_el.child(inner.grow(1.0).min_w(0.0));
     if data.selected {
-        row_el = row_el
+        row_el
             .fill(theme.selected_wash)
-            .center_y()
-            .child(
-                el().w(3.0)
-                    .h(22.0)
-                    .shrink_by(0.0)
-                    .radius(radius::PILL)
-                    .fill(theme.accent),
-            )
-            .child(inner.grow(1.0).min_w(0.0));
+            .child(selection_bar(theme, 22.0, 11.0))
     } else {
-        row_el = row_el
-            .hover_fill(theme.hover)
-            .child(inner.grow(1.0).min_w(0.0));
+        row_el.hover_fill(theme.hover)
     }
-    row_el
 }
 
 /// Worktree row under a project card (`WORKTREES`).
@@ -723,6 +723,12 @@ pub fn project_card<M>(
         .px(space::XS)
         .pb(space::S)
         .gap(space::HAIR)
+        .child(
+            el().w_full()
+                .h(1.0)
+                .mb(space::XS)
+                .fill(theme.sidebar_card_border),
+        )
         .child(body);
     if !open {
         inner = inner.inert();

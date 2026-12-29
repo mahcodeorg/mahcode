@@ -3,7 +3,7 @@
 //! Every read is a `GET` the web sidebar makes too. The native app never writes UI state.
 //!
 //! A fixtures folder may hold `projects.json`, `workspaces_<project_id>.json`, `sessions.json`
-//! and `ui_state.json`. A missing file reads as empty; a `<name>.error` beside it holds the
+//! and `ui-state.json`. A missing file reads as empty; a `<name>.error` beside it holds the
 //! message of a failed read.
 
 use std::path::Path;
@@ -40,7 +40,7 @@ impl Want {
             Want::Projects => "projects".to_owned(),
             Want::Workspaces(project_id) => format!("workspaces_{project_id}"),
             Want::Sessions => "sessions".to_owned(),
-            Want::UiState => "ui_state".to_owned(),
+            Want::UiState => "ui-state".to_owned(),
         }
     }
 }
